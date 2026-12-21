@@ -537,10 +537,10 @@ export function useKeybindings(
           else if (sends) sendPrefix(sessionIdRef.current, prefixRef.current, sendRef.current);
           return;
         }
-        const agents = isPagePath(window.location.pathname);
-        const binds = agents ? pageMap(e.target) : bindsRef.current;
-        keyCaster.note(e, { kind: 'binding', label: bindingLabel(e, sessionIdRef.current, binds, agents) });
-        const action = dispatch(e, sessionIdRef.current, binds, agents, sendRef.current, onSwitchToSessionRef.current);
+        const onPage = isPagePath(window.location.pathname);
+        const binds = onPage ? pageMap(e.target) : bindsRef.current;
+        keyCaster.note(e, { kind: 'binding', label: bindingLabel(e, sessionIdRef.current, binds, onPage) });
+        const action = dispatch(e, sessionIdRef.current, binds, onPage, sendRef.current, onSwitchToSessionRef.current);
         if (action && isRepeatable(action)) armRepeat();
         return;
       }
@@ -563,8 +563,8 @@ function castLabel(action: string): string {
 }
 
 /** What a key after the prefix does, for the key overlay. */
-function bindingLabel(e: KeyboardEvent, sessionId: string, binds: Map<string, string>, agents: boolean): string | null {
-  if (!agents && selectsWindow(e, binds))
+function bindingLabel(e: KeyboardEvent, sessionId: string, binds: Map<string, string>, onPage: boolean): string | null {
+  if (!onPage && selectsWindow(e, binds))
     return windowIndexAtDisplayPos(sessionId, parseInt(e.key, 10)) === null ? null : `Select window ${e.key}`;
   const action = bindFor(e, binds);
   return action ? castLabel(action) : null;
@@ -579,12 +579,12 @@ function dispatch(
   e: KeyboardEvent,
   sessionId: string,
   binds: Map<string, string>,
-  agents: boolean,
+  onPage: boolean,
   send: (msg: ClientMessage) => void,
   onSwitchToSession: (sessionName: string) => void,
 ): string | null {
   // Windows are the window view's.
-  if (!agents && selectsWindow(e, binds)) {
+  if (!onPage && selectsWindow(e, binds)) {
     // The digit is a *display* position; map it to the backend window index so
     // the hotkey matches the (possibly sorted) status-bar numbering.
     const target = windowIndexAtDisplayPos(sessionId, parseInt(e.key, 10));
@@ -598,7 +598,7 @@ function dispatch(
   const action = bindFor(e, binds);
   if (!action) {
     // Esc just cancels the prefix.
-    if (agents && e.key !== 'Escape') {
+    if (onPage && e.key !== 'Escape') {
       const p = useStore.getState().config?.prefix ?? CONFIG_DEFAULTS.prefix;
       // In config notation, as bindings name keys.
       const key = (e.ctrlKey ? 'C-' : '') + (e.altKey ? 'M-' : '') + (e.key === ' ' ? 'Space' : e.key);
@@ -1092,7 +1092,7 @@ export function runAction(
         pickLabel: 'start',
         onSelect: (id) => {
           newChat(sessionId, id as AgentCli);
-          // From Agents, it shows among the live panes.
+          // From a page, it shows among Live agents.
           if (isPagePath(window.location.pathname)) store.navigateFn?.(pagePath('live'));
         },
       });

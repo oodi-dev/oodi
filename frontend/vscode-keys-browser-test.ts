@@ -189,7 +189,7 @@ async function run(mac: boolean) {
   await prefixPanel.locator('kbd', { hasText: /^y$/ }).waitFor();
   await help.getByRole('tab', { name: 'Shortcuts' }).waitFor({ state: 'detached' });
   assert.ok(await help.getByRole('tab', { name: 'Windows' }).evaluate((tab) => tab === document.activeElement));
-  // Turned back on, Panes stays selected.
+  // Turned back on, Windows stays selected.
   await setConfig(page, '', 'config.vscode_keys === true');
   await help.getByRole('tab', { name: 'Shortcuts' }).waitFor();
   assert.equal(await help.getByRole('tabpanel', { name: 'Windows' }).count(), 1);

@@ -48,7 +48,7 @@ import { newSession, SessionsView } from './SessionsView';
 import { useSelectedRowInView } from '../hooks/useSelectedRowInView';
 import { PageKeysContext, usePageKeys, type PageKeysHost, type ShownPageKeys } from '../hooks/usePageKeys';
 import clsx from 'clsx';
-import { focusSection, sectionOf, type PageHint, type PageKeyTable } from '../lib/agentKeys';
+import { focusSection, sectionOf, type PageHint, type PageKeyTable } from '../lib/pageKeys';
 import { layerTakesEscape } from '../lib/layerEscape';
 import { AgentBroadcastDialog, type BroadcastTarget } from './AgentBroadcastDialog';
 import { NewDialog } from './tasks/NewDialog';
@@ -771,7 +771,7 @@ export function PagesView({ route, send, request }: Props) {
         (dialogRef.current?.contains(active) || !!active.closest('[data-location-actions]'))
           ? {
               el: active,
-              section: sectionOf(active)?.getAttribute('data-agent-section') ?? null,
+              section: sectionOf(active)?.getAttribute('data-page-section') ?? null,
               path: window.location.pathname,
             }
           : null;
@@ -797,7 +797,7 @@ export function PagesView({ route, send, request }: Props) {
         return;
       }
       const section =
-        was.section && root.querySelector<HTMLElement>(`[data-agent-section="${CSS.escape(was.section)}"]`);
+        was.section && root.querySelector<HTMLElement>(`[data-page-section="${CSS.escape(was.section)}"]`);
       if (section) focusSection(section);
     });
   }, []);
@@ -981,7 +981,7 @@ export function PagesView({ route, send, request }: Props) {
     const inTabs = !!target.closest(TABLIST) && !target.closest('[data-tab-panel]');
     // A page's table takes keys from the view and its panel, before Tab cycles pages: its sections take Tab.
     // The page's actions, the Tasks filter among them, sit in the location bar on wider screens.
-    const inPage = target === e.currentTarget || inActions || !!target.closest('[data-tab-panel], [data-agent-filter]');
+    const inPage = target === e.currentTarget || inActions || !!target.closest('[data-tab-panel], [data-page-filter]');
     if (view !== 'live' && pageKeys && inPage && !inTabs && pageKeys.keyDown(e)) return;
     if (cycleTabs(e, PAGES, view, changeView)) return;
     if (view !== 'live') {
@@ -1093,7 +1093,7 @@ export function PagesView({ route, send, request }: Props) {
               <ListItem
                 key={entry.paneId}
                 data-agent-row={entry.paneId}
-                data-agent-action="agent-go-to-pane"
+                data-page-action="agent-go-to-pane"
                 data-shown={isShown || undefined}
                 isSelected={entry === selected}
                 align="start"
@@ -1141,7 +1141,7 @@ export function PagesView({ route, send, request }: Props) {
                       size="sm"
                       isPressed={isShown}
                       data-agent-eye
-                      data-agent-action="agent-show"
+                      data-page-action="agent-show"
                       onPressedChange={(_, e) => {
                         e.stopPropagation();
                         setSelectedId(entry.paneId);
@@ -1307,7 +1307,7 @@ export function PagesView({ route, send, request }: Props) {
                             icon={<action.icon />}
                             variant="ghost"
                             size="sm"
-                            data-agent-action={action.action}
+                            data-page-action={action.action}
                             onClick={(e) => {
                               e.preventDefault();
                               e.stopPropagation();
@@ -1390,7 +1390,7 @@ export function PagesView({ route, send, request }: Props) {
                             variant="ghost"
                             size="sm"
                             className="shrink-0"
-                            data-agent-actions
+                            data-page-actions
                             onClick={(e) => {
                               // The card would select instead.
                               e.preventDefault();

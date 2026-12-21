@@ -24,8 +24,8 @@ const desktop = { width: 1440, height: 900 };
 const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: narrow });
 const press = (key: string) => pressKey(page, key);
-const filter = page.locator('[data-agent-filter] input');
-const detail = page.locator('[data-agent-section="detail"]');
+const filter = page.locator('[data-page-filter] input');
+const detail = page.locator('[data-page-section="detail"]');
 const expectEscape = async (action: string) =>
   assert.deepEqual(
     (await pageHints(page)).filter((hint) => hint.startsWith('esc:')),
@@ -96,7 +96,7 @@ try {
     await escapeEmptyFilter();
     await filterTimelineThenList();
     await press('/');
-    assert(await focusMatches(page, '[data-agent-filter] input'));
+    assert(await focusMatches(page, '[data-page-filter] input'));
     await escapeEmptyFilter();
   });
 
@@ -132,7 +132,7 @@ try {
     assert.equal(await page.getByRole('dialog').count(), 0);
     assert.equal(await filter.inputValue(), 'n');
     await filter.fill(' ');
-    assert(await focusMatches(page, '[data-agent-filter] input'));
+    assert(await focusMatches(page, '[data-page-filter] input'));
     await filter.blur();
     await settled(page);
     assert.equal(await filter.count(), 0);
@@ -144,7 +144,7 @@ try {
     await page.setViewportSize(phone);
     await settled(page);
     await press('/');
-    assert(await focusMatches(page, '[data-agent-filter] input'));
+    assert(await focusMatches(page, '[data-page-filter] input'));
     const response = await fetch(`${url}/api/tasks`, {
       method: 'POST',
       headers,
@@ -152,7 +152,7 @@ try {
     });
     assert(response.ok, `create draft: ${response.status}`);
     await page.getByText('No tasks match the filter.').waitFor();
-    assert(await focusMatches(page, '[data-agent-filter] input'));
+    assert(await focusMatches(page, '[data-page-filter] input'));
     assert.equal(await filter.inputValue(), 'zzzz');
     assert.equal(await page.locator('[data-task-row]').count(), 0);
     await page.getByRole('radio', { name: 'Timeline', exact: true }).click();
@@ -197,7 +197,7 @@ try {
     };
     const filterList = async () => {
       await press('/');
-      assert(await focusMatches(page, '[data-agent-filter] input'));
+      assert(await focusMatches(page, '[data-page-filter] input'));
       await press('a');
       assert.equal(await rows.count(), 2);
       await expectPageHints(page, results);
@@ -224,7 +224,7 @@ try {
       await expectSelected(beta, 'Beta');
       assert(await focusMatches(page, '[data-pages-view]'));
       await press('Enter');
-      assert(await focusMatches(page, '[data-agent-section="detail"]'));
+      assert(await focusMatches(page, '[data-page-section="detail"]'));
       await expectPageHints(page, ['tab: next control'], [...results, 'enter: open']);
       await expectEscape(`all ${kind}s`);
       // A confirmation gets the first Escape and gives focus back to the detail.
@@ -233,7 +233,7 @@ try {
       await confirm.waitFor();
       await press('Escape');
       await confirm.waitFor({ state: 'hidden' });
-      assert(await focusMatches(page, '[data-agent-section="detail"]'));
+      assert(await focusMatches(page, '[data-page-section="detail"]'));
       await expectSelected(beta, 'Beta');
       await press('Escape');
       assert.equal(new URL(page.url()).pathname, list);
@@ -273,7 +273,7 @@ try {
       assert.equal(await filter.inputValue(), 'a');
       await expectEscape('clear filter');
       await press('Enter');
-      assert(await focusMatches(page, '[data-agent-section="detail"]'));
+      assert(await focusMatches(page, '[data-page-section="detail"]'));
       if (kind === 'epic') {
         await expectEscape('back to list');
         await press('Escape');

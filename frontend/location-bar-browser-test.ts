@@ -383,7 +383,7 @@ try {
     const [task] = await store<{ id: number }[]>(page, 'tasks');
     for (const path of [`/tasks/${task.id}`, '/needs-you']) {
       await page.goto(`${url}${path}`);
-      const filter = bar(page).locator('[data-agent-filter] input');
+      const filter = bar(page).locator('[data-page-filter] input');
       await filter.waitFor();
       const inFilter = () => filter.evaluate((el) => el === document.activeElement);
       await page.locator('[data-pages-view]').focus();

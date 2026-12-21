@@ -206,8 +206,9 @@ export function PhoneDock({ sessionId, send }: { sessionId: string; send: (messa
       }
     />,
     <IconButton
-      key="Agents"
-      label={alert ? `Agents (${alert})` : 'Agents'}
+      key="Last page"
+      // Named for where it goes; the dot is an agent's alert.
+      label={alert ? `Last page, an agent is ${alert}` : 'Last page'}
       variant="ghost"
       size="lg"
       icon={

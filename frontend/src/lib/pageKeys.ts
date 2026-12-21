@@ -19,7 +19,7 @@ export interface ConfirmSpec {
 
 /** One entry of a page's key table: its keys, its footer hint, and what it does. */
 export interface PageKey<C> {
-  /** A stable name, also the `data-agent-action` of its buttons. */
+  /** A stable name, also the `data-page-action` of its buttons. */
   action: string;
   /** The keys that run it, as `KeyHint` takes them (`j`, `down`, `shift+tab`, `D`). */
   keys: string[];
@@ -61,7 +61,7 @@ export interface PageKeyInfo {
 export const OWN_KEYS =
   'input, textarea, select, [contenteditable="true"], [role="combobox"], [role="listbox"], [role="menu"], [aria-haspopup="listbox"], [aria-haspopup="menu"], [aria-haspopup="true"]';
 /** A page's filter field, whose `inFilter` entries still run. */
-export const FILTER_FIELD = '[data-agent-filter]';
+export const FILTER_FIELD = '[data-page-filter]';
 /** Where keys belong to an agent's terminal or chat, or an editor. */
 const OTHERS = '[data-task-agent], [data-page-editor]';
 /** Dialogs a page renders inside itself (New doc, confirmations) keep their keys. */
@@ -113,7 +113,7 @@ export function infoOf<C>(table: PageKeyTable<C>, ctx: C): PageKeyInfo[] {
 }
 
 const TABBABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
-const SECTION = '[data-agent-section]';
+const SECTION = '[data-page-section]';
 
 /** The innermost section holding `el`: sections may nest (the epic page's panel in the Epics detail). */
 export const sectionOf = (el: Element) => el.closest<HTMLElement>(SECTION);
@@ -131,8 +131,8 @@ export function tabbables(section: HTMLElement): HTMLElement[] {
 }
 
 /**
- * Where Tab or Shift+Tab goes among a page's sections (`[data-agent-section]`
- * in `root`): a section marked `data-agent-section-tabs` keeps Tab between its
+ * Where Tab or Shift+Tab goes among a page's sections (`[data-page-section]`
+ * in `root`): a section marked `data-page-section-tabs` keeps Tab between its
  * own controls up to its ends; any other is left whole. Returns the section
  * to focus, `'page'` past either end, or null to leave the key to the browser.
  */
@@ -141,7 +141,7 @@ export function sectionStep(root: HTMLElement, from: Element, back: boolean): HT
   const section = sectionOf(from);
   const index = section ? sections.indexOf(section) : -1;
   if (!section || index < 0) return null;
-  if (section.hasAttribute('data-agent-section-tabs')) {
+  if (section.hasAttribute('data-page-section-tabs')) {
     const inner = tabbables(section);
     const at = inner.indexOf(from as HTMLElement);
     const atEnd = back ? from === section || at === 0 : inner.length === 0 || at === inner.length - 1;
@@ -165,9 +165,9 @@ export function controlStep(root: HTMLElement, from: Element, back: boolean): HT
   return at < 0 ? null : (inner[at + (back ? -1 : 1)] ?? null);
 }
 
-/** Focuses a section: its `data-agent-section-focus` element (the selected row) or the control in it, else the section. */
+/** Focuses a section: its `data-page-section-focus` element (the selected row) or the control in it, else the section. */
 export function focusSection(section: HTMLElement) {
-  const marked = [...section.querySelectorAll<HTMLElement>('[data-agent-section-focus]')].find(
+  const marked = [...section.querySelectorAll<HTMLElement>('[data-page-section-focus]')].find(
     (el) => sectionOf(el) === section,
   );
   const target = (marked?.matches(TABBABLE) ? marked : marked?.querySelector<HTMLElement>(TABBABLE)) ?? section;

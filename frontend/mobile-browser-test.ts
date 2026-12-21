@@ -1015,9 +1015,9 @@ try {
   await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
 
   // The dock and the drawer switch views; pages are fullscreen, with no dock.
-  const panesUrl = new URL(page.url()).pathname;
+  const windowUrl = new URL(page.url()).pathname;
   const quick = page.getByRole('toolbar', { name: 'Quick actions' });
-  await quick.getByRole('button', { name: /^Agents/ }).tap();
+  await quick.getByRole('button', { name: /^Last page/ }).tap();
   await page.waitForURL(/\/tasks$/);
   const pagesView = page.locator('[data-pages-view]');
   const viewBox = (await pagesView.boundingBox())!;
@@ -1462,8 +1462,8 @@ try {
   await page.evaluate(async (path) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.getState().navigateFn(path);
-  }, panesUrl);
-  await page.waitForURL((u) => u.pathname === panesUrl);
+  }, windowUrl);
+  await page.waitForURL((u) => u.pathname === windowUrl);
   await pagesView.waitFor({ state: 'detached' });
 
   // `oodi pick` fits the screen and takes taps and the key bar's keys.

@@ -59,6 +59,15 @@ test('a shared action displaced in one view names the view and keeps its key', (
   expect(takenNote(palette, config)).toBe('On pages, : runs New task instead');
 });
 
+test('two set actions on one key: the alphabetically first wins in both views', () => {
+  const shared = { ...config, shared_actions: [...config.shared_actions, 'choose-tree', 'page-usage'] } as ClientConfig;
+  const rows = keyRows(shared, { keys: { 'page-usage': 'y', 'choose-tree': 'y' }, pageKeys: {} });
+  expect(find(rows, 'shared', 'choose-tree')).toMatchObject({ key: 'y', unbound: false });
+  const usage = find(rows, 'shared', 'page-usage');
+  expect(usage).toMatchObject({ key: 'y', unbound: true });
+  expect(takenNote(usage, shared)).toBe('In windows, y runs Choose tree instead. On pages, y runs Choose tree instead');
+});
+
 test('a recorded chord keeps its modifiers and case', () => {
   expect(recordedKey({ ctrlKey: true, altKey: false, metaKey: false, key: 't' })).toBe('C-t');
   expect(recordedKey({ ctrlKey: true, altKey: true, metaKey: false, key: 'T' })).toBe('C-M-T');

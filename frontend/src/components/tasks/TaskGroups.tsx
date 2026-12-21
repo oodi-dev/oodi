@@ -54,8 +54,8 @@ export function TaskGroups({ groups, row, hiddenFinished = 0, folded, onFold, fo
               className="btm-focus-ring -mx-1 flex cursor-pointer items-center gap-1 rounded-sm px-1 py-0.5 text-start"
               aria-expanded={!isFolded}
               data-task-group-toggle={group}
-              data-agent-action="tasks-fold"
-              data-agent-section-focus={focusGroup === group || undefined}
+              data-page-action="tasks-fold"
+              data-page-section-focus={focusGroup === group || undefined}
               onClick={() => onFold(group)}
             >
               {isFolded ? (

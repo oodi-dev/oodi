@@ -636,7 +636,7 @@ try {
       await settled(small);
       const rows = await docs.evaluateAll((all) =>
         all.map((row) => {
-          const name = row.querySelector('[data-agent-action="epic-doc-open"]')!;
+          const name = row.querySelector('[data-page-action="epic-doc-open"]')!;
           const text = document.createTreeWalker(name, NodeFilter.SHOW_TEXT).nextNode()!;
           // The name may break after a slash or hyphen, not within a word.
           const broken = [...text.textContent!.matchAll(/[^/-]+/g)].filter((word) => {

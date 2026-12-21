@@ -689,7 +689,7 @@ try {
   });
   const removeReview = (n: number) => detail.getByRole('button', { name: `Remove review ${n}` });
   await removeReview(3).click();
-  await detail.locator('[data-agent-action="task-remove-stage"][aria-busy="true"]').waitFor();
+  await detail.locator('[data-page-action="task-remove-stage"][aria-busy="true"]').waitFor();
   assert.equal(await removeReview(3).getAttribute('aria-busy'), 'true', 'the pressed button loads');
   for (const n of [2, 4]) {
     assert.equal(await removeReview(n).getAttribute('aria-busy'), null, 'only the pressed button loads');
@@ -700,7 +700,7 @@ try {
   assert.equal(sent, 1, 'another press sent another');
   await detail.getByText('Review 4', { exact: true }).waitFor({ state: 'detached' });
   await settled(page);
-  assert.equal(await detail.locator('[data-agent-action="task-remove-stage"][aria-busy]').count(), 0);
+  assert.equal(await detail.locator('[data-page-action="task-remove-stage"][aria-busy]').count(), 0);
   assert.equal(await removeReview(3).getAttribute('aria-disabled'), null);
   assert.deepEqual(await stagesOf(), stagesBefore, 'the added stage took the removed one’s place');
   // Also from the CLI, which counts stages from 1.
@@ -760,7 +760,7 @@ try {
   await showLess.click();
   await findings.waitFor({ state: 'detached' });
   // V shows every report whole, and hides them again.
-  await page.locator('[data-pages-view] [data-agent-section="detail"]').focus();
+  await page.locator('[data-pages-view] [data-page-section="detail"]').focus();
   await settled(page);
   await expectPageHints(page, ['V: show reports']);
   await pressKey(page, 'V');
@@ -1008,7 +1008,7 @@ try {
     await changes.waitFor({ state: 'hidden' });
     await page.goBack();
     await detail.waitFor();
-    await page.locator('[data-pages-view] [data-agent-section="detail"]').focus();
+    await page.locator('[data-pages-view] [data-page-section="detail"]').focus();
     await settled(page);
   };
   await backToTask();
@@ -2008,7 +2008,7 @@ try {
 
     // / filters; while it has focus, the footer shows only its own keys.
     await press('/');
-    assert(await focused('[data-agent-filter] input'), '/ focuses the filter');
+    assert(await focused('[data-page-filter] input'), '/ focuses the filter');
     await page.keyboard.type('Keys');
     await settled(page);
     await expectHints(['tab: results', 'down: results', 'esc: clear filter'], ['s:', 'd:', 'n:', 'up']);
@@ -2124,7 +2124,7 @@ try {
     await settled(page);
     await press('Enter');
     await page.waitForURL(new RegExp(`/tasks/${copy}$`));
-    assert(await focused('[data-agent-section="detail"], [data-agent-section="detail"] *'), 'Enter opens its detail');
+    assert(await focused('[data-page-section="detail"], [data-page-section="detail"] *'), 'Enter opens its detail');
     // esc clears the filter.
     await press('Escape');
     assert.equal(await page.getByRole('searchbox', { name: 'Filter tasks' }).first().inputValue(), '');
@@ -2194,7 +2194,7 @@ try {
     await press('t');
     const timelineAll = page.locator('[data-task-timeline-all]');
     await timelineAll.waitFor();
-    assert(await focused('[data-agent-section="timeline"]'), 't focuses the timeline');
+    assert(await focused('[data-page-section="timeline"]'), 't focuses the timeline');
     await expectSectionRing(page, 'timeline');
     const dayLabel = timelineAll.locator('[data-timeline-day-label]');
     assert.equal(await dayLabel.textContent(), 'Today');
@@ -2227,10 +2227,10 @@ try {
     assert.equal(await scale.getByRole('radio', { name: 'Wall clock' }).getAttribute('aria-checked'), 'true');
     await press('Tab');
     assert.match(page.url(), /\/tasks$/, 'Tab stays on the page');
-    assert(await focused('[data-agent-section="timeline"] *'), 'Tab stays in the timeline');
+    assert(await focused('[data-page-section="timeline"] *'), 'Tab stays in the timeline');
     await press('-');
     // Down focuses a row, Enter opens it (its hint says so), and Escape goes back to the timeline.
-    await page.locator('[data-agent-section="timeline"]').focus();
+    await page.locator('[data-page-section="timeline"]').focus();
     await press('ArrowDown');
     assert(await focused('[data-timeline-row-button]'), 'Down focuses a row');
     await expectHints(['enter: open'], []);
@@ -2254,7 +2254,7 @@ try {
     await page.waitForURL(new RegExp(`/tasks/${needing[0]}$`));
     await settled(page);
     assert(
-      await focused('[data-agent-section="detail"], [data-agent-section="detail"] *'),
+      await focused('[data-page-section="detail"], [data-page-section="detail"] *'),
       'focus stays in the detail',
     );
     await expectActionKeys(page);
@@ -2266,7 +2266,7 @@ try {
     await timelineAll.waitFor();
     await press('t');
     await page.locator('[data-task-list]').waitFor();
-    assert(await focused('[data-agent-section="list"] *, [data-agent-section="list"]'), 't focuses the list');
+    assert(await focused('[data-page-section="list"] *, [data-page-section="list"]'), 't focuses the list');
 
     await page.locator('[data-task-list]').focus();
     await expectSectionRing(page, 'list');
@@ -2372,7 +2372,7 @@ try {
     const heldAgent = heldDetail.locator(`[data-task-agent="${heldPane}"]`);
     await heldAgent.locator('[data-pane-terminal]').waitFor();
     await settled(page);
-    assert(await focused('[data-agent-section="detail"]'), 'Enter focuses the detail');
+    assert(await focused('[data-page-section="detail"]'), 'Enter focuses the detail');
     await expectSectionRing(page, 'detail');
     await expectHints(
       ['i: focus terminal', 'R: restart step', 'f: mark step done', 'a: add review', 'B: view changes', 'o: open window', 'c: cancel'],
@@ -2405,7 +2405,7 @@ try {
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await settled(page);
-    assert(await focused('[data-agent-section="detail"]'), 'a double esc returns to the detail');
+    assert(await focused('[data-page-section="detail"]'), 'a double esc returns to the detail');
     assert.equal(await hints.getAttribute('data-page-hints-hidden'), null);
     assert.equal(await agentHeight(), height, 'coming back keeps the terminal’s size');
     await expectActionKeys(page);
@@ -2429,20 +2429,20 @@ try {
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await settled(page);
-    assert(await focused('[data-agent-section="detail"]'));
+    assert(await focused('[data-page-section="detail"]'));
     // a opens Add review; closing it gives the keys back to the detail.
     await press('a');
     const addReview = page.getByRole('dialog', { name: `Add a review stage to task T${held}` });
     await addReview.waitFor();
     await press('Escape');
     await addReview.waitFor({ state: 'hidden' });
-    assert(await focused('[data-agent-section="detail"]'), 'Add review gives focus back');
+    assert(await focused('[data-page-section="detail"]'), 'Add review gives focus back');
     // R asks first; n refuses, y restarts the step.
     await press('R');
     await confirm.getByText('Restart Implement?').waitFor();
     await press('n');
     await confirm.waitFor({ state: 'hidden' });
-    assert(await focused('[data-agent-section="detail"]'), 'refusing gives focus back to the detail');
+    assert(await focused('[data-page-section="detail"]'), 'refusing gives focus back to the detail');
     assert.equal((await heldTask())!.steps[0].attempts.length, 0);
     await press('R');
     await confirm.getByText('Restart Implement?').waitFor();
@@ -2455,7 +2455,7 @@ try {
     const restartedPane = (await heldTask())!.steps[0].pane_id;
     await heldDetail.locator(`[data-task-agent="${restartedPane}"] [data-pane-terminal]`).waitFor();
     await settled(page);
-    assert(await focused('[data-agent-section="detail"]'), 'the detail keeps focus after the restart');
+    assert(await focused('[data-page-section="detail"]'), 'the detail keeps focus after the restart');
     await expectHints(['i: focus terminal', 'R: restart step'], []);
     await expectActionKeys(page);
     // esc clears the filter, then goes back to the task's row.
@@ -2467,7 +2467,7 @@ try {
     await expectActionKeys(page);
     // With its group folded, esc from the detail goes to the group's header.
     await press('Tab');
-    assert(await focused('[data-agent-section="detail"]'), 'Tab goes to the detail');
+    assert(await focused('[data-page-section="detail"]'), 'Tab goes to the detail');
     await press('F');
     await page.locator('[data-task-group="running"][data-task-group-folded]').waitFor({ state: 'attached' });
     await press('Escape');

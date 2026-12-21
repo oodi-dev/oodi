@@ -117,7 +117,7 @@ function useLiveNow(live: boolean, now: number) {
 const TIMELINE_TIP =
   'Each bar is a step’s agent at work, colored by its role; a faded bar is an attempt stopped by restarting the step. Hatched spans are time spent waiting on you, and dashed ones waiting for the tasks it runs after. Active time collapses the longest idle spans into break marks, as many as the width has room for; wall clock shows real time, with day boundaries.';
 
-/** `action` is the `data-agent-action` of the page key that switches it. */
+/** `action` is the `data-page-action` of the page key that switches it. */
 export function ModeSwitch({
   mode,
   onChange,
@@ -128,7 +128,7 @@ export function ModeSwitch({
   action?: string;
 }) {
   return (
-    <span className="contents" data-agent-action={action}>
+    <span className="contents" data-page-action={action}>
       <SegmentedControl label="Time scale" value={mode} onChange={(v) => onChange(v as TimeMode)} size="sm">
         <SegmentedControlItem value="active" label="Active time" />
         <SegmentedControlItem value="wall" label="Wall clock" />
@@ -522,7 +522,7 @@ export function TaskTimeline({
               <IconButton
                 label="Previous day"
                 tooltip="Previous day (←)"
-                data-agent-action="timeline-previous-day"
+                data-page-action="timeline-previous-day"
                 icon={<ChevronLeft />}
                 variant="ghost"
                 size="sm"
@@ -535,7 +535,7 @@ export function TaskTimeline({
               <IconButton
                 label="Next day"
                 tooltip="Next day (→)"
-                data-agent-action="timeline-next-day"
+                data-page-action="timeline-next-day"
                 icon={<ChevronRight />}
                 variant="ghost"
                 size="sm"
@@ -547,7 +547,7 @@ export function TaskTimeline({
                   label="Latest"
                   variant="ghost"
                   size="sm"
-                  data-agent-action="timeline-latest"
+                  data-page-action="timeline-latest"
                   onClick={() => goTo(latest, 1)}
                 />
               )}
@@ -571,7 +571,7 @@ export function TaskTimeline({
                 key={task.id}
                 className="contents"
                 data-timeline-row={task.id}
-                data-agent-action="task-open"
+                data-page-action="task-open"
                 onClick={() => onSelect(task.id)}
               >
                 <div className={`flex min-w-0 items-center gap-1.5 self-stretch ${stacked ? 'pt-1.5' : 'py-0.5'}`}>

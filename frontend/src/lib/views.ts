@@ -51,9 +51,9 @@ export const workspacePath = (id: number) => `/workspaces/${id}`;
 export const epicPath = (id: number) => `/epics/${id}`;
 export const sessionsPagePath = (name: string) => `/sessions/${encodeURIComponent(name)}`;
 
-// The page an unknown page path opens, per browser.
+// The page an unknown page path opens, per browser (the fallback for a new browser tab).
 const PAGE_KEY = 'oodi-page';
-// The page path this browser page showed last, so returning restores the task too.
+// The page path this browser tab showed last, so returning restores the task too.
 const LAST_KEY = 'oodi-last-page';
 
 /** Each page's nav title, also its header's. */
@@ -67,7 +67,7 @@ export const PAGE_TITLES: Record<PageName, string> = {
   usage: 'Usage',
 };
 
-// The path each page showed last in this browser page, so going back restores its task, epic, or workspace.
+// The path each page showed last in this browser tab, so going back restores its task, epic, or workspace.
 const pagePaths = new Map<PageName, string>();
 
 /** Where a page's nav item goes: the path it showed last; Needs you always opens its list, which changes. */
@@ -89,7 +89,7 @@ export function rememberPageRoute(pathname: string, route: PageRoute) {
 /** Whether the page lists tasks: Tasks, and Needs you, its filtered copy. */
 export const isTasksPage = (page: PageName | undefined) => page === 'tasks' || page === 'needs-you';
 
-/** The page path this page showed last, else the last page. */
+/** The page path this browser tab showed last, else the page this browser showed last, else Tasks. */
 export function lastPagePath(): string {
   try {
     const last = sessionStorage.getItem(LAST_KEY);

@@ -159,7 +159,7 @@ const NOT_ACTIONS = [
   'button[aria-haspopup="listbox"]',
   'button[aria-haspopup="dialog"]',
   '[role="switch"]',
-  '[data-agent-filter] button',
+  '[data-page-filter] button',
   '[data-task-agent] button',
   '[data-page-editor] button',
   // The dependency picker is a field: Tab reaches each row's Don't wait for, which Enter presses, as in forms.
@@ -168,13 +168,13 @@ const NOT_ACTIONS = [
   // reach by scrolling the detail (the epic's keys.md).
   '[data-timeline-segment]',
   // A narrow live tile's actions menu: its items are the tile's actions, each with its key.
-  '[data-agent-actions]',
+  '[data-page-actions]',
 ];
 
 /**
  * Assert that every visible button in the pages' shown page carries
- * `data-agent-action` (on itself or the row around it) naming an action in
- * the page's key table (`lib/agentKeys.ts`, through the test hook), so every
+ * `data-page-action` (on itself or the row around it) naming an action in
+ * the page's key table (`lib/pageKeys.ts`, through the test hook), so every
  * button has a key. Buttons matching `exempt` (CSS selectors), and those
  * that are never actions, are skipped. Returns the actions found.
  */
@@ -193,8 +193,8 @@ export async function expectActionKeys(page: Page, { exempt = [] }: { exempt?: s
       for (const button of panel.querySelectorAll<HTMLElement>('button, [role="button"]')) {
         if (!button.checkVisibility() || skip.some((selector) => button.matches(selector))) continue;
         const name = button.getAttribute('aria-label') || button.textContent?.trim() || button.outerHTML.slice(0, 80);
-        const action = button.closest('[data-agent-action]')?.getAttribute('data-agent-action');
-        if (!action) problems.push(`"${name}" has no data-agent-action`);
+        const action = button.closest('[data-page-action]')?.getAttribute('data-page-action');
+        if (!action) problems.push(`"${name}" has no data-page-action`);
         else if (!actions.has(action)) problems.push(`"${name}"'s action ${action} isn't in the page's key table`);
         else found.add(action);
       }
@@ -495,9 +495,9 @@ export async function signInAs(browser: Browser, url: string, member: TeamMember
 
 /** Check the painted outline against every clipping ancestor, including the epic's scrolling grid. */
 export async function expectSectionRing(page: Page, name: string) {
-  const section = page.locator(`[data-agent-section="${name}"]:focus-visible`);
+  const section = page.locator(`[data-page-section="${name}"]:focus-visible`);
   const result = await section.evaluate((el: HTMLElement, name) => {
-    const frame = el.dataset.agentSection === 'usage' ? el.parentElement! : el;
+    const frame = el.dataset.pageSection === 'usage' ? el.parentElement! : el;
     const content = el.firstElementChild!;
     const bounds = () => content.getBoundingClientRect().toJSON();
     const focused = bounds();
@@ -540,7 +540,7 @@ export async function expectSectionRing(page: Page, name: string) {
 
 /** Scroll the epic itself while the outer detail has the keyboard. */
 export async function expectEpicScrollClear(page: Page) {
-  const detail = page.locator('[data-agent-section="detail"]');
+  const detail = page.locator('[data-page-section="detail"]');
   await detail.focus();
   await expectSectionRing(page, 'detail');
   const result = await detail.evaluate((el) => {

@@ -114,7 +114,7 @@ const tileGeometry = (page: Page, pane: string) =>
     const state = tile.querySelector<HTMLElement>('[data-agent-state]');
     const mirror = tile.querySelector<HTMLElement>('[data-agent-mirror]')!.getBoundingClientRect();
     const term = tile.querySelector<HTMLElement>('[data-agent-mirror] .btm-wterm')!.getBoundingClientRect();
-    const buttons = [...tile.querySelectorAll('[data-agent-action], [data-agent-actions]')].filter(
+    const buttons = [...tile.querySelectorAll('[data-page-action], [data-page-actions]')].filter(
       (el) => el.getBoundingClientRect().width > 0,
     );
     return {
@@ -122,7 +122,7 @@ const tileGeometry = (page: Page, pane: string) =>
       mirrorTop: tile.querySelector('[data-agent-mirror]')!.getBoundingClientRect().top - box.top,
       // CHROME_H in PagesView.tsx, which packing reserves, less the terminal's inset.
       chrome: tile.clientHeight - tile.querySelector<HTMLElement>('[data-agent-mirror]')!.offsetHeight,
-      compact: tile.querySelector('[data-agent-actions]') !== null,
+      compact: tile.querySelector('[data-page-actions]') !== null,
       title: title.innerText,
       titleWidth: title.getBoundingClientRect().width,
       // Not truncated: the title's text fits its box.

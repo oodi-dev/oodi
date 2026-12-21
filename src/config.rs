@@ -347,7 +347,7 @@ fn check_keys(keys: &BTreeMap<String, String>) -> Result<(), String> {
     }
 }
 
-/// Validate `[page-keys]`: Agents actions only; shared ones are bound in `[keys]`.
+/// Validate `[page-keys]`: page actions only; shared ones are bound in `[keys]`.
 fn page_keys<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<BTreeMap<String, String>, D::Error> {
@@ -1248,8 +1248,8 @@ impl Default for TasksConfig {
     }
 }
 
-/// `[workspaces]`: isolated worktrees with an agent, created in the Agents
-/// view or with `oodi workspace new`.
+/// `[workspaces]`: isolated worktrees with an agent, created on the Workspaces
+/// page or with `oodi workspace new`.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct WorkspacesConfig {
@@ -5569,17 +5569,17 @@ opencode-args = ["--auto"]"#
         assert!(has(&resolved.binds, "t", "process-view"));
 
         // Clashing overrides: [page-keys] wins over [keys], then the
-        // alphabetically first action.
+        // alphabetically first action: choose-tree over page-usage.
         let file: FileConfig = toml::from_str(
-            "[keys]\npage-live = \"x\"\nsign-out = \"y\"\npage-usage = \"y\"\n\n[page-keys]\nnew-chat = \"x\"\n",
+            "[keys]\npage-live = \"x\"\nchoose-tree = \"y\"\npage-usage = \"y\"\n\n[page-keys]\nnew-chat = \"x\"\n",
         )
         .unwrap();
         let resolved = resolve_binds(&file, ColorMode::Dark);
         assert!(has(&resolved.page_binds, "x", "new-chat"));
         assert!(has(&resolved.binds, "x", "page-live"));
         for binds in [&resolved.binds, &resolved.page_binds] {
-            assert!(has(binds, "y", "page-usage"));
-            assert!(!binds.iter().any(|b| b.action == "sign-out"));
+            assert!(has(binds, "y", "choose-tree"));
+            assert!(!binds.iter().any(|b| b.action == "page-usage"));
         }
         assert_eq!(bind_key("C-M-space"), "C-M- ");
 

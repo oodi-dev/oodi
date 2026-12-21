@@ -928,7 +928,7 @@ try {
   // A narrow tile puts its actions in a menu, a wider one inline: how wide this one packs depends on the
   // terminals' sizes. The card's role makes its buttons presentational.
   const tileMenu = victimTile.locator('button[aria-label="Agent actions"]');
-  const inlineKill = victimTile.locator('button[data-agent-action="agent-kill"]');
+  const inlineKill = victimTile.locator('button[data-page-action="agent-kill"]');
   await poll(async () => (await tileMenu.count()) + (await inlineKill.count()) > 0, {
     message: "the victim's tile never showed its actions",
   });
@@ -1171,7 +1171,7 @@ try {
       }
     }
     for (const tile of await page.locator('[data-agent-tile]').all()) {
-      const action = tile.locator('[data-agent-actions]');
+      const action = tile.locator('[data-page-actions]');
       // Scroll to each row and hit-test the actual button, including the last row.
       await action.click({ trial: true, timeout: 5000 });
       const fits = await tile.evaluate((tile) => {
@@ -1191,7 +1191,7 @@ try {
         return (
           tile.checkVisibility({ opacityProperty: true }) &&
           inside(tile.querySelector<HTMLElement>('[data-agent-title]')!, 40, 1) &&
-          inside(tile.querySelector<HTMLElement>('[data-agent-actions]')!, 28, 28) &&
+          inside(tile.querySelector<HTMLElement>('[data-page-actions]')!, 28, 28) &&
           inside(state, 1, 1) &&
           state.innerText.includes('working') &&
           // A token keeps its filled working dot in view.
@@ -1924,7 +1924,7 @@ try {
   assert(draft.ok, await draft.text());
   const pagesView = page.locator('[data-pages-view]');
   // Wide, the filter sits in the location bar.
-  const filterInput = page.locator(':is([data-pages-view], [data-location-actions]) [data-agent-filter] input');
+  const filterInput = page.locator(':is([data-pages-view], [data-location-actions]) [data-page-filter] input');
   // Focus matches `selector`; else, where it is.
   const focusOn = (selector: string, step: string) =>
     waitForAsync(page, (selector) => !!document.activeElement?.matches(selector), selector, 5000).catch(async () => {
@@ -1934,7 +1934,7 @@ try {
   const viewHasFocus = (step: string) => focusOn('[data-pages-view]', step);
   const filterThenSwitch = async (key: string, query: string, to: RegExp) => {
     await page.keyboard.press('/');
-    await focusOn('[data-agent-filter] input', `/ before prefix ${key}`);
+    await focusOn('[data-page-filter] input', `/ before prefix ${key}`);
     await page.keyboard.type(query);
     await prefixKey(key);
     await page.waitForURL(to);

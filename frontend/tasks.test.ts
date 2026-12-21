@@ -328,7 +328,7 @@ test('only tasks agents work on are animated', () => {
   ).toBe(false);
 });
 
-test('the Agents nav dots: a stage for started, unfinished tasks, moving while agents work', () => {
+test('the Tasks nav dots: a stage for started, unfinished tasks, moving while agents work', () => {
   const plan = { planner: agy, review: null };
   const pr = { ...openPr, status: 'open' as const };
   expect(taskStage(task(1, { phase: 'draft' }))).toBeNull();
@@ -349,7 +349,7 @@ test('the Agents nav dots: a stage for started, unfinished tasks, moving while a
   expect(taskStage(task(1, { steps: [step('plan', false)], attention }))).toBe('plan');
 });
 
-test('the Agents nav dots: running tasks in pipeline order, then blocked ones, in their state shapes', () => {
+test('the Tasks nav dots: running tasks in pipeline order, then blocked ones, in their state shapes', () => {
   const plan = { planner: agy, review: null };
   const { dots, summary } = taskDots([
     task(1, { phase: 'blocked' }),

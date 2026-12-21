@@ -23,7 +23,7 @@ import {
   sectionOf,
   type PageHint,
   type PageKeyTable,
-} from '../lib/agentKeys';
+} from '../lib/pageKeys';
 
 /** A page's keys as the pages take them: its handler and its footer hints. */
 export interface ShownPageKeys {
@@ -58,7 +58,7 @@ export function usePageFocus(root: RefObject<HTMLElement | null>, showList: bool
     // Dialogs keep the section that opened them.
     if (el?.closest(DIALOGS)) return;
     const target = el && root.current?.contains(el) ? el : null;
-    const name = target ? (sectionOf(target)?.dataset.agentSection ?? null) : null;
+    const name = target ? (sectionOf(target)?.dataset.pageSection ?? null) : null;
     const filter = !!target?.matches(`${FILTER_FIELD} input`);
     const editorBar = !!target?.closest('[data-epic-editor]') && !target.closest('[data-page-editor]');
     if (name !== section) setSection(name);
@@ -104,7 +104,7 @@ export interface PageKeys<C> extends ShownPageKeys {
 }
 
 /**
- * Runs a page's key table (`lib/agentKeys.ts`): its key handler, its hints
+ * Runs a page's key table (`lib/pageKeys.ts`): its key handler, its hints
  * for the footer, and the shared confirmation. With `register`, `PagesView`'s
  * footer shows the hints and its keys reach the handler; `publish`
  * shows the table to browser tests.

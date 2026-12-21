@@ -156,7 +156,7 @@ try {
   await dialog.getByRole('button', { name: 'Back' }).click();
   await settled(page);
   assert(existsSync(tree));
-  await page.locator('[data-agent-section="detail"]').focus();
+  await page.locator('[data-page-section="detail"]').focus();
   await page.keyboard.press('m');
   await dialog.getByRole('button', { name: 'Discard and accept' }).click();
   await waitForAsync(page, async () => {

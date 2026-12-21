@@ -310,7 +310,7 @@ try {
   assert.equal(await page.locator('[data-usage-total="Tokens"]').textContent(), '73.9K');
   assert.match((await page.locator('[data-usage-total="Reported cost"]').textContent()) ?? '', /0\.25/);
   await page.keyboard.press('Shift');
-  const usageSection = page.locator('[data-agent-section="usage"]');
+  const usageSection = page.locator('[data-page-section="usage"]');
   for (const width of [500, 900, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     await usageSection.focus();
@@ -337,7 +337,7 @@ try {
   assert(
     await chart.evaluate((el) => {
       const box = el.getBoundingClientRect();
-      const scroller = el.closest('[data-agent-section="usage"]')!;
+      const scroller = el.closest('[data-page-section="usage"]')!;
       const bounds = scroller.getBoundingClientRect();
       return (
         el.matches(':focus-visible') &&

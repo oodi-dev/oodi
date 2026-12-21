@@ -23,7 +23,7 @@ import {
 } from '../lib/agentUsage';
 import { useAgentLimits } from '../hooks/useAgentLimits';
 import { usePageKeys, usePageKeysHost } from '../hooks/usePageKeys';
-import { controlStep, focusSection, sectionStep, tabbables, type PageKeyTable } from '../lib/agentKeys';
+import { controlStep, focusSection, sectionStep, tabbables, type PageKeyTable } from '../lib/pageKeys';
 import { useStore } from '../state/store';
 import { AgentLimitsPanel } from './AgentLimitsPanel';
 
@@ -549,7 +549,7 @@ export function AgentUsageView() {
             <Button
               label="All agents"
               variant="ghost"
-              data-agent-action="usage-agent"
+              data-page-action="usage-agent"
               onClick={() => run('usage-agent', { agentTo: null })}
             />
           )}
@@ -557,7 +557,7 @@ export function AgentUsageView() {
             <Button
               label="All models"
               variant="ghost"
-              data-agent-action="usage-model"
+              data-page-action="usage-model"
               onClick={() => run('usage-model', { modelTo: null })}
             />
           )}
@@ -566,7 +566,7 @@ export function AgentUsageView() {
             value={tokenType}
             onChange={(value) => run('usage-token-type', { tokenTo: value })}
             size="sm"
-            data-agent-action="usage-token-type"
+            data-page-action="usage-token-type"
           >
             {TOKEN_TYPES.map((item) => (
               <SegmentedControlItem key={item.value} value={item.value} label={item.label} />
@@ -577,7 +577,7 @@ export function AgentUsageView() {
             value={minutes}
             onChange={(value) => run('usage-range', { rangeTo: RANGES.findIndex((item) => item.value === value) })}
             size="sm"
-            data-agent-action="usage-range"
+            data-page-action="usage-range"
           >
             {RANGES.map((item) => (
               <SegmentedControlItem key={item.value} value={item.value} label={item.label} />
@@ -648,7 +648,7 @@ export function AgentUsageView() {
                             size="sm"
                             className={model.model === null ? undefined : 'btm-mono'}
                             aria-pressed={model.key === selectedModel?.key}
-                            data-agent-action="usage-model"
+                            data-page-action="usage-model"
                             onClick={() =>
                               run('usage-model', { modelTo: model.key === selectedModel?.key ? null : model.key })
                             }
@@ -695,7 +695,7 @@ export function AgentUsageView() {
                           label={labels.get(pane.pane_id) ?? pane.pane_id}
                           variant="ghost"
                           aria-pressed={pane.pane_id === selectedPane?.pane_id}
-                          data-agent-action="usage-agent"
+                          data-page-action="usage-agent"
                           onClick={() => run('usage-agent', { agentTo: pane.pane_id })}
                         />
                         {paneModelNames(pane).map(({ agent, models: names }) => (
@@ -746,8 +746,8 @@ export function AgentUsageView() {
       className="absolute inset-y-0 -inset-x-4 overflow-auto px-4"
       data-agent-usage={panes.length > 0 || undefined}
       tabIndex={-1}
-      data-agent-section="usage"
-      data-agent-section-tabs
+      data-page-section="usage"
+      data-page-section-tabs
     >
       <AgentLimitsPanel agents={limits} now={now} />
       {body}

@@ -37,7 +37,7 @@ interface Props {
   send: (msg: ClientMessage) => void;
   /** Shows the pane in its window. */
   onGoToPane: (paneId: string) => void;
-  /** The page key table's action for Open window (`data-agent-action`). */
+  /** The page key table's action for Open window (`data-page-action`). */
   openAction?: string;
   /** The page key table's actions for Show the chat and Fit to this screen, which its buttons `run`. */
   chatAction?: string;
@@ -140,7 +140,7 @@ export function TaskAgent({
               label="Show the chat"
               size="sm"
               variant="ghost"
-              data-agent-action={chatAction}
+              data-page-action={chatAction}
               onClick={() => (run && chatAction ? run(chatAction) : useStore.getState().toggleChat(paneId, true))}
             />
           )}
@@ -150,7 +150,7 @@ export function TaskAgent({
               size="sm"
               variant="secondary"
               tooltip="Another viewer set this pane's size"
-              data-agent-action={fitAction}
+              data-page-action={fitAction}
               onClick={() => (run && fitAction ? run(fitAction) : claim.fit())}
             />
           )}
@@ -158,7 +158,7 @@ export function TaskAgent({
             label="Open window"
             size="sm"
             variant="secondary"
-            data-agent-action={openAction}
+            data-page-action={openAction}
             onClick={() => onGoToPane(paneId)}
           />
         </HStack>

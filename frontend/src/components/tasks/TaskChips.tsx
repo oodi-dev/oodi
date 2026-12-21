@@ -64,7 +64,7 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
             as={RouterLink}
             className="max-w-full"
             data-epic-chip={step.label}
-            data-agent-action="epic-task-chip"
+            data-page-action="epic-task-chip"
           >
             <span className="btm-mono">
               {step.label}
@@ -102,7 +102,7 @@ function PaneButton({ pane, onGoToPane }: { pane: PaneChip; onGoToPane: (paneId:
       className="max-w-full"
       data-epic-chip={pane.step.label}
       data-epic-chip-agent={pane.agent ?? undefined}
-      data-agent-action="epic-task-chip"
+      data-page-action="epic-task-chip"
       onClick={() => onGoToPane(pane.step.place.id as string)}
     >
       <span className="btm-mono">{pane.index}</span> {pane.name}

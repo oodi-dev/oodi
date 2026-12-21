@@ -281,9 +281,9 @@ try {
     for (const action of ['Zoom pane', 'Split vertical', 'Editor', 'File browser'])
       assert.equal(await pageKeys.getByText(action, { exact: true }).count(), 0, action);
     await help.getByRole('tab', { name: 'Windows' }).click();
-    const panesKeys = help.getByRole('tabpanel', { name: 'Windows' });
-    await panesKeys.locator('[data-key-group="own"] li', { hasText: 'Zoom pane' }).waitFor();
-    assert.equal(await panesKeys.getByText('Tasks page', { exact: true }).count(), 0);
+    const windowKeys = help.getByRole('tabpanel', { name: 'Windows' });
+    await windowKeys.locator('[data-key-group="own"] li', { hasText: 'Zoom pane' }).waitFor();
+    assert.equal(await windowKeys.getByText('Tasks page', { exact: true }).count(), 0);
     await page.keyboard.press('Escape');
     await help.waitFor({ state: 'detached' });
     // The palette shows this view's keys: none for a window action.

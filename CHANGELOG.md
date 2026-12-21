@@ -25,8 +25,12 @@ actions, saved state, and API types can change in any release.
   window) is `toggle-page`, `panes` (return to window) is `return-to-window`,
   the `agents-*` page actions are `page-*` (`page-tasks`, `page-sessions`, and
   the rest), and `start-view`'s `panes` and `agents` are `window` and `page`.
-  Settings' key groups are **Windows**, **Pages**, and **Shared**. Rename
-  them in your config.toml ([#550](https://github.com/oodi-dev/oodi/pull/550)).
+  Settings' key groups are **Windows**, **Pages**, and **Shared**. Edit the
+  table, action names, and `start-view` value in your config.toml; the old
+  names are config errors. When two actions you set share a key, the
+  alphabetically first still wins, and the new names sort differently (with
+  `choose-tree` and `page-usage` on one key, Go to now wins over Usage), so
+  check such keys ([#550](https://github.com/oodi-dev/oodi/pull/550)).
 - One frame instead of the Panes and Agents views. The side nav is one list
   everywhere: **Go to**, **Needs you**, **Epics**,
   **Tasks**, **Workspaces**, **Sessions**, **Live agents** (was Live panes),

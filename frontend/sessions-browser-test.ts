@@ -79,7 +79,7 @@ const go = (page: Page, route: string) =>
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.getState().navigateFn(route);
   }, route);
-/** Opens the page from the Agents nav. */
+/** Opens the page from the side nav. */
 const openSessions = async (page: Page) => {
   if (!isPagePath(new URL(page.url()).pathname)) await go(page, '/tasks');
   await page.locator('[data-nav-page="sessions"]').click();
@@ -431,7 +431,7 @@ try {
       .locator('[data-session-card]')
       .evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().left));
     assert.equal(new Set(boxes).size, 1, `cards at ${boxes}`);
-    const panel = page.locator('#page-sessions [data-agent-section]');
+    const panel = page.locator('#page-sessions [data-page-section]');
     assert(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the page scrolls sideways');
     // Here too, a closed menu gives the keyboard back.
     const zulu = (await named(page, 'zulu'))!;

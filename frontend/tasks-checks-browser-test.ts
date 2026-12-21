@@ -260,7 +260,7 @@ try {
   await press('Enter');
   await page.waitForURL(/\/tasks\/2$/);
   assert(
-    await page.evaluate(() => !!document.activeElement?.matches('[data-agent-section="detail"]')),
+    await page.evaluate(() => !!document.activeElement?.matches('[data-page-section="detail"]')),
     'Enter focuses the detail',
   );
   const hintLabels = await page

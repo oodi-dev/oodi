@@ -7,7 +7,7 @@ import { CheckboxField } from './FormFields';
 import { KeyHint } from './KeyHint';
 import { dialogSize } from '../lib/dialogSize';
 import { layerTakesEscape } from '../lib/layerEscape';
-import type { ConfirmSpec } from '../lib/agentKeys';
+import type { ConfirmSpec } from '../lib/pageKeys';
 import { describeProgram } from '../lib/workspaces';
 import type { RunningProgram } from '../generated/protocol';
 
@@ -81,7 +81,7 @@ export function ConfirmDialog({
           if (!waiting) onConfirm(on, items ?? undefined);
         }
       }}
-      data-agent-confirm
+      data-page-confirm
     >
       <Layout
         header={<DialogHeader title={spec?.title ?? ''} onOpenChange={(value) => !value && onClose()} />}
