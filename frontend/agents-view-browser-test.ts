@@ -263,7 +263,7 @@ try {
   await page.locator('[data-pane-id] .btm-wterm').first().waitFor();
   const panesBefore = await paneSockets();
   await setOpen(page, true);
-  await page.getByRole('heading', { name: 'No live panes shown' }).waitFor();
+  await page.getByRole('heading', { name: 'No live agents shown' }).waitFor();
   assert.equal(await rows.count(), 4);
   assert.deepEqual(
     await page.$$eval('[data-agent-group]', (lists) => lists.map((list) => list.getAttribute('data-agent-group'))),
@@ -1622,6 +1622,22 @@ try {
       );
     });
   };
+  /** Shows `count` running tasks, each a dot on Tasks. */
+  const runningTasks = async (count: number) => {
+    await page.evaluate(async (count) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.setState({
+        tasks: Array.from({ length: count }, (_, i) => ({
+          id: i + 1,
+          phase: 'running',
+          attention: null,
+          steps: [{ kind: 'implement', launched: true }],
+        })),
+      });
+    }, count);
+    await waitForAsync(page, (n) => document.querySelectorAll('nav [data-task-dot]').length === n, Math.min(count, 16));
+    await settled(page);
+  };
   for (const expand of [true, false]) {
     await expanded(expand);
     await page.setViewportSize({ width: 1150, height: 530 });
@@ -1629,11 +1645,18 @@ try {
     await prefixKey('u');
     await page.waitForURL(/\/usage$/);
     await expectUsageInView();
-    // Task dots grow Views both inside the scroller and pinned above it.
+    // Task dots grow Tasks, above Usage in the scroller.
     for (const height of expand ? [330] : [330, 450]) {
       await page.setViewportSize({ width: 900, height });
       await expectUsageInView();
       assert(await navBody.evaluate((body) => body.scrollTop > 0), 'Usage requires scrolling in a short window');
+      if (!expand) {
+        // Followed while it hasn't been scrolled away from.
+        for (const count of [16, 0]) {
+          await runningTasks(count);
+          await expectUsageInView();
+        }
+      }
       // A reconnect indicator changes the scrollable content height before the user scrolls.
       if (!expand && height === 330) {
         await page.evaluate(async () => {
@@ -1648,19 +1671,7 @@ try {
       assert.equal(await navBody.evaluate((body) => body.scrollTop), 0, 'manual scrolling sticks');
       if (!expand) {
         for (const count of [1, 5, 0]) {
-          await page.evaluate(async (count) => {
-            const { useStore } = await import('/src/state/store.tsx' as string);
-            useStore.setState({
-              tasks: Array.from({ length: count }, (_, i) => ({
-                id: i + 1,
-                phase: 'running',
-                attention: null,
-                steps: [{ kind: 'implement', launched: true }],
-              })),
-            });
-          }, count);
-          await waitForAsync(page, (n) => document.querySelectorAll('nav [data-task-dot]').length === n, count);
-          await settled(page);
+          await runningTasks(count);
           assert.equal(await navBody.evaluate((body) => body.scrollTop), 0, `task dot count ${count} at ${height}px`);
         }
       }

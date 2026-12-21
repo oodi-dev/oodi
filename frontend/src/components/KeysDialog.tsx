@@ -33,7 +33,7 @@ const AGENTS_PAGES = [
 /** Ordered keybinding-help sections, each matching a set of action names. */
 export const KEY_SECTIONS: { title: string; actions: string[] }[] = [
   {
-    title: 'Views',
+    title: 'Navigation',
     actions: ['agents', 'panes', ...AGENTS_PAGES],
   },
   {
@@ -153,7 +153,7 @@ function viewSections(
       ? [
           { title: 'Pages', actions: AGENTS_PAGES },
           ...KEY_SECTIONS.map((section) =>
-            section.title === 'Views'
+            section.title === 'Navigation'
               ? { ...section, actions: section.actions.filter((action) => !AGENTS_PAGES.includes(action)) }
               : section,
           ),
@@ -241,7 +241,7 @@ function ViewKeys({ view, config }: { view: KeyView; config: ClientConfig | null
       {shared.length ? (
         <VStack gap={0} data-key-group="shared">
           <Heading level={3}>Shared actions</Heading>
-          <Text color="secondary">Actions of both views. Each tab shows the keys they have in its view.</Text>
+          <Text color="secondary">Actions of windows and pages. Each tab shows the keys they have there.</Text>
           {shared.map((section) => (
             <KeySectionList key={section.title} section={section} binds={binds} config={config} />
           ))}

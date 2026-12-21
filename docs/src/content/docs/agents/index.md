@@ -168,9 +168,10 @@ The side nav on the left is the same wherever you are, in a window or on a
 page. It lists:
 
 - **Go to**, which opens the session switcher.
-- The pages below, each with a count. **Needs you**'s is amber.
+- The pages below, each but Usage with a count. **Needs you**'s is amber.
 - **Commands**, your [commands](../configuration/commands.md).
-- **Recent**: the tasks and epics you opened last.
+- **Recent**: the tasks and epics you opened last, only while the nav is
+  expanded.
 
 Sessions aren't listed in the nav: they're on the [Sessions](#sessions)
 page, and in **Go to**. A window keeps its address, `/s/<session>/w/<window>`,
@@ -182,8 +183,8 @@ A page has no status bar: it takes the whole height, but for a bar at its
 bottom listing the page's keys; clicking or tapping one presses it. On a
 phone or narrow screen, the **Menu** button at the top left of a page opens
 the nav, and the keys bar is one row you can scroll sideways. Collapsed, the
-nav shows the same items as icons, with **Needs you**'s count on its icon
-and the others' in each item's tooltip.
+nav shows the same items as icons, but not Recent, with **Needs you**'s
+count on its icon and the others' in each item's tooltip.
 
 Dots on **Tasks**, under its icon on the collapsed nav and before its count
 when it's expanded, show your running tasks at a glance: one dot per started
@@ -205,7 +206,7 @@ Only what needs you pulses; the rest holds still, also when a task is ready to
 merge. The item's tooltip and screen reader label count the tasks per stage
 and the blocked ones.
 
-Each page has a count of what it holds that's still open:
+Each page but Usage has a count of what it holds that's still open:
 
 | Page                       | Shows                                                    | Count                       |
 | -------------------------- | -------------------------------------------------------- | --------------------------- |

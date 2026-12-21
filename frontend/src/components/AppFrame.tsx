@@ -4,7 +4,7 @@ import { AppShell } from '@astryxdesign/core/AppShell';
 import { SideNav, useSideNavCollapse } from '@astryxdesign/core/SideNav';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { VStack } from '@astryxdesign/core/Layout';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Settings2, Keyboard, Info, Zap, ZapOff } from 'lucide-react';
 import { useStore } from '../state/store';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
@@ -76,7 +76,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const agentsRoute = parseAgentsPath(location.pathname);
   const agentsTab = agentsRoute?.tab;
   const [pinTop, setPinTop] = useState(true);
-  const [topEl, setTopEl] = useState<HTMLDivElement | null>(null);
+  const [topEl, setTopEl] = useState<HTMLElement | null>(null);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   // The drawer is expanded whatever the saved setting.
   const statusScrolls = collapsed && !drawer ? shortRail : shortNav;
@@ -93,7 +93,9 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
     // Reflow can clamp scrollTop before ResizeObserver runs. Only compare observed
     // sizes. Content below the link can change scrollHeight without a callback.
     const topHeight = () => topEl?.offsetHeight ?? 0;
-    const layout = () => `${scroller.clientHeight}:${topHeight()}`;
+    // The list above Recent: Tasks' dots grow it, moving the link.
+    const list = scroller.querySelector<HTMLElement>('.btm-nav-body > :first-child');
+    const layout = () => `${scroller.clientHeight}:${topHeight()}:${list?.offsetHeight ?? 0}`;
     let lastLayout = layout();
     let lastTop = scroller.scrollTop;
     const onScroll = () => {
@@ -127,6 +129,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
     const observer = new ResizeObserver(measure);
     observer.observe(scroller);
     if (topEl) observer.observe(topEl);
+    if (list) observer.observe(list);
     if (link) {
       scroller.addEventListener('scroll', onScroll);
       window.addEventListener('resize', onResize);
@@ -246,9 +249,9 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
           }
         >
           {account && !accountPinned && (
-            <div ref={setTopEl} className="flex justify-center pb-2">
+            <HStack ref={setTopEl} hAlign="center" paddingBlockEnd={2}>
               {account}
-            </div>
+            </HStack>
           )}
           <div ref={bodyRef} className="btm-nav-body contents">
             <AgentsNav

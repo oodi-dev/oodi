@@ -27,7 +27,8 @@ actions, saved state, and API types can change in any release.
   listed in the nav; open them from Go to or the Sessions page. Tasks carries
   the running-task dots, and the collapsed rail shows the same items as icons.
   Pages drop the `/agents` prefix: `/tasks/12`, `/epics/3`, `/sessions`,
-  `/live`. The phone dock's **Switch session** is now **Go to**.
+  `/live`. The phone dock's **Switch session** is now **Go to**
+  ([#547](https://github.com/oodi-dev/oodi/pull/547)).
 - Task, epic, and agent states show as gray shapes instead of colors: filled
   while working, half filled when ready to merge or accept, a ring when done,
   and a dashed ring for drafts and blocked tasks. Amber is left for what needs

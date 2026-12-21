@@ -939,10 +939,10 @@ export function ConfigPage({ config, send, request }: Props) {
         'startView',
         'Start view',
         [
-          { value: 'panes', label: 'Panes', description: "The last session's panes." },
-          { value: 'agents', label: 'Agents', description: 'Tasks, live panes, and usage.' },
+          { value: 'panes', label: 'Last window', description: "The last session's active window." },
+          { value: 'agents', label: 'Last page', description: 'The page shown last, such as Tasks.' },
         ],
-        'What opens when the address names no session or view.',
+        'What opens when the address names no window or page.',
       ),
       choose('sessionSort', 'Session sort', ordering, 'The order of the session list.'),
       choose(

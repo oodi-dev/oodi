@@ -1870,6 +1870,17 @@ try {
   await connectionDialog.waitFor({ state: 'detached' });
   await resumeContext.close();
 
+  // A retired page link (/agents, no aliases) starts over at /, which opens a window with its dock;
+  // an unknown path under a page's opens a page, whose Menu still reaches the nav.
+  const retired = await context.newPage();
+  await retired.goto(`${url}/agents/tasks/1`);
+  await retired.waitForURL((u) => u.pathname.startsWith('/s/'));
+  await retired.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Menu' }).waitFor();
+  await retired.goto(`${url}/tasks/x`);
+  await retired.waitForURL((u) => /^\/(needs-you|epics|tasks|workspaces|sessions|live|usage)$/.test(u.pathname));
+  await retired.locator('[data-agents-view]').getByRole('button', { name: 'Menu' }).waitFor();
+  await retired.close();
+
   assert.deepEqual(errors, []);
   console.log(
     'PASS mobile key bar, sticky modifiers, kitty encoding, swipes, prefix, narrow layout, viewport, process viewer, switcher, pane search, settings, nav drawer, task agents, pane widgets, popups, pairing, manifest, and quiet reconnects after a resume',

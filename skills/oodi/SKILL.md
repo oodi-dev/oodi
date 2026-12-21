@@ -165,7 +165,7 @@ turn), `idle`, and `unknown`. `--timeout` is in seconds (default
 600, at most 3600); `oodi wait` exits 2 on timeout.
 
 Before assigning work, use `oodi agent-limits` (MCP `agent_limits`) to check
-the same meters as **Agents → Usage**. Each agent's `limits` lists the
+the same meters as the **Usage** page. Each agent's `limits` lists the
 window label, `percent` used, `severity`, and `resets_at` (Unix seconds or
 null). Check `updated_at` (Unix seconds) even when `refreshing` is false.
 An old sample, a missing meter, or `[]` leaves capacity unknown. Choose the

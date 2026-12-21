@@ -423,7 +423,7 @@ export function AgentsView({ route, send, request }: Props) {
   );
   const ordered = useMemo(() => groups.flatMap(([, members]) => members), [groups]);
 
-  // Live panes are opt-in; hidden agents stay in the sidebar without a mirror.
+  // Live tiles are opt-in; hidden agents stay in the sidebar without a mirror.
   const [shownIds, setShownState] = useState<ReadonlySet<string>>(loadShown);
   // Sets which panes of the listed sessions are shown; filtered-out sessions keep theirs.
   const setShown = (ids: Iterable<string>) => {
@@ -1174,7 +1174,7 @@ export function AgentsView({ route, send, request }: Props) {
         (entries.length ? (
           <EmptyState
             icon={<Icon icon={Eye} size="lg" color="secondary" />}
-            title="No live panes shown"
+            title="No live agents shown"
             description="Use an agent's eye button, or select it and press Space, to watch it here."
           />
         ) : (

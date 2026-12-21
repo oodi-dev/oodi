@@ -780,7 +780,7 @@ async fn agent_check(
     } else if agent.supports_telemetry() {
         format!("Chats, tasks, workspaces, plan limits and usage through oodi {program_name}.")
     } else {
-        "Plan limits in the Agents view.".into()
+        "Plan limits on the Usage page.".into()
     };
     let [path] = crate::agent_limits::programs_paths(
         &shell,

@@ -33,7 +33,7 @@ import { WindowThumbnail } from './WindowThumbnail';
 
 interface Props {
   send: (msg: ClientMessage) => void;
-  /** The session the route names (`/agents/sessions/<name>`), selected as it changes. */
+  /** The session the route names (`/sessions/<name>`), selected as it changes. */
   selectedName: string | null;
 }
 

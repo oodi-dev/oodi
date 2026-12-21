@@ -448,7 +448,7 @@ of task dots on the rail's Tasks item). Scrolling the link fully back into view 
 Compare only the observed sizes to distinguish reflow from manual scrolling.
 A reconnect indicator below the link can change the scroll height alone.
 
-Live panes uses `useSelectedRowInView` on the desktop sidebar or the
+Live agents uses `useSelectedRowInView` on the desktop sidebar or the
 narrow list above the mirrors. The session selector scrolls with the rows.
 Showing a mirror or shrinking the list keeps a visible selection in view.
 Scrolling away by hand lasts through unrelated updates. `select` gets a
@@ -458,7 +458,7 @@ or tile arrows reveal the selection even at a boundary. Move focus with
 the selection only if a row already has focus, with `preventScroll` so
 only the list scrolls.
 
-Live panes tiles share one mirror scale (`pack` in `AgentsView.tsx`).
+Live agents tiles share one mirror scale (`pack` in `AgentsView.tsx`).
 Packing reserves at least `MIN_TILE_W` (96 px) per card for the number,
 state and menu. A larger minimum forces narrow areas into extra rows.
 After packing, `widen` reserves the widest cards first and divides the
@@ -468,16 +468,16 @@ Center the mirror in its card and cap its width at the scaled terminal
 width plus both 8 px insets. This lets a tall terminal use the available
 height even when its scaled width is smaller than the insets.
 
-Live panes tiles below 400 px wide put their actions in a menu. Below
+Live agents tiles below 400 px wide put their actions in a menu. Below
 208 px omit the age so the state badge fits. Below 144 px give the first
 row to the number and pane name (session name for an unnamed agent).
 Show the state as plain text beside the 28 px menu. Check the badge's
 inner label for clipping as well as the wrapper. Wait for a fitted split
-before leaving Panes and a visible mirror before measuring the tile.
+before leaving the window and a visible mirror before measuring the tile.
 
 Track focus inside the tile area and clear it on blur. If repacking removes
 the focused control and leaves focus on `<body>`, focus the visible Live
-panes view so Space and i still work on the selected agent. Leave surviving
+agents page so Space and i still work on the selected agent. Leave surviving
 controls, portaled menus, dialogs and chats alone.
 
 Tasks and Needs you share a text filter across layouts. On narrow screens
