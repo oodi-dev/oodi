@@ -342,6 +342,25 @@ in it. The Agents view has its own footer of the page's key hints
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
 first, so its handler gets the key.
 
+`lib/ladder.ts` models the navigation ladder, Epic › Task › Workspace ›
+Window › Pane, as pure functions over the store's epics, tasks, workspaces,
+sessions, and agent panes, for the location bar, Go to, Recent, and the epic
+page. `ladderOf(state)` builds one index per change of those slices. A place
+(`{ kind, id }`) gives its `path` from its highest step (no root step), each
+step's `siblings`, its `children`, and its `parent`. A step has a mono `label`
+(`E38`, `T264`, `W280`, `:dev`, `:dev.1`, or a session's name), a `title`, and
+a `route`. A workspace is one window, so a window a live workspace holds
+resolves to the workspace (`W281 oodi:task-264`), which sits under its task or
+its epic (a planner). Other windows are plain, under their session, even in a
+repo session with task windows. A pane sits under its window's step and is
+numbered in layout order (`paneIdsInOrder`), as display-panes numbers it.
+Children come from the workspace's owner, the same link `path` follows, so
+slices that arrive apart never disagree. A step's menu always includes it. A
+first step's siblings are places of its kind with nothing above them (all
+epics, tasks without an epic, live workspaces without a task or epic, all
+sessions); its parent is its kind's list page with it selected. A pane's route
+is its window's; selecting the pane is up to the caller.
+
 In team mode, `AccountMenu` (avatar and account menu) tops the side nav, in
 `SideNav`'s `header` slot. Without room for the list it moves into the
 scroller with Views (`pinTop`), which measures the two together; the drawer
