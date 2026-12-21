@@ -57,7 +57,8 @@ actions, saved state, and API types can change in any release.
   `E38`, `T264`, `W280`, `:dev`, or `:dev.1`. A task's window counts as the
   task, and a pane once you move to it. The nav shows seven, with the place
   you're at selected, and the collapsed rail shows them as small tags. Go to
-  lists the same places with nothing typed.
+  lists the same places with nothing typed
+  ([#548](https://github.com/oodi-dev/oodi/pull/548)).
 
 ## [0.0.260] - 2026-12-21
 
