@@ -28,8 +28,9 @@ there and to `astryx-theme.test.ts`, which checks all bundled schemes:
   so ("wrap: off").
 
 Go to marks the highlighted option (the input's active descendant) and
-`oodi pick` marks the current list row with a 3px inset line. Hover doesn't
-move the line. In multi-pick, checkmarks still show which values Enter returns.
+`oodi pick` marks the current list row with a 3px inset line.
+Forced colors use an inset outline. Hover leaves the marker in place.
+In multi-pick, checkmarks still show which values Enter returns.
 Recent windows keeps the shortcut outside the `session:window` label and
 truncates the two names independently.
 

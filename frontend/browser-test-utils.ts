@@ -618,4 +618,15 @@ export async function checkPickerSelection(current: Locator, hovered: Locator) {
     colors.add(marker);
   }
   assert.equal(colors.size, 2, 'the marker follows the theme');
+
+  await page.emulateMedia({ forcedColors: 'active' });
+  await settled(page);
+  const outline = (row: Locator) => row.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return [style.outlineStyle, style.outlineWidth, style.outlineOffset];
+  });
+  assert.deepEqual(await outline(current), ['solid', '2px', '-2px']);
+  assert.notDeepEqual(await outline(hovered), ['solid', '2px', '-2px']);
+  await page.emulateMedia({ forcedColors: 'none' });
+  await settled(page);
 }

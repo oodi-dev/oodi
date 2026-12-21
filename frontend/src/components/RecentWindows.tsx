@@ -253,7 +253,7 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
                       <HStack gap={3} vAlign="center" className="min-w-0">
                         {i < 9 && <Kbd keys={String(i + 1)} className="shrink-0" />}
                         <HStack gap={0} className="btm-mono min-w-0 flex-1">
-                          <Text color="secondary" maxLines={1} className="max-w-[45%] shrink-0">
+                          <Text color="secondary" maxLines={1} className="max-w-max flex-[1_0_45%]">
                             {entry.sessionName}
                           </Text>
                           <Text color="secondary">:</Text>

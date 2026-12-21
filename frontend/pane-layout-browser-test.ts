@@ -927,11 +927,14 @@ try {
 
   await page.setViewportSize({ width: 390, height: 700 });
   const { sessionId, windowId } = await shown();
-  for (const [colorScheme, sessionName, windowName] of [
-    ['light', '42', '17'],
-    ['dark', 'long-session-'.repeat(6), 'long-window-'.repeat(6)],
+  for (const [colorScheme, gridCount, sessionName, windowName, sessionCut, windowCut] of [
+    ['light', 4, '42', '17', false, false],
+    ['dark', 1, 'oodi-task-328-picker-selection-work', 'ui', false, false],
+    ['light', 4, '42', 'long-window-'.repeat(6), false, true],
+    ['dark', 4, 'long-session-'.repeat(6), 'long-window-'.repeat(6), true, true],
   ] as const) {
     await setColorScheme(page, colorScheme);
+    await setGridCount(gridCount);
     await command(page, { type: 'rename_session', session_id: sessionId, name: sessionName });
     await command(page, { type: 'rename_window', session_id: sessionId, name: windowName });
     await terminalFocused();
@@ -942,6 +945,10 @@ try {
     const header = recentWindows.locator(`*:has(+ [data-recent-window="${windowId}"])`);
     assert.equal(await header.locator('kbd').textContent(), '1');
     assert.equal(await header.locator('.btm-mono').textContent(), `${sessionName}:${windowName}`);
+    const cuts = await header.locator('.btm-mono').evaluate((label) =>
+      [label.firstElementChild!, label.lastElementChild!].map((name) => name.scrollWidth > name.clientWidth),
+    );
+    assert.deepEqual(cuts, [sessionCut, windowCut], `${sessionName}:${windowName}`);
     assert(await header.evaluate((el) => {
       const key = el.querySelector('kbd')!.getBoundingClientRect();
       const label = el.querySelector('.btm-mono')!;
