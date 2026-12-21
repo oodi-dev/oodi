@@ -762,10 +762,10 @@ impl Codex {
                 out.event(ChatEvent::Permission {
                     request_id: key,
                     title: "Grant more access".into(),
-                    detail: params["reason"]
-                        .as_str()
-                        .map(str::to_owned)
-                        .or_else(|| Some(permissions.to_string())),
+                    detail: Some(match params["reason"].as_str() {
+                        Some(reason) => format!("{permissions}\n\n{reason}"),
+                        None => permissions.to_string(),
+                    }),
                     tool_call_id: item,
                     options: vec![
                         PermissionOption {
@@ -3094,6 +3094,41 @@ mod tests {
             .answer(request_id, Answer::default(), &mut out)
             .is_err());
         assert_eq!(out.writes.len(), 1);
+    }
+
+    #[test]
+    fn permission_reason_keeps_the_requested_access_visible() {
+        let mut codex = Codex::new(Options::default());
+        let mut out = Out::default();
+        let permissions = json!({"fileSystem": {"write": ["/tmp/output"]}});
+        codex.on_request(
+            json!(7),
+            "item/permissions/requestApproval",
+            &json!({"permissions": permissions, "reason": "Save the report"}),
+            &mut out,
+        );
+        let ChatEvent::Permission {
+            request_id, detail, ..
+        } = &out.events[0]
+        else {
+            panic!()
+        };
+        assert_eq!(detail, &Some(format!("{permissions}\n\nSave the report")));
+        let request_id = request_id.clone();
+        codex
+            .answer(
+                &request_id,
+                Answer {
+                    option_id: Some("turn".into()),
+                    ..Answer::default()
+                },
+                &mut out,
+            )
+            .unwrap();
+        assert_eq!(
+            out.writes,
+            [json!({"id": 7, "result": {"permissions": permissions, "scope": "turn"}})]
+        );
     }
 
     #[test]
