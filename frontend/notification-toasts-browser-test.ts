@@ -640,6 +640,33 @@ try {
     await page.close();
   });
 
+  // Use a terminal before the chat scenarios switch the shared session to a single card.
+  await step('a visible replacement gets a fresh timer without resetting its neighbor', async () => {
+    const page = await open(false, true);
+    await page.bringToFront();
+    assert(await page.evaluate(() => document.hasFocus() && !document.hidden));
+    const update = (message: string) =>
+      page.evaluate(async (message) => {
+        const { showNotification } = await import('/src/lib/notifications.ts' as string);
+        if (message === 'Original') showNotification({ level: 'info', message: 'Neighbor' });
+        showNotification({ level: 'info', id: 'progress', message });
+      }, message);
+    await update('Original');
+    await toasts(page).getByText('Original').waitFor();
+    await settled(page);
+    assert.deepEqual(await toasts(page).allTextContents(), ['Neighbor', 'Original']);
+    await page.clock.fastForward(3000);
+    await update('Replacement');
+    await toasts(page).getByText('Replacement').waitFor();
+    await settled(page);
+    await page.clock.fastForward(2500);
+    await toasts(page).getByText('Neighbor').waitFor({ state: 'detached', timeout: 2000 });
+    assert.deepEqual(await toasts(page).allTextContents(), ['Replacement']);
+    await page.clock.fastForward(3000);
+    await toasts(page).first().waitFor({ state: 'detached', timeout: 2000 });
+    await page.close();
+  });
+
   for (const phone of [false, true]) {
     await step(`bursts clear Settings, chat and page actions on ${phone ? 'phone' : 'desktop'}`, async () => {
       const page = await open(phone);
@@ -720,31 +747,6 @@ try {
       await page.close();
     });
   }
-
-  await step('a visible replacement gets a fresh timer without resetting its neighbor', async () => {
-    const page = await open(false, true);
-    await page.bringToFront();
-    assert(await page.evaluate(() => document.hasFocus() && !document.hidden));
-    const update = (message: string) =>
-      page.evaluate(async (message) => {
-        const { showNotification } = await import('/src/lib/notifications.ts' as string);
-        if (message === 'Original') showNotification({ level: 'info', message: 'Neighbor' });
-        showNotification({ level: 'info', id: 'progress', message });
-      }, message);
-    await update('Original');
-    await toasts(page).getByText('Neighbor').waitFor();
-    await settled(page);
-    await page.clock.fastForward(3000);
-    await update('Replacement');
-    await toasts(page).getByText('Replacement').waitFor();
-    await settled(page);
-    await page.clock.fastForward(2500);
-    await toasts(page).getByText('Neighbor').waitFor({ state: 'detached', timeout: 2000 });
-    assert.deepEqual(await toasts(page).allTextContents(), ['Replacement']);
-    await page.clock.fastForward(3000);
-    await toasts(page).first().waitFor({ state: 'detached', timeout: 2000 });
-    await page.close();
-  });
 
   await step('only visible, attended info toasts expire', async () => {
     const away = await open(true);
