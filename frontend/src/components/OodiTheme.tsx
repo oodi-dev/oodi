@@ -3,7 +3,7 @@ import { Theme } from '@astryxdesign/core/theme';
 import type { Theme as TerminalTheme } from '../state/types';
 import { ToastLayer } from './ToastLayer';
 import { useStore } from '../state/store';
-import { STARTUP_THEME } from '../state/startupTheme';
+import { STARTUP_THEME, STARTUP_DISPLAY } from '../state/startupTheme';
 import { getAnimations, getTerminalFontFamily } from '../state/configDefaults';
 import { createOodiTheme, terminalColorMode } from '../lib/astryx-theme';
 
@@ -23,8 +23,8 @@ export function useTerminalPalette(): TerminalTheme {
 export function OodiTheme({ children }: { children: ReactNode }) {
   const effective = useEffectiveConfig();
   const palette = useTerminalPalette();
-  const family = getTerminalFontFamily(effective);
-  const animations = getAnimations(effective);
+  const family = effective ? getTerminalFontFamily(effective) : STARTUP_DISPLAY.fontFamily;
+  const animations = effective ? getAnimations(effective) : STARTUP_DISPLAY.animations;
   const scheme = effective?.color_palette;
   const theme = useMemo(
     () => createOodiTheme(palette, family, animations, scheme),

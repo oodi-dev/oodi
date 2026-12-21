@@ -37,7 +37,7 @@ import { ShaderWallpaper, WallpaperImage } from './components/ShaderWallpaper';
 import { ConfigPage } from './components/ConfigPage';
 import { NotificationToasts } from './components/NotificationToasts';
 import { KeyOverlay } from './components/KeyOverlay';
-import { STARTUP_THEME } from './state/startupTheme';
+import { STARTUP_THEME, STARTUP_DISPLAY } from './state/startupTheme';
 import {
   getAnimations,
   getDesktopBackgroundOpacity,
@@ -422,8 +422,8 @@ export function App() {
   }, [desktopVersion, serverVersion]);
 
   useEffect(() => {
-    const family = getTerminalFontFamily(effectiveConfig);
-    const weight = String(getTerminalFontWeight(effectiveConfig));
+    const family = effectiveConfig ? getTerminalFontFamily(effectiveConfig) : STARTUP_DISPLAY.fontFamily;
+    const weight = String(effectiveConfig ? getTerminalFontWeight(effectiveConfig) : STARTUP_DISPLAY.fontWeight);
     document.documentElement.style.setProperty('--oodi-font', `"${family}", monospace`);
     document.documentElement.style.setProperty('--oodi-font-weight', weight);
   }, [effectiveConfig?.terminal?.fontFamily, effectiveConfig?.terminal?.fontWeight]);
