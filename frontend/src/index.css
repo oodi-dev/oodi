@@ -850,6 +850,15 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   }
 }
 
+/* Page bars have 4px for the focus ring. Window controls fill the bar. */
+[data-location-bar='page'] {
+  --focus-outline-offset: 2px;
+}
+
+[data-location-bar='window'] {
+  --focus-outline-offset: calc(-1 * var(--focus-outline-width));
+}
+
 /* A list clips its rows' sides, so their focus outline is drawn inside them. */
 .astryx-list-item {
   outline-offset: calc(-1 * var(--focus-outline-width));
