@@ -79,8 +79,14 @@ const shot = async (page: Page, name: string) => {
 const openMenu = async (page: Page, crumb: string) => {
   await trail(page).locator(`[data-location-crumb="${crumb}"] button`).click();
   const menu = page.getByRole('menu');
-  await page.locator('[role="menu"]:focus-within').waitFor();
+  await menu.waitFor();
   return menu;
+};
+const escapeMenu = async (menu: Locator) => {
+  const page = menu.page();
+  await page.locator('[role="menu"]:focus-within').waitFor();
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
 };
 const prefix = async (page: Page, key: string) => {
   await page.keyboard.press('Control+a');
@@ -404,8 +410,7 @@ try {
     const ancestor = await openMenu(page, `epic:${epic.id}`);
     await ancestor.getByRole('menuitem', { name: 'Open Tasks' }).waitFor();
     assert.equal(await ancestor.locator('kbd').count(), 0);
-    await page.keyboard.press('Escape');
-    await ancestor.waitFor({ state: 'hidden' });
+    await escapeMenu(ancestor);
     await page.locator('[data-pages-view]').focus();
     await prefix(page, '>');
     const menu = page.getByRole('menu');
@@ -529,15 +534,12 @@ try {
     const task = await openMenu(page, `task:${taskId}`);
     await task.getByRole('menuitem', { name: /Open the epic/ }).waitFor();
     assert.equal(await task.locator('kbd').count(), 0);
-    await page.keyboard.press('Escape');
-    await task.waitFor({ state: 'hidden' });
+    await escapeMenu(task);
     await page.locator('[data-pane-id]:visible').first().click();
     await prefix(page, '>');
     const menu = page.getByRole('menu');
     await menu.getByRole('menuitem', { name: /Open the task/ }).locator('kbd').last().waitFor();
-    await page.locator('[role="menu"]:focus-within').waitFor();
-    await page.keyboard.press('Escape');
-    await menu.waitFor({ state: 'hidden' });
+    await escapeMenu(menu);
     await prefix(page, 'Backspace');
     await page.waitForURL(new RegExp(`/tasks/${taskId}$`));
     return pathToWindow;
