@@ -190,7 +190,7 @@ task rows' chips on the epic page (`TaskListRow`'s `chips`, which also wrap
 in a row narrower than 42rem, a container query, as beside a planner), and
 `RepoField`, whose example is also shorter there. Browser tests measure
 these at 390 and 320px (`session-switcher-browser-test.ts`,
-`agents-forms-browser-test.ts`).
+`agents-forms-browser-test.ts`, `epics-browser-test.ts`).
 
 Narrow screens and phones (`PHONE_QUERY`: a narrow or short touchscreen) get
 only the active pane in `SessionPane`, a local zoom, with `PaneMinimap` to

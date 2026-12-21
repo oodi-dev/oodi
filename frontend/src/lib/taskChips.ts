@@ -1,4 +1,4 @@
-import type { PaneSnapshot, TaskView as Task } from '../generated/protocol';
+import type { TaskView as Task } from '../generated/protocol';
 import { agentGroup, type AgentGroup } from './agentGroups';
 import { ladderOf, type LadderState, type Step } from './ladder';
 import { paneRole, taskGroup } from './tasks';
@@ -21,17 +21,14 @@ export interface TaskChips {
 /** A task's chips, from the ladder; `withPanes` lists its windows' panes. */
 export function taskChips(state: LadderState, task: Task, withPanes: boolean): TaskChips {
   const ladder = ladderOf(state);
-  const panes = new Map<string, PaneSnapshot>();
-  if (withPanes)
-    for (const session of state.allSessions)
-      for (const win of session.windows) for (const pane of win.panes) panes.set(pane.id, pane);
   const workspaces = ladder.children({ kind: 'task', id: task.id }).map((step) => {
     // Only a workspace with a window has panes; its step is then mono (`oodi:task-264`).
     if (!withPanes || !step.mono) return { step, panes: [] };
     const ws = state.workspaces.find((w) => w.id === step.place.id) ?? null;
+    const panes = state.allSessions.flatMap((s) => s.windows).find((w) => w.id === ws?.window_id)?.panes ?? [];
     const chips = ladder.children(step.place).map((pane, index): PaneChip => {
       const { role } = paneRole(task, ws, pane.place.id as string);
-      const status = pane.agent ? panes.get(pane.place.id as string)?.agent_status : undefined;
+      const status = pane.agent ? panes.find((p) => p.id === pane.place.id)?.agent_status : undefined;
       return {
         step: pane,
         index,
