@@ -138,6 +138,44 @@ try {
     await terminalFocused('bravo');
   });
 
+  await step('the preview frames the active pane in the active line gray, not blue', async () => {
+    await openSwitcher();
+    const frame = dialog.locator('[data-thumbnail-active]');
+    await frame.waitFor();
+    const { border, expected, blue, ratio } = await frame.evaluate(async (el) => {
+      const { activeLineColor, contrastRatio } = await import('/src/lib/astryx-theme.ts' as string);
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const theme = useStore.getState().config.theme;
+      const hex = (color: string) => {
+        const probe = document.createElement('div');
+        probe.style.color = color;
+        document.body.append(probe);
+        const rgb = getComputedStyle(probe).color.match(/\d+/g)!.slice(0, 3);
+        probe.remove();
+        return `#${rgb.map((v) => Number(v).toString(16).padStart(2, '0')).join('')}`;
+      };
+      const border = hex(getComputedStyle(el).borderTopColor);
+      // The first opaque fill behind the frame.
+      let under = el.parentElement!;
+      while (getComputedStyle(under).backgroundColor.match(/[\d.]+/g)?.[3] !== undefined) {
+        under = under.parentElement!;
+      }
+      const fill = hex(getComputedStyle(under).backgroundColor);
+      return {
+        border,
+        expected: hex(activeLineColor(theme)),
+        blue: hex(theme.blue),
+        ratio: contrastRatio(border, fill) as number,
+      };
+    });
+    assert.equal(border, expected);
+    assert.notEqual(border, blue);
+    assert(ratio >= 3, `frame contrast on the dialog is ${ratio.toFixed(2)}`);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await terminalFocused('bravo');
+  });
+
   await step('reopening after expanding a session starts collapsed on the attached one', async () => {
     await openSwitcher();
     await page.keyboard.press('ArrowDown');

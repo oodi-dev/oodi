@@ -176,14 +176,19 @@ function frameFills({ background, surface, foreground, states }: ReturnType<type
 const activeLines = new WeakMap<Theme, string>();
 
 /**
- * The active pane's top line and the current window tab's underline: the text
- * color, quieter, at 3:1 on the panes and on the bars, hovered and pressed.
+ * The active pane's top line, the current window tab's underline, and the
+ * active pane's frame in window thumbnails: the text color, quieter, at 3:1 on
+ * the panes, on dialogs, and on the bars, hovered and pressed.
  */
 export function activeLineColor(palette: Theme): string {
   let line = activeLines.get(palette);
   if (line === undefined) {
     const base = baseColors(palette);
-    line = readableColor(mix(base.foreground, base.background, 0.35), [base.background, ...frameFills(base)], 3);
+    line = readableColor(
+      mix(base.foreground, base.background, 0.35),
+      [base.background, base.popover, ...frameFills(base)],
+      3,
+    );
     activeLines.set(palette, line);
   }
   return line;
