@@ -62,8 +62,6 @@ export interface ChromePalette {
   accent: string;
   /** Ink color for text/icons sitting on an accent fill. */
   accentInk: string;
-  /** Faint accent halo for glow rings / shadows. */
-  accentGlow: string;
   /** Warm accent for the prefix indicator. */
   warn: string;
   /** Ink color for text on the warm fill. */
@@ -110,7 +108,6 @@ export function chromePalette(theme: Theme | null): ChromePalette {
   return {
     accent,
     accentInk: bodyBg,
-    accentGlow: withAlpha(accent, 0.2),
     warn: t.yellow,
     warnInk: bodyBg,
     zoom: t.magenta,

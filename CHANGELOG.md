@@ -20,6 +20,8 @@ actions, saved state, and API types can change in any release.
   line and the current window tab's underline are a quiet gray from the
   theme's text color instead of blue; a zoomed pane keeps its magenta line
   ([#540](https://github.com/oodi-dev/oodi/pull/540)).
+- The session switcher's preview frames the active pane in that same gray
+  instead of blue ([#543](https://github.com/oodi-dev/oodi/pull/543)).
 
 ## [0.0.260] - 2026-12-21
 

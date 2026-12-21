@@ -1,5 +1,8 @@
 import type { ClientConfig, SessionState } from '../state/types';
+import { activeLineColor } from '../lib/astryx-theme';
 import { chromePalette, withAlpha } from '../lib/chrome-colors';
+import { STARTUP_THEME } from '../state/startupTheme';
+import { useStore } from '../state/store';
 import { computeRectsAndDividers } from '../state/layout';
 import { MirrorPane } from './MirrorPane';
 
@@ -14,7 +17,7 @@ interface Props {
   c: ReturnType<typeof chromePalette>;
   terminalConfig?: ClientConfig | null;
   activePaneId?: string | null;
-  /** How the active pane stands out: an accent border, or dimming the others. */
+  /** How the active pane stands out: the active line's gray border, or dimming the others. */
   activeIndicator?: 'border' | 'dim';
   hoveredPaneId?: string | null;
   onHoveredPaneChange?: (paneId: string | null) => void;
@@ -42,13 +45,15 @@ export function WindowThumbnail({
     EMPTY_RATIOS,
   );
   const interactive = onSelectPane !== undefined;
+  const activeLine = activeLineColor(useStore((s) => s.config?.theme) ?? STARTUP_THEME);
 
   return (
     <>
       {rects.map((r) => {
         const isActive = r.paneId === activePaneId && activeIndicator === 'border';
         const isDimmed = activeIndicator === 'dim' && activePaneId !== null && r.paneId !== activePaneId;
-        const isHovered = r.paneId === hoveredPaneId;
+        // The active pane keeps its frame on hover.
+        const isHovered = r.paneId === hoveredPaneId && !isActive;
         return (
           <div
             key={r.paneId}
@@ -68,6 +73,7 @@ export function WindowThumbnail({
             }}
           >
             <div
+              data-thumbnail-active={isActive ? '' : undefined}
               style={{
                 position: 'absolute',
                 inset: 'min(3px, 5cqmin)',
@@ -77,13 +83,11 @@ export function WindowThumbnail({
                 padding: 'min(4px, 10cqmin)',
                 borderRadius: 'var(--radius-inner)',
                 border: `${isActive || isHovered ? 1.5 : 1}px solid ${
-                  isHovered ? c.warn : isActive ? c.accent : c.borderDim
+                  isHovered ? c.warn : isActive ? activeLine : c.borderDim
                 }`,
                 boxShadow: isHovered
                   ? `0 0 0 1px ${withAlpha(c.warn, 0.22)}, 0 0 18px ${withAlpha(c.warn, 0.14)}`
-                  : isActive
-                    ? `0 0 18px ${c.accentGlow}`
-                    : undefined,
+                  : undefined,
                 background: isHovered ? withAlpha(c.warn, 0.07) : withAlpha(c.bodyBg, 0.6),
                 opacity: isDimmed ? 0.6 : undefined,
                 transition: animations
