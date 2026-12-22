@@ -116,6 +116,17 @@ network samples for all its readers outside React, so the history survives the
 nav's remounts. With no reader, as while the mobile drawer is closed, the socket
 closes and the history pauses.
 
+At 480–759px high, the expanded sidebar keeps CPU, memory, disk and
+network readings in one row with the same accessible details and tooltips.
+The page links use Astryx's small size. Recent keeps its 32px rows.
+At 600px high, five full rows fit above the fade. With the team account
+pinned, shorten the fade to 8px to keep four full rows visible. Below
+480px the full meters scroll with the list. In drawers at least 600px wide
+and at most 500px high, pages and Recent share a scroller in two columns.
+The drawer enables footer and meter tooltips on a pointer press, pointer
+movement or keypress. Opening under a stationary pointer leaves them
+closed. A first tap on a meter still reveals its details.
+
 Icon buttons take a `tooltip`, with the key if one does the same (`Close (Esc)`),
 except the phone controls. A button shows `isLoading` while its own request runs,
 which keeps its width and focus and ignores presses. `isDisabled` is for other
@@ -500,11 +511,13 @@ mounted behind a `TabList` while it's open, start over on each opening, and
 a submitting form keeps the dialog on it and open. Only windows have the app footer
 (status bar on narrow screens, key bar on touch screens, `PhoneDock`); on narrow
 screens a page's header has its title, actions, and a Menu button for the nav
-drawer, which hands the keyboard to the page picked in it. Wider, the location
-bar shows them. Pages have their own footer of the page's key hints
+drawer, which hands the keyboard to the page picked in it. On wider screens, the
+location bar shows the title and actions. Pages have their own footer of the page's key hints
 (`data-page-hints`), which wrap, or scroll in one row wherever the nav is
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
-first, so its handler gets the key.
+first, so its handler gets the key. After drawer dismissal, move focus from
+Menu to the page before sending the key. Preserve focus within an active
+page section for section shortcuts.
 
 `lib/ladder.ts` models the navigation ladder, Epic › Task › Workspace ›
 Window › Pane, as pure functions over the store's epics, tasks, workspaces,
@@ -635,7 +648,9 @@ remount the focused one; if Members goes while focused, the first item takes
 over.
 
 In `AppFrame`, changing the page, resizing the window or toggling the
-sidebar reveals the selected link. Keep following it as the account and the
+sidebar reveals the selected link. Give a focused Recent link priority
+during resize so it stays visible across drawer column changes.
+Keep following the selected link as the account and the
 status move in or out of the scroller. Scroll padding clears both fades. Scrolling
 away suspends tracking through background changes (including extra rows
 of task dots on the rail's Tasks item). Scrolling the link fully back into view resumes it.
