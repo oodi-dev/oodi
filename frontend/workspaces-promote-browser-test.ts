@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { expectActionKeys, focusName, hasFocus, launchBrowser, pickIn, poll, pressKey, settled, step, tabToIn, waitForAsync } from './browser-test-utils';
+import { expectActionKeys, focusName, hasFocus, launchBrowser, pickIn, poll, pressKey, settled, step, tabToIn, testBinary, waitForAsync } from './browser-test-utils';
 import type { TaskView, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -274,7 +274,7 @@ try {
     const pane = ws.agent!.pane_id!;
     const hold = path.join(agents, 'hold-implementer');
     writeFileSync(hold, '');
-    const oodi = path.resolve(import.meta.dir, '..', process.env.CARGO_TARGET_DIR ?? 'target', 'debug', 'oodi');
+    const oodi = testBinary();
     const output = execFileSync(oodi, ['workspace', 'promote', '1', '--title', 'Again'], {
       env: { ...process.env, OODI_PANE_ID: '', OODI_API_URL: process.env.OODI_TEST_BACKEND_URL ?? url },
       encoding: 'utf8',

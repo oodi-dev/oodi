@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { launchBrowser, settled, waitForAsync, writeConfig } from './browser-test-utils';
+import { launchBrowser, settled, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
 
 const { OODI_AUTH_TOKEN, OODI_TEST_URL, OODI_TEST_AGENTS } = process.env;
 assert(OODI_AUTH_TOKEN && OODI_TEST_URL && OODI_TEST_AGENTS);
@@ -171,7 +171,7 @@ try {
 
   // After reporting, the fake chat matches “resolve questions” in the researcher's follow-up.
   await page.setViewportSize({ width: 1440, height: 900 });
-  const id = execFileSync(path.join(import.meta.dir, '..', 'target', 'debug', 'oodi'),
+  const id = execFileSync(testBinary(),
     ['task', 'create', 'Compare ' + 'long-title-'.repeat(10), 'Check evidence.', '--repo', repo, '--report', '--interface=chat',
       '--implementer=claude', '--review=claude,fixer=implementer'],
     { encoding: 'utf8', env: { ...process.env, OODI_API_URL: process.env.OODI_TEST_BACKEND_URL } }).trim();

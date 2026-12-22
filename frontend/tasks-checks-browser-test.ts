@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { expectActionKeys, expectPageHints, launchBrowser, poll, pressKey, settled, waitForAsync, writeConfig } from './browser-test-utils';
+import { expectActionKeys, expectPageHints, launchBrowser, poll, pressKey, settled, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const backend = process.env.OODI_TEST_BACKEND_URL ?? url;
@@ -521,7 +521,7 @@ try {
 
   // The dependent implementer reads the accepted Markdown from its own pane.
   const cli = (...args: string[]) =>
-    execFileSync(path.join(import.meta.dir, '..', 'target', 'debug', 'oodi'), args, {
+    execFileSync(testBinary(), args, {
       env: { ...process.env, OODI_API_URL: backend }, encoding: 'utf8',
     }).trim();
   writeFileSync(path.join(gh, 'pr', 'pass'), '');

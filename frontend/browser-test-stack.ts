@@ -30,13 +30,18 @@
  * `openvscode-server`, and Chrome/Chromium first on the server's `PATH`, each
  * appending its name and arguments to `OODI_TEST_SURFACES` (a file) and
  * failing, so tests can check that nothing ran them.
+ * A `// browser-test-stack: built-ui` line, for a file that loads the UI from a
+ * backend instead of Vite, builds this worktree's UI for `OODI_TEST_ASSETS`.
  *
- * Usage: bun browser-test-stack.ts [--jobs N] [--shard I/N] [--repeat N] <test.ts>...
+ * Usage: bun browser-test-stack.ts [--jobs N] [--shard I/N] [--repeat N] [--fresh-backend] <test.ts>...
  * `--jobs` runs that many files at once (default `OODI_TEST_JOBS`, else 1 in
  * CI and up to 4 by core count elsewhere), printing each file's output when it
  * ends. `--repeat N` runs each file N times, each on a fresh stack, and prints
  * per-file pass counts. `--shard I/N` balances estimated durations across N
- * shards, spreading each file's repeats across them.
+ * shards, spreading each file's repeats across them. The backend comes from
+ * browser-test-backend.ts, which reuses one built from the same inputs.
+ * `--fresh-backend` or `OODI_TEST_FRESH_BACKEND=1` rebuilds it. Tests get its
+ * path as `OODI_TEST_BINARY` (`testBinary` in `browser-test-utils.ts`).
  *
  * Only scripts/test-browser-port.ts sets OODI_TEST_VITE_PORT. It's the
  * preferred Vite port, skipped if either loopback address is busy.
@@ -63,6 +68,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { installEpicTrash } from './browser-epic-trash';
+import { acquireBackend, Interrupted, type Backend } from './browser-test-backend';
 import { baseEnv, claimed, claimPort, makeXdg, probePort } from './browser-stack-env';
 import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
@@ -74,7 +80,7 @@ const root = path.dirname(frontend);
 
 function usage(message?: string): never {
   if (message) console.error(message);
-  console.error('usage: bun browser-test-stack.ts [--jobs N] [--shard I/N] [--repeat N] <test.ts>...');
+  console.error('usage: bun browser-test-stack.ts [--jobs N] [--shard I/N] [--repeat N] [--fresh-backend] <test.ts>...');
   process.exit(2);
 }
 
@@ -83,11 +89,13 @@ let jobs =
   (process.env.CI ? 1 : Math.min(4, Math.max(1, Math.floor(availableParallelism() / 4))));
 let shard = { index: 1, count: 1 };
 let repeat = 1;
+let freshBackend = process.env.OODI_TEST_FRESH_BACKEND === '1';
 let tests: string[] = [];
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--jobs') jobs = Number(args[++i]);
   else if (args[i] === '--repeat') repeat = Number(args[++i]);
+  else if (args[i] === '--fresh-backend') freshBackend = true;
   else if (args[i] === '--shard') {
     const match = /^(\d+)\/(\d+)$/.exec(args[++i] ?? '');
     if (!match) usage();
@@ -547,16 +555,47 @@ const temp = mkdtempSync(path.join(tmpdir(), 'oodi-browser-test-'));
 // Vite's dependency cache is shared, so it's built once before stacks start.
 const optimizeLog = path.join(temp, 'vite-optimize.log');
 const optimize = start('bunx', ['vite', 'optimize'], { cwd: frontend, env: baseEnv(), log: optimizeLog });
-const build = start('cargo', ['build'], { cwd: root, env: process.env });
-const [built, optimized] = await Promise.all([exited(build), exited(optimize)]);
-live.delete(build);
+const backendDir = path.join(temp, 'backend');
+const [acquired, optimized] = await Promise.all([
+  acquireBackend({
+    root,
+    dir: backendDir,
+    fresh: freshBackend,
+    track: (child) => {
+      live.add(child);
+      child.once('close', () => live.delete(child));
+    },
+    interrupted: () => interrupted,
+  }).catch((error): Backend | undefined => {
+    if (!(error instanceof Interrupted)) console.error(String(error));
+  }),
+  exited(optimize),
+]);
 live.delete(optimize);
-if (built !== 0) process.exit(1);
+if (!acquired) process.exit(1);
 if (optimized !== 0) {
   console.error(readFileSync(optimizeLog, 'utf8'));
   process.exit(1);
 }
-const binary = path.resolve(root, process.env.CARGO_TARGET_DIR ?? 'target', 'debug', 'oodi');
+const { binary, source: backendSource } = acquired;
+
+let builtUi: Promise<string> | undefined;
+/** This worktree's production UI, built once per run. */
+function buildUi() {
+  return (builtUi ??= (async () => {
+    const out = path.join(temp, 'ui');
+    const log = path.join(temp, 'vite-build.log');
+    const build = start('bunx', ['vite', 'build', '--outDir', out, '--emptyOutDir'], {
+      cwd: frontend,
+      env: baseEnv(),
+      log,
+    });
+    const code = await exited(build);
+    live.delete(build);
+    if (code !== 0) throw new Error(`vite build failed\n${readFileSync(log, 'utf8')}`);
+    return out;
+  })());
+}
 
 type Result = { file: string; run: number; ok: boolean; step?: string };
 const results: Result[] = [];
@@ -610,6 +649,11 @@ async function runFile(index: number, entry: Run, retry = false): Promise<void> 
   let code: number;
   let error = '';
   try {
+    // A backend built in the worktree serves its frontend/dist, which Cargo just built.
+    const assets =
+      backendSource !== 'worktree' && /^\/\/ browser-test-stack: built-ui$/m.test(source)
+        ? await buildUi()
+        : undefined;
     const epicTrash =
       process.platform === 'darwin' && name === 'epics-browser-test' && process.env.OODI_TEST_NATIVE_EPIC_TRASH !== '1'
         ? installEpicTrash(dir).bin
@@ -624,6 +668,8 @@ async function runFile(index: number, entry: Run, retry = false): Promise<void> 
           env: {
             ...process.env,
             OODI_TEST_URL: url,
+            OODI_TEST_BINARY: binary,
+            OODI_TEST_ASSETS: assets,
             OODI_TEST_EPIC_TRASH: epicTrash,
             OODI_TEST_BACKEND_URL: backendUrl,
             OODI_AUTH_TOKEN: token,
@@ -730,6 +776,8 @@ await Promise.all(
   }),
 );
 
+// Failed stacks keep their logs, not a backend.
+if (backendSource !== 'worktree') rmSync(path.join(backendDir, 'oodi'), { force: true });
 const failed = results.filter((result) => !result.ok);
 if (repeat > 1) {
   console.log('\nRuns per file:');

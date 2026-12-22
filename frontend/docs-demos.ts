@@ -30,7 +30,7 @@ import {
 import { homedir, tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { waitForAsync } from './browser-test-utils';
+import { testBinary, waitForAsync } from './browser-test-utils';
 import { createPlayground, stackCli } from './demo-playground';
 
 const url = process.env.OODI_TEST_URL!;
@@ -52,7 +52,7 @@ if (demo === 'editor')
 const { repo, router, site, ...playground } = createPlayground();
 // Resolved, as shells report it: /tmp is a link on macOS.
 const home = realpathSync(playground.home);
-const oodi = stackCli(root, configHome, token);
+const oodi = stackCli(configHome, token);
 const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 
 // Shells, including those the demos open, read this: a short prompt, the
@@ -63,7 +63,7 @@ const bin = path.join(work, 'bin');
 const sync = path.join(work, 'sync');
 mkdirSync(bin, { recursive: true });
 mkdirSync(sync, { recursive: true });
-symlinkSync(path.join(root, 'target', 'debug', 'oodi'), path.join(bin, 'oodi'));
+symlinkSync(testBinary(), path.join(bin, 'oodi'));
 for (const agent of ['claude', 'codex', 'agy']) {
   writeFileSync(
     path.join(bin, agent),
