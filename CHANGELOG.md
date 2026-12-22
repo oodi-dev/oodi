@@ -37,6 +37,11 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- **Files** explains why a folder won’t open, identifies the directory still
+  on screen and offers **Retry**. Content searches keep matches with a warning
+  when some files are unreadable. Long queries wrap in empty results
+  ([T336](https://github.com/oodi-dev/oodi/pulls?q=head%3A336-file-search-errors)).
+
 - Notifications and **Dismiss all** stay clear of dialog controls, page
   actions, the chat composer and the phone dock. Use **+N more** to review
   waiting notifications, including errors, without dismissing any

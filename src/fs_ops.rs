@@ -44,11 +44,15 @@ pub fn client_path(path: &Path) -> String {
 }
 
 pub fn validate_path(root: &Path, requested: &str) -> Result<PathBuf, String> {
+    resolve_path(root, requested).map_err(|e| format!("Cannot resolve path: {e}"))
+}
+
+fn resolve_path(root: &Path, requested: &str) -> std::io::Result<PathBuf> {
     let candidate = if requested == "~" {
-        dirs::home_dir().ok_or_else(|| "Cannot determine home directory".to_string())?
+        dirs::home_dir().ok_or(std::io::ErrorKind::NotFound)?
     } else if let Some(rest) = requested.strip_prefix("~/") {
         dirs::home_dir()
-            .ok_or_else(|| "Cannot determine home directory".to_string())?
+            .ok_or(std::io::ErrorKind::NotFound)?
             .join(rest)
     } else if requested.starts_with('/') || Path::new(requested).is_absolute() {
         PathBuf::from(requested)
@@ -56,30 +60,45 @@ pub fn validate_path(root: &Path, requested: &str) -> Result<PathBuf, String> {
         root.join(requested)
     };
     #[cfg(unix)]
-    let canonical = candidate.canonicalize();
+    {
+        candidate.canonicalize()
+    }
     // Without the `\\?\` prefix where possible.
     #[cfg(windows)]
-    let canonical = dunce::canonicalize(&candidate);
-    let canonical = canonical.map_err(|e| format!("Cannot resolve path: {}", e))?;
+    {
+        dunce::canonicalize(&candidate)
+    }
+}
 
-    Ok(canonical)
+fn directory_error(error: std::io::Error) -> String {
+    use std::io::ErrorKind;
+    match error.kind() {
+        ErrorKind::PermissionDenied => "Permission denied",
+        ErrorKind::NotFound | ErrorKind::NotADirectory => "Folder not found",
+        _ => "Folder unavailable",
+    }
+    .into()
+}
+
+fn directory_path(root: &Path, path: &str) -> Result<PathBuf, String> {
+    if path.is_empty() || path == "." {
+        Ok(root.to_path_buf())
+    } else {
+        resolve_path(root, path).map_err(directory_error)
+    }
 }
 
 pub async fn list_dir(root: &Path, path: &str) -> Result<(Vec<FileEntry>, String), String> {
-    let dir_path = if path.is_empty() || path == "." {
-        root.to_path_buf()
-    } else {
-        validate_path(root, path)?
-    };
+    let dir_path = directory_path(root, path)?;
 
     let resolved_path = client_path(&dir_path);
 
     let mut entries = Vec::new();
     let mut read_dir = tokio::fs::read_dir(&dir_path)
         .await
-        .map_err(|e| format!("Cannot read directory: {}", e))?;
+        .map_err(directory_error)?;
 
-    while let Some(entry) = read_dir.next_entry().await.map_err(|e| e.to_string())? {
+    while let Some(entry) = read_dir.next_entry().await.map_err(directory_error)? {
         let metadata = match entry.metadata().await {
             Ok(m) => m,
             Err(_) => continue,
@@ -307,11 +326,7 @@ pub async fn list_tree(
     max_depth: usize,
     max_items: usize,
 ) -> Result<TreeNode, String> {
-    let dir_path = if path.is_empty() || path == "." {
-        root.to_path_buf()
-    } else {
-        validate_path(root, path)?
-    };
+    let dir_path = directory_path(root, path)?;
 
     let name = dir_path
         .file_name()
@@ -336,12 +351,10 @@ async fn build_tree_node(
         });
     }
 
-    let mut read_dir = tokio::fs::read_dir(path)
-        .await
-        .map_err(|e| format!("Cannot read directory: {}", e))?;
+    let mut read_dir = tokio::fs::read_dir(path).await.map_err(directory_error)?;
 
     let mut entries: Vec<(String, bool)> = Vec::new();
-    while let Some(entry) = read_dir.next_entry().await.map_err(|e| e.to_string())? {
+    while let Some(entry) = read_dir.next_entry().await.map_err(directory_error)? {
         let meta = match entry.metadata().await {
             Ok(m) => m,
             Err(_) => continue,
@@ -692,6 +705,22 @@ mod create_entry_tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[tokio::test]
+    async fn directory_errors_omit_paths_and_system_details() {
+        let dir = TempDir::new();
+        let missing = dir.0.join("private");
+        assert_eq!(
+            list_dir(&missing, ".").await.unwrap_err(),
+            "Folder not found"
+        );
+        assert_eq!(
+            list_tree(&dir.0, "private", 1, 20).await.unwrap_err(),
+            "Folder not found"
+        );
+        let error = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "private");
+        assert_eq!(directory_error(error), "Permission denied");
     }
 
     #[tokio::test]

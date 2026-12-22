@@ -48,10 +48,17 @@ PDF, video, audio, and HTML (rendered without scripts; `v` shows the source).
 A directory previews as a tree. Binary files open with the server machine's
 default app instead of the editor.
 
+If a folder won’t open, Files tells you which directory is still on screen.
+Check the path and permissions, then choose **Retry** or open another folder.
+
 Name search uses `fd` and content search uses `rg` when they are installed,
 falling back to `find` and `grep`. Both show at most 100 results. Searches
 and filters here, as elsewhere in oodi, ignore case unless the query has an
 uppercase letter.
+
+**Partial results** means content search couldn’t read everything. You can
+open the matches it found. If the search fails, check the search pattern
+or try a folder you can read.
 
 ## Git mode
 

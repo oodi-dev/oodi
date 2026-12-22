@@ -409,9 +409,15 @@ fn spawn_lister(mut command: Command, root: &Path) -> std::io::Result<tokio::pro
         .spawn()
 }
 
-pub async fn content_search(query: &str, root: &Path) -> Result<Vec<SearchResult>, String> {
+#[derive(Debug, Default)]
+pub struct ContentSearch {
+    pub results: Vec<SearchResult>,
+    pub partial: bool,
+}
+
+pub async fn content_search(query: &str, root: &Path) -> Result<ContentSearch, String> {
     if query.trim().is_empty() {
-        return Ok(Vec::new());
+        return Ok(ContentSearch::default());
     }
 
     let mut rg = Command::new("rg");
@@ -444,7 +450,7 @@ pub async fn content_search(query: &str, root: &Path) -> Result<Vec<SearchResult
 }
 
 /// `content_search` without ripgrep.
-async fn grep_search(query: &str, root: &Path) -> Result<Vec<SearchResult>, String> {
+async fn grep_search(query: &str, root: &Path) -> Result<ContentSearch, String> {
     let mut grep = Command::new("grep");
     grep.args(["-R", "-n", "-H", "-I"]);
     if smart_case_ignores(query) {
@@ -492,7 +498,7 @@ fn smart_case_ignores(pattern: &str) -> bool {
 async fn collect_rg_results(
     mut child: tokio::process::Child,
     root: &Path,
-) -> Result<Vec<SearchResult>, String> {
+) -> Result<ContentSearch, String> {
     let stdout = child
         .stdout
         .take()
@@ -516,11 +522,14 @@ async fn collect_rg_results(
             continue;
         };
 
-        let rel_path = data
+        let Some(rel_path) = data
             .get("path")
             .and_then(|p| p.get("text"))
             .and_then(|t| t.as_str())
-            .unwrap_or("");
+            .filter(|path| !path.is_empty())
+        else {
+            continue;
+        };
         let line_number = data.get("line_number").and_then(|n| n.as_u64());
         let text = data
             .get("lines")
@@ -535,26 +544,14 @@ async fn collect_rg_results(
         });
     }
 
-    let limited = results.len() >= MAX_CONTENT_RESULTS;
     drop(lines);
-    if limited {
-        let _ = child.kill().await;
-    }
-    let status = child
-        .wait()
-        .await
-        .map_err(|error| format!("Failed to wait for ripgrep: {}", error))?;
-    if !limited && !matches!(status.code(), Some(0) | Some(1)) {
-        return Err(format!("ripgrep failed with status {}", status));
-    }
-
-    Ok(results)
+    finish_search(child, results).await
 }
 
 async fn collect_grep_results(
     mut child: tokio::process::Child,
     root: &Path,
-) -> Result<Vec<SearchResult>, String> {
+) -> Result<ContentSearch, String> {
     let stdout = child
         .stdout
         .take()
@@ -573,20 +570,27 @@ async fn collect_grep_results(
         }
     }
 
-    let limited = results.len() >= MAX_CONTENT_RESULTS;
     drop(lines);
+    finish_search(child, results).await
+}
+
+async fn finish_search(
+    mut child: tokio::process::Child,
+    results: Vec<SearchResult>,
+) -> Result<ContentSearch, String> {
+    let limited = results.len() >= MAX_CONTENT_RESULTS;
     if limited {
         let _ = child.kill().await;
     }
-    let status = child
-        .wait()
-        .await
-        .map_err(|error| format!("Failed to wait for grep: {}", error))?;
-    if !limited && !matches!(status.code(), Some(0) | Some(1)) {
-        return Err(format!("grep failed with status {}", status));
-    }
-
-    Ok(results)
+    let status = child.wait().await.map_err(|e| e.to_string())?;
+    // Our own cutoff is independent of traversal errors.
+    let partial = match status.code() {
+        Some(0 | 1) => false,
+        Some(2) if !results.is_empty() => true,
+        _ if limited => false,
+        _ => return Err("Content search failed".into()),
+    };
+    Ok(ContentSearch { results, partial })
 }
 
 fn search_path(root: &Path, relative: &str) -> String {
@@ -910,6 +914,36 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn ripgrep_partial_results_require_matches() {
+        let root = std::env::temp_dir();
+        let run = |output: &str, code: i32| {
+            let child = tokio::process::Command::new("sh")
+                .args([
+                    "-c",
+                    r#"printf '%s\n' "$1"; exit "$2""#,
+                    "rg",
+                    output,
+                    &code.to_string(),
+                ])
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            super::collect_rg_results(child, &root)
+        };
+        let hit = r#"{"type":"match","data":{"path":{"text":"./ok"},"line_number":7,"lines":{"text":"needle"}}}"#;
+        let search = run(hit, 2).await.unwrap();
+        assert!(search.partial);
+        assert_eq!(search.results.len(), 1);
+        assert_eq!(search.results[0].line, Some(7));
+        assert!(run(hit, 3).await.is_err());
+        assert!(run(r#"{"type":"match","data":{}}"#, 2).await.is_err());
+        assert!(run("", 2).await.is_err());
+        let miss = run("", 1).await.unwrap();
+        assert!(!miss.partial && miss.results.is_empty());
+    }
+
     #[tokio::test]
     async fn content_search_finds_matching_lines() {
         let root =
@@ -921,7 +955,9 @@ mod tests {
         )
         .unwrap();
 
-        let results = content_search("needle", &root).await.unwrap();
+        let search = content_search("needle", &root).await.unwrap();
+        assert!(!search.partial);
+        let results = search.results;
 
         assert_eq!(results.len(), 1);
         assert_eq!(
@@ -933,8 +969,14 @@ mod tests {
 
         // Smart case.
         fs::write(root.join("upper.txt"), "Needle\n").unwrap();
-        assert_eq!(content_search("needle", &root).await.unwrap().len(), 2);
-        assert_eq!(content_search("Needle", &root).await.unwrap().len(), 1);
+        assert_eq!(
+            content_search("needle", &root).await.unwrap().results.len(),
+            2
+        );
+        assert_eq!(
+            content_search("Needle", &root).await.unwrap().results.len(),
+            1
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -950,8 +992,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("oodi-grep-search-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("cases.txt"), "ABC\nabc\n123\n").unwrap();
-        let lines = |results: Vec<super::SearchResult>| {
-            let mut lines: Vec<_> = results.into_iter().filter_map(|r| r.line).collect();
+        let lines = |search: super::ContentSearch| {
+            let mut lines: Vec<_> = search.results.into_iter().filter_map(|r| r.line).collect();
             lines.sort();
             lines
         };

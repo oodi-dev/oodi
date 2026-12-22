@@ -41,6 +41,11 @@ puts stub `nvim`, `code`, `openvscode-server`, and Chromium first, which log
 any run to `OODI_TEST_SURFACES`. Stacks set `OODI_NO_UPDATE_CHECK` so they
 never ask GitHub for releases. Tests set update status themselves.
 
+A `// browser-test-stack: missing-home` stack sets the server's `HOME`
+to the absent `account` folder beside `OODI_TEST_CONFIG_HOME`. The file
+filter test creates it to check retry. Keep permission changes in disposable
+fixtures and restore access before cleanup.
+
 A `// browser-test-stack: team sso` stack serves the app over HTTPS, with a
 certificate `openssl` makes, because WebKit takes no `Secure` cookies over
 HTTP. Open contexts with `ignoreHTTPSErrors`, and launch Chromium with
