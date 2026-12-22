@@ -418,7 +418,10 @@ async function checkRequestFocus(page: Page) {
     const names = [filename, ...extra];
     const decision = deny && await hit(deny);
     const previews = row.getByRole('img');
-    const boxes = () => previews.evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()));
+    const boxes = () => previews.evaluateAll(els => els.map(el => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return { x, y, width, height };
+    }));
     const before = await boxes();
     assert.equal(before.length, names.length);
     assert(await row.evaluate(el => el.scrollLeft === 0 && el.scrollWidth <= el.clientWidth));
@@ -435,7 +438,11 @@ async function checkRequestFocus(page: Page) {
         el.scrollLeft = el.scrollWidth;
         return el.scrollLeft + el.clientWidth >= el.scrollWidth - 1;
       }), name);
-      assert.deepEqual(await boxes(), before);
+      const after = await boxes();
+      // After approval the dock can settle on a fractional pixel as the transcript follows.
+      const dy = after[0].y - before[0].y;
+      assert(deny ? dy === 0 : Math.abs(dy) < 1, `Draft images moved by ${dy}px`);
+      assert.deepEqual(after, before.map(box => ({ ...box, y: box.y + dy })));
     }
     await page.mouse.move(0, 0);
   };
