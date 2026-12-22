@@ -213,7 +213,7 @@ export function fitAncestors(titles: AncestorTitle[], over: number): Record<stri
 export const FIT = {
   /** The tools and the page's actions go compact. */
   compact: 1,
-  /** The Tasks filter and layout switch move into the page, as on narrow screens. */
+  /** The Tasks layout switch moves into the page, as on narrow screens. */
   toolbar: 2,
 } as const;
 

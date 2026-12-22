@@ -657,7 +657,7 @@ page, then the ladder path of the item the URL selects
 (`Tasks › E38 › T264`); a page's own item steps stay on that page (Needs
 you, Workspaces). The first crumb is a `RouterLink` to `pagePath`, keeping
 filters in the mounted view. The sidebar still uses `pageNavPath` to restore
-the last detail. Pages portal their header's actions (filter, layout, New
+the last detail. Pages portal their header's actions (layout, New
 button) into the bar's end through `LocationActions`
 (`locationActionsSlot` in the store); `PagesView`'s key handler and the New
 dialog's focus return treat them as the page's. The Epics header always offers
@@ -699,7 +699,7 @@ the full titles in the buttons' accessible names.
 
 Compact window tools or page actions before dropping the last ancestor
 title. If even the tags and current step would overflow, move the Tasks
-filter and layout switch into the page. With compact controls, shorten
+layout switch into the page. With compact controls, shorten
 a long current title down to 96px if that keeps an ancestor readable.
 
 Keep the current controls mounted while remeasuring. Remember the width
@@ -709,8 +709,7 @@ store's `locationFit`, so measure each `FIT` level once they show it.
 Include tab dots and zoom marks when checking for changes to the trail.
 When the tools do fold, move focus from the active tool to Tools and
 return it on expansion. Keep each New button mounted in both sizes.
-Follow the focused layout option or filter when the Tasks controls move,
-including the filter's text selection.
+Follow the focused layout option when the switch moves.
 
 Plain windows scroll their tabs first, leaving 112px for a long strip
 so the window number clears both arrows. After refitting, reveal the
@@ -891,9 +890,19 @@ compact toolbar returns focus to the page. Only advertise Tab to results
 when it can focus a row. For Needs you, count both tasks and standalone agents before
 filtering and check both result lists afterward.
 
-Tasks and Needs you share a text filter across layouts. On narrow screens
-an empty List keeps the toolbar while the query is active or the field is
-focused. Deleting the last character keeps the field editable until blur.
+Tasks and Needs you keep one full-width field above the list or timeline,
+with the same padding and spacing as Epics and Workspaces. On wide screens
+keep it above a Timeline detail too. The layout switch stays in the location
+bar when it fits and otherwise goes above the field. A List miss uses the
+free detail pane so the field keeps its width. A phone detail hides the
+field and its shortcuts. Escape returns with the query intact.
+
+Editing a linked Needs you query can restore the saved Timeline and
+replace the focused input. Restore focus and selection in the same
+commit so the next keystroke goes to the new field.
+
+On narrow screens an empty List keeps the toolbar while the query is
+active or the field is focused. Deleting the last character keeps the field editable until blur.
 Escape and the clear button collapse the empty toolbar immediately.
 When resizing moves the toolbar, keep the focused layout option or filter
 and its selection direction. The location bar portal can mount one render
