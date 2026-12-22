@@ -334,6 +334,9 @@ try {
         for (const el of document.querySelectorAll(protectedAreas.join(','))) {
           if (el.closest('[data-toast-id], [data-btm-dismiss-all], [data-more-toasts]') || !el.checkVisibility())
             continue;
+          // Scrolled buttons retain their full bounds behind the drawer header.
+          const nav = el.closest('.astryx-mobile-nav-drawer nav');
+          if (nav && !overlaps(rect, nav.getBoundingClientRect())) continue;
           if (overlaps(rect, el.getBoundingClientRect()))
             problems.push('overlaps ' + (el.getAttribute('aria-label') ?? el.tagName));
         }
@@ -507,6 +510,12 @@ try {
     await notifyAll(4, 'Drawer', page);
     await checkLayout(page, 'drawer');
     await page.setViewportSize({ width: 664, height: 390 });
+    await settled(page);
+    const first = page.locator('dialog:modal [data-recent-item]').first();
+    assert(await first.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    }), 'Recent below the notification row');
     // Landscape puts the drawer footer below the scroll fold.
     await page.locator('dialog:modal button[aria-label="Settings"]').scrollIntoViewIfNeeded();
     await checkLayout(page, 'drawer');

@@ -7,7 +7,9 @@
 import assert from 'node:assert/strict';
 import { devices, type Page } from 'playwright';
 import { contrastRatio } from './src/lib/astryx-theme';
-import { command, launchBrowser, poll, settled, signInAs, step, teamMembers, waitForAsync } from './browser-test-utils';
+import {
+  command, fullRecentRows, launchBrowser, poll, settled, signInAs, step, teamMembers, waitForAsync,
+} from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const { Ada, Bob } = teamMembers();
@@ -250,6 +252,35 @@ try {
       const ratio = contrastRatio(rgbHex(ink), rgbHex(fill));
       assert(ratio >= 4.5, `${appearance}: initials ${ink} on ${fill} have contrast ${ratio}`);
     }
+  });
+
+  await step('the pinned account leaves room for Recent in a short sidebar', async () => {
+    const session = await bob.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore.getState().allSessions[0].id;
+    });
+    for (let i = 1; i < 7; i++) await command(bob, { type: 'create_window', session_id: session });
+    await bob.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const places = useStore.getState().allSessions[0].windows.map(({ id }: { id: string }) => ({ kind: 'window', id }));
+      localStorage.setItem('oodi-recent', JSON.stringify(places));
+      window.dispatchEvent(new Event('oodi-recent'));
+    });
+    const links = nav(bob).locator('[data-recent-item]');
+    await links.nth(6).waitFor();
+    for (const [height, minimum] of [[600, 4], [700, 6], [720, 7], [768, 5]]) {
+      await bob.setViewportSize({ width: 1280, height });
+      await settled(bob);
+      const rows = await fullRecentRows(bob);
+      assert(rows >= minimum, `${rows} clear Recent links with an account at ${height}px`);
+    }
+    await bob.setViewportSize({ width: 1280, height: 600 });
+    await links.last().focus();
+    await settled(bob);
+    assert(await trigger(bob).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    }), 'account reachable while viewing the last link');
   });
 
   await step('short windows keep the list its room', async () => {
