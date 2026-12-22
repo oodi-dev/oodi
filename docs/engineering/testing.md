@@ -39,7 +39,9 @@ are unconditional.
 `scripts/verify.ts` compares the unique merge base with the task head, then
 checks staged, unstaged and nonignored untracked files separately. Moves count
 as a deletion and an addition. Missing history, unresolved merges, ambiguous
-bases, empty changes and unknown paths select full checks.
+bases, empty changes and unknown paths select full checks. The selector
+also requires the repository root and falls back to full checks if the
+environment overrides the Git directory, worktree or index.
 
 Only ordinary TypeScript, TSX and CSS under `frontend/src`, frontend unit
 tests, browser tests and selected helpers qualify. They may include

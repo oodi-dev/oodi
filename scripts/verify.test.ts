@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -128,9 +129,9 @@ function commit() {
   git('commit', '-qm', 'fixture');
   return git('rev-parse', 'HEAD');
 }
-const local = (branch = 'main') => scope({ branch }, dir).mode;
+const local = (branch = 'main') => scope({ branch }, dir, env).mode;
 const pr = (base: string, head: string, baseBranch = 'main', defaultBranch = 'main') =>
-  scope({ base, head, baseBranch, defaultBranch }, dir).mode;
+  scope({ base, head, baseBranch, defaultBranch }, dir, env).mode;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'oodi-verify-'));
@@ -297,12 +298,35 @@ test('only the known default PR target allows the shortcut', () => {
 
 test('full selection explains a missing target, pending merge or backend edit', () => {
   write(ui);
-  expect(scope({ branch: 'mian' }, dir).reason).toContain('origin/mian');
+  expect(scope({ branch: 'mian' }, dir, env).reason).toContain('origin/mian');
   write('.git/MERGE_HEAD', base + '\n');
-  expect(scope({ branch: 'main' }, dir).reason).toContain('merge in progress');
+  expect(scope({ branch: 'main' }, dir, env).reason).toContain('merge in progress');
   unlinkSync(file('.git/MERGE_HEAD'));
   write(rust);
-  expect(scope({ branch: 'main' }, dir).reason).toContain(rust);
+  expect(scope({ branch: 'main' }, dir, env).reason).toContain(rust);
+});
+
+test('an inherited worktree or index cannot narrow the checks', () => {
+  write(ui);
+  expect(local()).toBe('frontend');
+  const target = { branch: 'main' };
+  const redirected = { ...env, GIT_DIR: file('.git'), GIT_WORK_TREE: dir };
+  expect(scope(target, file('src'), redirected).reason).toContain('GIT_DIR');
+
+  const index = file('.git/other-index');
+  copyFileSync(file('.git/index'), index);
+  write(rust);
+  git('add', rust);
+  write(rust, 'initial');
+  expect(local()).toBe('full');
+  expect(scope(target, dir, { ...env, GIT_INDEX_FILE: index }).mode).toBe('full');
+});
+
+test('running below the repository root cannot hide untracked files', () => {
+  write(ui);
+  commit();
+  write('src/new.rs');
+  expect(scope({ branch: 'main' }, file('frontend'), env).mode).toBe('full');
 });
 
 test('a pending merge or a hidden tracked edit prevents the shortcut', () => {

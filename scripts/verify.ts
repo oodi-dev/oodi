@@ -43,9 +43,9 @@ type Target = { branch: string } | { base: string; head: string; baseBranch: str
 const sha = /^[0-9a-f]{40}$/;
 class IncompleteScan extends Error {}
 
-export function scope(target: Target, cwd = process.cwd()): Selection {
+export function scope(target: Target, cwd = process.cwd(), env = process.env): Selection {
   function git(...args: string[]) {
-    const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+    const result = spawnSync('git', args, { cwd, env, encoding: 'utf8' });
     // Even a successful scan can warn about unreadable directories.
     if (result.error || result.status !== 0 || result.stderr)
       throw new IncompleteScan('git ' + args[0] + ' returned incomplete data');
@@ -74,6 +74,12 @@ export function scope(target: Target, cwd = process.cwd()): Selection {
   }
 
   try {
+    // Git hooks can redirect reads to another checkout or a temporary index.
+    for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) {
+      if (env[key] !== undefined) return full('Git override ' + key);
+    }
+    // ls-files only reports untracked files under its working directory.
+    if (git('rev-parse', '--show-prefix').trim()) return full('outside the repository root');
     if (git('rev-parse', '--is-shallow-repository').trim() !== 'false') return full('shallow repository');
     const checkout = git('rev-parse', 'HEAD').trim();
     let base: string;
