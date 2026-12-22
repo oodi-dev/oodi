@@ -179,7 +179,9 @@ event. When `ChatScrollButton` gets the event before ChatLayout does:
 - One above it is a reader's scroll and stops following.
 
 `seenTop` can't decide this, as ChatLayout's spring moves on between scroll
-events. Nothing is measured per token, only on scroll events. Keep
+events. Boxes that grow are measured again after that layout, as ChatLayout
+jumps to new text before any scroll event under reduced motion. Nothing
+else is measured outside scroll events, and no token forces a layout. Keep
 `overflow-anchor: none` on the boxes, as Chromium otherwise undoes their
 clamp, and their eightfold scale. Positions are whole pixels, and without
 it rounding was up to 2px off, enough to lose follow.

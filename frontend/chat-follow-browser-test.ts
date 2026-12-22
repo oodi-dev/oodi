@@ -18,7 +18,7 @@ type Order = 'before scroll' | 'after scroll' | 'same commit';
 /** A 3px scroll up by the reader, with its event still queued. */
 type Reader = 'before resize' | 'after resize';
 /** Widths laid out before any frame, and what comes before the scroll event they queue. */
-type WidthTrial = { widths: number[]; early?: 'text' | 'delta' | '3px up'; draft?: boolean; reduced?: boolean };
+type WidthTrial = { widths: number[]; early?: 'text' | 'delta' | '3px up'; draft?: boolean };
 type Sample = { event: string; top: number; height: number; client: number; header: number; follow: boolean };
 
 async function checkFollowing(type: BrowserType) {
@@ -675,8 +675,46 @@ async function checkFollowing(type: BrowserType) {
           await laterReplies('after the stream', []);
         });
 
-        // The spring moves on after the scroll listeners run, so ChatLayout knows a later position than the button.
-        if (!reduced) {
+        // ChatLayout jumps to the text as it's laid out. The width changes before that scroll's event.
+        if (reduced) {
+          await check('a width change right after a jump keeps following', async () => {
+            await chat.evaluate((el) => (el.style.width = '300px'));
+            await atBottom('before the jump');
+            const steps = await chat.evaluate(
+              async (root, { pane, id, text }) => {
+                const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+                const connection = chatConnection(pane);
+                const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
+                const start = el.scrollTop;
+                await new Promise(requestAnimationFrame);
+                const seq = connection.state.view.lastSeq + 1;
+                const event = { seq, at: Date.now(), type: 'assistant_message', id, text };
+                connection.receive({ type: 'events', events: [event] });
+                // Messages run between frames, so one sees the jump before the next frame's scroll event.
+                const { port1, port2 } = new MessageChannel();
+                const deadline = performance.now() + 5000;
+                while (el.scrollTop === start && performance.now() < deadline) {
+                  await new Promise((resolve) => {
+                    port1.onmessage = resolve;
+                    port2.postMessage(null);
+                  });
+                }
+                const jumped = el.scrollTop;
+                root.style.width = '400px';
+                const clamped = el.scrollTop;
+                root.style.width = '300px';
+                return { start, jumped, clamped, gap: el.scrollHeight - el.clientHeight - el.scrollTop };
+              },
+              // Taller than the wider chat's shorter transcript makes up for.
+              { pane, id: `width-${replies++}`, text: WRAPS.repeat(20) },
+            );
+            console.log(`  ${JSON.stringify(steps)}`);
+            const { start, jumped, clamped, gap } = steps;
+            assert(start < clamped && clamped < jumped && gap >= 1, JSON.stringify(steps));
+            await laterReplies('after the jump', []);
+          });
+        } else {
+          // The spring moves on after the scroll listeners run, so ChatLayout knows a later position than the button.
           await check('a clamp within the spring’s last step keeps following', async () => {
             await chat.evaluate((el) => (el.style.width = '300px'));
             await atBottom('before the spring');

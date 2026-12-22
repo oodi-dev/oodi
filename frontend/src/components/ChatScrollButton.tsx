@@ -92,6 +92,11 @@ export function ChatScrollButton({
         if (el.clientHeight && bottom !== Infinity && el.scrollTop >= top) forget();
       });
     };
+    // ChatLayout can jump to grown content before any scroll event raises the heights. A lower box waits for its event.
+    const grown = new ResizeObserver(() => {
+      if (!el.clientHeight || bottom === Infinity) return;
+      if (lowest.every((box, i) => box.scrollTop >= heights[i])) forget();
+    });
     follow.clamped = () => {
       const now = lowest.map((box) => box.scrollTop);
       // Moving or hiding the chat resets them.
@@ -157,7 +162,10 @@ export function ChatScrollButton({
     observer.observe(el, { childList: true, subtree: true });
     el.addEventListener('scroll', onScroll, { passive: true });
     el.addEventListener('scrollend', onScrollEnd);
-    for (const box of lowest) box.addEventListener('scroll', onLowered, { passive: true });
+    for (const box of lowest) {
+      grown.observe(box);
+      box.addEventListener('scroll', onLowered, { passive: true });
+    }
     chaseRef.current = () => {
       setNewMessages(false);
       // Already there, no scroll ends.
@@ -170,6 +178,7 @@ export function ChatScrollButton({
     return () => {
       observer.disconnect();
       dockResize.disconnect();
+      grown.disconnect();
       el.removeEventListener('scroll', onScroll);
       el.removeEventListener('scrollend', onScrollEnd);
       for (const box of lowest) box.removeEventListener('scroll', onLowered);
