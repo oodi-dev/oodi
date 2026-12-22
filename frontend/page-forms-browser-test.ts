@@ -613,9 +613,44 @@ try {
     ] as const) {
       await small.setViewportSize({ width, height: 800 });
       // A fresh load, as crossing 768px moves the page in steps.
-      await small.goto(`${url}/epics/${id}`);
+      const newEpic = small.getByRole('button', { name: 'New epic', exact: true });
+      if (width === 320) {
+        await small.goto(`${url}/epics`);
+        const row = small.locator(`[data-epic-row="${id}"]`);
+        await row.waitFor();
+        await newEpic.click();
+        await small.locator('[data-new-form="epic"]').waitFor();
+        await pressKey(small, 'Escape');
+        await row.click();
+      } else {
+        await small.goto(`${url}/epics/${id}`);
+      }
+      await newEpic.waitFor();
       await epicPage.waitFor();
       await settled(small);
+      const group = epicPage.getByRole('group', { name: 'Epic actions' });
+      const create = epicPage.getByRole('button', { name: 'New task', exact: true });
+      await create.waitFor();
+      const bounds = await group.getByRole('button').evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const { left, right, top, width, height } = button.getBoundingClientRect();
+          return {
+            top,
+            fits:
+              left >= 0 &&
+              right <= innerWidth &&
+              button.contains(document.elementFromPoint(left + width / 2, top + height / 2)),
+          };
+        }),
+      );
+      assert(
+        bounds.every((b) => b.fits),
+        JSON.stringify(bounds),
+      );
+      if (width === 320) assert(new Set(bounds.map((b) => b.top)).size > 1);
+      await newEpic.click();
+      await small.locator('[data-new-form="epic"]').waitFor();
+      await pressKey(small, 'Escape');
       await expectRepoField(epicPage.locator('[data-epic-planner]'), side, `the epic page at ${width}px`);
       for (const [binding, form] of [
         ['T', 'task'],
@@ -631,7 +666,11 @@ try {
         await small.locator('[data-new-dialog]').waitFor({ state: 'hidden' });
       }
 
-      await epicPage.getByRole('tab', { name: /Docs/ }).click();
+      await group.getByRole('button', { name: 'Docs' }).click();
+      await epicPage.getByRole('tab', { name: /Docs/, selected: true }).waitFor();
+      await create.click();
+      await small.getByRole('combobox', { name: 'Epic' }).getByText(`E${id} Narrow`).waitFor();
+      await pressKey(small, 'Escape');
       await epicPage.locator(`[data-epic-doc="${long}"]`).waitFor();
       await settled(small);
       const rows = await docs.evaluateAll((all) =>

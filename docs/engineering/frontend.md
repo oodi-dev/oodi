@@ -494,9 +494,14 @@ filters in the mounted view. The sidebar still uses `pageNavPath` to restore
 the last detail. Pages portal their header's actions (filter, layout, New
 button) into the bar's end through `LocationActions`
 (`locationActionsSlot` in the store); `PagesView`'s key handler and the New
-dialog's focus return treat them as the page's. An epic the URL names puts
-Docs, Planner (its pane or window, else its section), and New task there
-instead of New epic, and drops its own title. Picking a page from a menu
+dialog's focus return treat them as the page's. The Epics header always offers
+New epic, matching the page-level `n` hint. Inside Tasks or Docs, `n` follows
+the focused section's hint. Both the list preview and a direct epic route
+keep the epic title and one wrapping action group above the tabs. Docs
+selects that epic's Docs tab. Planner opens its pane or window, falling
+back to the planner section. New task presets the open epic from any tab.
+The docs editor replaces the detail controls with its own toolbar.
+Picking a page from a menu
 sends no `switch_window`: `openPlace` switches only for `/s/` routes, and
 closes Recent windows on the window it opens. Up a level (`upOf`): on a page, the crumb before; in a
 window, the nearest step above that isn't this window (a task, an epic, a

@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- **New epic** stays in the Epics header. Find **Docs**, **Planner**, and
+  **New task** under the selected epic's title on every tab
+  ([T312](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A312-epic-actions)).
 - Page titles are now headings. On a detail page, click the page name to
   return to the filtered list. Only the last step's menu shows the shortcut
   for **Up a level**. Desktop page controls have more room above and below

@@ -379,16 +379,31 @@ try {
     });
     await page.goto(`${url}/epics`);
     await expectCrumbs(page, ['Epics']);
-    await bar(page).getByRole('button', { name: 'New epic' }).waitFor();
+    const checkHeader = async () => {
+      const actions = bar(page).locator('[data-location-actions]');
+      const create = actions.getByRole('button', { name: 'New epic', exact: true });
+      await create.waitFor();
+      assert.equal(await actions.getByRole('button').count(), 1);
+      await create.focus();
+      await create.click();
+      const form = page.getByRole('dialog', { name: 'New epic' });
+      await form.waitFor();
+      await page.keyboard.press('Escape');
+      await form.waitFor({ state: 'hidden' });
+      await waitForAsync(page, () => !!document.activeElement?.closest('[data-location-actions]'));
+    };
+    await checkHeader();
+    const detail = page.locator(`[data-epic-page="${epic.id}"]`);
+    await detail.getByText(`E${epic.id} Revamp navigation`, { exact: true }).waitFor();
+    await detail.getByRole('group', { name: 'Epic actions' }).waitFor();
     await page.goto(`${url}/epics/${epic.id}`);
     await expectCrumbs(page, ['Epics', `E${epic.id}Revamp navigation`]);
-    await bar(page).getByRole('button', { name: 'New task' }).waitFor();
-    assert.equal(await bar(page).getByRole('button', { name: 'New epic' }).count(), 0);
+    await checkHeader();
     await shot(page, 'epic');
     // A missing epic keeps New epic.
     await page.goto(`${url}/epics/999`);
     await page.locator('[data-epic-missing]').waitFor();
-    await bar(page).getByRole('button', { name: 'New epic' }).waitFor();
+    await checkHeader();
     await page.goto(`${url}/tasks/${frame.id}`);
     await expectCrumbs(page, ['Tasks', `E${epic.id}Revamp navigation`, `T${frame.id}Unified navigation frame`]);
     await bar(page).getByRole('button', { name: 'New task' }).waitFor();
@@ -432,7 +447,7 @@ try {
     return frame.id;
   });
 
-  await step("an epic's page: its docs, planner, and a new task in it, from the bar", async () => {
+  await step("an epic's page: its docs, planner, and a new task in it, from the detail", async () => {
     const epic = await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       return (useStore.getState().epics as { id: number; title: string }[])[0];
@@ -440,14 +455,14 @@ try {
     await page.goto(`${url}/epics/${epic.id}`);
     const detail = page.locator(`[data-epic-page="${epic.id}"]`);
     await detail.waitFor();
-    // The bar names it, not the page again.
-    assert.equal(await detail.getByText(`E${epic.id} ${epic.title}`, { exact: true }).count(), 0);
-    await bar(page).getByRole('button', { name: 'Docs', exact: true }).click();
+    await detail.getByText(`E${epic.id} ${epic.title}`, { exact: true }).waitFor();
+    const actions = detail.getByRole('group', { name: 'Epic actions' });
+    await actions.getByRole('button', { name: 'Docs', exact: true }).click();
     await detail.getByRole('tab', { name: /^Docs/, selected: true }).waitFor();
-    await bar(page).getByRole('button', { name: 'Planner', exact: true }).click();
+    await actions.getByRole('button', { name: 'Planner', exact: true }).click();
     await poll(() => detail.locator('[data-epic-planner]').isVisible(), { message: 'the planner never showed' });
     assert(await detail.locator('[data-epic-planner]').evaluate((el) => el.contains(document.activeElement)));
-    await bar(page).getByRole('button', { name: 'New task', exact: true }).click();
+    await actions.getByRole('button', { name: 'New task', exact: true }).click();
     const form = page.getByRole('dialog', { name: 'New task' });
     await form.waitFor();
     await form.getByRole('textbox', { name: 'Title' }).fill('From the bar');
