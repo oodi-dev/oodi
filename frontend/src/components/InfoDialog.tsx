@@ -212,7 +212,7 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
                           <VStack key={label} gap={1}>
                             <Text color="secondary">{label}</Text>
                             <HStack gap={1.5} vAlign="center">
-                              <Text type="code" className="break-all select-text">
+                              <Text type="code" className="wrap-anywhere select-text">
                                 {value ?? 'Unavailable'}
                               </Text>
                               {label === 'Version' && <VersionIcon update={update} />}

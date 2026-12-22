@@ -14,8 +14,10 @@ import {
   addAuthenticator,
   command,
   launchBrowser,
+  openSettingsSection,
   poll,
   provider,
+  settingsSection,
   step,
   teamMembers,
   trustStack,
@@ -45,7 +47,7 @@ const role = (page: Page) =>
 const openSettings = async (page: Page, tab: string) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
-  await settings.getByRole('tab', { name: tab, exact: true }).click();
+  await openSettingsSection(settings, tab);
   return settings;
 };
 
@@ -162,7 +164,7 @@ try {
         .then((r) => r.json())
         .then((me) => me.role === 'member'),
     );
-    await settings.getByRole('tab', { name: 'Members', exact: true }).waitFor({ state: 'detached' });
+    await settingsSection(settings, 'Members').waitFor({ state: 'detached' });
   });
 } finally {
   await browser.close();

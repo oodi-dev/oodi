@@ -8,7 +8,16 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { command, launchBrowser, poll, signInAs, step, teamMembers, waitForAsync } from './browser-test-utils';
+import {
+  command,
+  launchBrowser,
+  openSettingsSection,
+  poll,
+  signInAs,
+  step,
+  teamMembers,
+  waitForAsync,
+} from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -150,7 +159,7 @@ try {
   await step('Settings → Account shows his home and agent setup', async () => {
     await bob.getByRole('button', { name: 'Settings', exact: true }).first().click();
     const dialog = bob.getByRole('dialog', { name: 'Settings' });
-    await dialog.getByRole('tab', { name: 'Account', exact: true }).click();
+    await openSettingsSection(dialog, 'Account');
     await dialog.locator('[data-home-path]', { hasText: /homes\/bob$/ }).waitFor();
     const claude = dialog.locator('[data-agent="claude"]');
     await claude.getByText('Set up', { exact: true }).waitFor();
@@ -158,8 +167,8 @@ try {
     // Setting up again restores a removed hook.
     const settings = path.join(process.env.OODI_TEST_CONFIG_HOME!, '..', 'homes', 'bob', '.claude', 'settings.json');
     rmSync(settings);
-    await dialog.getByRole('tab', { name: 'General', exact: true }).click();
-    await dialog.getByRole('tab', { name: 'Account', exact: true }).click();
+    await openSettingsSection(dialog, 'General');
+    await openSettingsSection(dialog, 'Account');
     await claude.locator('.astryx-badge[data-variant="warning"]', { hasText: 'Needs setup' }).waitFor();
     const setUp = bob.waitForResponse((r) => r.url().endsWith('/api/team/account/agents/setup'));
     await dialog.getByRole('button', { name: 'Set up agents' }).click();

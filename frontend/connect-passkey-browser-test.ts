@@ -11,7 +11,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { CDPSession, Page } from 'playwright';
-import { launchBrowser, poll, testBinary } from './browser-test-utils';
+import { launchBrowser, openSettingsSection, poll, testBinary } from './browser-test-utils';
 
 const binary = testBinary();
 const assets = process.env.OODI_TEST_ASSETS;
@@ -140,8 +140,8 @@ try {
   const local = await localContext.newPage();
   await local.goto(`${localOrigin}/`);
   await local.getByRole('button', { name: 'Settings', exact: true }).first().click();
-  await local.getByRole('tab', { name: 'Connect', exact: true }).click();
-  const setup = local.getByRole('tabpanel', { name: 'Connect' });
+  await openSettingsSection(local, 'Connect');
+  const setup = local.getByRole('group', { name: 'Connect' });
   await setup.getByLabel('Invite code').fill('btmi_wrong');
   await setup.getByLabel(/Subscriber Agreement/).check();
   await setup.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -194,8 +194,8 @@ try {
   // Settings → Connect: this machine's status, and its passkeys managed from the app.
   await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
-  await settings.getByRole('tab', { name: 'Connect' }).click();
-  const panel = settings.getByRole('tabpanel', { name: 'Connect' });
+  await openSettingsSection(settings, 'Connect');
+  const panel = settings.getByRole('group', { name: 'Connect' });
   await panel.getByText(origin, { exact: true }).waitFor();
   // No relay listens, so the tunnel keeps trying.
   await panel.getByText(/^(Connecting to relay\.test…|Can't reach relay\.test; retrying)$/).waitFor();
@@ -233,9 +233,9 @@ try {
   assert(removedStatus === 401, `a removed passkey's browser answered ${removedStatus}`);
   await other.close();
   // A stale sign-in is asked to sign in again (the server's answer, stubbed).
-  await settings.getByRole('tab', { name: 'General' }).click();
+  await openSettingsSection(settings, 'General');
   await settings.getByRole('switch', { name: 'VS Code keys' }).click();
-  await settings.getByRole('tab', { name: 'Connect' }).click();
+  await openSettingsSection(settings, 'Connect');
   const signOutRoute = '**/api/connect/sign-out-everywhere';
   await page.route(signOutRoute, (route) =>
     route.fulfill({ status: 403, body: 'Sign in again at /connect/login?reauth, then try again.' }),

@@ -39,7 +39,12 @@ and closes the banner once it loads.
 ## Settings
 
 Press `<prefix> + :` and choose `config: open settings` for live previews.
-Settings keeps pending changes as you switch tabs or search. Press
+The sections are listed beside the settings. On phones and in small windows,
+the list comes first. Open a section, then use the back arrow or Escape to
+return to the list. With a keyboard, use the arrow keys to move through the
+sections and Right to enter one.
+
+Settings keeps pending changes as you switch sections or search. Press
 Escape to clear a search. If you close Settings with pending changes,
 **Keep editing** returns to your draft. **Discard changes** ends the
 previews and closes Settings. Opening a task from a notification asks
@@ -52,10 +57,10 @@ changes and all temporary overrides to the file, preserving comments and
 other settings. If Save fails, **Config file** opens with a preview you can
 copy. Switch to **Home Manager** for the same settings as Nix, to replace your
 [`programs.oodi.settings`](../start/installation.mdx#nix).
-Type a name in the search field to find settings across tabs.
+Type a name in the search field to find settings across sections.
 
-![The Settings dialog on its General tab](../../../assets/screenshots/settings-dark.png)
-![The Settings dialog on its General tab](../../../assets/screenshots/settings-light.png)
+![The Settings dialog showing General](../../../assets/screenshots/settings-dark.png)
+![The Settings dialog showing General](../../../assets/screenshots/settings-light.png)
 
 Outside team mode, the sidebar’s appearance and animation controls and the
 command palette’s color and font pickers work like Apply. To remove all
@@ -84,7 +89,7 @@ It keeps any pending shared edits.
 **Shared with everyone** changes the server. When you edit both groups,
 Apply or Save keeps your display choices in the browser and sends only the
 shared edits to the server. The **Config file** preview and Save include
-shared overrides. **Reset shared settings** on that tab removes temporary
+shared overrides. **Reset shared settings** in that section removes temporary
 overrides for everyone. Edit `config.toml` to change shared display defaults.
 
 ## Updates

@@ -46,7 +46,7 @@ A key you set takes the key from any default bound to it. If two actions you
 set share a key, `[page-keys]` wins on pages, and otherwise the
 action first in alphabetical order.
 
-Settings' **Key binds** tab edits both tables. It lists keys in three
+Settings' **Key binds** section edits both tables. It lists keys in three
 groups: Windows and Shared edit `[keys]`, Pages edits `[page-keys]`. The
 page actions are under Shared, showing their key on pages until you set
 one. Click a key, then press the new one, with Ctrl or Alt if you like;

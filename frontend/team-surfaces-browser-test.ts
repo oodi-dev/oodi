@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import type { Page } from 'playwright';
 import {
   launchBrowser,
+  openSettingsSection,
   poll,
   settled,
   signInAs,
@@ -167,9 +168,9 @@ try {
       useStore.getState().setSettingsOpen(true);
     });
     const settings = ada.locator('dialog[open]');
-    await settings.getByRole('tab', { name: 'Key binds' }).click();
-    await settings.getByRole('tabpanel').getByText('File browser', { exact: true }).waitFor();
-    await listsNone('Settings', await settings.getByRole('tabpanel').innerText());
+    await openSettingsSection(settings, 'Key binds');
+    await settings.locator('[data-tab-panel]').getByText('File browser', { exact: true }).waitFor();
+    await listsNone('Settings', await settings.locator('[data-tab-panel]').innerText());
     await ada.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       useStore.getState().setSettingsOpen(false);

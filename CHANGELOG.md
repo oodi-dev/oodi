@@ -24,6 +24,10 @@ actions, saved state, and API types can change in any release.
   the counts appear under the icon. The tooltip breaks down started tasks
   by stage and shows how many are blocked
   ([#580](https://github.com/oodi-dev/oodi/pull/580)).
+- Settings lists its sections beside the settings and counts search matches
+  in each. On phones and in small windows, the list opens each section and
+  Back returns to it
+  ([#592](https://github.com/oodi-dev/oodi/pull/592)).
 - Settings shows pending edits, separates browser choices from temporary
   server changes and file writes, and asks before discarding edits or
   resetting overrides. Notifications shows when the browser blocks alerts
@@ -62,6 +66,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- System details in **About oodi** put labels above their values on phones,
+  so words no longer break in the middle
+  ([#592](https://github.com/oodi-dev/oodi/pull/592)).
 - Tasks, Needs you, Epics and Workspaces now offer **Clear filter** when
   a search has no matches and distinguish that from an empty page. Tasks
   and Needs you keep filter focus and selection when the toolbar moves
@@ -130,6 +137,10 @@ actions, saved state, and API types can change in any release.
   rests on another row. **Recent windows** separates each shortcut from its
   `session:window` label
   ([#562](https://github.com/oodi-dev/oodi/pull/562)).
+- The **Go to** footer lines up again. Press Ctrl+/ or click **Filter by
+  type** to see which letter to type, then Space, for only epics, tasks,
+  workspaces, sessions or panes. It also works on phones
+  ([pull request](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A368-go-to-filter-hint)).
 
 ## [0.0.261] - 2026-12-21
 

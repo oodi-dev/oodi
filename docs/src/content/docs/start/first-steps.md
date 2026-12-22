@@ -99,7 +99,9 @@ workspace, and its state. With nothing typed, it lists the places you were
 recently, as the nav's **Recent** does.
 
 - Start with `e`, `t`, `w`, `s`, or `p` and a space for only epics, tasks,
-  workspaces, sessions and their windows, or panes (all of them).
+  workspaces, sessions and their windows, or panes (all of them). For
+  example, `t nav` finds tasks matching “nav”. Press Ctrl+/ or click
+  **Filter by type** to see the letters.
 - Tab lists what's in the selected result: an epic's tasks, a session's
   windows, a window's panes. Shift+Tab goes up a level, and Backspace in the
   empty field back to everything.
