@@ -254,6 +254,22 @@ describe('results', () => {
     expect(results[1].entry.kindLabel).toBe(':ui.2.1');
   });
 
+  test('window endings ignore repeated pane numbers and keep code point matches', () => {
+    const prefix = 'storybook.📚-long-common-';
+    const sessions = [session('s', 'alpha', ['dashboard', 'reports'].map((ending) =>
+      win(ending, prefix + ending, [pane(ending + '0'), pane(ending + '1')]),
+    ))];
+    const tree = createLadder({ ...state, allSessions: sessions });
+    const query = (text: string) => goToList(tree, { ...data, sessions }, [], null, text).results;
+    for (const text of ['p ', 'p .1', 's ']) {
+      const rows = query(text).filter(({ entry }) => entry.step.place.kind !== 'session');
+      expect(rows.map((row) => row.sharedPrefix)).toEqual(Array(text === 'p ' ? 4 : 2).fill('alpha:' + prefix));
+    }
+    const [match] = query('p dashboard.1');
+    expect(match.sharedPrefix).toBeUndefined();
+    expect(match.labelHits.map((i) => [...match.entry.kindLabel!][i]).join('')).toBe('dashboard.1');
+  });
+
   test('a prefix alone lists its kind, named at the input’s end', () => {
     const tasks = list('t ');
     expect(tasks.context).toBe('tasks');

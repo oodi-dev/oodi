@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { SessionSnapshot, Workspace } from '../generated/protocol';
 import { entryBuilder, entryId, placeOfPath, type GoToData, type GoToState } from './goTo';
+import { sharedWindowPrefixes } from './windowLabels';
 import { samePlace, type Ladder, type Place } from './ladder';
 
 /** A place this browser visited: an epic, task, workspace, session, window, or pane, by stable ID. */
@@ -296,20 +297,8 @@ export function recentRows(places: Place[], ladder: Ladder, data: GoToData): Rec
     ];
   });
 
-  // Shorten the longest shared prefix first, keeping at least the first 5ch.
   const windows = rows.filter((row) => row.context);
-  const names = new Set(windows.map(recentWindowName));
-  for (const row of windows) {
-    const name = recentWindowName(row);
-    for (const other of names) {
-      if (name === other) continue;
-      let prefix = '';
-      for (const char of name) {
-        if (!other.startsWith(char, prefix.length)) break;
-        prefix += char;
-      }
-      if (prefix.length > (row.sharedPrefix?.length ?? 5) && prefix !== name) row.sharedPrefix = prefix;
-    }
-  }
+  const prefixes = sharedWindowPrefixes(windows.map(recentWindowName));
+  for (const row of windows) row.sharedPrefix = prefixes.get(recentWindowName(row));
   return rows;
 }

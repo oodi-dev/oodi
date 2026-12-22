@@ -445,6 +445,29 @@ try {
       assert.deepEqual(visible, [true, true]);
       if (query === 'p dashboard.1') assert.equal(await item.locator('[data-go-to-pane] [data-go-to-hit]').textContent(), '.1');
     }
+    for (const width of [1280, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: width < 768 ? 844 : 800 });
+      for (const query of ['', 'p ', 'p .1', 's ']) {
+        await input.fill(query);
+        await settled(page);
+        const pane = query !== 's ';
+        for (const [name, ending, index] of [[long, 'dashboard', 1], [reports, 'reports', 3]] as const) {
+          const key = want[pane ? index : index + 1];
+          const title = `alpha:${name}${pane ? '.1' : ''}`;
+          const option = dialog.getByRole('option', { name: title }).filter({ has: page.locator(`[data-go-to-row="${key}"]`) });
+          const visible = await option.locator('[data-go-to-title]').evaluate((el) => {
+            const bounds = el.getBoundingClientRect();
+            return [...el.querySelectorAll<HTMLElement>('[data-go-to-distinct], [data-go-to-pane]')].map((part) => {
+              const box = part.getBoundingClientRect();
+              return box.width > 0 && box.left >= bounds.left - 0.5 && box.right <= bounds.right + 0.5 &&
+                part.scrollWidth <= part.clientWidth && part.textContent;
+            });
+          });
+          assert.deepEqual(visible, pane ? [ending, '.1'] : [ending], `${width}px "${query}" ${title}`);
+        }
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
   });

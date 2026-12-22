@@ -547,6 +547,10 @@ it for screen readers. Untitled workspaces use the window, then the branch
 or repository if the window is gone. Pane titles omit exact repeats of the
 session or window, keeping distinct directory names. Go to keeps the final
 `.N` outside truncation in both columns, including during highlighting.
+Go to and Recent shorten shared window prefixes first. Compare distinct
+window names without pane numbers so two panes numbered `.1` keep the
+different endings of their windows. Go to does this in the title column
+for the current results, including plain windows.
 Other windows are plain, under their session, even in a
 repo session with task windows. A pane sits under its window's step and is
 numbered in layout order (`paneIdsInOrder`), as display-panes numbers it.

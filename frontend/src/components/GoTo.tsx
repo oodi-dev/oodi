@@ -367,19 +367,41 @@ function StateDot({ state, narrow }: { state: GoToState; narrow: boolean }) {
   );
 }
 
-/** Keep the final layout number outside the truncating window name. */
-function PaneLabel({ text, hits }: { text: string; hits: number[] }) {
-  const dot = text.lastIndexOf('.');
-  const name = text.slice(0, dot);
-  const offset = [...name].length;
+/** Shorten the shared part first. Match positions count code points. */
+function WindowLabel({
+  text,
+  hits,
+  pane,
+  sharedPrefix,
+}: {
+  text: string;
+  hits: number[];
+  pane: boolean;
+  sharedPrefix?: string;
+}) {
+  const name = pane ? text.slice(0, text.lastIndexOf('.')) : text;
+  const prefix = sharedPrefix ?? name;
+  const after = (part: string) => {
+    const offset = [...part].length;
+    return hits.map((i) => i - offset);
+  };
   return (
     <span className="flex min-w-0">
-      <span className="truncate">
-        <Highlighted text={name} hits={hits} />
+      <span className="flex min-w-0">
+        <span className="truncate">
+          <Highlighted text={prefix} hits={hits} />
+        </span>
+        {sharedPrefix && (
+          <span className="max-w-[calc(100%-5ch)] shrink-0 truncate" data-go-to-distinct>
+            <Highlighted text={name.slice(prefix.length)} hits={after(prefix)} />
+          </span>
+        )}
       </span>
-      <span className="shrink-0" data-go-to-pane>
-        <Highlighted text={text.slice(dot)} hits={hits.map((i) => i - offset)} />
-      </span>
+      {pane && (
+        <span className="shrink-0" data-go-to-pane>
+          <Highlighted text={text.slice(name.length)} hits={after(name)} />
+        </span>
+      )}
     </span>
   );
 }
@@ -388,20 +410,24 @@ function ResultRow({ result, narrow, kindWidth }: { result: GoToResult; narrow: 
   const { entry, titleHits, labelHits } = result;
   // On one line, a long title gives way first: the path keeps its width, up to 70%.
   const pane = entry.step.place.kind === 'pane';
-  const title = pane ? (
-    <span className="btm-mono min-w-0" data-go-to-title>
-      <PaneLabel text={entry.title} hits={titleHits} />
-    </span>
-  ) : (
-    <Text
-      maxLines={1}
-      hasTruncateTooltip={false}
-      className={`${entry.mono ? 'btm-mono ' : ''}min-w-0`}
-      data-go-to-title
-    >
-      <Highlighted text={entry.title} hits={titleHits} />
-    </Text>
-  );
+  const title =
+    pane || result.sharedPrefix ? (
+      <>
+        <span className="sr-only">{entry.title}</span>
+        <span className="btm-mono min-w-0" data-go-to-title aria-hidden>
+          <WindowLabel text={entry.title} hits={titleHits} pane={pane} sharedPrefix={result.sharedPrefix} />
+        </span>
+      </>
+    ) : (
+      <Text
+        maxLines={1}
+        hasTruncateTooltip={false}
+        className={`${entry.mono ? 'btm-mono ' : ''}min-w-0`}
+        data-go-to-title
+      >
+        <Highlighted text={entry.title} hits={titleHits} />
+      </Text>
+    );
   const path = entry.path && (
     <Text
       size="sm"
@@ -420,7 +446,7 @@ function ResultRow({ result, narrow, kindWidth }: { result: GoToResult; narrow: 
         {entry.kindLabel ? (
           <Text size="sm" color="secondary">
             {pane ? (
-              <PaneLabel text={entry.kindLabel} hits={labelHits} />
+              <WindowLabel text={entry.kindLabel} hits={labelHits} pane />
             ) : (
               <Highlighted text={entry.kindLabel} hits={labelHits} />
             )}

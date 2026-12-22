@@ -5,6 +5,7 @@ import { EPIC_SHAPE, EPIC_STATUS_LABELS, epicStatus, epicTasks, sortEpics, unfin
 import { groupTasks, TASK_GROUP_LABELS, taskState, waitsOnUser } from './tasks';
 import type { StateShape } from './stateShapes';
 import { LIST_PAGE_TITLES, samePlace, windowContext, type Ladder, type Place, type Step } from './ladder';
+import { sharedWindowPrefixes } from './windowLabels';
 import { matchesCase } from './smartCase';
 import { windowWorktrees, worktreeLabel } from './gitIdentity';
 import { windowOwners } from './paneOwners';
@@ -73,6 +74,7 @@ export interface GoToEntry {
 
 export interface GoToResult {
   entry: GoToEntry;
+  sharedPrefix?: string;
   /** Matched character positions in the title, for highlights. */
   titleHits: number[];
   /** Matched positions in the kind label. */
@@ -309,9 +311,22 @@ const HIDDEN_PENALTY = 300;
 /** Search results shown at most, so a broad query stays quick; a list without text is whole. */
 export const RESULT_LIMIT = 50;
 
+/** Compare the displayed windows, ignoring layout numbers and repeated panes. */
+function distinguishWindows(results: GoToResult[]) {
+  const windows = results.flatMap((result) => {
+    const { title, step } = result.entry;
+    if (step.place.kind === 'window') return [{ result, name: title }];
+    if (step.place.kind === 'pane') return [{ result, name: title.slice(0, title.lastIndexOf('.')) }];
+    return [];
+  });
+  const prefixes = sharedWindowPrefixes(windows.map(({ name }) => name));
+  for (const { result, name } of windows) result.sharedPrefix = prefixes.get(name);
+  return results;
+}
+
 /** Entries matching `text`, best first; all of them, in order, without text. */
 export function rank(entries: GoToEntry[], text: string): GoToResult[] {
-  if (!text) return entries.map((entry) => ({ entry, titleHits: [], labelHits: [], pathHits: [] }));
+  if (!text) return distinguishWindows(entries.map((entry) => ({ entry, titleHits: [], labelHits: [], pathHits: [] })));
   const scored: { result: GoToResult; score: number; order: number }[] = [];
   entries.forEach((entry, order) => {
     const title = fuzzyMatch(text, entry.title);
@@ -348,7 +363,7 @@ export function rank(entries: GoToEntry[], text: string): GoToResult[] {
       KIND_RANK[a.result.entry.step.place.kind] - KIND_RANK[b.result.entry.step.place.kind] ||
       a.order - b.order,
   );
-  return scored.slice(0, RESULT_LIMIT).map((s) => s.result);
+  return distinguishWindows(scored.slice(0, RESULT_LIMIT).map((s) => s.result));
 }
 
 /** What the list shows: search over every level, Recent, or a place's children or a first step's kind. */
