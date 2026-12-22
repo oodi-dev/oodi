@@ -23,17 +23,18 @@ Git data. If the target or the freshness of `origin/<branch>` is uncertain,
 refresh it with `git fetch origin` or run `just verify` for full checks.
 Never substitute the task's own tracking branch or the previous commit.
 
-The recipe prints the selected commands.
+The recipe prints the selection, its reason and the commands it will run.
 
 | Selection | Checks before browser tests |
 | --- | --- |
 | Frontend | `just check-frontend lint-frontend check-format-frontend test-frontend build-frontend` |
-| Full | `just check lint test test-verification check-format-frontend test-frontend build-frontend` |
+| Full | `just check-format-backend check lint test test-verification check-format-frontend test-frontend build-frontend` |
 
 Both check TypeScript, lint browser tests, check Prettier formatting, verify
 shader metadata, run Bun unit tests and build production assets. Full adds
-Cargo check, Clippy, Rust tests and verification policy tests. Keep running `just fmt` before commits.
-The original full commands are unconditional.
+`cargo fmt --check`, Cargo check, Clippy, Rust tests and verification policy
+tests. Keep running `just fmt` before commits. The original full commands
+are unconditional.
 
 `scripts/verify.ts` compares the unique merge base with the task head, then
 checks staged, unstaged and nonignored untracked files separately. Moves count
@@ -52,6 +53,17 @@ the selector and its tests. Rust reads the following files directly.
 - `src/protocol.rs` checks `frontend/src/generated/protocol.ts`. The API
   and server use `docs/public/openapi.json`.
 - `tests/upgrade.rs` reads `docs/src/content/docs/start/installation.mdx`.
+
+`just test-verification` scans Rust source and test files and `build.rs` for
+literal paths into `frontend/` and `docs/`. It rejects paths eligible for the
+shortcut, even alongside a UI change. Check dynamically constructed paths
+manually when changing Rust inputs.
+
+Only PRs targeting the repository's default branch can skip Rust checks
+in CI. Other targets always get full checks, even for a UI-only diff.
+Changing a PR's base alone does not trigger this workflow. After retargeting,
+especially away from the default branch, require a fresh run against the new
+base before merging. A push to the PR branch triggers one.
 
 PR CI checks the event's base and head and the proposed merge against
 its first parent. A mismatch selects full checks. Selection happens inside

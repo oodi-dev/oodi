@@ -126,6 +126,9 @@ verify base="":
 build-frontend:
     cd frontend && bun run build
 
+check-format-backend:
+    cargo fmt --check
+
 check-format-frontend:
     cd frontend && bunx prettier --check "src/**/*.{ts,tsx}"
 

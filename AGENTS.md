@@ -15,7 +15,8 @@ The `justfile` is the source of truth. Run `just` to list recipes.
 - Before claiming a change compiles, pushing or reporting a step with changes,
   run `just verify main` for a task targeting `main`. Substitute the actual
   base branch on `origin`. Check the current PR target on review fixes and
-  after retargeting. After resolving conflicts, verify the committed merge.
+  after retargeting. A retargeted PR needs fresh CI against its new base.
+  After resolving conflicts, verify the committed merge.
   Use `just verify` (full) if the target or its fetched ref is uncertain.
 - Verification checks the whole branch and local edits. Only ordinary UI or
   test changes with optional guides and changelog skip Rust checks and tests.

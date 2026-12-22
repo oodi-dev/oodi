@@ -1,25 +1,52 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { frontendOnly, recipes, scope } from './verify';
+import { dirname, join, posix } from 'node:path';
+import { classify, recipes, scope } from './verify';
 
+const root = join(import.meta.dir, '..');
 const ui = 'frontend/src/components/AppFrame.tsx';
 const browser = 'frontend/phone-views-browser-test.ts';
 const rust = 'src/server.rs';
 const guide = 'docs/src/content/docs/features/remote-access.mdx';
-const shared = [
+const rustInputs = [
   'frontend/src/state/startupTheme.ts',
   'frontend/src/hooks/useKeybindings.ts',
   'frontend/src/lib/nativeEditor/registry.ts',
   'frontend/src/generated/protocol.ts',
-  'frontend/src/generated/wallpaperShaders.ts',
   'docs/public/openapi.json',
   'docs/src/content/docs/start/installation.mdx',
+];
+const shared = [
+  ...rustInputs,
+  'frontend/src/generated/wallpaperShaders.ts',
   'docs/src/content/docs/configuration/commands.md',
   'docs/src/content/docs/configuration/reference.md',
 ];
+
+test('paths read by Rust cannot qualify for frontend-only verification', () => {
+  const inputs = new Set<string>();
+  const rustFiles = new Bun.Glob('{src,tests}/**/*.rs').scanSync({ cwd: root });
+  for (const file of ['build.rs', ...rustFiles]) {
+    const source = readFileSync(join(root, file), 'utf8');
+    // Match relative includes and repository paths such as Path::join arguments.
+    for (const [, path] of source.matchAll(/"(?:\.{1,2}\/)*\/?((?:frontend|docs)\/[^"\r\n]+)"/g)) {
+      inputs.add(posix.normalize(path));
+    }
+  }
+  for (const path of rustInputs) expect(inputs.has(path)).toBe(true);
+  expect([...inputs].filter((path) => classify([ui, path]).mode === 'frontend')).toEqual([]);
+});
 
 test('UI, tests and ordinary accompanying guides', () => {
   for (const path of [
@@ -30,9 +57,9 @@ test('UI, tests and ordinary accompanying guides', () => {
     'frontend/browser-test-utils.ts',
     'frontend/src/lib/tasks.ts',
   ]) {
-    expect(frontendOnly([path, guide, 'docs/engineering/frontend.md', 'CHANGELOG.md'])).toBe(true);
+    expect(classify([path, guide, 'docs/engineering/frontend.md', 'CHANGELOG.md']).mode).toBe('frontend');
   }
-  expect(frontendOnly([guide])).toBe(false);
+  expect(classify([guide]).mode).toBe('full');
   for (const path of [
     ...shared,
     rust,
@@ -51,16 +78,16 @@ test('UI, tests and ordinary accompanying guides', () => {
     'frontend/src/lib/nativeEditor/Registry.ts',
     'unknown',
   ]) {
-    expect(frontendOnly([ui, path])).toBe(false);
+    expect(classify([ui, path]).mode).toBe('full');
   }
 });
 
 test('only full verification runs Cargo checks, Clippy and Rust tests', () => {
   for (const mode of ['frontend', 'full'] as const) {
-    const run = Bun.spawnSync(['just', '--dry-run', ...recipes(mode)], { cwd: join(import.meta.dir, '..') });
+    const run = Bun.spawnSync(['just', '--dry-run', ...recipes(mode)], { cwd: root });
     expect(run.exitCode).toBe(0);
     const commands = run.stderr.toString() + run.stdout.toString();
-    for (const command of ['cargo check', 'cargo clippy', 'cargo test']) {
+    for (const command of ['cargo fmt --check', 'cargo check', 'cargo clippy', 'cargo test']) {
       expect(commands.includes(command)).toBe(mode === 'full');
     }
     for (const command of [
@@ -101,7 +128,9 @@ function commit() {
   git('commit', '-qm', 'fixture');
   return git('rev-parse', 'HEAD');
 }
-const local = (branch = 'main') => scope({ branch }, dir);
+const local = (branch = 'main') => scope({ branch }, dir).mode;
+const pr = (base: string, head: string, baseBranch = 'main', defaultBranch = 'main') =>
+  scope({ base, head, baseBranch, defaultBranch }, dir).mode;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'oodi-verify-'));
@@ -238,14 +267,42 @@ test('PR compares the event commits and verifies the actual merge checkout', () 
   const head = commit();
   const merge = git('commit-tree', 'HEAD^{tree}', '-p', base, '-p', head, '-m', 'merge');
   git('update-ref', 'HEAD', merge);
-  expect(scope({ base, head }, dir)).toBe('frontend');
-  expect(scope({ base: '', head }, dir)).toBe('full');
-  expect(scope({ base: head, head: base }, dir)).toBe('full');
+  expect(pr(base, head)).toBe('frontend');
+  expect(pr('', head)).toBe('full');
+  expect(pr(head, base)).toBe('full');
   write(rust);
   git('add', rust);
   const changed = git('commit-tree', git('write-tree'), '-p', base, '-p', head, '-m', 'merge');
   git('update-ref', 'HEAD', changed);
-  expect(scope({ base, head }, dir)).toBe('full');
+  expect(pr(base, head)).toBe('full');
+});
+
+test('only the known default PR target allows the shortcut', () => {
+  write(rust);
+  const feature = commit();
+  write(ui);
+  const head = commit();
+  function checkoutMerge(target: string) {
+    const merge = git('commit-tree', 'HEAD^{tree}', '-p', target, '-p', head, '-m', 'merge');
+    git('update-ref', 'HEAD', merge);
+  }
+  checkoutMerge(feature);
+  expect(pr(feature, head, 'feature', 'feature')).toBe('frontend');
+  expect(pr(feature, head, 'feature')).toBe('full');
+  expect(pr(feature, head, '', '')).toBe('full');
+  expect(pr(feature, head, 'feature', '')).toBe('full');
+  checkoutMerge(base);
+  expect(pr(base, head)).toBe('full');
+});
+
+test('full selection explains a missing target, pending merge or backend edit', () => {
+  write(ui);
+  expect(scope({ branch: 'mian' }, dir).reason).toContain('origin/mian');
+  write('.git/MERGE_HEAD', base + '\n');
+  expect(scope({ branch: 'main' }, dir).reason).toContain('merge in progress');
+  unlinkSync(file('.git/MERGE_HEAD'));
+  write(rust);
+  expect(scope({ branch: 'main' }, dir).reason).toContain(rust);
 });
 
 test('a pending merge or a hidden tracked edit prevents the shortcut', () => {
@@ -269,5 +326,5 @@ test('a backend change on both branches still counts in the PR diff', () => {
   const merge = git('commit-tree', git('write-tree'), '-p', upstream, '-p', head, '-m', 'merge');
   git('update-ref', 'HEAD', merge);
   expect(git('diff', '--name-only', upstream, merge)).toBe(ui);
-  expect(scope({ base: upstream, head }, dir)).toBe('full');
+  expect(pr(upstream, head)).toBe('full');
 });
