@@ -2,27 +2,50 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { openModals } from '../lib/modalGuard';
 import { MAX_VISIBLE_TOASTS, type Notification } from '../lib/notifications';
 
+type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
+
+/** Where a control in `frame` shows, or null if it doesn't. */
+function controlBox(control: Element, frame: DOMRect): Box | null {
+  // Pages keeps the hints' space while focus is in an agent or editor.
+  if (!control.hasAttribute('data-page-hints') && !control.checkVisibility({ visibilityProperty: true })) return null;
+  let { left, right, top, bottom } = control.getBoundingClientRect();
+  const status = control.closest('[data-surface-status]')?.getBoundingClientRect();
+  if (status) {
+    // A very short pane scrolls its buttons.
+    left = Math.max(left, status.left);
+    right = Math.min(right, status.right);
+    top = Math.max(top, status.top);
+    bottom = Math.min(bottom, status.bottom);
+    // Recent windows scales the panes, which fill the frame, as it closes. Use where they end up.
+    const stage = control.closest('[data-panes-stage]')?.getBoundingClientRect();
+    if (stage?.width && stage.width !== frame.width) {
+      const scale = frame.width / stage.width;
+      left = frame.left + (left - stage.left) * scale;
+      right = frame.left + (right - stage.left) * scale;
+      top = frame.top + (top - stage.top) * scale;
+      bottom = frame.top + (bottom - stage.top) * scale;
+    }
+  }
+  return right > left && bottom > top && bottom > frame.top && top < frame.bottom ? { left, right, top, bottom } : null;
+}
+
 // Look over the agent first. A full column of task buttons beside it is no obstacle.
-function freeSpace(frame: DOMRect, controls: Element[], width: number, reserved: number) {
-  const boxes = controls
-    // Pages keeps the hints' space while focus is in an agent or editor.
-    .filter((el) => el.hasAttribute('data-page-hints') || el.checkVisibility({ visibilityProperty: true }))
-    .map((el) => el.getBoundingClientRect())
-    .filter((box) => box.height && box.width && box.bottom > frame.top && box.top < frame.bottom)
-    .sort((a, b) => a.top - b.top);
+// Over panes, stay as close as possible to the usual place at the bottom.
+function freeSpace(frame: DOMRect, controls: Element[], reserved: number, fromBottom: boolean) {
+  const boxes = controls.map((el) => controlBox(el, frame)).filter((box) => box !== null);
+  boxes.sort((a, b) => (fromBottom ? b.bottom - a.bottom : a.top - b.top));
   // Don't count the space we made ourselves on the previous measurement.
   const start = frame.top + reserved;
-  const extra = Math.max(0, frame.width - width);
-  const offsets = extra ? [extra, extra / 2, 0] : [0];
-  return (height: number) => {
-    for (const left of offsets) {
-      let top = start;
-      for (const box of boxes) {
-        if (top + height <= box.top) break;
-        if (box.right <= frame.left + left || box.left >= frame.left + left + width) continue;
-        top = Math.max(top, box.bottom);
+  return (width: number, height: number) => {
+    const extra = Math.max(0, frame.width - width);
+    for (const left of extra ? [extra, extra / 2, 0] : [0]) {
+      const column = boxes.filter((box) => box.right > frame.left + left && box.left < frame.left + left + width);
+      let top = fromBottom ? frame.bottom - height : start;
+      for (const box of column) {
+        if (fromBottom ? top >= box.bottom : top + height <= box.top) break;
+        top = fromBottom ? Math.min(top, box.top - height) : Math.max(top, box.bottom);
       }
-      if (top + height <= frame.bottom) return { left, top: top - start };
+      if (top >= start && top + height <= frame.bottom) return { left, top: top - start };
     }
     return null;
   };
@@ -84,6 +107,10 @@ export function useToastLayer(rows: readonly Notification[]) {
     let page: Element | null = null;
     let chats: Element[] = [];
     let livePage = false;
+    /** Retry and Close on the failed surfaces in view. */
+    let failureActions: Element[] = [];
+    /** What they move with: their surface and its card. */
+    let cards: Element[] = [];
     let protectedControls: Element[] = [];
     let reserved = 0;
     area.style.setProperty('--toast-space', '0px');
@@ -94,9 +121,19 @@ export function useToastLayer(rows: readonly Notification[]) {
 
       const frame = (popup ?? area).getBoundingClientRect();
       const hasChat = chats.some((chat) => visibleChat(chat, frame));
-      const compact = !!(modal || page || hasChat);
+      const failed = failureActions.length > 0;
+      const column = livePage || failed;
+      const compact = !!(modal || page || hasChat || failed);
+      // Only chats move for a reserved row, not the panes beside them.
+      if (failed && reserved) {
+        reserveSpace(area, reserved, 0);
+        reserved = 0;
+      }
       host.toggleAttribute('data-compact', compact);
-      host.toggleAttribute('data-live-page', livePage);
+      for (const node of [host, probe]) {
+        node.toggleAttribute('data-column', column);
+        node.toggleAttribute('data-surface-failure', failed);
+      }
       // Trying five lines can clamp the reader's position near the end.
       const text = host.hasAttribute('data-tight') ? host.querySelector<HTMLElement>('[data-btm-toast]') : null;
       const offset = text?.scrollTop ?? 0;
@@ -104,32 +141,35 @@ export function useToastLayer(rows: readonly Notification[]) {
       const { width, height: fullHeight } = host.getBoundingClientRect();
       let height = fullHeight;
       const fit =
-        height && (popup || livePage || hasChat)
-          ? freeSpace(frame, protectedControls, livePage ? width : frame.width, reserved)
-          : null;
-      const summary = hasChat && !!host.querySelector('[data-toast-summary]');
-      const single = hasChat && !!host.querySelector('[data-toast-id]:only-child');
-      let position = fit?.(height);
+        height && (popup || column || hasChat) ? freeSpace(frame, protectedControls, reserved, failed) : null;
+      const fits = (node: HTMLElement) => {
+        const box = node.getBoundingClientRect();
+        return fit?.(column ? box.width : frame.width, box.height);
+      };
+      const summary = (hasChat || failed) && !!host.querySelector('[data-toast-summary]');
+      const single = (hasChat || failed) && !!host.querySelector('[data-toast-id]:only-child');
+      let position = fits(host);
       // Try the scrolling two-line body before giving up an overlay.
-      if (livePage && fit && !summary && !position) {
+      if (column && fit && !summary && !position) {
         host.setAttribute('data-tight', '');
         height = host.getBoundingClientRect().height;
         if (text && text.scrollTop < offset) text.scrollTop = offset;
-        position = fit(height);
+        position = fits(host);
       }
       // Reserving a card above a short chat can push Send behind the key panel.
       // Measure the current queue at the current width without removing the bell.
       let collapse = single && !position;
       if (summary && fit) {
-        probe.toggleAttribute('data-live-page', livePage);
         area.appendChild(probe);
-        collapse = !fit(probe.getBoundingClientRect().height);
+        collapse = !fits(probe);
         probe.remove();
       }
       host.style.top = position ? position.top + 'px' : '';
-      host.style.left = livePage ? (position?.left ?? (frame.width - width) / 2) + 'px' : '';
+      host.style.left = column ? (position?.left ?? (frame.width - width) / 2) + 'px' : '';
+      // The bell replaces a card without room on the next render. Don't show it over the buttons until then.
+      host.style.visibility = failed && !position && !summary ? 'hidden' : '';
       // Reserve a row for pages and when controls leave no clear strip.
-      const next = compact && !modal && !position && (!collapse || summary) ? height : 0;
+      const next = compact && !modal && !failed && !position && (!collapse || summary) ? height : 0;
       reserveSpace(area, reserved, next);
       reserved = next;
       if (compact || !height) {
@@ -153,6 +193,8 @@ export function useToastLayer(rows: readonly Notification[]) {
     const resize = new ResizeObserver(layout);
     resize.observe(area);
     resize.observe(host);
+    // Swapped panes can move a card without resizing it.
+    const moves = new MutationObserver(layout);
     const sync = (remeasure = false) => {
       modals = openModals();
       const modal = modals[modals.length - 1];
@@ -178,13 +220,28 @@ export function useToastLayer(rows: readonly Notification[]) {
               ),
             ]
           : [];
-      const observed = [...nextChats, ...controls];
-      const targets = [...chats, ...protectedControls];
+      // A surface or window that isn't shown is inert. A page covers them all.
+      const nextActions =
+        active && !modal && !nextPage
+          ? [...area.querySelectorAll('[data-surface-action]')].filter((el) => !el.closest('[inert]'))
+          : [];
+      controls.push(...nextActions);
+      const statuses = new Set(nextActions.map((el) => el.closest('[data-surface-status]')!));
+      const nextCards = [...statuses, ...nextActions.map((el) => el.closest('[role="group"]')!)];
+      const observed = [...nextChats, ...nextCards, ...controls];
+      const targets = [...chats, ...cards, ...protectedControls];
       const changed = observed.length !== targets.length || observed.some((el, i) => targets[i] !== el);
       if (changed) {
         for (const el of targets) resize.unobserve(el);
         for (const el of observed) resize.observe(el);
         protectedControls = controls;
+        cards = nextCards;
+        failureActions = nextActions;
+        moves.disconnect();
+        for (const status of statuses) {
+          for (let el = status.parentElement; el && el !== area; el = el.parentElement)
+            moves.observe(el, { attributes: true, attributeFilter: ['style'] });
+        }
       }
       if (
         remeasure ||
@@ -211,12 +268,13 @@ export function useToastLayer(rows: readonly Notification[]) {
     });
     const scroll = (event: Event) => {
       if (
-        livePage &&
         host.childElementCount &&
         event.target instanceof Element &&
-        // The header and sticky dock stay put while the transcript scrolls.
-        !event.target.closest('[data-chat-scroller]') &&
-        event.target.closest('[data-pages-view]')
+        (event.target.matches('[data-surface-status]') ||
+          (livePage &&
+            // The header and sticky dock stay put while the transcript scrolls.
+            !event.target.closest('[data-chat-scroller]') &&
+            event.target.closest('[data-pages-view]')))
       )
         layout();
     };
@@ -226,6 +284,7 @@ export function useToastLayer(rows: readonly Notification[]) {
       area.removeEventListener('scroll', scroll, true);
       resize.disconnect();
       observer.disconnect();
+      moves.disconnect();
       area.style.removeProperty('--toast-space');
       host.remove();
     };

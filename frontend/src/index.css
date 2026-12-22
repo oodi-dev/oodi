@@ -1018,11 +1018,11 @@ dialog > .btm-toasts {
   max-height: calc(2lh + 4px);
 }
 /* Keep the card and queue together in one column beside page controls. */
-.btm-toasts[data-live-page] {
+.btm-toasts[data-column] {
   width: min(100%, 416px);
 }
 @media (min-width: 768px) and (min-height: 501px) {
-  .btm-toasts[data-live-page]:not([data-tight]) [data-btm-toast] {
+  .btm-toasts[data-column]:not([data-tight]) [data-btm-toast] {
     max-height: calc(5lh + 4px);
   }
 }
@@ -1036,6 +1036,22 @@ dialog > .btm-toasts {
 .btm-toasts[data-compact]:has([data-toast-summary]) {
   padding-block: 0;
   flex-wrap: nowrap;
+}
+/* Between a failed surface's buttons, with room for the card's 8px entrance. */
+.btm-toasts[data-surface-failure] {
+  padding-block: 8px;
+}
+/* The rest of a stack stays until the next render. */
+.btm-toasts[data-surface-failure] [data-toast-id]:not(:last-child) {
+  display: none;
+}
+.btm-toasts[data-surface-failure]:not([data-tight]) [data-btm-toast] {
+  max-height: calc(5lh + 4px);
+}
+.btm-toasts[data-surface-failure]:has([data-toast-summary]) {
+  width: max-content;
+  max-width: 100%;
+  padding-block: 4px;
 }
 dialog.btm-toast-dialog > .btm-toasts {
   order: 1;
