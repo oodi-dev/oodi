@@ -38,7 +38,7 @@ test.skipIf(process.platform === 'win32')('the Finder substitute accepts only it
     writeFileSync(path.join(root, '6'), 'file');
     mkdirSync(path.join(root, '7'));
     const valid = ['-e', script(epic)];
-    const rejected = invoke(['-l', script(epic)]);
+    const rejected = invoke(['--', ...valid]);
     expect(rejected.exitCode).toBe(1);
     expect(rejected.stderr.toString()).toBe('Unexpected Finder command\n');
     expect(invoke(valid, path.join(stack, 'other/state')).exitCode).toBe(1);
@@ -46,6 +46,7 @@ test.skipIf(process.platform === 'win32')('the Finder substitute accepts only it
     for (const args of [
       [],
       ['-e'],
+      ['-l', script(epic)],
       [...valid, '-e', script(other)],
       ['-e', script(epic) + '\n'],
       ['-e', script(epic).replace('Finder', 'Other')],

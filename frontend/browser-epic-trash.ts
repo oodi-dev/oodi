@@ -17,17 +17,19 @@ export function installEpicTrash(dir: string) {
   const bin = path.join(stack, 'epic-trash');
   mkdirSync(bin, { mode: 0o700 });
   const fixture = { stack, root: directory(root), bin: directory(bin) };
-  // Bind this executable to the new directories, independently of the caller's environment.
+  // Put a fixed argument before "$@" so Bun cannot consume a leading --.
   writeFileSync(
     path.join(bin, 'osascript'),
-    `#!/usr/bin/env bun
+    `#!/bin/sh
+exec bun - osascript "$@" <<'JS'
 import { trashEpic } from ${JSON.stringify(import.meta.path)};
 try {
-  await trashEpic(${JSON.stringify(fixture)}, process.argv.slice(2));
+  await trashEpic(${JSON.stringify(fixture)}, process.argv.slice(3));
 } catch (error) {
   console.error(error.message.split('\\n')[0]);
   process.exit(1);
 }
+JS
 `,
     { flag: 'wx', mode: 0o700 },
   );
@@ -43,14 +45,11 @@ export async function trashEpic(fixture: { stack: string; root: string; bin: str
   assert.equal(directory(root), fixture.root);
   assert.equal(directory(bin), fixture.bin);
 
-  const id = args[1]?.match(/\/([1-9][0-9]*)" \}$/)?.[1];
+  assert(args.length === 2 && args[0] === '-e', 'Unexpected Finder command');
+  const id = args[1].match(/\/([1-9][0-9]*)" \}$/)?.[1];
   assert(id && Number.isSafeInteger(Number(id)), 'Expected a numbered epic folder');
   const source = path.join(root, id);
-  assert.deepEqual(
-    args,
-    ['-e', `tell application "Finder" to delete { POSIX file "${source}" }`],
-    'Unexpected Finder command',
-  );
+  assert.equal(args[1], `tell application "Finder" to delete { POSIX file "${source}" }`, 'Unexpected Finder command');
   directory(source);
   directory(path.join(source, '.git'));
   assert(lstatSync(path.join(source, 'index.md')).isFile());
