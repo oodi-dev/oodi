@@ -719,21 +719,44 @@ try {
       await page.setViewportSize({ width, height: 800 });
       await settled(page);
       await chip.waitFor();
-      const box = (await row.boundingBox())!;
-      const name = (await row.getByText('Write the schema').boundingBox())!;
-      const ownBox = (await row.locator('button:not([data-epic-chip])').first().boundingBox())!;
-      assert(ownBox.width >= 150 && name.width >= 80, `${width}px: the task's button is ${ownBox.width}px wide`);
-      const chips = (await row.locator('[data-epic-chips]').boundingBox())!;
-      if (wrapped) assert(chips.y >= name.y + name.height, `${width}px: chips at ${chips.y}, name ends ${name.y + name.height}`);
-      else assert(chips.y < name.y + name.height, `${width}px: the chips sit beside the name`);
-      for (const button of await row.locator('[data-epic-chip]').all()) {
-        const at = (await button.boundingBox())!;
+      // A toast can expire between Playwright calls and move the entire row.
+      const { box, name, ownBox, chips, buttons } = await row.getByText('Write the schema').evaluate((title, width) => {
+        function rect(element: Element | null, label: string) {
+          if (!element) throw new Error(`${width}px: missing ${label}`);
+          const bounds = element.getBoundingClientRect();
+          if (!element.checkVisibility({ visibilityProperty: true }) || !bounds.width || !bounds.height)
+            throw new Error(`${width}px: hidden ${label} (${bounds.width}×${bounds.height})`);
+          const { top, bottom, left, right } = bounds;
+          return { top, bottom, left, right, width: bounds.width };
+        }
+
+        const task = title.closest('[data-task-row]')!;
+        return {
+          box: rect(task, 'task row'),
+          name: rect(title, 'task title'),
+          ownBox: rect(task.querySelector('button:not([data-epic-chip])'), 'task button'),
+          chips: rect(task.querySelector('[data-epic-chips]'), 'chip container'),
+          buttons: Array.from(task.querySelectorAll('[data-epic-chip]'), (button) => {
+            const label = button.getAttribute('data-epic-chip');
+            return { label, at: rect(button, `chip ${label}`) };
+          }),
+        };
+      }, width);
+      assert.deepEqual(
+        buttons.map(({ label }) => label),
+        [`W${where.ws}`, ...[0, 1, 2].map((index) => `:${longWindow}.${index}`)],
+        `${width}px: expected the workspace, implementer, split and shell chips`,
+      );
+      assert(ownBox.width >= 150 && name.width >= 80, `${width}px: button width ${ownBox.width}, title width ${name.width}`);
+      const layout = wrapped ? 'below' : 'beside';
+      assert.equal(chips.top >= name.bottom, wrapped, `${width}px: expected chips ${layout} title, chips at ${chips.top}, title ends ${name.bottom}`);
+      for (const { label, at } of buttons) {
         assert(
-          at.x >= box.x - 0.5 && at.x + at.width <= box.x + box.width + 0.5 && at.x + at.width <= width,
-          `${width}px: ${await button.getAttribute('data-epic-chip')} spans ${at.x}–${at.x + at.width}, the row ${box.x}–${box.x + box.width}`,
+          at.left >= box.left - 0.5 && at.right <= box.right + 0.5 && at.right <= width,
+          `${width}px: ${label} spans ${at.left}–${at.right}, the row ${box.left}–${box.right}`,
         );
         if (!wrapped)
-          assert(at.x >= ownBox.x + ownBox.width - 0.5, `${width}px: ${await button.getAttribute('data-epic-chip')} overlaps the name`);
+          assert(at.left >= ownBox.right - 0.5, `${width}px: ${label} starts at ${at.left}, button ends ${ownBox.right}`);
       }
     }
     assert.equal(
