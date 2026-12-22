@@ -16,7 +16,7 @@ import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { ArrowLeft, Layers, Plus } from 'lucide-react';
 import { NARROW_QUERY } from '../../lib/touch';
 import type { EpicView, Resolution, TaskView as Task } from '../../generated/protocol';
-import type { ClientMessage } from '../../protocol/messages';
+import type { ClientMessage, ControlRequest } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import { draftView, taskGroup } from '../../lib/tasks';
 import { taskPath } from '../../lib/views';
@@ -50,7 +50,7 @@ import { taskChips } from '../../lib/taskChips';
 
 interface Props {
   send: (msg: ClientMessage) => void;
-  request: (msg: ClientMessage) => Promise<string | null>;
+  request: ControlRequest;
   /** Shows the pane in its window. */
   onGoToPane: (paneId: string) => void;
   /** The epic the URL selects. */
@@ -837,7 +837,9 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     if (!was || was.el.isConnected) return;
     lastFocus.current = null;
     const active = document.activeElement;
-    if (was.section === 'list' || (active && active !== document.body)) return;
+    if (active && active !== document.body) return;
+    // Closing or reopening moves the selected row between lists. Deletion has its own fallback.
+    if (was.section === 'list' && (!selected || !was.el.closest(`[data-epic-row="${selected.id}"]`))) return;
     // A section that went (a compaction ended, the docs editor hid) hands over to the one shown, else the epic.
     const to =
       sectionNamed(was.section) ?? (PAGE_SECTIONS.has(was.section) ? (shownSection() ?? sectionNamed('detail')) : null);

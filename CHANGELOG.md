@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- The phone dock shows the current session and window together, even with
+  the keyboard open. Tap the names to open the navigation drawer
+  ([#581](https://github.com/oodi-dev/oodi/pull/581)).
 - **Needs you** shows blocked agents outside tasks and opens their panes
   directly. It also lists tasks with pending agent requests during review
   and checks ([#561](https://github.com/oodi-dev/oodi/pull/561)).
@@ -56,14 +59,17 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
-- Restarting during workspace setup or Retry now preserves the workspace
-  window and shell or finishes opening them on startup. Pending task steps
-  and workspace agents still waiting for their instructions resume too
-  ([#585](https://github.com/oodi-dev/oodi/pull/585)).
+- **Close epic** requires consent before canceling unfinished work and
+  reports a refusal once. Epics explain when tasks or a planner workspace
+  prevent deletion ([#582](https://github.com/oodi-dev/oodi/pull/582)).
 - **Files** explains why a folder won’t open, identifies the directory still
   on screen and offers **Retry**. Content searches keep matches with a warning
   when some files are unreadable. Long queries wrap in empty results
   ([#575](https://github.com/oodi-dev/oodi/pull/575)).
+- Restarting during workspace setup or Retry now preserves the workspace
+  window and shell or finishes opening them on startup. Pending task steps
+  and workspace agents still waiting for their instructions resume too
+  ([#585](https://github.com/oodi-dev/oodi/pull/585)).
 - Short sidebars leave more room for **Recent**. Landscape phone drawers
   show Recent beside the page links. Opening the drawer no longer triggers
   footer tooltips, and page hints work after dismissing the drawer
