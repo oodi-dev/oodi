@@ -44,6 +44,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Retry a lost connection without reloading or losing edits. About lets you
+  retry failed update checks. **Show error** includes the server config path
+  when available and explains how to retry loading it
+  ([#569](https://github.com/oodi-dev/oodi/pull/569)).
 - Sign-in and pairing pages fit narrow screens and explain how to replace unusable
   links. Spent team invites are caught before you enter your name and email
   ([#560](https://github.com/oodi-dev/oodi/pull/560)).

@@ -1,6 +1,6 @@
 // browser-test-stack: team
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { devices, type Page } from 'playwright';
 import { command, launchBrowser, poll, settled, signInAs, step, teamMembers } from './browser-test-utils';
@@ -47,6 +47,16 @@ try {
   });
   bob.on('request', (r) => {
     if (r.url().endsWith('/api/config/preview')) previews.push(r.postDataJSON());
+  });
+  await bob.addInitScript(() => {
+    window.WebSocket = class extends WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        if (new URL(url, location.href).pathname !== '/ws/control') return;
+        (window as any).control = this;
+        if ((window as any).rejectControl) this.close();
+      }
+    };
   });
   await bob.reload();
   await settled(bob);
@@ -187,7 +197,42 @@ try {
     await view('Config file');
     await poll(async () => previews.at(-1)?.prefix === 'C-x');
     assert.deepEqual(previews.at(-1), { prefix: 'C-x' });
-    await button('Save to browser and config.toml').click();
+    const save = button('Save to browser and config.toml');
+    await save.focus();
+    await bob.evaluate(() => {
+      (window as any).rejectControl = true;
+      (window as any).control.close();
+    });
+    const lost = bob.getByRole('alertdialog', { name: 'Connection lost' });
+    await lost.getByText(/Failed attempts/).waitFor();
+    await bob.keyboard.press('Escape');
+    const retry = lost.getByRole('button', { name: 'Retry now' });
+    await retry.focus();
+    await bob.evaluate(() => ((window as any).rejectControl = false));
+    await bob.keyboard.press('Enter');
+    await lost.waitFor({ state: 'detached' });
+    await settled(bob);
+    await poll(() => save.evaluate(el => document.activeElement === el));
+    const restored = await state(bob);
+    assert.equal(restored.config.animations, true);
+    assert.equal(restored.serverConfig.animations, false);
+    assert.equal(restored.configPreview.terminal.fontSize, 19);
+    const toml = dialog.getByRole('textbox', { name: 'Generated TOML' });
+    await poll(async () => (await toml.inputValue()).includes('prefix = "C-x"'));
+    assert.doesNotMatch(await toml.inputValue(), /font-size = 19|font-weight = 900|animations = true/);
+    chmodSync(path, 0o444);
+    try {
+      await save.click();
+      await bob.getByText(/is read-only/).first().waitFor();
+      assert.deepEqual(mutations.at(-1).update, { prefix: 'C-x' });
+      assert.equal((await state(bob)).config.terminal.fontSize, 18);
+      assert.equal((await state(bob)).configPreview.terminal.fontSize, 19);
+      assert.match(await toml.inputValue(), /prefix = "C-x"/);
+      assert.deepEqual(previews.at(-1), { prefix: 'C-x' });
+    } finally {
+      chmodSync(path, 0o644);
+    }
+    await save.click();
     await dialog.waitFor({ state: 'hidden' });
     await settled(ada);
     assert.equal(mutations.at(-1).type, 'save_config');
