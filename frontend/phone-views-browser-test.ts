@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { Locator, WebSocketRoute } from 'playwright';
+import type { Locator, Page, WebSocketRoute } from 'playwright';
 import { command, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -123,6 +123,53 @@ const cutText = (root: Locator) =>
     }
     return cut;
   });
+
+/** The Usage heading, its description and Token type, measured in one frame. */
+async function usageLayout(page: Page) {
+  const usage = page.locator('[data-pages-view="usage"] [data-page-section="usage"]');
+  const [section, heading, description, controls] = await Promise.all([
+    usage.elementHandle(),
+    usage.getByRole('heading', { name: 'All agents', exact: true }).elementHandle(),
+    usage.getByText(/^Running total over/).elementHandle(),
+    usage.getByRole('radiogroup', { name: 'Token type', exact: true }).elementHandle(),
+  ]);
+  // Plan limits loading or a toast expiring between Playwright calls moves all three.
+  return page.evaluate(
+    ({ section, ...parts }) => {
+      const measure = (element: Element) => {
+        const { x, y, width, height, bottom } = element.getBoundingClientRect();
+        const shown =
+          section.contains(element) &&
+          element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+          width > 0 &&
+          height > 0;
+        return { x, y, width, height, bottom, connected: element.isConnected, shown };
+      };
+      const pages = section.closest('[data-pages-view="usage"]');
+      return {
+        heading: measure(parts.heading),
+        description: measure(parts.description),
+        controls: measure(parts.controls),
+        active: section.isConnected && !!pages,
+        viewport: { width: innerWidth, height: innerHeight, visualTop: visualViewport?.offsetTop },
+        limitsLoading: !!section.querySelector('[data-agent-limits-loading]'),
+        reserved: getComputedStyle(section).getPropertyValue('--toast-space') || '0px',
+        scroll: { window: scrollY, pages: pages?.scrollTop, usage: section.scrollTop },
+      };
+    },
+    { section: section!, heading: heading!, description: description!, controls: controls! },
+  );
+}
+
+function expectUsageLayout(layout: Awaited<ReturnType<typeof usageLayout>>, at: string) {
+  const { heading, description, controls } = layout;
+  const measured = `${at}: ${JSON.stringify(layout)}`;
+  assert(layout.active, `Usage is not the active page ${measured}`);
+  for (const [name, part] of Object.entries({ heading, description, controls }))
+    assert(part.connected && part.shown, `the ${name} is not visible ${measured}`);
+  assert(description.height < 1.5 * heading.height, `the description wraps ${measured}`);
+  assert(controls.y >= description.bottom, `the controls are beside the heading ${measured}`);
+}
 
 const browser = await launchBrowser();
 try {
@@ -264,13 +311,50 @@ try {
       await page.locator('[data-agent-chart]').first().waitFor();
       await settled(page);
       await expectChartLabels(at);
-      const heading = (await page.getByRole('heading', { name: 'All agents', exact: true }).boundingBox())!;
-      const description = (await page.getByText(/^Running total over/).boundingBox())!;
-      const controls = (await page.getByRole('radiogroup', { name: 'Token type' }).boundingBox())!;
-      assert(description.height < 1.5 * heading.height, `the description wraps ${at}`);
-      assert(controls.y >= description.y + description.height, `the controls are beside the heading ${at}`);
+      expectUsageLayout(await usageLayout(page), at);
       await page.goBack();
       await page.locator('[data-agent-chart]').first().waitFor({ state: 'detached' });
+    });
+  }
+
+  for (const phone of PHONES) {
+    const at = `on a first visit at ${phone.width}px`;
+    await step(`Usage is readable before and after plan limits load ${at}`, async () => {
+      // Each page starts without the limits an earlier visit cached.
+      const fresh = await browser.newPage({ viewport: phone, storageState: await context.storageState() });
+      fresh.on('pageerror', (error) => errors.push(error.message));
+      const reply = Promise.withResolvers<void>();
+      await fresh.route('**/api/agent-limits', async (route) => {
+        await reply.promise;
+        await route.fulfill({ json: [] });
+      });
+      const loading = fresh.locator('[data-agent-limits-loading]');
+      await fresh.goto(`${url}/usage`);
+      await fresh.locator('[data-agent-chart]').first().waitFor();
+      await loading.waitFor();
+      await settled(fresh);
+      const pending = await usageLayout(fresh);
+      assert(pending.limitsLoading, 'plan limits are still loading');
+      expectUsageLayout(pending, `${at}, limits loading`);
+      reply.resolve();
+      await loading.waitFor({ state: 'detached' });
+      await settled(fresh);
+      const empty = await usageLayout(fresh);
+      assert(!empty.limitsLoading, 'plan limits have loaded');
+      expectUsageLayout(empty, `${at}, no limits`);
+
+      const description = fresh.getByText(/^Running total over/);
+      const rejects = async (style: string, message: RegExp) => {
+        await description.evaluate((element, style) => element.setAttribute('style', style), style);
+        const broken = await usageLayout(fresh);
+        assert.throws(() => expectUsageLayout(broken, at), message);
+        await description.evaluate((element) => element.removeAttribute('style'));
+      };
+      await rejects('max-width: 80px', /the description wraps/);
+      await rejects('position: relative; top: 20px', /the controls are beside the heading/);
+      await rejects('visibility: hidden', /the description is not visible/);
+      expectUsageLayout(await usageLayout(fresh), `${at}, restored`);
+      await fresh.close();
     });
   }
 
