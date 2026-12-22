@@ -247,7 +247,9 @@ goes to that step's parent or list.
 `<prefix> + Backspace` goes up from the last step. At a page root it does
 nothing. `<prefix> + >` opens the last step's menu or shows “No location
 menu here” at a page root or when the bar is hidden. Narrow screens keep
-window tabs and tools in the status bar below the panes. Phones use the dock.
+window tabs and tools in the status bar below the panes. On a phone, the
+dock shows the session above the active window. Tap either name to open
+the navigation drawer.
 
 ### Creating tasks, epics, and workspaces
 

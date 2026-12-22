@@ -235,10 +235,21 @@ the footer: large buttons (the key bar's keys in a panel, `layout="panel"`),
 and the minimap, below the panes so they cover no output. When the full dock
 would leave the panes less than half the height (the keyboard is up), it
 compacts to one scrolling row (`layout="row"`), Hide keyboard first.
-Measure the full dock after fitting the toolbar rows. Cache the open and closed
-Keys heights at the current dock width and minimap visibility. When both layouts
-need the compact row, keep it mounted so Keys retains focus and scroll. Rotation
-can shrink the shell before it widens the dock. The opposite order can pass
+Menu shows the session and active window on separate lines, each with
+its own ellipsis. Include both full names in the button's accessible name.
+Fit rows at 44px per button plus 4px gaps before budgeting a second slot
+for Menu. Only trade the gaps for label space if that slot would add a row.
+Hide the Menu icon below 92px. On a single row the names can use up to
+200px of button width after allowing for the minimap.
+In the compact row, Menu follows Hide keyboard and Keys so it stays in
+view when the key panel opens.
+Measure the full dock after fitting the toolbar rows. Cache its height with
+one toolbar row for Keys open and closed at the current width and minimap
+visibility. Count actions even while compact, excluding the inline key
+panel. Add 48px per extra row so the minimap returns as soon as it fits.
+When both layouts need the compact row, keep it mounted so Keys retains
+focus and scroll. Rotation can shrink the shell before it widens the
+dock. The opposite order can pass
 through the tablet key bar, so `TouchControls` keeps Keys and armed modifiers
 across both layouts. `mobile-browser-test.ts` exercises both orders in WebKit.
 `useVisualViewport` sizes `#root` to the visual

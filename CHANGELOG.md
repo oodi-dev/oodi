@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- The phone dock shows the current session and window together, even with
+  the keyboard open. Tap the names to open the navigation drawer
+  ([#581](https://github.com/oodi-dev/oodi/pull/581)).
 - **Needs you** shows blocked agents outside tasks and opens their panes
   directly. It also lists tasks with pending agent requests during review
   and checks ([#561](https://github.com/oodi-dev/oodi/pull/561)).
