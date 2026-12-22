@@ -58,6 +58,7 @@ export function PaneSearch({ term, theme, onClose }: Props) {
 
   return (
     <Card
+      data-pane-search
       padding={1}
       elevation="high"
       className="absolute top-2 right-2 z-5 max-w-[calc(100%-1rem)]"

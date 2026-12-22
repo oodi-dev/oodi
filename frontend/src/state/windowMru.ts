@@ -22,7 +22,11 @@ export function recordWindowMruVisit(windowId: string): void {
   const order = getWindowMruOrder().filter((id) => id !== windowId);
   order.unshift(windowId);
   // Cap the stored history so it can't grow without bound as windows churn.
-  localStorage.setItem(WINDOW_MRU_KEY, JSON.stringify(order.slice(0, 64)));
+  try {
+    localStorage.setItem(WINDOW_MRU_KEY, JSON.stringify(order.slice(0, 64)));
+  } catch {
+    return;
+  }
   // Notify live listeners (e.g. the always-visible StatusBar) so an `mru` window
   // sort re-orders immediately, not just on the next server push. localStorage's
   // `storage` event only fires cross-tab, so we dispatch our own same-tab event.

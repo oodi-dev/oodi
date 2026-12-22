@@ -164,7 +164,29 @@ lock. Both recheck the setting after acquiring it, so a queued request can
 be skipped without starting a retry interval. The test environment variable
 `OODI_NO_UPDATE_CHECK` takes precedence over the file setting.
 
-**Session-only overrides:** the command-palette pickers and settings appearance
+**Team display preferences:** `team_url` enables a layer in `state/displayPreferences.ts`
+between the latest `serverConfig` and the tab’s unsaved Settings preview.
+The store’s `config` is the resolved display. Only explicit choices occupy
+`oodi-team-display-*` localStorage keys, one per field so independent edits
+from other tabs survive. Storage events refresh them. A failed write keeps
+that field in memory across storage events until a successful write, reset
+or reload. Build the startup cache from live defaults and successfully
+stored choices only. It holds both themes, appearance, font and motion.
+Never use that cache as overrides. Apply family weight limits when
+rendering and keep the requested weight across changes to the family.
+
+Auto resolves against this browser’s media query, even if the server’s
+current variant differs. `dark_source`, `light_source` and `color_scheme_palettes`
+keep the original palette slots with the chosen terminal theme. Missing
+choices fall back to live defaults. The server still answers shared PTY
+color queries. Sidebar and picker actions use `updateDisplay`. Settings
+splits dirty fields before previewing or sending a file or socket update.
+Keep only edited actions in each key binding draft. Merge them over live
+bindings for display and send only those edits to preview, Apply and Save.
+Personal-only edits never send a config command. Restoring defaults clears
+only browser preferences and display drafts. Shared reset lives on Config file.
+
+**Session-only overrides:** outside team mode the command-palette pickers and settings appearance
 overlay send `update_config` and don't touch config.toml. They can override
 the appearance, color schemes, fonts, animations, wallpapers, and shader/border settings.
 `SessionManager` keeps the last-loaded `FileConfig` plus an accumulated

@@ -51,6 +51,27 @@ matches from every tab.
 
 The command palette's color and font pickers work like Apply.
 
+### Team display preferences
+
+In team mode, **This browser** covers appearance, animations, both color
+schemes, and the terminal font family, weight, and size. The sidebar and
+command palette remember these choices immediately. In Settings, **Apply to
+browser** keeps your preview. Tabs in the same browser profile at the same
+address share these choices, even if you change accounts. If browser storage
+is unavailable, changes last until you reload the tab.
+
+Each choice overrides just that server default. For example, if you change
+only the font size, a new default family still takes effect. A missing scheme
+or font falls back to the server setting. **Use server defaults** in General
+or Terminal immediately clears all your display choices and display edits.
+It keeps any pending shared edits.
+
+**Shared with everyone** changes the server. When you edit both groups,
+Apply or Save keeps your display choices in the browser and sends only the
+shared edits to the server. The **Config file** preview and Save include
+shared overrides. **Reset shared settings** on that tab removes temporary
+overrides for everyone. Edit `config.toml` to change shared display defaults.
+
 ## Updates
 
 oodi checks GitHub about once a day, and again when About oodi opens. When

@@ -239,15 +239,37 @@ so Show chat, the LaTeX toggle, and the number stay inside the pane
 
 ## Notification toasts
 
-`ToastLayer` and `NotificationToasts` share the five-row limit. Astryx pauses
-timers on blur and starts a fresh timer when a queued row mounts. Dismiss
-overflow only when the unread alert matches the notification or the task is
-in Needs you. A pane can retain an earlier, more severe alert, and a task
-ID alone can also point to a completed merge. Errors,
-persistent toasts and actions always keep their place. Toasts sit at the
-bottom right under the location bar, and at the top right over a footer or
-while a modal dialog is open, clear of its Save and Close (`useToastPosition`,
-fed by `ToastLayer`'s modal tracking).
+`NotificationToasts` keeps the queue and mounts Astryx `Toast` cards only for
+the visible slice. Astryx pauses timers on blur, hover and focus. Queued
+cards start their timers when shown. A repeat restarts its own timer and
+keeps focus on the same card. Keep errors, persistent messages, actions
+and one-off notifications until dismissed or acknowledged. Only an alert
+also recorded by a matching unread dot or in Needs you can leave the queue
+when pushed past the newest five. A pane can retain an earlier, more severe
+alert, and a task ID alone can point to a completed merge.
+
+`useToastLayer` moves a stable host into the top modal. Dialogs, including
+the phone drawer, lay out a row above their controls. Gaps in that row
+absorb presses so they can't dismiss the dialog. A terminal popup instead
+overlays the card inside `data-popup-body`, below the header and above the
+key bar, so the program keeps its grid.
+
+Outside a modal the frame's content box excludes the bars and phone dock.
+On pages and in chats show one compact card. Look for a clear strip between
+controls if a chat, task agent or page editor is visible. Resizing these on
+each notification can break chat scroll anchoring or change a PTY's grid.
+Reserve a row on other pages. If a chat has no room for a card, show a bell
+with the counts and let the user review the queue in a dialog. Measure for
+the full card again when space returns. Terminal windows allow up to five
+cards (two on narrow screens), depending on height. Long messages scroll
+separately from their actions.
+
+F6 enters the stack. Focus and hover keep incoming cards from displacing
+the current ones. **+N more** cycles through hidden cards and counts hidden
+errors. Dismissing a browsed card reveals the next older one. **Dismiss all**
+includes the queue. Announce arrivals once, assertively for errors. Use
+Astryx's page announcer outside dialogs and a live region inside the active
+modal, where the page is inert.
 
 ## Branch changes
 
@@ -476,21 +498,22 @@ The location bar (`LocationBar.tsx`, `lib/location.ts`) sits on top of the
 main area on desktop (not `NARROW_QUERY` or `PHONE_QUERY`), on every page and
 window, in `App`'s `LayoutHeader`. It replaces the status bar there: narrow
 screens keep `StatusBar` and phones `PhoneDock`. It is Astryx `Breadcrumbs`
-(the `Location` nav landmark, `›` separators); each crumb is a `BreadcrumbItem`
+(the `Location` nav landmark, `›` separators); each ladder step is a `BreadcrumbItem`
 whose `menu` lists its siblings as `DropdownMenuRadioItem`s (the crumb
 checked; state shapes as Go to's `entryBuilder` gives them, a session's
 window count), its kind's list page for a first step, and "Up a level". A
-parentless page (one crumb, such as `/usage`) is a `DropdownMenu` of the pages
-in the same landmark instead, as Astryx advises against a one-item trail. In a
+page root shows a plain heading in the same landmark. In a
 window the trail is the ladder path of the shown pane (`E38 › T264 › W281 ›
 .0 claude`, a pane by its number); a plain window's step is its session's
 window tabs (`WindowTabs` in `WindowControls.tsx`, a `role="group"` inside the
 landmark) listing only plain windows, numbered as `prefix 0`–`9` select them,
 so numbers may skip task windows. The bar's end holds the window's tools
 (`WindowTools`, the `Terminal controls` toolbar). On a page the trail is the
-page (its menu: the pages), then the ladder path of the item the URL selects
+page, then the ladder path of the item the URL selects
 (`Tasks › E38 › T264`); a page's own item steps stay on that page (Needs
-you, Workspaces). Pages portal their header's actions (filter, layout, New
+you, Workspaces). The first crumb is a `RouterLink` to `pagePath`, keeping
+filters in the mounted view. The sidebar still uses `pageNavPath` to restore
+the last detail. Pages portal their header's actions (filter, layout, New
 button) into the bar's end through `LocationActions`
 (`locationActionsSlot` in the store); `PagesView`'s key handler and the New
 dialog's focus return treat them as the page's. An epic the URL names puts
@@ -500,7 +523,10 @@ sends no `switch_window`: `openPlace` switches only for `/s/` routes, and
 closes Recent windows on the window it opens. Up a level (`upOf`): on a page, the crumb before; in a
 window, the nearest step above that isn't this window (a task, an epic, a
 windowless workspace), else the first step's list page with it selected
-(`ladder.parent`). The bar is as tall as the status bar was (28px). Its trail
+(`ladder.parent`). The bar is 28px in windows and 36px on pages, with 4px
+above and below the 28px controls. The page trail and actions use a 2px
+focus outline offset. Window controls draw the outline inside each button
+so it clears the viewport edge and the divider. The trail
 keeps one line by measuring before paint (`useFit`): whenever the bar's width
 or the trail changes it starts over, then gives up a `FIT` level at a time
 while the crumbs overrun — titles above the last to screen readers, compact
@@ -510,7 +536,9 @@ title truncated. Page actions follow the store's `locationFit`, so a level is
 measured only once they show it. The prefix key cap keeps its room while
 hidden, so pressing the prefix never resizes the bar. Shared actions `parent` (`prefix
 Backspace`, not Up, which is `navigate-up`) and `location-menu` (`prefix >`,
-tmux's pane menu key) go up a level and open the last step's menu.
+tmux's pane menu key) go up a level and open the last step's menu. Only that
+menu shows the shortcut for Up. At a page root, `parent` does nothing.
+Without a step menu, `location-menu` shows one info toast and keeps focus.
 
 The Sessions page (`SessionsView.tsx`, `lib/sessionsPage.ts`) is where
 sessions went when the nav stopped listing them (E38). `/sessions/<name>`
@@ -622,9 +650,22 @@ Escape and the clear button collapse the empty toolbar immediately. If a
 resize or layout switch removes the focused section, the page takes focus
 so page keys still work. Timeline always keeps the layout switch.
 
-Needs you is the Tasks page filtered
-to `attention` and `ready` (`waitsOnUser`, `isTasksPage`), counting only
-tasks; a selected task that leaves it hands the selection to its neighbor
+Needs you and its badge use `needsYouItems` for the same unfiltered set.
+Count a task once if `waitsOnUser` matches or any of its agents is blocked.
+Keep its usual group even when a previous step asks during review or checks.
+`ownsAgentPane` includes merged tasks through cleanup. The chat restriction
+in `taskAgentPane` ends at merge, matching the server.
+Count each remaining blocked pane once.
+The separate group below the task list or timeline uses the visible
+session snapshot, including shared team panes. Resolve a workspace by
+window and an epic planner by its agent pane. A `T` number filters out
+agent rows. Bare numbers can match session names and questions.
+Agents have their own focus section and open the pane directly. Uncover
+the chat or terminal in this tab. Hide the shared native editor only for
+a terminal request, since the chat already appears over it.
+Keep task actions inactive while an agent row has focus.
+
+A selected task that leaves Needs you hands the selection to its neighbor
 (`TasksView`), or, while its agent had focus or for a link to one that doesn't
 need you, moves its route to Tasks. On short windows the shared status
 scrolls with the nav body instead of staying above the footer icons. `useKeybindings` runs in `App.tsx` for this tab's last session. Keys

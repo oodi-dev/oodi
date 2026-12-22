@@ -19,7 +19,12 @@ colors-light = "kauz-light"
 
 `"auto"` follows the system setting of the client that connected or was
 focused last. Clients and programs in panes see the same scheme. The sidebar's appearance
-button and `choose-appearance` switch it until the next restart.
+button and `choose-appearance` switch it until the next restart or config reload.
+
+In [team mode](../configuration/index.md#team-display-preferences), Auto
+follows your own system. Sidebar, palette, and Settings display choices
+apply in this browser across restarts. Programs in shared panes still get
+the server scheme when they query colors.
 
 ## Color schemes
 
