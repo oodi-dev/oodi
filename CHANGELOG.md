@@ -44,6 +44,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Short sidebars leave more room for **Recent**. Landscape phone drawers
+  show Recent beside the page links. Opening the drawer no longer triggers
+  footer tooltips, and page hints work after dismissing the drawer
+  ([#573](https://github.com/oodi-dev/oodi/pull/573)).
 - Switching to the terminal hides the chat’s scroll button immediately.
   Returning to chat keeps your place and the **New messages** indicator
   ([#570](https://github.com/oodi-dev/oodi/pull/570)).
@@ -64,6 +68,9 @@ actions, saved state, and API types can change in any release.
   The message controls stay on the right and leave more room for the
   transcript and **Resume**
   ([#556](https://github.com/oodi-dev/oodi/pull/556)).
+- Hover a draft image or focus its Remove button to read the filename
+  beside the previews without covering chat permission buttons
+  ([#563](https://github.com/oodi-dev/oodi/pull/563)).
 - Tasks show pending agent requests alongside report readiness. **Go to agent**
   takes you to the request, and **Accept** asks before closing it unanswered
   ([#552](https://github.com/oodi-dev/oodi/pull/552)).

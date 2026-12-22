@@ -231,6 +231,20 @@
     max-height: max(64px, 100cqh - 138px);
   }
 }
+/* Keep one filename beside up to four previews. */
+[data-chat-images] .astryx-thumbnail {
+  min-width: 28px;
+  flex-shrink: 1;
+}
+[data-chat-images] .astryx-thumbnail[data-current] {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: -2px;
+}
+@container (width < 224px) {
+  [data-chat-composer-row] .astryx-chat-composer-drawer {
+    padding-inline: 6px;
+  }
+}
 @container (height < 310px) {
   [data-chat-has-requests] [data-chat-dock] {
     max-height: calc(100cqh - 10px);
@@ -752,6 +766,10 @@ dialog::backdrop {
       0 var(--btm-nav-fade),
       calc(100% - var(--btm-nav-fade)) 100%;
   }
+  /* Leave the fourth Recent link clear below a pinned account. */
+  nav.btm-side-nav[data-compact-account] > div:has(> .btm-nav-body) {
+    --btm-nav-fade: 0.5rem;
+  }
   /* The collapsed rail is too narrow for a scrollbar; the fades show it scrolls. */
   nav.btm-side-nav-collapsed > div:has(> .btm-nav-body) {
     scrollbar-width: none;
@@ -780,6 +798,16 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   width: 100%;
   max-width: none;
   border-inline-width: 0;
+}
+
+/* Keep both lists in one scroller, in tab order, on landscape phones. */
+@media (min-width: 600px) and (max-height: 500px) {
+  dialog.btm-side-nav .btm-nav-body:has([data-recent-item]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 1rem;
+  }
 }
 
 /* wterm host: fills the pane; oodi draws the chrome. */
