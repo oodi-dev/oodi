@@ -242,6 +242,57 @@ try {
     await settings.waitFor({ state: 'hidden' });
   });
 
+  await step('repeated system Back keeps the draft and Settings on screen', async () => {
+    // Hidden from Astryx, Escape reaches Chromium's close watcher, as Android's Back does.
+    await page.evaluate(() => {
+      const hide = (e: KeyboardEvent) => e.key === 'Escape' && e.stopImmediatePropagation();
+      window.addEventListener('keydown', hide, true);
+      (window as any).showEscape = () => window.removeEventListener('keydown', hide, true);
+    });
+    // Playwright's own evaluations count as input, which would let the page block every Back.
+    const cdp = await page.context().newCDPSession(page);
+    const until = (expression: string) =>
+      poll(async () => (await cdp.send('Runtime.evaluate', { expression, returnByValue: true })).result.value === true, {
+        timeout: 5000,
+        message: `never: ${expression}`,
+      });
+    const onRow = `document.activeElement?.dataset.tabValue === 'general'`;
+    const open = (selector: string) => `!!document.querySelector('${selector}:modal')`;
+    await openSettings(page);
+    await openSettingsSection(settings, 'General');
+    await settings.getByRole('switch', { name: 'VS Code keys' }).click();
+    const draft = await preview(page);
+    assert.notEqual(draft, undefined);
+    await prefix.click();
+    await page.keyboard.press('Escape');
+    await until(onRow);
+    await page.keyboard.press('Escape');
+    await until(open('[role="alertdialog"]'));
+    await until(open('[aria-label="Settings"]'));
+    await settled(page);
+    await button(alert, 'Keep editing').click();
+    await alert.waitFor({ state: 'hidden' });
+    await expectFocus(page, 'BUTTON:General');
+    await settings.getByText('1 pending change', { exact: true }).waitFor();
+    assert.equal(await preview(page), draft);
+    await button(settings, 'Close').click();
+    await button(alert, 'Discard changes').click();
+    await settings.waitFor({ state: 'hidden' });
+    // Without a draft the second Back closes Settings.
+    await openSettings(page);
+    await openSettingsSection(settings, 'General');
+    await page.keyboard.press('Escape');
+    await until(onRow);
+    await page.keyboard.press('Escape');
+    await until(`!document.querySelector('dialog:modal')`);
+    assert.equal(
+      await page.evaluate(async () => (await import('/src/state/store.tsx' as string)).useStore.getState().settingsOpen),
+      false,
+    );
+    await page.evaluate(() => (window as any).showEscape());
+    await cdp.detach();
+  });
+
   const context = await touch.newContext({
     ...devices['iPhone 15'],
     viewport: { width: 390, height: 844 },
