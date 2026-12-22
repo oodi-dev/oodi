@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { command, launchBrowser, poll, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, launchBrowser, openSettingsSection, poll, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -289,7 +289,7 @@ try {
     const dialog = page.locator('dialog[open]');
     const saveLevel = async (level: string) => {
       await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
-      await dialog.getByRole('tab', { name: 'Logging', exact: true }).click();
+      await openSettingsSection(dialog, 'Logging');
       await dialog.getByLabel('Console level', { exact: true }).fill(level);
       await dialog.getByRole('button', { name: 'Save to config.toml', exact: true }).click();
     };

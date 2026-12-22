@@ -3,7 +3,16 @@ import assert from 'node:assert/strict';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { devices, type Page } from 'playwright';
-import { command, launchBrowser, poll, settled, signInAs, step, teamMembers } from './browser-test-utils';
+import {
+  command,
+  launchBrowser,
+  openSettingsSection,
+  poll,
+  settled,
+  signInAs,
+  step,
+  teamMembers,
+} from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL!;
 const path = join(process.env.OODI_TEST_CONFIG_HOME!, 'oodi', 'config.toml');
@@ -26,7 +35,7 @@ try {
   const settings = () => bob.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = bob.getByRole('dialog', { name: 'Settings', exact: true });
   const button = (name: string) => dialog.getByRole('button', { name, exact: true });
-  const view = (name: string) => dialog.getByRole('tab', { name, exact: true }).click();
+  const view = (name: string) => openSettingsSection(dialog, name);
   const choose = async (name: string, label: string) => {
     await bob.getByRole('button', { name: 'Commands', exact: true }).click();
     await bob.locator('dialog[open] input').fill(name);
@@ -240,7 +249,7 @@ try {
     chmodSync(path, 0o444);
     try {
       await save.click();
-      await dialog.getByRole('tabpanel', { name: 'Config file' }).waitFor();
+      await dialog.getByRole('group', { name: 'Config file' }).waitFor();
       await bob.locator('.astryx-toast').filter({ hasText: `${path} is read-only` }).waitFor();
       await dialog.getByText('2 pending changes').waitFor();
       assert.deepEqual(mutations.at(-1).update, { prefix: 'C-x' });
@@ -361,7 +370,7 @@ try {
     await bob.evaluate(() => Object.defineProperty(Notification, 'permission', { configurable: true, value: 'denied' }));
     await settings();
     await view('Notifications');
-    const panel = dialog.getByRole('tabpanel', { name: 'Notifications' });
+    const panel = dialog.getByRole('group', { name: 'Notifications' });
     assert.match(await panel.innerText(),
       /This browser[\s\S]*OS notifications are off in this browser[\s\S]*site settings[\s\S]*Shared with everyone[\s\S]*OS notifications preference[\s\S]*Minimum level/,
     );
@@ -445,6 +454,7 @@ try {
     await drawer.getByRole('button', { name: /Appearance: Light.*This browser/ }).tap();
     await drawer.getByRole('button', { name: /Appearance: Auto/ }).waitFor();
     await drawer.getByRole('button', { name: 'Settings', exact: true }).tap();
+    await openSettingsSection(phone.getByRole('dialog', { name: 'Settings', exact: true }), 'General');
     const reset = phone.getByRole('button', { name: 'Use server defaults' });
     await reset.waitFor();
     const box = (await reset.boundingBox())!;
@@ -473,11 +483,11 @@ try {
     // The notification row must leave Account and Close reachable.
     await phone.setViewportSize({ width: 320, height: 568 });
     await form.locator('.astryx-toast').filter({ hasText: 'Browser storage unavailable' }).waitFor();
-    await form.getByRole('tab', { name: 'Account', exact: true }).tap();
+    await openSettingsSection(form, 'Account');
     await form.getByRole('textbox', { name: 'Name', exact: true }).fill('Pending profile');
     await form.getByText('2 pending changes · Unsaved profile').waitFor();
     await settled(phone);
-    const title = form.getByRole('heading', { name: 'Settings', exact: true });
+    const title = form.getByRole('heading', { name: 'Account', exact: true });
     const lines = await title.evaluate((el) => {
       const range = document.createRange();
       range.selectNodeContents(el);
@@ -487,7 +497,7 @@ try {
     const close = form.getByRole('button', { name: 'Close', exact: true });
     const bounds = (await close.boundingBox())!;
     assert(bounds.x >= 0 && bounds.x + bounds.width <= 320);
-    console.log('320px Settings title and Close', await title.boundingBox(), bounds);
+    console.log('320px Account title and Close', await title.boundingBox(), bounds);
     await close.tap();
     await phone.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).tap();
     await form.waitFor({ state: 'hidden' });

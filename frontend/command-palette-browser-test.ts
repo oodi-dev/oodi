@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
-import { launchBrowser, settled, waitForAsync } from './browser-test-utils';
+import { launchBrowser, openSettingsSection, settled, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -227,7 +227,7 @@ try {
   await settled(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await dialog.getByText(/Temporary settings affect all tabs until restart or config reload/).waitFor();
-  await dialog.getByRole('tab', { name: 'Config file' }).click();
+  await openSettingsSection(dialog, 'Config file');
   const preview = dialog.getByRole('textbox', { name: 'Generated TOML' });
   await waitForAsync(page, () =>
     document.querySelector<HTMLTextAreaElement>('dialog textarea')?.value?.includes('font-weight = 600'),

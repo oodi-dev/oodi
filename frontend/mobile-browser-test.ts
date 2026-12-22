@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { devices, webkit, type Page, type WebSocketRoute } from 'playwright';
-import { launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
+import { launchBrowser, openSettingsSection, poll, settled, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -1175,14 +1175,14 @@ try {
     Math.round((await settings.boundingBox())!.height),
     Math.round(await page.evaluate(() => window.visualViewport!.height)),
   );
-  await settings.getByRole('tab', { name: 'Logging', exact: true }).tap();
+  await openSettingsSection(settings, 'Logging');
   const logHelp = settings.getByRole('button', { name: 'About Console level', exact: true });
   const logTip = page.getByRole('tooltip').filter({ hasText: 'tracing directive' });
   await logHelp.tap();
   await logTip.waitFor();
   await logHelp.tap();
   await logTip.waitFor({ state: 'hidden' });
-  await settings.getByRole('tab', { name: 'Key binds', exact: true }).tap();
+  await openSettingsSection(settings, 'Key binds');
   const bindButton = settings.getByRole('button', { name: 'Change key for Command palette', exact: true });
   await bindButton.tap();
   const bindInput = settings.getByRole('textbox', { name: 'Type a key for Command palette', exact: true });

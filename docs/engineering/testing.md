@@ -129,7 +129,9 @@ HTTP. Open contexts with `ignoreHTTPSErrors`, and launch Chromium with
 `trustStack()`, or it turns passkeys off. The provider's pages are on
 `127.0.0.1`, another site than `localhost`, so `SameSite` applies as with a
 real one. WebKit drops some of Vite's module requests over HTTPS, so
-`team-sso-browser-test.ts` has Playwright make those. `team sso checks` also
+have Playwright make those with `fetchModules`. Use this stack for any signed-in
+team page in WebKit: on macOS WebKit takes a copied session over HTTP too, but
+on CI it doesn't. `team sso checks` also
 sets `OODI_TEST_FAST_SSO_CHECKS=1`, so the debug backend asks the provider about
 members every second or two rather than hourly; release builds ignore it.
 
