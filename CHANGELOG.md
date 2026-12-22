@@ -102,6 +102,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Double-clicking **Retry** after VS Code doesn't start no longer starts it
+  twice, which could double the wait
+  ([T399](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A399-vscode-retry-double-click)).
 - Notifications no longer cover **Retry** and **Close** when Neovim, VS Code
   or the browser doesn't start, even in a small pane or on a phone
   ([#618](https://github.com/oodi-dev/oodi/pull/618)).
