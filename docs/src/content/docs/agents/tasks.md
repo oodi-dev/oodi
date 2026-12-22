@@ -614,6 +614,7 @@ first: `y` confirms, and `n`, `Esc`, or `Enter` goes back.
 | --- | --- |
 | `Up`/`Down`, `j`/`k` | Select a task (on a narrow screen, move through the list without opening one); in the timeline, move between its rows. `Down` past the last finished task shown shows more |
 | `Enter` | Open the focused or selected task, moving to its details |
+| `Left`/`Right` | In the list, move between the task and its epic; `Enter` follows it |
 | `Esc` | Clear the filter; else, with a task open from the timeline or on a narrow screen, go back |
 | `/` | Filter the list |
 | `Down`, `Enter`, `Tab` in the filter | Go to the results, keeping the filter |

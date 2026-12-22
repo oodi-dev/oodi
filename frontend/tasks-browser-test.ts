@@ -1924,9 +1924,18 @@ try {
   const holdCreated = cli(['create', 'Hold', 'Held.', '--repo', './missing-hold', '--draft']);
   assert.equal(holdCreated.status, 0, holdCreated.stderr);
   const hold = holdCreated.stdout.trim();
+  // Its badge links from each row.
+  const manyEpic = await page.evaluate(async () => {
+    const response = await fetch('/api/epics', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Many' }),
+    });
+    return (await response.json()).id as number;
+  });
   const manyIds: number[] = [];
   for (let i = 0; i < 45; i++) {
-    const made = cli(['create', `Finished ${i}`, 'Done.', '--repo', './missing-many', '--after', hold]);
+    const made = cli(['create', `Finished ${i}`, 'Done.', '--repo', './missing-many', '--after', hold, '--epic', String(manyEpic)]);
     assert.equal(made.status, 0, made.stderr);
     manyIds.push(Number(made.stdout.trim()));
   }
@@ -1960,6 +1969,16 @@ try {
     }, route);
     await finishedRows.first().waitFor();
   };
+  // Back from a link keeps the rows shown.
+  const lateLink = finishedRows.nth(35).locator('[data-reference]');
+  await lateLink.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForURL(/\/epics\/\d+$/);
+  await page.goBack();
+  await waitForAsync(page, async () => {
+    const rows = [...document.querySelectorAll('[data-task-group="finished"] [data-task-row]')];
+    return rows.length >= 40 && rows[35].contains(document.activeElement);
+  });
   // Down from the last rendered finished task renders the next batch and moves into it.
   const finishedIds = (await tasks(page))
     .filter((t) => t.phase === 'done' || t.phase === 'canceled')

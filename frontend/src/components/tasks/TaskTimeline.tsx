@@ -29,7 +29,7 @@ import {
   stepLabel,
   taskStatus,
 } from '../../lib/tasks';
-import { EpicBadge } from './EpicBadge';
+import { EpicBadge } from './References';
 import {
   ROLES,
   ROLE_LABELS,

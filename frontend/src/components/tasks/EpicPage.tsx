@@ -600,10 +600,10 @@ interface PageSelection {
   pending: readonly string[];
 }
 
-const blank = (epic: number | undefined): PageSelection => ({
+const blank = (epic: number | undefined, task: number | null = null): PageSelection => ({
   epic,
   tab: 'tasks',
-  task: null,
+  task,
   at: 0,
   doc: null,
   docAt: 0,
@@ -628,10 +628,12 @@ export function useEpicPage(
   epic: EpicView | undefined,
   actions: EpicActions,
   request: (msg: ClientMessage) => Promise<string | null>,
+  /** The task to start with, when Back returns to the page. */
+  startTask: number | null = null,
 ) {
   const id = epic?.id;
   const { mine, act, isBusy } = actions;
-  const [state, setState] = useState<PageSelection>(() => blank(id));
+  const [state, setState] = useState<PageSelection>(() => blank(id, startTask));
   const fresh = state.epic === id ? state : blank(id);
   if (fresh !== state) setState(fresh);
   const update = (change: (s: PageSelection) => Partial<PageSelection>) =>

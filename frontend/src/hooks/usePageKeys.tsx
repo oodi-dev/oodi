@@ -20,10 +20,12 @@ import {
   hintsOf,
   infoOf,
   publishTable,
+  REFERENCE,
   sectionOf,
   type PageHint,
   type PageKeyTable,
 } from '../lib/pageKeys';
+import type { FocusTarget, PageReturn } from '../lib/pageReturn';
 
 /** A page's keys as the pages take them: its handler and its footer hints. */
 export interface ShownPageKeys {
@@ -39,6 +41,12 @@ export interface PageKeysHost {
   cyclePage: (step: 1 | -1) => void;
   /** Gives the keyboard back to the view. */
   focusView: () => void;
+  /** Before following a reference: Back restores the page's state and focuses `focus`. */
+  remember: (focus: FocusTarget, state?: PageReturn) => void;
+  /** Sets what `remember` keeps of the shown page. */
+  keep: (state: PageReturn) => void;
+  /** What to start with after Back to a remembered page. */
+  restored: () => PageReturn | undefined;
 }
 
 export const PageKeysContext = createContext<PageKeysHost | null>(null);
@@ -53,6 +61,7 @@ export function usePageFocus(root: RefObject<HTMLElement | null>, showList: bool
   const [section, setSection] = useState<string | null>(null);
   const [inFilter, setInFilter] = useState(false);
   const [inEditorBar, setInEditorBar] = useState(false);
+  const [inReference, setInReference] = useState(false);
 
   const updateFocus = (el: Element | null) => {
     // Dialogs keep the section that opened them.
@@ -61,7 +70,9 @@ export function usePageFocus(root: RefObject<HTMLElement | null>, showList: bool
     const name = target ? (sectionOf(target)?.dataset.pageSection ?? null) : null;
     const filter = !!target?.matches(`${FILTER_FIELD} input`);
     const editorBar = !!target?.closest('[data-epic-editor]') && !target.closest('[data-page-editor]');
+    const reference = !!target?.closest(REFERENCE);
     if (name !== section) setSection(name);
+    if (reference !== inReference) setInReference(reference);
     if (filter !== inFilter) setInFilter(filter);
     if (editorBar !== inEditorBar) setInEditorBar(editorBar);
   };
@@ -85,6 +96,7 @@ export function usePageFocus(root: RefObject<HTMLElement | null>, showList: bool
     section: visible ? section : null,
     inFilter: showList && inFilter,
     inEditorBar: showDetail && inEditorBar,
+    inReference,
     updateFocus,
     onBlur,
   };
