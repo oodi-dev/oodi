@@ -453,7 +453,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
 
   const agentPane =
     selected && selected.phase === 'active' && paneExists(selected.agent?.pane_id) ? selected.agent!.pane_id : null;
-  const agentChat = !!findPane(agentPane)?.chat;
+  const agent = findPane(agentPane);
+  const agentChat = !!agent?.chat;
   const ctx: WorkspacesCtx = {
     selected,
     prompt: {
@@ -904,6 +905,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
               refusal={ctx.refusal}
               keepBranch={keepsBranch}
               agentPane={agentPane}
+              agentRole={agent ? paneOwner(agent, selected, epics, tasks).role : 'Agent'}
               promptOpen={ctx.prompt.open}
               onPromptToggle={setPromptToggle}
               onClaim={setAgentClaim}
@@ -1001,6 +1003,7 @@ function WorkspaceRow({
 }
 
 interface DetailProps {
+  agentRole: string;
   activity: React.ReactNode;
   ws: Workspace;
   now: number;
@@ -1021,6 +1024,7 @@ interface DetailProps {
 }
 
 function WorkspaceDetail({
+  agentRole,
   activity,
   ws,
   now,
@@ -1104,7 +1108,7 @@ function WorkspaceDetail({
         agentPane && (
           <TaskAgent
             key={agentPane}
-            role={epicId != null ? 'Planner' : 'Agent'}
+            role={agentRole}
             agent={workspaceAgentLabel(ws)}
             paneId={agentPane}
             send={send}

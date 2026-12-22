@@ -596,8 +596,10 @@ keeps its workspace number. Show task status independently of pane requests.
 Use the shared pane navigation to uncover a blocked chat or terminal.
 Workspace rows and details read agent status without mounting extra mirrors.
 A workspace can launch its agent in the original shell pane. Check agent
-and task roles before falling back to Shell. When resolving a request removes
-the focused Open button, restore focus to the detail section.
+and task roles before falling back to Shell. Derive the panel heading and
+activity summary from the same role through promotion and release.
+When resolving a request removes the focused Open button, restore focus
+to the detail section.
 
 Live agents filters the urgency-ordered list by shown pane IDs before packing
 tiles. Keep mirrors keyed by pane through reorders. DOM moves can reset

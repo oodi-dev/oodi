@@ -207,6 +207,8 @@ try {
     await page.goto(`${url}/workspaces/1`);
     await row.getByText('T1', { exact: true }).waitFor();
     await page.getByText('Task workspaces', { exact: true }).waitFor();
+    const role = page.locator(`[data-task-agent-panel="${ws.agent!.pane_id}"] [data-task-agent-role]`);
+    await role.filter({ hasText: /^Implementer$/ }).waitFor();
     const standalone = await rest('POST', '/api/workspaces', { repo, interface: 'none', title: 'Other work' });
     assert.equal(standalone.status, 200, JSON.stringify(standalone.body));
     const shell = await until(
@@ -264,6 +266,7 @@ try {
     await page.waitForURL(/\/workspaces\/1$/);
     await row.waitFor();
     assert.equal(await row.getByText('T1', { exact: true }).count(), 0);
+    await role.filter({ hasText: /^Agent$/ }).waitFor();
     await page.locator('[data-workspace-detail="1"]').getByRole('button', { name: 'Make a task' }).waitFor();
   });
 
