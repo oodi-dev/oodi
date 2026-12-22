@@ -27,7 +27,8 @@ try {
       headers: { Authorization: `Bearer ${process.env.OODI_AUTH_TOKEN}` },
     });
     assert.equal(response.status, 200);
-    await page.goto('about:blank');
+    await page.goto(`${url}/connect/login`);
+    await provider.waitFor();
     await page.goto(((await response.json()) as { url: string }).url);
     await setup.waitFor();
     assert(!(await provider.isVisible()), 'both forms show');

@@ -41,6 +41,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Sign-in and pairing pages fit narrow screens and explain how to replace unusable
+  links. Spent team invites are caught before you enter your name and email
+  ([#560](https://github.com/oodi-dev/oodi/pull/560)).
 - Rotating a phone with **Keys** open brings back the pane minimap whenever
   the full dock fits
   ([#566](https://github.com/oodi-dev/oodi/pull/566)).
