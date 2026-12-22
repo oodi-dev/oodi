@@ -184,6 +184,15 @@ class Cdp {
       'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(native = false))))',
     );
   }
+  /** `count` Backs that wait behind a busy page, so nothing it schedules runs between them. */
+  async backs(page: Page, count: number) {
+    await this.eval('native = true');
+    const busy = this.eval('for (const start = performance.now(); performance.now() - start < 100; );');
+    await Promise.all([busy, ...Array.from({ length: count }, () => page.keyboard.press('Escape'))]);
+    await this.eval(
+      'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(native = false))))',
+    );
+  }
   /** `count` Backs that leave `modal` open and `top` over the rest, moving and redrawing nothing. */
   async stays(page: Page, modal: string[], top: string, count = 3) {
     const before = await this.look();
@@ -194,6 +203,8 @@ class Cdp {
       await this.back(page);
       assert.deepEqual(await this.look(), before, `after Back ${i}`);
     }
+    await this.backs(page, 3);
+    assert.deepEqual(await this.look(), before, 'after three more at once');
     await this.eval('watching = false');
   }
   /** Sends what is held, after `change`. */
@@ -402,6 +413,44 @@ try {
     }),
   );
 
+  await step('Back closes an open menu before its dialog', () =>
+    on('/tasks', async (page, cdp) => {
+      const menu = `document.querySelector('[role="listbox"]:popover-open, :popover-open [role="listbox"]')`;
+      const openMenu = async (picker: Locator) => {
+        await picker.click();
+        await cdp.until(menu);
+        await page.mouse.move(0, 0);
+        await settled(page);
+      };
+      await openNew(page);
+      await openMenu(dialog(page, 'New task').getByRole('combobox', { name: 'Approval mode' }));
+      await cdp.back(page);
+      await cdp.until(`!${menu}`);
+      assert.deepEqual((await cdp.look()).modal, ['New task'], 'only the menu closed');
+      await cdp.back(page);
+      await cdp.until('!look().modal.length');
+
+      await page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setSettingsOpen(true);
+      });
+      const settings = dialog(page, 'Settings');
+      await openSettingsSection(settings, 'General');
+      await settings.getByRole('switch', { name: 'VS Code keys' }).click();
+      await settings.getByText('1 pending change', { exact: true }).waitFor();
+      await openMenu(settings.getByRole('combobox').first());
+      await cdp.back(page);
+      await cdp.until(`!${menu}`);
+      assert.deepEqual((await cdp.look()).modal, ['Settings'], 'only the menu closed');
+      for (const modal of ['Discard changes?,Settings', 'Settings', 'Discard changes?,Settings']) {
+        await cdp.back(page);
+        await cdp.until(`look().modal.join() === '${modal}' && still()`);
+      }
+      await button(page, 'Discard changes').click();
+      await cdp.until('!look().modal.length');
+    }),
+  );
+
   await step('the connection dialog keeps input from a terminal that is still connected', async () => {
     for (const paths of ['/ws/control', '/ws/'])
       await on('/s/0', async (page, cdp) => {
@@ -518,6 +567,22 @@ try {
           for (let i = 0; i < 3; i++) {
             await back(asked);
             await back(only);
+          }
+          // At once, each still counts. A phone's prompt ignores Back while it fades out.
+          for (const [count, then] of [
+            [2, only],
+            [1, asked],
+            ...(options
+              ? []
+              : ([
+                  [2, asked],
+                  [3, only],
+                  [3, asked],
+                ] as const)),
+            [1, only],
+          ] as const) {
+            await cdp.backs(page, count);
+            await cdp.until(`${then} && still()`);
           }
           // Its Close still asks. The wide layout has another in the footer.
           await button(settings, 'Close').first().click();

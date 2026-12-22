@@ -17,8 +17,10 @@ function track(records: MutationRecord[]) {
     modals = modals.filter((modal) => modal !== target);
     modals.push(target);
   }
-  // Also drops those closed or removed since.
-  modals = modals.filter((modal) => modal.matches(':modal'));
+  // Also drops those closed or removed since, and adds any opened unobserved.
+  const open = [...document.querySelectorAll<HTMLDialogElement>('dialog:modal')];
+  modals = modals.filter((modal) => open.includes(modal));
+  modals.push(...open.filter((modal) => !modals.includes(modal)));
 }
 
 const observer = new MutationObserver(track);
@@ -29,27 +31,17 @@ export function openModals(): readonly HTMLDialogElement[] {
   return modals;
 }
 
-/** One request can reach several dialogs, from the top down. Only the first answers it. */
-let answered = false;
-
 function refuse(e: Event) {
-  const dialog = e.target;
-  if (e.cancelable || !(dialog instanceof HTMLDialogElement) || !dialog.matches(':modal')) return;
+  if (e.cancelable || !(e.target instanceof HTMLDialogElement)) return;
   // Setting `open` anew gives a dialog a new close request, so this one no longer
   // closes it. Unlike `close()` and `showModal()`, it moves neither focus nor the
-  // dialog and replays no animation. Those above follow, to stay first in line.
-  const open = openModals();
-  for (const modal of open.slice(open.indexOf(dialog))) {
+  // dialog and replays no animation. This one would go on to the dialogs below, so
+  // all are renewed, in order: each Back asks only the topmost, which answers as it
+  // does the first and may close itself.
+  for (const modal of openModals()) {
     modal.removeAttribute('open');
     modal.setAttribute('open', '');
   }
-  if (answered) {
-    e.stopImmediatePropagation();
-    return;
-  }
-  // The dialog now answers as it does the first request, and may close itself.
-  answered = true;
-  setTimeout(() => (answered = false));
 }
 
 /** Call once, before anything opens a dialog. */

@@ -361,9 +361,10 @@ request then goes to the dialog underneath or to the browser's history.
 - Astryx's own `cancel` handler then answers as it does the first request, so
   each dialog keeps its policy. A busy or required one stays, Settings goes
   up a level, and others close once.
-- One request can reach several dialogs, from the top down. Only the first
-  answers. The guard renews those above a renewed one as well, or the next
-  Back would ask the wrong one.
+- One request goes on from the top dialog to those opened without input of
+  their own below it. The guard renews every open modal, in order, so each
+  Back asks only the topmost, however fast Backs follow each other. Don't
+  suppress later `cancel` events on a timer instead: queued input runs first.
 - `openModals()` is the page's modal dialogs in layer order, which
   `useToastLayer` uses too.
 
@@ -372,7 +373,8 @@ dialog. To add one, hide Escape's keydown from the page so that the key makes
 the browser's request, and read the page only through CDP with
 `userGesture: false`. Playwright's `evaluate` and locators count as input,
 which makes the next request preventable. A synthetic `cancel` event always
-is. Check `:modal`: `checkVisibility()` stays true for a dialog closed natively.
+is. `Cdp.backs` queues several without a frame between them. Check `:modal`:
+`checkVisibility()` stays true for a dialog closed natively.
 
 ## Files and Git filters
 
