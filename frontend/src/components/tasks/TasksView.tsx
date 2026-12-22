@@ -722,7 +722,9 @@ export function TasksView({
   /** From the filter into what it matches, keeping the query: the selected task if shown, else the first. */
   const enterResults = () => {
     if (showTimeline || !visible.length) rowButtons()[0]?.focus();
-    else moveTo(current && visible.includes(current) ? current : visible[0]);
+    // Entering the previewed row need not replace the list's history entry.
+    else if (current && visible.includes(current)) focusTask(current.id);
+    else moveTo(visible[0]);
   };
   const tab = (back: boolean) => (_ctx: TasksCtx, e: KeyboardEvent<HTMLElement> | null) => {
     const root = rootRef.current;

@@ -805,7 +805,8 @@ row opens that row even when a different detail is selected.
 If a focused reference loses its whole row, hand focus to the list filter.
 When its selected detail also disappears, replace the detail URL with the
 list URL. Carry only the lookup key in router state (`pageReturnKey`) so the
-next visit can still find the record.
+next visit can still find the record. Moving from the task filter into
+the already previewed row focuses it without replacing the URL.
 
 An epic's count comes from `needsYouByEpic`, over the same items as Needs you
 with the filter `E<id>`: its tasks and its planner's request. An `E` number

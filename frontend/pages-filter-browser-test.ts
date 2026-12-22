@@ -565,6 +565,9 @@ try {
       assert.equal(await filter.inputValue(), 'Plan');
       assert.equal(await page.locator('[data-task-row]').count(), 1);
       assert(await focusMatches(page, '[data-page-filter] input'));
+      await press('Enter');
+      assert.equal(new URL(page.url()).pathname, '/tasks', 'Enter opened a neighbor');
+      assert(await focusMatches(page, '[data-task-row] button'));
       await page.goForward();
       await settled(page);
       assert.equal(new URL(page.url()).pathname, `/epics/${beta}`);
