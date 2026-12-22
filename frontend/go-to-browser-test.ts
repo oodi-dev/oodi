@@ -281,10 +281,13 @@ try {
     await expectHelp(true);
     assert.equal(await toggle.getAttribute('aria-controls'), await help.getAttribute('id'));
     const text = (await help.innerText()).replace(/\s+/g, ' ');
-    assert.match(text, /with one of these letters, then Space\. For example, t nav finds tasks matching “nav”\./);
-    assert.match(text, /e epics t tasks w workspaces s sessions and windows p panes$/);
+    assert.equal(
+      text.trim(),
+      'e epics t tasks w workspaces s sessions and windows p panes ' +
+        'Start with one letter, then Space: t nav finds tasks matching “nav”.',
+    );
     // Pressing its text keeps the field focused, and the query and selection stay.
-    await help.getByText('Start your search', { exact: false }).click();
+    await help.getByText('Start with one letter', { exact: false }).click();
     await expectHelp(true);
     assert.equal(await input.inputValue(), 'navigation');
     assert.deepEqual(await selected(), before);
@@ -345,6 +348,9 @@ try {
           footer: footer.getBoundingClientRect().height,
           currentShown: current.top >= top && current.bottom <= bottom + 0.5,
           helpCut: help.scrollHeight - help.clientHeight,
+          lettersShown: [...help.querySelectorAll('kbd')].filter(
+            (cap) => cap.getBoundingClientRect().bottom <= help.getBoundingClientRect().bottom,
+          ).length,
           inside:
             pieces.every((r) => r.left >= box.left && r.right <= box.right) &&
             hints.every((h) => h.label > bottom && h.label < box.bottom),
@@ -410,18 +416,15 @@ try {
     const options = palette.getByRole('option');
     const last = (await options.count()) - 1;
     assert(last >= 5, `only ${last + 1} rows`);
-    for (const height of [664, 380]) {
+    for (const height of [664, 380, 300]) {
       await phone.setViewportSize({ width: 390, height });
       await settled(phone);
       // The last row, which opening the help would cover.
-      await field.press('ArrowUp');
-      if ((await options.nth(last).getAttribute('data-highlighted')) === null) {
-        for (let i = 0; i <= last; i++) {
-          await field.press('ArrowDown');
-          await settled(phone);
-          if ((await options.nth(last).getAttribute('data-highlighted')) !== null) break;
-        }
+      for (let i = 0; i <= last && (await options.nth(last).getAttribute('data-highlighted')) === null; i++) {
+        await field.press('ArrowDown');
+        await settled(phone);
       }
+      assert.notEqual(await options.nth(last).getAttribute('data-highlighted'), null);
       const row = await field.getAttribute('aria-activedescendant');
       for (const shown of [true, false]) {
         await toggle.tap();
@@ -429,6 +432,9 @@ try {
         assert.equal(await toggle.getAttribute('aria-expanded'), String(shown));
         const fit = await expectFit(palette, `touch 390×${height}, help ${shown}`, 5);
         assert(fit.results >= 60, fit.what);
+        // Where the help has to scroll, the letters show first.
+        assert.equal(fit.lettersShown, shown ? 5 : 0, fit.what);
+        if (height > 300) assert(fit.helpCut <= 0, fit.what);
         assert.equal(await field.inputValue(), 's ');
         assert.equal(await field.getAttribute('aria-activedescendant'), row);
         assert(await field.evaluate((el) => el === document.activeElement), 'the tap took focus from the field');

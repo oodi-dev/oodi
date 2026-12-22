@@ -486,7 +486,7 @@ with their windows, or every pane; the input's end names the kind and level.
 The footer's **Filter by type** hint (Ctrl+/ or a tap) shows and hides the
 prefixes, listed from `KIND_PREFIXES`, above the hints. Focus, query and
 selection stay in place, and Escape still closes Go to. Over a phone's
-keyboard the help scrolls to leave room for results.
+keyboard the help scrolls to leave room for results, letters first.
 Tab lists the selected result's `children`, Shift+Tab its parent's level with
 the parent selected (a first step: its kind's first steps; a level without
 text lists every place, a search at most 50), and Backspace in

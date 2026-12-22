@@ -62,8 +62,8 @@ const HELP_KEY = 'ctrl+/';
 /** Wrapped hints stay close together. */
 const HINT_ROWS = { rowGap: 'var(--spacing-1)' };
 
-/** Above a phone's keyboard, the help scrolls rather than push out the results. */
-const HELP_SIZE = { maxHeight: 'max(2.75rem, calc(var(--btm-viewport-height, 100dvh) - 16rem))' };
+/** Above a phone's keyboard, the help scrolls rather than push out the results. Two rows of letters always fit. */
+const HELP_SIZE = { maxHeight: 'max(3.25rem, calc(var(--btm-viewport-height, 100dvh) - 16rem))' };
 
 /**
  * Go to (prefix + s): one fuzzy search over epics, tasks, workspaces, sessions, windows, and agent panes.
@@ -241,17 +241,10 @@ function GoToPalette({ send }: Props) {
   );
 }
 
-/** How to filter by type: one letter and a space. */
+/** How to filter by type. The letters come first, to show even where the help has to scroll. */
 function PrefixHelp() {
   return (
     <VStack gap={1}>
-      <Text size="sm" color="secondary">
-        Start your search with one of these letters, then Space. For example,{' '}
-        <Text type="inherit" color="primary" className="btm-mono whitespace-nowrap">
-          t nav
-        </Text>{' '}
-        finds tasks matching “nav”.
-      </Text>
       <HStack gap={4} wrap="wrap" style={HINT_ROWS}>
         {Object.entries(KIND_PREFIXES).map(([letter, kind]) => (
           <KeyHint
@@ -261,6 +254,13 @@ function PrefixHelp() {
           />
         ))}
       </HStack>
+      <Text size="sm" color="secondary">
+        Start with one letter, then Space:{' '}
+        <Text type="inherit" color="primary" className="btm-mono whitespace-nowrap">
+          t nav
+        </Text>{' '}
+        finds tasks matching “nav”.
+      </Text>
     </VStack>
   );
 }
