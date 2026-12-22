@@ -47,9 +47,7 @@ fn check_tree(ws: &Workspace, sessions: &[SessionSnapshot], active: bool) {
     }
 }
 
-async fn race(retry: bool, opened: bool, interface: WorkspaceInterface) {
-    let dir = Scratch::new();
-    let path = dir.join("state.json");
+async fn repository(dir: &Scratch) -> std::path::PathBuf {
     let repo = dir.join("proj");
     std::fs::create_dir(&repo).unwrap();
     git::git(&repo, &["init", "-q", "-b", "main"])
@@ -70,6 +68,13 @@ async fn race(retry: bool, opened: bool, interface: WorkspaceInterface) {
     )
     .await
     .unwrap();
+    repo
+}
+
+async fn race(retry: bool, opened: bool, interface: WorkspaceInterface) {
+    let dir = Scratch::new();
+    let path = dir.join("state.json");
+    let repo = repository(&dir).await;
     let checkout = dir.join("proj-ws-1");
     if retry {
         std::fs::create_dir(&checkout).unwrap();
@@ -196,6 +201,103 @@ async fn shutdown_between_activation_and_agent_launch() {
     )
     .await
     .unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn shutdown_retries_only_launches_the_pane_has_not_fetched() {
+    use axum::{body::Body, http::Request, routing::get};
+    use tower::ServiceExt;
+
+    for interface in [WorkspaceInterface::Terminal, WorkspaceInterface::Chat] {
+        let dir = Scratch::new();
+        let repo = repository(&dir).await;
+        let path = dir.join("state.json");
+        let load = || crate::tasks::tests::capturing_launches(&dir);
+        let mut state = Arc::new(RwLock::new(load()));
+        let new = NewWorkspace {
+            repo: repo.display().to_string(),
+            interface: Some(interface),
+            agent: Some(crate::tasks::AgentCli::Claude),
+            prompt: Some("inspect the checkout".into()),
+            ..Default::default()
+        };
+        control::create(&state, Default::default(), new)
+            .await
+            .ok()
+            .unwrap();
+        let places = state.read().await.workspaces.clone();
+        let ws = tokio::time::timeout(Duration::from_secs(30), finished(&places))
+            .await
+            .unwrap();
+        let pane = ws.shell_pane.unwrap();
+        let route = if interface == WorkspaceInterface::Chat {
+            "chat-launch"
+        } else {
+            "workspace-agent"
+        };
+        let fetch = async |state: &AppState| {
+            super::api::routes()
+                .route(
+                    "/api/panes/{pane_id}/chat-launch",
+                    get(crate::chat::sockets::api_launch),
+                )
+                .with_state(state.clone())
+                .oneshot(
+                    Request::get(format!("/api/panes/{pane}/{route}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+        };
+        for fetched in [false, true] {
+            // The shell received the command. Its helper needs the server for the prompt.
+            let mgr = state.read().await;
+            assert_eq!(mgr.find_pane(pane).unwrap().pty.input_tx.typed(), 1);
+            let agent = mgr.workspaces.get(ws.id).unwrap().agent.unwrap();
+            assert_eq!(agent.pane_id, Some(pane));
+            assert!(agent.launched_at.is_some());
+            drop(mgr);
+            if fetched {
+                let reply = fetch(&state).await;
+                assert!(reply.status().is_success());
+                let bytes = axum::body::to_bytes(reply.into_body(), 4096).await.unwrap();
+                let launch: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                let prompt = if interface == WorkspaceInterface::Chat {
+                    &launch["prompt"]
+                } else {
+                    launch["args"].as_array().unwrap().last().unwrap()
+                };
+                assert_eq!(prompt, "inspect the checkout");
+            }
+            crate::save_on_shutdown(&state, &path, &tokio::sync::Mutex::new(())).await;
+            let mut mgr = load();
+            let disk = mgr.workspaces.get(ws.id).unwrap();
+            let agent = disk.agent.as_ref().unwrap();
+            assert_eq!(agent.pane_id, fetched.then_some(pane));
+            assert_eq!(agent.launched_at.is_some(), fetched);
+            assert_eq!(
+                agent.chat_id.is_some(),
+                fetched && interface == WorkspaceInterface::Chat
+            );
+            assert_eq!(disk.shell_pane, Some(pane));
+            if !fetched {
+                assert!(!fetch(&state).await.status().is_success());
+            }
+            mgr.restore_from_snapshots(persistence::load(&path).unwrap());
+            state = Arc::new(RwLock::new(mgr));
+            control::resume(&state).await;
+            let mgr = state.read().await;
+            let live = mgr.workspaces.get(ws.id).unwrap();
+            check_tree(&live, &mgr.all_snapshots(), true);
+            assert_eq!(live.agent.unwrap().pane_id, Some(pane));
+            assert_eq!(
+                mgr.find_pane(pane).unwrap().pty.input_tx.typed(),
+                u64::from(!fetched)
+            );
+        }
+    }
 }
 
 #[tokio::test]

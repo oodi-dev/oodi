@@ -958,6 +958,7 @@ async fn save_on_shutdown(state: &AppState, path: &Path, writes: &tokio::sync::M
     let (snapshots, commands) = {
         let mut mgr = state.write().await;
         mgr.shutting_down = true;
+        workspaces::control::defer_pending_agents(&mgr);
         mgr.chats.save_all();
         mgr.tasks.stop();
         if let Err(error) = mgr.save_pending() {

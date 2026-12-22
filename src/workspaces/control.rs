@@ -554,6 +554,54 @@ fn default_branch(id: WorkspaceId, owner: Option<Owner>) -> String {
     }
 }
 
+/// Only the server that typed the command knows it is still pending.
+pub(crate) struct PendingLaunch {
+    workspace: WorkspaceId,
+    owner: Option<Owner>,
+    chat: Option<Uuid>,
+}
+
+pub(crate) fn clear_pending_launch(mgr: &mut SessionManager, pane: Uuid, chat: Option<Uuid>) {
+    if let Some(pane) = mgr.find_pane_mut(pane) {
+        pane.workspace_launch.take_if(|launch| launch.chat == chat);
+    }
+}
+
+/// A helper that missed the outgoing listener cannot get its prompt.
+/// Leave that launch for startup in the same workspace shell.
+pub(crate) fn defer_pending_agents(mgr: &SessionManager) {
+    for pane in mgr
+        .sessions
+        .iter()
+        .flat_map(|s| &s.windows)
+        .flat_map(|w| &w.panes)
+    {
+        let Some(launch) = &pane.workspace_launch else {
+            continue;
+        };
+        mgr.workspaces.update(launch.workspace, |ws| {
+            if ws.phase != WorkspacePhase::Active
+                || ws.owner != launch.owner
+                || ws.shell_pane != Some(pane.id)
+                || pane.chat.is_some()
+                || pane.pty.local_cwd().as_deref().map(Path::new)
+                    != ws.worktree.as_deref().map(Path::new)
+            {
+                return;
+            }
+            if let Some(agent) = ws
+                .agent
+                .as_mut()
+                .filter(|agent| agent.pane_id == Some(pane.id) && agent.chat_id == launch.chat)
+            {
+                agent.pane_id = None;
+                agent.chat_id = None;
+                agent.launched_at = None;
+            }
+        });
+    }
+}
+
 /// Starts the workspace's first agent in `target`, else its shell's pane,
 /// once. An epic's planner gets its job and the epic's context as its
 /// prompt, and the epic's folder. An agent that doesn't start leaves its
@@ -575,7 +623,7 @@ async fn launch_agent(
     target: Option<Uuid>,
     on_failure: Unsaved,
 ) -> Result<(), String> {
-    let (agent, pane, epic) = {
+    let (agent, pane, owner) = {
         let mgr = state.read().await;
         let Some(ws) = mgr.workspaces.get(id) else {
             return Ok(());
@@ -593,15 +641,26 @@ async fn launch_agent(
         {
             return Ok(());
         }
-        (agent, pane, epic)
+        (agent, pane, ws.owner)
     };
-    let prompt = match epic {
+    let prompt = match owner.and_then(Owner::epic) {
         Some(epic) => Some((epic, crate::epics::planner::prompt(state, epic, "").await)),
         None => None,
     };
     // Shutdown may have passed us while we read the epic's context.
-    let mgr = state.read().await;
-    if mgr.shutting_down {
+    let mut mgr = state.write().await;
+    if mgr.shutting_down
+        || mgr.find_pane(pane).is_none()
+        || !mgr.workspaces.get(id).is_some_and(|ws| {
+            ws.phase == WorkspacePhase::Active
+                && ws.owner == owner
+                && ws.agent.as_ref() == Some(&agent)
+                && target.or(ws.shell_pane) == Some(pane)
+        })
+        || owner
+            .and_then(Owner::epic)
+            .is_some_and(|epic| !crate::epics::planner::wanted(&mgr, epic))
+    {
         return Ok(());
     }
     let planner = match prompt {
@@ -635,6 +694,14 @@ async fn launch_agent(
             mgr.workspaces.update(id, record);
         }
     }
+    // Startup can retry a workspace's own shell, never a separate target.
+    mgr.find_pane_mut(pane).unwrap().workspace_launch = (target.is_none()
+        && agent.interface != WorkspaceInterface::None)
+        .then_some(PendingLaunch {
+            workspace: id,
+            owner,
+            chat,
+        });
     drop(mgr);
     let result = match agent.interface {
         WorkspaceInterface::Chat => {
@@ -668,10 +735,11 @@ async fn launch_agent(
         WorkspaceInterface::None => Ok(()),
     };
     if let Err(error) = result {
-        let mgr = state.read().await;
+        let mut mgr = state.write().await;
         if mgr.shutting_down {
             return Ok(());
         }
+        clear_pending_launch(&mut mgr, pane, chat);
         tracing::warn!("workspace W{id}: can't start its agent: {error}");
         mgr.workspaces.update(id, |w| {
             if let Some(agent) = &mut w.agent {

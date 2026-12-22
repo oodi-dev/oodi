@@ -74,6 +74,12 @@ lock for a queued follow-up. Check the first task step on both sides of
 shutdown. A closure broadcast after the snapshot must leave **Open**
 pointing at the original shell after restart.
 
+Use a PTY running `/bin/cat` to accept the workspace command without
+executing a helper. For both chat and terminal launches, withhold the
+request for instructions until after the snapshot. Check that startup
+sends the command once. Fetch the original prompt, restart again and
+require zero further commands.
+
 Stacks with `// browser-test-stack: restarts` record each child in
 `backend.pid`. The Workspaces test checks the authenticated backend against
 that PID, its address, executable, config, state and Vite proxy before

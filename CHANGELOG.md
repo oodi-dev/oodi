@@ -48,8 +48,8 @@ actions, saved state, and API types can change in any release.
 ### Fixed
 
 - Restarting during workspace setup or Retry now preserves the workspace
-  window and shell or finishes opening them on startup. Pending workspace
-  agents and task steps can start after the restart
+  window and shell or finishes opening them on startup. Pending task steps
+  and workspace agents still waiting for their instructions resume too
   ([#585](https://github.com/oodi-dev/oodi/pull/585)).
 - Short sidebars leave more room for **Recent**. Landscape phone drawers
   show Recent beside the page links. Opening the drawer no longer triggers
