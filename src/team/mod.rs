@@ -1494,7 +1494,7 @@ impl Team {
                      <div id=\"ways\"><p>Use your company account.</p>\
                      <p><a id=\"sso\" class=\"button\" href=\"/sso/start\">Sign in with {name}</a></p>\
                      <p>{passkeys}</p>\
-                     <p><button id=\"login\" class=\"secondary\" type=\"button\">\
+                     <p><button id=\"login\" disabled class=\"secondary\" type=\"button\">\
                      Sign in with a passkey</button></p></div>\
                      <p id=\"signed-in\" hidden>You're still signed in. \
                      <a href=\"/\">Continue to oodi</a></p></section>\
@@ -1520,7 +1520,7 @@ impl Team {
             &format!(
                 "<h1>Sign in to oodi on {host}</h1>\
                  <p>Use your passkey for this team.</p>\
-                 <button id=\"login\" type=\"button\">Sign in with a passkey</button>"
+                 <button id=\"login\" disabled type=\"button\">Sign in with a passkey</button>"
             ),
         )
     }

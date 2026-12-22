@@ -166,7 +166,13 @@ team mode.
 
 Members sign in with discoverable passkeys at the team URL. Its host is
 the RP ID. `/connect/login` serves the page and `signin.js` reads the
-endpoints from `data-*` on `<main>`. Ceremonies under `/team/` have a
+endpoints from `data-*` on `<main>`.
+Connect and team pages serve the passkey sign-in button disabled,
+including the alternative to SSO. `signin.js`
+enables it after attaching the click handler and before checking the
+session. Once manual sign-in starts, late session results are ignored.
+
+Ceremonies under `/team/` have a
 per-client start rate limit. The join page clears the fragment and keeps
 the form hidden while posting the code with an empty profile to the existing
 `/team/join/start`. This counts as one start. Keep the checks in order.

@@ -503,7 +503,7 @@ impl Passkeys {
             &format!(
                 "<h1>Sign in to oodi on {hostname}</h1>\
                  <p>Use a passkey enrolled on this machine.</p>\
-                 <button id=\"login\" type=\"button\">Sign in with a passkey</button>"
+                 <button id=\"login\" disabled type=\"button\">Sign in with a passkey</button>"
             ),
         )
     }

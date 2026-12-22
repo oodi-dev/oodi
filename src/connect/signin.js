@@ -176,6 +176,8 @@ async function login(button) {
     }
   });
 
+  if (!button.hidden) button.disabled = false;
+
   // A same-site reload sends a Strict cookie omitted on cross-site navigation.
   // Once a user starts signing in, ignore even a late success or network error.
   if (reauth) return;
