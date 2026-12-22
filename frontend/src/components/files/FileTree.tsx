@@ -21,6 +21,8 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)}M`;
 }
 
+const NO_STATUSES: ReadonlyMap<string, GitStatusResult> = new Map();
+
 interface FileTreeProps {
   fileSend: (type: string, payload: Record<string, unknown>) => Promise<ServerFileMessage>;
   onNavigate: (path: string) => void;
@@ -41,7 +43,9 @@ export function FileTree({ fileSend, onNavigate, onPreview, onActions }: FileTre
   const isLoading = useFileStore((s) => s.isLoading);
   const selectedPaths = useFileStore((s) => s.selectedPaths);
   const yankRegister = useFileStore((s) => s.yankRegister);
-  const [gitStatuses, setGitStatuses] = useState<Map<string, GitStatusResult>>(new Map());
+  // Statuses of one listing's repositories by path. A new listing starts without any.
+  const [repos, setRepos] = useState({ entries, statuses: NO_STATUSES });
+  const gitStatuses = repos.entries === entries ? repos.statuses : NO_STATUSES;
 
   const [markers, setMarkers] = useState(new Map<string, GitCounts>());
   useEffect(() => {
@@ -75,16 +79,16 @@ export function FileTree({ fileSend, onNavigate, onPreview, onActions }: FileTre
     [entries, showDotFiles, showIgnored, isFilterActive, filterQuery],
   );
 
+  // Names can't contain a slash. A filter key that keeps the same folders scans nothing.
+  const folderNames = visible
+    .filter((entry) => entry.is_dir)
+    .map((entry) => entry.name)
+    .join('/');
   useEffect(() => {
     let cancelled = false;
-    setGitStatuses(new Map());
-
-    const folders = visible
-      .filter((entry) => entry.is_dir)
-      .map((entry) => ({
-        name: entry.name,
-        path: joinPath(currentPath, entry.name),
-      }));
+    // Don't set state here. Every key of a fast filter would leave React
+    // another render, and it throws after 50 commits in a row that do.
+    const folders = folderNames ? folderNames.split('/') : [];
 
     const loadStatuses = async () => {
       // Keep repository scans asynchronous without flooding the file socket or
@@ -92,15 +96,22 @@ export function FileTree({ fileSend, onNavigate, onPreview, onActions }: FileTre
       for (let i = 0; i < folders.length && !cancelled; i += 8) {
         const batch = folders.slice(i, i + 8);
         await Promise.all(
-          batch.map(async (folder) => {
+          batch.map(async (name) => {
+            const path = joinPath(currentPath, name);
+            let status: GitStatusResult | undefined;
             try {
-              const response = await fileSend('git_status', { root: currentPath, path: folder.name });
-              if (cancelled) return;
-              const status = response.payload as unknown as GitStatusResult;
-              if (status.is_repo) {
-                setGitStatuses((previous) => new Map(previous).set(folder.path, status));
-              }
+              const response = await fileSend('git_status', { root: currentPath, path: name });
+              status = response.payload as unknown as GitStatusResult;
             } catch {}
+            if (cancelled) return;
+            setRepos((previous) => {
+              const shown = previous.entries === entries ? previous.statuses : NO_STATUSES;
+              if (!status?.is_repo && !shown.has(path)) return previous;
+              const statuses = new Map(shown);
+              if (status?.is_repo) statuses.set(path, status);
+              else statuses.delete(path);
+              return { entries, statuses };
+            });
           }),
         );
       }
@@ -111,7 +122,7 @@ export function FileTree({ fileSend, onNavigate, onPreview, onActions }: FileTre
     return () => {
       cancelled = true;
     };
-  }, [currentPath, visible, fileSend]);
+  }, [currentPath, entries, folderNames, fileSend]);
 
   const { viewportRef, select, reveal } = useSelectedRowInView(ROW_IN_VIEW);
   // Every render can replace or move the row. Unchanged, it stays put unless it was in view.

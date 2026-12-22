@@ -1,5 +1,5 @@
 /** Run with `bun browser-test-stack.ts git-discard-browser-test.ts`. */
-import { checkRapidFilter, rapidKeys } from './rapid-filter-checks';
+import { checkFilterCommits, checkRapidFilter, rapidKeys } from './rapid-filter-checks';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -110,6 +110,7 @@ try {
   await page.keyboard.press('Escape');
   await page.keyboard.press('G');
   await hint('d: delete').waitFor();
+  await checkFilterCommits(page, 'a.t', 'n');
   await page.keyboard.press('/');
   await checkRapidFilter(page, 'a.t', 'changes');
   const selected = page.locator('[data-git-index].bg-accent-bg');

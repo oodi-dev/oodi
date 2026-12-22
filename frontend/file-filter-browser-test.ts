@@ -1,6 +1,6 @@
 // browser-test-stack: missing-home
 /** No matches in the file filter and searches show no stale preview, and recover. */
-import { checkRapidFilter, rapidKeys } from './rapid-filter-checks';
+import { checkFilterCommits, checkRapidFilter, commitKeys, rapidKeys } from './rapid-filter-checks';
 import assert from 'node:assert/strict';
 import type { Locator } from 'playwright';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -35,11 +35,13 @@ try {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const actions: [string, string][] = [];
+  const scans: string[] = [];
   page.on('websocket', (socket) => {
     if (!['/ws/control', '/ws/files'].includes(new URL(socket.url()).pathname)) return;
     socket.on('framesent', ({ payload }) => {
       if (typeof payload !== 'string') return;
       const { type, path, text, payload: params } = JSON.parse(payload);
+      if (type === 'git_status' && params.path !== '.') scans.push(params.path);
       if (type === 'change_directory') actions.push([type, path]);
       if (type === 'write_pane_input') actions.push([type, text]);
       if (type === 'list_dir' || type === 'list_tree') actions.push([type, params.root]);
@@ -181,6 +183,21 @@ try {
     assert.deepEqual(actions.slice(before), []);
     assert.equal(await list.innerText(), 'No files match “alpq”.');
     await page.keyboard.press('Escape');
+  });
+
+  await step('fast filter keys commit cleanly and reload only what changes', async () => {
+    await checkFilterCommits(page, 'alp', 'a');
+    await previewShows('alpha body');
+    const [requests, scanned] = [actions.length, scans.length];
+    await page.keyboard.press('/');
+    assert.deepEqual(await commitKeys(page, 'z', 'z', '-'), ['z', 'zz', 'zz-']);
+    assert.match((await focusedRow())!, /zz-empty/);
+    await previewShows('Empty directory');
+    assert.deepEqual(actions.slice(requests), [['list_tree', join(dir, 'zz-empty')]]);
+    assert.deepEqual(scans.slice(scanned), []);
+    await page.keyboard.press('Escape');
+    await focus('alpha.txt');
+    await previewShows('alpha body');
   });
 
   await step('long misses wrap in the filter and both search modes', async () => {
