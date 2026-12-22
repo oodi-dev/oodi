@@ -168,6 +168,20 @@ try {
     await dialog.waitFor({ state: 'hidden' });
     assert.equal((await state(bob)).config.terminal.fontWeight, 700);
     assert.equal((await state(bob)).displayPreferences.font_weight, 900);
+    await settings();
+    await dialog.getByRole('combobox', { name: 'Terminal font', exact: true }).click();
+    await bob.getByRole('option', { name: 'Geist Mono', exact: true }).click();
+    await view('Terminal');
+    const weight = dialog.getByRole('slider', { name: 'Terminal font weight' });
+    assert.equal(await weight.getAttribute('aria-valuenow'), '900');
+    await weight.press('ArrowLeft');
+    await weight.press('ArrowLeft');
+    await settled(bob);
+    assert.equal((await state(bob)).configPreview.terminal.fontWeight, 700);
+    await dialog.getByText('2 pending changes').waitFor();
+    await bob.keyboard.press('Escape');
+    await bob.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).click();
+    await dialog.waitFor({ state: 'hidden' });
     await command(ada, { type: 'update_config', update: { font_family: 'Geist Mono' } });
     await poll(async () => (await state(tab)).config.terminal.fontWeight === 900);
     assert.deepEqual(
@@ -325,6 +339,20 @@ try {
     await bob.keyboard.press('Escape');
     await bob.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
+    await command(ada, { type: 'update_config', update: { os_notifications: false } });
+    await poll(async () => !(await state(bob)).config.notifications.os);
+    await settings();
+    await view('Notifications');
+    await panel.getByText(/The server preference is off/).waitFor();
+    await bob.evaluate(() => {
+      Object.defineProperty(Notification, 'permission', { configurable: true, value: 'default' });
+      window.dispatchEvent(new Event('focus'));
+    });
+    await button('Allow').waitFor();
+    assert.match(await panel.innerText(), /needs permission.*The server preference is off/);
+    await bob.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await command(ada, { type: 'reset_config' });
     await bob.reload();
     await settled(bob);
   });
@@ -404,7 +432,29 @@ try {
       }));
       console.log(name, bounds);
     }
-    await form.getByRole('button', { name: 'Close', exact: true }).last().tap();
+    // Clear the storage warning before testing the narrower header.
+    await phone.evaluate(async () => {
+      const { dismissAllNotifications } = await import('/src/lib/notifications.ts' as string);
+      dismissAllNotifications();
+    });
+    await phone.locator('.astryx-toast').first().waitFor({ state: 'hidden' });
+    await phone.setViewportSize({ width: 320, height: 568 });
+    await form.getByRole('tab', { name: 'Account', exact: true }).tap();
+    await form.getByRole('textbox', { name: 'Name', exact: true }).fill('Pending profile');
+    await form.getByText('2 pending changes · Unsaved profile').waitFor();
+    await settled(phone);
+    const title = form.getByRole('heading', { name: 'Settings', exact: true });
+    const lines = await title.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return Array.from(range.getClientRects(), r => r.y);
+    });
+    assert.equal(new Set(lines).size, 1);
+    const close = form.getByRole('button', { name: 'Close', exact: true });
+    const bounds = (await close.boundingBox())!;
+    assert(bounds.x >= 0 && bounds.x + bounds.width <= 320);
+    console.log('320px Settings title and Close', await title.boundingBox(), bounds);
+    await close.tap();
     await phone.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).tap();
     await form.waitFor({ state: 'hidden' });
     assert.equal((await state(phone)).configPreview, null);
@@ -433,6 +483,32 @@ try {
     await settings();
     await view('Account');
     assert.equal(await name.inputValue(), 'Bobby');
+    await bob.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+  });
+
+  await step('View task protects a profile draft without config edits', async () => {
+    await settings();
+    await view('Account');
+    const url = bob.url();
+    const name = dialog.getByRole('textbox', { name: 'Name', exact: true });
+    await name.fill('Unsaved name');
+    await bob.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().showToast('Profile task', 'attention', { taskId: 1, persistent: true });
+    });
+    const jump = bob.getByRole('button', { name: 'View task' });
+    const alert = bob.getByRole('alertdialog');
+    await jump.click();
+    await alert.getByRole('button', { name: 'Keep editing' }).click();
+    await alert.waitFor({ state: 'hidden' });
+    assert.equal(bob.url(), url);
+    assert.equal(await name.inputValue(), 'Unsaved name');
+    await jump.click();
+    await alert.getByRole('button', { name: 'Discard changes' }).click();
+    await bob.waitForURL(/\/tasks\/1$/);
+    await dialog.waitFor({ state: 'hidden' });
+    await jump.waitFor({ state: 'hidden' });
   });
 } finally {
   await browser.close();

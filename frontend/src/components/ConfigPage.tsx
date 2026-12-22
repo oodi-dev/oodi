@@ -1,6 +1,8 @@
 import {
   Fragment,
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -605,20 +607,21 @@ function NotificationStatus({ enabled }: { enabled: boolean }) {
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, []);
+  const preference = enabled ? '' : ' The server preference is off.';
   if (status === 'denied')
     return (
       <Banner
         status="warning"
         title="OS notifications are off in this browser"
-        description="This site is blocked. Allow notifications in your browser’s site settings."
+        description={`This site is blocked. Allow notifications in your browser’s site settings.${preference}`}
       />
     );
   if (status === 'unsupported')
-    return <Text color="secondary">OS notifications are off. This browser does not support them.</Text>;
+    return <Text color="secondary">OS notifications are off. This browser does not support them.{preference}</Text>;
   if (status === 'default')
     return (
       <HStack gap={2} vAlign="center">
-        <Text color="secondary">OS notifications are off until you allow them in this browser.</Text>
+        <Text color="secondary">OS notifications are off. This browser needs permission.{preference}</Text>
         <Button label="Allow" onClick={() => void Notification.requestPermission().then(setStatus)} />
       </HStack>
     );
@@ -639,7 +642,7 @@ export function ConfigPage({ config, send, request }: Props) {
   const me = useTeamMe();
   const account = useAccountForm();
   const alertWidth = useAlertWidth();
-  const [confirm, setConfirm] = useState<'discard' | 'reset' | null>(null);
+  const [confirm, setConfirm] = useState<{ discard: () => void } | 'reset' | null>(null);
   const setConfigPreview = useStore((state) => state.setConfigPreview);
   const setSettingsOpen = useStore((state) => state.setSettingsOpen);
   const team = !!config.team_url;
@@ -649,15 +652,16 @@ export function ConfigPage({ config, send, request }: Props) {
   // Live defaults and edits from other tabs fill every untouched field.
   const [edits, setEdits] = useState<Partial<Draft>>({});
   const initial = useMemo(() => initialDraft(config), [config]);
+  const requestedWeight = team ? (preferences.font_weight ?? getTerminalFontWeight(serverConfig)) : initial.fontWeight;
   const draft = useMemo(() => {
     const values = { ...initial, ...edits };
-    if (team && (edits.fontFamily !== undefined || edits.fontWeight !== undefined)) {
+    if (edits.fontFamily !== undefined || edits.fontWeight !== undefined) {
       const { min, max } = getFontWeightRange(config.fonts, values.fontFamily);
-      const weight = edits.fontWeight ?? preferences.font_weight ?? getTerminalFontWeight(serverConfig);
+      const weight = edits.fontWeight ?? requestedWeight;
       values.fontWeight = Math.min(max, Math.max(min, weight));
     }
     return values;
-  }, [config, initial, edits, team, preferences, serverConfig]);
+  }, [config, initial, edits, requestedWeight]);
   const dirty = useMemo(() => new Set(Object.keys(edits) as DraftKey[]), [edits]);
   const [customShell, setCustomShell] = useState(false);
   const [customFont, setCustomFont] = useState(false);
@@ -669,11 +673,14 @@ export function ConfigPage({ config, send, request }: Props) {
   const searchRef = useRef<HTMLInputElement | null>(null);
   const resultsRef = useRef<HTMLElement>(null);
   const [fileFormat, setFileFormat] = useState<FileFormat>(storedFileFormat);
-  // Save the requested weight even if a live family change limits the preview.
-  const { shared, personal } = useMemo(
-    () => splitDisplayUpdate(toConfigUpdate(edits, dirty), team),
-    [edits, dirty, team],
-  );
+  const { shared, personal } = useMemo(() => {
+    const update = toConfigUpdate(edits, dirty);
+    // Browser preferences retain the requested weight. Server writes use the preview.
+    if (!team && (dirty.has('fontWeight') || draft.fontWeight !== initial.fontWeight)) {
+      update.font_weight = draft.fontWeight;
+    }
+    return splitDisplayUpdate(update, team);
+  }, [edits, dirty, team, draft.fontWeight, initial.fontWeight]);
   const hasPersonal = Object.keys(personal).length > 0;
   const hasShared = Object.keys(shared).length > 0;
   // What Save would write, so it keeps settings the dialog doesn't show.
@@ -761,7 +768,7 @@ export function ConfigPage({ config, send, request }: Props) {
     setEdits((current) => {
       const next = { ...current };
       if (
-        value === initial[key] ||
+        value === (key === 'fontWeight' ? requestedWeight : initial[key]) ||
         (key === 'wallpaperShaders' && JSON.stringify(value) === JSON.stringify(initial[key]))
       ) {
         delete next[key];
@@ -779,10 +786,7 @@ export function ConfigPage({ config, send, request }: Props) {
 
   const chooseFont = (value: string) => {
     setCustomFont(value === FONT_CUSTOM);
-    if (value === FONT_CUSTOM) return;
-    const { min, max } = getFontWeightRange(config.fonts, value);
-    update('fontFamily', value);
-    if (!team) update('fontWeight', Math.min(max, Math.max(min, draft.fontWeight)));
+    if (value !== FONT_CUSTOM) update('fontFamily', value);
   };
 
   const prefixInvalid = dirty.has('prefix') && draft.prefix.trim() !== '' ? prefixError(draft.prefix) : null;
@@ -873,11 +877,20 @@ export function ConfigPage({ config, send, request }: Props) {
   ]
     .filter(Boolean)
     .join(' · ');
-  const goBack = () => {
-    if (saving) return;
-    if (pending) setConfirm('discard');
-    else setSettingsOpen(false);
-  };
+  const hasPending = !!pending;
+  const requestClose = useCallback(
+    (proceed: () => void) => {
+      if (saving || confirm) return;
+      if (hasPending) setConfirm({ discard: proceed });
+      else proceed();
+    },
+    [saving, confirm, hasPending],
+  );
+  useLayoutEffect(() => {
+    useStore.setState({ requestSettingsClose: requestClose });
+    return () => useStore.setState({ requestSettingsClose: null });
+  }, [requestClose]);
+  const goBack = () => requestClose(() => setSettingsOpen(false));
 
   const toggle = (
     key: { [K in DraftKey]: Draft[K] extends boolean ? K : never }[DraftKey],
@@ -1327,13 +1340,17 @@ export function ConfigPage({ config, send, request }: Props) {
             value={row.unbound ? '' : row.key}
             note={note}
             onChange={(key) => {
-              const original = keyRows(config, { keys: config.keys, pageKeys: config.page_keys }).find(
-                (item) => item.group === row.group && item.action === row.action,
-              );
               setEdits((current) => {
                 const bindings = { ...current[field] };
-                if (key === original?.key && !original.unbound) delete bindings[row.action];
-                else bindings[row.action] = key;
+                delete bindings[row.action];
+                // A different draft binding may have displaced the original key.
+                const without = { ...current, [field]: bindings };
+                const fallback = keyRows(config, {
+                  keys: { ...config.keys, ...without.keyOverrides },
+                  pageKeys: { ...config.page_keys, ...without.pageKeyOverrides },
+                }).find((item) => item.group === row.group && item.action === row.action);
+                if (key !== fallback?.key || fallback.unbound || fallback.taken.some((item) => item.key === key))
+                  bindings[row.action] = key;
                 const next = { ...current };
                 if (Object.keys(bindings).length) next[field] = bindings;
                 else delete next[field];
@@ -1523,10 +1540,13 @@ export function ConfigPage({ config, send, request }: Props) {
         header={
           <DialogHeader
             title="Settings"
+            subtitle={isNarrow && pending && <span role="status">{pending}</span>}
             endContent={
-              <Text type="supporting" role="status">
-                {pending}
-              </Text>
+              !isNarrow && (
+                <Text type="supporting" role="status">
+                  {pending}
+                </Text>
+              )
             }
             hasDivider={false}
             onOpenChange={(open) => {
@@ -1656,7 +1676,7 @@ export function ConfigPage({ config, send, request }: Props) {
     <>
       {settings}
       <AlertDialog
-        isOpen={confirm === 'discard'}
+        isOpen={!!confirm && confirm !== 'reset'}
         onOpenChange={(open) => !open && setConfirm(null)}
         width={alertWidth}
         title="Discard changes?"
@@ -1669,7 +1689,7 @@ export function ConfigPage({ config, send, request }: Props) {
         }
         cancelLabel="Keep editing"
         actionLabel="Discard changes"
-        onAction={() => setSettingsOpen(false)}
+        onAction={() => confirm && confirm !== 'reset' && confirm.discard()}
       />
       <AlertDialog
         isOpen={confirm === 'reset'}

@@ -183,6 +183,10 @@ color queries. Sidebar and picker actions use `updateDisplay`. Settings
 splits dirty fields before previewing or sending a file or socket update.
 Keep only edited actions in each key binding draft. Merge them over live
 bindings for display and send only those edits to preview, Apply and Save.
+When restoring a key, resolve the other pending bindings first. An explicit
+binding may still be needed to reclaim the key. Keep the requested font
+weight across family changes in both modes. Single-user server writes use
+the weight supported by the selected family.
 Personal-only edits never send a config command. Restoring defaults clears
 only browser preferences and display drafts. Shared reset lives on Config file.
 
@@ -190,8 +194,10 @@ only browser preferences and display drafts. Shared reset lives on Config file.
 in `useAccountForm` across tabs, search and incoming config updates. Only
 show the config footer for config sections or matching search results.
 The profile has its own Save. Close and Escape ask before discarding either
-draft, after open layers and search have handled Escape. Apply and Save wait
-for the command result. A failed Save opens Config file with both browser
+draft, after open layers and search have handled Escape. Task notifications
+use the same close guard through `navigateToTask`. Defer navigation and
+toast dismissal until the user confirms. Apply and Save wait for the
+command result. A failed Save opens Config file with both browser
 and server edits intact. Only Config file offers server reset, enabled by
 `has_overrides`. Confirm before clearing the temporary layer and keep drafts
 and browser choices. Notification delivery uses the applied server preference

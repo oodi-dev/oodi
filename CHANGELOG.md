@@ -13,7 +13,7 @@ actions, saved state, and API types can change in any release.
 - Settings shows pending edits, separates browser choices from temporary
   server changes and file writes, and asks before discarding edits or
   resetting overrides. Notifications shows when the browser blocks alerts
-  ([T333](https://github.com/oodi-dev/oodi/pulls?q=head%3A333-settings-actions)).
+  ([#567](https://github.com/oodi-dev/oodi/pull/567)).
 
 - Page titles are now headings. On a detail page, click the page name to
   return to the filtered list. Only the last step's menu shows the shortcut

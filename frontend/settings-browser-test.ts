@@ -1,3 +1,4 @@
+// browser-test-stack: surface-stubs
 import assert from 'node:assert/strict';
 import { command, launchBrowser, poll, settled, step } from './browser-test-utils';
 
@@ -92,6 +93,76 @@ try {
     await page.keyboard.press('Escape');
     await alert.getByRole('button', { name: 'Discard changes' }).click();
     await dialog.waitFor({ state: 'hidden' });
+  });
+
+  await step('a displaced action can reclaim its original key', async () => {
+    await settings.click();
+    await view('Key binds');
+    const record = async (action: string) => {
+      await button(`Change key for ${action}`).click();
+      await button(`Press a key for ${action}`).press('b');
+    };
+    await record('Display panes');
+    await button('Change key for Browser').getByText('Unbound').waitFor();
+    await record('Browser');
+    await button('Change key for Browser').locator('kbd', { hasText: /^b$/ }).waitFor();
+    await button('Change key for Display panes').getByText('Unbound').waitFor();
+    await dialog.getByText('2 pending changes').waitFor();
+    await view('Config file');
+    const file = dialog.getByRole('textbox', { name: 'Generated TOML' });
+    await poll(async () => (await file.inputValue()).includes('browser = "b"'));
+    assert.match(await file.inputValue(), /display-panes = "b"/);
+    await page.keyboard.press('Escape');
+    await alert.getByRole('button', { name: 'Discard changes' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+  });
+
+  await step('undoing a font change restores the original weight without a pending edit', async () => {
+    await command(page, { type: 'update_config', update: { font_family: 'Geist Mono', font_weight: 900 } });
+    await settings.click();
+    const font = dialog.getByRole('combobox', { name: 'Terminal font', exact: true });
+    const select = async (family: string) => {
+      await font.click();
+      await page.getByRole('option', { name: family, exact: true }).click();
+    };
+    await select('Fira Code');
+    await view('Config file');
+    const file = dialog.getByRole('textbox', { name: 'Generated TOML' });
+    await poll(async () => (await file.inputValue()).includes('font-weight = 700'));
+    await view('General');
+    await select('Geist Mono');
+    await view('Terminal');
+    assert.equal(
+      await dialog.getByRole('slider', { name: 'Terminal font weight' }).getAttribute('aria-valuenow'),
+      '900',
+    );
+    assert.equal(await button('Apply').count(), 0);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+  });
+
+  await step('View task waits for discard and keeps the toast on cancel', async () => {
+    const original = await state();
+    const url = page.url();
+    await settings.click();
+    await keys.click();
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().showToast('Check this task', 'attention', { taskId: 1, persistent: true });
+    });
+    const jump = page.getByRole('button', { name: 'View task' });
+    await jump.click();
+    await alert.getByRole('button', { name: 'Keep editing' }).click();
+    await alert.waitFor({ state: 'hidden' });
+    assert.equal(page.url(), url);
+    assert.equal((await state()).preview, !original.current);
+    await jump.click();
+    await alert.getByRole('button', { name: 'Discard changes' }).click();
+    await page.waitForURL(/\/tasks\/1$/);
+    await jump.waitFor({ state: 'hidden' });
+    await dialog.waitFor({ state: 'hidden' });
+    await settled(page);
+    assert.deepEqual(await state(), original);
   });
 } finally {
   await browser.close();

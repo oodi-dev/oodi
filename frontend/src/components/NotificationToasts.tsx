@@ -134,8 +134,10 @@ export function NotificationToasts() {
               label="View task"
               variant="ghost"
               onClick={() => {
-                dismiss();
-                useStore.getState().navigateToTask(taskId);
+                useStore.getState().navigateToTask(taskId, () => {
+                  // A new notification may have replaced this one during confirmation.
+                  if (shown.get(slot)?.key === key) dismiss();
+                });
               }}
             />
           ) : paneId ? (

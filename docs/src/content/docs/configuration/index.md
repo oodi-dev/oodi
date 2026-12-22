@@ -40,8 +40,9 @@ Press `<prefix> + :` and choose `config: open settings` for live previews.
 Settings keeps pending changes as you switch tabs or search. Press
 Escape to clear a search. If you close Settings with pending changes,
 **Keep editing** returns to your draft. **Discard changes** ends the
-previews and closes Settings. In team mode, save your name and email
-separately on **Account**.
+previews and closes Settings. Opening a task from a notification asks
+the same question. In team mode, save your name and email separately
+on **Account**.
 
 **Apply** changes the running server for all tabs until it restarts or
 reloads `config.toml`. **Save to config.toml** writes pending server
