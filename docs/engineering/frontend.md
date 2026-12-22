@@ -381,6 +381,32 @@ keydown. A filter can open, change and receive Enter before the next
 render. Resolve actions against the rows for that query. A focused touch
 input supplies the whole value through `onChange`.
 
+Don't set component state from an effect that runs on every filter key.
+React renders such an update in a later task, and fast keys commit before
+that task gets a turn. After 50 commits in a row that leave work behind,
+the next key throws **Maximum update depth exceeded**, even if the state
+is unchanged. Filtering makes a new array each time, so depend on the focused
+entry or the folder names instead of the filtered list. Store loaded data with
+its listing and ignore it once the listing changes, instead of clearing it in
+an effect. A Git filter doesn't apply to the file list behind it.
+`checkFilterCommits` in `rapid-filter-checks.ts` types 120 keys without
+giving React a later task.
+
+## Opening files on the server
+
+`FileBrowserOverlay` asks `opens_on_server` about the file Enter would open and
+passes the answer to the hints, `TouchActions` and preview. Don't infer it from
+the preview: media and large files load no content, and a Git diff can differ
+from the working copy. The question never opens anything. Only `openPath`
+does, on Enter or a tap. `LaunchStatus` reports each request by filename above
+the hints, since the selection can move meanwhile. It wraps in full, unlike a
+notification in a dialog, which shows two lines. Use a notification only if
+Files closed before the answer. Say what the opener did, never that the file
+opened. Files stays open, so held Enter keys and a
+second press during a request are ignored. On narrow touch screens **Open on
+server** leaves room for one more action beside **More**. `TouchActions`
+returns focus to the list when a new selection removes the focused button.
+
 ## Git status
 
 Use `statusActions` for keyboard commands, desktop hints and touch actions.
@@ -786,10 +812,31 @@ has no window. The selected task (whether or not its section has focus, so a
 click never moves a chip under the pointer) and each running one also list
 the window's panes in layout order: the number, the task's role for the pane
 (else its title), and an agent's state (`AGENT_SHAPE`). A pane chip selects
-the pane (`onGoToPane`). A task that never had a workspace and isn't finished
-says "no workspace yet"; a cleaned-up or released workspace shows nothing. In
+the pane (`onGoToPane`). A task without a live workspace has no chips. The row
+drops its repository and branch when a chip's window name already says them. In
 the tasks section, Left and Right move focus along the selected row (its own
 button, then its chips), and Enter on a chip presses it (`epic-task-chip`).
+
+Rows link to related pages with `tasks/References.tsx`: a task's epic, a
+workspace's task or planned epic, and an epic's Needs you count. A `ListItem`
+with `onClick` renders its label and description inside a button, so links go
+in `endContent`. In lists, `referenceKeys` moves along the row with Left and
+Right and follows a focused link with Enter. A task link never runs a
+workspace's Open.
+
+Following one calls `PageKeysHost.remember`, which keeps the filter, the
+cursor or selected task, and the focused control for that history entry
+(`lib/pageReturn.ts`), with the number of finished tasks shown. Back restores
+them once. Use `useRemember` on other
+links between details. Modified clicks leave the page alone.
+
+An epic's count comes from `needsYouByEpic`, over the same items as Needs you
+with the filter `E<id>`: its tasks and its planner's request. An `E` number
+matches only the epic, so the two agree. The count opens
+`/needs-you?filter=E<id>` as a list with its own folds (`TaskQuery.link`),
+so the remembered layout and folds hide nothing and stay as they were. Its
+details keep the parameter. An address without it brings the user's own filter
+back. Editing the filter or switching the layout makes it theirs.
 
 In team mode, `AccountMenu` (avatar and account menu) tops the side nav, in
 `SideNav`'s `header` slot. Without room for the list it moves into the

@@ -1,10 +1,11 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useFileStore } from '@/state/fileStore';
 import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
 import { Placeholder } from '../Placeholder';
 import { chunkDiffs, DiffRows } from '../DiffRows';
 
-export function DiffPreview() {
+/** `note` follows a binary file's message. */
+export function DiffPreview({ note }: { note?: ReactNode }) {
   const gitDiff = useFileStore((s) => s.gitDiff);
   const hunks = gitDiff?.hunks;
   const path = gitDiff?.path;
@@ -20,7 +21,7 @@ export function DiffPreview() {
   }
 
   if (gitDiff.is_binary) {
-    return <Placeholder>Binary file differs</Placeholder>;
+    return <Placeholder>Binary file differs{note}</Placeholder>;
   }
 
   if (gitDiff.hunks.length === 0) {

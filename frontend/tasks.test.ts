@@ -21,6 +21,7 @@ import {
   formatStepUsage,
   formatTimeSpent,
   groupTasks,
+  matchesTaskFilter,
   paneRole,
   pendingTaskAgents,
   plannedSteps,
@@ -44,7 +45,7 @@ import {
   waitingCount,
   waitingSummary,
 } from './src/lib/tasks';
-import { blockedAgentRows, needsYouItems, paneOwner } from './src/lib/needsYou';
+import { blockedAgentRows, needsYouByEpic, needsYouItems, paneOwner } from './src/lib/needsYou';
 import { recentRows } from './src/lib/recent';
 import { createLadder } from './src/lib/ladder';
 import type { EpicView } from './src/generated/protocol';
@@ -274,6 +275,28 @@ test('Needs you distinguishes a planner from a blocked shell in the same workspa
   expect(rows('T1')).toEqual([]);
   expect(rows('1')).toHaveLength(2);
   expect(needsYouItems([], []).count).toBe(0);
+});
+
+test("an epic's count matches what its filter lists on Needs you", () => {
+  const panes = ['reviewer', 'planner', 'shell'].map((id) => ({ id, agent_status: { state: 'blocked', message: 'E3?' } }));
+  const leaf = (pane_id: string) => ({ type: 'leaf', pane_id });
+  const layout = { type: 'v_split', left: leaf('planner'), right: leaf('shell') };
+  const sessions = [{ name: 'dev', windows: [{ id: 'w', name: 'build', layout, panes }] }] as SessionSnapshot[];
+  const ws = workspace({ window_id: 'w', owner: { epic: 3 }, title: 'Research' });
+  const epics = [{ id: 3, title: 'Release', planner_pane: 'planner' }, { id: 4, title: 'E3 again' }] as EpicView[];
+  const tasks = [
+    task(1, { epic: 3, attention }),
+    // Its step runs while its reviewer asks.
+    task(2, { epic: 3, phase: 'running', steps: [{ ...step('review'), pane_id: 'reviewer' }] }),
+    task(3, { epic: 3, phase: 'draft' }),
+    task(4, { epic: 4, attention, title: 'Follow up on E3' }),
+    task(5, { attention, title: 'E3' }),
+  ];
+  expect([...needsYouByEpic(tasks, sessions, [ws], epics)]).toEqual([[3, 3], [4, 1]]);
+  const items = needsYouItems(tasks, sessions);
+  expect(items.count).toBe(6);
+  expect(items.tasks.filter((t) => matchesTaskFilter(t, null, 'E3')).map((t) => t.id)).toEqual([1, 2]);
+  expect(blockedAgentRows(items.agents, [ws], epics, new Map(), 'E3').map((r) => r.pane.id)).toEqual(['planner']);
 });
 
 test('bare numbers match a session or a question on Needs you', () => {

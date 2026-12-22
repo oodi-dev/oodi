@@ -20,7 +20,7 @@ import type { CleanupReason, Workspace, WorkspaceAction } from '../../generated/
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import { formatSince } from '../../lib/agentGroups';
-import { taskPath } from '../../lib/views';
+import { epicPath, taskPath } from '../../lib/views';
 import {
   WORKSPACE_GROUP_LABELS,
   describeReason,
@@ -42,9 +42,17 @@ import { TaskAgent } from './TaskAgent';
 import { AgentSplit } from './AgentSplit';
 import { CollapsibleText } from './TasksView';
 import { RouterLink } from '../RouterLink';
+import { EpicBadge, TaskBadge, useRemember } from './References';
 import { AgentStatusBadge } from '../PaneTitleBar';
 import { usePageFocus, usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
-import { controlStep, focusSection, sectionStep, type PageKeyTable } from '../../lib/pageKeys';
+import {
+  controlStep,
+  focusedRow,
+  focusSection,
+  referenceKeys,
+  sectionStep,
+  type PageKeyTable,
+} from '../../lib/pageKeys';
 
 interface Props {
   send: (msg: ClientMessage) => void;
@@ -149,6 +157,8 @@ interface WorkspacesCtx {
   cleaningUpStale: boolean;
   /** The section with focus. */
   section: string | null;
+  /** A link in a row has focus. */
+  inReference: boolean;
   /** The filter field has focus. */
   inFilter: boolean;
   filtering: boolean;
@@ -160,6 +170,7 @@ interface WorkspacesCtx {
 /** The Workspaces page: worktrees and windows oodi tracks, standalone ones and tasks'. */
 export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect, onNew }: Props) {
   const navigate = useNavigate();
+  const host = usePageKeysHost();
   const workspaces = useStore((s) => s.workspaces);
   const allSessions = useStore((s) => s.allSessions);
   const epics = useStore((s) => s.epics);
@@ -169,7 +180,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   const cleaningUpStale = useStore((s) => s.cleaningUpStale);
   const staleDays = useStore((s) => s.config?.workspace_stale_after_days ?? 3);
   const now = useNow((now) => nextStale(workspaces, staleDays, now));
-  const [filter, setFilter] = useState('');
+  const [filter, setFilter] = useState(() => host?.restored()?.filter ?? '');
+  useEffect(() => host?.keep({ filter }));
   const filtering = filter.trim() !== '';
   const shown = useMemo(() => workspaces.filter((ws) => matchesWorkspaceFilter(ws, filter)), [workspaces, filter]);
   const groups = useMemo(() => groupWorkspaces(shown, staleDays, now), [shown, staleDays, now]);
@@ -220,7 +232,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     return (
       <>
         <HStack gap={1.5} wrap="wrap" vAlign="center">
-          <OwnerBadge ws={ws} />
+          {/* A row is a button: it has the link beside it. */}
+          {detail && <OwnerBadge ws={ws} />}
           {task && (
             <Text type="supporting" className="min-w-0 [overflow-wrap:anywhere]">
               {taskStatus(task)}
@@ -411,9 +424,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     if (selected && selected.phase === 'active' && checked) void workspaceAction(selected.id, { type: 'refresh' });
   }, [selected?.id, selected?.phase, checked]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const host = usePageKeysHost();
   const rootRef = useRef<HTMLDivElement>(null);
-  const { section, inFilter, updateFocus, onBlur } = usePageFocus(rootRef, showList, showDetail);
+  const { section, inFilter, inReference, updateFocus, onBlur } = usePageFocus(rootRef, showList, showDetail);
   const filterRef = useRef<HTMLDivElement>(null);
   const sectionNamed = (name: string) =>
     rootRef.current?.querySelector<HTMLElement>(`[data-page-section="${name}"]`) ?? null;
@@ -430,7 +442,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     });
   };
   const step = (by: 1 | -1) => () => {
-    const index = selected ? ordered.indexOf(selected) : -1;
+    const from = ordered.find((ws) => ws.id === focusedRow('data-workspace-row')) ?? selected;
+    const index = from ? ordered.indexOf(from) : -1;
     moveTo(index < 0 ? ordered[by > 0 ? 0 : ordered.length - 1] : ordered[index + by]);
   };
   /** From the filter into what it matches, keeping the query: the selected workspace if listed, else the first. */
@@ -473,6 +486,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     stale: staleMembers,
     cleaningUpStale,
     section,
+    inReference,
     inFilter,
     filtering,
     narrow,
@@ -529,12 +543,16 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       when: () => ordered.length > 0,
       run: step(1),
     },
+    ...referenceKeys<WorkspacesCtx>((ctx) => {
+      const id = ctx.section === 'list' ? (focusedRow('data-workspace-row') ?? ctx.selected?.id) : undefined;
+      return id === undefined ? null : (sectionNamed('list')?.querySelector(`[data-workspace-row="${id}"]`) ?? null);
+    }),
     {
       action: 'workspace-open',
       keys: ['enter'],
       label: 'open',
       // In the detail, a focused control activates itself.
-      when: (ctx) => !!ctx.selected && ctx.section !== 'detail',
+      when: (ctx) => !!ctx.selected && ctx.section !== 'detail' && !ctx.inReference,
       run: (ctx, e) => {
         const target = e?.target as Element | undefined;
         if (target?.closest('button, a[href]') && !target.closest('[data-workspace-row]')) return false;
@@ -948,8 +966,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
 function OwnerBadge({ ws }: { ws: Workspace }) {
   const task = ownerTask(ws);
   const epic = ownerEpic(ws);
-  if (task != null) return <Badge label={taskRef(task)} variant="purple" />;
-  if (epic != null) return <Badge label={`E${epic} planner`} variant="purple" data-workspace-planner={epic} />;
+  if (task != null) return <TaskBadge task={task} />;
+  if (epic != null) return <EpicBadge epic={epic} planner />;
   return null;
 }
 
@@ -1000,9 +1018,12 @@ function WorkspaceRow({
         </VStack>
       }
       endContent={
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {formatSince(ws.created_at, now)}
-        </Text>
+        <VStack gap={1} hAlign="end">
+          <Text type="supporting" color="secondary" hasTabularNumbers>
+            {formatSince(ws.created_at, now)}
+          </Text>
+          <OwnerBadge ws={ws} />
+        </VStack>
       }
       onClick={onSelect}
     />
@@ -1049,6 +1070,7 @@ function WorkspaceDetail({
   send,
   back,
 }: DetailProps) {
+  const remember = useRemember();
   const cleanUpBy = busy('clean_up');
   const cleanedUp = ws.phase === 'cleaned_up';
   const standalone = ws.owner == null;
@@ -1100,12 +1122,23 @@ function WorkspaceDetail({
     [
       'Task',
       task != null && (
-        <Link href={taskPath(task)} as={RouterLink}>
+        <Link href={taskPath(task)} as={RouterLink} onClick={remember}>
           {taskRef(task)}
         </Link>
       ),
     ],
-    ['Epic', epicId != null && `E${epicId}${epic ? ` ${epic.title}` : ''}, as its planner`],
+    [
+      'Epic',
+      epicId != null && (
+        <>
+          <Link href={epicPath(epicId)} as={RouterLink} onClick={remember}>
+            E{epicId}
+            {epic && ` ${epic.title}`}
+          </Link>
+          , as its planner
+        </>
+      ),
+    ],
   ];
 
   return (

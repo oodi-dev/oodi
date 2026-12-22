@@ -1,5 +1,5 @@
 /** Run with `bun browser-test-stack.ts git-log-browser-test.ts`. */
-import { checkRapidFilter } from './rapid-filter-checks';
+import { checkFilterCommits, checkRapidFilter } from './rapid-filter-checks';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,6 +17,7 @@ const git = (...args: string[]) =>
     env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
   });
 git('init', '--initial-branch=main');
+mkdirSync(path.join(repo, 'folder'));
 const hugeLines = Array.from({ length: 30000 }, (_, index) => `huge ${index}`);
 writeFileSync(path.join(repo, 'a-huge.txt'), `${hugeLines.join('\n')}\n`);
 writeFileSync(path.join(repo, 'z-after.txt'), 'after 0\nafter 1\n');
@@ -256,6 +257,13 @@ try {
   await checkRapidFilter(page, 'Emp', 'commits');
   assert.match(await page.locator('[data-git-log-index].bg-accent-bg').innerText(), /Empty/);
   await page.keyboard.press('Escape');
+  const requests = sentFrames.length;
+  await checkFilterCommits(page, 'Emp', 'y');
+  assert(
+    !sentFrames.slice(requests).some((frame) => /"type":"(list_tree|read_file)"/.test(frame)),
+    'a Git filter reloaded the preview of the file list behind it',
+  );
+  assert.match(await page.locator('[data-git-log-index].bg-accent-bg').innerText(), /Empty/);
   await page.keyboard.press('/');
   await page.keyboard.type('Empty');
   await summary.getByRole('status').filter({ hasText: '0 files changed, 0 insertions(+), 0 deletions(−)' }).waitFor();

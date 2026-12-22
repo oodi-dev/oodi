@@ -66,7 +66,6 @@ describe('taskChips', () => {
 
   test('a task with a workspace has its window chip', () => {
     const chips = taskChips(state([t264], [ws]), t264, false);
-    expect(chips.none).toBe(false);
     expect(chips.workspaces.map(({ step, panes }) => [step.label, step.windowName, step.title, step.route, panes])).toEqual([
       ['W281', 'oodi:task-264', 'ws 281', '/s/oodi/w/task-264', []],
     ]);
@@ -81,19 +80,15 @@ describe('taskChips', () => {
     ]);
   });
 
-  test('a task without a workspace says so, unless it finished or released one', () => {
+  test('a task without a workspace has no chips', () => {
     const draft = task(266, null, 'draft');
-    expect(taskChips(state([draft], []), draft, true)).toEqual({ workspaces: [], none: true });
-    const canceled = task(267, null, 'canceled');
-    expect(taskChips(state([canceled], []), canceled, true).none).toBe(false);
-    const released = task(268, null, 'canceled', { released_workspace: 290 });
-    expect(taskChips(state([released], []), released, true).none).toBe(false);
+    expect(taskChips(state([draft], []), draft, true)).toEqual({ workspaces: [] });
   });
 
   test('a cleaned-up workspace has no chip', () => {
     const done = task(259, 283, 'done');
     const gone = workspace(283, { task: 259 }, 'w-264', 'cleaned_up');
-    expect(taskChips(state([done], [gone]), done, true)).toEqual({ workspaces: [], none: false });
+    expect(taskChips(state([done], [gone]), done, true)).toEqual({ workspaces: [] });
   });
 
   test('a workspace without a window links its page and has no panes', () => {

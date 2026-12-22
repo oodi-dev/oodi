@@ -2,7 +2,6 @@ import type { ComponentProps } from 'react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Button } from '@astryxdesign/core/Button';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text } from '@astryxdesign/core/Text';
 import { useStore } from '../../state/store';
 import { AGENT_GROUP_LABELS, AGENT_SHAPE } from '../../lib/agentGroups';
 import { shapeDot } from '../../lib/stateShapes';
@@ -25,8 +24,14 @@ export function EpicTaskRow({
   const allSessions = useStore((s) => s.allSessions);
   const agentPanes = useStore((s) => s.agentPanes);
   const chips = taskChips({ epics, tasks, workspaces, allSessions, agentPanes }, row.task, withPanes);
-  const shown = chips.none || chips.workspaces.length > 0;
-  return <TaskListRow {...row} chips={shown && <TaskChips chips={chips} onGoToPane={onGoToPane} />} />;
+  const windowNames = chips.workspaces.map(({ step }) => step.windowName);
+  return (
+    <TaskListRow
+      {...row}
+      windowNames={windowNames}
+      chips={chips.workspaces.length > 0 && <TaskChips chips={chips} onGoToPane={onGoToPane} />}
+    />
+  );
 }
 
 /**
@@ -34,12 +39,6 @@ export function EpicTaskRow({
  * opens its window, and one per pane of that window that selects it.
  */
 function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (paneId: string) => void }) {
-  if (chips.none)
-    return (
-      <Text type="supporting" color="secondary" data-epic-chips="none">
-        no workspace yet
-      </Text>
-    );
   return (
     // Beside the name, at most 20rem; on a line of their own (TaskListRow's container), the row's width, from
     // its start. Buttons truncate within either.

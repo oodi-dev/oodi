@@ -165,6 +165,55 @@ export function controlStep(root: HTMLElement, from: Element, back: boolean): HT
   return at < 0 ? null : (inner[at + (back ? -1 : 1)] ?? null);
 }
 
+/** A row's links to related pages (`tasks/References.tsx`). */
+export const REFERENCE = '[data-reference]';
+
+/** Moves focus along a row: its own button, then its `links`. */
+export function stepRow(row: Element | null | undefined, links: string, by: 1 | -1) {
+  if (!row) return;
+  const own = row.querySelector<HTMLElement>('button');
+  const stops = [...(own ? [own] : []), ...row.querySelectorAll<HTMLElement>(links)];
+  const at = stops.findIndex((el) => el === document.activeElement);
+  const next = at < 0 ? stops[by > 0 ? 1 : 0] : stops[Math.max(0, Math.min(stops.length - 1, at + by))];
+  next?.focus();
+}
+
+/** The ID of the list row with focus, named by `attribute`: focus can be on a link in an unselected one. */
+export function focusedRow(attribute: string): number | null {
+  const row = document.activeElement?.closest(`[data-page-section="list"] [${attribute}]`);
+  return row ? Number(row.getAttribute(attribute)) : null;
+}
+
+/** The keys of a list row's references. `row` is the one they act on, if it has any. */
+export function referenceKeys<C extends { inReference: boolean }>(row: (ctx: C) => Element | null): PageKey<C>[] {
+  const links = (ctx: C) => !!row(ctx)?.querySelector(REFERENCE);
+  return [
+    {
+      action: 'row-reference-previous',
+      keys: ['left'],
+      label: 'links',
+      hidden: true,
+      when: links,
+      run: (ctx) => stepRow(row(ctx), REFERENCE, -1),
+    },
+    {
+      action: 'row-reference-next',
+      keys: ['right'],
+      hintKeys: ['left', 'right'],
+      label: 'links',
+      when: links,
+      run: (ctx) => stepRow(row(ctx), REFERENCE, 1),
+    },
+    {
+      action: 'row-reference-open',
+      keys: ['enter'],
+      label: 'go there',
+      when: (ctx) => ctx.inReference,
+      run: () => document.activeElement?.closest<HTMLElement>(REFERENCE)?.click(),
+    },
+  ];
+}
+
 /** Focuses a section: its `data-page-section-focus` element (the selected row) or the control in it, else the section. */
 export function focusSection(section: HTMLElement) {
   const marked = [...section.querySelectorAll<HTMLElement>('[data-page-section-focus]')].find(

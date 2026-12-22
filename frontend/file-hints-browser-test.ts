@@ -5,13 +5,16 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
+import { launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
 assert(token, 'OODI_AUTH_TOKEN is required');
 const repo = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-hints-')));
 const unborn = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-unborn-')));
+const binaries = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-binaries-')));
+const opener = process.env.OODI_TEST_OPENER;
+assert(opener, 'run through browser-test-stack.ts');
 const git = (...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=oodi', '-c', 'user.email=oodi@example.invalid', ...args], {
     cwd: repo,
@@ -690,6 +693,358 @@ try {
     await touch.keyboard.press('j');
     await files.filter({ hasText: 'nested' }).waitFor();
   });
+  // The stub opener (test-bin/open) logs each launch.
+  mkdirSync(opener, { recursive: true });
+  const control = (name: 'hold' | 'fail', on: boolean) => {
+    if (on) writeFileSync(path.join(opener, name), '');
+    else rmSync(path.join(opener, name), { force: true });
+  };
+  const launches = () => {
+    const log = path.join(opener, 'log');
+    return existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
+  };
+  const blob = path.join(binaries, 'blob.bin');
+  const status = (client: Page, text: string) => client.locator('[data-launch-status]').getByText(text);
+  const asked = 'Asked the server to open blob.bin. Its opener accepted the request, but oodi can’t tell whether a window appeared.';
+  const failed = /^Couldn’t open blob\.bin\. (xdg-)?open failed \(.+\)\. The server may have no desktop or no app for this file\.$/;
+  /** Waits for a whole outcome in view, then dismisses it. */
+  const outcome = async (client: Page, text: string | RegExp) => {
+    const line = client.locator('[data-launch-status]').getByText(text);
+    await line.waitFor();
+    await settled(client);
+    assert(
+      await line.evaluate((el) => {
+        const region = el.closest('[data-launch-status]')!;
+        const box = el.getBoundingClientRect();
+        return region.scrollHeight <= region.clientHeight && box.left >= 0 && box.right <= innerWidth;
+      }),
+      `${text} is cut off`,
+    );
+    await client.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await line.waitFor({ state: 'detached' });
+  };
+  /** Selects the row named `name`, as `j` would. */
+  const select = async (client: Page, name: string) => {
+    const row = client.locator('[data-index], [data-git-index]').filter({ hasText: name });
+    await client.keyboard.press('g');
+    for (let i = 0; i < 10; i++) {
+      await settled(client);
+      if ((await row.getAttribute('class'))?.includes('bg-accent-bg')) return;
+      await client.keyboard.press('j');
+    }
+    assert.fail(`${name} not selected`);
+  };
+  const note = 'Open on server uses the default app on the machine running oodi, not on this device.';
+  const isOpen = (client: Page) => client.getByRole('button', { name: 'Close file browser' }).isVisible();
+  /** Nothing changed since `before` launches, and no feedback shows. */
+  const expectNoLaunch = async (client: Page, before: number) => {
+    await settled(client);
+    assert.equal(launches().length, before);
+    assert.equal(await client.locator('[data-launch-status]:not(:empty), .astryx-toast').count(), 0);
+  };
+
+  mkdirSync(path.join(binaries, 'a-folder'));
+  writeFileSync(blob, Buffer.from([0, 1, 2, 3]));
+  writeFileSync(path.join(binaries, 'huge.dat'), Buffer.alloc(11 * 1024 * 1024));
+  writeFileSync(path.join(binaries, 'notes.txt'), 'plain notes\n');
+  // A media name alone doesn't make a file binary.
+  writeFileSync(path.join(binaries, 'text.pdf'), 'not really a PDF\n');
+  const hint = (label: string) => page.locator('[data-file-hints]').getByRole('button', { name: label, exact: true });
+
+  await step('desktop labels only files that the server opens', async () => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openBrowser(page, 'files', binaries);
+    const before = launches().length;
+    for (const [name, label] of [
+      ['a-folder', 'enter: open/cd'],
+      ['blob.bin', 'enter: open on server'],
+      ['notes.txt', 'enter: open/cd'],
+      ['huge.dat', 'enter: open on server'],
+      ['text.pdf', 'enter: open/cd'],
+    ]) {
+      await select(page, name);
+      await hint(label).waitFor();
+      const count = await page.locator('[data-file-hints]').getByRole('button', { name: /^enter: / }).count();
+      assert.equal(count, 1);
+      if (label.endsWith('server')) await page.getByText(note).waitFor();
+      else assert.equal(await page.getByText(note).count(), 0);
+    }
+    // Previewing, a retry and a new listing never launch.
+    await select(page, 'huge.dat');
+    await page.keyboard.press('l');
+    await page.keyboard.press('.');
+    await expectNoLaunch(page, before);
+  });
+
+  await step('Enter reports what the opener did and keeps the browser open', async () => {
+    const before = launches().length;
+    await select(page, 'blob.bin');
+    await hint('enter: open on server').waitFor();
+    await page.keyboard.press('Enter');
+    await status(page, asked).waitFor();
+    assert.deepEqual(launches().slice(before), [blob]);
+    assert(await isOpen(page));
+    await page.keyboard.press('j');
+    await settled(page);
+    await expectRowInView('after a launch', '[data-index]', 'huge.dat');
+    // Enter on Dismiss doesn't open the selected file.
+    await page.getByRole('button', { name: 'Dismiss', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expectNoLaunch(page, before + 1);
+
+    control('fail', true);
+    await select(page, 'blob.bin');
+    await page.keyboard.press('Enter');
+    await outcome(page, failed);
+    control('fail', false);
+    assert(await isOpen(page));
+    assert.equal(launches().length, before + 2);
+  });
+
+  await step('a pending launch keeps its own file as the selection moves', async () => {
+    const before = launches().length;
+    await select(page, 'blob.bin');
+    control('hold', true);
+    await page.keyboard.down('Enter');
+    const pending = status(page, 'Opening blob.bin on the server…');
+    await pending.waitFor();
+    // A held key and a second press join the pending request.
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await page.keyboard.press('Enter');
+    await select(page, 'notes.txt');
+    await page.getByText('plain notes').waitFor();
+    // The opener outlives the server's two-second wait.
+    await status(page, asked.replace('accepted the request', 'is still running')).waitFor();
+    assert.equal(await pending.count(), 0);
+    assert.deepEqual(launches().slice(before), [blob]);
+    await expectRowInView('while a launch runs', '[data-index]', 'notes.txt');
+    await hint('enter: open/cd').waitFor();
+
+    await select(page, 'blob.bin');
+    await page.keyboard.press('Enter');
+    await pending.waitFor();
+    await page.getByRole('button', { name: 'Close file browser' }).click();
+    const unanswered = page.locator('.astryx-toast').filter({ hasText: 'No answer about opening blob.bin' });
+    await unanswered.getByRole('button', { name: /dismiss/i }).click();
+    await unanswered.waitFor({ state: 'detached' });
+    control('hold', false);
+  });
+
+  await step('two launches report separately and Dismiss waits for both', async () => {
+    await openBrowser(page, 'files', binaries);
+    const before = launches().length;
+    control('hold', true);
+    for (const name of ['blob.bin', 'huge.dat']) {
+      await select(page, name);
+      await hint('enter: open on server').waitFor();
+      await page.keyboard.press('Enter');
+      await status(page, `Opening ${name} on the server…`).waitFor();
+    }
+    assert.equal(await status(page, /^Opening /).count(), 2);
+    assert.equal(await page.getByRole('button', { name: 'Dismiss', exact: true }).count(), 0);
+    control('hold', false);
+    await status(page, 'Asked the server to open huge.dat.').waitFor();
+    await status(page, 'Asked the server to open blob.bin.').waitFor();
+    assert.deepEqual(launches().slice(before).sort(), [blob, path.join(binaries, 'huge.dat')]);
+    await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await expectNoLaunch(page, before + 2);
+  });
+
+  await step('a launch without an answer says that it may still open', async () => {
+    const offline = await context.newPage();
+    offline.on('pageerror', (error) => errors.push(error.message));
+    let labels = true;
+    let drop: (() => void) | undefined;
+    // Never reaches the server, so nothing launches.
+    await offline.routeWebSocket(/\/ws\/files/, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        const { type } = JSON.parse(message.toString());
+        if (type === 'open_if_binary') drop = () => void socket.close();
+        else if (type !== 'opens_on_server' || labels) server.send(message);
+      });
+    });
+    await offline.goto(page.url());
+    await waitForAsync(offline, async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return !!useStore.getState().config;
+    });
+    const press = async (name: string) => {
+      await openBrowser(offline, 'files', binaries);
+      await select(offline, name);
+      const label = labels && name === 'blob.bin' ? 'enter: open on server' : 'enter: open/cd';
+      await offline.locator('[data-file-hints]').getByRole('button', { name: label, exact: true }).waitFor();
+      drop = undefined;
+      await offline.keyboard.press('Enter');
+      const lost = await poll(() => drop);
+      await settled(offline);
+      return lost;
+    };
+    // The same before and after the server has said what Open does.
+    for (labels of [true, false]) {
+      (await press('blob.bin'))();
+      await outcome(
+        offline,
+        'Couldn’t open blob.bin. Connection lost before the server answered. It may still open there.',
+      );
+      assert(await isOpen(offline));
+      await press('blob.bin');
+      await offline.getByRole('button', { name: 'Close file browser' }).click();
+      const unanswered = offline.locator('.astryx-toast').filter({ hasText: 'No answer about opening blob.bin' });
+      await unanswered.getByRole('button', { name: /dismiss/i }).click();
+      await unanswered.waitFor({ state: 'detached' });
+    }
+    labels = true;
+    (await press('notes.txt'))();
+    await outcome(offline, 'Couldn’t open notes.txt. Connection lost before the server answered. Try again.');
+    await offline.close();
+  });
+
+  await step('filter and search label and launch the same way', async () => {
+    await openBrowser(page, 'files', binaries);
+    const before = launches().length;
+    await page.keyboard.press('/');
+    await page.keyboard.type('blob');
+    await hint('enter: open on server').waitFor();
+    await page.keyboard.press('Enter');
+    await outcome(page, asked);
+    await page.getByText(/^Filter: /).waitFor({ state: 'detached' });
+    await expectRowInView('after a filtered launch', '[data-index]', 'blob.bin');
+    await page.keyboard.press('f');
+    await page.getByPlaceholder('Search files…').fill('blob');
+    await hint('enter: open on server').waitFor();
+    await page.keyboard.press('Enter');
+    await outcome(page, asked);
+    assert.equal(await page.getByPlaceholder('Search files…').inputValue(), 'blob');
+    assert.deepEqual(launches().slice(before), [blob, blob]);
+    await page.getByPlaceholder('Search files…').fill('notes');
+    await hint('enter: open').waitFor();
+    await page.keyboard.press('Escape');
+    await select(page, 'notes.txt');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Close file browser' }).waitFor({ state: 'detached' });
+    await expectNoLaunch(page, before + 2);
+  });
+
+  for (const width of [320, 390]) {
+    await step(`${width}px touch opens on the server and keeps Back to list`, async () => {
+      await touch.setViewportSize({ width, height: 844 });
+      await openBrowser(touch, 'files', binaries);
+      const before = launches().length;
+      const row = (name: string) => dialog.locator('[data-index]').filter({ hasText: name });
+      const tall = async (...names: string[]) => {
+        await checkActions(...names);
+        for (const name of names) assert((await action(name).boundingBox())!.height >= 44, name);
+      };
+      await row('blob.bin').tap();
+      await dialog.getByText(note).waitFor();
+      await tall('Back to list', 'Open on server', 'Rename', 'More');
+      console.log(`${width}px`, 'Open on server', await action('Open on server').boundingBox());
+      await action('Open on server').tap();
+      await outcome(touch, asked);
+      await tall('Back to list', 'Open on server');
+      control('fail', true);
+      await action('Open on server').tap();
+      await outcome(touch, failed);
+      control('fail', false);
+      await action('Back to list').tap();
+      await touch.keyboard.press('g');
+      await selected('[data-index]').filter({ hasText: 'a-folder' }).waitFor();
+
+      // Browse stays in Files. Go here changes the shell's directory.
+      await tall('Browse', 'Rename', 'Trash', 'More');
+      assert.equal(await action('Open on server').count(), 0);
+      await action('More').tap();
+      await tall('Go here in shell');
+      await action('Less').tap();
+
+      // Moving to a binary replaces the focused button.
+      await action('Browse').focus();
+      await touch.keyboard.press('j');
+      await tall('Open on server');
+      await touch.keyboard.press('g');
+      await selected('[data-index]').filter({ hasText: 'a-folder' }).waitFor();
+
+      await action('Filter').tap();
+      await dialog.getByRole('textbox', { name: 'Filter' }).fill('blob');
+      await tall('Open on server', 'Close filter', 'More');
+      await row('blob.bin').tap();
+      await action('Open on server').tap();
+      await outcome(touch, asked);
+      await tall('Back to list', 'Close filter');
+      await action('Back to list').tap();
+      await action('Close filter').tap();
+
+      await action('Search').tap();
+      await dialog.getByRole('textbox', { name: 'Search files' }).fill('blob');
+      await tall('Open on server', 'Exit search', 'More');
+      await action('Open on server').tap();
+      await outcome(touch, asked);
+      await action('Exit search').tap();
+      assert.deepEqual(launches().slice(before), [blob, blob, blob, blob]);
+      await row('notes.txt').tap();
+      await dialog.getByText('plain notes').waitFor();
+      await tall('Open', 'Rename', 'Trash', 'More');
+      await expectNoLaunch(touch, before + 4);
+    });
+  }
+
+  await step('Enter on the focused touch button launches once, with the outcome in view in landscape', async () => {
+    await touch.setViewportSize({ width: 844, height: 390 });
+    await openBrowser(touch, 'files', binaries);
+    const before = launches().length;
+    await select(touch, 'blob.bin');
+    await checkActions('Open on server', 'Rename', 'Trash', 'More');
+    await action('Open on server').focus();
+    await touch.keyboard.down('Enter');
+    await touch.keyboard.down('Enter');
+    await touch.keyboard.up('Enter');
+    await outcome(touch, asked);
+    assert.deepEqual(launches().slice(before), [blob]);
+    await touch.keyboard.press('j');
+    await selected('[data-index]').filter({ hasText: 'huge.dat' }).waitFor();
+    await touch.setViewportSize({ width: 390, height: 844 });
+  });
+
+  await step('Git labels Open only for binary files that still exist', async () => {
+    git('init', '--initial-branch=main', binaries);
+    git('-C', binaries, 'add', 'blob.bin', 'notes.txt');
+    git('-C', binaries, 'commit', '-m', 'Binaries');
+    writeFileSync(blob, Buffer.from([0, 9, 9]));
+    writeFileSync(path.join(binaries, 'notes.txt'), 'edited notes\n');
+    await openBrowser(page, 'git', binaries, 2);
+    await openBrowser(touch, 'git', binaries, 2);
+    const before = launches().length;
+    await select(page, 'notes.txt');
+    await hint('enter: open').waitFor();
+    await select(page, 'blob.bin');
+    await hint('enter: open on server').waitFor();
+    await page.getByText(note).waitFor();
+    await page.keyboard.press('Enter');
+    await outcome(page, asked);
+    assert(await isOpen(page));
+    await select(touch, 'blob.bin');
+    await checkActions('Open on server', 'Stage', 'More');
+    await action('Open on server').tap();
+    await outcome(touch, asked);
+    assert.deepEqual(launches().slice(before), [blob, blob]);
+
+    git('-C', binaries, 'add', 'blob.bin');
+    rmSync(blob);
+    for (const client of [page, touch]) {
+      await openBrowser(client, 'git', binaries, 2);
+      await client.keyboard.press('j');
+      await client.getByRole('button', { name: client === page ? 'u: unstage' : 'Unstage', exact: true }).waitFor();
+      await settled(client);
+      if (client === page) assert(await hint('enter: open').isDisabled());
+      else assert.equal(await action('Open').count(), 0);
+      assert.equal(await client.getByText(/open on server/i).count(), 0);
+      await client.keyboard.press('Enter');
+      await expectNoLaunch(client, before + 2);
+    }
+  });
+
   await step('a failed trash operation keeps the same preview', async () => {
     // Never send a test file to the host's Trash.
     await touch.routeWebSocket(/\/ws\/files/, (socket) => {
@@ -718,6 +1073,7 @@ try {
 } finally {
   await browser.close();
   await fetch(`${url}/api/sessions/${session.id}`, { method: 'DELETE', headers }).catch(() => {});
+  rmSync(binaries, { recursive: true, force: true });
   rmSync(unborn, { recursive: true, force: true });
   rmSync(repo, { recursive: true, force: true });
 }

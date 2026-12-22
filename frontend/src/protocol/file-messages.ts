@@ -16,6 +16,15 @@ export interface FileContent {
   truncated: boolean;
 }
 
+/** An `open_if_binary` reply. */
+export interface OpenIfBinaryResult {
+  /**
+   * How far the server's opener got: it exited successfully, or hasn't failed
+   * so far. Null if the file isn't binary, so it wasn't run.
+   */
+  launch: 'accepted' | 'running' | null;
+}
+
 export interface FileMetadata {
   path: string;
   size: number;

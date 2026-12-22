@@ -1,5 +1,5 @@
 /** Run with `bun browser-test-stack.ts git-discard-browser-test.ts`. */
-import { checkRapidFilter, rapidKeys } from './rapid-filter-checks';
+import { checkFilterCommits, checkRapidFilter, rapidKeys } from './rapid-filter-checks';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,6 +18,16 @@ const git = (...args: string[]) =>
   }).toString();
 const write = (name: string, text: string) => writeFileSync(path.join(repo, name), text);
 const read = (name: string) => readFileSync(path.join(repo, name), 'utf8');
+/** Waits for a discard. `git restore` removes the file before writing it again. */
+const discardLeaves = (name: string, text: string) =>
+  poll(() => {
+    try {
+      return read(name) === text;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
+    }
+  });
 git('init', '--initial-branch=main');
 write('a.txt', 'one\n');
 write('b.txt', 'one\n');
@@ -108,6 +118,8 @@ try {
   await rapidKeys(page, 'Backspace', 'a', '.', 't', 'ArrowDown', 'Enter', 'd');
   await page.getByText('Discard changes to a.txt?', { exact: true }).waitFor();
   await page.keyboard.press('Escape');
+  await checkFilterCommits(page, 'a.t', 'n');
+  // The rapid filter starts on the last file, which it must filter out.
   await page.keyboard.press('G');
   await hint('d: delete').waitFor();
   await page.keyboard.press('/');
@@ -142,6 +154,27 @@ try {
   await row('new.txt').locator('[aria-label="1 untracked"]').waitFor();
   assert.equal(await row('t.txt').locator('[aria-label]').count(), 0);
   await page.getByText('No changes in src/', { exact: true }).waitFor();
+
+  // A new listing scans folders again. Filtering keeps their status, even as the row leaves and returns.
+  write('src/extra.txt', 'extra\n');
+  await page.keyboard.press('l');
+  await row('extra.txt').waitFor();
+  await page.keyboard.press('h');
+  await row('src').locator('[aria-label="1 untracked"]').waitFor();
+  await page.keyboard.press('/');
+  const badges = await page.evaluate(async () => {
+    const seen: boolean[] = [];
+    // One task, so no reply can bring a cleared status back.
+    for (const key of ['s', 'Backspace', 'n', 'Backspace']) {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      const folder = document.querySelector('[data-index] [title="src"]')?.closest('[data-index]');
+      seen.push(!!folder?.querySelector('[aria-label="1 untracked"]'));
+    }
+    return seen;
+  });
+  assert.deepEqual(badges, [true, true, false, true]);
+  rmSync(path.join(repo, 'src/extra.txt'));
   await openGit(path.join(repo, 'src'), 0);
   await page.getByText('No changes in src/', { exact: true }).waitFor();
   assert(await hint('S: stage tracked').isDisabled());
@@ -167,15 +200,8 @@ try {
   await page.keyboard.press('D');
   await page.keyboard.press('y');
   await prompt.waitFor({ state: 'detached' });
-  // Git replaces each file, so one can be missing for a moment.
-  const restored = () => {
-    try {
-      return read('a.txt') === 'one\n' && read('b.txt') === 'staged\n';
-    } catch {
-      return false;
-    }
-  };
-  await poll(restored);
+  await discardLeaves('a.txt', 'one\n');
+  await discardLeaves('b.txt', 'staged\n');
   assert.equal(read('a.txt'), 'one\n');
   assert.equal(read('b.txt'), 'staged\n', 'staged changes are kept');
   assert.equal(git('status', '--porcelain'), 'M  b.txt\n?? new.txt\n');
@@ -197,7 +223,7 @@ try {
   await page.getByText('1 file', { exact: true }).waitFor();
   await page.keyboard.press('y');
   await prompt.waitFor({ state: 'detached' });
-  await poll(() => read('src/c.txt') === 'one\n');
+  await discardLeaves('src/c.txt', 'one\n');
   assert.equal(read('src/c.txt'), 'one\n');
   assert.equal(read('a.txt'), 'outside\n', 'changes outside the browsed directory are kept');
 
@@ -226,7 +252,7 @@ try {
   await page.keyboard.press('d');
   await page.getByText('Discard changes to', { exact: false }).waitFor();
   await page.keyboard.press('y');
-  await poll(() => read('b.txt') === 'staged\n');
+  await discardLeaves('b.txt', 'staged\n');
   assert.equal(read('b.txt'), 'staged\n');
   // The staged version still exists, but Open needs the working copy.
   write('src/c.txt', 'staged again\n');

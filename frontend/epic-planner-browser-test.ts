@@ -18,6 +18,7 @@ import {
   waitForAsync,
   writeConfig,
 } from './browser-test-utils';
+import { checkReferences } from './epic-reference-checks';
 import type { Locator, Page } from 'playwright';
 import type { EpicView, NewEpic, TaskView, Workspace } from './src/generated/protocol';
 
@@ -802,6 +803,8 @@ try {
     );
     await section.waitFor({ timeout: 30_000 });
   });
+
+  await checkReferences(page, { url, repo, agents, rest });
 
   await step('a chat planner shows its chat beside the details, which takes messages', async () => {
     writeConfig('[epics]\ninterface = "chat"\nagent = "claude"\n\n[workspaces]\nstale-after-days = 31.5\n');

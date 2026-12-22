@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { DEFAULT_TYPE_SCALE } from '@/lib/astryx-theme';
 import { canPull } from '@/lib/gitStatus';
@@ -23,6 +24,8 @@ interface TouchActionsProps {
   missingDefault: boolean;
   gitItem?: GitItem;
   hasResult: boolean;
+  /** Whether Open runs the server's opener. */
+  opensOnServer: boolean;
   canShowSource: boolean;
   ignoreAllSpace: boolean;
   diffContext: number;
@@ -31,6 +34,7 @@ interface TouchActionsProps {
   onExpand: (open: boolean) => void;
   press: (key: string) => void;
   closeQuery: () => void;
+  restoreFocus: () => void;
   onBrowse: (path: string) => void;
 }
 
@@ -40,6 +44,7 @@ export function TouchActions({
   missingDefault,
   gitItem,
   hasResult,
+  opensOnServer,
   canShowSource,
   ignoreAllSpace,
   diffContext,
@@ -48,6 +53,7 @@ export function TouchActions({
   onExpand,
   press,
   closeQuery,
+  restoreFocus,
   onBrowse,
 }: TouchActionsProps) {
   const currentPath = useFileStore((s) => s.currentPath);
@@ -69,17 +75,30 @@ export function TouchActions({
   const maximize: Action = [previewFullscreen ? 'Show list' : 'Maximize', 'm'];
 
   const path = entry && joinPath(currentPath, entry.name);
-  const open: Action =
-    searchMode === 'off' && entry?.is_dir && path ? ['Browse', () => onBrowse(path)] : ['Open', 'enter'];
+  const openFile: Action = [opensOnServer ? 'Open on server' : 'Open', 'enter'];
+  const open: Action = searchMode === 'off' && entry?.is_dir && path ? ['Browse', () => onBrowse(path)] : openFile;
+  // The longer label leaves a narrow row space for one action beside it and More.
+  const roomy = !(opensOnServer && narrow);
+
+  // Another selection can take away the focused button.
+  const focused = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (!focused.current || focused.current.isConnected) return;
+    focused.current = null;
+    if (document.activeElement === document.body) restoreFocus();
+  });
 
   if (isFilterActive || searchMode !== 'off') {
-    if (!isGitMode && hasResult) primary.push(open, ['Insert path', 'ctrl+enter']);
+    if (!isGitMode && hasResult) {
+      primary.push(open);
+      (roomy ? primary : more).push(['Insert path', 'ctrl+enter']);
+    }
     primary.push([isFilterActive ? 'Close filter' : 'Exit search', closeQuery]);
   } else if (isGitMode) {
     if (gitView === 'status' && gitStatus?.is_repo) {
       const actions = statusActions(gitStatus, gitItem);
       const header = gitItem?.kind === 'section-header';
-      if (actions.open) primary.push(['Open', 'enter']);
+      if (actions.open) primary.push(openFile);
       if (actions.stage) primary.push([header ? 'Stage section' : 'Stage', 's']);
       if (actions.unstage) primary.push(['Unstage', 'u']);
       if (actions.discard) primary.push([actions.untracked ? 'Delete' : 'Discard', 'd']);
@@ -144,7 +163,7 @@ export function TouchActions({
     if (!narrow) more.push(maximize);
   }
 
-  more.unshift(...primary.splice(3));
+  more.unshift(...primary.splice(roomy ? 3 : 2));
   const button = ([label, command]: Action) => (
     <Button
       key={label}
@@ -164,6 +183,9 @@ export function TouchActions({
       data-file-actions
       style={DEFAULT_TYPE_SCALE}
       onMouseDown={(event) => event.preventDefault()}
+      onFocus={(event) => {
+        focused.current = event.target;
+      }}
       className="btm-sans flex max-h-[65%] flex-none flex-col gap-1 border-t border-border p-1"
     >
       {expanded && more.length > 0 && (

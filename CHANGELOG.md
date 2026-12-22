@@ -23,6 +23,14 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- **Files** and **Git** label **Open on server** before a binary file opens in
+  the default app on the machine running oodi. The browser stays open and
+  reports whether the server accepted the request
+  ([#605](https://github.com/oodi-dev/oodi/pull/605)).
+- Open a task from its workspace's row, and an epic from its planner's. An
+  epic's **needs you** count opens **Needs you** with its tasks and planner
+  request. Browser Back returns to the same filter and row
+  ([T323](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A323-linked-references)).
 - The **New** dialog keeps unfinished Task, Epic and Workspace forms when you
   close it or go elsewhere in the same browser tab. **Discard** clears the
   form shown. If you reopen it from another epic, report or repository, you
@@ -90,6 +98,10 @@ actions, saved state, and API types can change in any release.
 - Files, Git changes and Git history keep every character and Backspace
   when you filter quickly
   ([#594](https://github.com/oodi-dev/oodi/pull/594)).
+- Typing quickly in a Files, Git changes or Git history filter no longer
+  causes an internal error. The Git status of folders stays visible while
+  you filter Files
+  ([#601](https://github.com/oodi-dev/oodi/pull/601)).
 - System details in **About oodi** put labels above their values on phones,
   so words no longer break in the middle
   ([#592](https://github.com/oodi-dev/oodi/pull/592)).
