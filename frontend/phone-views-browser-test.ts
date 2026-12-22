@@ -146,10 +146,13 @@ async function usageLayout(page: Page) {
         return { x, y, width, height, bottom, connected: element.isConnected, shown };
       };
       const pages = section.closest('[data-pages-view="usage"]');
+      const text = document.createRange();
+      text.selectNodeContents(parts.description);
       return {
         heading: measure(parts.heading),
         description: measure(parts.description),
         controls: measure(parts.controls),
+        descriptionLines: new Set(Array.from(text.getClientRects(), ({ top }) => Math.round(top))).size,
         active: section.isConnected && !!pages,
         viewport: { width: innerWidth, height: innerHeight, visualTop: visualViewport?.offsetTop },
         limitsLoading: !!section.querySelector('[data-agent-limits-loading]'),
@@ -168,6 +171,8 @@ function expectUsageLayout(layout: Awaited<ReturnType<typeof usageLayout>>, at: 
   for (const [name, part] of Object.entries({ heading, description, controls }))
     assert(part.connected && part.shown, `the ${name} is not visible ${measured}`);
   assert(description.height < 1.5 * heading.height, `the description wraps ${measured}`);
+  // Two lines of the smaller description fit within that height.
+  assert.equal(layout.descriptionLines, 1, `the description takes several lines ${measured}`);
   assert(controls.y >= description.bottom, `the controls are beside the heading ${measured}`);
 }
 
@@ -351,6 +356,7 @@ try {
         await description.evaluate((element) => element.removeAttribute('style'));
       };
       await rejects('max-width: 80px', /the description wraps/);
+      await rejects('max-width: 200px', /the description takes several lines/);
       await rejects('position: relative; top: 20px', /the controls are beside the heading/);
       await rejects('visibility: hidden', /the description is not visible/);
       expectUsageLayout(await usageLayout(fresh), `${at}, restored`);
