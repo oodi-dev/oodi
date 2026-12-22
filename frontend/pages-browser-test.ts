@@ -1320,10 +1320,6 @@ try {
   await tempRow.waitFor();
   await tempRow.locator('[data-agent-eye]').click();
   await tempRow.locator('button:not([aria-pressed])').focus();
-  const mirrorCount = () =>
-    page.evaluate(
-      () => ((window as any).__sockets as WebSocket[]).filter((socket) => socket.url.includes('mirror=1')).length,
-    );
   await tempRow.locator('[data-agent-eye][aria-pressed="true"]').waitFor();
   await page.locator(`[data-agent-tile="${temporaryPane}"] [data-agent-mirror]`).waitFor();
   const beforeReorder = await mirrorCount();
