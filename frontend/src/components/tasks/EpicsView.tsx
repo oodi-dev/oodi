@@ -998,6 +998,10 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         // The docs editor gives focus back to the docs section once hidden.
         const back = e.target.closest('[data-epic-editor]') ? 'docs' : name;
         lastFocus.current = back ? { el: e.target, section: back } : null;
+        // Pin a fallback selection before live changes can put another row at its index.
+        if (epicPage.task && e.target.closest('[data-task-row][data-page-section-focus]')) {
+          epicPage.selectTask(epicPage.task);
+        }
         setHeader(
           (e.target.closest('[data-task-group-toggle]')?.getAttribute('data-task-group-toggle') as TaskGroup | null) ??
             null,

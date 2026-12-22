@@ -12,7 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - Collapse task groups in an epic’s Tasks tab and keep their live counts.
   Each browser tab remembers your choices separately for each epic
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A365-epic-task-groups)).
+  ([#598](https://github.com/oodi-dev/oodi/pull/598)).
 
 - The phone dock shows the current session and window together, even with
   the keyboard open. Tap the names to open the navigation drawer

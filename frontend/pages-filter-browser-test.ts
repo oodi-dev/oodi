@@ -486,6 +486,29 @@ try {
       await toggle.waitFor();
       await press('Shift+ArrowDown');
       assert(await focusMatches(page, '[data-task-group-toggle="draft"]'), 'reach the returning folded group');
+      // A hidden draft joins the visible group ahead of its focused row.
+      const moveToBlocked = async (from: number) => {
+        await page.evaluate(async ({ from, alpha }) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const state = useStore.getState();
+          state.setTasks(state.tasks.map((t: TaskView) =>
+            t.epic === from && t.phase === 'draft' ? { ...t, epic: alpha, phase: 'blocked' } : t,
+          ));
+        }, { from, alpha });
+        await settled(page);
+      };
+      await moveToBlocked(beta);
+      await press('1');
+      const row = detail.locator('[data-task-row]');
+      const focused = await row.getAttribute('data-task-row');
+      const button = `[data-task-row="${focused}"] button`;
+      assert(await focusMatches(page, button));
+      await moveToBlocked(alpha);
+      assert.equal(await row.count(), 2);
+      assert.equal(await row.last().getAttribute('data-task-row'), focused);
+      assert(await focusMatches(page, button));
+      await press('Enter');
+      assert.equal(new URL(page.url()).pathname, `/tasks/${focused}`);
       await page.goto(`${url}/epics`);
       await settled(page);
     });
