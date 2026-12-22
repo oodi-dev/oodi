@@ -234,6 +234,7 @@ pub enum Launch {
     /// The opener exited successfully.
     Accepted,
     /// The opener hasn't failed so far.
+    #[cfg_attr(windows, allow(dead_code))]
     Running,
 }
 
@@ -827,9 +828,9 @@ mod tests {
         std::fs::write(dir.join("blob.bin"), b"\0\x01").unwrap();
         std::fs::write(dir.join("notes.bin"), "text").unwrap();
         assert!(opens_on_server(&dir, "blob.bin").await);
-        let encoding = |path| async { read_file(&dir, path).await.unwrap().encoding };
-        assert_eq!(encoding("blob.bin").await, "base64");
-        assert_eq!(encoding("notes.bin").await, "utf-8");
+        for (path, encoding) in [("blob.bin", "base64"), ("notes.bin", "utf-8")] {
+            assert_eq!(read_file(&dir, path).await.unwrap().encoding, encoding);
+        }
         for path in ["notes.bin", "folder.bin", "missing.bin"] {
             assert!(!opens_on_server(&dir, path).await, "{path}");
             assert_eq!(open_if_binary(&dir, path).await, Ok(None), "{path}");
