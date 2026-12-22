@@ -112,6 +112,35 @@
   }
 }
 
+/* LowestHeight, in the transcript and in the dock. The middle box can scroll by
+   its own height, so a smaller parent clamps its position. The transcript's
+   leaves out the chat's own height, which lowers the bottom too. The constant
+   keeps it above zero. Eight times the size, as positions are whole pixels but
+   heights aren't (LOWEST_SCALE). Scroll anchoring would undo the clamp in Chromium. */
+[data-chat-scroller] > :first-child {
+  position: relative;
+}
+[data-chat-lowest-height] {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  overflow-anchor: none;
+  contain: strict;
+  visibility: hidden;
+  pointer-events: none;
+}
+[data-chat-lowest-height] > div {
+  overflow-anchor: none;
+  height: 800%;
+  overflow: hidden;
+}
+[data-chat-scroller] > :first-child > [data-chat-lowest-height] > div {
+  height: calc(8 * (100% - 100cqh + 10000px));
+}
+[data-chat-lowest-height] > div > div {
+  height: 200%;
+}
+
 /* Keep the request header and a strip of transcript above the composer.
    Float the scroll button in that strip instead of reserving another row. */
 [data-chat-has-requests] > :last-child {

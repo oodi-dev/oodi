@@ -7,6 +7,35 @@ import { getAnimations } from '../state/configDefaults';
 // 100px, and a scroll ending within 10px of the bottom follows the stream again.
 const BUTTON_THRESHOLD = 100;
 const LOCK_THRESHOLD = 10;
+// How much larger than its height LowestHeight's scroll range is (index.css).
+const LOWEST_SCALE = 8;
+
+/** What the chat's resize guards share with the scroll button. */
+export type ChatFollow = {
+  /** The position the scroll listeners last saw. */
+  seenTop: number;
+  /** Whether a resize may have moved the position up since, onto what was the bottom then. */
+  clamped: () => boolean;
+  /** Until the next scroll event, a position above the last one is a reader's, whatever resizes. */
+  readerScrolled: () => void;
+};
+export const newChatFollow = (): ChatFollow => ({ seenTop: 0, clamped: () => false, readerScrolled: () => {} });
+
+/**
+ * Remembers the lowest height of the box it's in, even one that no event
+ * reports because the box grew back before the next frame. The browser clamps
+ * the inner scroller's position as it lays the page out, as it does the
+ * transcript's (index.css).
+ */
+export function LowestHeight() {
+  return (
+    <div data-chat-lowest-height aria-hidden>
+      <div>
+        <div />
+      </div>
+    </div>
+  );
+}
 
 /**
  * ChatLayout's scroll button, whose "New messages" also goes once the reader
@@ -15,11 +44,10 @@ const LOCK_THRESHOLD = 10;
  */
 export function ChatScrollButton({
   scrollRef,
-  seenTop,
+  follow: followRef,
 }: {
   scrollRef: RefObject<HTMLElement | null>;
-  /** Set to the scroller's position at each scroll event. */
-  seenTop: RefObject<number>;
+  follow: RefObject<ChatFollow>;
 }) {
   const [scrolledUp, setScrolledUp] = useState(false);
   const [newMessages, setNewMessages] = useState(false);
@@ -30,10 +58,33 @@ export function ChatScrollButton({
     const el = scrollRef.current;
     if (!el) return;
     const dist = () => el.scrollHeight - el.scrollTop - el.offsetHeight;
+    const atBottom = () => el.scrollHeight - el.scrollTop - el.clientHeight < 1;
     let locked = true;
     // Headed for the bottom after a click, until there or scrolled up.
     let chasing = false;
-    seenTop.current = el.scrollTop;
+    const follow = followRef.current;
+    const lowest = [...el.querySelectorAll('[data-chat-lowest-height] > div')];
+    let bottom = 0;
+    let heights: number[] = [];
+    const settle = () => {
+      follow.seenTop = el.scrollTop;
+      bottom = el.scrollHeight - el.clientHeight;
+      heights = lowest.map((box) => {
+        box.scrollTop = box.scrollHeight;
+        return box.scrollTop;
+      });
+    };
+    follow.clamped = () => {
+      const now = lowest.map((box) => box.scrollTop);
+      // Moving or hiding the chat resets them.
+      if (now.includes(0)) return false;
+      // Not `seenTop`: ChatLayout's spring may have moved on since, so a lower position can still be news to it.
+      const drop = now.reduce((sum, height, i) => sum + heights[i] - height, 0) / LOWEST_SCALE;
+      // The browser rounds the position and both heights, a pixel in all. A reader's scroll up from there ends above it.
+      return drop > 0 && el.scrollTop > bottom - drop - 1.5;
+    };
+    follow.readerScrolled = () => (bottom = Infinity);
+    settle();
     const messages = el.getElementsByClassName('astryx-chat-message');
     let last: Element | undefined = messages[messages.length - 1];
 
@@ -42,11 +93,18 @@ export function ChatScrollButton({
       chasing = false;
       setNewMessages(false);
     };
+    // Runs before ChatLayout's own listener, which its effect adds after this one.
     const onScroll = () => {
+      // The reader was at the bottom until a resize and more output, or another resize, opened a gap.
+      if (!atBottom() && el.hasAttribute('data-astryx-scroll-anchoring') && follow.clamped()) {
+        el.scrollTop = el.scrollHeight;
+        // A spring under way goes on from its own position, before this frame paints.
+        requestAnimationFrame(() => (follow.seenTop = el.scrollTop));
+      }
       setScrolledUp(dist() > BUTTON_THRESHOLD);
-      const up = el.scrollTop < seenTop.current;
-      seenTop.current = el.scrollTop;
-      if (up && el.scrollHeight - el.scrollTop - el.clientHeight >= 1) {
+      const up = el.scrollTop < follow.seenTop;
+      settle();
+      if (up && !atBottom()) {
         locked = false;
         chasing = false;
       } else if (!up && dist() <= LOCK_THRESHOLD) lock();
@@ -92,14 +150,18 @@ export function ChatScrollButton({
       el.removeEventListener('scroll', onScroll);
       el.removeEventListener('scrollend', onScrollEnd);
       chaseRef.current = () => {};
+      Object.assign(follow, newChatFollow());
     };
-  }, [scrollRef, seenTop]);
+  }, [scrollRef, followRef]);
 
   return (
-    <ChatLayoutScrollButton
-      isVisible={scrolledUp || newMessages}
-      label={newMessages ? 'New messages' : undefined}
-      onClick={() => chaseRef.current()}
-    />
+    <>
+      <ChatLayoutScrollButton
+        isVisible={scrolledUp || newMessages}
+        label={newMessages ? 'New messages' : undefined}
+        onClick={() => chaseRef.current()}
+      />
+      <LowestHeight />
+    </>
   );
 }

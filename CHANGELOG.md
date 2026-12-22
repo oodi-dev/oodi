@@ -93,6 +93,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Chat keeps following replies when its width changes quickly, such as while
+  dragging the window's edge. The latest rows no longer slip behind the
+  message box
+  ([386-follow-width-changes](https://github.com/oodi-dev/oodi/tree/386-follow-width-changes)).
 - Pressing Back repeatedly on Android no longer breaks a dialog that has to
   stay open, such as **Connection lost**, a popup or a form being saved. What
   you type no longer reaches the terminal behind it. Settings and its discard
