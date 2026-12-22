@@ -16,6 +16,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- **Workspaces** shows task progress and live agent requests. **Live agents**
+  names owners and keeps tiles in list order as agents change state
+  ([#565](https://github.com/oodi-dev/oodi/pull/565)).
 - On touch screens, **Files** and **Git** have larger rows and show actions
   for the selected item. Tap **Filter** to narrow the list or **Search** in
   Files to find names and contents. Keyboard navigation resumes when you
