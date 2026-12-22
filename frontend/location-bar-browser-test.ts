@@ -458,14 +458,22 @@ try {
     await detail.getByText(`E${epic.id} ${epic.title}`, { exact: true }).waitFor();
     const actions = detail.getByRole('group', { name: 'Epic actions' });
     await actions.getByRole('button', { name: 'Docs', exact: true }).click();
-    await detail.getByRole('tab', { name: /^Docs/, selected: true }).waitFor();
+    const docs = detail.getByRole('tab', { name: /^Docs/, selected: true });
+    await docs.waitFor();
+    // Docs owns the section shortcut, but the header still creates an epic.
+    await bar(page).getByRole('button', { name: 'New epic', exact: true }).click();
+    const newEpic = page.getByRole('dialog', { name: 'New epic' });
+    await newEpic.waitFor();
+    await page.keyboard.press('Escape');
+    await newEpic.waitFor({ state: 'hidden' });
+    await docs.waitFor();
     await actions.getByRole('button', { name: 'Planner', exact: true }).click();
-    await poll(() => detail.locator('[data-epic-planner]').isVisible(), { message: 'the planner never showed' });
-    assert(await detail.locator('[data-epic-planner]').evaluate((el) => el.contains(document.activeElement)));
+    const repository = detail.getByRole('textbox', { name: /Primary repository/ });
+    assert(await repository.evaluate((field) => field === document.activeElement), 'Planner focuses setup');
     await actions.getByRole('button', { name: 'New task', exact: true }).click();
     const form = page.getByRole('dialog', { name: 'New task' });
     await form.waitFor();
-    await form.getByRole('textbox', { name: 'Title' }).fill('From the bar');
+    await form.getByRole('textbox', { name: 'Title' }).fill('From epic details');
     await form.getByRole('textbox', { name: 'Repository' }).fill(repo);
     await form.getByRole('button', { name: 'Save as draft' }).click();
     await form.waitFor({ state: 'hidden' });
@@ -474,7 +482,7 @@ try {
         page.evaluate(async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);
           return (useStore.getState().tasks as { title: string; epic: number | null }[]).find(
-            (t) => t.title === 'From the bar',
+            (t) => t.title === 'From epic details',
           );
         }),
       { message: 'the task never showed' },
