@@ -98,17 +98,20 @@ export function FileTree({ fileSend, onNavigate, onPreview, onActions }: FileTre
         await Promise.all(
           batch.map(async (name) => {
             const path = joinPath(currentPath, name);
-            let status: GitStatusResult | undefined;
+            let status: GitStatusResult;
             try {
               const response = await fileSend('git_status', { root: currentPath, path: name });
               status = response.payload as unknown as GitStatusResult;
-            } catch {}
+            } catch {
+              // Keep what an earlier scan of this listing found.
+              return;
+            }
             if (cancelled) return;
             setRepos((previous) => {
               const shown = previous.entries === entries ? previous.statuses : NO_STATUSES;
-              if (!status?.is_repo && !shown.has(path)) return previous;
+              if (!status.is_repo && !shown.has(path)) return previous;
               const statuses = new Map(shown);
-              if (status?.is_repo) statuses.set(path, status);
+              if (status.is_repo) statuses.set(path, status);
               else statuses.delete(path);
               return { entries, statuses };
             });
