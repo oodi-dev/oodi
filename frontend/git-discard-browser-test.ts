@@ -57,6 +57,33 @@ const page = await (await browser.newContext({ viewport: { width: 1440, height: 
 try {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  let holdScan = false;
+  let failScan: (() => void) | undefined;
+  const heldScan = async () => {
+    const reject = await poll(() => failScan);
+    failScan = undefined;
+    return reject;
+  };
+  await page.routeWebSocket(/\/ws\/files$/, (socket) => {
+    const server = socket.connectToServer();
+    let heldId: string | undefined;
+    socket.onMessage((message) => {
+      if (!holdScan) return server.send(message);
+      const { id, type, payload } = JSON.parse(message.toString());
+      if (type === 'git_status' && payload.root === repo && payload.path === 'src') {
+        heldId = id;
+        holdScan = false;
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      if (heldId && JSON.parse(message.toString()).id === heldId) {
+        const id = heldId;
+        heldId = undefined;
+        failScan = () => socket.send(JSON.stringify({ id, type: 'error', payload: { message: 'Scan failed' } }));
+      } else socket.send(message);
+    });
+  });
   await page.goto(`${url}/s/${encodeURIComponent(session.name)}`);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -159,8 +186,15 @@ try {
   write('src/extra.txt', 'extra\n');
   await page.keyboard.press('l');
   await row('extra.txt').waitFor();
+  // FileTree scans eight folders at a time. The ninth can only update after src settles.
+  for (let i = 1; i <= 8; i++) mkdirSync(path.join(repo, 'sub' + i));
+  write('sub8/one', 'one');
   await page.keyboard.press('h');
-  await row('src').locator('[aria-label="1 untracked"]').waitFor();
+  const untracked = (folder: string, count: number) => row(folder).locator(`[aria-label="${count} untracked"]`);
+  await untracked('src', 1).waitFor();
+  await untracked('sub8', 1).waitFor();
+  write('sub8/two', 'two');
+  holdScan = true;
   await page.keyboard.press('/');
   const badges = await page.evaluate(async () => {
     const seen: boolean[] = [];
@@ -174,7 +208,46 @@ try {
     return seen;
   });
   assert.deepEqual(badges, [true, true, false, true]);
+  const rejectScan = await heldScan();
+  assert(await untracked('src', 1).isVisible());
+  assert(await untracked('sub8', 1).isVisible());
+  rejectScan();
+  await untracked('sub8', 2).waitFor();
+  assert(await untracked('src', 1).isVisible(), 'failed rescan lost the known status');
+
+  await page.keyboard.press('n');
+  await row('src').waitFor({ state: 'detached' });
+  write('src/second.txt', 'second');
+  await page.keyboard.press('Backspace');
+  await untracked('src', 2).waitFor();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('l');
+  await row('second.txt').waitFor();
   rmSync(path.join(repo, 'src/extra.txt'));
+  rmSync(path.join(repo, 'src/second.txt'));
+  // A sibling's reply can clear an inherited marker before the held reply reaches the test.
+  const firstRender = await page.evaluateHandle(() => {
+    let marked: boolean | undefined;
+    const observer = new MutationObserver(() => {
+      const folder = document.querySelector('[data-index] [title="src"]')?.closest('[data-index]');
+      if (!folder) return;
+      marked = !!folder.querySelector('[aria-label]');
+      observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => marked;
+  });
+  holdScan = true;
+  await page.keyboard.press('h');
+  const rejectNewScan = await heldScan();
+  await row('src').waitFor();
+  assert.equal(await firstRender.evaluate((marked) => marked()), false, 'new listing inherited the old status');
+  await firstRender.dispose();
+  assert.equal(await row('src').locator('[aria-label]').count(), 0);
+  rejectNewScan();
+  await untracked('sub8', 2).waitFor();
+  assert.equal(await row('src').locator('[aria-label]').count(), 0);
+  for (let i = 1; i <= 8; i++) rmSync(path.join(repo, 'sub' + i), { recursive: true });
   await openGit(path.join(repo, 'src'), 0);
   await page.getByText('No changes in src/', { exact: true }).waitFor();
   assert(await hint('S: stage tracked').isDisabled());

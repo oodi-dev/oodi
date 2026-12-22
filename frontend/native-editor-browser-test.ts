@@ -1,4 +1,5 @@
 /** Run with `just test-browser`, or against a running stack with OODI_TEST_URL and OODI_AUTH_TOKEN. */
+import { checkFilename } from './filename-checks';
 import assert from 'node:assert/strict';
 import {
   chmodSync,
@@ -96,6 +97,70 @@ try {
   const cursorLine = () => page.evaluate(() => document.querySelector('.cm-activeLine')?.textContent ?? null);
   assert.equal(await cursorLine(), 'two');
   console.log('PASS open-editor shows the native editor on the given line, with focus');
+
+  const editorPane = page.locator(`[data-editor-pane="${paneId}"]`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.keyboard.press('ControlOrMeta+f');
+  const find = editorPane.getByRole('textbox', { name: 'Find', exact: true });
+  const count = async (value: string) => {
+    const status = editorPane.getByRole('status', { name: 'Search results' });
+    await status.filter({ hasText: value }).waitFor();
+    assert.equal(await status.textContent(), value);
+    assert(await status.evaluate((el) => el.getBoundingClientRect().right <= innerWidth));
+  };
+  await find.fill('e');
+  await count('1 of 3');
+  await find.press('Enter');
+  await count('2 of 3');
+  await find.press('Shift+Enter');
+  await count('1 of 3');
+  await editorPane.getByRole('button', { name: 'Previous match', exact: true }).click();
+  await count('3 of 3');
+  const replace = editorPane.getByRole('textbox', { name: 'Replace', exact: true });
+  await replace.fill('z');
+  await count('3 of 3');
+  await replace.press('Enter');
+  await count('1 of 2');
+  await waitForText(page, paneId, 'one\ntwo\nthrez\n');
+  await input.focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await waitForText(page, paneId, 'one\ntwo\nthree\n');
+  await find.fill('one');
+  await replace.fill('aaaaa');
+  await replace.press('Enter');
+  await find.fill('aa');
+  await count('1 of 2');
+  await find.press('Shift+Enter');
+  await count('2 of 2');
+  await input.focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await waitForText(page, paneId, 'one\ntwo\nthree\n');
+  const regex = editorPane.getByRole('button', { name: 'Use regular expression' });
+  await regex.click();
+  await find.fill('^');
+  await count('1 of 4');
+  await find.press('Enter');
+  await count('2 of 4');
+  await find.press('Shift+Enter');
+  await count('1 of 4');
+  await input.focus();
+  await page.keyboard.press('F3');
+  await count('2 of 4');
+  await page.keyboard.press('Shift+F3');
+  await count('1 of 4');
+  await find.fill('[');
+  assert.equal(await editorPane.getByRole('status', { name: 'Search results' }).textContent(), '');
+  await regex.click();
+  await find.fill('absent');
+  await count('No matches');
+  await find.fill('');
+  assert.equal(await editorPane.getByRole('status', { name: 'Search results' }).textContent(), '');
+  await find.fill('two');
+  await count('1 of 1');
+  await checkFilename(editorPane.locator('[data-editor-status]'), 'a.txt');
+  await find.press('Escape');
+  await page.setViewportSize({ width: 1200, height: 800 });
+  console.log('PASS live search count, stepping and miss');
 
   // Typing reaches a second tab, through the server.
   await page.keyboard.press('End');
@@ -209,7 +274,6 @@ try {
   console.log('PASS edits made while disconnected survive a reopen');
 
   // Quick open searches the pane's folder and opens the choice in its editor.
-  const editorPane = page.locator(`[data-editor-pane="${paneId}"]`);
   const goToFile = editorPane.getByRole('combobox', { name: 'Go to file' });
   const activeFile = (path: string) =>
     waitForAsync(
@@ -508,6 +572,7 @@ try {
       narrow.width < 350 && narrow.fits && narrow.dot !== 'none' && narrow.text!.includes('1 error, 0 warnings'),
       JSON.stringify(narrow),
     );
+    await checkFilename(editorPane.locator('[data-editor-status]'), 'main.fake');
     for (const { pane_id } of splits) await api(`/api/panes/${pane_id}`, 'DELETE');
     await page.getByLabel('Language server fake').waitFor();
     console.log('PASS a narrow status line fits');
@@ -567,7 +632,10 @@ try {
     });
     assert.ok(infoBox.scrollTop > 0 && infoBox.top >= 0 && infoBox.bottom <= infoBox.viewport, JSON.stringify(infoBox));
     assert.ok(infoBox.gap < 10, JSON.stringify(infoBox));
+    const selection = () => editorPane.locator('[data-editor-status]').getByText(/^Ln /).textContent();
+    const beforeCompletion = await selection();
     await page.locator('.cm-tooltip-autocomplete .cm-completionLabel', { hasText: 'fakeCompletion' }).click();
+    console.log('Completion selection and insertion', beforeCompletion, await selection());
     await waitForText(page, paneId, 'let bad = 1;\nuse thing;\nfakeCompletion\n');
     console.log('PASS completion');
 
@@ -673,7 +741,6 @@ try {
     console.log('PASS format on save');
 
     // A format replacing the whole file leaves the cursor on its text.
-    const editorPane = page.locator(`[data-editor-pane="${paneId}"]`);
     await page.keyboard.press('ControlOrMeta+Home');
     await page.keyboard.press('End');
     await page.keyboard.type('   ');

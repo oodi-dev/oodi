@@ -23,6 +23,11 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Find in the native editor selects the first match and shows the current
+  match and total or **No matches**. The editor status and file preview
+  keep the filename visible on narrow screens
+  ([#619](https://github.com/oodi-dev/oodi/pull/619)).
+
 - The editor and browser buttons show what covers the pane and hide it, even
   if another editor is configured. If Neovim, VS Code, or the browser doesn't
   start, the pane explains why and offers **Retry** and **Close**
@@ -102,6 +107,9 @@ actions, saved state, and API types can change in any release.
   stay there, chat keeps it as close as it can and offers **New messages**
   when more arrives
   ([#620](https://github.com/oodi-dev/oodi/pull/620)).
+- Notifications no longer cover **Retry** and **Close** when Neovim, VS Code
+  or the browser doesn't start, even in a small pane or on a phone
+  ([#618](https://github.com/oodi-dev/oodi/pull/618)).
 - Chat keeps your place in older messages when you switch sessions and
   come back, even if new replies arrived while you were away
   ([#614](https://github.com/oodi-dev/oodi/pull/614)).

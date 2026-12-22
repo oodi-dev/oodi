@@ -13,6 +13,8 @@ const MOD = IS_MAC ? 'Cmd' : 'Ctrl';
 export function EditorSearch({ handle }: { handle: SearchPanelHandle }) {
   const query = useSyncExternalStore(handle.subscribe, handle.query);
 
+  const result = useSyncExternalStore(handle.subscribe, handle.result);
+
   // CodeMirror focuses the `main-field` input when the panel is opened again.
   useEffect(() => {
     const input = handle.dom.querySelector<HTMLInputElement>('input[name=search]');
@@ -122,6 +124,14 @@ export function EditorSearch({ handle }: { handle: SearchPanelHandle }) {
           containerClassName="min-w-0 flex-1"
           controlClassName="btm-mono"
         />
+        <span
+          role="status"
+          aria-label="Search results"
+          aria-atomic="true"
+          className="shrink-0 whitespace-nowrap text-sm tabular-nums"
+        >
+          {result}
+        </span>
         <IconButton
           label="Replace"
           tooltip="Replace (Enter)"

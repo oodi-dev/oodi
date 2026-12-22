@@ -1,3 +1,4 @@
+import { FilePath } from './FilePath';
 import { useEffect, useLayoutEffect, useCallback, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
@@ -970,6 +971,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   const openFilePath = isGitMode
     ? gitOpenPath
     : (focusedResult?.path ?? (focusedEntry && !focusedEntry.is_dir ? joinPath(currentPath, focusedEntry.name) : null));
+  const previewPath = isGitMode ? gitPreviewPath : openFilePath;
   const opensOnServer = !!openFilePath && openTarget?.path === openFilePath && openTarget.onServer;
   const connected = fileConnectionState === 'connected';
   useEffect(() => {
@@ -2044,16 +2046,23 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             narrow && !previewShown && !branchChanges && 'hidden',
           )}
         >
-          {narrow && !branchChanges && (
-            <HStack vAlign="center" className="flex-none border-b border-border px-1">
-              <IconButton
-                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-                label="Back to list"
-                icon={<ChevronLeft />}
-                variant="ghost"
-                size="sm"
-                onClick={() => setPreviewShown(false)}
-              />
+          {(narrow || previewPath) && !branchChanges && (
+            <HStack vAlign="center" className="min-w-0 flex-none border-b border-border px-1">
+              {narrow && (
+                <IconButton
+                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                  label="Back to list"
+                  icon={<ChevronLeft />}
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setPreviewShown(false)}
+                />
+              )}
+              {previewPath && (
+                <div className="min-w-0 px-1 py-1 text-sm">
+                  <FilePath path={previewPath} />
+                </div>
+              )}
             </HStack>
           )}
           {branchChanges ? (

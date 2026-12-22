@@ -1,6 +1,7 @@
 // browser-test-stack: missing-home
 /** No matches in the file filter and searches show no stale preview, and recover. */
 import { checkFilterCommits, checkRapidFilter, commitKeys, rapidKeys } from './rapid-filter-checks';
+import { checkFilename } from './filename-checks';
 import assert from 'node:assert/strict';
 import type { Locator } from 'playwright';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -493,6 +494,7 @@ try {
     });
     await settled(late);
     await late.locator('.file-preview-content').getByText('alpha body').waitFor({ timeout: 5000 });
+    await checkFilename(late.locator('.file-preview-content'), 'alpha.txt');
     assert.match(await result.innerText(), /alpha\.txt/);
     await late.close();
   });
@@ -609,6 +611,17 @@ try {
     await results.getByText('beta body').tap();
     await touch.locator('.file-preview-content').getByText('beta body').waitFor();
     await button('Back to list').tap();
+
+    chmodSync(locked, 0);
+    await search.fill('beta bod');
+    await touch.getByText(/Partial results/).waitFor();
+    await results.getByText('beta body').tap();
+    await touch.locator('.file-preview-content').getByText('beta body').waitFor();
+    await checkFilename(touch.locator('.file-preview-content'), 'beta.txt');
+    await button('Back to list').tap();
+    await touch.getByText(/Partial results/).waitFor();
+    await results.locator('.bg-accent-bg').filter({ hasText: 'beta body' }).waitFor();
+    chmodSync(locked, 0o700);
 
     await search.fill('alpha body');
     const disconnected = touch.getByRole('status').filter({ hasText: 'Connection lost.' });
