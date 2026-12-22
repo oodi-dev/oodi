@@ -34,6 +34,7 @@ pub struct LineStats {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct GitHead {
+    pub has_upstream: bool,
     pub branch: Option<String>,
     pub commit_sha: String,
     pub commit_message: String,
@@ -51,6 +52,8 @@ pub struct GitStatusResult {
     pub is_repo: bool,
     pub is_repo_root: bool,
     pub has_remotes: bool,
+    /// Worktree-relative directory with trailing slash, empty at the root.
+    pub prefix: String,
     /// Absolute worktree root; status paths are relative to it.
     pub workdir: Option<String>,
 }
@@ -291,6 +294,7 @@ fn git_status_sync(root: &Path, include_diff_stats: bool) -> Result<GitStatusRes
         Err(_) => {
             return Ok(GitStatusResult {
                 head: GitHead {
+                    has_upstream: false,
                     branch: None,
                     commit_sha: String::new(),
                     commit_message: String::new(),
@@ -304,6 +308,7 @@ fn git_status_sync(root: &Path, include_diff_stats: bool) -> Result<GitStatusRes
                 is_repo: false,
                 is_repo_root: false,
                 has_remotes: false,
+                prefix: String::new(),
                 workdir: None,
             });
         }
@@ -333,7 +338,7 @@ fn git_status_sync(root: &Path, include_diff_stats: bool) -> Result<GitStatusRes
         .renames_head_to_index(true)
         .renames_index_to_workdir(true);
     if !prefix.is_empty() {
-        opts.pathspec(&prefix);
+        opts.disable_pathspec_match(true).pathspec(&prefix);
     }
 
     let statuses = repo
@@ -343,7 +348,7 @@ fn git_status_sync(root: &Path, include_diff_stats: bool) -> Result<GitStatusRes
     let (staged_stats, unstaged_stats) = if include_diff_stats {
         let mut opts = DiffOptions::new();
         if !prefix.is_empty() {
-            opts.pathspec(&prefix);
+            opts.disable_pathspec_match(true).pathspec(&prefix);
         }
         let staged = diff_line_stats(staged_diff(&repo, &mut opts)?)?;
         let unstaged = unstaged_line_stats(&repo, &statuses, opts)?;
@@ -421,6 +426,7 @@ fn git_status_sync(root: &Path, include_diff_stats: bool) -> Result<GitStatusRes
         untracked_stats,
         is_repo: true,
         is_repo_root,
+        prefix,
         has_remotes: repo.remotes().is_ok_and(|names| !names.is_empty()),
         workdir: repo
             .workdir()
@@ -1213,6 +1219,11 @@ fn get_head_info(repo: &Repository) -> GitHead {
         .unwrap_or_default();
 
     GitHead {
+        has_upstream: head
+            .as_ref()
+            .filter(|h| h.is_branch())
+            .and_then(|h| h.name().ok())
+            .is_some_and(|name| repo.branch_upstream_name(name).is_ok()),
         branch,
         commit_sha,
         commit_message,
@@ -1310,7 +1321,7 @@ fn git_diff_file_sync(
     let mut diff_opts = DiffOptions::new();
     // Staged diffs are filtered after rename detection: a pathspec would hide the rename source.
     if !staged {
-        diff_opts.pathspec(path);
+        diff_opts.disable_pathspec_match(true).pathspec(path);
     }
     diff_opts.ignore_whitespace(ignore_all_space);
     diff_opts.context_lines(context_lines);
@@ -1645,6 +1656,30 @@ mod tests {
         git_delete_untracked_file_sync(&nested, "nested/untracked.txt").unwrap();
         assert!(!untracked.exists());
 
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn scoped_status_treats_directory_names_literally() {
+        let root = discard_repo(&["[id]/page.txt", "i/page.txt"]);
+        let dir = root.join("[id]");
+        let file = dir.join("page.txt");
+        fs::write(&file, "one\ntwo\n").unwrap();
+        git_stage_file_sync(&root, "[id]/page.txt").unwrap();
+        fs::write(&file, "one\ntwo\nthree\nfour\n").unwrap();
+        fs::write(dir.join("new.txt"), "new\n").unwrap();
+
+        let status = git_status_sync(&dir, true).unwrap();
+        assert_eq!(status.prefix, "[id]/");
+        assert_eq!(status.staged.len(), 1);
+        assert_eq!(status.staged[0].path, "[id]/page.txt");
+        assert_eq!(status.staged[0].additions, 1);
+        assert_eq!(status.unstaged.len(), 1);
+        assert_eq!(status.unstaged[0].path, "[id]/page.txt");
+        assert_eq!(status.unstaged[0].additions, 2);
+        assert_eq!(status.untracked, ["[id]/new.txt"]);
+        let clean = git_status_sync(&root.join("i"), true).unwrap();
+        assert!(clean.staged.is_empty() && clean.unstaged.is_empty() && clean.untracked.is_empty());
         fs::remove_dir_all(root).unwrap();
     }
 

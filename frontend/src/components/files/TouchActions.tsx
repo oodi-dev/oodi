@@ -1,5 +1,6 @@
 import { Button } from '@astryxdesign/core/Button';
 import { DEFAULT_TYPE_SCALE } from '@/lib/astryx-theme';
+import { canPull } from '@/lib/gitStatus';
 import { joinPath } from '@/lib/utils';
 import type { FileEntry } from '@/protocol/file-messages';
 import { useFileStore } from '@/state/fileStore';
@@ -96,7 +97,9 @@ export function TouchActions({
     if (gitView !== 'log' && (gitView !== 'status' || gitStatus?.is_repo)) primary.push(['Log', 'o']);
     if ((gitView === 'status' || gitView === 'log') && gitStatus?.is_repo) {
       more.push(['Branches', 'b']);
-      if (gitStatus.has_remotes) more.push(['Fetch', 'f'], ['Pull', 'F'], ['Push', 'P']);
+      if (gitStatus.has_remotes) more.push(['Fetch', 'f']);
+      if (canPull(gitStatus)) more.push(['Pull', 'F']);
+      if (gitStatus.has_remotes) more.push(['Push', 'P']);
       more.push(['Stash', 'z'], ['Worktrees', '%']);
       if (!narrow) more.push(maximize);
     }

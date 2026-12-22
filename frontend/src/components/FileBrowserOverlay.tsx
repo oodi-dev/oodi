@@ -15,6 +15,7 @@ import { FileTree } from './files/FileTree';
 import { FilePreview, renderedKind } from './files/FilePreview';
 import { Breadcrumb } from './files/Breadcrumb';
 import { GitModeHeader } from './files/GitModeHeader';
+import { canPull } from '@/lib/gitStatus';
 import { filterGitLog } from '@/lib/gitGraph';
 import { GitHistory } from './files/GitHistory';
 import { BranchChanges, GitCommitDiffPreview } from './files/GitCommitDiffPreview';
@@ -2109,7 +2110,10 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
 }
 
 function popupAvailable(kind: GitPopupKind, status: GitStatusResult) {
-  return status.is_repo && (status.has_remotes || !['fetch', 'pull', 'push'].includes(kind));
+  if (!status.is_repo) return false;
+  if (kind === 'pull') return canPull(status);
+  if (kind === 'fetch' || kind === 'push') return status.has_remotes;
+  return true;
 }
 
 const GIT_POPUP_KEYS: Partial<Record<string, GitPopupKind>> = {

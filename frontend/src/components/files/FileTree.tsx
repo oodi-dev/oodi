@@ -50,7 +50,7 @@ export function FileTree({ fileSend, onNavigate, onPreview, onActions }: FileTre
     if (entries.some((entry) => !entry.is_dir)) {
       void fileSend('git_status', { root: currentPath, path: '.' }).then(
         (response) => {
-          if (!cancelled) setMarkers(fileCounts(response.payload as unknown as GitStatusResult, currentPath));
+          if (!cancelled) setMarkers(fileCounts(response.payload as unknown as GitStatusResult));
         },
         () => {},
       );
@@ -138,7 +138,7 @@ export function FileTree({ fileSend, onNavigate, onPreview, onActions }: FileTre
               currentPath={currentPath}
               isSelected={selectedPaths.has(fullPath)}
               isCut={cutPaths.includes(fullPath)}
-              markers={entry.is_dir ? undefined : markers.get(fullPath)}
+              markers={entry.is_dir ? undefined : markers.get(entry.name)}
               gitStatus={gitStatuses.get(fullPath)}
               onNavigate={onNavigate}
               onPreview={onPreview}

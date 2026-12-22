@@ -1,7 +1,7 @@
 /** Run with `bun browser-test-stack.ts file-hints-browser-test.ts`. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
@@ -400,6 +400,8 @@ try {
         await action('More').tap();
         assert.equal(await action('Unstage').count(), 0);
         assert.equal(await action('Fetch').count(), 0);
+        assert.equal(await action('Pull').count(), 0);
+        assert.equal(await action('Push').count(), 0);
         await action('Unstage all').waitFor();
         await action('Less').tap();
       } else {
@@ -419,6 +421,54 @@ try {
     await action('Stage').waitFor();
     assert.equal(git('-C', dir, 'show', ':' + LONG), 'index version');
     assert.equal(readFileSync(file, 'utf8'), 'working version');
+  });
+
+  await step('Pull from a local upstream on desktop and touch', async () => {
+    git('-C', unborn, 'branch', 'base');
+    git('-C', unborn, 'branch', '--set-upstream-to=base');
+    assert.equal(git('-C', unborn, 'remote'), '');
+    for (const client of [page, touch]) {
+      await openBrowser(client, 'git', unborn, 1);
+      if (client === touch) {
+        await action('More').tap();
+        await checkActions('Pull');
+        assert.equal(await action('Fetch').count(), 0);
+        assert.equal(await action('Push').count(), 0);
+        await action('Pull').tap();
+      } else {
+        const hints = page.locator('[data-file-hints]');
+        await hints.getByRole('button', { name: 'F: pull', exact: true }).waitFor();
+        assert.equal(await hints.getByRole('button', { name: /: (fetch|push)$/ }).count(), 0);
+        await page.keyboard.press('F');
+      }
+      const pull = client.getByRole('dialog', { name: 'Pull', exact: true });
+      await pull.getByText('base', { exact: true }).waitFor();
+      assert(await pull.getByRole('button', { name: /From upstream/ }).isEnabled());
+      await client.keyboard.press('Escape');
+      await pull.waitFor({ state: 'hidden' });
+    }
+  });
+
+  await step('file markers follow a symlink into a literal [id] folder', async () => {
+    const dir = path.join(unborn, '[id]');
+    mkdirSync(path.join(dir, 'nested'), { recursive: true });
+    writeFileSync(path.join(dir, 'page.txt'), 'initial\n');
+    git('-C', unborn, '--literal-pathspecs', 'add', '--', '[id]/page.txt');
+    git('-C', unborn, 'commit', '-m', 'Page');
+    writeFileSync(path.join(dir, 'page.txt'), 'edited\n');
+    writeFileSync(path.join(dir, 'nested', 'page.txt'), 'untracked\n');
+    const link = path.join(unborn, 'alias');
+    symlinkSync(dir, link, 'dir');
+    await openBrowser(page, 'files', link);
+    const row = page.locator('[data-index]').filter({ has: page.getByTitle('page.txt', { exact: true }) });
+    await row.locator('[aria-label="1 changed"]').waitFor();
+    assert.equal(await page.evaluate(async () => {
+      const { useFileStore } = await import('/src/state/fileStore.ts' as string);
+      return useFileStore.getState().currentPath;
+    }), link);
+    await openBrowser(page, 'git', dir, 1);
+    await page.keyboard.press('j');
+    await page.getByText('edited', { exact: true }).first().waitFor();
   });
 
   for (const viewport of [
