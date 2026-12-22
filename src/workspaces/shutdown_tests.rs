@@ -47,7 +47,7 @@ fn check_tree(ws: &Workspace, sessions: &[SessionSnapshot], active: bool) {
     }
 }
 
-async fn race(retry: bool, opened: bool) {
+async fn race(retry: bool, opened: bool, interface: WorkspaceInterface) {
     let dir = Scratch::new();
     let path = dir.join("state.json");
     let repo = dir.join("proj");
@@ -74,7 +74,14 @@ async fn race(retry: bool, opened: bool) {
     if retry {
         std::fs::create_dir(&checkout).unwrap();
     }
-    let state: AppState = Arc::new(RwLock::new(loaded_from(&dir)));
+    let load = || {
+        #[cfg(unix)]
+        if interface == WorkspaceInterface::Terminal {
+            return crate::tasks::tests::capturing_launches(&dir);
+        }
+        loaded_from(&dir)
+    };
+    let state: AppState = Arc::new(RwLock::new(load()));
     let places = state.read().await.workspaces.clone();
     let pause = places.setup_pause.get_or_init(|| Pause {
         opened,
@@ -82,7 +89,7 @@ async fn race(retry: bool, opened: bool) {
     });
     let new = NewWorkspace {
         repo: repo.display().to_string(),
-        interface: Some(WorkspaceInterface::None),
+        interface: Some(interface),
         ..Default::default()
     };
     control::create(&state, Default::default(), new)
@@ -117,9 +124,10 @@ async fn race(retry: bool, opened: bool) {
     }
     let outgoing = finished(&places).await;
     let saved = persistence::load(&path).unwrap();
-    let mut mgr = loaded_from(&dir);
+    let mut mgr = load();
     let disk = mgr.workspaces.get(1).unwrap();
     assert_eq!(outgoing, disk);
+    assert_eq!(disk.agent, pending.agent);
     check_tree(&disk, &saved, opened);
     check_tree(&outgoing, &state.read().await.all_snapshots(), opened);
 
@@ -135,7 +143,14 @@ async fn race(retry: bool, opened: bool) {
     assert_eq!(live.session_id, pending.session_id);
     assert_eq!(live.worktree, pending.worktree);
     assert_eq!(live.branch, pending.branch);
-    if opened {
+    if interface == WorkspaceInterface::Terminal {
+        let agent = live.agent.as_ref().unwrap();
+        assert_eq!(agent.pane_id, disk.shell_pane);
+        assert!(agent.launched_at.is_some());
+        assert_eq!(agent.error, None);
+        let pane = mgr.find_pane(agent.pane_id.unwrap()).unwrap();
+        assert_eq!(pane.pty.input_tx.typed(), 1);
+    } else if opened {
         assert_eq!(live, disk);
     }
     drop(mgr);
@@ -151,19 +166,36 @@ async fn race(retry: bool, opened: bool) {
 #[tokio::test]
 async fn shutdown_before_activation() {
     for retry in [false, true] {
-        tokio::time::timeout(Duration::from_secs(30), race(retry, false))
-            .await
-            .unwrap();
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            race(retry, false, WorkspaceInterface::None),
+        )
+        .await
+        .unwrap();
     }
 }
 
 #[tokio::test]
 async fn shutdown_during_activation() {
     for retry in [false, true] {
-        tokio::time::timeout(Duration::from_secs(30), race(retry, true))
-            .await
-            .unwrap();
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            race(retry, true, WorkspaceInterface::None),
+        )
+        .await
+        .unwrap();
     }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn shutdown_between_activation_and_agent_launch() {
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        race(false, true, WorkspaceInterface::Terminal),
+    )
+    .await
+    .unwrap();
 }
 
 #[tokio::test]

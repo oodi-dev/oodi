@@ -48,8 +48,9 @@ actions, saved state, and API types can change in any release.
 ### Fixed
 
 - Restarting during workspace setup or Retry now preserves the workspace
-  window and shell or finishes opening them on startup
-  ([T351](https://github.com/oodi-dev/oodi/pulls?q=head%3A351-workspace-shutdown)).
+  window and shell or finishes opening them on startup. Pending workspace
+  agents and task steps can start after the restart
+  ([#585](https://github.com/oodi-dev/oodi/pull/585)).
 - Short sidebars leave more room for **Recent**. Landscape phone drawers
   show Recent beside the page links. Opening the drawer no longer triggers
   footer tooltips, and page hints work after dismissing the drawer

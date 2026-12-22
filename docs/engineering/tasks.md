@@ -354,6 +354,12 @@ A request the queue dropped (`pr_queued`) is cleared. The auto-merge it may
 turn on (`merge_armed`) is turned off before a fix and on cancel (`disarm`).
 `merge` claims the task (`merge_in_flight`, not saved) under the task lock,
 and cancel refuses while it's set, so no merge follows a cancel.
+
+Keep a new step's pane split and `mark_launched` under one manager write
+lock. If [shutdown](sessions.md#shutdown) wins, leave the step unlaunched.
+Recheck shutdown for a follow-up after waiting to submit its prompt so
+the next runner can pick it up without a blocked alert.
+
 At startup (`resume_interrupted`), a step whose pane runs no program (a
 restart, not an upgrade) gets a new agent, told the step was interrupted.
 After a restore the runner waits until automation is resumed (Paused automation in

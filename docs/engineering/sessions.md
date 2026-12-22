@@ -76,6 +76,18 @@ outside the lock. A worker returning from checkout after the snapshot leaves
 the saved setup for startup to resume. Upgrade keeps its own handoff path
 and never sets this flag.
 
+An active workspace can still be waiting for its first agent. After preparing
+any planner prompt, the worker checks shutdown and records the launch under
+one manager read lock. If shutdown won, startup launches the agent in the
+restored shell. Late launch errors leave the saved record alone. The task
+runner holds the write lock from splitting a pane through marking the step
+launched. It also checks shutdown before submitting a follow-up and again
+when recording it. Unlaunched steps stay pending for the next runner.
+
+A broadcast after the snapshot can report an exit. `forget_closed` then
+leaves the saved window and shell IDs intact so **Open** reuses the restored
+pane. Closing a window before the snapshot still clears those IDs.
+
 The debounced saver takes the session file's writer lock before copying
 the tree and passes it to the blocking job through rename. It stops taking
 snapshots once shutdown has its copy. Shutdown releases the manager lock

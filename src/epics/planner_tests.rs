@@ -1191,6 +1191,44 @@ async fn legacy_log_planner_news_uses_task_numbers() {
 }
 
 #[tokio::test]
+async fn shutdown_while_preparing_the_planner_prompt_leaves_it_pending() {
+    let (scratch, state, pane, mine, _) = app().await;
+    let ws = plan_in(&state, pane, mine).await;
+    let agent = crate::workspaces::WorkspaceAgent {
+        interface: crate::workspaces::WorkspaceInterface::None,
+        cli: AgentCli::Claude,
+        model: None,
+        effort: None,
+        prompt: None,
+        pane_id: None,
+        chat_id: None,
+        error: None,
+        launched_at: None,
+    };
+    let mgr = state.read().await;
+    mgr.workspaces.update(ws, |w| w.agent = Some(agent.clone()));
+    let epics = mgr.epics.clone();
+    drop(mgr);
+    let git = epics.git.lock().await;
+    let mut launch = std::pin::pin!(crate::workspaces::control::launch_agent_in(
+        &state,
+        ws,
+        None,
+        crate::saved_state::Unsaved::Keep,
+    ));
+    assert!(futures_util::poll!(&mut launch).is_pending());
+    assert!(state.try_write().is_ok());
+    let path = scratch.join("state.json");
+    crate::save_on_shutdown(&state, &path, &tokio::sync::Mutex::new(())).await;
+    drop(git);
+    launch.await.unwrap();
+    assert_eq!(
+        state.read().await.workspaces.get(ws).unwrap().agent,
+        Some(agent)
+    );
+}
+
+#[tokio::test]
 async fn a_refused_restart_changes_nothing() {
     let (_scratch, state, pane, mine, _) = app().await;
     let ws = plan_in(&state, pane, mine).await;

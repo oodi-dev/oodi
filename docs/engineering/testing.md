@@ -68,6 +68,12 @@ between opening the window and recording it. Check both SQLite and
 `state.json` before resuming in a fresh manager. Keep the separate test
 that holds an older session write through the final snapshot.
 
+Exercise the gap between activation and the first agent launch. Hold the
+epic Git lock during planner prompt preparation and the pane submission
+lock for a queued follow-up. Check the first task step on both sides of
+shutdown. A closure broadcast after the snapshot must leave **Open**
+pointing at the original shell after restart.
+
 Stacks with `// browser-test-stack: restarts` record each child in
 `backend.pid`. The Workspaces test checks the authenticated backend against
 that PID, its address, executable, config, state and Vite proxy before

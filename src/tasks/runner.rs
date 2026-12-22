@@ -1880,12 +1880,22 @@ async fn launch(state: &AppState, task: &Placed, index: usize) -> Result<(), Str
     let quoted = crate::epics::context::quote_for(state, task, step).await?;
     if task.follows_up(step) {
         if let Some(pane) = task.follow_up_pane(step) {
-            let alive = agent_alive(&*state.read().await, task, pane);
+            let alive = {
+                let mgr = state.read().await;
+                if mgr.shutting_down {
+                    return Ok(());
+                }
+                agent_alive(&mgr, task, pane)
+            };
             let replaced =
                 alive && replace_unrooted(state, task, step, pane, quoted.as_ref()).await;
             if replaced && step.adopted {
                 // A new agent takes it; the borrowed one's chat stays its workspace's.
-                state.read().await.tasks.update(task.id, |t| {
+                let mgr = state.read().await;
+                if mgr.shutting_down {
+                    return Ok(());
+                }
+                mgr.tasks.update(task.id, |t| {
                     if let Some(step) = t.steps.get_mut(index) {
                         step.adopted = false;
                         step.chat = None;
@@ -1906,11 +1916,14 @@ async fn launch(state: &AppState, task: &Placed, index: usize) -> Result<(), Str
                     crate::epics::context::follow_up(state, task, step, quoted.as_ref()).await?;
                 // The previous turn can still be shown after the prompt is queued.
                 let previous = current_turn(&*state.read().await, task.interface, pane);
-                match crate::automation::send_prompt_unless(
+                let sent = crate::automation::send_prompt_unless(
                     state,
                     pane,
                     &prompts::follow_up(task, step, &epic),
                     &|mgr| {
+                        if mgr.shutting_down {
+                            return Some("the server is shutting down");
+                        }
                         // Canceled meanwhile: a borrowed agent stays, idle.
                         let current = mgr.tasks.get(task.id).is_some_and(|t| {
                             t.phase == Phase::Running && t.steps.len() == index + 1
@@ -1922,15 +1935,18 @@ async fn launch(state: &AppState, task: &Placed, index: usize) -> Result<(), Str
                         crate::automation::refuse_draft(mgr, pane)
                     },
                 )
-                .await
-                {
+                .await;
+                let mgr = state.read().await;
+                if mgr.shutting_down {
+                    return Ok(());
+                }
+                match sent {
                     Ok(_) => {
                         let launch = LaunchInfo {
                             previous,
                             ..Default::default()
                         };
-                        mark_launched(state, task.id, index, pane, launch, started, quoted).await;
-                        let mgr = state.read().await;
+                        mark_launched(&mgr, task.id, index, pane, launch, started, quoted);
                         if let Some(chat) = mgr.chats.info(pane) {
                             mgr.tasks.record_chat(pane, &chat);
                         }
@@ -1949,6 +1965,7 @@ or press Enter there and mark the step done once it is."
 pane to start a new {role}."
                         );
                         let need = (AttentionReason::Blocked, Some(message), Some(pane));
+                        drop(mgr);
                         attend(state, task, Some(need)).await;
                         return Ok(());
                     }
@@ -1997,7 +2014,9 @@ pane to start a new {role}."
         let mut mgr = state.write().await;
         // Made as the owner, while it still is: a removal that handed the
         // task over meanwhile leaves the launch to the next pass.
-        if mgr.tasks.get(task.id).map(|t| t.owner) != Some(crate::team::actor()) {
+        if mgr.shutting_down
+            || mgr.tasks.get(task.id).map(|t| t.owner) != Some(crate::team::actor())
+        {
             return Ok(());
         }
         let pane_id = mgr
@@ -2012,22 +2031,22 @@ pane to start a new {role}."
             .map_err(|e| e.to_string())?
             .ok_or("Can't split the task's window")?;
         broadcast_state(&mgr);
+        // The saved launch and its pane must be in the same snapshot.
+        let launch = LaunchInfo {
+            previous: None,
+            implementer: task.by_implementer(step),
+            planner: step.kind.by_planner(),
+        };
+        if !mark_launched(&mgr, task.id, index, pane_id, launch, now_millis(), quoted) {
+            // Canceled while the pane was made, so nothing else would close it.
+            let _ = mgr.kill_pane_by_id(pane_id);
+            broadcast_state(&mgr);
+            return Ok(());
+        }
         let pane = mgr.find_pane(pane_id).ok_or("The new pane is gone")?;
         // Leading space: kept out of shell history.
         (pane_id, format!(" {} task run-agent", pane.pty.shell_bin()))
     };
-    let launch = LaunchInfo {
-        previous: None,
-        implementer: task.by_implementer(step),
-        planner: step.kind.by_planner(),
-    };
-    if !mark_launched(state, task.id, index, pane_id, launch, now_millis(), quoted).await {
-        // Canceled while the pane was made, so nothing else would close it.
-        let mut mgr = state.write().await;
-        let _ = mgr.kill_pane_by_id(pane_id);
-        broadcast_state(&mgr);
-        return Ok(());
-    }
     // Typed into the shell, so the agent gets the user's environment.
     crate::automation::send_keys(
         state,
@@ -2068,6 +2087,9 @@ async fn replace_unrooted(
             .any(|s| s.pane_id == Some(pane) && s.adopted);
     if !borrowed {
         let mut mgr = state.write().await;
+        if mgr.shutting_down {
+            return false;
+        }
         super::close_agent_pane(state, &mut mgr, pane);
         broadcast_state(&mgr);
     }
@@ -2083,8 +2105,8 @@ struct LaunchInfo {
 }
 
 /// Records the step's pane, unless the task moved on meanwhile.
-async fn mark_launched(
-    state: &AppState,
+fn mark_launched(
+    mgr: &SessionManager,
     id: TaskId,
     index: usize,
     pane: Uuid,
@@ -2092,7 +2114,7 @@ async fn mark_launched(
     started: u64,
     quoted: Option<crate::epics::context::Quoted>,
 ) -> bool {
-    let marked = state.read().await.tasks.update(id, |task| {
+    let marked = mgr.tasks.update(id, |task| {
         if task.phase != Phase::Running || task.steps.len() != index + 1 {
             return false;
         }
@@ -5051,6 +5073,111 @@ mod tests {
         notifying.await;
         assert!(get(&state, task.id).await.attention.is_none());
         assert!(state.read().await.find_pane(pane).unwrap().unread.is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn shutdown_and_first_step_launch_save_matching_panes() {
+        for launched in [true, false] {
+            let dir = crate::epics::Scratch::new();
+            let path = dir.join("state.json");
+            let load = || crate::tasks::tests::capturing_launches(&dir);
+            let mut mgr = load();
+            let session = mgr.create_session(None).await;
+            let window = &mgr.sessions[0].windows[0];
+            let id = create(&mgr, crate::tasks::tests::spec()).unwrap();
+            mgr.tasks.set_workspace(id, |w| {
+                w.session_id = Some(session);
+                w.window_id = Some(window.id);
+                w.shell_pane = Some(window.panes[0].id);
+                w.worktree = Some(dir.display().to_string());
+            });
+            mgr.tasks.update(id, |t| {
+                t.phase = Phase::Running;
+                t.steps = vec![t.first_step()];
+            });
+            let task = get_sync(&mgr, id);
+            let state = Arc::new(tokio::sync::RwLock::new(mgr));
+            if launched {
+                launch(&state, &task, 0).await.unwrap();
+            }
+            crate::save_on_shutdown(&state, &path, &tokio::sync::Mutex::new(())).await;
+            if !launched {
+                launch(&state, &task, 0).await.unwrap();
+            }
+
+            let mut mgr = load();
+            mgr.restore_from_snapshots(crate::persistence::load(&path).unwrap());
+            let saved = get_sync(&mgr, id);
+            let step = &saved.steps[0];
+            assert_eq!(step.launched, launched);
+            assert_eq!(step.pane_id.is_some(), launched);
+            assert_eq!(saved.implementer_pane, step.pane_id);
+            let count = 1 + usize::from(launched);
+            assert_eq!(mgr.sessions[0].windows[0].panes.len(), count);
+            assert_eq!(state.read().await.sessions[0].windows[0].panes.len(), count);
+            if let Some(pane) = step.pane_id {
+                assert!(mgr.find_pane(pane).is_some());
+            }
+
+            let restarted = Arc::new(tokio::sync::RwLock::new(mgr));
+            resume_interrupted(&restarted).await;
+            let task = get(&restarted, id).await;
+            assert!(!task.steps[0].launched);
+            assert_eq!(task.steps[0].attempts.len(), usize::from(launched));
+            Runner::default().step(&restarted, &task).await.unwrap();
+            let mgr = restarted.read().await;
+            let task = get_sync(&mgr, id);
+            assert!(task.attention.is_none());
+            assert!(task.steps[0].launched);
+            assert!(mgr.find_pane(task.steps[0].pane_id.unwrap()).is_some());
+            assert_eq!(mgr.sessions[0].windows[0].panes.len(), 2);
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn shutdown_while_a_follow_up_waits_to_submit() {
+        let dir = crate::epics::Scratch::new();
+        let (_, state, task, pane, commands, _) = stalled_chat().await;
+        let mut mgr = state.write().await;
+        mgr.set_host_status(
+            pane,
+            crate::session::AgentStatus {
+                state: AgentState::Idle,
+                source: Some("chat".into()),
+                ..Default::default()
+            },
+            None,
+        );
+        mgr.tasks
+            .set_workspace(task.id, |w| w.worktree = Some(dir.display().to_string()));
+        mgr.tasks.update(task.id, |task| {
+            task.implementer_pane = Some(pane);
+            let step = &mut task.steps[0];
+            step.kind = StepKind::SelfReview;
+            step.pane_id = None;
+            step.launched = false;
+        });
+        let task = get_sync(&mgr, task.id);
+        let prompt = mgr.find_pane(pane).unwrap().prompt.clone();
+        drop(mgr);
+        let held = prompt.submit.lock().await;
+        let mut launching = std::pin::pin!(launch(&state, &task, 0));
+        assert!(futures_util::poll!(&mut launching).is_pending());
+        crate::save_on_shutdown(
+            &state,
+            &dir.join("state.json"),
+            &tokio::sync::Mutex::new(()),
+        )
+        .await;
+        drop(held);
+        launching.await.unwrap();
+        let after = get(&state, task.id).await;
+        assert!(commands.is_empty());
+        assert!(!after.steps[0].launched);
+        assert!(after.attention.is_none());
+        assert_eq!(after.implementer_pane, Some(pane));
     }
 
     #[cfg(unix)]

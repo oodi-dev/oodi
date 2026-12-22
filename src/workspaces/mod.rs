@@ -489,6 +489,10 @@ impl Workspaces {
     /// Forgets windows and shell panes that were closed, as the state
     /// `mgr` broadcasts no longer has them; the workspaces stay active.
     pub fn forget_closed(&self, mgr: &crate::session::manager::SessionManager) {
+        // A late exit cannot change the tree that will be restored.
+        if mgr.shutting_down {
+            return;
+        }
         let windows: std::collections::HashSet<Uuid> = mgr
             .sessions
             .iter()
