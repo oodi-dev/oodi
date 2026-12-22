@@ -137,7 +137,7 @@ interface FilePreviewProps {
 /** What Open does with a file only the server can show. */
 export function ServerOpenNote() {
   return (
-    <span className="btm-sans mt-2 block">
+    <span className="btm-sans mt-2 block text-secondary">
       <b>Open on server</b> uses the default app on the machine running oodi, not on this device.
     </span>
   );

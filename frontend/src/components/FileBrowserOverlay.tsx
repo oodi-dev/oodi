@@ -903,15 +903,15 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           return;
         }
       } catch (e) {
+        // Until the label check answers, the file may be binary.
+        const isText = target?.path === path && !onServer;
         if (!(e instanceof FileConnectionError)) report('failed', e instanceof Error ? e.message : String(e));
         else if (rootRef.current)
           report(
             'failed',
-            onServer
-              ? 'Connection lost before the server answered. It may still open there.'
-              : 'Connection lost. Try again.',
+            `Connection lost before the server answered. ${isText ? 'Try again.' : 'It may still open there.'}`,
           );
-        else if (onServer)
+        else if (!isText)
           useStore.getState().showToast(`No answer about opening \`${fileName(path)}\``, 'error', {
             body: 'Files closed first. The file may still open on the server.',
           });

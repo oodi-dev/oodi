@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
+import { launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -831,6 +831,76 @@ try {
     control('hold', false);
   });
 
+  await step('two launches report separately and Dismiss waits for both', async () => {
+    await openBrowser(page, 'files', binaries);
+    const before = launches().length;
+    control('hold', true);
+    for (const name of ['blob.bin', 'huge.dat']) {
+      await select(page, name);
+      await hint('enter: open on server').waitFor();
+      await page.keyboard.press('Enter');
+      await status(page, `Opening ${name} on the server…`).waitFor();
+    }
+    assert.equal(await status(page, /^Opening /).count(), 2);
+    assert.equal(await page.getByRole('button', { name: 'Dismiss', exact: true }).count(), 0);
+    control('hold', false);
+    await status(page, 'Asked the server to open huge.dat.').waitFor();
+    await status(page, 'Asked the server to open blob.bin.').waitFor();
+    assert.deepEqual(launches().slice(before).sort(), [blob, path.join(binaries, 'huge.dat')]);
+    await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await expectNoLaunch(page, before + 2);
+  });
+
+  await step('a launch without an answer says that it may still open', async () => {
+    const offline = await context.newPage();
+    offline.on('pageerror', (error) => errors.push(error.message));
+    let labels = true;
+    let drop: (() => void) | undefined;
+    // Never reaches the server, so nothing launches.
+    await offline.routeWebSocket(/\/ws\/files/, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        const { type } = JSON.parse(message.toString());
+        if (type === 'open_if_binary') drop = () => void socket.close();
+        else if (type !== 'opens_on_server' || labels) server.send(message);
+      });
+    });
+    await offline.goto(page.url());
+    await waitForAsync(offline, async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return !!useStore.getState().config;
+    });
+    const press = async (name: string) => {
+      await openBrowser(offline, 'files', binaries);
+      await select(offline, name);
+      const label = labels && name === 'blob.bin' ? 'enter: open on server' : 'enter: open/cd';
+      await offline.locator('[data-file-hints]').getByRole('button', { name: label, exact: true }).waitFor();
+      drop = undefined;
+      await offline.keyboard.press('Enter');
+      const lost = await poll(() => drop);
+      await settled(offline);
+      return lost;
+    };
+    // The same before and after the server has said what Open does.
+    for (labels of [true, false]) {
+      (await press('blob.bin'))();
+      await outcome(
+        offline,
+        'Couldn’t open blob.bin. Connection lost before the server answered. It may still open there.',
+      );
+      assert(await isOpen(offline));
+      await press('blob.bin');
+      await offline.getByRole('button', { name: 'Close file browser' }).click();
+      const unanswered = offline.locator('.astryx-toast').filter({ hasText: 'No answer about opening blob.bin' });
+      await unanswered.getByRole('button', { name: /dismiss/i }).click();
+      await unanswered.waitFor({ state: 'detached' });
+    }
+    labels = true;
+    (await press('notes.txt'))();
+    await outcome(offline, 'Couldn’t open notes.txt. Connection lost before the server answered. Try again.');
+    await offline.close();
+  });
+
   await step('filter and search label and launch the same way', async () => {
     await openBrowser(page, 'files', binaries);
     const before = launches().length;
@@ -919,6 +989,23 @@ try {
       await expectNoLaunch(touch, before + 4);
     });
   }
+
+  await step('Enter on the focused touch button launches once, with the outcome in view in landscape', async () => {
+    await touch.setViewportSize({ width: 844, height: 390 });
+    await openBrowser(touch, 'files', binaries);
+    const before = launches().length;
+    await select(touch, 'blob.bin');
+    await checkActions('Open on server', 'Rename', 'Trash', 'More');
+    await action('Open on server').focus();
+    await touch.keyboard.down('Enter');
+    await touch.keyboard.down('Enter');
+    await touch.keyboard.up('Enter');
+    await outcome(touch, asked);
+    assert.deepEqual(launches().slice(before), [blob]);
+    await touch.keyboard.press('j');
+    await selected('[data-index]').filter({ hasText: 'huge.dat' }).waitFor();
+    await touch.setViewportSize({ width: 390, height: 844 });
+  });
 
   await step('Git labels Open only for binary files that still exist', async () => {
     git('init', '--initial-branch=main', binaries);
