@@ -90,7 +90,7 @@ export function ChatScrollButton({
     const lowest = [...el.querySelectorAll('[data-chat-lowest-height] > div')];
     let bottom = 0;
     let heights: number[] = [];
-    let saved: { top: number; row?: Element; offset: number } | undefined;
+    let saved: { top: number; anchors: { row: Element; offset: number }[] } | undefined;
     let springFrame = 0;
     let forgetFrame = 0;
     const forget = () => {
@@ -144,24 +144,31 @@ export function ChatScrollButton({
       cancelAnimationFrame(springFrame);
       cancelAnimationFrame(forgetFrame);
       if (!el.clientHeight) return;
-      const top = el.scrollTop;
+      // Hiding can interrupt New messages or swallow the wheel's scrollend before ChatLayout locks.
+      if ((locked || chasing) && !el.hasAttribute('data-astryx-scroll-anchoring')) {
+        el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
+        el.dispatchEvent(new Event('scroll'));
+        el.dispatchEvent(new Event('scrollend'));
+      }
+      saved = { top: el.scrollTop, anchors: [] };
+      if (locked) return;
+      // A reply can evict the first visible row while the rest survive.
       const edge = el.getBoundingClientRect().top;
-      const row = locked
-        ? undefined
-        : [...el.querySelectorAll('[data-chat-row], [data-chat-marker]')].find(
-            (row) => row.getBoundingClientRect().bottom > edge,
-          );
-      saved = { top, row, offset: row ? row.getBoundingClientRect().top - edge : 0 };
+      const end = el.lastElementChild!.getBoundingClientRect().top;
+      for (const row of el.querySelectorAll('[data-chat-row], [data-chat-marker]')) {
+        const rect = row.getBoundingClientRect();
+        if (rect.top >= end) break;
+        if (rect.bottom > edge) saved.anchors.push({ row, offset: rect.top - edge });
+      }
     };
     follow.show = () => {
       if (!saved || !el.clientHeight) return;
-      const { row, offset, top } = saved;
+      const { anchors, top } = saved;
       saved = undefined;
-      // Rows above the reader may have expired. Leave new output to ChatLayout.
-      el.scrollTop =
-        row && el.contains(row)
-          ? el.scrollTop + row.getBoundingClientRect().top - el.getBoundingClientRect().top - offset
-          : top;
+      const anchor = anchors.find(({ row }) => el.contains(row));
+      el.scrollTop = anchor
+        ? el.scrollTop + anchor.row.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset
+        : top;
       settle();
     };
     const messages = el.getElementsByClassName('astryx-chat-message');

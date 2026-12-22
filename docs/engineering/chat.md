@@ -168,12 +168,20 @@ height and is left alone by these guards.
 
 `PaneScroll` tracks whether the pane itself has layout, independently of
 terminal cover. Before React hides it, `ChatScrollButton` saves the
-position and, for someone reading older messages, the first visible
-transcript row and its offset from the scroller. Hiding the pane can
-reset the position even when the session pool keeps it in the same DOM
-order. Restore once on return, before paint. If the row has gone, use the
-saved scroll position within the remaining range. A following chat resumes
-from its previous position and Astryx handles new output.
+position and, for someone reading older messages, each visible row’s
+offset from the scroller. Hiding the pane can reset the position even
+when the session pool keeps it in the same DOM order. Restore once on
+return, before paint. Use the first visible row that survived eviction
+or replacement. If none survived, use the saved position within the
+remaining scroll range.
+
+Hiding can interrupt the smooth scroll from **New messages** or swallow
+the final scrollend when the reader wheels back to the bottom. The button
+recognizes the bottom on scroll, but Astryx waits for scrollend. If a
+return is underway and Astryx is still unlocked, complete it and dispatch
+both events before hiding. Process a queued upward scroll first so the
+reader can cancel the return. A chat already following resumes from its
+previous position and Astryx handles new output.
 
 Ignore hidden scroll and scrollend events in both listeners. A zero-sized
 scroller would look like a return to the bottom and clear unread replies.

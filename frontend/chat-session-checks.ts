@@ -3,13 +3,13 @@ import type { Locator } from 'playwright';
 import type { SessionSnapshot } from './src/generated/protocol';
 import { command, poll, settled, step } from './browser-test-utils';
 
-export type SessionTrial = { reduced: boolean; output: boolean };
+export type SessionTrial = { reduced: boolean; scenario: 'smooth' | 'wheel' | 'quiet' | 'output' };
 
 export async function checkSessionTrips(
   chat: Locator,
   pane: string,
   name: string,
-  { reduced, output }: SessionTrial,
+  { reduced, scenario }: SessionTrial,
   showChat: (shown: boolean) => Promise<void>,
   atBottom: (when: string) => Promise<unknown>,
   identity: () => Promise<void>,
@@ -29,7 +29,7 @@ export async function checkSessionTrips(
       connection.state.connected;
   }, pane);
   const unread = chat.getByRole('button', { name: 'New messages', exact: true });
-  const destination = [name, reduced ? 'reduced' : 'normal', output ? 'output' : 'quiet'].join('-');
+  const destination = [name, reduced ? 'reduced' : 'normal', scenario].join('-');
   await command(page, { type: 'create_session', name: destination });
   await settled(page);
   const { home, other } = await page.evaluate(async (destination) => {
@@ -54,6 +54,9 @@ export async function checkSessionTrips(
     await dialog.getByRole('combobox').fill('s ' + target.name);
     await dialog.locator(`[data-go-to-row="session:${target.id}"]`).click();
     await dialog.waitFor({ state: 'hidden' });
+    await arrived(target);
+  };
+  const arrived = async (target: typeof home) => {
     await settled(page);
     assert.equal(new URL(page.url()).pathname, target.route);
     await page.locator(`[data-pane-id="${target.pane}"] [data-pane-terminal]`).waitFor({ state: 'attached' });
@@ -68,24 +71,25 @@ export async function checkSessionTrips(
   };
 
   let seq = 0;
-  const reply = async () => {
-    const text = 'Session reply ' + ++seq;
+  const reply = async (count = 1) => {
+    const texts = Array.from({ length: count }, () => 'Session reply ' + ++seq);
     await chat.evaluate(
-      async (_, { pane, text }) => {
+      async (_, { pane, texts }) => {
         const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
         const connection = chatConnection(pane);
         const seq = connection.state.view.lastSeq + 1;
         connection.receive({
           type: 'events',
-          events: [{ seq, at: Date.now(), type: 'assistant_message', id: text, text }],
+          events: texts.map((text, i) => ({ seq: seq + i, at: Date.now(), type: 'assistant_message', id: text, text })),
         });
       },
-      { pane, text },
+      { pane, texts },
     );
-    await chat.getByText(text, { exact: true }).waitFor({ state: 'attached' });
+    await chat.getByText(texts.at(-1)!, { exact: true }).waitFor({ state: 'attached' });
     await settled(page);
   };
 
+  const output = scenario === 'output';
   // The entire fixture is one assistant row. Measure the first fully visible line of text.
   const reading = () =>
     scroller.evaluate((el) => {
@@ -126,6 +130,67 @@ export async function checkSessionTrips(
     await atBottom('following later text');
     assert(!(await unread.isVisible()));
   };
+
+  if (scenario === 'smooth' || scenario === 'wheel') {
+    const smooth = scenario === 'smooth';
+    return step(destination + ' leave before scrollend', async () => {
+      if (smooth) await command(page, { type: 'update_config', update: { animations: true } });
+      await settled(page);
+      await atBottom('before scrolling away');
+      await scroller.evaluate((el) => (el.scrollTop -= 550));
+      await poll(() => scroller.evaluate((el) => !el.hasAttribute('data-astryx-scroll-anchoring')), {
+        message: 'scrolled away before returning',
+      });
+      await reply();
+      await unread.waitFor();
+      // Go to would let the scroll finish. Navigate on the first smooth step or the wheel's last step.
+      const departure = await scroller.evaluateHandle(
+        async (el, { smooth, route }) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const start = el.scrollTop;
+          let gap = -1;
+          // Some engines send scrollend in the same frame. Hold it through the switch.
+          const hold = (event: Event) => {
+            if (event.target === el && event.isTrusted) event.stopImmediatePropagation();
+          };
+          const leave = () => {
+            const distance = el.scrollHeight - el.clientHeight - el.scrollTop;
+            if (el.scrollTop <= start || (!smooth && distance >= 1)) return;
+            gap = distance;
+            el.removeEventListener('scroll', leave);
+            useStore.getState().navigateFn(route);
+          };
+          el.addEventListener('scrollend', hold, true);
+          el.addEventListener('scroll', leave);
+          return () => {
+            el.removeEventListener('scrollend', hold, true);
+            return gap;
+          };
+        },
+        { smooth, route: other.route },
+      );
+      if (smooth) await unread.click();
+      else {
+        const box = (await scroller.boundingBox())!;
+        await page.mouse.move(box.x + box.width / 2, box.y + 60);
+        await page.mouse.wheel(0, 700);
+      }
+      await scroller.waitFor({ state: 'hidden' });
+      await arrived(other);
+      const gap = await departure.evaluate((release) => release());
+      await departure.dispose();
+      console.log('  departure gap ' + gap);
+      assert(smooth ? gap > 10 : gap === 0);
+      if (smooth) await command(page, { type: 'update_config', update: { animations: false } });
+      await reply();
+      await visit(home);
+      await atBottom('after interrupted return');
+      await reply();
+      await atBottom('following after interrupted return');
+      assert(!(await unread.isVisible()));
+      await scrollAndReturn(await scroller.evaluate((el) => el.scrollTop));
+    });
+  }
 
   for (const trip of ['first', 'warm', 'repeat']) {
     await step(destination + ' ' + trip, async () => {
@@ -180,5 +245,35 @@ export async function checkSessionTrips(
   await atBottom('following after return');
   assert(!(await unread.isVisible()));
   await scrollAndReturn(await scroller.evaluate((el) => el.scrollTop));
+  if (reduced && output)
+    await step(destination + ' first visible row expires', async () => {
+      await reply(400);
+      await atBottom('after filling the transcript');
+      const rows = scroller.locator('[data-chat-row="assistant"]');
+      assert.equal(await rows.count(), 400);
+      // Hide half the sixth row. Six new messages will evict it, leaving the seventh visible.
+      await rows.nth(5).evaluate((row) => {
+        const el = row.closest('[data-chat-scroller]')!;
+        const rect = row.getBoundingClientRect();
+        el.scrollTop += rect.top + rect.height / 2 - el.getBoundingClientRect().top;
+      });
+      await settled(page);
+      const anchor = await rows.nth(6).elementHandle();
+      const offset = () =>
+        anchor.evaluate((row) => {
+          const el = row.closest('[data-chat-scroller]')!;
+          return row.getBoundingClientRect().top - el.getBoundingClientRect().top;
+        });
+      const before = await offset();
+      assert(before > 0 && before < 40);
+      await visit(other);
+      await reply(6);
+      await visit(home);
+      assert(await rows.first().evaluate((el, anchor) => el === anchor, anchor));
+      assert.equal(await offset(), before);
+      await unread.waitFor();
+      await unread.click();
+      await atBottom('after eviction');
+    });
   await identity();
 }

@@ -799,8 +799,9 @@ async function checkFollowing(type: BrowserType, trial?: SessionTrial) {
 }
 
 for (const type of [chromium, webkit]) {
+  await checkFollowing(type, { reduced: false, scenario: 'smooth' });
   for (const reduced of [false, true]) {
-    for (const output of [false, true]) await checkFollowing(type, { reduced, output });
+    for (const scenario of ['wheel', 'quiet', 'output'] as const) await checkFollowing(type, { reduced, scenario });
   }
   await checkFollowing(type);
 }
