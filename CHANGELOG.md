@@ -56,6 +56,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- **Close epic** requires consent before canceling unfinished work and
+  reports a refusal once. Epics explain when tasks or a planner workspace
+  prevent deletion ([#582](https://github.com/oodi-dev/oodi/pull/582)).
 - **Files** explains why a folder won’t open, identifies the directory still
   on screen and offers **Retry**. Content searches keep matches with a warning
   when some files are unreadable. Long queries wrap in empty results

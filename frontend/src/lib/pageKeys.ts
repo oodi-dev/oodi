@@ -12,7 +12,7 @@ export interface ConfirmSpec {
   /** Programs it stops, looked up as it opens and listed under `label`, then passed to `run`; it can't be confirmed before. */
   lookup?: { pending: string; label: string; load: () => Promise<RunningProgram[]> };
   /** A checkbox that changes the action, passed to `run`. */
-  option?: { label: string; tip: string };
+  option?: { label: string; tip: string; required?: boolean };
   /** What it acts on: the confirmation closes once the context names another. */
   subject: string;
 }
