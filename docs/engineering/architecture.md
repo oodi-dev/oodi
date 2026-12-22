@@ -31,8 +31,11 @@ derived from each browser tab's URL, so session navigation is per-tab.
    send fixed error messages, including installation guidance for missing
    tools. Keep stderr, system diagnostics and resolved paths private.
 
-   A tree preview fails if its root cannot be read. Keep inaccessible
-   descendants as truncated nodes alongside their readable siblings.
+   A listing or tree preview fails if the folder cannot be read or all
+   remaining entries deny metadata access. Ignore entries that disappeared
+   during the read. Keep inaccessible descendants as truncated nodes
+   alongside readable siblings. Hidden entries also count as omitted in
+   the preview, so an empty tree with `truncated` can still have files.
 
    `git_compare` takes `cwd`, `from`, `to`, and `context_lines`. Use full commit
    IDs, or `branch_base` for the start and `worktree` for the end. The start

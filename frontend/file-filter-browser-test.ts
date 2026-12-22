@@ -464,8 +464,32 @@ try {
     await touch.keyboard.press('Control+a');
     await touch.keyboard.press('f');
     await touch.getByRole('group', { name: 'Files', exact: true }).getByText('zz-locked').tap();
-    await touch.getByRole('alert').filter({ hasText: 'Permission denied' }).waitFor();
-    await settled(touch);
+    const denied = touch.getByRole('alert').filter({ hasText: 'Permission denied' });
+    await denied.waitFor();
+    for (const [width, height] of [
+      [320, 280],
+      [844, 390],
+      [390, 844],
+    ]) {
+      await touch.setViewportSize({ width, height });
+      await settled(touch);
+      const size = await denied.evaluate((el) => {
+        const paths = Array.from(el.querySelectorAll('bdi'));
+        return {
+          height: el.clientHeight,
+          scroll: el.scrollHeight,
+          endsVisible:
+            paths.length === 2 &&
+            paths.every((path) => {
+              const box = path.getBoundingClientRect();
+              const viewport = path.parentElement!.getBoundingClientRect();
+              return viewport.width >= 80 && box.right <= viewport.right + 1 && box.right > viewport.left;
+            }),
+        };
+      });
+      console.log('folder alert', width, size);
+      assert(size.scroll <= size.height + 1 && size.endsVisible, JSON.stringify(size));
+    }
     const retrySize = await button('Retry').evaluate((el) => {
       const r = el.getBoundingClientRect();
       return {

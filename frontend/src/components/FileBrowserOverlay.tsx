@@ -112,10 +112,24 @@ function visibleGitItems(
 const isComparison = (view: string | StepRange): view is 'branch' | StepRange =>
   view === 'branch' || typeof view === 'object';
 
+// Start long paths at the folder name while keeping the whole path scrollable.
+function FolderPath({ path }: { path: string }) {
+  return (
+    <span
+      dir="rtl"
+      className="inline-block max-w-[calc(100%-7em)] overflow-x-auto align-bottom whitespace-pre [scrollbar-width:none]"
+    >
+      <bdi dir="ltr" className="btm-mono">
+        {path}
+      </bdi>
+    </span>
+  );
+}
+
 function folderReason(error: unknown) {
   if (error instanceof FileConnectionError) return 'Connection lost.';
   if (error instanceof Error) {
-    if (error.message === 'Permission denied') return 'Permission denied. Check folder permissions.';
+    if (error.message === 'Permission denied') return 'Permission denied. Check access.';
     if (error.message === 'Folder not found') return 'Folder not found. Check the path.';
   }
   return 'Try again or choose another folder.';
@@ -1843,14 +1857,17 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           className="btm-sans max-h-[30%] flex-none border-b border-border px-3 py-1"
           style={DEFAULT_TYPE_SCALE}
         >
-          <div role="alert" className="min-w-0 flex-1 self-stretch overflow-auto [overflow-wrap:anywhere]">
+          <div
+            role="alert"
+            className="min-w-0 flex-1 self-stretch overflow-auto leading-tight [overflow-wrap:anywhere]"
+          >
             <div className="text-error">
-              Can’t open {folderError.path === '~' ? 'Home' : <bdi className="btm-mono">{folderError.path}</bdi>}.{' '}
+              Can’t open {folderError.path === '~' ? 'Home' : <FolderPath path={folderError.path} />}.{' '}
               {folderError.reason}
             </div>
             {folderError.retained && (
               <div>
-                Still showing <bdi className="btm-mono">{currentPath}</bdi>.
+                Still showing <FolderPath path={currentPath} />.
               </div>
             )}
           </div>
