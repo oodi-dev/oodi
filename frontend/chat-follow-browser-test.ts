@@ -1,10 +1,11 @@
-/** Chat keeps following live replies when its header shrinks as background work resumes, or its width changes. */
+/** Chat keeps following live replies through header and width changes and keeps a reader’s place across sessions. */
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, webkit, type BrowserType } from 'playwright';
 import type { ChatServerMessage, SeqEvent } from './src/generated/protocol';
 import { command, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
+import { checkSessionTrips, type SessionTrial } from './chat-session-checks';
 import { atChatSize } from './chat-browser-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -21,11 +22,12 @@ type Reader = 'before resize' | 'after resize';
 type WidthTrial = { widths: number[]; early?: 'text' | 'delta' | '3px up'; draft?: boolean };
 type Sample = { event: string; top: number; height: number; client: number; header: number; follow: boolean };
 
-async function checkFollowing(type: BrowserType) {
+async function checkFollowing(type: BrowserType, trial?: SessionTrial) {
   const browser = await launchBrowser(type);
   const check = <T>(name: string, run: () => Promise<T>) => step(`${type.name()}: ${name}`, run);
   try {
     const page = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+    if (trial) await page.emulateMedia({ reducedMotion: trial.reduced ? 'reduce' : 'no-preference' });
     // While set, the host's events wait here for the test to deliver.
     let held: SeqEvent[] | null = null;
     const sockets: string[] = [];
@@ -225,6 +227,12 @@ async function checkFollowing(type: BrowserType) {
     await chat.getByText('Line 59 of a long reply.').waitFor();
     await ready.waitFor({ state: 'attached' });
     await following('the long reply');
+
+    const identity = async () => {
+      assert(await terminal.evaluate((el) => el.isConnected), 'the same terminal');
+      assert.equal(sockets.filter((url) => url.includes(pane)).length, 1, 'one socket for this chat');
+    };
+    if (trial) return await checkSessionTrips(chat, pane, type.name(), trial, showChat, atBottom, identity);
 
     // Widths where Waiting takes a line that Working leaves, and a folded header where it doesn't.
     const cases: { size: [number, number]; titles: boolean; toasts?: boolean; order?: Order; folded?: boolean }[] = [
@@ -846,11 +854,16 @@ async function checkFollowing(type: BrowserType) {
     }
     await page.emulateMedia({ reducedMotion: null });
 
-    assert(await terminal.evaluate((el) => el.isConnected), 'the same terminal');
-    assert.equal(sockets.filter((url) => url.includes(pane)).length, 1, 'one socket for this chat');
+    await identity();
   } finally {
     await browser.close();
   }
 }
 
-for (const type of [chromium, webkit]) await checkFollowing(type);
+for (const type of [chromium, webkit]) {
+  await checkFollowing(type, { reduced: false, scenario: 'smooth' });
+  for (const reduced of [false, true]) {
+    for (const scenario of ['wheel', 'quiet', 'output'] as const) await checkFollowing(type, { reduced, scenario });
+  }
+  await checkFollowing(type);
+}
