@@ -348,6 +348,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                   titleBar={titleBar}
                   root={workspaceFolder(pane)}
                   rect={paneRect}
+                  paneVisible={visible}
                   visible={visible && chatShown}
                   // A popup has the keyboard; its closing refocuses the input.
                   focused={isActive && !popupOpen}

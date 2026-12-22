@@ -78,7 +78,7 @@ import { dialogSize } from '../lib/dialogSize';
 import { IS_MAC } from '../lib/nvimKeys';
 import { chatConnection, type ChatConnectionState } from '../lib/chat/connection';
 import { ChatContext } from './ChatContext';
-import { ChatScrollButton, LowestHeight, newChatFollow, type ChatFollow } from './ChatScrollButton';
+import { ChatScrollButton, LowestHeight, PaneScroll, newChatFollow, type ChatFollow } from './ChatScrollButton';
 import { LoadingText } from './LoadingText';
 import { shortCount } from '../lib/chat/context';
 import { loadedRenderTex, loadRenderTex, type RenderTex } from '../lib/katexLoad';
@@ -155,6 +155,7 @@ export function ChatSurface({
   chat,
   root,
   rect,
+  paneVisible = true,
   visible,
   focused,
   inactive,
@@ -173,6 +174,8 @@ export function ChatSurface({
   /** Where `@` mentions search: the pane's worktree or directory. */
   root: string | null;
   rect: LayoutRect;
+  /** The pane stays laid out under terminal cover. */
+  paneVisible?: boolean;
   visible: boolean;
   focused: boolean;
   /** Whether another pane is active; unset outside a window, where `focused` sets the line. */
@@ -485,6 +488,7 @@ export function ChatSurface({
           context={view?.context}
           resumable={!!view?.sessionId}
         />
+        <PaneScroll visible={paneVisible} follow={follow} />
         <Transcript
           panel={panel}
           paneId={paneId}
