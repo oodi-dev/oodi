@@ -70,6 +70,22 @@ export function blockedAgentRows(
       if (/^w\d+$/.test(word)) return ws?.id === Number(word.slice(1));
       return text.includes(word);
     });
-    return matches ? [{ pane, owner, title, location, context, question: message?.trim() || 'Waiting for input' }] : [];
+    return matches
+      ? [{ pane, owner, epic, title, location, context, question: message?.trim() || 'Waiting for input' }]
+      : [];
   });
+}
+
+/** What Needs you shows with the filter `E<id>`, counted for each epic: its tasks and its planner's request. */
+export function needsYouByEpic(
+  tasks: TaskView[],
+  sessions: SessionSnapshot[],
+  workspaces: Workspace[],
+  epics: EpicView[],
+): Map<number, number> {
+  const items = needsYouItems(tasks, sessions);
+  const counts = new Map<number, number>();
+  for (const { epic } of [...items.tasks, ...blockedAgentRows(items.agents, workspaces, epics, new Map(), '')])
+    if (epic != null) counts.set(epic, (counts.get(epic) ?? 0) + 1);
+  return counts;
 }

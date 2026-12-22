@@ -63,6 +63,10 @@ A task can be ready to accept while an agent still has a question. Open the
 agent beside its question to go to the exact pane, even when a planner
 shares its window with a shell. **Open** still goes to the workspace shell.
 
+The `T9` badge on a row opens the workspace's task, and `E3 planner` opens the
+epic it plans. Neither opens the workspace's window. Your browser's Back
+returns to the list as you left it.
+
 The list includes the repository, branch and Git changes. A commit, an
 index change or selecting a standalone or planner workspace refreshes its
 Git state.
@@ -91,6 +95,7 @@ first: `y` confirms, and `n`, `Esc`, or `Enter` goes back.
 | --- | --- |
 | `Up`/`Down`, `j`/`k` | Select a workspace |
 | `Enter` | Open the selected workspace's details |
+| `Left`/`Right` | Move between the workspace and its task or epic; `Enter` follows it |
 | `n` | New workspace |
 | `/` | Filter the list |
 | `Down`, `Enter`, `Tab` in the filter | Go to the matching workspaces, keeping the filter |

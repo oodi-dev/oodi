@@ -28,7 +28,6 @@ import {
   epicStatus,
   formatTokens,
   matchesEpicFilter,
-  needsYou,
   progressText,
   sortEpics,
 } from '../../lib/epics';
@@ -38,14 +37,19 @@ import { usePageFocus, usePageKeys, usePageKeysHost } from '../../hooks/usePageK
 import {
   controlStep,
   DIALOGS,
+  focusedRow,
   focusSection,
+  referenceKeys,
   sectionOf,
   sectionStep,
+  stepRow,
   type PageKey,
   type PageKeyTable,
 } from '../../lib/pageKeys';
 import type { NewRequest } from '../../lib/newItem';
+import { needsYouByEpic } from '../../lib/needsYou';
 import { useNow } from './TasksView';
+import { NeedsYouBadge } from './References';
 import { CHIP, EpicTaskRow } from './TaskChips';
 import { taskChips } from '../../lib/taskChips';
 
@@ -95,8 +99,15 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     () => stored.map((task) => draftView(task, profiles, defaultPermissions)),
     [stored, profiles, defaultPermissions],
   );
+  const allSessions = useStore((s) => s.allSessions);
+  const workspaces = useStore((s) => s.workspaces);
+  const waiting = useMemo(
+    () => needsYouByEpic(tasks, allSessions, workspaces, epics),
+    [tasks, allSessions, workspaces, epics],
+  );
   const now = useNow(15_000);
-  const [filter, setFilter] = useState('');
+  const host = usePageKeysHost();
+  const [filter, setFilter] = useState(() => host?.restored()?.filter ?? '');
   const [closedCollapsed, setClosedCollapsed] = useState(loadClosedCollapsed);
   const filtering = filter.trim() !== '';
   const matching = useMemo(() => sortEpics(epics).filter((epic) => matchesEpicFilter(epic, filter)), [epics, filter]);
@@ -121,19 +132,23 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
   const showDetail = !!selected || nothing || missing || !narrow;
 
   const actions = useEpicActions(selected, tasks, request);
-  const epicPage = useEpicPage(selected, actions, request);
+  const epicPage = useEpicPage(selected, actions, request, host?.restored()?.task);
+  useEffect(() => host?.keep({ filter, task: epicPage.task?.id }));
   // The planner's terminal's Fit to this screen, while it offers it, and whether its chat is hidden.
   const [plannerClaim, setPlannerClaim] = useState<{ fit: () => void } | null>(null);
   const chatHidden = useStore((s) => s.chatHidden);
   // Its agent, while the page shows it (TaskAgent).
   const plannerPane = actions.planner.state === 'running' && !epicPage.editor.pane ? actions.planner.pane : undefined;
   const plannerChat = !!plannerPane?.chat;
-  const host = usePageKeysHost();
   // The epic and section shown now, for replies that arrive later.
   const shownPage = useRef({ epic: selected?.id, tab: epicPage.tab });
   shownPage.current = { epic: selected?.id, tab: epicPage.tab };
   const rootRef = useRef<HTMLDivElement>(null);
-  const { section, inFilter, inEditorBar, updateFocus, onBlur } = usePageFocus(rootRef, showList, showDetail);
+  const { section, inFilter, inEditorBar, inReference, updateFocus, onBlur } = usePageFocus(
+    rootRef,
+    showList,
+    showDetail,
+  );
   const filterRef = useRef<HTMLDivElement>(null);
   // Enter activates the focused heading or chip before the selected task.
   const [header, setHeader] = useState<TaskGroup | null>(null);
@@ -151,7 +166,8 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     });
   };
   const step = (by: 1 | -1) => () => {
-    const index = selected ? ordered.indexOf(selected) : -1;
+    const from = ordered.find((epic) => epic.id === focusedRow('data-epic-row')) ?? selected;
+    const index = from ? ordered.indexOf(from) : -1;
     moveTo(index < 0 ? ordered[by > 0 ? 0 : ordered.length - 1] : ordered[index + by]);
   };
   /** The epic page's shown section. */
@@ -203,14 +219,12 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     !!ctx.page.task &&
     taskChips(useStore.getState(), ctx.page.task, false).workspaces.length > 0;
   /** Moves focus along the selected task's row: its own button, then its chips. */
-  const stepChip = (by: 1 | -1) => (ctx: EpicsCtx) => {
-    const row = sectionNamed('tasks')?.querySelector<HTMLElement>(`[data-task-row="${ctx.page.task!.id}"]`);
-    if (!row) return;
-    const own = row.querySelector<HTMLElement>('button');
-    const stops = [...(own ? [own] : []), ...row.querySelectorAll<HTMLElement>(CHIP)];
-    const at = stops.findIndex((el) => el === document.activeElement);
-    const next = at < 0 ? stops[by > 0 ? 1 : 0] : stops[Math.max(0, Math.min(stops.length - 1, at + by))];
-    next?.focus();
+  const stepChip = (by: 1 | -1) => (ctx: EpicsCtx) =>
+    stepRow(sectionNamed('tasks')?.querySelector(`[data-task-row="${ctx.page.task!.id}"]`), CHIP, by);
+  /** Opens a task on the Tasks page; Back returns to its row. */
+  const openTask = (id: number) => {
+    host?.remember({ section: 'tasks', row: `[data-task-row="${id}"]`, href: null }, { filter, task: id });
+    void navigate(taskPath(id));
   };
   /** Selects a doc in the docs section, with focus on its row. */
   const selectDoc = (path: string | undefined) => {
@@ -318,6 +332,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     inDetail,
     header,
     inChip,
+    inReference,
     inFilter,
     inEditorBar: inEditorBar && !!epicPage.editor.pane,
     filtering,
@@ -474,7 +489,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         // Other controls press themselves.
         const target = e?.target as Element | undefined;
         if (target?.closest('button, a[href]') && !target.closest('[data-task-row]')) return false;
-        void navigate(taskPath(ctx.page.task!.id));
+        openTask(ctx.page.task!.id);
       },
     },
     {
@@ -670,12 +685,16 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       when: (ctx) => ordered.length > 0 && !PAGE_SECTIONS.has(ctx.section),
       run: step(1),
     },
+    ...referenceKeys<EpicsCtx>((ctx) => {
+      const id = ctx.section === 'list' ? (focusedRow('data-epic-row') ?? ctx.selected?.id) : undefined;
+      return id === undefined ? null : (sectionNamed('list')?.querySelector(`[data-epic-row="${id}"]`) ?? null);
+    }),
     {
       action: 'epic-open',
       keys: ['enter'],
       label: 'open',
       // In the detail, a focused control activates itself.
-      when: (ctx) => !!ctx.selected && !ctx.inDetail,
+      when: (ctx) => !!ctx.selected && !ctx.inDetail && !ctx.inReference,
       run: (ctx, e) => {
         const target = e?.target as Element | undefined;
         if (target?.closest('button, a[href]') && !target.closest('[data-epic-row]')) return false;
@@ -920,6 +939,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       key={epic.id}
       epic={epic}
       tasks={tasks.filter((t) => t.epic === epic.id)}
+      waiting={waiting.get(epic.id) ?? 0}
       isSelected={epic === selected}
       onSelect={() => onSelect(epic.id)}
     />
@@ -1049,7 +1069,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
                   // The selected task's panes, and each working one's; not by focus, so a click never moves its chip.
                   withPanes={task === epicPage.task || taskGroup(task) === 'running'}
                   onGoToPane={onGoToPane}
-                  onSelect={() => navigate(taskPath(task.id))}
+                  onSelect={() => openTask(task.id)}
                   data-page-action="epic-task-open"
                   data-page-section-focus={task === epicPage.task || undefined}
                 />
@@ -1106,17 +1126,19 @@ function SectionHeader({ label, count }: { label: string; count: number }) {
 function EpicRow({
   epic,
   tasks,
+  waiting,
   isSelected,
   onSelect,
 }: {
   epic: EpicView;
   /** Its tasks. */
   tasks: Task[];
+  /** How much of it Needs you lists. */
+  waiting: number;
   isSelected: boolean;
   onSelect: () => void;
 }) {
   const status = epicStatus(epic, tasks);
-  const waiting = needsYou(tasks);
   const planner = usePlannerState(epic).state;
   return (
     <ListItem
@@ -1136,7 +1158,6 @@ function EpicRow({
       description={
         <VStack gap={0.5}>
           <HStack gap={1.5} vAlign="center" wrap="wrap">
-            {waiting > 0 && <Badge label={`${waiting} need${waiting === 1 ? 's' : ''} you`} variant="warning" />}
             {epic.compaction?.phase === 'review' && (
               <Badge label="Compaction ready to review" variant="warning" data-epic-row-compaction />
             )}
@@ -1154,7 +1175,12 @@ function EpicRow({
           )}
         </VStack>
       }
-      endContent={<EpicTokens tokens={epic.tokens} label={formatTokens(epic.tokens).replace(' tokens', '')} />}
+      endContent={
+        <VStack gap={1} hAlign="end">
+          <EpicTokens tokens={epic.tokens} label={formatTokens(epic.tokens).replace(' tokens', '')} />
+          {waiting > 0 && <NeedsYouBadge epic={epic.id} count={waiting} />}
+        </VStack>
+      }
       onClick={onSelect}
     />
   );
@@ -1193,6 +1219,8 @@ export interface EpicsCtx {
   header: TaskGroup | null;
   /** A task row's chip has focus. */
   inChip: boolean;
+  /** A link in an epic's row has focus. */
+  inReference: boolean;
   /** The doc, commit, or conflict side a button acts on, else the selected one. */
   docTo?: string;
   commitTo?: string;

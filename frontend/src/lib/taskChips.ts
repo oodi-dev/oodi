@@ -1,7 +1,7 @@
 import type { TaskView as Task } from '../generated/protocol';
 import { agentGroup, type AgentGroup } from './agentGroups';
 import { ladderOf, type LadderState, type Step } from './ladder';
-import { paneRole, taskGroup } from './tasks';
+import { paneRole } from './tasks';
 
 /** A pane chip: its number in layout order, its name, and its agent's state if one runs. */
 export interface PaneChip {
@@ -14,8 +14,6 @@ export interface PaneChip {
 /** What runs under a task, as its row's chips show it: each live workspace, with its window's panes if asked. */
 export interface TaskChips {
   workspaces: { step: Step; panes: PaneChip[] }[];
-  /** It never had a workspace and isn't finished: its row says so. */
-  none: boolean;
 }
 
 /** A task's chips, from the ladder; `withPanes` lists its windows' panes. */
@@ -38,7 +36,5 @@ export function taskChips(state: LadderState, task: Task, withPanes: boolean): T
     });
     return { step, panes: chips };
   });
-  const none =
-    !workspaces.length && task.workspace == null && task.released_workspace == null && taskGroup(task) !== 'finished';
-  return { workspaces, none };
+  return { workspaces };
 }

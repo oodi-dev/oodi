@@ -7,7 +7,7 @@ import type {
   TaskView as Task,
   Workspace,
 } from '../generated/protocol';
-import { mergeable, unfinished, waitsOnUser } from './tasks';
+import { mergeable, unfinished } from './tasks';
 import type { StateShape } from './stateShapes';
 
 /** Where an epic stands: open while a task is unfinished, idle once all finished (or before it has any). */
@@ -71,9 +71,6 @@ export const EPIC_STATUS_LABELS: Record<EpicStatus, string> = { open: 'Open', id
 
 /** Open while tasks run; a ring once idle or closed. */
 export const EPIC_SHAPE: Record<EpicStatus, StateShape> = { open: 'working', idle: 'done', closed: 'done' };
-
-/** Tasks that wait for the user. */
-export const needsYou = (tasks: Task[]) => tasks.filter(waitsOnUser).length;
 
 /** "~18k tokens", "~850 tokens": counts are estimates. */
 export function formatTokens(tokens: number): string {
