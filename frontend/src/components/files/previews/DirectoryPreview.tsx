@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Folder, File, GitBranch } from 'lucide-react';
 import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
 import type { FileStatus, GitStatusResult, ServerFileMessage, TreeNode } from '@/protocol/file-messages';
+import { cleanStatus } from '@/lib/gitStatus';
 import { Placeholder } from '../Placeholder';
 import { HStack } from '@astryxdesign/core/Layout';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -56,7 +57,9 @@ export function DirectoryPreview({ tree, path, fileSend }: DirectoryPreviewProps
           )}
         </div>
       </ScrollableArea>
-      {(gitStatusLoading || gitStatus) && <GitStatusPreview status={gitStatus} loading={gitStatusLoading} />}
+      {(gitStatusLoading || gitStatus) && (
+        <GitStatusPreview path={path ?? tree.name} status={gitStatus} loading={gitStatusLoading} />
+      )}
     </div>
   );
 }
@@ -87,7 +90,15 @@ const STATUS_SYMBOLS: Record<FileStatus, string> = {
   typechange: 'T',
 };
 
-function GitStatusPreview({ status, loading }: { status: GitStatusResult | null; loading: boolean }) {
+function GitStatusPreview({
+  path,
+  status,
+  loading,
+}: {
+  path: string;
+  status: GitStatusResult | null;
+  loading: boolean;
+}) {
   return (
     <div className="flex min-w-0 flex-1 flex-col border-l border-border">
       <HStack gap={2} vAlign="center" className="min-w-0 flex-none border-b border-border px-3 py-1.5">
@@ -120,11 +131,9 @@ function GitStatusPreview({ status, loading }: { status: GitStatusResult | null;
                 </div>
               </div>
             )}
-            {status.staged.length === 0 &&
-              status.unstaged.length === 0 &&
-              status.untracked.length === 0 &&
-              status.head.ahead === 0 &&
-              status.head.behind === 0 && <div className="text-secondary">Working tree clean</div>}
+            {status.staged.length === 0 && status.unstaged.length === 0 && status.untracked.length === 0 && (
+              <div className="text-secondary [overflow-wrap:anywhere]">{cleanStatus(status, path)}</div>
+            )}
           </div>
         </ScrollableArea>
       ) : null}

@@ -281,6 +281,18 @@ includes the queue. Announce arrivals once, assertively for errors. Use
 Astryx's page announcer outside dialogs and a live region inside the active
 modal, where the page is inert.
 
+## Git status
+
+Use `statusActions` for keyboard commands, desktop hints and touch actions.
+A missing `head.commit_sha` disables single-file Unstage. Unstage all uses
+a separate Git command that can clear an unborn branch's index. Only show
+fetch, pull and push when `has_remotes` is true.
+
+File rows share one lightweight status scan of the listed directory. Match
+worktree-relative paths against the full path. A single file can carry both
+staged and unstaged markers. Keep folder scans separate for nested repositories.
+Name the folder when a scoped result has no changes.
+
 ## Branch changes
 
 `B` in Git status or history opens a full-width `GitCommitDiffPreview` even on

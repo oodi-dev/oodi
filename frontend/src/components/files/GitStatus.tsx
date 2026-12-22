@@ -6,6 +6,7 @@ import { useFileStore } from '@/state/fileStore';
 import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
 import type { GitStatusResult, FileStatus, LineStats } from '@/protocol/file-messages';
 import { Placeholder } from './Placeholder';
+import { cleanStatus } from '@/lib/gitStatus';
 import { smartCase } from '@/lib/smartCase';
 
 export interface GitItem {
@@ -17,6 +18,23 @@ export interface GitItem {
   additions?: number;
   deletions?: number;
   count?: number;
+}
+
+export function statusActions(status: GitStatusResult | null, item?: GitItem) {
+  const file = item?.kind === 'file';
+  const staged = item?.section === 'staged';
+  const tracked = !!status?.unstaged.length;
+  const commit = !!status?.staged.length;
+  return {
+    open: file && item.status !== 'deleted',
+    stage: !!item && !staged,
+    unstage: file && staged && !!status?.head.commit_sha,
+    needsCommit: file && staged && !status?.head.commit_sha,
+    discard: file && !staged,
+    untracked: item?.section === 'untracked',
+    tracked,
+    commit,
+  };
 }
 
 const ROW_IN_VIEW = { row: (index: number) => `[data-git-index="${index}"]`, header: null };
@@ -203,6 +221,7 @@ function DiffStat({
 
 /** `onPreview`: a file was tapped or clicked. */
 export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
+  const currentPath = useFileStore((s) => s.currentPath);
   const gitStatus = useFileStore((s) => s.gitStatus);
   const gitFocusedIndex = useFileStore((s) => s.gitFocusedIndex);
   const rowReveal = useFileStore((s) => s.rowReveal);
@@ -232,7 +251,9 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
   return (
     <div className="flex flex-1 min-h-0 flex-col">
       {items.length === 0 ? (
-        <Placeholder>{all.length ? `No changes match “${filterQuery}”.` : 'Clean working tree'}</Placeholder>
+        <Placeholder>
+          {all.length ? `No changes match “${filterQuery}”.` : cleanStatus(gitStatus, currentPath)}
+        </Placeholder>
       ) : (
         <ScrollableArea
           ref={viewportRef}

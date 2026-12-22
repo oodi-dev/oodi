@@ -28,7 +28,11 @@ derived from each browser tab's URL, so session navigation is per-tab.
    resolves to the merge base of HEAD and the worktree's recorded workspace
    base (otherwise the remote's symbolic HEAD), preferring the remote-tracking
    ref without fetching. Use the sole remote or `origin` when there are several.
-   Match worktrees by real path in the blocking worker.
+   Match worktrees by real path in the blocking worker. Without a recorded
+   base or symbolic default, return `missing_default: true` and the selected
+   remote name, or null if that remote isn't configured. Keep other failures
+   on the error path. Clear the comparison fingerprint on a missing default
+   so recovery redraws even an identical diff.
    A recorded base can also be a tag, commit or remote ref. The result names
    the base and resolved start and includes a fingerprint of the full result.
    Send it back as `fingerprint` to receive only `{ "unchanged": true }` when

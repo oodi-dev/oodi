@@ -44,3 +44,24 @@ export function gitIndicators(counts: GitCounts): GitIndicator[] {
   }
   return indicators;
 }
+
+export function cleanStatus(status: GitStatusResult, path: string) {
+  return status.is_repo_root ? 'Working tree clean' : `No changes in ${path.split('/').filter(Boolean).pop()}/`;
+}
+
+/** Index the parent scan once. A file can have both staged and working changes. */
+export function fileCounts(status: GitStatusResult, directory: string) {
+  const files = new Map<string, GitCounts>();
+  if (!status.workdir) return files;
+  const mark = (path: string, kind: 'staged' | 'changed' | 'untracked') => {
+    const full = `${status.workdir}/${path}`;
+    if (full.slice(0, full.lastIndexOf('/')) !== directory) return;
+    const counts = files.get(full) ?? { ahead: 0, behind: 0, staged: 0, changed: 0, untracked: 0 };
+    counts[kind] = 1;
+    files.set(full, counts);
+  };
+  for (const entry of status.staged) mark(entry.path, 'staged');
+  for (const entry of status.unstaged) mark(entry.path, 'changed');
+  for (const path of status.untracked) mark(path, 'untracked');
+  return files;
+}

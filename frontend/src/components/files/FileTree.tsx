@@ -7,7 +7,7 @@ import { joinPath } from '@/lib/utils';
 import { useFileStore } from '@/state/fileStore';
 import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
 import type { FileEntry, GitStatusResult, ServerFileMessage } from '@/protocol/file-messages';
-import { gitCounts } from '@/lib/gitStatus';
+import { fileCounts, gitCounts, type GitCounts } from '@/lib/gitStatus';
 import { GitIndicators } from '../GitIndicators';
 import { KeyCap } from '../KeyHint';
 import { Placeholder } from './Placeholder';
@@ -42,6 +42,23 @@ export function FileTree({ fileSend, onNavigate, onPreview, onActions }: FileTre
   const selectedPaths = useFileStore((s) => s.selectedPaths);
   const yankRegister = useFileStore((s) => s.yankRegister);
   const [gitStatuses, setGitStatuses] = useState<Map<string, GitStatusResult>>(new Map());
+
+  const [markers, setMarkers] = useState(new Map<string, GitCounts>());
+  useEffect(() => {
+    let cancelled = false;
+    setMarkers(new Map());
+    if (entries.some((entry) => !entry.is_dir)) {
+      void fileSend('git_status', { root: currentPath, path: '.' }).then(
+        (response) => {
+          if (!cancelled) setMarkers(fileCounts(response.payload as unknown as GitStatusResult, currentPath));
+        },
+        () => {},
+      );
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [currentPath, entries, fileSend]);
 
   const cutPaths = yankRegister?.mode === 'cut' ? yankRegister.paths : [];
 
@@ -121,6 +138,7 @@ export function FileTree({ fileSend, onNavigate, onPreview, onActions }: FileTre
               currentPath={currentPath}
               isSelected={selectedPaths.has(fullPath)}
               isCut={cutPaths.includes(fullPath)}
+              markers={entry.is_dir ? undefined : markers.get(fullPath)}
               gitStatus={gitStatuses.get(fullPath)}
               onNavigate={onNavigate}
               onPreview={onPreview}
@@ -169,6 +187,7 @@ function FileRow({
   isSelected,
   isCut,
   gitStatus,
+  markers,
   onNavigate,
   onPreview,
   onActions,
@@ -179,6 +198,7 @@ function FileRow({
   currentPath: string;
   isSelected: boolean;
   isCut: boolean;
+  markers?: GitCounts;
   gitStatus: GitStatusResult | undefined;
   onNavigate: (path: string) => void;
   onPreview?: () => void;
@@ -222,6 +242,7 @@ function FileRow({
       <span className={clsx('flex-1 truncate', isCut && 'line-through decoration-secondary')} title={entry.name}>
         {entry.name}
       </span>
+      {markers && <GitIndicators counts={markers} plain={focused} size="sm" />}
       {gitStatus && <GitStatusIndicators status={gitStatus} focused={focused} />}
       {entry.is_dir && onActions ? (
         <IconButton

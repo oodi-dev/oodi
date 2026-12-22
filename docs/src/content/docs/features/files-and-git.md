@@ -53,6 +53,10 @@ falling back to `find` and `grep`. Both show at most 100 results. Searches
 and filters here, as elsewhere in oodi, ignore case unless the query has an
 uppercase letter.
 
+In Files, `+` marks staged changes, `~` marks changes since staging and
+`?` marks an untracked file. A file can show both `+` and `~`. Folder
+markers summarize the changes inside that folder.
+
 ## Git mode
 
 `<prefix> + g` opens the pane's Git status and shows the selected file's diff.
@@ -62,8 +66,8 @@ uppercase letter.
 
 | Key                 | Action                                              |
 | ------------------- | --------------------------------------------------- |
-| `s` / `u`           | Stage / unstage the file (on a header: the section) |
-| `S` / `U`           | Stage / unstage everything                          |
+| `s` / `u`           | Stage / unstage the file. On a header, `s` stages the section. |
+| `S` / `U`           | Stage tracked changes / unstage everything                          |
 | `d` / `D`           | Discard the file's changes / all unstaged changes (asks first) |
 | `c`                 | Commit: subject and body, `Ctrl+Enter` to confirm   |
 | `Enter`             | Open the file in the editor, at the first change    |
@@ -74,6 +78,10 @@ uppercase letter.
 | `/`                 | Filter files, or commits in the log                 |
 | `Tab`, `h` / `l`    | Fold and unfold sections                            |
 | `q`, `Esc`          | Close                                               |
+
+Before the first commit, oodi can't unstage one file. **Unstage all**
+clears the entire staging area and keeps the files on disk. If you edited
+a file after staging it, the staged version may differ from the one on disk.
 
 ### Branch changes
 
@@ -91,7 +99,8 @@ chosen with `--ref`. Elsewhere, oodi uses the default branch recorded by
 the remote, such as `origin/HEAD`. With multiple remotes, oodi uses `origin`.
 It prefers the remote-tracking branch (such as `origin/main`) over a local
 copy and never fetches to open the view.
-If the default is unknown, run `git remote set-head origin --auto` after
+Without a remote or recorded base, choose **Status** to review local changes.
+If you have a remote but its default is unknown, run `git remote set-head origin --auto` after
 fetching, replacing `origin` with your remote's name if needed.
 Unrelated histories have no common commit to compare from.
 

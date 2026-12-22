@@ -6,6 +6,7 @@ import type { KeyModifiers } from '../lib/paneTerminal';
 import { clsx } from 'clsx';
 
 export interface Hint {
+  disabled?: boolean;
   keys: string[];
   label: ReactNode;
 }
@@ -99,6 +100,7 @@ function PressableKey({
   keys,
   label,
   onPress,
+  disabled,
   isBare = false,
   children,
 }: {
@@ -106,16 +108,19 @@ function PressableKey({
   label: ReactNode;
   onPress: (keys: string) => void;
   /** A key cap without its label, padded on touch screens for a larger target. */
+  disabled?: boolean;
   isBare?: boolean;
   children: ReactNode;
 }) {
   return (
     <button
       type="button"
+      disabled={disabled}
       tabIndex={-1}
       aria-label={typeof label === 'string' ? `${keys}: ${label}` : keys}
       className={clsx(
         'flex flex-none cursor-pointer items-center gap-1 rounded-sm py-1 hover:bg-overlay-hover pointer-coarse:py-1.5',
+        disabled && 'cursor-default! opacity-50 hover:bg-transparent!',
         isBare && 'pointer-coarse:px-2',
       )}
       // Keep focus (and an open keyboard) where it is.
@@ -131,7 +136,7 @@ function PressableKey({
 }
 
 /** Compact key-cap hint for overlay footers. With `onPress`, tapping a key presses it. */
-export function KeyHint({ keys, label, onPress }: Hint & { onPress?: (keys: string) => void }) {
+export function KeyHint({ keys, label, onPress, disabled }: Hint & { onPress?: (keys: string) => void }) {
   const text =
     typeof label === 'string' ? (
       <Text size="sm" color="secondary">
@@ -143,7 +148,7 @@ export function KeyHint({ keys, label, onPress }: Hint & { onPress?: (keys: stri
   // A single key takes its label along, for a larger target.
   if (onPress && keys.length === 1)
     return (
-      <PressableKey keys={keys[0]} label={label} onPress={onPress}>
+      <PressableKey keys={keys[0]} label={label} disabled={disabled} onPress={onPress}>
         <KeyCap keys={keys[0]} />
         {text}
       </PressableKey>
@@ -152,7 +157,7 @@ export function KeyHint({ keys, label, onPress }: Hint & { onPress?: (keys: stri
     <HStack gap={1} vAlign="center" className="flex-none">
       {keys.map((key) =>
         onPress ? (
-          <PressableKey key={key} keys={key} label={label} onPress={onPress} isBare>
+          <PressableKey key={key} keys={key} label={label} disabled={disabled} onPress={onPress} isBare>
             <KeyCap keys={key} />
           </PressableKey>
         ) : (

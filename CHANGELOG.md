@@ -37,6 +37,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Git actions reflect the selected change and explain when a first commit
+  or base branch is missing. Files marks changed files and names clean
+  folders ([T339](https://github.com/oodi-dev/oodi/pulls?q=head%3A339-git-action-states)).
+
 - Notifications and **Dismiss all** stay clear of dialog controls, page
   actions, the chat composer and the phone dock. Use **+N more** to review
   waiting notifications, including errors, without dismissing any

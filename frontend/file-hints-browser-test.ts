@@ -11,6 +11,7 @@ const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
 assert(token, 'OODI_AUTH_TOKEN is required');
 const repo = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-hints-')));
+const unborn = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-unborn-')));
 const git = (...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=oodi', '-c', 'user.email=oodi@example.invalid', ...args], {
     cwd: repo,
@@ -44,7 +45,7 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 900 
 const page = await context.newPage();
 const open = (mode: 'files' | 'git') => openBrowser(page, mode);
 
-async function openBrowser(page: Page, mode: 'files' | 'git') {
+async function openBrowser(page: Page, mode: 'files' | 'git', dir = repo, unstaged = 13) {
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const { useFileStore } = await import('/src/state/fileStore.ts' as string);
@@ -58,13 +59,13 @@ async function openBrowser(page: Page, mode: 'files' | 'git') {
       useStore.getState().navigateToPane(pane);
       useStore.getState().setFileBrowserOpen(true, repo, pane, mode);
     },
-    { pane, repo, mode },
+    { pane, repo: dir, mode },
   );
   if (mode === 'git')
-    await waitForAsync(page, async () => {
+    await waitForAsync(page, async (count) => {
       const { useFileStore } = await import('/src/state/fileStore.ts' as string);
-      return useFileStore.getState().gitStatus?.unstaged.length === 13;
-    });
+      return useFileStore.getState().gitStatus?.unstaged.length === count;
+    }, unstaged);
   else await page.locator('[data-index]').first().waitFor();
   await page
     .getByRole('button', { name: 'Close file browser' })
@@ -375,6 +376,51 @@ try {
     );
   };
 
+  await step('single-file Unstage requires HEAD on desktop and touch', async () => {
+    const dir = unborn;
+    git('init', '--initial-branch=topic', dir);
+    const file = path.join(dir, LONG);
+    writeFileSync(file, 'index version');
+    git('-C', dir, 'add', LONG);
+    writeFileSync(file, 'working version');
+    await touch.setViewportSize({ width: 390, height: 844 });
+    const reason = 'Unstaging one file requires a first commit.';
+    for (const client of [page, touch]) {
+      await openBrowser(client, 'git', dir, 1);
+      await client.keyboard.press('j');
+      const explanation = client.getByText(reason, { exact: true });
+      await explanation.waitFor();
+      await settled(client);
+      const box = (await explanation.boundingBox())!;
+      const viewport = client.viewportSize()!;
+      assert(box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height);
+      console.log(`Unstage explanation at ${viewport.width}×${viewport.height}: ${box.width}×${box.height}`);
+      if (client === touch) {
+        await checkActions('Open', 'Commit', 'More');
+        await action('More').tap();
+        assert.equal(await action('Unstage').count(), 0);
+        assert.equal(await action('Fetch').count(), 0);
+        await action('Unstage all').waitFor();
+        await action('Less').tap();
+      } else {
+        assert(await page.getByRole('button', { name: 'u: unstage', exact: true }).isDisabled());
+      }
+      await client.keyboard.press('u');
+      await settled(client);
+      assert.equal(git('-C', dir, 'show', ':' + LONG), 'index version');
+      assert.equal(readFileSync(file, 'utf8'), 'working version');
+    }
+    git('-C', dir, 'commit', '-m', 'First');
+    git('-C', dir, 'add', LONG);
+    await openBrowser(touch, 'git', dir, 0);
+    await touch.keyboard.press('j');
+    await checkActions('Open', 'Unstage', 'Commit');
+    await action('Unstage').tap();
+    await action('Stage').waitFor();
+    assert.equal(git('-C', dir, 'show', ':' + LONG), 'index version');
+    assert.equal(readFileSync(file, 'utf8'), 'working version');
+  });
+
   for (const viewport of [
     { width: 390, height: 844 },
     { width: 844, height: 390 },
@@ -596,5 +642,6 @@ try {
 } finally {
   await browser.close();
   await fetch(`${url}/api/sessions/${session.id}`, { method: 'DELETE', headers }).catch(() => {});
+  rmSync(unborn, { recursive: true, force: true });
   rmSync(repo, { recursive: true, force: true });
 }

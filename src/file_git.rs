@@ -50,6 +50,7 @@ pub struct GitStatusResult {
     pub untracked_stats: HashMap<String, LineStats>,
     pub is_repo: bool,
     pub is_repo_root: bool,
+    pub has_remotes: bool,
     /// Absolute worktree root; status paths are relative to it.
     pub workdir: Option<String>,
 }
@@ -302,6 +303,7 @@ fn git_status_sync(root: &Path, include_diff_stats: bool) -> Result<GitStatusRes
                 untracked_stats: HashMap::new(),
                 is_repo: false,
                 is_repo_root: false,
+                has_remotes: false,
                 workdir: None,
             });
         }
@@ -419,6 +421,7 @@ fn git_status_sync(root: &Path, include_diff_stats: bool) -> Result<GitStatusRes
         untracked_stats,
         is_repo: true,
         is_repo_root,
+        has_remotes: repo.remotes().is_ok_and(|names| !names.is_empty()),
         workdir: repo
             .workdir()
             .map(|wd| wd.to_string_lossy().trim_end_matches('/').to_string()),
@@ -556,6 +559,18 @@ struct ComparisonResult {
     from: String,
 }
 
+#[derive(Debug)]
+enum CompareError {
+    NoDefault(Option<String>),
+    Failed(String),
+}
+
+impl From<String> for CompareError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
 pub async fn git_compare(
     root: PathBuf,
     endpoints: Comparison,
@@ -563,7 +578,13 @@ pub async fn git_compare(
     context_lines: u32,
 ) -> Result<serde_json::Value, String> {
     tokio::task::spawn_blocking(move || {
-        let result = compare_sync(&root, &endpoints, &bases, context_lines)?;
+        let result = match compare_sync(&root, &endpoints, &bases, context_lines) {
+            Ok(result) => result,
+            Err(CompareError::NoDefault(remote)) => {
+                return Ok(serde_json::json!({ "missing_default": true, "remote": remote }));
+            }
+            Err(CompareError::Failed(message)) => return Err(message),
+        };
         let mut hash = DefaultHasher::new();
         result.hash(&mut hash);
         let fingerprint = format!("{:016x}", hash.finish());
@@ -578,7 +599,7 @@ pub async fn git_compare(
     .map_err(|e| e.to_string())?
 }
 
-fn branch_tip(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid), String> {
+fn branch_tip(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid), CompareError> {
     // A clone can name its only remote with --origin.
     let remotes = repo.remotes().map_err(|e| e.to_string())?;
     let remote = if remotes.len() == 1 {
@@ -590,15 +611,24 @@ fn branch_tip(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid)
     let branch = match recorded {
         Some(name) => name,
         None => {
+            let missing = || {
+                CompareError::NoDefault(
+                    remotes
+                        .iter()
+                        .flatten()
+                        .any(|name| name == Some(remote))
+                        .then(|| remote.to_owned()),
+                )
+            };
             default = repo
                 .find_reference(&format!("refs/remotes/{remote}/HEAD"))
-                .map_err(|_| "No base branch. The remote default branch is unknown.".to_string())?;
+                .map_err(|_| missing())?;
             default
                 .symbolic_target()
                 .ok()
                 .flatten()
                 .and_then(|name| name.strip_prefix(&format!("refs/remotes/{remote}/")))
-                .ok_or("No base branch. The remote default branch is unknown.")?
+                .ok_or_else(missing)?
         }
     };
     let (name, tip) = [BranchType::Remote, BranchType::Local]
@@ -627,12 +657,12 @@ fn branch_tip(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid)
     Ok((name, tip))
 }
 
-fn branch_base(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid), String> {
+fn branch_base(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid), CompareError> {
     let (name, tip) = branch_tip(repo, recorded)?;
     let head = repo
         .head()
         .and_then(|head| head.peel_to_commit())
-        .map_err(|_| "HEAD has no commit yet.")?;
+        .map_err(|_| "HEAD has no commit yet.".to_string())?;
     let from = repo
         .merge_base(tip, head.id())
         .map_err(|_| format!("No common history between {name} and HEAD."))?;
@@ -774,7 +804,7 @@ fn compare_sync(
     endpoints: &Comparison,
     bases: &HashMap<PathBuf, String>,
     context: u32,
-) -> Result<ComparisonResult, String> {
+) -> Result<ComparisonResult, CompareError> {
     let repo = open_repo(root)?;
     let parse = |id: &str| {
         if id.len() != 40 {
@@ -1560,6 +1590,28 @@ mod tests {
     use std::path::Path;
 
     #[test]
+    fn unstage_before_first_commit_preserves_both_versions() {
+        let root = std::env::temp_dir().join(format!("oodi-unstage-{}", uuid::Uuid::new_v4()));
+        let repo = Repository::init(&root).unwrap();
+        let file = root.join("file");
+        fs::write(&file, "staged").unwrap();
+        git_stage_file_sync(&root, "file").unwrap();
+        fs::write(&file, "working").unwrap();
+        let status = git_status_sync(&root, true).unwrap();
+        assert!(status.head.commit_sha.is_empty());
+        assert_eq!(status.staged.len(), 1);
+        assert!(git_unstage_file_sync(&root, "file").is_err());
+        let entry = repo
+            .index()
+            .unwrap()
+            .get_path(Path::new("file"), 0)
+            .unwrap();
+        assert_eq!(repo.find_blob(entry.id).unwrap().content(), b"staged");
+        assert_eq!(fs::read(file).unwrap(), b"working");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn count_untracked_lines_matches_file_lines() {
         let root = std::env::temp_dir().join(format!("oodi-git-stats-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
@@ -2082,12 +2134,12 @@ mod tests {
         let result = compare(start.id(), resolved.id(), range(&start, &resolved).await.1).unwrap();
         assert!(result.includes_base);
         assert_eq!(result.diff.total_files, 2);
-        assert!(compare(start.id(), upstream.id(), None)
-            .unwrap_err()
-            .contains("rewritten"));
-        assert!(compare(start.id(), git2::Oid::ZERO_SHA1, None)
-            .unwrap_err()
-            .contains("missing"));
+        assert!(
+            matches!(compare(start.id(), upstream.id(), None), Err(super::CompareError::Failed(message)) if message.contains("rewritten"))
+        );
+        assert!(
+            matches!(compare(start.id(), git2::Oid::ZERO_SHA1, None), Err(super::CompareError::Failed(message)) if message.contains("missing"))
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -2158,8 +2210,13 @@ mod tests {
             )
         };
         let branch = |base| compare("branch_base", "worktree", base);
-        assert!(branch(None).unwrap_err().contains("No base"));
-        assert!(branch(Some("missing")).unwrap_err().contains("missing"));
+        assert!(matches!(
+            branch(None),
+            Err(super::CompareError::NoDefault(_))
+        ));
+        assert!(
+            matches!(branch(Some("missing")), Err(super::CompareError::Failed(message)) if message.contains("missing"))
+        );
         let result = branch(Some("main")).unwrap();
         assert_eq!(result.from, remote);
         assert_eq!(result.base, "origin/main");
@@ -2216,9 +2273,9 @@ mod tests {
         assert!(compare(&head, "HEAD", None).is_err());
         let unrelated = git(&["commit-tree", "HEAD^{tree}", "-m", "unrelated"]);
         git(&["branch", "other", &unrelated]);
-        assert!(branch(Some("other"))
-            .unwrap_err()
-            .contains("No common history"));
+        assert!(
+            matches!(branch(Some("other")), Err(super::CompareError::Failed(message)) if message.contains("No common history"))
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
