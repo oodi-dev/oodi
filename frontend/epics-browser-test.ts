@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
 import { pageHints, expectActionKeys, expectPageHints, expectEpicScrollClear, expectSectionRing, focusMatches, focusName, launchBrowser, poll, pressKey, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { checkTrashRefusal, deletionFixture, expectMoved } from './epic-delete-checks';
 import type { EpicView, SessionSnapshot, TaskView } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -79,6 +80,15 @@ const context = await browser.newContext({ viewport: { width: 1400, height: 900 
 const page = await context.newPage();
 try {
   const errors: string[] = [];
+  const deletes: number[] = [];
+  page.on('websocket', (socket) => {
+    if (new URL(socket.url()).pathname !== '/ws/control') return;
+    socket.on('framesent', ({ payload }) => {
+      if (typeof payload !== 'string' || !payload.includes('epic_action')) return;
+      const msg = JSON.parse(payload);
+      if (msg.type === 'epic_action' && msg.action.type === 'delete') deletes.push(msg.id);
+    });
+  });
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(`${url}/s/0`);
   await page.getByLabel('Access token').fill(token);
@@ -91,13 +101,21 @@ try {
   const dir = () => epic(page).then((e) => e!.dir!);
   const page1 = page.locator('[data-epic-page="1"]');
   /** The epic's system session, where compaction agents run and its docs window is. */
-  const systemSession = async () => {
+  const systemSession = async (epicId = 1) => {
     const sessions = await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       return useStore.getState().allSessions;
     });
-    const epicId: EpicView['id'] = 1;
     return (sessions as SessionSnapshot[]).find((s) => s.owner?.type === 'epic' && s.owner.id === epicId) ?? null;
+  };
+  const expectDetached = async (ids: number[]) => {
+    const tasks = await store<TaskView[]>(page, 'tasks');
+    assert.equal(ids.length, 2);
+    for (const id of ids) {
+      const task = tasks.find((t) => t.id === id);
+      assert.equal(task?.phase, 'canceled');
+      assert.equal(task?.epic, null);
+    }
   };
   const docsWindow = async () => (await systemSession())?.windows.find((w) => w.tag === 'docs');
   const pageEditor = page1.locator('[data-page-editor] .cm-content[data-native-editor]');
@@ -1454,6 +1472,8 @@ try {
     // d deletes after asking; selection and focus go to the neighbor.
     await press('k');
     await page.waitForURL(/\/epics\/3$/);
+    const folder = deletionFixture((await epic3())!);
+    const canceled = (await epic3Tasks()).map((t) => t.id);
     await press('d');
     await confirm.getByText('Delete E3?').waitFor();
     await press('y');
@@ -1462,6 +1482,9 @@ try {
     await settled(page);
     await page.locator('[data-epic-page="2"]').waitFor();
     assert(await focused('[data-epic-row="2"] button'), 'focus goes to the neighbor');
+    assert.deepEqual(deletes, [3]);
+    expectMoved(folder);
+    await expectDetached(canceled);
     await expectActionKeys(page);
 
     // p starts the planner once it has a repository, and g goes to its pane.
@@ -1697,13 +1720,32 @@ try {
     await shown.waitFor();
     await page.locator('[data-pages-view]').focus();
 
+    const folder = deletionFixture((await thisEpic())!);
+    const opened = await fetch(`${url}/api/epics/${id}/action`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'open_doc', doc: 'index.md' }),
+    });
+    assert.equal(opened.status, 200, await opened.text());
+    await settled(page);
+    const owned = await systemSession(id);
+    assert(owned);
+    await checkTrashRefusal(page, id, folder, ids, repo);
+    assert.equal((await systemSession(id))?.id, owned.id);
+
     // d deletes after asking, from a section too.
     await press('3');
+    await selectedTab('History');
+    assert(await focusIn(page, 'history'));
     await press('d');
     await confirm.getByText(`Delete E${id}?`).waitFor();
     await press('y');
     await poll(async () => !(await thisEpic()), { message: 'never deleted' });
     await shown.waitFor({ state: 'detached' });
+    assert.deepEqual(deletes, [3, id]);
+    expectMoved(folder);
+    await expectDetached(ids);
+    assert.equal(await systemSession(id), null);
   });
 
   await step("g goes to the planner's pane, else to its workspace's window", async () => {

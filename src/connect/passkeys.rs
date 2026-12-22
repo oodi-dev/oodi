@@ -267,7 +267,7 @@ impl Passkeys {
         self.room_for_one()?;
         if !self.redeem(code) {
             return Err(Refusal::unauthorized(
-                "This enrollment link was used or has expired. Ask for a new one.",
+                "This enrollment link was used or has expired. Run oodi connect-enroll on the machine for a new link.",
             ));
         }
         let (user_id, exclude) = {
@@ -490,7 +490,7 @@ impl Passkeys {
             return page(
                 "Add a passkey",
                 &format!(
-                    "<h1>Add a passkey for {hostname}</h1>\
+                    "<h1>Add an oodi passkey for {hostname}</h1>\
                      <p>No passkey is enrolled on this machine yet. Open the enrollment link \
                      that <code>oodi connect</code> printed, or make a new one on the machine: \
                      run <code>oodi connect-enroll</code>, or use Settings → Connect → Add a \
@@ -501,7 +501,7 @@ impl Passkeys {
         page(
             "Sign in",
             &format!(
-                "<h1>Sign in to {hostname}</h1>\
+                "<h1>Sign in to oodi on {hostname}</h1>\
                  <p>Use a passkey enrolled on this machine.</p>\
                  <button id=\"login\" type=\"button\">Sign in with a passkey</button>"
             ),
@@ -512,7 +512,7 @@ impl Passkeys {
         page(
             "Add a passkey",
             &format!(
-                "<h1>Add a passkey for {}</h1>\
+                "<h1>Add an oodi passkey for {}</h1>\
                  <p>The passkey you create here signs this browser in to a shell on that \
                  machine. Continue only if you asked for this link.</p>\
                  <button id=\"enroll\" type=\"button\">Create a passkey</button>",
@@ -633,19 +633,7 @@ pub(crate) fn page_with(title: &str, main: &str, body: &str) -> Response {
         .into_response()
 }
 
-const STYLE: &str = "body{font:16px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;\
-    display:grid;place-items:center;background:#f6f5f2;color:#222}\
-    @media (prefers-color-scheme:dark){body{background:#17171a;color:#e8e8e8}}\
-    main{max-width:26rem;padding:1.5rem}h1{font-size:1.4rem;margin:0 0 .5rem}\
-    button,.button{font:inherit;padding:.6rem 1.1rem;border-radius:.5rem;border:1px solid #3b6fd8;\
-    background:#3b6fd8;color:#fff;cursor:pointer}button:disabled{opacity:.6}\
-    .button{display:inline-block;text-decoration:none}\
-    button.secondary{background:transparent;color:inherit;border-color:#8888}\
-    [role=alert]{border-left:3px solid #d33;padding-left:.7rem}\
-    #status{min-height:1.5em;opacity:.8}code{font-size:.9em}\
-    label{display:block;margin:0 0 .8rem}input{display:block;width:100%;box-sizing:border-box;\
-    font:inherit;margin-top:.25rem;padding:.45rem .6rem;border-radius:.4rem;border:1px solid #8888;\
-    background:transparent;color:inherit}[hidden]{display:none}";
+pub(crate) const STYLE: &str = include_str!("entry.css");
 
 /// Paths a relayed browser reaches before signing in.
 pub fn public_route(method: &axum::http::Method, path: &str) -> bool {

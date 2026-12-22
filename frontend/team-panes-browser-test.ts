@@ -316,8 +316,14 @@ try {
     const row = ada.locator(`[data-blocked-agent="${pane}"]`);
     await row.getByText('Run the tests?').waitFor();
     await row.getByText('Bob').waitFor();
+    await ada.goto(`${url}/live`);
+    const live = ada.locator(`[data-agent-row="${pane}"]`);
+    await live.getByText('Bob').waitFor();
+    await live.getByText('Run the tests?').waitFor();
     assert((await bob.request.delete(status)).ok());
-    await row.waitFor({ state: 'detached' });
+    await live.waitFor({ state: 'detached' });
+    await ada.goto(`${url}/needs-you`);
+    await ada.getByText('Nothing needs you').waitFor();
     await ada.goto(`${url}/s/0`);
   });
 
