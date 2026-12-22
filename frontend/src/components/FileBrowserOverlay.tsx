@@ -908,7 +908,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   const nothingFocused = !focusedEntry && !focusedResult && (searchMode !== 'off' || !isLoading);
 
   // Auto-preview focused entry (file, directory, or search result). Depend on
-  // the entry, not the list: every filter key makes a new list, and clearing
+  // the entry, not the filtered list: every key makes a new one, and clearing
   // the preview on each one makes React throw after 50 fast keys.
   useEffect(() => {
     if (nothingFocused) clearPreview();
@@ -922,6 +922,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     nothingFocused,
     focusedEntry,
     focusedResult,
+    entries, // A new listing clears the preview, even of a search result.
     currentPath,
     treeDepth,
     searchMode,

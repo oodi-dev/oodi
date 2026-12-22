@@ -450,6 +450,52 @@ try {
     await list.getByText('Only dotfiles here. Press . to show them.').waitFor();
   });
 
+  await step('a late listing keeps the preview of the focused search result', async () => {
+    const late = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    late.on('pageerror', (error) => errors.push(error.message));
+    let release: (() => void) | undefined;
+    await late.routeWebSocket(/\/ws\/files$/, (socket) => {
+      const server = socket.connectToServer();
+      let heldId: string | undefined;
+      socket.onMessage((message) => {
+        const { id, type } = JSON.parse(message.toString());
+        if (type === 'list_dir') heldId ??= id;
+        server.send(message);
+      });
+      server.onMessage((message) => {
+        if (heldId && JSON.parse(message.toString()).id === heldId) release = () => socket.send(message);
+        else socket.send(message);
+      });
+    });
+    await late.goto(`${url}/s/${encodeURIComponent(session.name)}`);
+    await late.getByLabel('Access token').fill(token);
+    await late.getByRole('button', { name: 'Connect', exact: true }).click();
+    await late.locator('[data-pane-terminal]').first().click();
+    await settled(late);
+    await late.keyboard.press('Control+a');
+    await late.keyboard.press('f');
+    const sendLate = await poll(() => release);
+    await settled(late);
+    await late.keyboard.press('f');
+    await late.getByPlaceholder('Search files…').fill('alpha');
+    const result = late.getByRole('group', { name: 'Search results' }).locator('[data-index="0"]');
+    await result.getByText('alpha.txt').waitFor();
+    // The preview says Loading until the listing arrives, even with the file read.
+    await waitForAsync(late, async () => {
+      const { useFileStore } = await import('/src/state/fileStore.ts' as string);
+      return !!useFileStore.getState().fileContent?.content.includes('alpha body');
+    });
+    sendLate();
+    await waitForAsync(late, async () => {
+      const { useFileStore } = await import('/src/state/fileStore.ts' as string);
+      return useFileStore.getState().entries.length > 0;
+    });
+    await settled(late);
+    await late.locator('.file-preview-content').getByText('alpha body').waitFor({ timeout: 5000 });
+    assert.match(await result.innerText(), /alpha\.txt/);
+    await late.close();
+  });
+
   await step('touch search wraps and ignores a late partial result', async () => {
     const touch = await browser.newPage({
       hasTouch: true,
