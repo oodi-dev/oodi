@@ -1512,6 +1512,12 @@ export function TasksView({
         navigate(taskPath(last.id), { replace: true });
         return;
       }
+      // A missing reference hands focus to the filter.
+      if (inReference) {
+        if (narrow) setCursorId(null);
+        setSelectedId(null, true);
+        return;
+      }
       const at = last.ids.indexOf(last.id);
       const first = (ids: number[]) =>
         ids.map((id) => visible.find((task) => task.id === id)).find((task) => task !== undefined);

@@ -597,23 +597,22 @@ function MemberPages({ route, send, request }: Props) {
   // A link's list (`/needs-you?filter=E3`) shows every match, whatever the timeline's day or the folds hide.
   const linkFolds = (view === 'needs-you' && taskQuery.link?.folds) || null;
   const tasksLayout = linkFolds ? 'list' : storedLayout;
-  const { key: locationKey, pathname, search } = useLocation();
+  const { key: locationKey, pathname, search, state } = useLocation();
+  const returnKey = typeof state?.pageReturnKey === 'string' ? state.pageReturnKey : locationKey;
   const linkedFilter = open ? new URLSearchParams(search).get('filter') : null;
   const [returns] = useState(() => new PageReturns());
   const traversal = useNavigationType() === 'POP';
   // Saving another link during this visit must not make it a new arrival.
-  const restored = useMemo(
-    () => (open && traversal ? returns.get(locationKey) : undefined),
-    [open, traversal, returns, locationKey],
-  );
+  const entry = useMemo(() => (open ? returns.get(returnKey) : undefined), [open, returns, returnKey]);
+  const restored = traversal ? entry : undefined;
   // A traversal can come from another detail in the same mounted list.
   // Initialize that list again only on arrival at a remembered entry.
   const [visit, setVisit] = useState({ entry: restored, generation: 0 });
   if (visit.entry !== restored) {
     setVisit({ entry: restored, generation: visit.generation + (restored ? 1 : 0) });
   }
-  const leaving = useRef({ key: locationKey, query: taskQuery, state: {} as PageReturn, restored });
-  leaving.current = { ...leaving.current, key: locationKey, query: taskQuery, restored };
+  const leaving = useRef({ key: returnKey, query: taskQuery, state: {} as PageReturn, entry });
+  leaving.current = { ...leaving.current, key: returnKey, query: taskQuery, entry };
   useLayoutEffect(() => {
     if (!open) return;
     const saved = isTasksPage(view) ? restored?.query : undefined;
@@ -871,6 +870,11 @@ function MemberPages({ route, send, request }: Props) {
     // A nav item keeping focus would take the view's keys.
     dialogRef.current?.focus();
   };
+  // Clearing a vanished detail replaces the URL. Keep its list's lookup key across that replacement.
+  const selectionOptions = useCallback((id: number | null, replace: boolean) => {
+    const { key, entry } = leaving.current;
+    return replace && id === null && entry ? { replace, state: { pageReturnKey: key } } : { replace };
+  }, []);
   // Selecting a task is a step in history; moving through the list with keys replaces it.
   // Needs you keeps its own paths, so its nav item stays selected.
   const selectTask = useCallback(
@@ -879,22 +883,23 @@ function MemberPages({ route, send, request }: Props) {
       const needs = view === 'needs-you';
       const path = id === null ? pagePath(needs ? 'needs-you' : 'tasks') : needs ? needsYouPath(id) : taskPath(id);
       // A linked list keeps its filter through its details.
-      navigate(needs && linkedFilter !== null ? path + search : path, { replace });
+      navigate(needs && linkedFilter !== null ? path + search : path, selectionOptions(id, replace));
     },
-    [taskId, view, linkedFilter, search, navigate],
+    [taskId, view, linkedFilter, search, navigate, selectionOptions],
   );
   const selectEpic = useCallback(
     (id: number | null, replace = false) => {
-      if (id !== epicId) navigate(id === null ? pagePath('epics') : epicPath(id), { replace });
+      if (id !== epicId) navigate(id === null ? pagePath('epics') : epicPath(id), selectionOptions(id, replace));
     },
-    [epicId, navigate],
+    [epicId, navigate, selectionOptions],
   );
 
   const selectWorkspace = useCallback(
     (id: number | null, replace = false) => {
-      if (id !== workspaceId) navigate(id === null ? pagePath('workspaces') : workspacePath(id), { replace });
+      if (id !== workspaceId)
+        navigate(id === null ? pagePath('workspaces') : workspacePath(id), selectionOptions(id, replace));
     },
-    [workspaceId, navigate],
+    [workspaceId, navigate, selectionOptions],
   );
 
   const changeTasksLayout = (layout: TasksLayout) => {
@@ -1108,13 +1113,13 @@ function MemberPages({ route, send, request }: Props) {
       },
       keep: (state) => {
         leaving.current.state = state;
-        const { restored, query } = leaving.current;
-        if (restored) {
-          restored.state = state;
-          if (isTasksPage(view)) restored.query = query;
+        const { entry, query } = leaving.current;
+        if (entry) {
+          entry.state = state;
+          if (isTasksPage(view)) entry.query = query;
         }
       },
-      restored: () => leaving.current.restored?.state,
+      restored: () => leaving.current.entry?.state,
     }),
     [view, navigate, returns],
   );

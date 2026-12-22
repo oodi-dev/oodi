@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { TaskView, Workspace } from './src/generated/protocol';
+import type { EpicView, TaskView, Workspace } from './src/generated/protocol';
 import {
   pageHints,
   expectPageHints,
@@ -540,6 +540,36 @@ try {
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
     });
 
+    if (kind === 'epic') await step('returning after a task row disappears preserves history', async () => {
+      await page.locator('[data-task-group-toggle="draft"]').click();
+      await filter.fill('Plan');
+      const link = page.locator(`[data-task-row][data-page-section-focus] [data-task-epic-badge="${beta}"]`);
+      await link.click();
+      await page.waitForURL(`**/epics/${beta}`);
+      await page.goBack();
+      await settled(page);
+      assert(await focusMatches(page, `[data-task-epic-badge="${beta}"]`));
+      await page.evaluate(async (beta) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const state = useStore.getState();
+        state.setTasks(state.tasks.filter((task: TaskView) => task.epic !== beta));
+      }, beta);
+      await settled(page);
+      assert.equal(new URL(page.url()).pathname, '/tasks', 'removal opened a neighbor');
+      assert(await focusMatches(page, '[data-page-filter] input'));
+      await page.goForward();
+      await settled(page);
+      assert.equal(new URL(page.url()).pathname, `/epics/${beta}`);
+      await page.goBack();
+      await settled(page);
+      assert.equal(await filter.inputValue(), 'Plan');
+      assert.equal(await page.locator('[data-task-row]').count(), 1);
+      assert(await focusMatches(page, '[data-page-filter] input'));
+      await page.goForward();
+      await settled(page);
+      assert.equal(new URL(page.url()).pathname, `/epics/${beta}`);
+    });
+
     if (kind === 'workspace') await step('returning to a regrouped or removed workspace reference', async () => {
       await page.setViewportSize(desktop);
       await page.goto(`${url}/workspaces/${alpha}`);
@@ -591,6 +621,48 @@ try {
         await page.waitForURL('**/tasks/1');
         await settled(page);
       }
+    });
+
+    await step(`a selected ${kind} disappears with its reference focused`, async () => {
+      await page.goto(`${url}${list}/${beta}`);
+      await page.locator(`[data-${kind}-row="${beta}"]`).waitFor();
+      await filter.fill('a');
+      await page.evaluate(async ({ kind, beta }) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const state = useStore.getState();
+        if (kind === 'epic') {
+          state.setTasks(state.tasks.map((task: TaskView) =>
+            task.epic === beta ? { ...task, phase: 'ready', readiness: 'closed' } : task,
+          ));
+        } else {
+          state.setWorkspaces(state.workspaces.map((ws: Workspace) =>
+            ws.id === beta ? { ...ws, owner: { task: 1 } } : ws,
+          ));
+        }
+      }, { kind, beta });
+      const link = `[data-${kind}-row="${beta}"] [data-reference]`;
+      const destination = kind === 'epic' ? `/needs-you?filter=E${beta}` : '/tasks/1';
+      await page.locator(link).click();
+      await page.waitForURL(`${url}${destination}`);
+      await page.goBack();
+      await settled(page);
+      assert(await focusMatches(page, link));
+      await page.evaluate(async ({ kind, beta }) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const state = useStore.getState();
+        if (kind === 'epic') state.setEpics(state.epics.filter((epic: EpicView) => epic.id !== beta));
+        else state.setWorkspaces(state.workspaces.filter((ws: Workspace) => ws.id !== beta));
+      }, { kind, beta });
+      await settled(page);
+      assert.equal(new URL(page.url()).pathname, list, 'removal opened a neighbor');
+      assert(await focusMatches(page, '[data-page-filter] input'));
+      await page.goForward();
+      await settled(page);
+      assert.equal(page.url(), `${url}${destination}`);
+      await page.goBack();
+      await settled(page);
+      assert.equal(await filter.inputValue(), 'a');
+      assert(await focusMatches(page, '[data-page-filter] input'));
     });
 
     if (kind === 'epic') await step('live task changes keep epic keyboard targets reachable', async () => {

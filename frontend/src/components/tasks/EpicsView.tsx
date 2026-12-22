@@ -867,6 +867,10 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     const last = seen.current;
     seen.current = selected ? { id: selected.id, ids: ordered.map((epic) => epic.id) } : null;
     if (!last || !epicsLoaded || epics.some((epic) => epic.id === last.id)) return;
+    if (inReference) {
+      onSelect(null, true);
+      return;
+    }
     const at = last.ids.indexOf(last.id);
     const listed = (id: number) => ordered.find((epic) => epic.id === id);
     const neighbor =
@@ -886,7 +890,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         if (to) focusSection(to);
       }),
     );
-  }, [selected, ordered, epics, epicsLoaded, onSelect]);
+  }, [selected, ordered, inReference, epics, epicsLoaded, onSelect]);
 
   // A focused element in the epic that went away (a task row moving to another group) hands focus to its section.
   const lastFocus = useRef<{ el: Element; section: string } | null>(null);

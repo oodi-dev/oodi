@@ -802,6 +802,11 @@ edits it. Restore focus once after the query renders, matching the section,
 row ID and link destination. If the link disappears, Enter on the restored
 row opens that row even when a different detail is selected.
 
+If a focused reference loses its whole row, hand focus to the list filter.
+When its selected detail also disappears, replace the detail URL with the
+list URL. Carry only the lookup key in router state (`pageReturnKey`) so the
+next visit can still find the record.
+
 An epic's count comes from `needsYouByEpic`, over the same items as Needs you
 with the filter `E<id>`: its tasks and its planner's request. An `E` number
 matches only the epic, so the two agree. The count opens

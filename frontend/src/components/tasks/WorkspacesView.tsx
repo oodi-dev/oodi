@@ -734,6 +734,10 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     const last = seen.current;
     seen.current = selected ? { id: selected.id, ids: ordered.map((ws) => ws.id) } : null;
     if (!last || workspaces.some((ws) => ws.id === last.id)) return;
+    if (inReference) {
+      onSelect(null, true);
+      return;
+    }
     const at = last.ids.indexOf(last.id);
     const listed = (id: number) => ordered.find((ws) => ws.id === id);
     const neighbor =
@@ -753,7 +757,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
         if (to) focusSection(to);
       }),
     );
-  }, [selected, ordered, workspaces, onSelect]);
+  }, [selected, ordered, inReference, workspaces, onSelect]);
 
   const blockedPanes = windows
     .find((w) => w.id === selected?.window_id)
