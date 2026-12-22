@@ -388,6 +388,7 @@ try {
 
   await step('a real empty folder still says so', async () => {
     await focus('zz-empty');
+    await previewShows('Empty directory', ['No visible entries']);
     await page.keyboard.press('l');
     await list.getByText('Empty directory. Press a to add a file.').waitFor();
     assert.equal(await list.getByText(/match/).count(), 0);
@@ -397,6 +398,7 @@ try {
   await step('a folder of dotfiles says how to show them', async () => {
     await page.keyboard.press('h');
     await focus('zz-hidden');
+    await previewShows('No visible entries', ['Empty directory']);
     await page.keyboard.press('l');
     await list.getByText('Only dotfiles here. Press . to show them.').waitFor();
     await page.keyboard.press('.');

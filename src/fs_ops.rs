@@ -370,6 +370,7 @@ async fn build_tree_node(
         )
     })
     .await?;
+    let total = entries.len();
     entries.retain(|(name, _)| !name.starts_with('.'));
 
     entries.sort_by(|a, b| match (a.1, b.1) {
@@ -378,8 +379,8 @@ async fn build_tree_node(
         _ => a.0.to_lowercase().cmp(&b.0.to_lowercase()),
     });
 
-    let truncated = entries.len() > max_items;
-    let entries: Vec<_> = entries.into_iter().take(max_items).collect();
+    entries.truncate(max_items);
+    let truncated = entries.len() < total;
 
     let mut children = Vec::new();
     for (entry_name, is_dir) in entries {
@@ -733,6 +734,17 @@ mod create_entry_tests {
         );
         let error = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "private");
         assert_eq!(directory_error(error), "Permission denied");
+    }
+
+    #[tokio::test]
+    async fn preview_distinguishes_hidden_entries_from_an_empty_folder() {
+        let dir = TempDir::new();
+        let empty = list_tree(&dir.0, ".", 1, 20).await.unwrap();
+        assert!(!empty.truncated);
+        std::fs::write(dir.0.join(".hidden"), "").unwrap();
+        let hidden = list_tree(&dir.0, ".", 1, 20).await.unwrap();
+        assert!(hidden.truncated);
+        assert!(hidden.children.unwrap().is_empty());
     }
 
     #[tokio::test]
