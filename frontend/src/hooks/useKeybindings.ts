@@ -7,6 +7,7 @@ import {
   findPaneState,
   nativeEditorInput,
   nativeEditorOver,
+  paneSurface,
   useStore,
 } from '../state/store';
 import { dispatchKey } from '../lib/paneTerminal';
@@ -102,22 +103,24 @@ function sendPrefix(sessionId: string, p: ParsedKey, send: (msg: ClientMessage) 
   const keys = prefixNvimKeys(p);
   if (keys && useStore.getState().nvimOpen && sendToNvim(keys)) return;
   const state = useStore.getState();
-  const { getActivePaneId, browserOpen, browserPaneId, vscodeOpen, vscodePaneId } = state;
-  const paneId = getActivePaneId(sessionId);
-  if (nativeEditorOver(state, paneId)) {
+  const paneId = state.getActivePaneId(sessionId);
+  const surface = paneSurface(state, paneId);
+  if (surface === 'native') {
     const input = nativeEditorInput(paneId!);
     if (input) forwardPrefix(input, p);
     return;
   }
   // The terminal under a chat is its host's.
-  if (chatOver(state, paneId)) {
+  if (surface === 'chat') {
     const input = chatInput(paneId!);
     if (input) forwardPrefix(input, p);
     return;
   }
-  // The browser or VS Code covers this pane's terminal, which mustn't get its keys.
-  if (browserOpen && paneId === browserPaneId) return sendPrefixToBrowser(p);
-  if (vscodeOpen && paneId === vscodePaneId) return sendPrefixToVscode(p);
+  // They cover this pane's terminal, which mustn't get their keys.
+  if (surface === 'browser') return sendPrefixToBrowser(p);
+  if (surface === 'vscode') return sendPrefixToVscode(p);
+  // Its failure card has focus.
+  if (surface === 'neovim') return;
   const text = prefixBytes(p);
   if (paneId && text) send({ type: 'write_pane_input', session_id: sessionId, pane_id: paneId, text });
 }

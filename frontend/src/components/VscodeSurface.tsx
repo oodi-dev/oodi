@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
-import { Center } from '@astryxdesign/core/Center';
 import { Code } from '@astryxdesign/core/Code';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
-import { Spinner } from '@astryxdesign/core/Spinner';
 import type { VscodeStatus } from '../generated/protocol';
 import { ClientConfig, LayoutRect } from '../state/types';
 import { recentWindowsCover, useStore } from '../state/store';
@@ -15,6 +13,7 @@ import { activeLineColor } from '../lib/astryx-theme';
 import { ZOOMED_Z, surfaceRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import { DOUBLE_ESC_MS } from './NvimSurface';
+import { SERVER_UNREACHABLE, SurfaceStatus } from './SurfaceStatus';
 import { isDesktopApp } from '../lib/desktopApp';
 import { IS_MAC } from '../lib/nvimKeys';
 import type { ParsedKey } from '../lib/prefixKey';
@@ -69,6 +68,11 @@ const isTerminalPaste = (e: KeyboardEvent) =>
   !e.altKey &&
   !e.shiftKey &&
   !!(e.target as Element).classList?.contains('xterm-helper-textarea');
+
+const readStatus = (request: Promise<Response>): Promise<VscodeStatus> =>
+  request
+    .then((r) => r.json() as Promise<VscodeStatus>)
+    .catch(() => ({ state: 'error', message: SERVER_UNREACHABLE }) as const);
 
 /** VS Code (`/vscode/`, proxied by the backend), pinned over a pane like the Neovim surface. */
 export function VscodeSurface({
@@ -140,10 +144,7 @@ export function VscodeSurface({
     if (!open || ready) return;
     let cancelled = false;
     setStatus(null);
-    fetch('/api/vscode')
-      .then((r) => r.json() as Promise<VscodeStatus>)
-      .catch((e: unknown) => ({ state: 'error', message: String(e) }) as const)
-      .then((s) => !cancelled && setStatus(s));
+    void readStatus(fetch('/api/vscode')).then((s) => !cancelled && setStatus(s));
     return () => {
       cancelled = true;
     };
@@ -151,10 +152,7 @@ export function VscodeSurface({
   }, [open, attempt]);
   const acceptLicense = () => {
     setStatus(null);
-    fetch('/api/vscode/license', { method: 'POST' })
-      .then((r) => r.json() as Promise<VscodeStatus>)
-      .catch((e: unknown) => ({ state: 'error', message: String(e) }) as const)
-      .then(setStatus);
+    void readStatus(fetch('/api/vscode/license', { method: 'POST' })).then(setStatus);
   };
   const close = () => useStore.getState().setVscodeOpen(false);
 
@@ -295,8 +293,17 @@ export function VscodeSurface({
         />
       )}
       {!loaded && (
-        <Center className="absolute inset-0 bg-body/90">
-          {status?.state === 'license' ? (
+        <SurfaceStatus
+          surface="vscode"
+          loading="Starting VS Code…"
+          failure={status?.state === 'error' ? { title: "VS Code didn't start", message: status.message } : null}
+          focused={focused && visible && !modalOpen}
+          paneActive={focused}
+          onActivate={onActivate}
+          onRetry={() => setAttempt((a) => a + 1)}
+          onClose={close}
+        >
+          {status?.state === 'license' && (
             <Card padding={4} elevation="high" maxWidth={480}>
               <VStack gap={3} hAlign="start">
                 <VStack gap={1}>
@@ -319,25 +326,8 @@ export function VscodeSurface({
                 </HStack>
               </VStack>
             </Card>
-          ) : status?.state === 'error' ? (
-            <Card padding={4} elevation="high" maxWidth={560}>
-              <VStack gap={3} hAlign="start">
-                <VStack gap={1}>
-                  <Text weight="semibold">VS Code didn't start</Text>
-                  <Text color="secondary" className="whitespace-pre-wrap">
-                    {status.message}
-                  </Text>
-                </VStack>
-                <HStack gap={2} vAlign="center">
-                  <Button label="Retry" variant="primary" onClick={() => setAttempt((a) => a + 1)} />
-                  <Button label="Close" onClick={close} />
-                </HStack>
-              </VStack>
-            </Card>
-          ) : (
-            <Spinner size="xl" label="Starting VS Code…" />
           )}
-        </Center>
+        </SurfaceStatus>
       )}
     </div>
   );

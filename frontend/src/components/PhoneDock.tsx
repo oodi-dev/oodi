@@ -13,19 +13,20 @@ import {
   Menu,
   Search,
 } from 'lucide-react';
-import { useStore, type FileBrowserMode } from '../state/store';
+import { paneSurface, useStore, type FileBrowserMode } from '../state/store';
 import { AGENT_SHAPE, agentGroup } from '../lib/agentGroups';
 import { shapeDot } from '../lib/stateShapes';
 import { getAnimations } from '../state/configDefaults';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { newChat } from '../lib/chat/agents';
 import { openFileBrowserFiles } from '../lib/openFileBrowserFiles';
+import { hideLabel, hideSurface } from '../lib/hideSurface';
 import { computeRectsAndDividers, paneIdsInOrder } from '../state/layout';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { useNavigate } from 'react-router-dom';
 import { lastPagePath } from '../lib/views';
 import { runAction } from '../hooks/useKeybindings';
-import { editorButton } from './EditorIcon';
+import { editorButton, surfaceIcon } from './EditorIcon';
 import { ChatMenu, useChatMenuState } from './ChatMenu';
 import { TailscaleButton } from './TailscaleButton';
 import { MultipassButton } from './MultipassButton';
@@ -116,6 +117,12 @@ function PhoneDock({
   const chatMenu = useChatMenuState(session);
   const recentWindowsOpen = useStore((state) => state.recentWindowsOpen);
   const win = session?.windows[session.active_window];
+  const shownPaneId = win?.zoomed_pane ?? win?.panes[win.active_pane]?.id;
+  // The editor or browser over the pane. Its chat has a menu.
+  const covering = useStore((state) => {
+    const surface = paneSurface(state, shownPaneId);
+    return surface === 'chat' ? null : surface;
+  });
   const dockRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<ReturnType<typeof fitToolbar>>();
@@ -302,9 +309,21 @@ function PhoneDock({
   const tools = [
     action('Git mode', <GitBranch />, () => openFiles('git')),
     action('File browser', <FolderOpen />, () => openFiles('files')),
-    action(editor.label, editor.icon, () =>
-      open(() => runAction('editor', sessionId, send, (name) => navigate(`/s/${encodeURIComponent(name)}`))),
-    ),
+    // One button for whatever covers the pane, so the dock and the panes keep their size.
+    <IconButton
+      key="Editor"
+      label={covering ? hideLabel(covering) : editor.label}
+      variant={covering ? 'secondary' : 'ghost'}
+      size="lg"
+      icon={covering ? surfaceIcon(covering) : editor.icon}
+      aria-pressed={covering !== null}
+      onClick={() =>
+        open(() => {
+          if (covering && shownPaneId) hideSurface(covering, shownPaneId, send);
+          else runAction('editor', sessionId, send, (name) => navigate(`/s/${encodeURIComponent(name)}`));
+        })
+      }
+    />,
     (chatMenu.hasChat || chatMenu.agents.length > 0) && (
       <ChatMenu
         key="Chat"

@@ -50,7 +50,7 @@ terminals and what runs in them stop; the next start opens a fresh shell
 without their history. Hot exit keeps unsaved edits in the browser, so they
 come back at the next start only in the browser that made them; VS Code for
 the web auto-saves after a delay by default (`files.autoSave`). The UI's two
-routes, `shut-down-vscode` and the status bar's **Shut down**, ask first and
+routes, `shut-down-vscode` and the editor menu's **Shut down VS Code**, ask first and
 say this (`lib/shutDownVscode.ts`). The action asks only if `/api/editors`
 says VS Code runs; otherwise the server's "VS Code isn't running" error
 stands. The CLI, REST API, and MCP don't ask.

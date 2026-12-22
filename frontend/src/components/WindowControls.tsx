@@ -6,10 +6,11 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
 import { Activity, Cast, Ellipsis, FolderOpen, GitBranch, Globe } from 'lucide-react';
 import { dotVariant } from '../lib/notifications';
-import { useStore, type FileBrowserMode } from '../state/store';
+import { paneEditor, paneSurface, useStore, type FileBrowserMode } from '../state/store';
 import { sortWindows, WINDOW_MRU_EVENT } from '../state/windowMru';
 import { getAnimations, getWindowSort } from '../state/configDefaults';
 import { openFileBrowserFiles } from '../lib/openFileBrowserFiles';
+import { hideLabel, hideSurface } from '../lib/hideSurface';
 import { confirmShutDownVscode } from '../lib/shutDownVscode';
 import type { ClientMessage } from '../protocol/messages';
 import type { SessionSnapshot } from '../generated/protocol';
@@ -164,6 +165,15 @@ export function WindowTools({
     state().setFileBrowserOpen(false);
     runAction('editor', session.id, send, toSession);
   };
+  const paneId = activeWindow?.zoomed_pane ?? pane?.id;
+  const shownEditor = useStore((state) => paneEditor(state, paneId));
+  const browserShown = useStore((state) => paneSurface(state, paneId) === 'browser');
+  const hideEditor = () => {
+    closeModals();
+    state().setFileBrowserOpen(false);
+    if (shownEditor && paneId) hideSurface(shownEditor, paneId, send);
+  };
+  const browserLabel = browserShown ? hideLabel('browser') : 'Browser';
   const toggleBrowser = () => {
     closeModals();
     state().setFileBrowserOpen(false);
@@ -192,8 +202,13 @@ export function WindowTools({
         hasChevron={false}
         renderTrigger={(props) => <IconButton label="Tools" variant="ghost" size="sm" icon={<Ellipsis />} {...props} />}
         items={[
-          { label: editorLabel.label, icon: editorLabel.icon, onClick: toggleEditor },
-          ...(config?.browser ? [{ label: 'Browser', icon: <Globe />, onClick: toggleBrowser }] : []),
+          ...(shownEditor
+            ? [{ label: hideLabel(shownEditor), icon: editorButton(shownEditor).icon, onClick: hideEditor }]
+            : []),
+          ...(shownEditor === editor
+            ? []
+            : [{ label: editorLabel.label, icon: editorLabel.icon, onClick: toggleEditor }]),
+          ...(config?.browser ? [{ label: browserLabel, icon: <Globe />, onClick: toggleBrowser }] : []),
           ...chatMenuItems(chat, true),
           { label: 'File browser', icon: <FolderOpen />, onClick: () => openFiles('files') },
           { label: 'Git mode', icon: <GitBranch />, onClick: () => openFiles('git') },
@@ -210,19 +225,21 @@ export function WindowTools({
     <>
       {editor === 'pane' || editor === 'native' ? (
         <IconButton
-          label={editorLabel.label}
-          tooltip={editorLabel.label}
-          variant="ghost"
+          label={shownEditor ? hideLabel(shownEditor) : editorLabel.label}
+          tooltip={shownEditor ? hideLabel(shownEditor) : editorLabel.label}
+          variant={shownEditor ? 'secondary' : 'ghost'}
           size="sm"
-          icon={editorLabel.icon}
-          onClick={toggleEditor}
+          icon={shownEditor ? editorButton(shownEditor).icon : editorLabel.icon}
+          aria-pressed={shownEditor !== null}
+          onClick={shownEditor ? hideEditor : toggleEditor}
         />
       ) : (
         <EditorMenu
           key={editor}
           editor={editor}
-          paneId={activeWindow?.zoomed_pane ?? pane?.id}
+          shown={shownEditor}
           onToggle={toggleEditor}
+          onHide={hideEditor}
           onShutDown={() =>
             editor === 'vscode' ? confirmShutDownVscode(send) : send({ type: 'shut_down_editor', editor })
           }
@@ -230,11 +247,12 @@ export function WindowTools({
       )}
       {config?.browser && (
         <IconButton
-          label="Browser"
-          tooltip="Browser"
-          variant="ghost"
+          label={browserLabel}
+          tooltip={browserLabel}
+          variant={browserShown ? 'secondary' : 'ghost'}
           size="sm"
           icon={<Globe />}
+          aria-pressed={browserShown}
           onClick={toggleBrowser}
         />
       )}

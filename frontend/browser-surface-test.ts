@@ -529,7 +529,7 @@ try {
       10_000,
     );
     await painted(page);
-    assert(!(await page.evaluate(() => document.body.textContent?.includes("The browser isn't running"))));
+    assert(!(await page.evaluate(() => document.querySelector('[data-surface-status]') !== null)));
   };
   const processes = Bun.spawnSync(['ps', '-axo', 'pid=,command=']).stdout.toString().split('\n');
   const root = process.env.OODI_TEST_CONFIG_HOME!;

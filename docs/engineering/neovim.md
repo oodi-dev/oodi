@@ -18,7 +18,7 @@ grid cells it already sent to other UIs: each attach first attaches and detaches
 without `ext_multigrid`, which frees those grids so the real attach gets them in full. Each time the
 surface is opened or moved, it sets Neovim's global cwd to its pane's. When Neovim exits
 with status 0 (`:q`), the backend sends close code 1000 and the surface closes; a
-crash or any other close shows a restart prompt. If the socket file disappears
+crash or any other close shows a failure with **Retry** (see [Failures](#failures)). If the socket file disappears
 while Neovim runs, the backend has it listen again over the `--embed` channel. Neovim enables `ext_*` features only if every
 attached UI supports them, sizes the grid to the smallest UI, and defers
 non-fast requests (including `nvim_ui_attach`) while blocked at a prompt.
@@ -95,7 +95,7 @@ and broadcasts `open_nvim` to show the surface; otherwise, or outside oodi, it
 execs `$EDITOR`.
 `ClientConfig.editors` lists the editors the server can run (`nvim::available`,
 `vscode::available`); the status bar shows a button for the configured
-one, and the unbound `editor-native`/`editor-neovim`/`editor-vscode` actions toggle
+one, or for another editor that covers the pane (`paneEditor`), and the unbound `editor-native`/`editor-neovim`/`editor-vscode` actions toggle
 one regardless of `editor`. A built-in editor's button opens a menu to show or
 hide it or shut its server down (`shut_down_editor`, also the unbound
 `shut-down-neovim`/`shut-down-vscode` actions; Neovim refuses with unsaved
@@ -104,3 +104,23 @@ surface on `editor_shut_down` (VS Code's iframe remounts, `vscodeEpoch`).
 VS Code's last shutdown is resent by id on connect and lag, so tabs that missed
 it close the surface too, and until `GET /api/vscode` starts it again, proxied
 requests from iframes still open get 503 rather than restarting it.
+
+## Failures
+
+`paneSurface` in `state/store.tsx` says what this tab shows over a pane, and
+every toggle, the key bar and the prefix key read it. Toggles say **Hide …**
+with `aria-pressed`. A built-in editor's menu button keeps the editor's name,
+since it opens a menu. `hideSurface` hides without shutting anything down.
+Phones have one button for whichever editor or browser covers the pane, so
+showing one never changes the dock's height.
+
+Neovim, VS Code, and the browser share `SurfaceStatus.tsx` for starting and
+failing. The title says "didn't start" until the program has answered once,
+then "disconnected". The server's error is a plain sentence on its first line,
+with the program's output on the lines after it. In a short pane the text
+scrolls (Up and Down do too) and **Retry** and **Close** stay in view.
+
+A failure focuses **Retry** only while its pane is active, nothing modal is
+open, and no address is being typed. Using it from another pane selects its
+pane first. Closing gives focus back to what it covered. Opening a failed
+surface again retries.

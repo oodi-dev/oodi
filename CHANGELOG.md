@@ -23,6 +23,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- The editor and browser buttons show what covers the pane and hide it, even
+  if another editor is configured. If Neovim, VS Code, or the browser doesn't
+  start, the pane explains why and offers **Retry** and **Close**
+  ([T338](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A338-embedded-surfaces)).
 - An epic shows **Deleting…** on its page and in the list until the server
   answers, even if you open another epic or page meanwhile. A refusal shows
   once and keeps the epic
