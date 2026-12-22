@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
-import { Center } from '@astryxdesign/core/Center';
 import { Code } from '@astryxdesign/core/Code';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
-import { Spinner } from '@astryxdesign/core/Spinner';
 import type { VscodeStatus } from '../generated/protocol';
 import { ClientConfig, LayoutRect } from '../state/types';
 import { recentWindowsCover, useStore } from '../state/store';
@@ -15,6 +13,8 @@ import { activeLineColor } from '../lib/astryx-theme';
 import { ZOOMED_Z, surfaceRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import { DOUBLE_ESC_MS } from './NvimSurface';
+import { SERVER_UNREACHABLE, SurfaceStatus } from './SurfaceStatus';
+import { focusAfterMenus, menuOpen } from '../lib/openMenus';
 import { isDesktopApp } from '../lib/desktopApp';
 import { IS_MAC } from '../lib/nvimKeys';
 import type { ParsedKey } from '../lib/prefixKey';
@@ -69,6 +69,11 @@ const isTerminalPaste = (e: KeyboardEvent) =>
   !e.altKey &&
   !e.shiftKey &&
   !!(e.target as Element).classList?.contains('xterm-helper-textarea');
+
+const readStatus = (request: Promise<Response>): Promise<VscodeStatus> =>
+  request
+    .then((r) => r.json() as Promise<VscodeStatus>)
+    .catch(() => ({ state: 'error', message: SERVER_UNREACHABLE }) as const);
 
 /** VS Code (`/vscode/`, proxied by the backend), pinned over a pane like the Neovim surface. */
 export function VscodeSurface({
@@ -136,27 +141,38 @@ export function VscodeSurface({
   const [status, setStatus] = useState<VscodeStatus | null>(null);
   const [attempt, setAttempt] = useState(0);
   const ready = status?.state === 'ready';
+  // Only the latest request's answer counts, and none once hidden.
+  const latest = useRef(0);
+  const ask = (input: string, init?: RequestInit) => {
+    const id = ++latest.current;
+    setStatus(null);
+    void readStatus(fetch(input, init)).then((s) => {
+      if (id === latest.current) setStatus(s);
+    });
+  };
   useEffect(() => {
     if (!open || ready) return;
-    let cancelled = false;
-    setStatus(null);
-    fetch('/api/vscode')
-      .then((r) => r.json() as Promise<VscodeStatus>)
-      .catch((e: unknown) => ({ state: 'error', message: String(e) }) as const)
-      .then((s) => !cancelled && setStatus(s));
+    ask('/api/vscode');
     return () => {
-      cancelled = true;
+      latest.current++;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, attempt]);
-  const acceptLicense = () => {
-    setStatus(null);
-    fetch('/api/vscode/license', { method: 'POST' })
-      .then((r) => r.json() as Promise<VscodeStatus>)
-      .catch((e: unknown) => ({ state: 'error', message: String(e) }) as const)
-      .then(setStatus);
-  };
+  const acceptLicense = () => ask('/api/vscode/license', { method: 'POST' });
   const close = () => useStore.getState().setVscodeOpen(false);
+
+  // While VS Code starts it focuses its own editor, which mustn't take the
+  // keyboard from another pane or an open menu.
+  const settling = useRef(true);
+  /** The pointer came over the frame since it loaded, so a press there may have focused it. */
+  const pointerEntered = useRef(false);
+  useEffect(() => {
+    const inside = iframeRef.current?.contentDocument;
+    if (!loaded) {
+      settling.current = true;
+      pointerEntered.current = false;
+    } else if (inside?.activeElement && inside.activeElement !== inside.body) settling.current = false;
+  }, [loaded, focused]);
 
   // Key events inside the iframe never reach this document. It is same-origin,
   // so replay each keydown to the global keybinding hook first, and swallow it
@@ -229,6 +245,7 @@ export function VscodeSurface({
       } else lastEsc = e.timeStamp;
     };
     const onMouseDown = () => {
+      settling.current = false;
       if (!focusedRef.current) onActivateRef.current();
     };
     win.addEventListener('keydown', onKeyDown, true);
@@ -253,18 +270,44 @@ export function VscodeSurface({
   // events never reach this page or VS Code's), selects its pane.
   useEffect(() => {
     if (!visible) return;
-    const onBlur = () => {
-      if (document.activeElement === iframeRef.current && !focusedRef.current) onActivateRef.current();
+    let last = document.activeElement;
+    const onFocusIn = (e: FocusEvent) => {
+      if (e.target !== iframeRef.current) last = e.target as Element;
     };
+    let tabbed = false;
+    const onKeyDown = (e: KeyboardEvent) => {
+      tabbed = e.key === 'Tab' && !e.defaultPrevented;
+      if (tabbed) window.setTimeout(() => (tabbed = false), 0);
+    };
+    const uninvited = () => settling.current && !pointerEntered.current && !tabbed;
+    const onBlur = () => {
+      const frame = iframeRef.current;
+      if (!frame || document.activeElement !== frame) return;
+      if (uninvited() && (!focusedRef.current || menuOpen())) {
+        window.setTimeout(() => {
+          if (document.activeElement !== frame) return;
+          if (last instanceof HTMLElement && last.isConnected) last.focus({ preventScroll: true });
+          if (document.activeElement === frame) frame.blur();
+        }, 0);
+      } else if (!focusedRef.current) onActivateRef.current();
+    };
+    document.addEventListener('focusin', onFocusIn);
+    window.addEventListener('keydown', onKeyDown);
     window.addEventListener('blur', onBlur);
-    return () => window.removeEventListener('blur', onBlur);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('blur', onBlur);
+    };
   }, [visible]);
 
   // Take focus when its pane is active, and back after a modal closes.
   useEffect(() => {
     if (!focused || modalOpen || !visible) return;
-    const id = window.setTimeout(() => iframeRef.current?.focus(), 0);
-    return () => window.clearTimeout(id);
+    return focusAfterMenus(() => {
+      // Again would blur what has focus inside it.
+      if (document.activeElement !== iframeRef.current) iframeRef.current?.focus();
+    });
   }, [focused, modalOpen, visible, loaded]);
 
   return (
@@ -273,6 +316,12 @@ export function VscodeSurface({
       inert={!visible}
       aria-hidden={!visible}
       data-pane-tinted={!focused || undefined}
+      onPointerEnter={() => {
+        pointerEntered.current = loaded;
+      }}
+      onPointerLeave={() => {
+        pointerEntered.current = false;
+      }}
       style={{
         position: 'absolute',
         ...surfaceRectStyle(rect),
@@ -294,9 +343,18 @@ export function VscodeSurface({
           style={{ display: 'block', width: '100%', height: '100%', border: 0 }}
         />
       )}
-      {!loaded && (
-        <Center className="absolute inset-0 bg-body/90">
-          {status?.state === 'license' ? (
+      {(!ready || !loaded) && (
+        <SurfaceStatus
+          surface="vscode"
+          loading="Starting VS Code…"
+          failure={status?.state === 'error' ? { title: "VS Code didn't start", message: status.message } : null}
+          focused={focused && visible && !modalOpen}
+          paneActive={focused}
+          onActivate={onActivate}
+          onRetry={() => setAttempt((a) => a + 1)}
+          onClose={close}
+        >
+          {status?.state === 'license' && (
             <Card padding={4} elevation="high" maxWidth={480}>
               <VStack gap={3} hAlign="start">
                 <VStack gap={1}>
@@ -319,25 +377,8 @@ export function VscodeSurface({
                 </HStack>
               </VStack>
             </Card>
-          ) : status?.state === 'error' ? (
-            <Card padding={4} elevation="high" maxWidth={560}>
-              <VStack gap={3} hAlign="start">
-                <VStack gap={1}>
-                  <Text weight="semibold">VS Code didn't start</Text>
-                  <Text color="secondary" className="whitespace-pre-wrap">
-                    {status.message}
-                  </Text>
-                </VStack>
-                <HStack gap={2} vAlign="center">
-                  <Button label="Retry" variant="primary" onClick={() => setAttempt((a) => a + 1)} />
-                  <Button label="Close" onClick={close} />
-                </HStack>
-              </VStack>
-            </Card>
-          ) : (
-            <Spinner size="xl" label="Starting VS Code…" />
           )}
-        </Center>
+        </SurfaceStatus>
       )}
     </div>
   );

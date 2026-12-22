@@ -72,7 +72,15 @@ export function ChatMenu({ size = 'sm', ...props }: ChatMenuProps & { size?: 'sm
       presentation="adaptive"
       hasChevron={false}
       renderTrigger={(trigger) => (
-        <IconButton label="Chat" tooltip="Chat" variant="ghost" size={size} icon={<MessagesSquare />} {...trigger} />
+        <IconButton
+          label="Chat"
+          tooltip="Chat"
+          variant={props.shown ? 'secondary' : 'ghost'}
+          size={size}
+          icon={<MessagesSquare />}
+          aria-pressed={props.hasChat ? props.shown : undefined}
+          {...trigger}
+        />
       )}
       items={chatMenuItems(props, size === 'lg')}
     />

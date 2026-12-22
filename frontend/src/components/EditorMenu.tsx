@@ -2,28 +2,32 @@ import { useState } from 'react';
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import type { Editor, EditorsStatus } from '../generated/protocol';
-import { useStore } from '../state/store';
+import { hideLabel } from '../lib/hideSurface';
+import type { EditorSurface } from '../state/store';
 import { editorButton } from './EditorIcon';
 
-/** Status bar menu of a built-in editor: show or hide it, or shut its server down. */
+/**
+ * Menu of a built-in editor: show or hide it, or shut its server down. While
+ * another editor covers the pane, the button names that one and hides it too.
+ */
 export function EditorMenu({
   editor,
-  paneId,
+  shown,
   onToggle,
+  onHide,
   onShutDown,
 }: {
   editor: Exclude<Editor, 'pane' | 'native'>;
-  /** The active pane, which the surface toggles over. */
-  paneId: string | undefined;
+  /** The editor shown over the active pane, if any. */
+  shown: EditorSurface | null;
   onToggle: () => void;
+  onHide: () => void;
   onShutDown: () => void;
 }) {
-  const button = editorButton(editor);
+  const { label } = editorButton(editor);
+  const button = editorButton(shown ?? editor);
   // Unknown until the menu has asked.
   const [running, setRunning] = useState<boolean | null>(null);
-  const shown = useStore((s) =>
-    editor === 'neovim' ? s.nvimOpen && s.nvimPaneId === paneId : s.vscodeOpen && s.vscodePaneId === paneId,
-  );
   const refresh = () => {
     setRunning(null);
     fetch('/api/editors')
@@ -42,16 +46,18 @@ export function EditorMenu({
         <IconButton
           label={button.label}
           tooltip={button.label}
-          variant="ghost"
+          variant={shown ? 'secondary' : 'ghost'}
           size="sm"
           icon={button.icon}
+          aria-pressed={shown !== null}
           {...props}
         />
       )}
       items={[
-        { label: shown ? `Hide ${button.label}` : `Show ${button.label}`, onClick: onToggle },
+        ...(shown ? [{ label: hideLabel(shown), onClick: onHide }] : []),
+        ...(shown === editor ? [] : [{ label: `Show ${label}`, onClick: onToggle }]),
         {
-          label: 'Shut down',
+          label: `Shut down ${label}`,
           description: running === false ? 'Not running' : undefined,
           variant: 'destructive',
           isDisabled: running !== true,

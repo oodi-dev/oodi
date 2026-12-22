@@ -10,6 +10,8 @@ whether Chrome or Chromium was found (`PATH`, then the macOS app bundles); Unix
 only. The profile (`<state dir>/browser`) keeps logins and the last web page
 (`oodi-last-url`), which is reopened whenever Chromium starts, and a tab
 reconnects by itself after a crash or an upgrade, so both only flash a spinner.
+An address typed before Chromium answers is sent on every connection until one
+does. See [Failures](neovim.md#failures) for the card shown if it doesn't.
 `[browser] search-url` sets where the address bar searches (`addressToUrl`).
 `block-ads` (`--host-resolver-rules` from `extras/browser/ad-hosts.txt`) and
 `block-autoplay` (`AUTOPLAY_SCRIPT`, in every frame: `Target.setAutoAttach`

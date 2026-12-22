@@ -83,7 +83,7 @@ try {
     assert.equal(await ada.getByRole('button', { name: /Neovim|VS Code/ }).count(), 0);
     await ada.getByRole('button', { name: 'Editor', exact: true }).click();
     await nativeEditor().waitFor();
-    await ada.getByRole('button', { name: 'Editor', exact: true }).click();
+    await ada.getByRole('button', { name: 'Hide editor', exact: true, pressed: true }).click();
     await nativeEditor().waitFor({ state: 'hidden' });
     // Without a kind, `oodi open-editor` follows the setting, so the native editor.
     const reply = await fetch(`${url}/api/panes/${paneId}/open-editor`, {
@@ -93,7 +93,7 @@ try {
     });
     assert.deepEqual(await reply.json(), { opened: true });
     await nativeEditor().getByText('team notes').waitFor();
-    await ada.getByRole('button', { name: 'Editor', exact: true }).click();
+    await ada.getByRole('button', { name: 'Hide editor', exact: true }).click();
     await nativeEditor().waitFor({ state: 'hidden' });
     noneRan('config reload');
   });

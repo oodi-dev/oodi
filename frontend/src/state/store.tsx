@@ -260,6 +260,8 @@ interface AppStore {
   // Derive a session snapshot by id from allSessions
   getSession: (sessionId: string) => SessionState | null;
   getActivePaneId: (sessionId: string) => string | null;
+  /** The pane with the keyboard: the zoomed one, which needn't be active, else the active one. */
+  getShownPaneId: (sessionId: string) => string | null;
 }
 
 /** Closes whichever surface covers `paneId`: only one can. */
@@ -313,18 +315,32 @@ export function findPaneState(s: { allSessions: SessionState[] }, paneId: string
 export const editorShown = (s: { allSessions: SessionState[] }, paneId: string | null | undefined) =>
   !!findPaneState(s, paneId)?.editor.shown;
 
-/** The native editor is what this tab shows over the pane: no local surface covers it. */
-/** Whether this tab shows the pane's chat over it. */
 /** Whether the recent windows view has the keyboard: from opening until the panes show again. */
 export const recentWindowsCover = (s: AppStore) => s.recentWindowsOpen || s.panesHidden;
 
-export const chatOver = (s: AppStore, paneId: string | null | undefined) =>
-  !!paneId &&
-  !!findPaneState(s, paneId)?.chat &&
-  !s.chatHidden.has(paneId) &&
-  !(s.nvimOpen && s.nvimPaneId === paneId) &&
-  !(s.vscodeOpen && s.vscodePaneId === paneId) &&
-  !(s.browserOpen && s.browserPaneId === paneId);
+/** What this tab shows over a pane's terminal. */
+export type PaneSurface = 'browser' | 'vscode' | 'neovim' | 'native' | 'chat';
+
+export function paneSurface(s: AppStore, paneId: string | null | undefined): PaneSurface | null {
+  if (!paneId) return null;
+  if (s.browserOpen && s.browserPaneId === paneId) return 'browser';
+  if (s.vscodeOpen && s.vscodePaneId === paneId) return 'vscode';
+  if (s.nvimOpen && s.nvimPaneId === paneId) return 'neovim';
+  const pane = findPaneState(s, paneId);
+  if (pane?.chat && !s.chatHidden.has(paneId)) return 'chat';
+  return pane?.editor.shown ? 'native' : null;
+}
+
+export type EditorSurface = Exclude<PaneSurface, 'browser' | 'chat'>;
+
+/** The editor among them, whichever one `editor` configures. */
+export function paneEditor(s: AppStore, paneId: string | null | undefined): EditorSurface | null {
+  const surface = paneSurface(s, paneId);
+  return surface === 'browser' || surface === 'chat' ? null : surface;
+}
+
+/** Whether this tab shows the pane's chat over it. */
+export const chatOver = (s: AppStore, paneId: string | null | undefined) => paneSurface(s, paneId) === 'chat';
 
 /** The chat's message input over the pane: an editable field, or a phone's textarea. */
 export const chatInput = (paneId: string) => {
@@ -332,13 +348,8 @@ export const chatInput = (paneId: string) => {
   return document.querySelector(`${pane} [contenteditable="true"], ${pane} textarea`);
 };
 
-export const nativeEditorOver = (s: AppStore, paneId: string | null | undefined) =>
-  !!paneId &&
-  !chatOver(s, paneId) &&
-  editorShown(s, paneId) &&
-  !(s.nvimOpen && s.nvimPaneId === paneId) &&
-  !(s.vscodeOpen && s.vscodePaneId === paneId) &&
-  !(s.browserOpen && s.browserPaneId === paneId);
+/** Whether this tab shows the native editor over the pane. */
+export const nativeEditorOver = (s: AppStore, paneId: string | null | undefined) => paneSurface(s, paneId) === 'native';
 
 /** The native editor's input over the pane. */
 export const nativeEditorInput = (paneId: string) =>
@@ -706,5 +717,9 @@ export const useStore = create<AppStore>((set, get) => ({
     const window = session.windows[session.active_window];
     if (!window) return null;
     return window.panes[window.active_pane]?.id ?? null;
+  },
+  getShownPaneId: (sessionId) => {
+    const session = get().allSessions.find((s) => s.id === sessionId);
+    return session?.windows[session.active_window]?.zoomed_pane ?? get().getActivePaneId(sessionId);
   },
 }));

@@ -1,11 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ArrowLeft, ArrowRight, RotateCw, X } from 'lucide-react';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
 import { Center } from '@astryxdesign/core/Center';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import type { BrowserClientMessage, BrowserServerMessage } from '../generated/protocol';
@@ -29,6 +26,7 @@ import { activeLineColor } from '../lib/astryx-theme';
 import { ZOOMED_Z, surfaceRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import { DOUBLE_ESC_MS } from './NvimSurface';
+import { SERVER_UNREACHABLE, SurfaceStatus, type SurfaceFailure } from './SurfaceStatus';
 
 const WS_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/browser`;
 const FRAME_HEADER = 4;
@@ -71,6 +69,7 @@ export function BrowserSurface({
   usePaneMotion(rootRef, rect);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const addressRef = useRef<HTMLInputElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
   const socketRef = useRef<WebSocket | null>(null);
   /** The page's size in CSS px, from the latest frame. */
   const pageSize = useRef({ width: 0, height: 0 });
@@ -79,10 +78,12 @@ export function BrowserSurface({
   const [page, setPage] = useState<PageInfo>({ type: 'page', url: BLANK, title: '', loading: false });
   const [address, setAddress] = useState<string | null>(null);
   const [painted, setPainted] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<SurfaceFailure | null>(null);
   const [generation, setGeneration] = useState(0);
   const [reconnecting, setReconnecting] = useState(false);
   const reconnects = useRef(0);
+  /** Whether Chromium has answered since the surface opened or was retried. */
+  const answered = useRef(false);
   const addressFocusedForBlank = useRef(false);
   /** Resolves the running copy with the selected text. */
   const pendingCopy = useRef<((text: string) => void) | null>(null);
@@ -90,12 +91,13 @@ export function BrowserSurface({
     (s) => !!s.overlay || s.settingsOpen || s.fileBrowserOpen || s.goToOpen || recentWindowsCover(s),
   );
 
-  /** Typed while the socket connects, which starts Chromium. */
+  /** Typed before Chromium answered; each connection asks for it until one does. */
   const pendingUrl = useRef<string | null>(null);
+  const connected = useRef(false);
   const send = (message: BrowserClientMessage) => {
     const socket = socketRef.current;
+    if (message.type === 'navigate' && !connected.current) pendingUrl.current = message.url;
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
-    else if (message.type === 'navigate') pendingUrl.current = message.url;
   };
   useEffect(() => {
     activeSend = send;
@@ -116,18 +118,31 @@ export function BrowserSurface({
 
   useEffect(() => {
     reconnects.current = 0;
+    answered.current = false;
   }, [visible]);
 
   // Connected only while shown, so a hidden surface costs no frames.
   useEffect(() => {
     if (!visible) return;
-    setError(null);
+    setFailure(null);
     let retry = 0;
     const socket = new WebSocket(`${WS_URL}?dpr=${window.devicePixelRatio}&mac=${IS_MAC}`);
     socket.binaryType = 'arraybuffer';
     socketRef.current = socket;
+    connected.current = false;
     let disposed = false;
     let failed = false;
+    let opened = false;
+    const fail = (message: string) => {
+      failed = true;
+      connected.current = false;
+      setReconnecting(false);
+      setFailure({ title: answered.current ? 'The browser disconnected' : "The browser didn't start", message });
+    };
+    const onAnswer = () => {
+      answered.current = connected.current = true;
+      pendingUrl.current = null;
+    };
     let raf = 0;
     let next: { bitmap: ImageBitmap; width: number; height: number } | null = null;
     const draw = () => {
@@ -149,25 +164,26 @@ export function BrowserSurface({
       send({ type: 'ack' });
     };
     socket.onopen = () => {
+      opened = true;
       reportSize();
       if (pendingUrl.current) send({ type: 'navigate', url: pendingUrl.current });
-      pendingUrl.current = null;
     };
     socket.onmessage = (event) => {
+      if (disposed) return;
       if (typeof event.data === 'string') {
         const message = JSON.parse(event.data) as BrowserServerMessage;
+        if (message.type === 'error') return fail(message.message);
+        onAnswer();
         if (message.type === 'page') setPage(message);
         else if (message.type === 'cursor') {
           if (canvasRef.current) canvasRef.current.style.cursor = message.cursor;
-        } else if (message.type === 'clipboard') {
+        } else {
           pendingCopy.current?.(message.text);
           pendingCopy.current = null;
-        } else {
-          failed = true;
-          setError(message.message);
         }
         return;
       }
+      onAnswer();
       const data = event.data as ArrayBuffer;
       const header = new DataView(data);
       const width = header.getUint16(0);
@@ -187,6 +203,7 @@ export function BrowserSurface({
     };
     socket.onclose = (event) => {
       if (disposed || failed) return;
+      connected.current = false;
       pendingCopy.current?.('');
       pendingCopy.current = null;
       // An upgrade or a crash: the server reopens the page.
@@ -194,8 +211,7 @@ export function BrowserSurface({
         setReconnecting(true);
         retry = window.setTimeout(() => setGeneration((g) => g + 1), RECONNECT_MS);
       } else {
-        setReconnecting(false);
-        setError(event.reason || 'The connection to the browser closed.');
+        fail(event.reason || (opened ? 'The browser keeps closing the connection.' : SERVER_UNREACHABLE));
       }
     };
     return () => {
@@ -228,9 +244,10 @@ export function BrowserSurface({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
-  // Take focus when its pane is active, and back after a modal closes.
+  const failed = failure !== null;
+  // Take focus when its pane is active, and back after a modal closes or a retry.
   useEffect(() => {
-    if (!focused || modalOpen || !visible) return;
+    if (!focused || modalOpen || !visible || failed) return;
     const id = window.setTimeout(() => {
       if (document.activeElement === addressRef.current) return;
       if (page.url === BLANK) {
@@ -240,7 +257,7 @@ export function BrowserSurface({
     }, 0);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focused, modalOpen, visible]);
+  }, [focused, modalOpen, visible, failed]);
 
   // The server reports a reopened page only after that, unless something's been typed.
   useEffect(() => {
@@ -363,10 +380,19 @@ export function BrowserSurface({
     addressRef.current?.focus();
     addressRef.current?.select();
   };
-  const focusPage = () => inputRef.current?.focus();
+  const focusPage = () => (failed ? retryRef : inputRef).current?.focus();
+  const retry = () => {
+    reconnects.current = 0;
+    answered.current = false;
+    setFailure(null);
+    setGeneration((g) => g + 1);
+  };
   const navigate = () => {
-    if (address?.trim())
+    if (address?.trim()) {
       send({ type: 'navigate', url: addressToUrl(address, config?.browser_search_url ?? undefined) });
+      // The address waits for the connection.
+      if (failed) retry();
+    }
     setAddress(null);
     focusPage();
   };
@@ -543,6 +569,8 @@ export function BrowserSurface({
           ref={inputRef}
           aria-label="Browser input"
           data-browser-input
+          // Unseen under the failure, which has the keyboard.
+          inert={failed}
           autoCapitalize="off"
           autoComplete="off"
           spellCheck={false}
@@ -567,30 +595,19 @@ export function BrowserSurface({
             if (text) send({ type: 'insert_text', text });
           }}
         />
-        {error ? (
-          <Center className="absolute inset-0 bg-body/90">
-            <Card padding={4} elevation="high" maxWidth={560}>
-              <VStack gap={3} hAlign="start">
-                <VStack gap={1}>
-                  <Text weight="semibold">The browser isn't running</Text>
-                  <Text color="secondary" className="whitespace-pre-wrap">
-                    {error}
-                  </Text>
-                </VStack>
-                <HStack gap={2} vAlign="center">
-                  <Button
-                    label="Restart"
-                    variant="primary"
-                    onClick={() => {
-                      reconnects.current = 0;
-                      setGeneration((g) => g + 1);
-                    }}
-                  />
-                  <Button label="Close" onClick={close} />
-                </HStack>
-              </VStack>
-            </Card>
-          </Center>
+        {failure ? (
+          <SurfaceStatus
+            surface="browser"
+            loading="Starting the browser…"
+            failure={failure}
+            focused={focused && visible && !modalOpen}
+            paneActive={focused}
+            retryRef={retryRef}
+            isTyping={() => address !== null && document.activeElement === addressRef.current}
+            onActivate={onActivate}
+            onRetry={retry}
+            onClose={close}
+          />
         ) : (
           (!painted || reconnecting) && (
             <Center className="pointer-events-none absolute inset-0 bg-body/90">

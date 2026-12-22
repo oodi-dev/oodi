@@ -4,7 +4,8 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CornerDownLeft, KeyboardOff, PanelBottomClose } from 'lucide-react';
-import { chatInput, chatOver, nativeEditorInput, nativeEditorOver, terminalAt, useStore } from '../state/store';
+import { chatInput, nativeEditorInput, paneSurface, terminalAt, useStore } from '../state/store';
+import { hideLabel, hideSurface } from '../lib/hideSurface';
 import { CONFIG_DEFAULTS, getPrefix } from '../state/configDefaults';
 import { parsePrefix } from '../lib/prefixKey';
 import { dispatchKey, type KeyModifiers } from '../lib/paneTerminal';
@@ -57,22 +58,13 @@ export function MobileKeyBar({
 }) {
   const config = useStore((state) => state.config);
   const prefixActive = useStore((state) => state.prefixActive);
-  // The editor covering the active pane, which a double Esc hides on a keyboard.
-  const editor = useStore((state) => {
-    const paneId = state.getActivePaneId(sessionId);
-    if (!paneId) return null;
-    if (state.browserOpen && state.browserPaneId === paneId) return 'Browser';
-    if (state.vscodeOpen && state.vscodePaneId === paneId) return 'VS Code';
-    if (state.nvimOpen && state.nvimPaneId === paneId) return 'Neovim';
-    if (nativeEditorOver(state, paneId)) return 'Editor';
-    if (chatOver(state, paneId)) return 'Chat';
-    return null;
-  });
+  // What covers the shown pane, which a double Esc hides on a keyboard.
+  const surface = useStore((state) => paneSurface(state, state.getShownPaneId(sessionId)));
   const own = useModifiers();
   const [[ctrl, setCtrl], [alt, setAlt]] = modifiers ?? own;
   const prefix = parsePrefix(getPrefix(config)) ?? parsePrefix(CONFIG_DEFAULTS.prefix)!;
 
-  // To the focused terminal or Neovim, else what covers the active pane.
+  // To the focused terminal or Neovim, else what covers the shown pane.
   const pressKey = (key: string, modifiers: KeyModifiers) => {
     const state = useStore.getState();
     const focused = document.activeElement;
@@ -91,30 +83,33 @@ export function MobileKeyBar({
     const term = terminalAt(pane);
     if (term) return term.pressKey(key, modifiers);
     if (state.popupShown) return state.terminals.get(state.popupShown.id)?.pressKey(key, modifiers);
-    const paneId = state.getActivePaneId(sessionId);
+    const paneId = state.getShownPaneId(sessionId);
     if (!paneId) return;
-    if (nativeEditorOver(state, paneId)) {
+    const surface = paneSurface(state, paneId);
+    const status = surface && document.querySelector(`[data-surface-status="${surface}"]`);
+    if (status) return dispatchKey(status, key, modifiers);
+    if (surface === 'native') {
       const input = nativeEditorInput(paneId);
       if (input) dispatchKey(input, key, modifiers);
       return;
     }
-    if (chatOver(state, paneId)) {
+    if (surface === 'chat') {
       const input = chatInput(paneId);
       if (input) dispatchKey(input, key, modifiers);
       return;
     }
-    if (state.nvimOpen && state.nvimPaneId === paneId) {
+    if (surface === 'neovim') {
       const input = document.querySelector('[data-nvim-input]');
       if (input) dispatchKey(input, key, modifiers);
       return;
     }
-    if (state.browserOpen && state.browserPaneId === paneId) {
+    if (surface === 'browser') {
       const input = document.querySelector('[data-browser-input]');
       if (input) dispatchKey(input, key, modifiers);
       return;
     }
     // VS Code's iframe ignores synthetic keys; they mustn't reach the shell under it.
-    if (state.vscodeOpen && state.vscodePaneId === paneId) return;
+    if (surface === 'vscode') return;
     state.terminals.get(paneId)?.pressKey(key, modifiers);
   };
 
@@ -198,20 +193,15 @@ export function MobileKeyBar({
       >
         {getPrefix(config)}
       </ToggleButton>
-      {editor && (
+      {surface && (
         <IconButton
-          label={`Hide ${editor}`}
+          label={hideLabel(surface)}
           size={size}
           variant="ghost"
           icon={<PanelBottomClose />}
           onClick={() => {
-            const state = useStore.getState();
-            const paneId = state.getActivePaneId(sessionId);
-            if (editor === 'Browser') state.setBrowserOpen(false);
-            else if (editor === 'VS Code') state.setVscodeOpen(false);
-            else if (editor === 'Neovim') state.setNvimOpen(false);
-            else if (editor === 'Chat' && paneId) state.toggleChat(paneId, false);
-            else if (paneId) send({ type: 'editor_view', pane_id: paneId, op: { kind: 'hide' } });
+            const paneId = useStore.getState().getShownPaneId(sessionId);
+            if (paneId) hideSurface(surface, paneId, send);
           }}
         />
       )}

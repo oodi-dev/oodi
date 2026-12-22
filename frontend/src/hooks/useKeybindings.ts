@@ -7,6 +7,7 @@ import {
   findPaneState,
   nativeEditorInput,
   nativeEditorOver,
+  paneSurface,
   useStore,
 } from '../state/store';
 import { dispatchKey } from '../lib/paneTerminal';
@@ -92,6 +93,14 @@ function forwardPrefix(input: Element, p: ParsedKey) {
   }
 }
 
+/** Shows the native editor, or uncovers it from this tab's Neovim, VS Code, browser and chat. */
+function showNativeEditor(paneId: string, send: (msg: ClientMessage) => void) {
+  if (!editorShown(useStore.getState(), paneId)) send({ type: 'editor_view', pane_id: paneId, op: { kind: 'show' } });
+  useStore.getState().hideEditorSurfaces(paneId);
+  // A chat shows once they're gone.
+  if (chatOver(useStore.getState(), paneId)) useStore.getState().toggleChat(paneId, false);
+}
+
 function sendPrefix(sessionId: string, p: ParsedKey, send: (msg: ClientMessage) => void) {
   const popup = useStore.getState().popupShown;
   if (popup) {
@@ -102,22 +111,24 @@ function sendPrefix(sessionId: string, p: ParsedKey, send: (msg: ClientMessage) 
   const keys = prefixNvimKeys(p);
   if (keys && useStore.getState().nvimOpen && sendToNvim(keys)) return;
   const state = useStore.getState();
-  const { getActivePaneId, browserOpen, browserPaneId, vscodeOpen, vscodePaneId } = state;
-  const paneId = getActivePaneId(sessionId);
-  if (nativeEditorOver(state, paneId)) {
+  const paneId = state.getShownPaneId(sessionId);
+  const surface = paneSurface(state, paneId);
+  if (surface === 'native') {
     const input = nativeEditorInput(paneId!);
     if (input) forwardPrefix(input, p);
     return;
   }
   // The terminal under a chat is its host's.
-  if (chatOver(state, paneId)) {
+  if (surface === 'chat') {
     const input = chatInput(paneId!);
     if (input) forwardPrefix(input, p);
     return;
   }
-  // The browser or VS Code covers this pane's terminal, which mustn't get its keys.
-  if (browserOpen && paneId === browserPaneId) return sendPrefixToBrowser(p);
-  if (vscodeOpen && paneId === vscodePaneId) return sendPrefixToVscode(p);
+  // They cover this pane's terminal, which mustn't get their keys.
+  if (surface === 'browser') return sendPrefixToBrowser(p);
+  if (surface === 'vscode') return sendPrefixToVscode(p);
+  // Its failure card has focus.
+  if (surface === 'neovim') return;
   const text = prefixBytes(p);
   if (paneId && text) send({ type: 'write_pane_input', session_id: sessionId, pane_id: paneId, text });
 }
@@ -1029,10 +1040,7 @@ export function runAction(
         if (nativeEditorOver(store, paneId)) {
           send({ type: 'editor_view', pane_id: paneId, op: { kind: 'hide' } });
         } else {
-          // Shown already but under this tab's Neovim, VS Code, browser, or chat: uncover it.
-          if (!editorShown(store, paneId)) send({ type: 'editor_view', pane_id: paneId, op: { kind: 'show' } });
-          store.hideEditorSurfaces(paneId);
-          if (chatOver(store, paneId)) store.toggleChat(paneId, false);
+          showNativeEditor(paneId, send);
         }
       } else if (editor === 'pane') {
         store.hideEditorSurfaces(paneId);
@@ -1054,10 +1062,7 @@ export function runAction(
         break;
       }
       // Show the editor first if it isn't.
-      if (!nativeEditorOver(store, paneId)) {
-        if (!editorShown(store, paneId)) send({ type: 'editor_view', pane_id: paneId, op: { kind: 'show' } });
-        store.hideEditorSurfaces(paneId);
-      }
+      if (!nativeEditorOver(store, paneId)) showNativeEditor(paneId, send);
       runEditorCommandWhenShown(paneId, action, () =>
         useStore.getState().showToast('The editor did not open', 'error'),
       );

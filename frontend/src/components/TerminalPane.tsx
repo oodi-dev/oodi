@@ -378,7 +378,8 @@ export function TerminalPane({
     <div
       ref={outerRef}
       data-pane-id={paneId}
-      inert={chatCovers}
+      // Unseen under them, so no key may reach its shell.
+      inert={nvimOpen || chatCovers}
       data-pane-inactive={!isActive || undefined}
       onMouseDown={onMouseDown}
       style={{

@@ -50,10 +50,16 @@ terminals and what runs in them stop; the next start opens a fresh shell
 without their history. Hot exit keeps unsaved edits in the browser, so they
 come back at the next start only in the browser that made them; VS Code for
 the web auto-saves after a delay by default (`files.autoSave`). The UI's two
-routes, `shut-down-vscode` and the status bar's **Shut down**, ask first and
+routes, `shut-down-vscode` and the editor menu's **Shut down VS Code**, ask first and
 say this (`lib/shutDownVscode.ts`). The action asks only if `/api/editors`
 says VS Code runs; otherwise the server's "VS Code isn't running" error
 stands. The CLI, REST API, and MCP don't ask.
+
+VS Code focuses its editor by itself as it starts. Until it has done so in an
+active pane, `VscodeSurface` gives that focus back if another pane is active or
+a menu is open; a press inside, or Tab, still selects its pane. Don't make the
+frame `inert` instead: the workbench's own `focus()` would do nothing. Calling
+`focus()` on a frame that already has it blurs what is focused inside.
 
 The extension in `extras/vscode` is embedded and installed into the profile's
 extensions on each start, registered in VS Code's `extensions.json` (the

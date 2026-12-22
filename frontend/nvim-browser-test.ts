@@ -1136,28 +1136,19 @@ try {
   assert.deepEqual(errors, [], 'session switches and resize must not throw');
   console.log('PASS closing Neovim returns focus to the terminal');
 
-  // With a pane default, the Terminal editor button hides a built-in editor over the pane.
-  // VS Code stops at its license prompt; open_file is recorded, not sent.
+  // With a pane default, the one editor button names and hides a built-in editor over the pane.
+  // VS Code stops at its license prompt.
   await page.route('**/api/vscode', (route) => route.fulfill({ json: { state: 'license' } }));
   await page.evaluate(() => {
     const store = (window as any).nvimStore;
     const config = store.getState().config;
     (window as any).savedConfig = config;
     store.setState({ config: { ...config, editor: 'pane', editors: ['neovim', 'vscode'] } });
-    const control = ((window as any).nvimSockets as WebSocket[]).findLast((s) => s.url.includes('/ws/control'))!;
-    const send = control.send.bind(control);
-    (window as any).paneEditorOpens = [];
-    control.send = (data) => {
-      if (typeof data === 'string' && JSON.parse(data).type === 'open_file') {
-        const { nvimOpen, vscodeOpen } = store.getState();
-        (window as any).paneEditorOpens.push({ nvimOpen, vscodeOpen });
-      } else send(data);
-    };
-    (window as any).restoreControlSend = () => delete (control as any).send;
   });
-  // Only the configured editor gets a status bar button; the palette opens the others.
+  // Only the configured editor gets a button until another covers the pane; the palette opens the others.
   const toolbar = page.getByRole('toolbar', { name: 'Terminal controls' });
-  await toolbar.getByRole('button', { name: 'Terminal editor', exact: true }).waitFor();
+  const paneEditor = toolbar.getByRole('button', { name: 'Terminal editor', exact: true, pressed: false });
+  await paneEditor.waitFor();
   for (const name of ['Neovim', 'VS Code', 'Editor']) {
     assert.equal(await toolbar.getByRole('button', { name, exact: true }).count(), 0, `no ${name} button`);
   }
@@ -1172,23 +1163,17 @@ try {
     await page.getByRole('option', { name: `Editor ${label}` }).waitFor();
     await page.keyboard.press('Enter');
     await page.waitForFunction((open) => (window as any).nvimStore.getState()[open], open);
-    await toolbar.getByRole('button', { name: 'Terminal editor', exact: true }).click();
+    const hide = toolbar.getByRole('button', { name: `Hide ${label}`, exact: true, pressed: true });
+    await hide.waitFor();
+    assert.equal(await toolbar.getByRole('button', { name: 'Terminal editor', exact: true }).count(), 0);
+    await hide.click();
     await page.waitForFunction((open) => !(window as any).nvimStore.getState()[open], open);
+    await paneEditor.waitFor();
+    await page.waitForFunction(() => !!document.activeElement?.closest('[data-pane-terminal]'));
   }
-  assert.deepEqual(
-    await page.evaluate(() => (window as any).paneEditorOpens),
-    [
-      { nvimOpen: false, vscodeOpen: false },
-      { nvimOpen: false, vscodeOpen: false },
-    ],
-    'the pane editor starts with its terminal shown',
-  );
-  await page.evaluate(() => {
-    (window as any).restoreControlSend();
-    (window as any).nvimStore.setState({ config: (window as any).savedConfig });
-  });
+  await page.evaluate(() => (window as any).nvimStore.setState({ config: (window as any).savedConfig }));
   await page.unroute('**/api/vscode');
-  console.log('PASS the status bar shows only the configured editor, which hides the others over its pane');
+  console.log('PASS the editor button names and hides the editor shown over the pane, whichever is configured');
 
   // On touch screens, the key bar types into Neovim, not the pane beneath it.
   await rpc('nvim_command', ['only']);
@@ -1299,6 +1284,44 @@ try {
   assert(await menu.getByRole('menuitem', { name: /^Shut down/ }).isDisabled(), 'nothing to shut down');
   await page.keyboard.press('Escape');
   console.log('PASS the status bar menu shuts Neovim down, unless it has unsaved changes');
+
+  // A crash says so, and Retry starts a new Neovim that takes the keyboard.
+  await page.evaluate((id) => {
+    const state = (window as any).nvimStore.getState();
+    state.setNvimOpen(true, state.getActivePaneId(id));
+  }, sessions[0].id);
+  const attached = () =>
+    page.waitForFunction(
+      () => document.activeElement?.hasAttribute('data-nvim-input') && !document.querySelector('[data-surface-status="neovim"]'),
+    );
+  await attached();
+  await page.keyboard.type(':lua vim.uv.kill(vim.uv.os_getpid(), "sigkill")');
+  await page.keyboard.press('Enter');
+  const crashed = page.locator('[data-surface-status="neovim"]');
+  await crashed.getByText('Neovim disconnected', { exact: true }).waitFor();
+  await crashed.getByText(/^Neovim exited \(signal: 9/).waitFor();
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Retry');
+  await page.keyboard.press('Enter');
+  await attached();
+  assert.deepEqual((await api('/api/editors')).running, ['neovim'], 'Retry started Neovim');
+  console.log('PASS Retry after a crash starts Neovim and focuses it');
+
+  // A crash while hidden shows once it's opened, and only then does opening retry.
+  const toggle = (open: boolean) =>
+    page.evaluate((open) => (window as any).nvimStore.getState().setNvimOpen(open), open);
+  await page.keyboard.type(':lua vim.defer_fn(function() vim.uv.kill(vim.uv.os_getpid(), "sigkill") end, 300)');
+  await page.keyboard.press('Enter');
+  await toggle(false);
+  await poll(async () => !(await api('/api/editors')).running.length, { message: 'Neovim crashed while hidden' });
+  await crashed.waitFor({ state: 'attached' });
+  await toggle(true);
+  await crashed.getByText('Neovim disconnected', { exact: true }).waitFor();
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Retry');
+  assert.deepEqual((await api('/api/editors')).running, [], 'opening shows the crash first');
+  await page.keyboard.press('Escape');
+  await toggle(true);
+  await attached();
+  console.log('PASS a crash while Neovim is hidden shows when it opens');
 } finally {
   if (rpc && scratch !== null) {
     await rpc('nvim_input', ['<Esc>']).catch(() => {});

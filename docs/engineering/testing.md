@@ -116,7 +116,7 @@ its `test-editor` is the server's `$EDITOR`. The fakes must run under macOS's
 `/bin/bash` 3.2: no fractional `read -t`, associative arrays, `mapfile`,
 `${var,,}`, or `|&`, and guard empty arrays under `set -u`. A `// browser-test-stack: surface-stubs` line
 puts stub `nvim`, `code`, `openvscode-server`, and Chromium first, which log
-any run to `OODI_TEST_SURFACES`. Stacks set `OODI_NO_UPDATE_CHECK` so they
+any run to `OODI_TEST_SURFACES` and exit 1. Stacks set `OODI_NO_UPDATE_CHECK` so they
 never ask GitHub for releases. Tests set update status themselves.
 
 A `// browser-test-stack: missing-home` stack sets the server's `HOME`

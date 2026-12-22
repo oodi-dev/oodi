@@ -1,10 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Center } from '@astryxdesign/core/Center';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
-import { Spinner } from '@astryxdesign/core/Spinner';
 import { ClientConfig, LayoutRect } from '../state/types';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
@@ -31,6 +25,7 @@ import {
   type WidgetState,
 } from '../lib/nvimWidgets';
 import { NvimFloatFrames, NvimWidgets } from './NvimWidgets';
+import { SERVER_UNREACHABLE, SurfaceStatus, type SurfaceFailure } from './SurfaceStatus';
 import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
 
 const WS_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/nvim`;
@@ -108,9 +103,9 @@ export function NvimSurface({
   const cwdRef = useRef(cwd);
   cwdRef.current = cwd;
   const changeDirRef = useRef<() => void>(() => {});
-  const [status, setStatus] = useState<{ kind: 'connecting' } | { kind: 'disconnected'; error: string | null } | null>({
-    kind: 'connecting',
-  });
+  const [status, setStatus] = useState<'connecting' | 'connected' | SurfaceFailure>('connecting');
+  const failure = typeof status === 'object' ? status : null;
+  const failed = failure !== null;
   // 'guifont' and 'linespace' from Neovim override the oodi terminal font.
   const [guifont, setGuifont] = useState<GuiFont>(() => parseGuifont(''));
   const [linespace, setLinespace] = useState(0);
@@ -219,14 +214,16 @@ export function NvimSurface({
         );
       }
     };
-    setStatus({ kind: 'connecting' });
+    setStatus('connecting');
     const stream = new MsgpackStream();
     const ws = new WebSocket(WS_URL);
     ws.binaryType = 'arraybuffer';
     let attached = false;
     // Redraws of the transient attach below are dropped.
     let resyncing = true;
-    let disconnected = false;
+    let opened = false;
+    /** Neovim answered, so a later close is a lost connection. */
+    let started = false;
     let error: string | null = null;
     let gridSize = [0, 0];
 
@@ -281,6 +278,7 @@ export function NvimSurface({
     refitRef.current = refit;
 
     ws.onopen = () => {
+      opened = true;
       grid.resizeCanvas(container.clientWidth, container.clientHeight);
       gridSize = grid.fit(container.clientWidth, container.clientHeight);
       applyTheme();
@@ -329,12 +327,15 @@ export function NvimSurface({
           scrollLines[dir as 'ver' | 'hor'] = Math.max(1, Number(n));
         }
       });
-      setStatus(null);
     };
     ws.onmessage = (e) => {
       if (typeof e.data === 'string') {
         error = e.data;
         return;
+      }
+      if (!started) {
+        started = true;
+        setStatus('connected');
       }
       for (const msg of stream.push(new Uint8Array(e.data as ArrayBuffer))) {
         const [type, a, b, c] = msg as unknown[];
@@ -369,8 +370,10 @@ export function NvimSurface({
         useStore.getState().setNvimOpen(false);
         return;
       }
-      disconnected = true;
-      setStatus({ kind: 'disconnected', error: error ?? (e.reason || null) });
+      setStatus({
+        title: started ? 'Neovim disconnected' : "Neovim didn't start",
+        message: error ?? (e.reason || (opened ? 'The connection to Neovim closed unexpectedly.' : SERVER_UNREACHABLE)),
+      });
     };
 
     const ro = new ResizeObserver(refit);
@@ -379,10 +382,8 @@ export function NvimSurface({
     let lastEsc = -Infinity;
     const onKeyDown = (e: KeyboardEvent) => {
       if (!attached) {
-        if (disconnected && e.key === 'Enter') {
-          e.preventDefault();
-          setGeneration((g) => g + 1);
-        } else if (disconnected && e.key === 'Escape') {
+        // Starting; `SurfaceStatus` has the keyboard after a failure.
+        if (e.key === 'Escape') {
           e.preventDefault();
           useStore.getState().setNvimOpen(false);
         }
@@ -552,6 +553,16 @@ export function NvimSurface({
     }
   }, [visible]);
 
+  // Opening it again after a failure retries, but a crash while hidden shows first.
+  const failureSeen = useRef(false);
+  useEffect(() => {
+    if (open && failureSeen.current) setGeneration((g) => g + 1);
+  }, [open]);
+  useEffect(() => {
+    if (!failed) failureSeen.current = false;
+    else if (visible) failureSeen.current = true;
+  }, [failed, visible]);
+
   useEffect(() => {
     if (open) changeDirRef.current();
   }, [open, paneId]);
@@ -571,10 +582,10 @@ export function NvimSurface({
   // Take focus back when a modal closes; closing a dialog restores focus to
   // whatever was focused before it opened, often a terminal pane.
   useEffect(() => {
-    if (!focused || modalOpen) return;
+    if (!focused || modalOpen || failed) return;
     const id = window.setTimeout(() => inputRef.current?.focus(), 0);
     return () => window.clearTimeout(id);
-  }, [focused, modalOpen, generation, activeSessionId]);
+  }, [focused, modalOpen, failed, generation, activeSessionId]);
 
   // Re-measure once the configured font is loaded or changes, and on zoom.
   useEffect(() => {
@@ -649,31 +660,26 @@ export function NvimSurface({
         ref={inputRef}
         aria-label="Neovim input"
         data-nvim-input
+        // Unseen under the failure, which has the keyboard.
+        inert={failed}
         autoCapitalize="off"
         autoComplete="off"
         spellCheck={false}
         // Invisible until an IME composition, which it then shows at the cursor.
         className="absolute top-0 left-0 h-px min-w-px resize-none overflow-hidden border-0 bg-body p-0 text-primary underline opacity-0 outline-none field-sizing-content data-composing:z-50 data-composing:opacity-100"
       />
-      {status && (
-        <Center className="btm-sans absolute inset-0 z-50 bg-body/90">
-          {status.kind === 'connecting' ? (
-            <Spinner size="xl" label="Starting Neovim…" />
-          ) : (
-            <Card padding={4} elevation="high">
-              <VStack gap={3} hAlign="start">
-                <VStack gap={1}>
-                  <Text weight="semibold">Neovim disconnected</Text>
-                  {status.error && <Text color="secondary">{status.error}</Text>}
-                </VStack>
-                <HStack gap={2} vAlign="center">
-                  <Button label="Restart" variant="primary" onClick={() => setGeneration((g) => g + 1)} />
-                  <Button label="Close" onClick={() => useStore.getState().setNvimOpen(false)} />
-                </HStack>
-              </VStack>
-            </Card>
-          )}
-        </Center>
+      {status !== 'connected' && (
+        <SurfaceStatus
+          surface="neovim"
+          loading="Starting Neovim…"
+          failure={failure}
+          // While it starts, the input keeps focus, and a phone its keyboard.
+          focused={failed && focused && visible && !modalOpen}
+          paneActive={focused}
+          onActivate={onActivate}
+          onRetry={() => setGeneration((g) => g + 1)}
+          onClose={() => useStore.getState().setNvimOpen(false)}
+        />
       )}
     </div>
   );

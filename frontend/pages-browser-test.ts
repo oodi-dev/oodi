@@ -1536,6 +1536,9 @@ try {
   await blockedRow.click();
   await page.waitForURL(/\/s\/agent-mixed-3\/w\//);
   await waitForAsync(page, (id) => !!document.activeElement?.closest(`[data-pane-id="${id}"] [data-pane-terminal]`), blocked);
+  const windowTools = page.getByRole('toolbar', { name: 'Terminal controls' });
+  await windowTools.getByRole('button', { name: 'Editor', exact: true, pressed: false }).waitFor();
+  assert.equal(await windowTools.getByRole('button', { name: 'Hide editor', exact: true }).count(), 0);
   await needs.click();
   await blockedRow.getByRole('button').focus();
   await notify(blocked, 'UserPromptSubmit', 'agent-mixed-3');

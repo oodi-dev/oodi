@@ -610,7 +610,12 @@ async fn user_message(shared: &Shared) -> Option<String> {
 /// Accept connections from the bundled extension.
 #[cfg(unix)]
 fn listen_for_extension(path: &Path) -> Result<JoinHandle<()>, String> {
-    let listener = UnixListener::bind(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let listener = UnixListener::bind(path).map_err(|e| {
+        format!(
+            "The server couldn't set up its connection to VS Code.\n{}: {e}",
+            path.display()
+        )
+    })?;
     Ok(tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             tokio::spawn(serve_extension(stream));
@@ -703,12 +708,18 @@ fn license_accepted() -> bool {
 
 fn accept_license() -> Result<(), String> {
     LICENSE_ACCEPTED.store(true, Ordering::Relaxed);
-    if let Some(dir) = DATA_DIR.get() {
-        std::fs::create_dir_all(dir)
-            .and_then(|()| std::fs::write(dir.join(LICENSE_FILE), ""))
-            .map_err(|e| format!("{}: {e}", dir.display()))?;
-    }
-    Ok(())
+    DATA_DIR.get().map_or(Ok(()), |dir| save_license(dir))
+}
+
+fn save_license(dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::write(dir.join(LICENSE_FILE), ""))
+        .map_err(|e| {
+            format!(
+                "The server couldn't save that you accepted the license.\n{}: {e}",
+                dir.display()
+            )
+        })
 }
 
 pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
@@ -951,7 +962,8 @@ fn spawn(kind: Kind, path: Option<OsString>) -> Result<Server, String> {
     if crate::surfaces::Off::server().vscode {
         return Err(crate::surfaces::TEAM_MODE.into());
     }
-    let directory = PrivateDir::new()?;
+    let directory = PrivateDir::new()
+        .map_err(|e| format!("The server couldn't create the files VS Code needs.\n{e}"))?;
     let data = match DATA_DIR.get() {
         Some(dir) => dir.clone(),
         None => directory.path().join("data"),
@@ -993,7 +1005,7 @@ fn spawn(kind: Kind, path: Option<OsString>) -> Result<Server, String> {
         .stderr(std::process::Stdio::piped())
         .process_group(0)
         .spawn()
-        .map_err(|e| format!("start {kind:?}: {e}"))?;
+        .map_err(|e| format!("The server couldn't run VS Code.\n{e}"))?;
     let lifeline = child.stdin.take();
     let extension_listener = match listen_for_extension(&extension_socket) {
         Ok(listener) => listener,
@@ -1129,15 +1141,17 @@ async fn connect(state: &AppState, start: bool) -> Result<UnixStream, StartError
                 let _ = tokio::time::timeout(Duration::from_secs(1), reader).await;
             }
             let output = Vec::from(output.lock().unwrap().clone()).join("\n");
-            return Err(StartError::Failed(format!(
-                "VS Code exited ({status}):\n{output}"
-            )));
+            return Err(StartError::Failed(
+                format!("VS Code closed before it was ready ({status}).\n{output}")
+                    .trim_end()
+                    .to_string(),
+            ));
         }
         drop(server);
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     Err(StartError::Failed(
-        "VS Code didn't start listening within 30 s".into(),
+        "VS Code didn't answer within 30 seconds.".into(),
     ))
 }
 
@@ -1277,6 +1291,24 @@ async fn forward(state: &AppState, request: &mut Request) -> Result<Response, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn failed_setup_reads_as_a_sentence() {
+        let dir = PrivateDir::new().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let error = save_license(&file).unwrap_err();
+        assert!(
+            error.starts_with("The server couldn't save that you accepted the license.\n"),
+            "{error}"
+        );
+        let error = listen_for_extension(&file.join("oodi.sock")).unwrap_err();
+        assert!(
+            error.starts_with("The server couldn't set up its connection to VS Code.\n"),
+            "{error}"
+        );
+    }
 
     #[test]
     fn installs_and_registers_the_extension_once() {
