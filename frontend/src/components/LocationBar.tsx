@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { Breadcrumbs, BreadcrumbItem } from '@astryxdesign/core/Breadcrumbs';
@@ -21,7 +21,16 @@ import { useStore } from '../state/store';
 import type { ClientMessage } from '../protocol/messages';
 import type { SessionSnapshot } from '../generated/protocol';
 import { ladderOf, type Ladder } from '../lib/ladder';
-import { FIT, crumbMenu, crumbRoute, locationCrumbs, type Crumb, type StepCrumb } from '../lib/location';
+import {
+  FIT,
+  fitAncestors,
+  titleSavings,
+  crumbMenu,
+  crumbRoute,
+  locationCrumbs,
+  type Crumb,
+  type StepCrumb,
+} from '../lib/location';
 import { entryBuilder, type GoToState } from '../lib/goTo';
 import { openPlace } from '../lib/openPlace';
 import { shapeDot } from '../lib/stateShapes';
@@ -33,6 +42,7 @@ import { activeLineColor } from '../lib/astryx-theme';
 import { useTerminalPalette } from './OodiTheme';
 import { KeyCap } from './KeyHint';
 import { RouterLink } from './RouterLink';
+import { useChatMenuState } from './ChatMenu';
 import { MultipassButton } from './MultipassButton';
 import { WindowTabs, WindowTools } from './WindowControls';
 
@@ -94,14 +104,24 @@ export function LocationBar({
     />
   );
   const lone = crumbs.length === 1 && crumbs[0].kind === 'page' ? crumbs[0] : null;
-  const { navRef, barRef, fit } = useFit(
-    JSON.stringify([crumbs.map((crumb) => [crumb.key, crumb.title]), session?.windows.map((w) => w.name)]),
+  const chat = useChatMenuState(session ?? undefined);
+  const controls =
+    route?.page ?? JSON.stringify([!!config?.browser, !!config?.multipass, chat.hasChat || chat.agents.length > 0]);
+  const tabs = crumbs.some((crumb) => crumb.kind === 'step' && crumb.tabs)
+    ? session?.windows.filter((w) => plain?.has(w.id))
+    : null;
+  const { navRef, fit } = useFit(
+    JSON.stringify([
+      crumbs.map((crumb) => [crumb.key, crumb.title, crumb.kind === 'step' && crumb.tag]),
+      tabs?.map((w) => [w.name, !!w.zoomed_pane, w.panes.map((p) => [p.agent_status.state, !!p.unread])]),
+      prefix,
+    ]),
+    controls,
     !!lone,
   );
-  const compact = fit.level >= FIT.compact;
+  const compact = fit.wider.length >= FIT.compact;
   return (
     <HStack
-      ref={barRef}
       gap={2}
       paddingInline={2}
       paddingBlock={route ? 1 : 0}
@@ -118,7 +138,12 @@ export function LocationBar({
           </Heading>
         </HStack>
       ) : (
-        <Breadcrumbs ref={navRef} label={LOCATION_LABEL} separator="›" className="min-w-0 flex-1">
+        <Breadcrumbs
+          ref={navRef}
+          label={LOCATION_LABEL}
+          separator="›"
+          className="min-w-0 flex-1 [&>ol]:w-max [&>ol]:flex-nowrap!"
+        >
           {crumbs.map((crumb, index) =>
             crumb.kind === 'page' ? (
               <BreadcrumbItem key={crumb.key} href={crumb.route} as={RouterLink} data-location-crumb={crumb.key}>
@@ -129,7 +154,7 @@ export function LocationBar({
             ) : crumb.tabs && session ? (
               // A plain session's windows, as tabs, as tmux's status line shows them.
               <BreadcrumbItem key="tabs" isCurrent={false} data-location-tabs>
-                <WindowTabs session={session} send={send} only={plain ?? undefined} maxWidth={fit.tabs ?? undefined} />
+                <WindowTabs session={session} send={send} only={plain ?? undefined} maxWidth={fit.tabs} />
               </BreadcrumbItem>
             ) : (
               <BreadcrumbItem
@@ -141,9 +166,7 @@ export function LocationBar({
               >
                 <CrumbLabel
                   crumb={crumb}
-                  last={index === crumbs.length - 1}
-                  titles={index === crumbs.length - 1 || fit.level < FIT.titles}
-                  maxWidth={index === crumbs.length - 1 ? fit.last : null}
+                  maxWidth={index === crumbs.length - 1 ? fit.last : fit.titles?.[crumb.step.place.kind]}
                   session={session}
                 />
               </BreadcrumbItem>
@@ -178,91 +201,197 @@ export function LocationBar({
 
 interface Fit {
   key: string;
-  level: number;
-  /** The window tabs' and the last title's widths, once capped. */
-  tabs: number | null;
-  last: number | null;
+  controls: string;
+  /** Measured widths of the wider control rows, indexed by FIT level. */
+  wider: number[];
+  /** Zero leaves the title in the accessible name only. */
+  titles?: Record<string, number>;
+  tabs?: number;
+  last?: number;
+  navWidth?: number;
 }
 
-/** How far the trail's items overrun its width, in pixels. */
-function overrun(nav: HTMLElement): number {
-  const list = nav.querySelector('ol');
-  if (!list) return nav.scrollWidth - nav.clientWidth;
-  const items = [...list.children];
-  const gap = parseFloat(getComputedStyle(list).columnGap) || 0;
-  const needed = items.reduce((sum, item) => sum + item.getBoundingClientRect().width, 0);
-  return needed + gap * Math.max(0, items.length - 1) - nav.clientWidth;
+/** Measure tagged ancestors with their gap. Sessions have no tag to fall back on. */
+function ancestors(nav: HTMLElement) {
+  return [...nav.querySelectorAll<HTMLElement>('ol > li:not(:last-child) [data-crumb-title]')]
+    .filter((el) => el.dataset.crumbTitle !== 'session')
+    .map((el) => ({
+      kind: el.dataset.crumbTitle!,
+      width: el.getBoundingClientRect().width,
+      gap: parseFloat(getComputedStyle(el.parentElement!).columnGap) || 0,
+    }));
 }
 
-/**
- * Fits the trail on one line, before paint: from everything shown, whenever the bar's width or `content`
- * changes, it gives up a level (`FIT`) at a time while the trail overruns (Breadcrumbs' list wraps instead).
- * The page's actions follow the store's `locationFit`, so each level is measured once they show it.
- */
-function useFit(content: string, lone: boolean) {
+function refit({ key, controls, wider }: Fit): Fit {
+  return { key, controls, wider };
+}
+
+/** Follow a focused control only when changing rows removes it. */
+function useFitFocus(level: number, applied: number) {
+  const lastTool = useRef<string | null>(null);
+  const restore = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    if (applied !== level) return;
+    const focus = restore.current;
+    restore.current = null;
+    if (document.activeElement === document.body) focus?.();
+  });
+  return (actions: Element, next: number) => {
+    const active = document.activeElement;
+    if (!active) return;
+    if (actions.matches('[role="toolbar"]') && actions.contains(active)) {
+      if (next === FIT.compact) lastTool.current = active.getAttribute('aria-label');
+      restore.current = () => {
+        const label = next === FIT.compact ? 'Tools' : lastTool.current;
+        const buttons = [...actions.querySelectorAll<HTMLButtonElement>(':scope > button')];
+        (buttons.find((button) => button.getAttribute('aria-label') === label) ?? buttons[0])?.focus();
+      };
+    } else if ((level === FIT.toolbar) !== (next === FIT.toolbar)) {
+      const destination = next === FIT.toolbar ? '[data-pages-view]' : '[data-location-actions]';
+      if (active.closest('[data-page-filter]')) {
+        const input = active instanceof HTMLInputElement ? active : null;
+        const start = input?.selectionStart;
+        const end = input?.selectionEnd;
+        const direction = input?.selectionDirection;
+        restore.current = () => {
+          const filter = document.querySelector(`${destination} [data-page-filter]`);
+          const target = filter?.querySelector<HTMLElement>(input ? 'input' : 'button');
+          target?.focus();
+          if (target instanceof HTMLInputElement && start != null && end != null)
+            target.setSelectionRange(start, end, direction ?? undefined);
+        };
+      } else if (active.closest('[data-page-action="tasks-layout"]')) {
+        const value = active.getAttribute('data-value');
+        restore.current = () => {
+          document
+            .querySelector<HTMLElement>(`${destination} [data-page-action="tasks-layout"] [data-value="${value}"]`)
+            ?.focus();
+        };
+      }
+    }
+  };
+}
+
+/** Measure the uncapped trail without replacing the current controls. */
+function useFit(key: string, controls: string, lone: boolean) {
   const navRef = useRef<HTMLElement>(null);
-  const barRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  const [, remeasure] = useReducer((n: number) => n + 1, 0);
-  const key = `${width}|${content}`;
-  const [state, setState] = useState<Fit>({ key: '', level: 0, tabs: null, last: null });
-  const fit = state.key === key ? state : { key, level: 0, tabs: null, last: null };
+  const [state, setState] = useState<Fit>({ key, controls, wider: [] });
+  const fit: Fit =
+    state.controls === controls && state.key === key
+      ? state
+      : { key, controls, wider: state.controls === controls ? state.wider : [] };
+  const level = fit.wider.length;
   const applied = useStore((s) => s.locationFit);
   const setApplied = useStore((s) => s.setLocationFit);
-  useLayoutEffect(() => {
-    if (applied !== fit.level) setApplied(fit.level);
-  });
+  const rememberFocus = useFitFocus(level, applied);
   useLayoutEffect(() => () => setApplied(0), [setApplied]);
   useLayoutEffect(() => {
-    const bar = barRef.current;
     const nav = navRef.current;
-    if (!bar || !nav) return;
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries)
-        if (entry.target === bar) setWidth(Math.round(entry.contentRect.width));
-        else remeasure();
+    if (!nav) return;
+    const observer = new ResizeObserver(() => {
+      const width = nav.getBoundingClientRect().width;
+      setState((prev) => (prev.navWidth === width ? prev : refit(prev)));
     });
-    observer.observe(bar);
     observer.observe(nav);
-    return () => observer.disconnect();
-    // The trail's element changes with `lone`.
+    const fontsChanged = () => setState(refit);
+    document.fonts.addEventListener('loadingdone', fontsChanged);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener('loadingdone', fontsChanged);
+    };
   }, [lone]);
   useLayoutEffect(() => {
+    if (fit.tabs == null) return;
+    const tabs = navRef.current?.querySelector('[data-location-tabs] [aria-label="Windows"]');
+    if (!tabs) return;
+    // Measuring at natural width resets scrolling even if the same cap returns.
+    // After TabList reveals the selection, give keyboard focus priority.
+    const observer = new ResizeObserver(() => {
+      const target = tabs.querySelector('button:focus') ?? tabs.querySelector('[aria-current="true"]');
+      target?.scrollIntoView({ inline: 'start', block: 'nearest', behavior: 'instant' });
+    });
+    observer.observe(tabs);
+    return () => observer.disconnect();
+  }, [fit.tabs]);
+  useLayoutEffect(() => {
     const nav = navRef.current;
-    // The page's actions show the level next render.
-    if (!nav || applied !== fit.level) return;
-    const over = overrun(nav);
-    if (over <= 0.5 || fit.level >= FIT.last) {
-      if (state !== fit) setState(fit);
+    if (!nav) return;
+    // Portaled page actions follow the store one render later.
+    if (applied !== level) {
+      setApplied(level);
       return;
     }
-    const next = { ...fit, level: fit.level + 1 };
-    if (next.level === FIT.tabs) {
-      const tabs = nav.querySelector('[data-location-tabs] [aria-label="Windows"]');
-      if (tabs) next.tabs = Math.max(64, Math.floor(tabs.getBoundingClientRect().width - over - 1));
-      else next.level = FIT.last;
+    const width = nav.getBoundingClientRect().width;
+    if (fit.navWidth != null) {
+      if (fit.navWidth !== width) setState(refit(fit));
+      return;
     }
-    if (next.level === FIT.last) {
-      const title = nav.querySelector('ol > li:last-child [data-crumb-title]');
-      if (title) next.last = Math.max(48, Math.floor(title.getBoundingClientRect().width - over - 1));
+    const trail = nav.querySelector('ol, [data-page-title]');
+    const over = (trail?.getBoundingClientRect().width ?? 0) - width;
+    if (!fit.titles && fit.tabs == null && fit.last == null) {
+      const actions = nav.parentElement!.querySelector('[role="toolbar"], [data-location-actions]')!;
+      const actionWidth = actions.getBoundingClientRect().width;
+      const titles = ancestors(nav);
+      const { tagsOnly, withTitle } = titleSavings(titles);
+      // Try wider rows from their measured widths. A trial mount would close Tools.
+      const wider = fit.wider.findIndex((size, i) => over + size - actionWidth <= (i === 0 ? withTitle : tagsOnly));
+      if (wider !== -1) {
+        rememberFocus(actions, wider);
+        setState({ key, controls, wider: fit.wider.slice(0, wider) });
+        return;
+      }
+      if (
+        (level === 0 && over > withTitle) ||
+        (level === FIT.compact && over > tagsOnly && actions.querySelector('[data-page-filter]'))
+      ) {
+        rememberFocus(actions, level + 1);
+        setState({ key, controls, wider: [...fit.wider, actionWidth] });
+        return;
+      }
+      if (over > 0 && titles.length) {
+        // After compacting, shorten a long current title to keep one ancestor readable.
+        const last = nav.querySelector('ol > li:last-child [data-crumb-title]')?.getBoundingClientRect().width ?? 0;
+        const need = Math.ceil(over - withTitle);
+        const shrink = need > 0 && last - need >= 96 ? need : 0;
+        setState({ ...fit, titles: fitAncestors(titles, over - shrink), last: shrink ? last - shrink : undefined });
+        return;
+      }
     }
+    if (over <= 0 || fit.last != null) {
+      setState({ ...fit, navWidth: width });
+      return;
+    }
+    const tabs = nav.querySelector('[data-location-tabs] [aria-label="Windows"]');
+    if (tabs && fit.tabs == null) {
+      // Leave room for the window number between two 28px scroll arrows.
+      setState({ ...fit, tabs: Math.max(112, Math.floor(tabs.getBoundingClientRect().width - over - 1)) });
+      return;
+    }
+    // Once tabs are at minimum width, shorten the session without losing its only label.
+    const next = { ...fit, navWidth: width };
+    let remaining = over;
+    const session = nav.querySelector('[data-crumb-title="session"]');
+    if (session) {
+      const width = session.getBoundingClientRect().width;
+      const shrink = Math.min(Math.max(0, width - 64), Math.ceil(remaining));
+      next.titles = { session: width - shrink };
+      remaining -= shrink;
+    }
+    const title = nav.querySelector('ol > li:last-child [data-crumb-title]');
+    if (title && remaining > 0)
+      next.last = Math.max(48, Math.floor(title.getBoundingClientRect().width - remaining - 1));
     setState(next);
   });
-  return { navRef, barRef, fit };
+  return { navRef, fit };
 }
 
-/** A crumb's tag and title; without `titles`, the title is for screen readers only. */
 function CrumbLabel({
   crumb,
-  last,
-  titles,
   maxWidth,
   session,
 }: {
   crumb: StepCrumb;
-  last: boolean;
-  titles: boolean;
-  maxWidth: number | null;
+  maxWidth?: number;
   session: SessionSnapshot | null;
 }) {
   const sandboxed = crumb.step.place.kind === 'session' && session?.runtime.type === 'multipass';
@@ -278,9 +407,9 @@ function CrumbLabel({
         <Text
           type="inherit"
           maxLines={1}
-          className={`max-w-56 ${crumb.step.mono ? 'btm-mono' : ''} ${titles || !crumb.tag ? '' : 'sr-only'}`}
-          style={maxWidth != null ? { maxWidth } : undefined}
-          data-crumb-title={last || undefined}
+          className={`max-w-56 ${crumb.step.mono ? 'btm-mono' : ''} ${maxWidth === 0 ? 'sr-only' : ''}`}
+          style={maxWidth ? { maxWidth } : undefined}
+          data-crumb-title={crumb.step.place.kind}
         >
           {crumb.title}
           {crumb.context && <span className="sr-only"> {crumb.context}</span>}

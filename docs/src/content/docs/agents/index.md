@@ -242,6 +242,9 @@ tools or the page's actions on its right:
   list or on a page such as Usage, the page name is a heading. Use the
   sidebar to switch pages.
 
+As the bar narrows, long titles shorten. A step can show just its number
+to leave room for the task title and your current location.
+
 Open a step's menu to see the other tasks in the epic, panes in the window,
 or sessions, along with their states. Pick one to go there. **Up a level**
 goes to that step's parent or list.
@@ -249,7 +252,9 @@ goes to that step's parent or list.
 `<prefix> + Backspace` goes up from the last step. At a page root it does
 nothing. `<prefix> + >` opens the last step's menu or shows “No location
 menu here” at a page root or when the bar is hidden. Narrow screens keep
-window tabs and tools in the status bar below the panes. Phones use the dock.
+window tabs and tools in the status bar below the panes. On a phone, the
+dock shows the session above the active window. Tap either name to open
+the navigation drawer.
 
 ### Creating tasks, epics, and workspaces
 

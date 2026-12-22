@@ -457,7 +457,10 @@ try {
 
   await clickListRow(page.locator('[data-git-log-index="40"]'), 'Commit history');
   await page.keyboard.press('B');
-  await dialog.getByText(/No base branch/).waitFor();
+  const localOnly = dialog.getByText(/no remote default to compare against/);
+  await localOnly.waitFor();
+  assert.equal(await localOnly.evaluate((el) => !!el.closest('.text-error')), false);
+  assert.doesNotMatch(await dialog.innerText(), /set-head|fetch|origin/);
   await assertFocusKept();
   await page.keyboard.press('o');
   await list.waitFor();
@@ -536,8 +539,16 @@ try {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.getState().setFileBrowserOpen(true, repo, pane, 'git');
   }, { pane, repo });
-  await dialog.getByRole('button', { name: 'Branch changes', exact: true }).click();
-  await dialog.getByText(/No base branch/).waitFor();
+  const compareButton = dialog.getByRole('button', { name: 'Branch changes', exact: true });
+  await compareButton.click();
+  await localOnly.waitFor();
+  await dialog.getByRole('button', { name: 'Status', exact: true }).click();
+  await compareButton.waitFor();
+  git('remote', 'add', 'origin', 'https://example.invalid/repo');
+  await compareButton.click();
+  await dialog.getByText(/default branch for origin is unknown/).waitFor();
+  await dialog.getByText('git remote set-head origin --auto', { exact: true }).waitFor();
+  assert.equal(git('for-each-ref', 'refs/remotes/origin/HEAD').toString().trim(), '');
   git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
   const live = path.join(repo, 'live.txt');

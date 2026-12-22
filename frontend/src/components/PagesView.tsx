@@ -27,7 +27,7 @@ import { Selector, SelectorOption, type SelectorOptionData } from '@astryxdesign
 import { Bot, Ellipsis, Eye, EyeOff, Menu, MessagesSquare, Plus, RotateCcw, X, type LucideIcon } from 'lucide-react';
 import { forgeKey, useStore } from '../state/store';
 import { AGENT_CLIS } from '../generated/protocol';
-import { ClientMessage } from '../protocol/messages';
+import { ClientMessage, ControlRequest } from '../protocol/messages';
 import { paneOwner } from '../lib/needsYou';
 import { PANE_HAIRLINE, paneIdsInOrder } from '../state/layout';
 import type { AgentStatus, PaneGit } from '../state/types';
@@ -79,7 +79,7 @@ interface Props {
   /** What the URL shows; null while a window is shown, which keeps this mounted but hidden. */
   route: PageRoute | null;
   send: (msg: ClientMessage) => void;
-  request: (msg: ClientMessage) => Promise<string | null>;
+  request: ControlRequest;
 }
 
 /** Keys a focused tab handles itself; the rest still reach the grid. */
@@ -1798,27 +1798,32 @@ function NewButton({
   onClick: (request: NewRequest) => void;
 }) {
   const label = NEW_LABELS[kind];
-  return iconOnly ? (
-    <IconButton
+  return (
+    <Button
       label={label}
-      tooltip={label}
+      isIconOnly={iconOnly}
+      tooltip={iconOnly ? label : undefined}
       icon={<Plus />}
       variant="primary"
       size="sm"
       onClick={() => onClick({ kind })}
     />
-  ) : (
-    <Button label={label} icon={<Plus />} variant="primary" size="sm" onClick={() => onClick({ kind })} />
   );
 }
 
 /** The Sessions page's primary button: the new-session prompt. */
 function NewSessionButton({ iconOnly }: { iconOnly: boolean }) {
   const label = 'New session';
-  return iconOnly ? (
-    <IconButton label={label} tooltip={label} icon={<Plus />} variant="primary" size="sm" onClick={newSession} />
-  ) : (
-    <Button label={label} icon={<Plus />} variant="primary" size="sm" onClick={newSession} />
+  return (
+    <Button
+      label={label}
+      isIconOnly={iconOnly}
+      tooltip={iconOnly ? label : undefined}
+      icon={<Plus />}
+      variant="primary"
+      size="sm"
+      onClick={newSession}
+    />
   );
 }
 

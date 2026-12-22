@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- The phone dock shows the current session and window together, even with
+  the keyboard open. Tap the names to open the navigation drawer
+  ([#581](https://github.com/oodi-dev/oodi/pull/581)).
 - **Needs you** shows blocked agents outside tasks and opens their panes
   directly. It also lists tasks with pending agent requests during review
   and checks ([#561](https://github.com/oodi-dev/oodi/pull/561)).
@@ -59,10 +62,16 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- **Close epic** requires consent before canceling unfinished work and
+  reports a refusal once. Epics explain when tasks or a planner workspace
+  prevent deletion ([#582](https://github.com/oodi-dev/oodi/pull/582)).
 - **Files** explains why a folder won’t open, identifies the directory still
   on screen and offers **Retry**. Content searches keep matches with a warning
   when some files are unreadable. Long queries wrap in empty results
   ([#575](https://github.com/oodi-dev/oodi/pull/575)).
+- The location bar shortens long titles as it narrows, keeping the task
+  title visible longer
+  ([#584](https://github.com/oodi-dev/oodi/pull/584)).
 - Short sidebars leave more room for **Recent**. Landscape phone drawers
   show Recent beside the page links. Opening the drawer no longer triggers
   footer tooltips, and page hints work after dismissing the drawer
@@ -78,6 +87,9 @@ actions, saved state, and API types can change in any release.
   retry failed update checks. **Show error** includes the server config path
   when available and explains how to retry loading it
   ([#569](https://github.com/oodi-dev/oodi/pull/569)).
+- Git actions reflect the selected change and explain when a first commit
+  or base branch is missing. Files marks changed files and names clean
+  folders ([#572](https://github.com/oodi-dev/oodi/pull/572)).
 - Sign-in and pairing pages fit narrow screens and explain how to replace unusable
   links. Spent team invites are caught before you enter your name and email
   ([#560](https://github.com/oodi-dev/oodi/pull/560)).

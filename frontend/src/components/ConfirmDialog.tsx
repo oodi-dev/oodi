@@ -39,7 +39,10 @@ export function ConfirmDialog({
   load.current = lookup?.load;
   const [found, setFound] = useState<{ items: RunningProgram[] } | { error: string } | null>(null);
   const items = found && 'items' in found ? found.items : null;
-  const waiting = !!lookup && !items;
+  const waiting = (!!lookup && !items) || (!!spec?.option?.required && !on);
+  const confirm = () => {
+    if (spec && !waiting) onConfirm(on, items ?? undefined);
+  };
   useEffect(() => {
     if (!isOpen || !load.current) return;
     let current = true;
@@ -78,7 +81,7 @@ export function ConfirmDialog({
           onClose();
         } else if (e.key === 'y') {
           e.preventDefault();
-          if (!waiting) onConfirm(on, items ?? undefined);
+          confirm();
         }
       }}
       data-page-confirm
@@ -130,7 +133,7 @@ export function ConfirmDialog({
           <LayoutFooter hasDivider>
             <HStack gap={2} hAlign="end" vAlign="center" wrap="wrap">
               <HStack gap={3} vAlign="center" className="mr-auto max-sm:hidden">
-                <KeyHint keys={['y']} label="confirm" />
+                {!waiting && <KeyHint keys={['y']} label="confirm" />}
                 <KeyHint keys={['n']} label="back" />
               </HStack>
               <Button ref={refuse} label="Back" variant="secondary" onClick={onClose} />
@@ -138,7 +141,7 @@ export function ConfirmDialog({
                 label={spec?.actionLabel ?? ''}
                 variant={spec?.actionVariant ?? 'destructive'}
                 isDisabled={waiting}
-                onClick={() => onConfirm(on, items ?? undefined)}
+                onClick={confirm}
               />
             </HStack>
           </LayoutFooter>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useCallback } from 'react';
 import { useStore } from '../state/store';
 import { followRenames, taskPath } from '../lib/views';
 import { taskGroup, waitsOnUser } from '../lib/tasks';
-import { ClientMessage, NotificationLevel, ServerMessage } from '../protocol/messages';
+import { ClientMessage, ControlRequest, NotificationLevel, ServerMessage } from '../protocol/messages';
 import type { PaneAlert, PaneSnapshot, SessionSnapshot, TaskView as Task } from '../generated/protocol';
 import { windowAttended } from '../lib/windowAttention';
 import { needsPasskey } from '../components/AuthGate';
@@ -18,7 +18,7 @@ import { outageLost, type ControlOutage } from '../lib/connectionState';
 
 let nextRequestId = 0;
 // Callers awaiting a command's result, by request id.
-const pendingRequests = new Map<string, (error: string | null) => void>();
+const pendingRequests = new Map<string, { resolve: (error: string | null) => void; inlineError: boolean }>();
 // Worded like the connection dialog, which a resume's quick reconnect doesn't show.
 const notSent = () => {
   const outage = useStore.getState().controlOutage;
@@ -254,9 +254,10 @@ export function useControlSocket() {
         } else if (msg.type === 'agent_telemetry') {
           useStore.getState().updateAgentTelemetry(msg.panes, msg.replace, msg.removed_panes);
         } else if (msg.type === 'command_result') {
-          if (msg.error) showToast(msg.error, 'error');
+          const pending = msg.request_id ? pendingRequests.get(msg.request_id) : undefined;
+          if (msg.error && !pending?.inlineError) showToast(msg.error, 'error');
           if (msg.request_id) {
-            pendingRequests.get(msg.request_id)?.(msg.error);
+            pending?.resolve(msg.error);
             pendingRequests.delete(msg.request_id);
           }
         } else if (msg.type === 'config') {
@@ -412,7 +413,7 @@ export function useControlSocket() {
         // A socket the suspension closed (iOS closes them while the page is
         // hidden) reconnects at once; its `close` can come after the wake.
         const resumed = established && resuming();
-        for (const resolve of pendingRequests.values()) resolve(resumed ? 'Reconnecting…' : 'Connection lost');
+        for (const { resolve } of pendingRequests.values()) resolve(resumed ? 'Reconnecting…' : 'Connection lost');
         pendingRequests.clear();
         if (!disposed) {
           if (established) {
@@ -490,16 +491,16 @@ export function useControlSocket() {
   }, []);
 
   /** Like `send`, resolving with the command's error, or null once it succeeded. */
-  const request = useCallback(
-    (msg: ClientMessage) =>
+  const request = useCallback<ControlRequest>(
+    (msg, { inlineError = false } = {}) =>
       new Promise<string | null>((resolve) => {
         if (wsRef.current?.readyState !== WebSocket.OPEN) {
           const message = notSent();
-          useStore.getState().showToast(message, 'error');
+          if (!inlineError) useStore.getState().showToast(message, 'error');
           return resolve(message);
         }
         const id = String(++nextRequestId);
-        pendingRequests.set(id, resolve);
+        pendingRequests.set(id, { resolve, inlineError });
         wsRef.current.send(JSON.stringify({ ...msg, request_id: id }));
       }),
     [],

@@ -235,10 +235,21 @@ the footer: large buttons (the key bar's keys in a panel, `layout="panel"`),
 and the minimap, below the panes so they cover no output. When the full dock
 would leave the panes less than half the height (the keyboard is up), it
 compacts to one scrolling row (`layout="row"`), Hide keyboard first.
-Measure the full dock after fitting the toolbar rows. Cache the open and closed
-Keys heights at the current dock width and minimap visibility. When both layouts
-need the compact row, keep it mounted so Keys retains focus and scroll. Rotation
-can shrink the shell before it widens the dock. The opposite order can pass
+Menu shows the session and active window on separate lines, each with
+its own ellipsis. Include both full names in the button's accessible name.
+Fit rows at 44px per button plus 4px gaps before budgeting a second slot
+for Menu. Only trade the gaps for label space if that slot would add a row.
+Hide the Menu icon below 92px. On a single row the names can use up to
+200px of button width after allowing for the minimap.
+In the compact row, Menu follows Hide keyboard and Keys so it stays in
+view when the key panel opens.
+Measure the full dock after fitting the toolbar rows. Cache its height with
+one toolbar row for Keys open and closed at the current width and minimap
+visibility. Count actions even while compact, excluding the inline key
+panel. Add 48px per extra row so the minimap returns as soon as it fits.
+When both layouts need the compact row, keep it mounted so Keys retains
+focus and scroll. Rotation can shrink the shell before it widens the
+dock. The opposite order can pass
 through the tablet key bar, so `TouchControls` keeps Keys and armed modifiers
 across both layouts. `mobile-browser-test.ts` exercises both orders in WebKit.
 `useVisualViewport` sizes `#root` to the visual
@@ -328,6 +339,21 @@ errors. Dismissing a browsed card reveals the next older one. **Dismiss all**
 includes the queue. Announce arrivals once, assertively for errors. Use
 Astryx's page announcer outside dialogs and a live region inside the active
 modal, where the page is inert.
+
+## Git status
+
+Use `statusActions` for keyboard commands, desktop hints and touch actions.
+A missing `head.commit_sha` disables single-file Unstage. Unstage all uses
+a separate Git command that can clear an unborn branch's index. Fetch and Push
+require a remote. Use `canPull` for Pull. A local branch can have an
+upstream in the same repository even with no remotes.
+
+File rows share one lightweight status scan of the listed directory. Use the
+status prefix to identify direct children by name. Match directory names
+literally for status, line counts and single-file Unstage. Keep the displayed path intact when
+it includes a symlink. A single file can carry both
+staged and unstaged markers. Keep folder scans separate for nested repositories.
+Name the folder when a scoped result has no changes.
 
 ## Branch changes
 
@@ -604,6 +630,18 @@ selects that epic's Docs tab. Planner opens its pane or window, falling
 back to the planner section. New task presets the open epic from any tab.
 The docs editor replaces the detail controls with its own toolbar.
 
+Epic Close includes the started and draft task IDs and planner workspace
+in the confirmation subject. A change dismisses the dialog and returns
+focus. A required checkbox gates both the button and `y`. Drafts alone
+allow closing without cancellation. Keep Reopen and its shortcut disabled
+until Close replies, even if the epic already moved to Closed during
+planner cleanup. Delete and its shortcut share the same eligibility
+check. Show the reason inline when tasks or a planner
+workspace prevent deletion. Close uses `inlineError` on its control
+request. When the reply arrives, the mounted action group identifies
+the epic that can show a banner. If the user has switched epics, left
+the page or opened the docs editor, send one toast naming the epic instead.
+
 Picking a page from a menu sends no `switch_window`. `openPlace` switches
 only for `/s/` routes and closes Recent windows on the window it opens.
 Up a level (`upOf`) goes to the previous crumb on a page. In a window it
@@ -612,15 +650,36 @@ windowless workspace), else the first step's list page with it selected
 (`ladder.parent`). The bar is 28px in windows and 36px on pages, with 4px
 above and below the 28px controls. The page trail and actions use a 2px
 focus outline offset. Window controls draw the outline inside each button
-so it clears the viewport edge and the divider. The trail
-keeps one line by measuring before paint (`useFit`): whenever the bar's width
-or the trail changes it starts over, then gives up a `FIT` level at a time
-while the crumbs overrun — titles above the last to screen readers, compact
-tools and page actions, the Tasks filter and layout switch into the page (as
-on narrow screens), the window tabs scrolling in the room left, then the last
-title truncated. Page actions follow the store's `locationFit`, so a level is
-measured only once they show it. The prefix key cap keeps its room while
-hidden, so pressing the prefix never resizes the bar. Shared actions `parent` (`prefix
+so it clears the viewport edge and the divider.
+
+`useFit` measures the single-line trail before paint, including the page
+link and separators. It reserves the current step and shares the remaining
+space among tagged ancestors. Short titles keep their natural widths.
+When long titles would get less than 64px each, hide the epic title first,
+then the workspace title, then the task title. Keep the tags visible and
+the full titles in the buttons' accessible names.
+
+Compact window tools or page actions before dropping the last ancestor
+title. If even the tags and current step would overflow, move the Tasks
+filter and layout switch into the page. With compact controls, shorten
+a long current title down to 96px if that keeps an ancestor readable.
+
+Keep the current controls mounted while remeasuring. Remember the width
+of each wider row so a title change or resize that still needs compact
+tools preserves focus and an open Tools menu. Page actions follow the
+store's `locationFit`, so measure each `FIT` level once they show it.
+Include tab dots and zoom marks when checking for changes to the trail.
+When the tools do fold, move focus from the active tool to Tools and
+return it on expansion. Keep each New button mounted in both sizes.
+Follow the focused layout option or filter when the Tasks controls move,
+including the filter's text selection.
+
+Plain windows scroll their tabs first, leaving 112px for a long strip
+so the window number clears both arrows. After refitting, reveal the
+focused tab or, without tab focus, the selected one. Shorten the session
+name down to 64px before shortening the pane title. The prefix
+key cap keeps its room while hidden, so pressing the prefix never resizes
+the bar. Shared actions `parent` (`prefix
 Backspace`, not Up, which is `navigate-up`) and `location-menu` (`prefix >`,
 tmux's pane menu key) go up a level and open the last step's menu. Only that
 menu shows the shortcut for Up. At a page root, `parent` does nothing.
