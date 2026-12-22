@@ -241,20 +241,28 @@ a following chat:
   down by the reader clears it, so reaching the bottom or **New messages**
   follows again. Moving up from there stays away.
 - A streamed reply that ends shorter also moves the reader up onto the
-  bottom, with its text replaced. That sets `held` too. Chromium keeps its
-  scroll anchor from before such a move and would scroll back towards it with
-  more output, so `stay` clears the anchor by scrolling a pixel and back.
+  bottom, with its text replaced. That sets `held` too.
+- Chromium keeps its scroll anchor from before the browser moved the reader
+  and would scroll back towards it with more output. `stay` clears the anchor
+  by scrolling a pixel and back, here and after a resize.
+- Chromium also scrolls down with the text when something above it grows. The
+  text then keeps its offset (`anchored`), so that isn't a reader's scroll
+  and `held` stays.
 - Output at an unchanged size leaves the reader where they are and makes that
   their place. Later layouts don't move them back to the earlier offset.
 - A return that Astryx hasn't seen end yet, by **New messages** or a scroll
-  still short of its scrollend, is finished at the new bottom.
+  still short of its scrollend, is finished at the new bottom. So is one
+  whose scrollend comes after more output opened a gap.
 
 At an unchanged width the browser only moves up, onto a smaller bottom, so
 any other move is a reader's queued scroll and is left to its event, which
-also cancels a return that has yet to end. A
-width change moves text as well. A reader's scroll queued in that same
-frame is then lost, and scrolling again works. Lines are read only after a
-scroll or a layout, and only for an away reader. No token forces a layout.
+also cancels a return that has yet to end. WebKit is an exception as the chat
+gets taller: it can clamp to a layout whose header and dock are still
+shorter, which leaves the reader above the final bottom. A move up by a
+reader that close to the bottom (`UNSETTLED`) counts as WebKit's. A width
+change moves text as well. A reader's scroll queued in the same frame as
+either is lost, and scrolling again works. Lines are read only after a scroll
+or a layout, and only for an away reader. No token forces a layout.
 WebKit gives most of a run of collapsed spaces no client rect, so the search
 for the line's first character skips to the next one that has a rect.
 

@@ -8,6 +8,8 @@ import { readingPlace, readingShift, type ReadingPlace } from '../lib/chat/readi
 // 100px, and a scroll ending within 10px of the bottom follows the stream again.
 const BUTTON_THRESHOLD = 100;
 const LOCK_THRESHOLD = 10;
+// WebKit can clamp to a layout in which the header and the dock are still shorter, by up to 80px so far.
+const UNSETTLED = 100;
 // How much larger than its height LowestHeight's scroll range is (index.css).
 const LOWEST_SCALE = 8;
 
@@ -102,6 +104,8 @@ export function ChatScrollButton({
     let place: ReadingPlace | undefined;
     // The browser or a resize put the reader here, which says nothing about following, even at the bottom.
     let held = false;
+    // How far the place then was from its offset.
+    let heldShift: number | undefined;
     const following = () => el.hasAttribute('data-astryx-scroll-anchoring');
     // ChatLayout unlocks after this, on the same scroll event.
     const away = () => !locked && !chasing;
@@ -119,6 +123,16 @@ export function ChatScrollButton({
       height = el.clientHeight;
       forget();
       gap = bottom - follow.seenTop;
+    };
+    const hold = () => {
+      held = true;
+      heldShift = place && readingShift(el, place);
+    };
+    /** Whether Chromium's scroll anchoring moved a held reader along with their text, as what's above it changed. */
+    const anchored = () => {
+      if (!held || !place || heldShift === undefined) return false;
+      const shift = readingShift(el, place);
+      return shift !== undefined && Math.abs(shift - heldShift) < 1;
     };
     // Chromium still anchors to where the text was before a smaller bottom moved the reader, and more output would take
     // them back towards it. A scroll makes it anchor anew.
@@ -139,21 +153,24 @@ export function ChatScrollButton({
     const resized = () => {
       const rewrapped = el.clientWidth !== width;
       if (!rewrapped && el.clientHeight === height) return false;
+      const growth = el.clientHeight - height;
       width = el.clientWidth;
       height = el.clientHeight;
       const { seenTop } = follow;
       const top = el.scrollTop;
       if (following()) return true;
       // At the same width the browser only moves up, onto a smaller bottom. Leave a reader's queued scroll to its event.
-      if (!rewrapped && top < seenTop && !atBottom() && !follow.clamped()) return true;
+      const queued = !rewrapped && top < seenTop && !atBottom() && !follow.clamped();
+      if (queued && !(away() && growth > 0 && gap < growth + UNSETTLED)) return true;
       // Headed for the bottom, or there with its scrollend to come.
       if (chasing || (locked && gap <= LOCK_THRESHOLD)) finishReturn();
       else if (away() && (rewrapped || top <= seenTop)) {
         const shift = place && readingShift(el, place);
         // Out of reach, the browser stops at the bottom. The place keeps the line's offset for the next layout.
         if (shift && Math.abs(shift) >= 0.5) el.scrollTop = top + shift;
-        held = true;
+        stay();
         settle();
+        hold();
       }
       return true;
     };
@@ -248,8 +265,8 @@ export function ChatScrollButton({
       // Only the browser moves a reader up and closer to the bottom, as the transcript or the dock shrinks.
       const lowered = up && (atBottom() || (gap > LOCK_THRESHOLD && dist() <= LOCK_THRESHOLD));
       settle();
-      // Already dealt with.
-      if (held && el.scrollTop === seenTop) return;
+      // Already dealt with, or not the reader's.
+      if (held && (el.scrollTop === seenTop || anchored())) return;
       held = away() && !following() && up && (held || lowered);
       if (held && lowered) stay();
       if (up && !atBottom()) {
@@ -258,6 +275,7 @@ export function ChatScrollButton({
       } else if (!up && dist() <= LOCK_THRESHOLD) lock();
       // Keep the line a smaller bottom moved, unless it was rendered again.
       if (!held || !atBottom() || !place?.node.isConnected) place = away() ? readingPlace(el) : undefined;
+      if (held) hold();
     };
     const onScrollEnd = (event: Event) => {
       if (!el.clientHeight) return event.stopImmediatePropagation();
@@ -266,6 +284,8 @@ export function ChatScrollButton({
       if (dist() <= LOCK_THRESHOLD) lock();
       // Content grew past the smooth scroll's target: this scroll's end locks ChatLayout's hook too.
       else if (chasing) el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
+      // Or past the bottom that the reader had reached.
+      else if (locked && !following() && el.scrollTop >= follow.seenTop) finishReturn();
     };
     // A new last message while the reader is scrolled away.
     const observer = new MutationObserver(() => {
@@ -295,6 +315,7 @@ export function ChatScrollButton({
       // Other output or an expanded row: the reader's place is now where the line is, even if it was out of reach.
       const shift = place && readingShift(el, place);
       if (shift === undefined || Math.abs(shift) >= 0.5) place = readingPlace(el);
+      if (held) hold();
     });
     layout.observe(el);
     layout.observe(content);

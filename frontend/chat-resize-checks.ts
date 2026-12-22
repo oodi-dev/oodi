@@ -440,6 +440,71 @@ export async function checkVisibleResize(
     assert(now.top < before.top && now.gap < before.gap && !now.follow, JSON.stringify({ before, now }));
     await staysAway(now.top);
   });
+  await step(`${engine}: visible planner in a taller pane${motion}`, async () => {
+    await resize(wide);
+    /** Only the chat's height changes, and its header and dock with it. */
+    const pane = async (height: number) => {
+      await chat.evaluate(
+        (el, height) => Object.assign((el as HTMLElement).style, { flex: 'none', height }),
+        `${height}px`,
+      );
+      await settled(page);
+    };
+    const style = await chat.getAttribute('style');
+    for (const height of [480, 600]) {
+      await pane(400);
+      await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
+      await following('a short pane', 1);
+      await wheel(-60);
+      const line = await track();
+      const before = await line.evaluate((t) => t.read());
+      await pane(height);
+      const now = await line.evaluate((t) => t.read());
+      await line.evaluate((t) => t.stop());
+      const fits = now.top + now.line - before.line <= now.range + 1;
+      assert(
+        !now.follow && (fits ? Math.abs(now.line - before.line) <= 1 : now.range - now.top < 1),
+        `${height}px: ${show(before)} → ${show(now)}`,
+      );
+    }
+    await chat.evaluate(
+      (el, style) => (style === null ? el.removeAttribute('style') : el.setAttribute('style', style)),
+      style,
+    );
+    await settled(page);
+    await staysAway((await at()).top);
+  });
+  await step(`${engine}: visible planner leaves a reader away as earlier text grows${motion}`, async () => {
+    await resize(short);
+    const id = await reply('Earlier.', 'assistant_delta');
+    await reply(SHORT);
+    await following('before scrolling up', 1);
+    await wheel(-100);
+    await resize(wide);
+    const before = await at();
+    assert(before.gap < 1 && !before.follow, JSON.stringify(before));
+    await reply(
+      lines(6, (i) => `Earlier line ${i}.`),
+      'assistant_delta',
+      id,
+    );
+    // Chromium moves the reader along with their text.
+    const now = await at();
+    assert(!now.follow, JSON.stringify({ before, now }));
+    await staysAway(now.top);
+  });
+  await step(`${engine}: visible planner follows after output before a return’s scrollend${motion}`, async () => {
+    await resize(wide);
+    await wheel(-400);
+    const release = await hold('scrollend');
+    await wheel(5000);
+    assert(!(await follows()));
+    await reply(lines(3, (i) => `As the reader returns ${i}.`));
+    await release.evaluate((stop) => stop());
+    // The held one.
+    await scroller.evaluate((el) => el.dispatchEvent(new Event('scrollend')));
+    await following('the return', 1);
+  });
   // WebKit has no box for most of a run of collapsed spaces.
   await step(`${engine}: visible planner keeps lines among runs of spaces${motion}`, async () => {
     await input.evaluate((el) => (el as HTMLElement).focus());
