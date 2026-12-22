@@ -19,7 +19,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useStore } from '../state/store';
-import { needsYouCount } from '../lib/tasks';
+import { needsYouItems } from '../lib/needsYou';
 import { unfinished } from '../lib/epics';
 import { currentPlaces, navPlaces, recentPlaces, recentRows, useRecentItems, type RecentRow } from '../lib/recent';
 import { ladderOf, samePlace } from '../lib/ladder';
@@ -39,9 +39,9 @@ const PAGE_ICONS: Record<PageName, LucideIcon> = {
   usage: ChartColumn,
 };
 
-/** Each page's count: what it lists that is still open; Usage has none. Needs you counts tasks, as it lists. */
+/** Each page's count: what it lists that is still open; Usage has none. */
 function usePageCounts(): Partial<Record<PageName, number>> {
-  const needsYou = useStore((s) => needsYouCount(s.tasks));
+  const needsYou = useStore((s) => needsYouItems(s.tasks, s.allSessions).count);
   const epics = useStore((s) => s.epics.filter((epic) => epic.state !== 'closed').length);
   const tasks = useStore((s) => s.tasks.filter(unfinished).length);
   const workspaces = useStore((s) => s.workspaces.filter((ws) => ws.phase === 'active').length);

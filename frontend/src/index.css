@@ -774,7 +774,13 @@ dialog::backdrop {
 
 /* Below the breakpoint the side nav is a drawer dialog, 320px wide; on
    phones that left a strip of backdrop beside it. */
+dialog.btm-side-nav {
+  flex-direction: column;
+}
 dialog.btm-side-nav > .astryx-mobile-nav-drawer {
+  position: relative;
+  flex: 1;
+  min-height: 0;
   width: 100%;
   max-width: none;
   border-inline-width: 0;
@@ -861,6 +867,15 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   }
 }
 
+/* Page bars have 4px for the focus ring. Window controls fill the bar. */
+[data-location-bar='page'] {
+  --focus-outline-offset: 2px;
+}
+
+[data-location-bar='window'] {
+  --focus-outline-offset: calc(-1 * var(--focus-outline-width));
+}
+
 /* A list clips its rows' sides, so their focus outline is drawn inside them. */
 .astryx-list-item {
   outline-offset: calc(-1 * var(--focus-outline-width));
@@ -916,4 +931,83 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
 .btm-usage-chart:focus-visible {
   outline: 2px solid var(--color-text-primary);
   outline-offset: 2px;
+}
+
+/* The frame's content box already excludes the location bar and phone dock. */
+.btm-toasts {
+  position: absolute;
+  z-index: 500;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
+  pointer-events: none;
+}
+.btm-toasts:empty {
+  display: none;
+}
+.btm-toast-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(100%, 400px);
+  min-width: 0;
+  pointer-events: auto;
+}
+.btm-toast-cards [data-btm-toast] {
+  max-height: var(--toast-body);
+  overscroll-behavior: contain;
+}
+.btm-toast-cards [data-btm-toast] > * {
+  flex-shrink: 0;
+}
+
+/* A single row above the controls, in flow inside the active dialog. */
+.btm-toasts[data-compact] {
+  inset-block: 0 auto;
+  flex-flow: row wrap;
+  justify-content: center;
+  gap: 4px 8px;
+  align-items: center;
+  padding-block: 6px;
+}
+dialog > .btm-toasts {
+  /* A press in a gap must not reach the dialog's backdrop handler. */
+  pointer-events: auto;
+  position: relative;
+  order: -1;
+  flex: none;
+  width: 100%;
+}
+.btm-toasts[data-compact] .astryx-toast {
+  padding: 10px 12px;
+}
+.btm-toasts[data-compact] .btm-toast-cards {
+  flex: 1 1 268px;
+  max-width: 400px;
+}
+.btm-toasts[data-compact] [data-btm-toast] {
+  max-height: calc(2lh + 4px);
+}
+[data-pages-view] {
+  top: var(--toast-space, 0px);
+}
+/* An embedded chat already moves with its page. */
+[data-pages-view] [data-chat-pane] {
+  --toast-space: 0px;
+}
+.btm-toasts[data-compact]:has([data-toast-summary]) {
+  padding-block: 0;
+  flex-wrap: nowrap;
+}
+dialog.btm-toast-dialog > .btm-toasts {
+  order: 1;
+}
+/* Leave the phone key row clear when reviewing a collapsed stack. */
+@media (pointer: coarse) and (max-height: 500px) {
+  dialog.btm-toast-dialog {
+    margin-block-start: max(8px, env(safe-area-inset-top));
+  }
 }

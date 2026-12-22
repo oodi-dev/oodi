@@ -664,6 +664,7 @@ export function runAction(
   // A shown popup's terminal gets what goes to a terminal; its pane, structural actions.
   const termId = target?.termId ?? store.popupShown?.id ?? paneId;
   const openOverlay = (o: Overlay) => store.setOverlay(o);
+  const displayScope = store.config?.team_url ? ' · This browser' : '';
   const session = store.getSession(sessionId);
 
   switch (action) {
@@ -824,7 +825,7 @@ export function runAction(
       break;
     }
     case 'location-menu':
-      if (!openLastStepMenu()) store.showToast('No location bar on this screen', 'info');
+      if (!openLastStepMenu()) store.showToast('No location menu here', 'info', { id: 'no-location-menu' });
       break;
     case 'recent-windows':
       // The recent windows view owns the keyboard while open (the hook early-returns below).
@@ -936,7 +937,9 @@ export function runAction(
       // Picks the scheme for the mode currently shown.
       const mode = store.config?.color_mode ?? 'dark';
       const schemes = store.config?.color_schemes ?? [];
-      const active = store.config?.[`colors_${mode}`] || DEFAULT_COLOR_SCHEMES[mode];
+      const active = store.config?.team_url
+        ? store.config.color_scheme
+        : store.config?.[`colors_${mode}`] || DEFAULT_COLOR_SCHEMES[mode];
       const items: PickerItem[] = schemes.map((s) => ({
         id: s,
         label: colorSchemeLabel(s),
@@ -944,9 +947,9 @@ export function runAction(
       }));
       openOverlay({
         mode: 'picker',
-        title: `Color scheme (${mode})`,
+        title: `Color scheme (${mode})${displayScope}`,
         items,
-        onSelect: (id) => send({ type: 'update_config', update: { [`colors_${mode}`]: id } }),
+        onSelect: (id) => store.updateDisplay({ [`colors_${mode}`]: id }, send),
       });
       break;
     }
@@ -954,9 +957,9 @@ export function runAction(
       const active = store.config?.appearance ?? 'auto';
       openOverlay({
         mode: 'picker',
-        title: 'Appearance',
+        title: 'Appearance' + displayScope,
         items: APPEARANCES.map(({ value, label }) => ({ id: value, label, active: value === active })),
-        onSelect: (id) => send({ type: 'update_config', update: { appearance: id as Appearance } }),
+        onSelect: (id) => store.updateDisplay({ appearance: id as Appearance }, send),
       });
       break;
     }
@@ -971,11 +974,11 @@ export function runAction(
       }));
       openOverlay({
         mode: 'picker',
-        title: `Font (current: ${currentFamily} @ ${currentWeight})`,
+        title: `Font (current: ${currentFamily} @ ${currentWeight})${displayScope}`,
         items,
         onSelect: (id) => {
           const [family] = id.split(':');
-          send({ type: 'update_config', update: { font_family: family } });
+          store.updateDisplay({ font_family: family }, send);
         },
       });
       break;
@@ -991,10 +994,10 @@ export function runAction(
       }
       openOverlay({
         mode: 'picker',
-        title: `Font weight (${currentFamily})`,
+        title: `Font weight (${currentFamily})${displayScope}`,
         items: weights,
         onSelect: (id) => {
-          send({ type: 'update_config', update: { font_weight: parseInt(id, 10) } });
+          store.updateDisplay({ font_weight: parseInt(id, 10) }, send);
         },
       });
       break;

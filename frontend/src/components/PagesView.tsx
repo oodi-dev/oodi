@@ -689,6 +689,7 @@ export function PagesView({ route, send, request }: Props) {
       const windowIndex = session.windows.findIndex((w) => w.panes.some((p) => p.id === paneId));
       if (windowIndex < 0) continue;
       const window = session.windows[windowIndex];
+      useStore.getState().setRecentWindowsOpen(false, window.id);
       send({ type: 'switch_window', session_id: session.id, index: windowIndex });
       send({ type: 'select_pane', session_id: session.id, pane_id: paneId });
       navigate(`/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(window.name)}`);
@@ -1468,6 +1469,7 @@ export function PagesView({ route, send, request }: Props) {
       {isTasksPage(view) && !isNarrow && !toolbarInPage && (
         <>
           <TasksFilter
+            needsYou={view === 'needs-you'}
             filter={taskFilter}
             onChange={setTaskFilter}
             className={navDrawer ? 'max-w-md min-w-0 flex-1' : barCompact ? 'w-44 flex-none' : 'w-64 flex-none'}

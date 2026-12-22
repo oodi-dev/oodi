@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { pageNavPath, rememberPageRoute } from './src/lib/views';
 import { createLadder, type LadderState } from './src/lib/ladder';
 import { crumbMenu, locationCrumbs, parentRoute, upOf, FIRST_STEPS_SHOWN, type Crumb } from './src/lib/location';
 import type { EpicView, Layout, SessionSnapshot, TaskView, Workspace } from './src/generated/protocol';
@@ -103,7 +104,7 @@ describe('up a level', () => {
 describe('step menus', () => {
   test("a task's siblings are its epic's tasks and planner, headed by the epic", () => {
     const crumbs = locationCrumbs(ladder, null, 'p-264');
-    const menu = crumbMenu(ladder, crumbs, 1);
+    const menu = crumbMenu(ladder, crumbs, 1)!;
     expect(menu.title).toBe('E38');
     expect(show(menu.items)).toEqual(['T264 Unified navigation frame', 'T265 Location bar', 'W280 oodi:epic-38-planner']);
     expect(menu.all).toBeNull();
@@ -111,25 +112,31 @@ describe('step menus', () => {
   });
 
   test("a pane's siblings are its window's panes", () => {
-    const menu = crumbMenu(ladder, locationCrumbs(ladder, null, 'p-264'), 3);
+    const menu = crumbMenu(ladder, locationCrumbs(ladder, null, 'p-264'), 3)!;
     expect(menu.title).toBe('W281 · panes');
     expect(show(menu.items)).toEqual(['.0 claude', '.1']);
     expect(menu.up?.route).toBe('/tasks/264');
   });
 
   test('a first step lists its kind, up being its page; on a page, its kind page is a separate entry', () => {
-    const sessions = crumbMenu(ladder, locationCrumbs(ladder, null, 'p-dev1'), 0);
+    const sessions = crumbMenu(ladder, locationCrumbs(ladder, null, 'p-dev1'), 0)!;
     expect(sessions.title).toBe('Sessions');
     expect(show(sessions.items)).toEqual(['oodi', 'acme-api']);
     expect(sessions.all).toBeNull();
     expect(sessions.up?.label).toBe('All sessions');
-    const onTasks = crumbMenu(ladder, locationCrumbs(ladder, { page: 'tasks', taskId: 264 }, null), 1);
+    const onTasks = crumbMenu(ladder, locationCrumbs(ladder, { page: 'tasks', taskId: 264 }, null), 1)!;
     expect(onTasks.all).toEqual({ label: 'All epics', route: '/epics' });
     expect(onTasks.up?.route).toBe('/tasks');
-    const pages = crumbMenu(ladder, locationCrumbs(ladder, { page: 'tasks', taskId: 264 }, null), 0);
-    expect(pages.title).toBe('Pages');
-    expect(pages.items).toHaveLength(7);
-    expect(pages.up).toBeNull();
+  });
+
+  test('the page has no menu and links to the list even when the sidebar remembers a detail', () => {
+    const route = { page: 'tasks' as const, taskId: 264 };
+    rememberPageRoute('/tasks/264', route);
+    expect(pageNavPath('tasks')).toBe('/tasks/264');
+    const crumbs = locationCrumbs(ladder, route, null);
+    expect(crumbs[0]).toMatchObject({ kind: 'page', route: '/tasks' });
+    expect(crumbMenu(ladder, crumbs, 0)).toBeNull();
+    expect(crumbMenu(ladder, locationCrumbs(ladder, { page: 'tasks', taskId: null }, null), 0)).toBeNull();
   });
 
   test('long first-step lists are capped, keeping the current one', () => {
@@ -137,7 +144,7 @@ describe('step menus', () => {
       ...state,
       allSessions: Array.from({ length: 20 }, (_, i) => session(`s${i}`, `s${i}`, [win(`w${i}`, 'w', [`p${i}`])])),
     });
-    const menu = crumbMenu(many, locationCrumbs(many, null, 'p19'), 0);
+    const menu = crumbMenu(many, locationCrumbs(many, null, 'p19'), 0)!;
     expect(menu.items).toHaveLength(FIRST_STEPS_SHOWN);
     expect(menu.items.at(-1)?.key).toBe('session:s19');
   });
