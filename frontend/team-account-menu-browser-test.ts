@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { devices, type Page } from 'playwright';
 import { contrastRatio } from './src/lib/astryx-theme';
-import { command, launchBrowser, settled, signInAs, step, teamMembers, waitForAsync } from './browser-test-utils';
+import { command, launchBrowser, poll, settled, signInAs, step, teamMembers, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const { Ada, Bob } = teamMembers();
@@ -133,6 +133,36 @@ try {
     await alert.getByText('Your unsaved profile edits will be lost.').waitFor();
     await alert.getByRole('button', { name: 'Discard changes' }).click();
     await dialog.waitFor({ state: 'hidden' });
+  });
+
+  await step('profile Save preserves a refreshed email while the name is pending', async () => {
+    await ada.getByRole('button', { name: 'Settings', exact: true }).click();
+    const dialog = ada.getByRole('dialog', { name: 'Settings' });
+    const account = dialog.getByRole('tab', { name: 'Account', exact: true });
+    await account.click();
+    const name = dialog.getByRole('textbox', { name: 'Name', exact: true });
+    const email = dialog.getByRole('textbox', { name: /Email/ });
+    await name.fill('Ada Lovelace');
+    await email.fill('temporary@example.com');
+    await email.fill('ada@example.com');
+    await dialog.getByRole('tab', { name: 'General' }).click();
+    const update = (email: string) => post(ada, '/api/team/account', { name: 'Ada', email });
+    assert.equal(await update('updated@example.com'), 200);
+    await account.click();
+    await poll(async () => (await email.inputValue()) === 'updated@example.com');
+    assert.equal(await update('latest@example.com'), 200);
+    await poll(async () => (await email.inputValue()) === 'latest@example.com');
+    assert.equal(await name.inputValue(), 'Ada Lovelace');
+    const submitted = ada.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/team/account'));
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    assert.deepEqual((await submitted).postDataJSON(), { name: 'Ada Lovelace' });
+    await dialog.getByText('Unsaved profile').waitFor({ state: 'hidden' });
+    const saved = await ada.evaluate(() => fetch('/api/team/account').then((r) => r.json()));
+    assert.equal(saved.email, 'latest@example.com');
+    assert.equal(saved.name, 'Ada Lovelace');
+    await ada.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await update('ada@example.com'), 200);
   });
 
   await step('a member gets Account settings but not Members', async () => {

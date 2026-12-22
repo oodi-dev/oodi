@@ -191,7 +191,9 @@ Personal-only edits never send a config command. Restoring defaults clears
 only browser preferences and display drafts. Shared reset lives on Config file.
 
 **Settings actions:** Keep config drafts in `ConfigPage` and profile edits
-in `useAccountForm` across tabs, search and incoming config updates. Only
+in `useAccountForm` across tabs, search and incoming config updates. Track
+name and email independently. Refresh untouched fields when the profile
+changes or the section reopens. Send only edited fields on Save. Only
 show the config footer for config sections or matching search results.
 The profile has its own Save. Close and Escape ask before discarding either
 draft, after open layers and search have handled Escape. Task notifications

@@ -28,6 +28,7 @@ import type {
   TeamMe,
 } from '../generated/protocol';
 import { useActions } from '../hooks/useActions';
+import { useTeamMe } from '../hooks/useTeamMe';
 import { cliLabel } from '../lib/agents';
 import { useAlertWidth } from '../lib/dialogSize';
 import { removalSummary, returnNote } from '../lib/memberRemoval';
@@ -562,22 +563,38 @@ function HomeSection({ home }: { home: string }) {
 export function useAccountForm() {
   const actions = useActions();
   const [account, setAccount] = useState<Account | null>(null);
-  const [draft, setDraft] = useState<{ name: string; email: string } | null>(null);
-  const name = draft?.name ?? account?.name ?? '';
-  const email = draft?.email ?? account?.email ?? '';
-  const changed = !!account && (name.trim() !== account.name || email.trim() !== (account.email ?? ''));
+  type Field = 'name' | 'email';
+  const [draft, setDraft] = useState<Partial<Record<Field, string>>>({});
+  const name = draft.name ?? account?.name ?? '';
+  const email = draft.email ?? account?.email ?? '';
+  const nameChanged = !!account && name.trim() !== account.name;
+  const emailChanged = !!account && email.trim() !== (account.email ?? '');
+  // Keep untouched fields live when Account reloads. During Save even a
+  // return to the old value can be a new edit.
+  const edit = (field: Field, value: string) =>
+    setDraft((current) => ({
+      ...current,
+      [field]: actions.busy !== 'save' && value === (account?.[field] ?? '') ? undefined : value,
+    }));
   const save = () =>
     actions.run('save', async () => {
-      const saved = await call<Account>('/api/team/account', 'POST', { name: name.trim(), email: email.trim() });
+      const saved = await call<Account>('/api/team/account', 'POST', {
+        name: nameChanged ? name.trim() : undefined,
+        email: emailChanged ? email.trim() : undefined,
+      });
       setAccount(saved);
-      setDraft((current) => (current === draft ? null : current));
+      setDraft((current) => ({
+        name: current.name === draft.name ? undefined : current.name,
+        email: current.email === draft.email ? undefined : current.email,
+      }));
     });
-  return { ...actions, account, setAccount, name, email, setDraft, changed, save };
+  return { ...actions, account, setAccount, name, email, edit, changed: nameChanged || emailChanged, save };
 }
 
 /** Settings → Account (members): name, email, home, passkeys, access tokens, and signing out. */
 export function AccountSettings({ form }: { form: ReturnType<typeof useAccountForm> }) {
-  const { busy, error, run, account, setAccount, name, email, setDraft, changed, save } = form;
+  const { busy, error, run, account, setAccount, name, email, edit, changed, save } = form;
+  const me = useTeamMe();
   const alertWidth = useAlertWidth();
   const [removing, setRemoving] = useState<AccountPasskey | null>(null);
   const [signingOut, setSigningOut] = useState(false);
@@ -585,7 +602,7 @@ export function AccountSettings({ form }: { form: ReturnType<typeof useAccountFo
 
   useEffect(() => {
     void run('load', async () => setAccount(await call<Account>('/api/team/account')));
-  }, [run, setAccount]);
+  }, [run, setAccount, me?.name, me?.email]);
 
   if (!account) return error ? <Banner status="error" title={error} /> : null;
   const add = () =>
@@ -639,12 +656,12 @@ export function AccountSettings({ form }: { form: ReturnType<typeof useAccountFo
       {error && <Banner status="error" title={error} />}
       <VStack gap={3}>
         <Heading level={3}>You</Heading>
-        <TextInput label="Name" value={name} onChange={(name) => setDraft({ name, email })} autoComplete="name" />
+        <TextInput label="Name" value={name} onChange={(value) => edit('name', value)} autoComplete="name" />
         <TextInput
           label="Email"
           type="email"
           value={email}
-          onChange={(email) => setDraft({ name, email })}
+          onChange={(value) => edit('email', value)}
           autoComplete="email"
           isOptional
         />
