@@ -99,12 +99,13 @@ dependencies too.
   there and falls back. Add new inputs to `INPUTS`. `browser-test-backend.test.ts`
   compares the list with the `include` macros and embedded folders in `src`.
 - **Assets.** A normal debug build reads embedded folders from its worktree at
-  run time. The snapshot build enables `rust-embed/debug-embed`, so the binary
-  needs no worktree, and embeds a placeholder instead of `frontend/dist`. A
+  run time. The snapshot build enables the `browser-test` Cargo feature, so the
+  binary embeds them and needs no worktree. It has a placeholder instead of
+  `frontend/dist`. A
   test that loads the UI from a backend rather than Vite needs a
   `// browser-test-stack: built-ui` line. The harness then runs `vite build`
   for this worktree, and the test passes `OODI_TEST_ASSETS` to the server it
-  starts. Release builds ignore that variable.
+  starts. Only `browser-test` builds read that variable.
 - **Binary.** Tests run the CLI with `testBinary()` (`browser-test-utils.ts`),
   never `target/debug/oodi`, which may be missing or stale. Each run copies the
   entry to its own directory and checks size and SHA-256, so evicting or
@@ -115,8 +116,9 @@ dependencies too.
   complete. Damaged ones are replaced. The last eight used within two weeks
   stay. Deleting the folder is safe.
 - **Builds.** A miss compiles in `oodi-browser-test` under the worktree's Cargo
-  build directory. It reuses the dependencies compiled there and leaves
-  `target/debug/oodi` alone. Runs that need the same backend wait for one
+  build directory. It reuses the dependencies compiled there. The feature
+  keeps `oodi` itself apart, so ordinary Cargo commands stay up to date and
+  `target/debug/oodi` is left alone. Runs that need the same backend wait for one
   build, others go ahead unless they share a target directory. The locks end
   with their process. If inputs change during a build, the harness checks
   again before testing.

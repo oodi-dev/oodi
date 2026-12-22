@@ -2009,7 +2009,6 @@ mod pane_notification_tests {
         assert_eq!(event["pane_id"], pane.to_string());
     }
 
-    #[cfg(debug_assertions)]
     #[test]
     fn test_assets_stay_in_their_folder() {
         let root = std::env::temp_dir().join(format!("oodi-assets-{}", Uuid::new_v4()));
@@ -3767,17 +3766,17 @@ fn asset_compression() -> tower_http::compression::CompressionLayer<
 /// Vite content-hashes everything under `assets/`. Behind auth, so `private`.
 const IMMUTABLE: &str = "private, max-age=31536000, immutable";
 
-/// An embedded frontend file. In debug builds, `OODI_TEST_ASSETS` names a
-/// folder to serve instead, as browser tests share backends without a frontend.
+/// An embedded frontend file. Browser tests share backends without a frontend,
+/// where `OODI_TEST_ASSETS` names a folder to serve instead.
 fn asset(path: &str) -> Option<rust_embed::EmbeddedFile> {
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "browser-test")]
     if let Some(dir) = std::env::var_os("OODI_TEST_ASSETS") {
         return asset_in(dir.as_ref(), path);
     }
     Assets::get(path)
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(test, feature = "browser-test"))]
 fn asset_in(dir: &std::path::Path, path: &str) -> Option<rust_embed::EmbeddedFile> {
     let dir = dir.canonicalize().ok()?;
     let file = dir.join(path).canonicalize().ok()?;

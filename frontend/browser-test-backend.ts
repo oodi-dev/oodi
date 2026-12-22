@@ -66,7 +66,7 @@ const PLACEHOLDER = {
   data: Buffer.from('<!doctype html><title>oodi browser tests</title>Vite serves the UI of browser tests.\n'),
 };
 const CARGO_ARGS = [
-  ...['build', '--locked', '--bin', 'oodi', '--features', 'rust-embed/debug-embed'],
+  ...['build', '--locked', '--bin', 'oodi', '--features', 'browser-test'],
   ...['--message-format', 'json-render-diagnostics'],
 ];
 
@@ -367,7 +367,8 @@ async function buildSnapshot(
     await need(context, 'cargo', ['metadata', '--no-deps', '--locked', '--format-version', '1'], context.root),
   );
   if (!metadata.build_directory) throw new Unsupported('Cargo is too old to share dependencies');
-  // The worktree's own compiled dependencies are reused, its `debug/oodi` left alone.
+  // Reuses the worktree's compiled dependencies. The `browser-test` feature gives
+  // `oodi` itself a separate place there, so neither build invalidates the other.
   mkdirSync(metadata.build_directory, { recursive: true });
   const buildDir = realpathSync(metadata.build_directory);
   const stage = path.join(buildDir, 'oodi-browser-test');
