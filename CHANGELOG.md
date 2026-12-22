@@ -97,6 +97,10 @@ actions, saved state, and API types can change in any release.
   without moving the page. The bell still opens the queue when a chat has
   too little room for a card
   ([#612](https://github.com/oodi-dev/oodi/pull/612)).
+- Chat keeps following replies when its width changes quickly, such as while
+  dragging the window's edge. The latest rows no longer slip behind the
+  message box
+  ([#610](https://github.com/oodi-dev/oodi/pull/610)).
 - Pressing Back repeatedly on Android no longer breaks a dialog that has to
   stay open, such as **Connection lost**, a popup or a form being saved. What
   you type no longer reaches the terminal behind it. Settings and its discard

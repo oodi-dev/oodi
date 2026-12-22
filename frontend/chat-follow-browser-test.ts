@@ -1,4 +1,4 @@
-/** Chat keeps following live replies when its header shrinks as background work resumes. */
+/** Chat keeps following live replies when its header shrinks as background work resumes, or its width changes. */
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,6 +17,8 @@ assert(agents, 'OODI_TEST_AGENTS is required');
 type Order = 'before scroll' | 'after scroll' | 'same commit';
 /** A 3px scroll up by the reader, with its event still queued. */
 type Reader = 'before resize' | 'after resize';
+/** Widths laid out before any frame, and what comes before the scroll event they queue. */
+type WidthTrial = { widths: number[]; early?: 'text' | 'delta' | '3px up'; draft?: boolean };
 type Sample = { event: string; top: number; height: number; client: number; header: number; follow: boolean };
 
 async function checkFollowing(type: BrowserType) {
@@ -135,7 +137,7 @@ async function checkFollowing(type: BrowserType) {
               follow: el.hasAttribute('data-astryx-scroll-anchoring'),
             });
           };
-          const onScroll = (event: Event) => event.isTrusted && note('scroll');
+          const onScroll = (event: Event) => event.isTrusted && event.target === el && note('scroll');
           el.addEventListener('scroll', onScroll, { capture: true });
           // React commits a click's updates in a microtask, so no frame can run in between.
           const commit = async (events: SeqEvent[]) => {
@@ -402,7 +404,7 @@ async function checkFollowing(type: BrowserType) {
               await click(button);
             };
             const planToggle = () => root.querySelector<HTMLElement>('[data-chat-plan] button')!;
-            const onScroll = (event: Event) => event.isTrusted && note('scroll');
+            const onScroll = (event: Event) => event.isTrusted && event.target === el && note('scroll');
             el.addEventListener('scroll', onScroll, { capture: true });
             note('before');
             if (change === 'model') {
@@ -503,6 +505,347 @@ async function checkFollowing(type: BrowserType) {
         console.log('expiry', client, before, after);
       });
     }
+
+    // The header folds as the draft wraps further, so the bottom never drops and the chat gets no scroll event.
+    // Before the width cases, whose long lines would wrap too.
+    for (const reduced of [false, true]) {
+      const motion = reduced ? ', reduced motion' : '';
+      await check(`scrolling up later, after 450 → 300 → 450px with a draft${motion}`, async () => {
+        await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : null });
+        await atChatSize(chat, 450, 600, async () => {
+          await input.fill('A draft that wraps onto many more lines in a narrow chat. '.repeat(4));
+          await toBottom();
+          const resized = await chat.evaluate(async (root) => {
+            const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
+            const box = el.querySelector('[data-chat-lowest-height] > div')!;
+            const before = { top: el.scrollTop, box: box.scrollTop };
+            let scrolls = 0;
+            const onScroll = (event: Event) => event.target === el && scrolls++;
+            root.addEventListener('scroll', onScroll, { capture: true });
+            root.style.width = '300px';
+            const narrow = { top: el.scrollTop, box: box.scrollTop };
+            root.style.width = '450px';
+            for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+            root.removeEventListener('scroll', onScroll, { capture: true });
+            return { before, narrow, scrolls };
+          });
+          const details = JSON.stringify(resized);
+          console.log(`  ${details}`);
+          const { before, narrow, scrolls } = resized;
+          assert(narrow.top === before.top && narrow.box < before.box, details);
+          // WebKit's own layout passes move the chat and back.
+          if (type === chromium) assert.equal(scrolls, 0, details);
+          await atBottom('after the resize');
+          const bounds = (await scroller.boundingBox())!;
+          await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 60);
+          // Less than the header's fold.
+          await page.mouse.wheel(0, -35);
+          await poll(async () => !(await place()).follow, { message: 'the wheel stops following' });
+          await settled(page);
+          const away = await place();
+          assert(!away.follow && away.top < before.top - 10, JSON.stringify({ away, resized }));
+          await page.mouse.wheel(0, 200);
+          await following('back at the bottom');
+          await page.mouse.move(0, 0);
+          await input.fill('');
+        });
+        await page.emulateMedia({ reducedMotion: null });
+      });
+    }
+
+    // Width changes from outside the chat, such as a dragged window. No trial sets the position once it starts.
+    const emit = (events: object[]) =>
+      chat.evaluate(
+        async (_, { pane, events }) => {
+          const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+          const connection = chatConnection(pane);
+          const seq = connection.state.view.lastSeq + 1;
+          const at = Date.now();
+          connection.receive({ type: 'events', events: events.map((event, i) => ({ seq: seq + i, at, ...event })) });
+        },
+        { pane, events },
+      );
+    let replies = 0;
+    const WRAPS = 'Output long enough to take fewer lines at each wider size. '.repeat(8);
+    const reply = () => ({ type: 'assistant_message', id: `width-${replies++}`, text: WRAPS });
+    /** The last row ends above the dock. */
+    const lastRowShown = async (when: string) => {
+      const over = await scroller.evaluate((el) => {
+        const rows = el.querySelectorAll('[data-chat-row]');
+        return rows[rows.length - 1].getBoundingClientRect().bottom - el.lastElementChild!.getBoundingClientRect().top;
+      });
+      assert(over < 10, `the last row ends ${over}px into the dock ${when}`);
+    };
+    /** Lays the chat out at each width in one task, then lets the browser dispatch the scroll event. */
+    const rewrap = async ({ widths, early }: WidthTrial): Promise<Sample[]> => {
+      const id = `width-${replies++}`;
+      const log = await chat.evaluate(
+        async (root, { pane, widths, early, id, text }) => {
+          const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+          const connection = chatConnection(pane);
+          const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
+          const header = root.querySelector<HTMLElement>('[data-chat-header]')!;
+          const log: Sample[] = [];
+          const note = (event: string) =>
+            log.push({
+              event,
+              top: el.scrollTop,
+              height: el.scrollHeight,
+              client: el.clientHeight,
+              header: Number(header.getBoundingClientRect().height.toFixed(2)),
+              follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+            });
+          // Before the chat's own listeners, which are on the scroller.
+          const onScroll = (event: Event) => event.isTrusted && event.target === el && note('scroll');
+          root.addEventListener('scroll', onScroll, { capture: true });
+          note('before');
+          for (const width of widths) {
+            root.style.width = `${width}px`;
+            note(`${width}px`);
+          }
+          if (early === '3px up') {
+            el.scrollTop -= 3;
+            note('reader');
+          }
+          if (early) {
+            const seq = connection.state.view.lastSeq + 1;
+            const at = Date.now();
+            const events: object[] = [{ seq, at, type: 'assistant_delta', id, text }];
+            // A delta alone fades its text in after the commit.
+            if (early !== 'delta') events.push({ seq: seq + 1, at, type: 'assistant_message', id, text });
+            const button = document.createElement('button');
+            button.onclick = () => connection.receive({ type: 'events', events });
+            button.click();
+            for (let i = 0; i < 5; i++) await Promise.resolve();
+            note('text');
+          }
+          for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+          note('after');
+          root.removeEventListener('scroll', onScroll, { capture: true });
+          return log;
+        },
+        { pane, widths, early, id, text: WRAPS },
+      );
+      if (early === 'delta') await emit([{ type: 'assistant_message', id, text: WRAPS }]);
+      return log;
+    };
+    const laterReplies = async (when: string, log: Sample[]) => {
+      await following(when, log);
+      for (const later of ['next', 'one after']) {
+        await emit([reply()]);
+        await following(`the ${later} reply ${when}`, log);
+        await atBottom(`the ${later} reply ${when}`);
+      }
+      await lastRowShown(when);
+    };
+    const bottom = (s: Sample) => s.height - s.client;
+
+    // Chat settings fold below 416px, so the composer's height changes on the way too. A draft wraps as well.
+    const trials: WidthTrial[] = [
+      { widths: [300] },
+      { widths: [400, 300] },
+      { widths: [350, 400, 300] },
+      { widths: [450, 300] },
+      { widths: [400, 300], draft: true },
+      { widths: [350, 400], early: 'text' },
+      { widths: [350, 400], early: 'delta' },
+      { widths: [400, 300], early: 'text' },
+      { widths: [350, 400], early: 'text', draft: true },
+      // The scroll event runs before the text.
+      { widths: [350, 400] },
+    ];
+    const describe = ({ widths, early, draft }: WidthTrial) =>
+      [`300 → ${widths.join(' → ')}px`, early && `${early} before scroll`, draft && 'with a draft']
+        .filter(Boolean)
+        .join(', ');
+    for (const reduced of [false, true]) {
+      const motion = reduced ? ', reduced motion' : '';
+      await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : null });
+      await atChatSize(chat, 300, 600, async () => {
+        await emit([{ type: 'turn_started' }, reply(), reply(), reply(), reply()]);
+        await toBottom();
+        for (const trial of trials) {
+          await check(`${describe(trial)} keeps following${motion}`, async () => {
+            await chat.evaluate((el) => (el.style.width = '300px'));
+            await input.fill(trial.draft ? 'A draft that wraps in a narrow chat, not in a wide one. '.repeat(2) : '');
+            await following('at 300px');
+            await atBottom('at 300px');
+            const log = await rewrap(trial);
+            console.log(`  ${evidence(log)}`);
+            const details = JSON.stringify(log);
+            const [before] = log;
+            const laid = log.slice(1, trial.widths.length + 1);
+            assert(before.follow && bottom(before) - before.top < 1, details);
+            assert(
+              log.every(({ header }) => header === before.header) || trial.widths.includes(450),
+              `the header kept its height: ${details}`,
+            );
+            const scroll = log.findIndex(({ event }) => event === 'scroll');
+            if (trial.widths[0] === 300) assert(scroll < 0 && laid[0].top === before.top, details);
+            else {
+              // The widest layout moved the reader up to its bottom, and what followed reopened the gap.
+              const widest = laid[trial.widths.indexOf(Math.max(...trial.widths))];
+              assert(widest.top < before.top, details);
+              // At 450px the header wraps as well. WebKit clamps before that shortens the transcript.
+              if (!trial.widths.includes(450)) assert(bottom(widest) - widest.top < 1, details);
+              const last = log[laid.length + (trial.early ? 1 : 0)];
+              assert.equal(last.top, widest.top, details);
+              assert.equal(bottom(last) - last.top >= 1, !!trial.early || trial.widths.at(-1) === 300, details);
+              assert(scroll > laid.length + (trial.early ? 1 : 0) && log[scroll].top === last.top, details);
+            }
+            await laterReplies(`after ${describe(trial)}`, log);
+          });
+        }
+        await input.fill('');
+
+        await check(`width changes amid a stream keep following${motion}`, async () => {
+          await chat.evaluate((el) => (el.style.width = '300px'));
+          await atBottom('before the stream');
+          const id = `width-${replies++}`;
+          const result = await chat.evaluate(
+            async (root, { pane, id }) => {
+              const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+              const connection = chatConnection(pane);
+              const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
+              const stream = (text: string) => {
+                const seq = connection.state.view.lastSeq + 1;
+                const event = { seq, at: Date.now(), type: 'assistant_delta', id, text };
+                connection.receive({ type: 'events', events: [event] });
+              };
+              let clamps = 0;
+              let away = 0;
+              for (let frame = 0; frame < 120; frame++) {
+                if (frame % 3 === 0) stream('A few more words of output. ');
+                // The spring is still on its way to the last words.
+                if (frame % 10 === 5) {
+                  const { scrollTop } = el;
+                  for (const width of frame % 20 === 5 ? [400, 300] : [360]) {
+                    root.style.width = `${width}px`;
+                    if (el.scrollTop < scrollTop) clamps++;
+                  }
+                  stream('Words before the scroll event. '.repeat(3));
+                }
+                await new Promise(requestAnimationFrame);
+                if (!el.hasAttribute('data-astryx-scroll-anchoring')) away++;
+              }
+              return { clamps, away };
+            },
+            { pane, id },
+          );
+          console.log(`  ${JSON.stringify(result)}`);
+          assert(result.clamps > 0 && result.away === 0, JSON.stringify(result));
+          await laterReplies('after the stream', []);
+        });
+
+        // ChatLayout jumps to the text as it's laid out. The width changes before that scroll's event.
+        if (reduced) {
+          await check('a width change right after a jump keeps following', async () => {
+            await chat.evaluate((el) => (el.style.width = '300px'));
+            await atBottom('before the jump');
+            const steps = await chat.evaluate(
+              async (root, { pane, id, text }) => {
+                const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+                const connection = chatConnection(pane);
+                const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
+                const start = el.scrollTop;
+                await new Promise(requestAnimationFrame);
+                const seq = connection.state.view.lastSeq + 1;
+                const event = { seq, at: Date.now(), type: 'assistant_message', id, text };
+                connection.receive({ type: 'events', events: [event] });
+                // Messages run between frames, so one sees the jump before the next frame's scroll event.
+                const { port1, port2 } = new MessageChannel();
+                const deadline = performance.now() + 5000;
+                while (el.scrollTop === start && performance.now() < deadline) {
+                  await new Promise((resolve) => {
+                    port1.onmessage = resolve;
+                    port2.postMessage(null);
+                  });
+                }
+                const jumped = el.scrollTop;
+                root.style.width = '400px';
+                const clamped = el.scrollTop;
+                root.style.width = '300px';
+                return { start, jumped, clamped, gap: el.scrollHeight - el.clientHeight - el.scrollTop };
+              },
+              // Taller than the wider chat's shorter transcript makes up for.
+              { pane, id: `width-${replies++}`, text: WRAPS.repeat(20) },
+            );
+            console.log(`  ${JSON.stringify(steps)}`);
+            const { start, jumped, clamped, gap } = steps;
+            assert(start < clamped && clamped < jumped && gap >= 1, JSON.stringify(steps));
+            await laterReplies('after the jump', []);
+          });
+        } else {
+          // The spring moves on after the scroll listeners run, so ChatLayout knows a later position than the button.
+          await check('a clamp within the spring’s last step keeps following', async () => {
+            await chat.evaluate((el) => (el.style.width = '300px'));
+            await atBottom('before the spring');
+            const id = `width-${replies++}`;
+            const steps = await chat.evaluate(
+              async (root, { pane, id, text }) => {
+                const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+                const connection = chatConnection(pane);
+                const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
+                const seq = connection.state.view.lastSeq + 1;
+                const at = Date.now();
+                const types = ['assistant_delta', 'assistant_message'];
+                const events = types.map((type, i) => ({ seq: seq + i, at, type, id, text }));
+                connection.receive({ type: 'events', events });
+                return new Promise<{ seen: number; moved: number; clamped: number; gap: number }>((resolve) => {
+                  const onScroll = (event: Event) => {
+                    if (event.target !== el) return;
+                    const seen = el.scrollTop;
+                    // After the spring's own frame callback.
+                    requestAnimationFrame(() => {
+                      const moved = el.scrollTop;
+                      if (moved - seen < 6) return;
+                      root.removeEventListener('scroll', onScroll, { capture: true });
+                      const height = root.offsetHeight;
+                      const middle = Math.round((seen + moved) / 2);
+                      root.style.height = `${height + el.scrollHeight - el.clientHeight - middle}px`;
+                      const clamped = el.scrollTop;
+                      root.style.height = `${height}px`;
+                      resolve({ seen, moved, clamped, gap: el.scrollHeight - el.clientHeight - el.scrollTop });
+                    });
+                  };
+                  root.addEventListener('scroll', onScroll, { capture: true });
+                });
+              },
+              { pane, id, text: WRAPS },
+            );
+            console.log(`  ${JSON.stringify(steps)}`);
+            const { seen, moved, clamped, gap } = steps;
+            assert(seen < clamped && clamped < moved && gap >= 1, JSON.stringify(steps));
+            await laterReplies('after the spring’s clamp', []);
+          });
+        }
+
+        for (const widths of [[300], [350, 400], [400, 300], [450], [450, 300]]) {
+          await check(`a 3px scroll up after ${describe({ widths })} stays${motion}`, async () => {
+            await chat.evaluate((el) => (el.style.width = '300px'));
+            await atBottom('before the reader');
+            const log = await rewrap({ widths, early: '3px up' });
+            console.log(`  ${evidence(log)}`);
+            const reader = at(log, 'reader');
+            assert(log.findIndex(({ event }) => event === 'scroll') > at(log, 'text').index, JSON.stringify(log));
+            const away = async (when: string) => {
+              await settled(page);
+              const now = await place();
+              assert(!now.follow && now.top === reader.top, `${when}: ${JSON.stringify({ now, log })}`);
+            };
+            await away('the reader');
+            await emit([reply()]);
+            await newMessages.waitFor();
+            await away('a later reply');
+            await newMessages.click();
+            await newMessages.waitFor({ state: 'hidden' });
+            await laterReplies('after the reader’s return', log);
+          });
+        }
+      });
+    }
+    await page.emulateMedia({ reducedMotion: null });
+
     assert(await terminal.evaluate((el) => el.isConnected), 'the same terminal');
     assert.equal(sockets.filter((url) => url.includes(pane)).length, 1, 'one socket for this chat');
   } finally {

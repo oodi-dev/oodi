@@ -220,6 +220,12 @@ queue the event a frame earlier. The test checks the recorded order and
 that the header shrank. If a font or header change moves the wrap, pick
 widths where **Waiting** and **Working** differ. It logs numbers only.
 
+Its width cases set the chat's width and read the geometry at each step in
+one task, optionally with text or a 3px scroll up before the scroll event.
+They check that order, then that later replies end above the dock. Don't
+set the position once a trial starts. A 3px scroll up without text before
+its event follows again, as a scroll ending within 10px of the bottom does.
+
 ## Workspace restarts
 
 `workspaces::shutdown_tests` pauses create and Retry after checkout or

@@ -78,7 +78,7 @@ import { dialogSize } from '../lib/dialogSize';
 import { IS_MAC } from '../lib/nvimKeys';
 import { chatConnection, type ChatConnectionState } from '../lib/chat/connection';
 import { ChatContext } from './ChatContext';
-import { ChatScrollButton } from './ChatScrollButton';
+import { ChatScrollButton, LowestHeight, newChatFollow, type ChatFollow } from './ChatScrollButton';
 import { LoadingText } from './LoadingText';
 import { shortCount } from '../lib/chat/context';
 import { loadedRenderTex, loadRenderTex, type RenderTex } from '../lib/katexLoad';
@@ -250,7 +250,8 @@ export function ChatSurface({
   const meta = AGENTS.get(agent);
   const [settings, setSettings] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const seenTop = useRef(0);
+  const follow = useRef<ChatFollow>(null!);
+  follow.current ??= newChatFollow();
   return (
     <div
       ref={rootRef}
@@ -425,7 +426,7 @@ export function ChatSurface({
             {!titleBar && paneIndex !== undefined && <PaneNumber index={paneIndex} isActive={!inactive} />}
           </HStack>
         </HStack>
-        {view?.plan && <PlanCard entries={view.plan} scrollRef={scrollRef} seenTop={seenTop} />}
+        {view?.plan && <PlanCard entries={view.plan} scrollRef={scrollRef} follow={follow} />}
         {loaded && view?.pause && (
           <HStack gap={1} vAlign="center" wrap="wrap" className="shrink-0 px-2 pb-1" data-chat-pause>
             <Text size="sm" weight="semibold" className="min-w-0">
@@ -466,7 +467,7 @@ export function ChatSurface({
         {/* None of these change per token. */}
         <HeaderResize
           scrollRef={scrollRef}
-          seenTop={seenTop}
+          follow={follow}
           titled={!!titleBar}
           settings={settings}
           connected={connected}
@@ -490,7 +491,7 @@ export function ChatSurface({
           visible={visible}
           view={view}
           scrollRef={scrollRef}
-          seenTop={seenTop}
+          follow={follow}
           loaded={loaded}
           canSend={canSend}
           math={math}
@@ -629,11 +630,11 @@ const WRAP = '[overflow-wrap:anywhere]';
 function PlanCard({
   entries,
   scrollRef,
-  seenTop,
+  follow,
 }: {
   entries: { content: string; status: string }[];
   scrollRef: RefObject<HTMLDivElement | null>;
-  seenTop: RefObject<number>;
+  follow: RefObject<ChatFollow>;
 }) {
   const plan = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
@@ -651,7 +652,7 @@ function PlanCard({
   const isOpen = open ?? !compact;
   return (
     <>
-      <HeaderResize scrollRef={scrollRef} seenTop={seenTop} isOpen={isOpen} />
+      <HeaderResize scrollRef={scrollRef} follow={follow} isOpen={isOpen} />
       <Collapsible
         className="shrink-0 px-3"
         data-chat-plan
@@ -704,6 +705,7 @@ function blocks(rows: Row[]): Block[] {
 type EarlierEntriesProps = {
   hidden: number;
   scrollRef: React.RefObject<HTMLDivElement | null>;
+  follow: React.RefObject<ChatFollow>;
 };
 
 type ScrollSnapshot = { top: number; atBottom: boolean };
@@ -713,12 +715,23 @@ function followingScroller({ current: el }: React.RefObject<HTMLDivElement | nul
   return el?.clientHeight && el.hasAttribute('data-astryx-scroll-anchoring') ? el : null;
 }
 
+/** Its position before a commit, once an earlier resize that clamped it is recorded. */
+function positionBefore(el: HTMLElement, { current: follow }: React.RefObject<ChatFollow>) {
+  // The event is still queued. ChatScrollButton takes the reader to the bottom.
+  if (follow.clamped()) el.dispatchEvent(new Event('scroll'));
+  const top = el.scrollTop;
+  // Still above the last position seen, a reader's scroll is queued: the spring only moves down.
+  const reader = top < follow.seenTop;
+  if (reader) follow.readerScrolled();
+  return { top, reader };
+}
+
 // Eviction needs geometry on both sides of React's DOM mutations.
 class EarlierEntries extends PureComponent<EarlierEntriesProps, unknown, ScrollSnapshot | null> {
   getSnapshotBeforeUpdate() {
     const el = followingScroller(this.props.scrollRef);
     if (!el) return null;
-    const top = el.scrollTop;
+    const { top } = positionBefore(el, this.props.follow);
     return { top, atBottom: el.scrollHeight - el.clientHeight - top < 1 };
   }
 
@@ -750,8 +763,7 @@ class EarlierEntries extends PureComponent<EarlierEntriesProps, unknown, ScrollS
 
 type HeaderResizeProps = {
   scrollRef: React.RefObject<HTMLDivElement | null>;
-  /** The position ChatScrollButton last saw. */
-  seenTop: React.RefObject<number>;
+  follow: React.RefObject<ChatFollow>;
   /** The rest is what sets the height above the transcript, compared by reference. */
   [input: string]: unknown;
 };
@@ -760,14 +772,9 @@ type HeaderResizeProps = {
 // bottom is then higher up, and the browser clamps scrollTop to it.
 class HeaderResize extends PureComponent<HeaderResizeProps, unknown, { top: number; reader: boolean } | null> {
   getSnapshotBeforeUpdate() {
-    const { scrollRef, seenTop } = this.props;
+    const { scrollRef, follow } = this.props;
     const el = followingScroller(scrollRef);
-    if (!el) return null;
-    const top = el.scrollTop;
-    // An earlier resize clamped it, and its event is still queued.
-    if (top < seenTop.current && el.scrollHeight - el.clientHeight - top < 1) el.dispatchEvent(new Event('scroll'));
-    // Elsewhere above the last position seen, a reader's scroll is still queued: the spring only moves down.
-    return { top, reader: top < seenTop.current };
+    return el && positionBefore(el, follow);
   }
 
   componentDidUpdate(_prev: HeaderResizeProps, _state: unknown, before: { top: number; reader: boolean } | null) {
@@ -791,7 +798,7 @@ function Transcript({
   visible,
   view,
   scrollRef,
-  seenTop,
+  follow,
   loaded,
   canSend,
   math,
@@ -803,7 +810,7 @@ function Transcript({
   visible: boolean;
   view: ChatView | null;
   scrollRef: RefObject<HTMLDivElement | null>;
-  seenTop: RefObject<number>;
+  follow: RefObject<ChatFollow>;
   loaded: boolean;
   canSend: boolean;
   math: boolean;
@@ -841,7 +848,7 @@ function Transcript({
           {composer}
         </div>
       }
-      scrollButton={<ChatScrollButton scrollRef={scrollRef} seenTop={seenTop} />}
+      scrollButton={<ChatScrollButton scrollRef={scrollRef} follow={follow} />}
     >
       <ChatMessageList
         density="compact"
@@ -860,7 +867,7 @@ function Transcript({
           )
         }
       >
-        <EarlierEntries hidden={view?.hidden ?? 0} scrollRef={scrollRef} />
+        <EarlierEntries hidden={view?.hidden ?? 0} scrollRef={scrollRef} follow={follow} />
         {grouped.map((block) =>
           block.rows[0].kind === 'tool' ? (
             <ToolGroup key={block.key} rows={block.rows} pending={view!.pending} openPath={openPath} />
@@ -869,6 +876,7 @@ function Transcript({
           ),
         )}
       </ChatMessageList>
+      <LowestHeight />
     </ChatLayout>
   );
 }
