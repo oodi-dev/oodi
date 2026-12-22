@@ -146,7 +146,9 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
   const draftCount = `${drafts.length} ${drafts.length === 1 ? 'draft' : 'drafts'}`;
   const taskCount = `${open.length} unfinished ${tasksWord(open.length)}`;
   const workspace = planner.ws && `planner workspace W${planner.ws.id}`;
-  const cleanup = isBusy('close')
+  // The closed state can arrive before the planner cleanup result.
+  const closePending = isBusy('close');
+  const cleanup = closePending
     ? `Cleaning up ${workspace}…`
     : closed
       ? `To delete this epic, reopen it and close it again to retry cleanup of ${workspace}.`
@@ -211,8 +213,8 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
     clearError: () => setError(null),
     canStartAll: !!epic && !closed && drafts.length > 0 && !isBusy('start_all'),
     canCancelAll: !!epic && !closed && open.length > 0 && !isBusy('cancel_all'),
-    canClose: !!epic && !closed && !isBusy('close'),
-    canReopen: !!epic && closed && !isBusy('reopen'),
+    canClose: !!epic && !closed && !closePending,
+    canReopen: !!epic && closed && !closePending && !isBusy('reopen'),
     trackActions,
     deleteReason,
     canDelete: !!epic && !deleteReason && !isBusy('delete'),

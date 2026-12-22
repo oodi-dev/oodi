@@ -584,8 +584,10 @@ The docs editor replaces the detail controls with its own toolbar.
 Epic Close includes the started and draft task IDs and planner workspace
 in the confirmation subject. A change dismisses the dialog and returns
 focus. A required checkbox gates both the button and `y`. Drafts alone
-allow closing without cancellation. Delete and its shortcut share the
-same eligibility check. Show the reason inline when tasks or a planner
+allow closing without cancellation. Keep Reopen and its shortcut disabled
+until Close replies, even if the epic already moved to Closed during
+planner cleanup. Delete and its shortcut share the same eligibility
+check. Show the reason inline when tasks or a planner
 workspace prevent deletion. Close uses `inlineError` on its control
 request. When the reply arrives, the mounted action group identifies
 the epic that can show a banner. If the user has switched epics, left

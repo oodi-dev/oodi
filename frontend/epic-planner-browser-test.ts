@@ -147,6 +147,7 @@ try {
 
   await step('a late close refusal follows the user without leaving a hidden banner', async () => {
     const client = await context.newPage();
+    let reopens = 0;
     let reply: ((error: string) => void) | undefined;
     await client.routeWebSocket(/\/ws\/control/, (socket) => {
       const server = socket.connectToServer();
@@ -154,6 +155,9 @@ try {
         const msg = JSON.parse(frame.toString());
         if (msg.type === 'epic_action' && msg.action.type === 'close') {
           reply = (error) => socket.send(JSON.stringify({ type: 'command_result', request_id: msg.request_id, error }));
+        } else if (msg.type === 'epic_action' && msg.action.type === 'reopen') {
+          reopens++;
+          socket.send(JSON.stringify({ type: 'command_result', request_id: msg.request_id, error: null }));
         } else server.send(frame);
       });
     });
@@ -203,12 +207,20 @@ try {
       const state = useStore.getState();
       state.setEpics(state.epics.map((epic: EpicView) => epic.id === 2 ? { ...epic, state: 'closed' } : epic));
     });
-    await actions.getByRole('button', { name: 'Reopen' }).waitFor();
+    const reopen = actions.getByRole('button', { name: 'Reopen' });
+    await reopen.waitFor();
     await actions.getByText(/Cleaning up planner workspace W/).waitFor();
+    await client.locator('[data-pages-view]').focus();
+    await pressKey(client, 'x');
+    assert.equal(reopens, 0, 'x must wait for the close reply');
+    assert(await reopen.isDisabled());
     release("E2 is closed, but its planner's workspace wasn't cleaned up: busy. Close the epic again to retry.");
     await actions.getByText(/reopen it and close it again to retry cleanup/).waitFor();
+    assert(await reopen.isEnabled());
     await client.locator('[data-epic-error]').getByText(/Reopen the epic, then close it again/).waitFor();
     assert.equal(await actions.getByRole('button', { name: 'Delete' }).count(), 0);
+    await pressKey(client, 'x');
+    assert.equal(reopens, 1, 'x reopens after cleanup fails');
     await client.close();
   });
 
