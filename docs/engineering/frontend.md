@@ -347,6 +347,17 @@ keydown. A filter can open, change and receive Enter before the next
 render. Resolve actions against the rows for that query. A focused touch
 input supplies the whole value through `onChange`.
 
+Don't set component state from an effect that runs on every filter key.
+React renders such an update in a later task, and fast keys commit before
+that task gets a turn. After 50 commits in a row that leave work behind,
+the next key throws **Maximum update depth exceeded**, even if the state
+is unchanged. Filtering makes a new array each time, so depend on the focused
+entry or the folder names instead of the filtered list. Store loaded data with
+its listing and ignore it once the listing changes, instead of clearing it in
+an effect. A Git filter doesn't apply to the file list behind it.
+`checkFilterCommits` in `rapid-filter-checks.ts` types 120 keys without
+giving React a later task.
+
 ## Git status
 
 Use `statusActions` for keyboard commands, desktop hints and touch actions.

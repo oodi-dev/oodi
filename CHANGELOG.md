@@ -85,6 +85,10 @@ actions, saved state, and API types can change in any release.
 - Files, Git changes and Git history keep every character and Backspace
   when you filter quickly
   ([#594](https://github.com/oodi-dev/oodi/pull/594)).
+- Typing quickly in a Files, Git changes or Git history filter no longer
+  causes an internal error. The Git status of folders stays visible while
+  you filter Files
+  ([#601](https://github.com/oodi-dev/oodi/pull/601)).
 - System details in **About oodi** put labels above their values on phones,
   so words no longer break in the middle
   ([#592](https://github.com/oodi-dev/oodi/pull/592)).

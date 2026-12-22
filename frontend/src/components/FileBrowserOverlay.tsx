@@ -159,6 +159,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   const fontSize = getTerminalFontSize(config);
   const currentPath = useFileStore((s) => s.currentPath);
   const entries = useFileStore((s) => s.entries);
+  const isLoading = useFileStore((s) => s.isLoading);
   const focusedIndex = useFileStore((s) => s.focusedIndex);
   const filterQuery = useFileStore((s) => s.filterQuery);
   const isFilterActive = useFileStore((s) => s.isFilterActive);
@@ -893,48 +894,41 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     [send, fileSend, currentPath, onClose, paneId],
   );
 
-  const renderedQuery = isFilterActive ? filterQuery : '';
+  // A Git filter leaves the file list behind it alone.
+  const renderedQuery = isFilterActive && !isGitMode ? filterQuery : '';
   const visible = useMemo(
     () => listedEntries(entries, showDotFiles, showIgnored, renderedQuery),
     [entries, showDotFiles, showIgnored, renderedQuery],
   );
 
-  // Auto-preview focused entry (file, directory, or search result)
+  const focusedEntry = searchMode === 'off' ? visible[focusedIndex] : undefined;
+  const focusedResult: { path: string } | undefined =
+    searchMode === 'off' ? undefined : (searchMode === 'files' ? searchResults : contentSearchResults)[focusedIndex];
+  // Keep the loading state of a directory being listed.
+  const nothingFocused = !focusedEntry && !focusedResult && (searchMode !== 'off' || !isLoading);
+
+  // Auto-preview focused entry (file, directory, or search result). Depend on
+  // the entry, not the filtered list: every key makes a new one, and clearing
+  // the preview on each one makes React throw after 50 fast keys.
   useEffect(() => {
-    if (searchMode !== 'off') {
-      const results = searchMode === 'files' ? searchResults : contentSearchResults;
-      const result = results[focusedIndex] as { path: string } | undefined;
-      if (!result) {
-        clearPreview();
-        return;
-      }
-      selectFile(result.path, false);
-      return;
-    }
-    const entry = visible[focusedIndex];
-    if (!entry) {
-      // Keep the loading state of a directory being listed.
-      if (!store.getState().isLoading) clearPreview();
-      return;
-    }
-    const fullPath = joinPath(currentPath, entry.name);
-    if (entry.is_dir) {
-      selectDir(fullPath, treeDepth);
-    } else {
-      selectFile(fullPath, false);
+    if (nothingFocused) clearPreview();
+    else if (focusedResult) selectFile(focusedResult.path, false);
+    else if (focusedEntry) {
+      const fullPath = joinPath(currentPath, focusedEntry.name);
+      if (focusedEntry.is_dir) selectDir(fullPath, treeDepth);
+      else selectFile(fullPath, false);
     }
   }, [
-    focusedIndex,
-    visible,
+    nothingFocused,
+    focusedEntry,
+    focusedResult,
+    entries, // A new listing clears the preview, even of a search result.
     currentPath,
     treeDepth,
     searchMode,
-    searchResults,
-    contentSearchResults,
     selectFile,
     selectDir,
     clearPreview,
-    store,
   ]);
 
   // Track whether this pane is the active one, and focus/blur accordingly
