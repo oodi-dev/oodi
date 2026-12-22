@@ -576,15 +576,23 @@ windowless workspace), else the first step's list page with it selected
 (`ladder.parent`). The bar is 28px in windows and 36px on pages, with 4px
 above and below the 28px controls. The page trail and actions use a 2px
 focus outline offset. Window controls draw the outline inside each button
-so it clears the viewport edge and the divider. The trail
-keeps one line by measuring before paint (`useFit`): whenever the bar's width
-or the trail changes it starts over, then gives up a `FIT` level at a time
-while the crumbs overrun — titles above the last to screen readers, compact
-tools and page actions, the Tasks filter and layout switch into the page (as
-on narrow screens), the window tabs scrolling in the room left, then the last
-title truncated. Page actions follow the store's `locationFit`, so a level is
-measured only once they show it. The prefix key cap keeps its room while
-hidden, so pressing the prefix never resizes the bar. Shared actions `parent` (`prefix
+so it clears the viewport edge and the divider.
+
+`useFit` measures the single-line trail before paint, including the page
+link and separators. It reserves the current step and shares the remaining
+space among tagged ancestors. Short titles keep their natural widths.
+When long titles would get less than 64px each, hide the epic title first,
+then the workspace title, then the task title. Keep the tags visible and
+the full titles in the buttons' accessible names.
+
+Compact window tools before dropping the task title. If a page still
+overflows, compact its actions, then move the Tasks filter and layout
+switch into the page. Refit titles in the space each change frees. Page
+actions follow the store's `locationFit`, so measure each `FIT` level once
+they show it. Plain windows scroll their tabs first, then shorten the
+session name down to 64px before shortening the pane title. The prefix
+key cap keeps its room while hidden, so pressing the prefix never resizes
+the bar. Shared actions `parent` (`prefix
 Backspace`, not Up, which is `navigate-up`) and `location-menu` (`prefix >`,
 tmux's pane menu key) go up a level and open the last step's menu. Only that
 menu shows the shortcut for Up. At a page root, `parent` does nothing.
