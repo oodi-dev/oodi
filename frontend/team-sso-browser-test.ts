@@ -368,11 +368,17 @@ try {
     // The app goes on to the sign-in page, whose requests the route must see.
     await member.waitForURL(/\/connect\/login/);
     await passkeyButton(member).waitFor();
+    // A provider outage leaves the link step available for another attempt.
+    await member.route('**/team/link', (route) => route.fulfill({ status: 503, body: 'Gateway details' }), {
+      times: 1,
+    });
+    await passkeyButton(member).click();
+    await member.getByRole('button', { name: 'Continue with Microsoft' }).click();
+    await member.getByRole('alert').filter({ hasText: "The identity provider can't be reached. Try again later." }).waitFor();
     // Left until it expires, the link step leads back to the passkey.
     await member.route('**/team/link', (route) => route.fulfill({ status: 401, body: 'This sign-in expired.' }), {
       times: 1,
     });
-    await passkeyButton(member).click();
     await member.getByRole('button', { name: 'Continue with Microsoft' }).click();
     await member.getByText('This sign-in expired.').waitFor();
     const link = async (name: string) => {
