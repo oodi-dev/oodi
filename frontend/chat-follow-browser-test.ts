@@ -444,6 +444,53 @@ async function checkFollowing(type: BrowserType) {
     }
     await check('closing Chat settings keeps following', () => atChatSize(chat, 400, 371, () => shrink('settings')));
 
+    // The header folds as the draft wraps further, so the bottom never drops and the chat gets no scroll event.
+    // Before the width cases, whose long lines would wrap too.
+    for (const reduced of [false, true]) {
+      const motion = reduced ? ', reduced motion' : '';
+      await check(`scrolling up later, after 450 → 300 → 450px with a draft${motion}`, async () => {
+        await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : null });
+        await atChatSize(chat, 450, 600, async () => {
+          await input.fill('A draft that wraps onto many more lines in a narrow chat. '.repeat(4));
+          await toBottom();
+          const resized = await chat.evaluate(async (root) => {
+            const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
+            const box = el.querySelector('[data-chat-lowest-height] > div')!;
+            const before = { top: el.scrollTop, box: box.scrollTop };
+            let scrolls = 0;
+            const onScroll = (event: Event) => event.target === el && scrolls++;
+            root.addEventListener('scroll', onScroll, { capture: true });
+            root.style.width = '300px';
+            const narrow = { top: el.scrollTop, box: box.scrollTop };
+            root.style.width = '450px';
+            for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+            root.removeEventListener('scroll', onScroll, { capture: true });
+            return { before, narrow, scrolls };
+          });
+          const details = JSON.stringify(resized);
+          console.log(`  ${details}`);
+          const { before, narrow, scrolls } = resized;
+          assert(narrow.top === before.top && narrow.box < before.box, details);
+          // WebKit's own layout passes move the chat and back.
+          if (type === chromium) assert.equal(scrolls, 0, details);
+          await atBottom('after the resize');
+          const bounds = (await scroller.boundingBox())!;
+          await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 60);
+          // Less than the header's fold.
+          await page.mouse.wheel(0, -35);
+          await poll(async () => !(await place()).follow, { message: 'the wheel stops following' });
+          await settled(page);
+          const away = await place();
+          assert(!away.follow && away.top < before.top - 10, JSON.stringify({ away, resized }));
+          await page.mouse.wheel(0, 200);
+          await following('back at the bottom');
+          await page.mouse.move(0, 0);
+          await input.fill('');
+        });
+        await page.emulateMedia({ reducedMotion: null });
+      });
+    }
+
     // Width changes from outside the chat, such as a dragged window. No trial sets the position once it starts.
     const emit = (events: object[]) =>
       chat.evaluate(

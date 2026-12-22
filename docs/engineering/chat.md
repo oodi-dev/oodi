@@ -182,10 +182,18 @@ event. When `ChatScrollButton` gets the event before ChatLayout does:
 events. Nothing is measured per token, only on scroll events. Keep
 `overflow-anchor: none` on the boxes, as Chromium otherwise undoes their
 clamp, and their eightfold scale. Positions are whole pixels, and without
-it rounding was up to 2px off, enough to lose follow. A dock that is
-taller at the wider size makes the estimate too low by that growth.
-A smaller reader's scroll queued in the same frame then counts as a clamp.
-So does one queued before the width changes, as the clamp overwrites it.
+it rounding was up to 2px off, enough to lose follow.
+
+One box can shrink while the other grows. The bottom may then not move, and
+the chat gets no scroll event. The boxes' own scroll events reset them by
+the next frame, so a later scroll is always the reader's.
+
+Within that frame the estimate is too low by up to the smaller of the two
+changes. Examples are a dock that is taller at the wider size, or narrowing
+across 416px, where the header folds as a draft wraps. A reader's scroll
+smaller than that, queued in the same frame as the resize, then counts as a
+clamp if text opens a gap. So does one queued before the width changes, if
+the clamp overwrites it.
 
 ## Permission alerts
 

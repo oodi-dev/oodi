@@ -66,12 +66,30 @@ export function ChatScrollButton({
     const lowest = [...el.querySelectorAll('[data-chat-lowest-height] > div')];
     let bottom = 0;
     let heights: number[] = [];
-    const settle = () => {
-      follow.seenTop = el.scrollTop;
+    let springFrame = 0;
+    let forgetFrame = 0;
+    const forget = () => {
+      cancelAnimationFrame(forgetFrame);
       bottom = el.scrollHeight - el.clientHeight;
       heights = lowest.map((box) => {
         box.scrollTop = box.scrollHeight;
         return box.scrollTop;
+      });
+    };
+    const settle = () => {
+      follow.seenTop = el.scrollTop;
+      forget();
+    };
+    // One box can shrink as the other grows, which leaves the chat's position alone and no scroll event to settle it.
+    // Any that did come runs before this frame's callbacks, so a later scroll is the reader's.
+    const onLowered = ({ currentTarget }: Event) => {
+      const box = currentTarget as Element;
+      if (box.scrollTop >= heights[lowest.indexOf(box)]) return;
+      const top = el.scrollTop;
+      cancelAnimationFrame(forgetFrame);
+      forgetFrame = requestAnimationFrame(() => {
+        // Hidden, a reader's scroll is queued, or a layout since clamped the chat: its event settles it.
+        if (el.clientHeight && bottom !== Infinity && el.scrollTop >= top) forget();
       });
     };
     follow.clamped = () => {
@@ -99,7 +117,11 @@ export function ChatScrollButton({
       if (!atBottom() && el.hasAttribute('data-astryx-scroll-anchoring') && follow.clamped()) {
         el.scrollTop = el.scrollHeight;
         // A spring under way goes on from its own position, before this frame paints.
-        requestAnimationFrame(() => (follow.seenTop = el.scrollTop));
+        cancelAnimationFrame(springFrame);
+        springFrame = requestAnimationFrame(() => {
+          // Hiding the chat can reset its position.
+          if (el.clientHeight) follow.seenTop = el.scrollTop;
+        });
       }
       setScrolledUp(dist() > BUTTON_THRESHOLD);
       const up = el.scrollTop < follow.seenTop;
@@ -135,6 +157,7 @@ export function ChatScrollButton({
     observer.observe(el, { childList: true, subtree: true });
     el.addEventListener('scroll', onScroll, { passive: true });
     el.addEventListener('scrollend', onScrollEnd);
+    for (const box of lowest) box.addEventListener('scroll', onLowered, { passive: true });
     chaseRef.current = () => {
       setNewMessages(false);
       // Already there, no scroll ends.
@@ -149,6 +172,9 @@ export function ChatScrollButton({
       dockResize.disconnect();
       el.removeEventListener('scroll', onScroll);
       el.removeEventListener('scrollend', onScrollEnd);
+      for (const box of lowest) box.removeEventListener('scroll', onLowered);
+      cancelAnimationFrame(springFrame);
+      cancelAnimationFrame(forgetFrame);
       chaseRef.current = () => {};
       Object.assign(follow, newChatFollow());
     };
