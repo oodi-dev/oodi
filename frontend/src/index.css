@@ -745,6 +745,10 @@ dialog::backdrop {
       0 var(--btm-nav-fade),
       calc(100% - var(--btm-nav-fade)) 100%;
   }
+  /* Leave the fourth Recent link clear below a pinned account. */
+  nav.btm-side-nav[data-compact-account] > div:has(> .btm-nav-body) {
+    --btm-nav-fade: 0.5rem;
+  }
   /* The collapsed rail is too narrow for a scrollbar; the fades show it scrolls. */
   nav.btm-side-nav-collapsed > div:has(> .btm-nav-body) {
     scrollbar-width: none;

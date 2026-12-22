@@ -101,13 +101,15 @@ network samples for all its readers outside React, so the history survives the
 nav's remounts. With no reader, as while the mobile drawer is closed, the socket
 closes and the history pauses.
 
-At 480–699px high, the expanded sidebar keeps CPU, memory, disk and
+At 480–759px high, the expanded sidebar keeps CPU, memory, disk and
 network readings in one row with the same accessible details and tooltips.
-The page links use Astryx's small size. Recent keeps its 32px rows. Below
+The page links use Astryx's small size. Recent keeps its 32px rows.
+At 600px high, five full rows fit above the fade. With the team account
+pinned, shorten the fade to 8px to keep four full rows visible. Below
 480px the full meters scroll with the list. In drawers at least 600px wide
 and at most 500px high, pages and Recent share a scroller in two columns.
-The drawer enables the Appearance tooltip after pointer movement or a
-keypress so opening under a stationary pointer leaves it closed.
+The drawer enables footer and meter tooltips after pointer movement or
+a keypress so opening under a stationary pointer leaves them closed.
 
 Icon buttons take a `tooltip`, with the key if one does the same (`Close (Esc)`),
 except the phone controls. A button shows `isLoading` while its own request runs,

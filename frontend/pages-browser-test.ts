@@ -5,7 +5,7 @@ import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page, WebSocketRoute } from 'playwright';
-import { command, expectActionKeys, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
+import { command, expectActionKeys, fullRecentRows, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const backend = process.env.OODI_TEST_BACKEND_URL ?? url;
@@ -1293,16 +1293,14 @@ try {
     await stats.getByRole('meter', { name: 'Memory' }).hover();
     await page.getByRole('tooltip').filter({ hasText: /^Memory: / }).waitFor();
     await page.mouse.move(500, 300);
-    const visible = await links.evaluateAll((links) => {
-      const body = document.querySelector('.btm-nav-body')!.parentElement!;
-      const view = body.getBoundingClientRect();
-      const bottom = view.bottom - (parseFloat(getComputedStyle(body).scrollPaddingBottom) || 0);
-      return links.filter((link) => {
-        const box = link.getBoundingClientRect();
-        return box.top >= view.top && box.bottom <= bottom && box.height >= 32;
-      }).length;
-    });
-    assert(visible >= 5, `only ${visible} Recent links fully visible`);
+    assert(await fullRecentRows(page) >= 5, 'five full Recent links at 600px');
+    for (const height of [699, 700, 720, 759]) {
+      await page.setViewportSize({ width: 1280, height });
+      await settled(page);
+      assert.equal(await fullRecentRows(page), 7, `all seven Recent links at ${height}px`);
+    }
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await settled(page);
     await links.last().focus();
     await waitForAsync(page, () => {
       const link = document.querySelector('[data-recent-item]:focus');

@@ -29,6 +29,7 @@ interface Props {
   collapsed: boolean;
   /** One row of readings in a short sidebar. */
   compact?: boolean;
+  tooltips: boolean;
 }
 
 // base03 (fgMuted) is a comment color and too faint for live values.
@@ -139,12 +140,12 @@ interface UsageMeterProps extends Props {
   live: boolean;
 }
 
-function UsageMeter({ icon, label, used, total, detail, live, c, collapsed, compact }: UsageMeterProps) {
+function UsageMeter({ icon, label, used, total, detail, live, c, collapsed, compact, tooltips }: UsageMeterProps) {
   const fraction = total ? Math.min(1, used / total) : 0;
   const percent = fmtPct(used, total);
   const text = live ? `${percent}, ${detail}` : STALE;
   return (
-    <Tooltip content={`${label}: ${text}`} placement="end">
+    <Tooltip isEnabled={tooltips} content={`${label}: ${text}`} placement="end">
       <div
         role="meter"
         aria-label={label}
@@ -170,7 +171,7 @@ function UsageMeter({ icon, label, used, total, detail, live, c, collapsed, comp
 }
 
 /** The server's CPU, memory, disk, and network, in the side nav above its footer icons. */
-export function SysStatBar({ c, collapsed, compact }: Props) {
+export function SysStatBar({ c, collapsed, compact, tooltips }: Props) {
   const { stats, state, live, network } = useSysStats();
   // The frame then shows its own spinner or dialog.
   const { reconnecting } = useControlReconnect();
@@ -215,7 +216,7 @@ export function SysStatBar({ c, collapsed, compact }: Props) {
         lineHeight: '15px',
       }}
     >
-      <Tooltip content={cpuDetail} placement="end">
+      <Tooltip isEnabled={tooltips} content={cpuDetail} placement="end">
         <div role="img" aria-label={cpuDetail}>
           <Stat collapsed={collapsed}>
             <StatIcon icon={Cpu} c={c} />
@@ -231,6 +232,7 @@ export function SysStatBar({ c, collapsed, compact }: Props) {
         </div>
       </Tooltip>
       <UsageMeter
+        tooltips={tooltips}
         icon={MemoryStick}
         label="Memory"
         used={stats.mem_used}
@@ -243,6 +245,7 @@ export function SysStatBar({ c, collapsed, compact }: Props) {
       />
       {stats.disk && (
         <UsageMeter
+          tooltips={tooltips}
           icon={HardDrive}
           label="Server home volume"
           used={stats.disk.total - stats.disk.available}
@@ -254,7 +257,7 @@ export function SysStatBar({ c, collapsed, compact }: Props) {
           collapsed={collapsed}
         />
       )}
-      <Tooltip content={netDetail} placement="end">
+      <Tooltip isEnabled={tooltips} content={netDetail} placement="end">
         <div role="img" aria-label={netDetail}>
           <Stat collapsed={collapsed}>
             <StatIcon icon={Network} c={c} />

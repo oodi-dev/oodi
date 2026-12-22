@@ -369,7 +369,7 @@ try {
   });
 
   await step('touch drawer and scrolling page hints in both orientations', async () => {
-    const session = JSON.parse(await post('/api/sessions', { name: 'many-windows' }));
+    const session = JSON.parse(await post('/api/sessions', { name: 'many' }));
     for (let i = 1; i < 7; i++) await command(page, { type: 'create_window', session_id: session.id });
     await post('/api/tasks', {
       title: 'Phone draft', body: '', repo, implementer: { cli: 'claude', model: null, effort: null }, draft: true,
@@ -377,7 +377,7 @@ try {
     const phone = await browser.newPage({
       hasTouch: true, viewport: PHONES[0], storageState: await context.storageState(), colorScheme: 'dark',
     });
-    await phone.goto(url + '/sessions/many-windows');
+    await phone.goto(url + '/sessions/many');
     await phone.locator('[data-session-overflow]').waitFor();
     await phone.evaluate(async (id) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
@@ -386,6 +386,50 @@ try {
       localStorage.setItem('oodi-recent', JSON.stringify(places));
       window.dispatchEvent(new Event('oodi-recent'));
     }, session.id);
+    await step('opening the drawer under the mouse keeps footer tooltips closed', async () => {
+      const mouse = await browser.newPage({
+        viewport: { width: 700, height: 800 }, storageState: await phone.context().storageState(),
+      });
+      await mouse.goto(url + '/s/many');
+      const sessionButton = mouse.getByRole('toolbar', { name: 'Terminal controls' })
+        .getByRole('button', { name: 'many', exact: true });
+      const nav = mouse.locator('dialog.btm-side-nav');
+      const cpu = nav.getByRole('img', { name: /^CPU:/ });
+      const quiet = async () => {
+        await cpu.waitFor();
+        await settled(mouse);
+        await mouse.waitForTimeout(400); // absence: past the tooltip's 200ms hover delay
+        assert.deepEqual(await mouse.getByRole('tooltip').allTextContents(), []);
+      };
+      await sessionButton.waitFor();
+      await mouse.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setTailscale({ state: 'error', message: 'tailscale is not running' });
+      });
+      await sessionButton.click();
+      await quiet();
+      const animations = nav.getByRole('button', { name: /animations/ });
+      assert(await animations.evaluate((el) => el.matches(':hover')), 'the drawer opened over the pointer');
+      for (const control of [
+        cpu, nav.getByRole('meter', { name: 'Memory' }), nav.getByRole('img', { name: /^Network:/ }),
+        nav.getByRole('button', { name: 'Tailnet: not serving' }), nav.getByRole('button', { name: 'Settings' }),
+        nav.getByRole('button', { name: 'Key bindings' }), nav.getByRole('button', { name: 'About oodi' }),
+      ]) {
+        const box = (await control.boundingBox())!;
+        await mouse.keyboard.press('Escape');
+        await nav.waitFor({ state: 'hidden' });
+        const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        await mouse.mouse.move(point.x, point.y);
+        await sessionButton.press('Enter');
+        await quiet();
+        assert(await control.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), point),
+          `pointer over ${control} at ${point.x}, ${point.y}`);
+      }
+      await mouse.mouse.move(600, 100);
+      await cpu.hover();
+      await mouse.getByRole('tooltip').filter({ hasText: /^CPU:/ }).waitFor();
+      await mouse.close();
+    });
     const menu = phone.locator('[data-pages-view]').getByRole('button', { name: 'Menu', exact: true });
     const drawer = phone.locator('dialog.btm-side-nav');
     const landscape = { width: 844, height: 390 };

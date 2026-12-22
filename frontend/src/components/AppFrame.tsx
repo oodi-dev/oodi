@@ -29,6 +29,7 @@ const MIN_NAV_LIST_HEIGHT = 120;
  * stats, so it needs more height.
  */
 const SHORT_RAIL_QUERY = '(max-height: 699px)';
+const COMPACT_NAV_QUERY = '(max-height: 759px)';
 const SHORT_NAV_QUERY = '(max-height: 479px)';
 /** Extra room needed to pin again, so the section doesn't flip at the threshold. */
 const PIN_HYSTERESIS = 24;
@@ -52,6 +53,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const mobileNavOpen = useStore((state) => state.mobileNavOpen);
   const phone = useMediaQuery(PHONE_QUERY);
   const shortRail = useMediaQuery(SHORT_RAIL_QUERY);
+  const compactNav = useMediaQuery(COMPACT_NAV_QUERY);
   const shortNav = useMediaQuery(SHORT_NAV_QUERY);
   // AppShell's drawer breakpoint below.
   const drawer = useMediaQuery(NARROW_QUERY) || phone;
@@ -83,13 +85,15 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   // The drawer is expanded whatever the saved setting.
   const rail = collapsed && !drawer;
   const statusScrolls = rail ? shortRail : shortNav;
-  const compact = !rail && shortRail && !shortNav;
+  const compact = !rail && compactNav && !shortNav;
   // Opening under a stationary pointer fires mouseenter on the footer.
   const [drawerInteracted, setDrawerInteracted] = useState(false);
   useEffect(() => {
     if (!mobileNavOpen) setDrawerInteracted(false);
   }, [mobileNavOpen]);
-  const enableTooltips = drawer && !drawerInteracted ? () => setDrawerInteracted(true) : undefined;
+  const tooltips = !drawer || drawerInteracted;
+  const enableTooltips = tooltips ? undefined : () => setDrawerInteracted(true);
+  const tooltip = (label: string) => (tooltips ? label : undefined);
   const appearanceLabel = `Appearance: ${appearance.label}${scope}`;
   // Keep tracking across the account's moves, even when background task dots change the pin.
   const followPage = useRef(true);
@@ -197,28 +201,29 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
               } catch {}
             },
           }}
+          data-compact-account={compact && account && !drawer ? 'true' : undefined}
           header={accountPinned ? account : undefined}
-          footer={statusScrolls ? undefined : <FrameStatus compact={compact} />}
+          footer={statusScrolls ? undefined : <FrameStatus tooltips={tooltips} compact={compact} />}
           footerIcons={
             <>
               <IconButton
                 label={appearanceLabel}
-                tooltip={enableTooltips ? undefined : appearanceLabel}
+                tooltip={tooltip(appearanceLabel)}
                 variant="ghost"
                 icon={<appearance.icon />}
                 onClick={() => updateDisplay({ appearance: nextAppearance.value }, send)}
               />
               <IconButton
                 label={(animations ? 'Pause animations' : 'Resume animations') + scope}
-                tooltip={(animations ? 'Pause animations (saves battery)' : 'Resume animations') + scope}
+                tooltip={tooltip((animations ? 'Pause animations (saves battery)' : 'Resume animations') + scope)}
                 variant="ghost"
                 icon={animations ? <Zap /> : <ZapOff />}
                 onClick={() => updateDisplay({ animations: !animations }, send)}
               />
-              <TailscaleButton />
+              <TailscaleButton tooltips={tooltips} />
               <IconButton
                 label="Settings"
-                tooltip="Settings"
+                tooltip={tooltip('Settings')}
                 variant="ghost"
                 icon={<Settings2 />}
                 onClick={() => {
@@ -228,7 +233,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
               />
               <IconButton
                 label="Key bindings"
-                tooltip="Key bindings"
+                tooltip={tooltip('Key bindings')}
                 variant="ghost"
                 icon={<Keyboard />}
                 onClick={() => {
@@ -239,7 +244,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
               <span className="relative inline-flex">
                 <IconButton
                   label={updateLabel ? `About oodi (${updateLabel})` : 'About oodi'}
-                  tooltip={updateLabel ? `About oodi: ${updateLabel}` : 'About oodi'}
+                  tooltip={tooltip(updateLabel ? `About oodi: ${updateLabel}` : 'About oodi')}
                   variant="ghost"
                   icon={<Info />}
                   onClick={() => {
@@ -281,7 +286,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
               }}
             />
           </div>
-          {statusScrolls && <FrameStatus className="mt-auto" />}
+          {statusScrolls && <FrameStatus tooltips={tooltips} className="mt-auto" />}
         </SideNav>
       }
     >
@@ -291,13 +296,13 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
 }
 
 /** Global status above the footer icons: a reconnect in progress and the server's stats. */
-function FrameStatus({ className, compact }: { className?: string; compact?: boolean }) {
+function FrameStatus({ className, compact, tooltips }: { className?: string; compact?: boolean; tooltips: boolean }) {
   const { isCollapsed: rail } = useSideNavCollapse();
   const config = useStore((state) => state.config);
   return (
     <VStack gap={2} hAlign={rail ? 'center' : 'stretch'} paddingBlock={1} className={className} data-frame-status>
       <ReconnectingIndicator compact={rail} />
-      <SysStatBar c={chromePalette(config?.theme ?? null)} collapsed={rail} compact={compact} />
+      <SysStatBar tooltips={tooltips} c={chromePalette(config?.theme ?? null)} collapsed={rail} compact={compact} />
     </VStack>
   );
 }
