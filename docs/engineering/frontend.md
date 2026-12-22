@@ -230,6 +230,12 @@ the footer: large buttons (the key bar's keys in a panel, `layout="panel"`),
 and the minimap, below the panes so they cover no output. When the full dock
 would leave the panes less than half the height (the keyboard is up), it
 compacts to one scrolling row (`layout="row"`), Hide keyboard first.
+Measure the full dock after fitting the toolbar rows. Cache the open and closed
+Keys heights at the current dock width and minimap visibility. When both layouts
+need the compact row, keep it mounted so Keys retains focus and scroll. Rotation
+can shrink the shell before it widens the dock. The opposite order can pass
+through the tablet key bar, so `TouchControls` keeps Keys and armed modifiers
+across both layouts. `mobile-browser-test.ts` exercises both orders in WebKit.
 `useVisualViewport` sizes `#root` to the visual
 viewport, since iOS doesn't resize the layout for the keyboard. Swipes in
 alternate-screen or mouse-tracking programs become wheel events. Below 768px,
@@ -560,12 +566,18 @@ filters in the mounted view. The sidebar still uses `pageNavPath` to restore
 the last detail. Pages portal their header's actions (filter, layout, New
 button) into the bar's end through `LocationActions`
 (`locationActionsSlot` in the store); `PagesView`'s key handler and the New
-dialog's focus return treat them as the page's. An epic the URL names puts
-Docs, Planner (its pane or window, else its section), and New task there
-instead of New epic, and drops its own title. Picking a page from a menu
-sends no `switch_window`: `openPlace` switches only for `/s/` routes, and
-closes Recent windows on the window it opens. Up a level (`upOf`): on a page, the crumb before; in a
-window, the nearest step above that isn't this window (a task, an epic, a
+dialog's focus return treat them as the page's. The Epics header always offers
+New epic, matching the page-level `n` hint. Inside Tasks or Docs, `n` follows
+the focused section's hint. Both the list preview and a direct epic route
+keep the epic title and one wrapping action group above the tabs. Docs
+selects that epic's Docs tab. Planner opens its pane or window, falling
+back to the planner section. New task presets the open epic from any tab.
+The docs editor replaces the detail controls with its own toolbar.
+
+Picking a page from a menu sends no `switch_window`. `openPlace` switches
+only for `/s/` routes and closes Recent windows on the window it opens.
+Up a level (`upOf`) goes to the previous crumb on a page. In a window it
+goes to the nearest step above that isn't this window (a task, an epic, a
 windowless workspace), else the first step's list page with it selected
 (`ladder.parent`). The bar is 28px in windows and 36px on pages, with 4px
 above and below the 28px controls. The page trail and actions use a 2px

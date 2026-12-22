@@ -675,9 +675,96 @@ try {
     assert((await api(`/api/panes/${pane}/agent-status`, { method: 'DELETE' })).ok);
   const zoomed = (await sessionWindows()).some((window) => window.zoomed_pane);
   assert(!zoomed, 'the narrow layout must not zoom on the server');
+  // WebKit can deliver either dimension first. Let the intermediate layout commit.
+  const dock = page.locator('[data-phone-dock]');
+  const uprightSize = { width: 393, height: 852 };
+  const landscape = { width: 852, height: 393 };
+  const resize = async (size: typeof portrait) => {
+    await page.setViewportSize(size);
+    await page.waitForFunction(({ width, height }) => {
+      const shell = document.querySelector('.astryx-app-shell');
+      return shell?.clientWidth === width && shell.clientHeight === height;
+    }, size);
+    await settled(page);
+  };
+  const fullDock = async (open: boolean) => {
+    await minimap.waitFor();
+    await settled(page);
+    assert.equal(await shown(), 1);
+    assert.equal(await activePane(), second);
+    assert.equal(await keys('Keys').getAttribute('aria-pressed'), String(open));
+    assert.equal(await keys('Ctrl').isVisible(), open);
+    if (open) assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'true');
+    const box = (await dock.boundingBox())!;
+    const map = (await minimap.boundingBox())!;
+    const button = (await keys('Keys').boundingBox())!;
+    const terminal = (await page.locator(`[data-pane-id="${second}"] [data-pane-terminal]`).boundingBox())!;
+    assert.deepEqual([button.width, button.height], [44, 44]);
+    assert(box.height <= page.viewportSize()!.height / 2);
+    assert(map.y >= box.y && map.y + map.height <= box.y + box.height);
+    assert(terminal.height >= page.viewportSize()!.height / 2);
+    assert(terminal.y + terminal.height <= box.y, 'dock clears terminal output');
+    return { box, map, terminal };
+  };
+  await resize(uprightSize);
+  const socketsBeforeRotation = paneSockets.length;
+  for (const open of [true, false]) {
+    if (open) await keys('Ctrl').tap();
+    else await keys('Keys').tap();
+    const upright = await fullDock(open);
+    const square = async (side: number) => {
+      await resize({ width: side, height: side });
+      if (side === uprightSize.height) {
+        await dock.waitFor({ state: 'detached' });
+        assert.equal(await shown(), 2);
+      } else if (open) {
+        await minimap.waitFor({ state: 'detached' });
+        assert.equal((await dock.boundingBox())!.height, 54);
+        assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'true');
+      } else {
+        await minimap.waitFor();
+      }
+    };
+    await square(uprightSize.width);
+    await resize(landscape);
+    const sideways = await fullDock(open);
+    await square(uprightSize.width);
+    await resize(uprightSize);
+    assert.deepEqual(await fullDock(open), upright);
+
+    await square(uprightSize.height);
+    await resize(landscape);
+    assert.deepEqual(await fullDock(open), sideways);
+    await square(uprightSize.height);
+    await resize(uprightSize);
+    assert.deepEqual(await fullDock(open), upright);
+    if (open) await keys('Ctrl').tap();
+  }
+  assert.equal(paneSockets.length, socketsBeforeRotation, 'rotation kept the pane sockets');
+  await keys('Keys').tap();
+  await keys('Ctrl').waitFor();
+  // Both full layouts have been measured at this width. Keep focus and scroll in the compact row.
+  await setViewportHeight('300px');
+  await minimap.waitFor({ state: 'detached' });
+  const compactKeys = await keys('Keys').elementHandle();
+  await compactKeys.focus();
+  const compactRow = dock.getByRole('toolbar', { name: 'Quick actions' });
+  await compactRow.evaluate((row) => (row.scrollLeft = 30));
+  for (const open of [false, true, false, true]) {
+    await page.keyboard.press('Enter');
+    await settled(page);
+    assert(
+      await compactKeys.evaluate((button) => button.isConnected && document.activeElement === button),
+      'toggling Keys keeps the compact button mounted and focused',
+    );
+    assert.equal(await compactKeys.getAttribute('aria-pressed'), String(open));
+    assert.equal(await compactRow.evaluate((row) => row.scrollLeft), 30);
+  }
+  await setViewportHeight(`${uprightSize.height}px`);
+  await minimap.waitFor();
   // Landscape phones also show one pane, with the minimap.
   // As wide as an iPhone 15 in landscape, past the side nav's breakpoint.
-  await page.setViewportSize({ width: 852, height: portrait.width });
+  await page.setViewportSize(landscape);
   await minimap.waitFor();
   assert.equal(await shown(), 1);
   // The drawer, not an inline side nav, holds the sessions there too.
@@ -695,7 +782,11 @@ try {
   await page.waitForFunction(
     () => document.documentElement.style.getPropertyValue('--btm-viewport-height') === `${visualViewport!.height}px`,
   );
+  await settled(page);
+  const landscapeDock = (await dock.boundingBox())!;
+  await keys('Ctrl').tap();
   await setViewportHeight('150px');
+  await minimap.waitFor({ state: 'detached' });
   await page
     .waitForFunction(
       () =>
@@ -709,7 +800,25 @@ try {
     .catch(async () => assert.fail(`the terminal is ${await terminalHeight()}px tall at 150px`));
   const hideLandscape = (await keys('Hide keyboard').boundingBox())!;
   assert(hideLandscape.y + hideLandscape.height <= 150, `buttons end at ${hideLandscape.y + hideLandscape.height}px`);
-  await setViewportHeight(`${portrait.width}px`);
+  assert.deepEqual([hideLandscape.width, hideLandscape.height], [40, 40]);
+  // The full dock can take exactly half the shell.
+  await setViewportHeight(`${landscapeDock.height * 2 - 1}px`);
+  await settled(page);
+  assert.equal(await minimap.count(), 0);
+  await setViewportHeight(`${landscapeDock.height * 2}px`);
+  await minimap.waitFor();
+  await setViewportHeight(`${landscape.height}px`);
+  await settled(page);
+  await minimap.waitFor();
+  assert.deepEqual(await dock.boundingBox(), landscapeDock);
+  assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'true');
+  await keys('Ctrl').tap();
+  await minimap.locator('button:not([aria-current])').tap();
+  await settled(page);
+  assert.equal(await activePane(), first);
+  await minimap.locator('button:not([aria-current])').tap();
+  await settled(page);
+  assert.equal(await activePane(), second);
 
   // Let WebKit and useVisualViewport finish rotating before opening fullscreen Files.
   const fileViewport = { width: 390, height: 844 };
