@@ -427,6 +427,12 @@ an effect. A Git filter doesn't apply to the file list behind it.
 `checkFilterCommits` in `rapid-filter-checks.ts` types 120 keys without
 giving React a later task.
 
+`FilePath` in the editor status and preview header shortens the directory
+from the left before shortening a long basename in the middle. Derive the
+preview label from the focused file or search result, independently of the
+launch status and the preview response. Keep the Git path even for a diff
+whose working file can’t open.
+
 ## Opening files on the server
 
 `FileBrowserOverlay` asks `opens_on_server` about the file Enter would open and

@@ -24,8 +24,8 @@ import {
   selectedCompletionIndex,
   setSelectedCompletion,
 } from '@codemirror/autocomplete';
-import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
-import { searchPanel, type SearchPanelHandle } from './searchPanel';
+import { highlightSelectionMatches } from '@codemirror/search';
+import { editorSearchKeys, searchPanel, type SearchPanelHandle } from './searchPanel';
 import { virtualText } from './virtualText';
 import { cursorVisible } from './wrap';
 import { forEachDiagnostic } from '@codemirror/lint';
@@ -373,7 +373,7 @@ export class PaneEditor {
         ),
         ...closeBracketsKeymap,
         ...defaultKeymap,
-        ...searchKeymap,
+        ...editorSearchKeys,
         ...historyKeymap,
         ...foldKeymap,
         ...completionKeymap,

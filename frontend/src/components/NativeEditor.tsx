@@ -1,3 +1,4 @@
+import { FilePath } from './FilePath';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -556,12 +557,11 @@ export function NativeEditor({
                 {editor.keys.showcmd}
               </Text>
             )}
-            {/* The path gives up its room before the items after it. */}
-            <Text size="sm" color="secondary" maxLines={1} className="min-w-0 shrink-[1000]">
-              {active}
-            </Text>
+            <div className="min-w-0 flex-1 text-sm text-secondary">
+              <FilePath path={active} />
+            </div>
             {/* Items stay on one line; only server names shrink, and past that it clips. */}
-            <HStack gap={3} className="ml-auto min-w-0 overflow-hidden whitespace-nowrap">
+            <HStack gap={2} className="min-w-0 max-w-[70%] overflow-hidden whitespace-nowrap @md:max-w-[80%]">
               {editor?.git && (editor.git.added > 0 || editor.git.changed > 0 || editor.git.removed > 0) && (
                 <Text size="sm" color="secondary" hasTabularNumbers aria-label="Changes from the Git index">
                   {[
@@ -574,7 +574,12 @@ export function NativeEditor({
                 </Text>
               )}
               {editor && (
-                <Text size="sm" color="secondary" hasTabularNumbers>
+                <Text
+                  size="sm"
+                  color="secondary"
+                  hasTabularNumbers
+                  className={editor.problems.errors || editor.problems.warnings ? '@max-md:hidden' : undefined}
+                >
                   Ln {editor.cursor.line}, Col {editor.cursor.column}
                   {editor.cursor.selected > 0 && ` (${editor.cursor.selected} selected)`}
                 </Text>
