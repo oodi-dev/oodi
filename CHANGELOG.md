@@ -48,7 +48,8 @@ actions, saved state, and API types can change in any release.
 ### Fixed
 
 - Tasks, Needs you, Epics and Workspaces now offer **Clear filter** when
-  a search has no matches and distinguish that from an empty page
+  a search has no matches and distinguish that from an empty page. Tasks
+  and Needs you keep filter focus and selection when the toolbar moves
   ([#588](https://github.com/oodi-dev/oodi/pull/588)).
 
 - Short sidebars leave more room for **Recent**. Landscape phone drawers

@@ -603,9 +603,25 @@ try {
             await settled(page);
             await expectPageHints(page, ['tab: next control'], ['tab: results']);
             await field.fill('zzz');
-            await settled(page);
+            await field.evaluate((input: HTMLInputElement) => input.setSelectionRange(0, 2, 'backward'));
+            for (const target of [1440, 768]) {
+              await page.setViewportSize({ width: target, height: 800 });
+              await settled(page);
+              const active = page.locator('[data-page-filter] input:focus');
+              assert.deepEqual(await active.evaluate((input: HTMLInputElement) => [
+                !!input.closest('[data-location-actions]'), input.value, input.selectionStart, input.selectionEnd,
+                input.selectionDirection,
+              ]), [target === 1440, 'zzz', 0, 2, 'backward']);
+            }
             await expectPageHints(page, ['tab: next control'], ['tab: results']);
             await page.keyboard.press('Escape');
+            const timeline = page.getByRole('radio', { name: 'Timeline', exact: true });
+            await timeline.focus();
+            for (const target of [1440, 768]) {
+              await page.setViewportSize({ width: target, height: 800 });
+              await settled(page);
+              assert(await timeline.evaluate((el) => el === document.activeElement));
+            }
             await page.getByRole('radio', { name: 'List', exact: true }).click();
             await page.locator('[data-task-list]').waitFor();
             await settled(page);

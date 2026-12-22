@@ -140,7 +140,16 @@ import { EpicTokens } from './EpicPage';
 import { formatTokens } from '../../lib/epics';
 
 /** The page's filter: in the view, or in the location bar on wider screens. */
-const PAGE_FILTERS = '[data-pages-view] [data-page-filter], [data-location-actions] [data-page-filter]';
+const PAGE_FILTERS = ':is([data-pages-view], [data-location-actions]) [data-page-filter]';
+const LAYOUT_SWITCH = '[data-page-action="tasks-layout"]';
+
+function replacementControl(from: Element) {
+  const option = from.getAttribute('data-value');
+  const selector = option
+    ? `${LAYOUT_SWITCH} [data-value="${CSS.escape(option)}"]`
+    : `${PAGE_FILTERS} ${from instanceof HTMLInputElement ? 'input' : 'button'}`;
+  return [...document.querySelectorAll<HTMLElement>(selector)].find((el) => el.checkVisibility());
+}
 
 interface Props {
   send: (msg: ClientMessage) => void;
@@ -535,12 +544,14 @@ export function TasksView({
   // The task whose row has focus: a row moving to another group (a draft that starts) remounts, dropping it.
   const rowFocus = useRef<number | null>(null);
   const blockedFocus = useRef<string | null>(null);
+  const toolbarFocus = useRef<Element | null>(null);
   // Whether the task's agent (terminal or chat) last had focus, even if it went with the agent's pane.
   const agentFocus = useRef(false);
   useEffect(() => {
     const update = (el: Element | null) => {
       const root = rootRef.current;
       const inside = !!el && !!root?.contains(el);
+      toolbarFocus.current = el?.closest(`${PAGE_FILTERS}, ${LAYOUT_SWITCH}`) ? el : null;
       // A dialog over the page (a confirmation, Add review) keeps the section, so its confirmation stays open.
       if (el?.closest('dialog, [role="dialog"], [role="alertdialog"]')) return;
       setSection(inside ? (el.closest('[data-page-section]')?.getAttribute('data-page-section') ?? null) : null);
@@ -571,6 +582,7 @@ export function TasksView({
         if (from.isConnected && document.activeElement === document.body) {
           rowFocus.current = null;
           blockedFocus.current = null;
+          toolbarFocus.current = null;
         }
       });
     };
@@ -585,9 +597,22 @@ export function TasksView({
 
   const sectionNamed = (name: string) =>
     rootRef.current?.querySelector<HTMLElement>(`[data-page-section="${name}"]`) ?? null;
-  // Resizing or switching layouts can remove the focused control without a blur.
+  // Resizing can replace the toolbar before the location bar's portal mounts.
   useLayoutEffect(() => {
     if (document.activeElement !== document.body) return;
+    const from = toolbarFocus.current;
+    if (from && !from.isConnected) {
+      const frame = requestAnimationFrame(() => {
+        if (document.activeElement !== document.body || toolbarFocus.current !== from) return;
+        toolbarFocus.current = null;
+        const to = replacementControl(from);
+        if (!to) return host?.focusView();
+        to.focus();
+        if (from instanceof HTMLInputElement && to instanceof HTMLInputElement)
+          to.setSelectionRange(from.selectionStart, from.selectionEnd, from.selectionDirection ?? undefined);
+      });
+      return () => cancelAnimationFrame(frame);
+    }
     if (inFilter || (section && !sectionNamed(section))) host?.focusView();
   });
 
@@ -919,7 +944,7 @@ export function TasksView({
     );
   };
   const focusFilter = () => {
-    const input = [...document.querySelectorAll<HTMLElement>(`:is(${PAGE_FILTERS}) input`)].find((el) =>
+    const input = [...document.querySelectorAll<HTMLElement>(`${PAGE_FILTERS} input`)].find((el) =>
       el.checkVisibility(),
     );
     if (!input) return false;

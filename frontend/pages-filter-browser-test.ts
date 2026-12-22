@@ -153,7 +153,6 @@ try {
     await filter.fill('zzzz');
     await page.setViewportSize(phone);
     await settled(page);
-    await press('/');
     assert(await focusMatches(page, '[data-page-filter] input'));
     const response = await fetch(`${url}/api/tasks`, {
       method: 'POST',
@@ -180,6 +179,29 @@ try {
     await press('t');
     await page.locator('[data-task-row]').waitFor();
     assert.equal(await filter.inputValue(), '');
+  });
+
+  await step('focus follows the task toolbar across the phone breakpoint', async () => {
+    const layout = page.getByRole('radio', { name: 'List', exact: true });
+    for (const control of [filter, layout]) {
+      await control.focus();
+      if (control === filter) {
+        await filter.fill('Other');
+        await filter.evaluate((input: HTMLInputElement) => input.setSelectionRange(1, 4, 'backward'));
+      }
+      for (const size of [desktop, phone]) {
+        await page.setViewportSize(size);
+        await settled(page);
+        assert(await control.evaluate((el) => el === document.activeElement), `lost ${control} at ${size.width}px`);
+        if (control === filter) {
+          assert.deepEqual(await filter.evaluate((input: HTMLInputElement) => [
+            input.value, input.selectionStart, input.selectionEnd, input.selectionDirection,
+          ]), ['Other', 1, 4, 'backward']);
+        }
+      }
+    }
+    await filter.fill('');
+    await settled(page);
   });
 
   await step('clear a miss in List and Timeline', async () => {
