@@ -321,6 +321,19 @@ async function checkFollowing(type: BrowserType) {
         });
       }
 
+      // Follows by jumps then. WebKit used to stop as the turn ended and Waiting showed.
+      await check('reduced motion keeps following', async () => {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await toBottom();
+        for (const order of ['before scroll', 'same commit'] as const) {
+          await wait();
+          await following('while waiting with reduced motion');
+          const log = await resume(order);
+          await following(`after text ${order} with reduced motion`, log);
+        }
+        await page.emulateMedia({ reducedMotion: null });
+      });
+
       for (const reader of ['before resize', 'after resize'] as const) {
         await check(`a 3px scroll up ${reader} stays`, async () => {
           await toBottom();
@@ -364,63 +377,63 @@ async function checkFollowing(type: BrowserType) {
 
     // Other changes above the transcript, each followed by text before the scroll event.
     const shrink = async (change: 'model' | 'settings' | 'plan' | 'collapse') => {
-      const log = await chat.evaluate(
-        async (root, { pane, change }) => {
-          const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
-          const connection = chatConnection(pane);
-          const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
-          const log: { event: string; top: number; gap: number }[] = [];
-          const note = (event: string) =>
-            log.push({ event, top: el.scrollTop, gap: el.scrollHeight - el.clientHeight - el.scrollTop });
-          const onScroll = (event: Event) => event.isTrusted && note('scroll');
-          const click = async (target: HTMLElement) => {
-            target.click();
-            for (let i = 0; i < 5; i++) await Promise.resolve();
-          };
-          const send = async (event: object) => {
-            const events = [{ seq: connection.state.view.lastSeq + 1, at: Date.now(), ...event }];
-            const button = document.createElement('button');
-            button.onclick = () => connection.receive({ type: 'events', events });
-            await click(button);
-          };
-          const frames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-          const toggle = root.querySelector<HTMLElement>('[aria-label="Chat settings"]')!;
-          const planToggle = () => root.querySelector<HTMLElement>('[data-chat-plan] button')!;
-          const plan = (content: string) => send({ type: 'plan', entries: [{ content, status: 'pending' }] });
-          const { info } = connection.state.view;
-          // The taller state first, then back to the bottom.
-          if (change === 'model')
-            await send({ type: 'session_info', info: { ...info, model: 'long-model-name-'.repeat(8) } });
-          if (change === 'settings') await click(toggle);
-          if (change === 'plan' || change === 'collapse') await plan('A step long enough to wrap. '.repeat(10));
-          if (change === 'collapse' && planToggle().getAttribute('aria-expanded') === 'false')
-            await click(planToggle());
-          for (let still = 0, last = -1; still < 5;) {
-            if (!still) el.scrollTop = el.scrollHeight;
-            await frames();
-            still = el.scrollTop === last && el.scrollHeight - el.clientHeight - el.scrollTop < 1 ? still + 1 : 0;
-            last = el.scrollTop;
-          }
-          const follows = el.hasAttribute('data-astryx-scroll-anchoring');
-          el.addEventListener('scroll', onScroll, { capture: true });
-          note('tall');
-          if (change === 'model') await send({ type: 'session_info', info });
-          if (change === 'settings') await click(toggle);
-          if (change === 'plan') await plan('Short');
-          if (change === 'collapse') await click(planToggle());
-          note('short');
-          await send({ type: 'assistant_message', id: crypto.randomUUID(), text: 'More output.' });
-          note('text');
-          await frames();
-          el.removeEventListener('scroll', onScroll, { capture: true });
-          return { follows, log };
-        },
-        { pane, change },
-      );
+      const set = (tall: boolean) =>
+        chat.evaluate(
+          async (root, { pane, change, tall }) => {
+            const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+            const connection = chatConnection(pane);
+            const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
+            const log: { event: string; top: number; gap: number; follow: boolean }[] = [];
+            const note = (event: string) =>
+              log.push({
+                event,
+                top: el.scrollTop,
+                gap: el.scrollHeight - el.clientHeight - el.scrollTop,
+                follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+              });
+            const click = async (target: HTMLElement) => {
+              target.click();
+              for (let i = 0; i < 5; i++) await Promise.resolve();
+            };
+            const send = async (event: object) => {
+              const events = [{ seq: connection.state.view.lastSeq + 1, at: Date.now(), ...event }];
+              const button = document.createElement('button');
+              button.onclick = () => connection.receive({ type: 'events', events });
+              await click(button);
+            };
+            const planToggle = () => root.querySelector<HTMLElement>('[data-chat-plan] button')!;
+            const onScroll = (event: Event) => event.isTrusted && note('scroll');
+            el.addEventListener('scroll', onScroll, { capture: true });
+            note('before');
+            if (change === 'model') {
+              const { info } = connection.state.view;
+              await send({ type: 'session_info', info: { ...info, model: tall ? 'long-name-'.repeat(12) : 'short' } });
+            } else if (change === 'settings') {
+              await click(root.querySelector<HTMLElement>('[aria-label="Chat settings"]')!);
+            } else if (change === 'plan' || tall) {
+              const content = tall ? 'A step long enough to wrap. '.repeat(10) : 'Short';
+              await send({ type: 'plan', entries: [{ content, status: 'pending' }] });
+              if (planToggle().getAttribute('aria-expanded') === 'false') await click(planToggle());
+            } else await click(planToggle());
+            note('after');
+            if (!tall) await send({ type: 'assistant_message', id: crypto.randomUUID(), text: 'More output.' });
+            note('text');
+            el.removeEventListener('scroll', onScroll, { capture: true });
+            return log;
+          },
+          { pane, change, tall },
+        );
+      await set(true);
+      await toBottom();
+      const log = await set(false);
       const details = JSON.stringify(log);
-      const [tall, short, text] = log.log;
-      assert.deepEqual([tall.event, short.event, text.event], ['tall', 'short', 'text'], details);
-      assert(log.follows && tall.gap < 1 && short.top < tall.top && short.gap < 1 && text.gap > 10, details);
+      const [before, after, text] = log;
+      assert.deepEqual(
+        log.map(({ event }) => event),
+        ['before', 'after', 'text'],
+        details,
+      );
+      assert(before.follow && before.gap < 1 && after.top < before.top && after.gap < 1 && text.gap > 10, details);
       await following(`after the ${change} change`, log);
     };
     await titles(false);
