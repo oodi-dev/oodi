@@ -104,7 +104,7 @@ function GitStatusPreview({
       <HStack gap={2} vAlign="center" className="min-w-0 flex-none border-b border-border px-3 py-1.5">
         <Icon icon={GitBranch} size="sm" color="secondary" />
         <Text maxLines={1} className="min-w-0">
-          {loading ? 'Git status' : (status?.head.branch ?? 'detached')}
+          {loading ? 'Git status' : (status?.head.branch ?? (status?.head.commit_sha ? 'detached' : 'No commits yet'))}
         </Text>
       </HStack>
       {loading ? (
@@ -112,9 +112,11 @@ function GitStatusPreview({
       ) : status ? (
         <ScrollableArea label="Directory" axis="both" data-preview-viewport className="min-h-0 flex-1 overflow-auto">
           <div className="flex flex-col gap-3 p-3 leading-tight">
-            <div className="text-secondary">
-              On branch <span className="text-primary">{status.head.branch ?? 'HEAD detached'}</span>
-            </div>
+            {status.head.branch && (
+              <div className="text-secondary">
+                On branch <span className="text-primary">{status.head.branch}</span>
+              </div>
+            )}
             <GitSyncSummary status={status} />
             <GitStatusSection title="Changes to be committed" entries={status.staged} />
             <GitStatusSection title="Changes not staged for commit" entries={status.unstaged} />

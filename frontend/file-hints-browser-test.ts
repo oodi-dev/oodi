@@ -379,6 +379,12 @@ try {
   await step('single-file Unstage requires HEAD on desktop and touch', async () => {
     const dir = unborn;
     git('init', '--initial-branch=topic', dir);
+    const clean = 'folder-'.repeat(24);
+    mkdirSync(path.join(dir, clean));
+    await openBrowser(page, 'files', dir);
+    await page.getByText('No commits yet', { exact: true }).waitFor();
+    await page.getByText(`No changes in ${clean}/`, { exact: true }).waitFor();
+    assert.equal(await page.getByText(/detached/).count(), 0);
     const file = path.join(dir, LONG);
     writeFileSync(file, 'index version');
     git('-C', dir, 'add', LONG);
