@@ -15,7 +15,7 @@ import path from 'node:path';
 import { installEpicTrash, trashEpic } from './browser-epic-trash';
 
 test.skipIf(process.platform === 'win32')('the Finder substitute accepts only its own synthetic epic', async () => {
-  const stack = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-trash-test-')));
+  const stack = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-"trash"\\test-')));
   const previous = process.env.XDG_STATE_HOME;
   try {
     const { bin, fixture } = installEpicTrash(stack);
@@ -24,9 +24,10 @@ test.skipIf(process.platform === 'win32')('the Finder substitute accepts only it
     const root = path.join(state, 'oodi/epics');
     const epic = path.join(root, '3');
     const other = path.join(stack, 'other/state/oodi/epics/3');
-    const script = (dir: string) => `tell application "Finder" to delete { POSIX file "${dir}" }`;
+    const script = (dir: string) => `tell application "Finder" to delete { POSIX file ${JSON.stringify(dir)} }`;
     const invoke = (args: string[], home = state) =>
       Bun.spawnSync([path.join(bin, 'osascript'), ...args], {
+        cwd: stack,
         env: { PATH: process.env.PATH, XDG_STATE_HOME: home },
         stderr: 'pipe',
       });
@@ -50,7 +51,8 @@ test.skipIf(process.platform === 'win32')('the Finder substitute accepts only it
       [...valid, '-e', script(other)],
       ['-e', script(epic) + '\n'],
       ['-e', script(epic).replace('Finder', 'Other')],
-      ['-e', script(`${epic}", POSIX file "${other}`)],
+      ['-e', `tell application "Finder" to delete { POSIX file "${epic}" }`],
+      ['-e', script(epic).replace(' }', `, POSIX file ${JSON.stringify(other)} }`)],
       ...[
         root,
         other,

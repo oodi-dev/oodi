@@ -17,10 +17,11 @@ export function installEpicTrash(dir: string) {
   const bin = path.join(stack, 'epic-trash');
   mkdirSync(bin, { mode: 0o700 });
   const fixture = { stack, root: directory(root), bin: directory(bin) };
-  // Put a fixed argument before "$@" so Bun cannot consume a leading --.
+  // Bun misreads backslashes in the cwd and consumes a leading -- in script arguments.
   writeFileSync(
     path.join(bin, 'osascript'),
     `#!/bin/sh
+cd / || exit 1
 exec bun - osascript "$@" <<'JS'
 import { trashEpic } from ${JSON.stringify(import.meta.path)};
 try {
@@ -49,7 +50,9 @@ export async function trashEpic(fixture: { stack: string; root: string; bin: str
   const id = args[1].match(/\/([1-9][0-9]*)" \}$/)?.[1];
   assert(id && Number.isSafeInteger(Number(id)), 'Expected a numbered epic folder');
   const source = path.join(root, id);
-  assert.equal(args[1], `tell application "Finder" to delete { POSIX file "${source}" }`, 'Unexpected Finder command');
+  // Match trash's esc_quote without interpreting any caller-supplied script.
+  const escaped = source.replace(/["\\]/g, '\\$&');
+  assert.equal(args[1], `tell application "Finder" to delete { POSIX file "${escaped}" }`, 'Unexpected Finder command');
   directory(source);
   directory(path.join(source, '.git'));
   assert(lstatSync(path.join(source, 'index.md')).isFile());
