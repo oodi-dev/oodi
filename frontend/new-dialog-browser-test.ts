@@ -150,6 +150,40 @@ try {
     await dismiss();
   });
 
+  await step('only a press that starts and ends outside dismisses', async () => {
+    const title = field('task', 'Title');
+    await newTask.click();
+    await title.fill('Selected by dragging');
+    const box = (await title.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(20, 500, { steps: 5 });
+    await page.mouse.up();
+    await settled(page);
+    assert(await form('task').isVisible(), 'a selection dragged out of the title');
+    // An open menu takes the first press.
+    const approval = picker('task', 'Approval mode');
+    await approval.click();
+    await page.getByRole('option').first().waitFor();
+    await page.mouse.click(20, 500);
+    await page.getByRole('option').first().waitFor({ state: 'hidden' });
+    assert(await form('task').isVisible(), 'a press that closed a menu');
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().showToast('Over the dialog', 'error', { persistent: true });
+    });
+    const toast = page.locator('[data-toast-id]').filter({ hasText: 'Over the dialog' });
+    await toast.getByRole('button', { name: 'Dismiss notification' }).click();
+    await toast.waitFor({ state: 'detached' });
+    assert(await form('task').isVisible(), 'a press on a notification');
+    await page.mouse.click(20, 500);
+    await hidden();
+    await newTask.click();
+    assert.equal(await title.inputValue(), 'Selected by dragging');
+    await discard('task');
+    await dismiss();
+  });
+
   await command(page, {
     type: 'create_task',
     task: {
