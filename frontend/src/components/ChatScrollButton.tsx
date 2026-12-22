@@ -13,7 +13,14 @@ const LOCK_THRESHOLD = 10;
  * scrolls back to the bottom, not only on a click. It tracks the layout's
  * scroller by the same rules as ChatLayout's own scroll hook.
  */
-export function ChatScrollButton({ scrollRef }: { scrollRef: RefObject<HTMLElement | null> }) {
+export function ChatScrollButton({
+  scrollRef,
+  seenTop,
+}: {
+  scrollRef: RefObject<HTMLElement | null>;
+  /** Set to the scroller's position at each scroll event. */
+  seenTop: RefObject<number>;
+}) {
   const [scrolledUp, setScrolledUp] = useState(false);
   const [newMessages, setNewMessages] = useState(false);
   // Scrolls to the bottom, following content that grows meanwhile.
@@ -26,7 +33,7 @@ export function ChatScrollButton({ scrollRef }: { scrollRef: RefObject<HTMLEleme
     let locked = true;
     // Headed for the bottom after a click, until there or scrolled up.
     let chasing = false;
-    let lastTop = el.scrollTop;
+    seenTop.current = el.scrollTop;
     const messages = el.getElementsByClassName('astryx-chat-message');
     let last: Element | undefined = messages[messages.length - 1];
 
@@ -37,8 +44,8 @@ export function ChatScrollButton({ scrollRef }: { scrollRef: RefObject<HTMLEleme
     };
     const onScroll = () => {
       setScrolledUp(dist() > BUTTON_THRESHOLD);
-      const up = el.scrollTop < lastTop;
-      lastTop = el.scrollTop;
+      const up = el.scrollTop < seenTop.current;
+      seenTop.current = el.scrollTop;
       if (up && el.scrollHeight - el.scrollTop - el.clientHeight >= 1) {
         locked = false;
         chasing = false;
@@ -86,7 +93,7 @@ export function ChatScrollButton({ scrollRef }: { scrollRef: RefObject<HTMLEleme
       el.removeEventListener('scrollend', onScrollEnd);
       chaseRef.current = () => {};
     };
-  }, [scrollRef]);
+  }, [scrollRef, seenTop]);
 
   return (
     <ChatLayoutScrollButton

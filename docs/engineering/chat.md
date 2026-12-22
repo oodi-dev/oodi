@@ -145,6 +145,28 @@ a reader's move even before its scroll event arrives. At the bottom,
 dispatch a scroll event immediately so both listeners record the clamp
 before any further growth. Text deltas alone need no correction.
 
+A shorter header does the same. **Waiting on 1 shell** can take a line
+that **Working** leaves as a background job resumes the agent, so the
+taller transcript's bottom moves up. `HeaderResize` compares the position
+before and after a commit that changes anything above the transcript.
+Its props list those inputs, such as the state, model menus, pause and ended
+rows, plan and pane titles, compared by reference. None changes per token,
+so streamed text reads no geometry. Add new header inputs there. `PlanCard`
+has its own for its fold state. If the browser clamped the position onto
+the bottom, it dispatches a scroll event for both listeners. WebKit can
+clamp before the commit's new rows are in. Then it first restores the
+earlier position and leaves the rest to the spring. It never moves further
+down than the reader was.
+
+A position above the last one `ChatScrollButton` saw (`seenTop`) is a
+reader's scroll whose event is still queued. `HeaderResize` leaves that to
+the browser's own event, so even a 3px scroll up stops following. If that
+position is the bottom, an earlier resize clamped it, and `HeaderResize`
+records that before the commit. A chat under its terminal is still laid
+out and keeps following. One in an inactive session has no height and is
+left alone. Resizes outside these commits, such as a window resize, rely
+on the browser's scroll event.
+
 ## Permission alerts
 
 Codex runs its `PermissionRequest` hook before deciding, so the hook also
