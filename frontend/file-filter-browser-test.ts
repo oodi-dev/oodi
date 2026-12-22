@@ -182,6 +182,7 @@ try {
     await rapidKeys(page, 'q', 'Enter');
     assert.deepEqual(actions.slice(before), []);
     assert.equal(await list.innerText(), 'No files match “alpq”.');
+    assert.equal(await page.locator('[data-launch-status]:not(:empty), .astryx-toast').count(), 0);
     await page.keyboard.press('Escape');
   });
 
@@ -635,6 +636,21 @@ try {
     await settled(page);
     assert.deepEqual(actions.slice(beforeInsert), [['write_pane_input', join(dir, 'beta.txt')]]);
 
+    // Typed and accepted before a render, a binary match launches once.
+    writeFileSync(join(dir, 'delta.bin'), Buffer.from([0, 1]));
+    await openFiles();
+    const beforeLaunch = actions.length;
+    await rapidKeys(page, '/', 'd', 'e', 'l', 'Enter');
+    await page.locator('[data-launch-status]').getByText('Asked the server to open delta.bin').waitFor();
+    assert(await list.isVisible());
+    assert.match((await focusedRow()) ?? '', /delta\.bin/);
+    assert.deepEqual(
+      actions.slice(beforeLaunch).filter(([type]) => type === 'open_if_binary'),
+      [['open_if_binary', join(dir, 'delta.bin')]],
+    );
+    await page.keyboard.press('q');
+    await list.waitFor({ state: 'hidden' });
+
     await openFiles();
     await page.keyboard.press('/');
     await page.keyboard.type('gam');
@@ -646,6 +662,11 @@ try {
     assert.deepEqual(actions.slice(beforeOpen), [['open_if_binary', join(dir, 'gamma.txt')]]);
   });
 
+  // Filters, previews, retries and late listings never opened anything.
+  assert.deepEqual(
+    actions.filter(([type]) => type === 'open_if_binary').map(([, path]) => path),
+    [join(dir, 'delta.bin'), join(dir, 'gamma.txt')],
+  );
   assert.deepEqual(errors, []);
   console.log('file filter browser test passed');
 } finally {

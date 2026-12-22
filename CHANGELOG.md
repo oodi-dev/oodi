@@ -23,6 +23,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- **Files** and **Git** label **Open on server** before a binary file opens in
+  the default app on the machine running oodi. The browser stays open and
+  reports whether the server accepted the request
+  ([pull request](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A337-binary-open-feedback)).
 - The **New** dialog keeps unfinished Task, Epic and Workspace forms when you
   close it or go elsewhere in the same browser tab. **Discard** clears the
   form shown. If you reopen it from another epic, report or repository, you

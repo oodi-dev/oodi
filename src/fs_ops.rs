@@ -206,62 +206,98 @@ pub fn write_atomic(target: &Path, data: &[u8]) -> std::io::Result<()> {
     result
 }
 
-/// Opens a binary file with the system opener (`open`, `xdg-open`, or the
-/// Windows file association).
-/// Returns false, without opening, for text or unreadable files, which are
-/// left to the editor.
-pub async fn open_if_binary(root: &Path, path: &str) -> Result<bool, String> {
+/// `path` resolved, if it's a readable binary file, which the system opener
+/// gets. Other files are left to the editor.
+async fn binary_file(root: &Path, path: &str) -> Option<PathBuf> {
     use tokio::io::AsyncReadExt;
 
-    let Ok(file_path) = validate_path(root, path) else {
-        return Ok(false);
-    };
-    let Ok(file) = tokio::fs::File::open(&file_path).await else {
-        return Ok(false);
-    };
-    let mut head = Vec::with_capacity(8192);
-    if file.take(8192).read_to_end(&mut head).await.is_err() || !looks_binary(&head) {
-        return Ok(false);
+    let file_path = validate_path(root, path).ok()?;
+    // Opening a FIFO would wait for a writer.
+    if !tokio::fs::metadata(&file_path).await.ok()?.is_file() {
+        return None;
     }
+    let file = tokio::fs::File::open(&file_path).await.ok()?;
+    let mut head = Vec::with_capacity(8192);
+    file.take(8192).read_to_end(&mut head).await.ok()?;
+    looks_binary(&head).then_some(file_path)
+}
 
-    open_with_system(file_path).await
+/// Whether `open_if_binary` would run the system opener, without running it.
+pub async fn opens_on_server(root: &Path, path: &str) -> bool {
+    binary_file(root, path).await.is_some()
+}
+
+/// How far a launch got. Neither says that a window appeared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Launch {
+    /// The opener exited successfully.
+    Accepted,
+    /// The opener hasn't failed so far.
+    Running,
+}
+
+/// Opens a binary file with the system opener (`open`, `xdg-open`, or the
+/// Windows file association). Returns `None`, without opening, for others.
+pub async fn open_if_binary(root: &Path, path: &str) -> Result<Option<Launch>, String> {
+    match binary_file(root, path).await {
+        Some(file_path) => open_with_system(file_path).await.map(Some),
+        None => Ok(None),
+    }
 }
 
 /// Open `file_path` in its associated application.
 #[cfg(windows)]
-async fn open_with_system(file_path: PathBuf) -> Result<bool, String> {
+async fn open_with_system(file_path: PathBuf) -> Result<Launch, String> {
     tokio::task::spawn_blocking(move || open::that(&file_path))
         .await
         .map_err(|e| e.to_string())?
-        .map(|()| true)
-        .map_err(|e| format!("Cannot open file: {e}"))
+        .map(|()| Launch::Accepted)
+        .map_err(|e| format!("Windows could not open it: {e}"))
 }
 
 #[cfg(not(windows))]
-async fn open_with_system(file_path: PathBuf) -> Result<bool, String> {
+async fn open_with_system(file_path: PathBuf) -> Result<Launch, String> {
     let opener = if cfg!(target_os = "macos") {
         "open"
     } else {
         "xdg-open"
     };
+    run_opener(opener, &file_path, std::time::Duration::from_secs(2)).await
+}
+
+#[cfg(not(windows))]
+async fn run_opener(
+    opener: &str,
+    file_path: &Path,
+    limit: std::time::Duration,
+) -> Result<Launch, String> {
+    let failed = |e: &dyn std::fmt::Display| {
+        format!("{opener} failed ({e}). The server may have no desktop or no app for this file.")
+    };
     let mut child = tokio::process::Command::new(opener)
-        .arg(&file_path)
+        .arg(file_path)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map_err(|e| format!("Cannot run {opener}: {e}"))?;
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => {
+                format!("The server has no {opener} command to open files with.")
+            }
+            _ => format!("Cannot run {opener}: {e}"),
+        })?;
     // Report a quick failure (e.g. no handler); a long-running opener is
     // reaped in the background.
-    match tokio::time::timeout(std::time::Duration::from_secs(2), child.wait()).await {
-        Ok(Ok(status)) if !status.success() => Err(format!("{opener} failed: {status}")),
-        Ok(Err(e)) => Err(format!("{opener} failed: {e}")),
-        Ok(Ok(_)) => Ok(true),
+    match tokio::time::timeout(limit, child.wait()).await {
+        Ok(Ok(status)) if !status.success() => Err(failed(&status)),
+        Ok(Err(e)) => Err(failed(&e)),
+        Ok(Ok(_)) => Ok(Launch::Accepted),
         Err(_) => {
             tokio::spawn(async move {
                 let _ = child.wait().await;
             });
-            Ok(true)
+            Ok(Launch::Running)
         }
     }
 }
@@ -285,7 +321,10 @@ pub async fn read_file(root: &Path, path: &str) -> Result<FileContent, String> {
         .await
         .map_err(|e| format!("Cannot read file: {}", e))?;
 
-    if mime == "application/octet-stream" && std::str::from_utf8(&data).is_ok() {
+    // Agrees with `open_if_binary`: a NUL is valid UTF-8, but not text.
+    let is_utf8 =
+        !looks_binary(&data[..data.len().min(8192)]) && std::str::from_utf8(&data).is_ok();
+    if mime == "application/octet-stream" && is_utf8 {
         mime = "text/plain".to_string();
     }
 
@@ -298,7 +337,7 @@ pub async fn read_file(root: &Path, path: &str) -> Result<FileContent, String> {
 
     const PREVIEW_LIMIT: usize = 512 * 1024;
 
-    let (content, encoding, truncated) = if is_text || std::str::from_utf8(&data).is_ok() {
+    let (content, encoding, truncated) = if is_text || is_utf8 {
         let full = String::from_utf8_lossy(&data);
         if full.len() > PREVIEW_LIMIT {
             let truncated_str = &full[..full.floor_char_boundary(PREVIEW_LIMIT)];
@@ -769,7 +808,7 @@ mod create_entry_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::looks_binary;
+    use super::*;
 
     #[test]
     fn detects_binary_files() {
@@ -779,5 +818,39 @@ mod tests {
         assert!(!looks_binary("plain text, caf\u{e9}".as_bytes()));
         // A character split at the sample boundary.
         assert!(!looks_binary(&"\u{e9}".as_bytes()[..1]));
+    }
+
+    #[tokio::test]
+    async fn only_binary_files_go_to_the_server_opener() {
+        let dir = std::env::temp_dir().join(format!("oodi-opener-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("folder.bin")).unwrap();
+        std::fs::write(dir.join("blob.bin"), b"\0\x01").unwrap();
+        std::fs::write(dir.join("notes.bin"), "text").unwrap();
+        assert!(opens_on_server(&dir, "blob.bin").await);
+        let encoding = |path| async { read_file(&dir, path).await.unwrap().encoding };
+        assert_eq!(encoding("blob.bin").await, "base64");
+        assert_eq!(encoding("notes.bin").await, "utf-8");
+        for path in ["notes.bin", "folder.bin", "missing.bin"] {
+            assert!(!opens_on_server(&dir, path).await, "{path}");
+            assert_eq!(open_if_binary(&dir, path).await, Ok(None), "{path}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn opener_outcomes_stay_distinct() {
+        use std::time::Duration;
+        let run = |opener, arg, limit| run_opener(opener, Path::new(arg), limit);
+        let long = Duration::from_secs(30);
+        assert_eq!(run("true", "blob.bin", long).await, Ok(Launch::Accepted));
+        assert_eq!(
+            run("sleep", "1", Duration::from_millis(20)).await,
+            Ok(Launch::Running)
+        );
+        let failed = run("false", "blob.bin", long).await.unwrap_err();
+        assert!(failed.contains("no desktop"), "{failed}");
+        let missing = run("oodi-no-such-opener", "blob.bin", long).await;
+        assert!(missing.unwrap_err().contains("has no oodi-no-such-opener"));
     }
 }

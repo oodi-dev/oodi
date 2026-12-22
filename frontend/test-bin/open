@@ -1,0 +1,6 @@
+#!/bin/sh
+# Fake system opener: logs the file, waits while `hold` exists, and fails if `fail` does.
+mkdir -p "$OODI_FAKE_OPENER"
+echo "$1" >> "$OODI_FAKE_OPENER/log"
+while [ -e "$OODI_FAKE_OPENER/hold" ]; do sleep 0.05; done
+[ ! -e "$OODI_FAKE_OPENER/fail" ]

@@ -13,7 +13,8 @@ import { useStore } from '@/state/store';
 import { TouchActions } from './files/TouchActions';
 import { Placeholder } from './files/Placeholder';
 import { FileTree } from './files/FileTree';
-import { FilePreview, renderedKind } from './files/FilePreview';
+import { FilePreview, ServerOpenNote, renderedKind } from './files/FilePreview';
+import { LaunchStatus, fileName, withLaunch, type Launch } from './files/LaunchStatus';
 import { Breadcrumb } from './files/Breadcrumb';
 import { GitModeHeader } from './files/GitModeHeader';
 import { canPull } from '@/lib/gitStatus';
@@ -56,6 +57,7 @@ import type {
   FileDiff,
   TreeNode,
   FileSearchResult,
+  OpenIfBinaryResult,
   SearchResult,
 } from '@/protocol/file-messages';
 import type { ClientMessage } from '@/protocol/messages';
@@ -868,27 +870,58 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     else closeStatusFilter();
   }, [searchMode, isGitMode, gitView, store, closeFileFilter, closeLogFilter, closeStatusFilter]);
 
+  // The last file the server was asked about, and whether Open runs its opener.
+  const [openTarget, setOpenTarget] = useState<{ path: string; onServer: boolean } | null>(null);
+  const openTargetRef = useRef(openTarget);
+  openTargetRef.current = openTarget;
+  const openingRef = useRef(new Set<string>());
+  const [launches, setLaunches] = useState<Launch[]>([]);
+  useEffect(() => {
+    setLaunches((launches) => launches.filter((launch) => launch.state === 'pending'));
+  }, [currentPath, isGitMode]);
+
   const openPath = useCallback(
     async (path: string, isDir: boolean, line?: number) => {
-      if (!isDir) {
-        // Binary files go to the system opener instead of the editor.
-        try {
-          const resp = await fileSend('open_if_binary', { root: currentPath, path });
-          if ((resp.payload as { opened: boolean }).opened) {
-            onClose();
-            return;
-          }
-        } catch (e) {
-          useStore.getState().showToast(e instanceof Error ? e.message : String(e), 'error');
-          return;
-        }
-      }
       if (isDir) {
         send({ type: 'change_directory', pane_id: paneId, path });
-      } else {
-        // Shows the surface before closing, so the pane doesn't reclaim focus.
-        openInEditor(send, paneId, path, line ?? null);
+        onClose();
+        return;
       }
+      if (openingRef.current.has(path)) return;
+      openingRef.current.add(path);
+      // Binary files go to the server's opener instead of the editor.
+      const target = openTargetRef.current;
+      const onServer = target?.path === path && target.onServer;
+      const report = (state: Launch['state'], reason?: string) =>
+        setLaunches((launches) => withLaunch(launches, { path, state, reason }));
+      if (onServer) report('pending');
+      try {
+        const resp = await fileSend('open_if_binary', { root: currentPath, path });
+        const { launch } = resp.payload as unknown as OpenIfBinaryResult;
+        if (launch) {
+          report(launch);
+          return;
+        }
+      } catch (e) {
+        if (!(e instanceof FileConnectionError)) report('failed', e instanceof Error ? e.message : String(e));
+        else if (rootRef.current)
+          report(
+            'failed',
+            onServer
+              ? 'Connection lost before the server answered. It may still open there.'
+              : 'Connection lost. Try again.',
+          );
+        else if (onServer)
+          useStore.getState().showToast(`No answer about opening \`${fileName(path)}\``, 'error', {
+            body: 'Files closed first. The file may still open on the server.',
+          });
+        return;
+      } finally {
+        openingRef.current.delete(path);
+      }
+      if (onServer) setLaunches((launches) => launches.filter((launch) => launch.path !== path));
+      // Shows the surface before closing, so the pane doesn't reclaim focus.
+      openInEditor(send, paneId, path, line ?? null);
       onClose();
     },
     [send, fileSend, currentPath, onClose, paneId],
@@ -930,6 +963,30 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     selectDir,
     clearPreview,
   ]);
+
+  // Ask what Open would do with the selected file, so its label says so first.
+  // Media and large files have no loaded content to tell from.
+  const gitOpenPath = !isFilterActive && actions.open && gitItem?.path ? worktreePath(gitStatus, gitItem.path) : null;
+  const openFilePath = isGitMode
+    ? gitOpenPath
+    : (focusedResult?.path ?? (focusedEntry && !focusedEntry.is_dir ? joinPath(currentPath, focusedEntry.name) : null));
+  const opensOnServer = !!openFilePath && openTarget?.path === openFilePath && openTarget.onServer;
+  const connected = fileConnectionState === 'connected';
+  useEffect(() => {
+    if (!openFilePath || !connected) return;
+    let current = true;
+    fileSend('opens_on_server', { root: currentPath, path: openFilePath }).then(
+      (resp) => {
+        const onServer = (resp.payload as { opens_on_server: boolean }).opens_on_server;
+        if (current) setOpenTarget({ path: openFilePath, onServer });
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+    // A new listing or status can follow a change to the file.
+  }, [openFilePath, connected, currentPath, entries, gitStatus, fileSend]);
 
   // Track whether this pane is the active one, and focus/blur accordingly
   const allSessions = useStore((s) => s.allSessions);
@@ -995,9 +1052,9 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       const step = (index: number, delta: number, count: number) => stepIndex(index, delta, count, !e.repeat);
       if (commitModalOpen || createModalOpen || gitPopup || !rootRef.current?.contains(document.activeElement)) return;
 
-      if (document.activeElement?.hasAttribute('data-folder-retry')) {
+      if (document.activeElement?.hasAttribute('data-native-keys')) {
         if (['Enter', ' ', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
-        // A list shortcut can remove Retry before the next key.
+        // A list shortcut can remove the button before the next key.
         rootRef.current.focus({ preventScroll: true });
       }
       if (touch) {
@@ -1057,6 +1114,13 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         } else {
           onClose();
         }
+        return;
+      }
+
+      // The list can stay open after Enter, so a held key would open again.
+      if (e.key === 'Enter' && e.repeat) {
+        e.preventDefault();
+        e.stopPropagation();
         return;
       }
 
@@ -1351,9 +1415,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             const item = items[gitFocusedIndex];
             if (actions.open && item?.path) {
               const line = gitDiff?.path === item.path ? gitDiff.hunks[0]?.new_start : undefined;
-              // Status paths are relative to the worktree root.
-              const workdir = gitStatus?.workdir;
-              openPath(workdir ? `${workdir}/${item.path}` : item.path, false, line);
+              openPath(worktreePath(gitStatus, item.path), false, line);
             }
             break;
           }
@@ -1490,7 +1552,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           e.preventDefault();
           if (isFilterActive) e.stopPropagation();
           if (!focusedEntry || !focusedFullPath) break;
-          if (isFilterActive) closeFileFilter();
+          // Closing the filter leaves a phone's preview.
+          if (isFilterActive && !(narrow && previewShown)) closeFileFilter();
           if (e.ctrlKey) {
             insertPath(focusedFullPath);
           } else {
@@ -1693,7 +1756,10 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     if (queryRows.length) hints.push({ keys: ['up', 'down'], label: 'navigate' });
     if (queryRows[focusedIndex]) {
       const open = searchMode === 'off' ? 'open/cd' : searchMode === 'content' ? 'open at line' : 'open';
-      hints.push({ keys: ['enter'], label: open }, { keys: ['ctrl+enter'], label: 'insert path' });
+      hints.push(
+        { keys: ['enter'], label: opensOnServer ? SERVER_OPEN : open },
+        { keys: ['ctrl+enter'], label: 'insert path' },
+      );
       if (searchMode === 'off') hints.push({ keys: ['ctrl+d', 'ctrl+u'], label: 'scroll' });
     }
     if (searchMode === 'off') {
@@ -1738,7 +1804,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     }
     hints.push(
       MAXIMIZE_HINT,
-      { keys: ['enter'], label: 'open', disabled: !actions.open },
+      { keys: ['enter'], label: opensOnServer ? SERVER_OPEN : 'open', disabled: !actions.open },
       { keys: ['s'], label: header ? 'stage section' : 'stage', disabled: !actions.stage },
       { keys: ['S'], label: 'stage tracked', disabled: !actions.tracked },
       { keys: ['u'], label: 'unstage', disabled: !actions.unstage },
@@ -1764,7 +1830,9 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           { keys: ['j', 'k'], label: 'navigate' },
           { keys: ['space'], label: 'select' },
           { keys: ['ctrl+n', 'ctrl+p'], label: visible[focusedIndex]?.is_dir ? `depth (${treeDepth})` : 'navigate' },
-          ...BROWSE_HINTS.slice(0, -1),
+          ...BROWSE_HINTS.slice(0, -1).map((hint) =>
+            opensOnServer && hint === OPEN_HINT ? { ...hint, label: SERVER_OPEN } : hint,
+          ),
           { keys: ['w'], label: wrapLines ? 'wrap: on' : 'wrap: off' },
           ...(renderedKind(selectedFile, fileContent)
             ? [
@@ -1897,7 +1965,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             )}
           </div>
           <Button
-            data-folder-retry
+            data-native-keys
             label="Retry"
             className="pointer-coarse:min-h-11"
             size="sm"
@@ -1999,9 +2067,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           ) : isGitMode && gitView === 'log' ? (
             <GitCommitDiffPreview isListShown={listBeside} />
           ) : !isGitMode && previewError ? (
-            <Placeholder isError>{previewError}</Placeholder>
+            <Placeholder isError>
+              {previewError}
+              {opensOnServer && <ServerOpenNote />}
+            </Placeholder>
           ) : (
-            <FilePreview fileSend={fileSend} isListShown={listBeside} />
+            <FilePreview fileSend={fileSend} isListShown={listBeside} opensOnServer={opensOnServer} />
           )}
         </VStack>
       </HStack>
@@ -2029,12 +2100,20 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           Unstaging one file requires a first commit.
         </div>
       )}
+      <LaunchStatus
+        launches={launches}
+        onDismiss={() => {
+          rootRef.current?.focus({ preventScroll: true });
+          setLaunches([]);
+        }}
+      />
       {touch && !prompting ? (
         <TouchActions
           entry={visible[focusedIndex]}
           missingDefault={missingDefault}
           gitItem={gitItem}
           hasResult={!!queryRows[focusedIndex]}
+          opensOnServer={opensOnServer}
           canShowSource={!!renderedKind(selectedFile, fileContent)}
           ignoreAllSpace={ignoreAllSpace}
           diffContext={diffContext}
@@ -2043,6 +2122,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           onExpand={expandActions}
           press={pressHint}
           closeQuery={closeQuery}
+          restoreFocus={() => rootRef.current?.focus({ preventScroll: true })}
           onBrowse={browseFolder}
         />
       ) : (
@@ -2154,6 +2234,11 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   );
 }
 
+/** Status paths are relative to the worktree root. */
+function worktreePath(status: GitStatusResult | null, path: string) {
+  return status?.workdir ? `${status.workdir}/${path}` : path;
+}
+
 function popupAvailable(kind: GitPopupKind, status: GitStatusResult) {
   if (!status.is_repo) return false;
   if (kind === 'pull') return canPull(status);
@@ -2200,6 +2285,9 @@ const GIT_LOG_HINTS: Hint[] = [
   { keys: ['s'], label: 'status' },
 ];
 
+const SERVER_OPEN = 'open on server';
+const OPEN_HINT: Hint = { keys: ['enter'], label: 'open/cd' };
+
 const BROWSE_HINTS: Hint[] = [
   { keys: ['g', 'G'], label: 'top/bottom' },
   { keys: ['y'], label: 'copy' },
@@ -2207,7 +2295,7 @@ const BROWSE_HINTS: Hint[] = [
   { keys: ['p'], label: 'paste' },
   { keys: ['a'], label: 'add' },
   { keys: ['r'], label: 'rename' },
-  { keys: ['enter'], label: 'open/cd' },
+  OPEN_HINT,
   { keys: ['ctrl+enter'], label: 'insert path' },
   { keys: ['l'], label: 'into' },
   { keys: ['h'], label: 'up' },

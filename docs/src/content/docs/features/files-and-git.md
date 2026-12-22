@@ -49,8 +49,14 @@ markers summarize the changes inside that folder.
 
 Previews cover code with syntax highlighting, Markdown, JSON, CSV, images (`v` shows an SVG's source),
 PDF, video, audio, and HTML (rendered without scripts; `v` shows the source).
-A directory previews as a tree. Binary files open with the server machine's
-default app instead of the editor.
+A directory previews as a tree.
+
+The editor can’t show binary files. For those, `Enter` or the touch action
+reads **Open on server** and starts the default app on the machine running
+oodi, which may not be the device you are using. Files stays open and reports
+whether the server accepted the request. It can’t tell whether a window
+appeared. A server without a desktop, or without an app for the file, usually
+reports an error. The same label appears in Git, filters and search.
 
 If a folder won’t open, Files tells you which directory is still on screen.
 Check the path and permissions, then choose **Retry** or open another folder.
