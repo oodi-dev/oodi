@@ -339,7 +339,10 @@ sizes and recheck on scroll and navigation. Protect detail links and buttons
 and leave room for the footer hints even while focus hides them. A change to
 the reserved row leaves a fully scrolled-away agent out of view.
 
-On desktop live pages try five lines, then two with scrolling. Keep the bell
+On desktop live pages try five lines, then two with scrolling. Preserve
+the text's scroll offset if measuring five lines clamps it and the card
+still needs two. Transcript scrolling leaves the header and sticky dock
+in place, so it needs no new fit check. Keep the bell
 mounted while measuring the newest card and queue controls at the current
 width in a hidden, inert portal with expiry disabled. When the card fits,
 move keyboard focus from the bell to its scrollable text. Center the stack

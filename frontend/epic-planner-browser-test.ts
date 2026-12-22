@@ -1015,10 +1015,24 @@ try {
     const compact = await position();
     assert.equal(compact.space, '0px');
     assert(compact.card.y >= header.y + header.height && compact.card.bottom <= dock.y);
-    assert(await card.locator('[data-btm-toast]').evaluate((el) => {
+    // A fit check briefly tries five lines. Keep the last line in view when only two fit.
+    const body = card.locator('[data-btm-toast]');
+    const [height, end] = await body.evaluate((el) => {
       el.scrollTop = el.scrollHeight;
-      return el.clientHeight >= 40 && el.scrollTop > 0;
-    }));
+      return [el.clientHeight, el.scrollTop];
+    });
+    assert(height >= 40 && end > 0);
+    const offset = await details.evaluate((el) => {
+      const before = el.scrollTop;
+      el.scrollTop -= 8;
+      return before;
+    });
+    await settled(page);
+    assert.equal(await details.evaluate((el) => el.scrollTop), offset - 8);
+    assert.deepEqual(
+      await body.evaluate((el) => [el.scrollTop, el.scrollHeight - el.clientHeight]),
+      [end, end],
+    );
     // With a queue, a two-line card needs 110px. A one-line replacement fits.
     // Shift the dock without triggering its compact layout breakpoint.
     await panel.locator('[data-chat-dock]').evaluate((el, offset) => {

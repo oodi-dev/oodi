@@ -84,6 +84,9 @@ export function useToastLayer(rows: readonly Notification[]) {
       const compact = !!(modal || page || hasChat);
       host.toggleAttribute('data-compact', compact);
       host.toggleAttribute('data-live-page', livePage);
+      // Trying five lines can clamp the reader's position near the end.
+      const text = host.hasAttribute('data-tight') ? host.querySelector<HTMLElement>('[data-btm-toast]') : null;
+      const offset = text?.scrollTop ?? 0;
       host.removeAttribute('data-tight');
       const { width, height: fullHeight } = host.getBoundingClientRect();
       let height = fullHeight;
@@ -98,6 +101,7 @@ export function useToastLayer(rows: readonly Notification[]) {
       if (livePage && fit && !summary && !position) {
         host.setAttribute('data-tight', '');
         height = host.getBoundingClientRect().height;
+        if (text && text.scrollTop < offset) text.scrollTop = offset;
         position = fit(height);
       }
       // Reserving a card above a short chat can push Send behind the key panel.
@@ -196,6 +200,8 @@ export function useToastLayer(rows: readonly Notification[]) {
         livePage &&
         host.childElementCount &&
         event.target instanceof Element &&
+        // The header and sticky dock stay put while the transcript scrolls.
+        !event.target.closest('[data-chat-scroller]') &&
         event.target.closest('[data-pages-view]')
       )
         layout();
