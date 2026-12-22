@@ -6,6 +6,7 @@ import { useFileStore } from '@/state/fileStore';
 import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
 import type { GitStatusResult, FileStatus, LineStats } from '@/protocol/file-messages';
 import { Placeholder } from './Placeholder';
+import { cleanStatus } from '@/lib/gitStatus';
 import { smartCase } from '@/lib/smartCase';
 
 export interface GitItem {
@@ -17,6 +18,29 @@ export interface GitItem {
   additions?: number;
   deletions?: number;
   count?: number;
+}
+
+export function statusActions(status: GitStatusResult | null, item?: GitItem) {
+  const file = item?.kind === 'file';
+  const staged = item?.section === 'staged';
+  const tracked = !!status?.unstaged.length;
+  const commit = !!status?.staged.length;
+  const removed =
+    staged &&
+    file &&
+    status?.unstaged.some(
+      (entry) => (entry.path === item.path && entry.status === 'deleted') || entry.old_path === item.path,
+    );
+  return {
+    open: file && item.status !== 'deleted' && !removed,
+    stage: !!item && !staged,
+    unstage: file && staged && !!status?.head.commit_sha,
+    needsCommit: file && staged && !status?.head.commit_sha,
+    discard: file && !staged,
+    untracked: item?.section === 'untracked',
+    tracked,
+    commit,
+  };
 }
 
 const ROW_IN_VIEW = { row: (index: number) => `[data-git-index="${index}"]`, header: null };
@@ -203,6 +227,7 @@ function DiffStat({
 
 /** `onPreview`: a file was tapped or clicked. */
 export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
+  const currentPath = useFileStore((s) => s.currentPath);
   const gitStatus = useFileStore((s) => s.gitStatus);
   const gitFocusedIndex = useFileStore((s) => s.gitFocusedIndex);
   const rowReveal = useFileStore((s) => s.rowReveal);
@@ -216,7 +241,14 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
 
   const { viewportRef, select, reveal } = useSelectedRowInView(ROW_IN_VIEW);
   // Every render can replace or move the row. Unchanged, it stays put unless it was in view.
-  useLayoutEffect(() => select(gitFocusedIndex));
+  useLayoutEffect(() => {
+    // A discard, commit or index refresh can remove the last selected row.
+    if (gitStatus && gitFocusedIndex >= items.length && gitFocusedIndex > 0) {
+      useFileStore.getState().setGitFocusedIndex(Math.max(0, items.length - 1));
+      return;
+    }
+    select(gitFocusedIndex);
+  });
   useEffect(() => {
     if (rowReveal) reveal();
   }, [rowReveal, reveal]);
@@ -232,7 +264,11 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
   return (
     <div className="flex flex-1 min-h-0 flex-col">
       {items.length === 0 ? (
-        <Placeholder>{all.length ? `No changes match “${filterQuery}”.` : 'Clean working tree'}</Placeholder>
+        <Placeholder>
+          <span className="[overflow-wrap:anywhere]">
+            {all.length ? `No changes match “${filterQuery}”.` : cleanStatus(gitStatus, currentPath)}
+          </span>
+        </Placeholder>
       ) : (
         <ScrollableArea
           ref={viewportRef}

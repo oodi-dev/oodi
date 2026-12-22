@@ -90,6 +90,7 @@ export interface LineStats {
 }
 
 export interface GitHead {
+  has_upstream: boolean;
   branch: string | null;
   commit_sha: string;
   commit_message: string;
@@ -105,6 +106,9 @@ export interface GitStatusResult {
   untracked_stats: Record<string, LineStats>;
   is_repo: boolean;
   is_repo_root: boolean;
+  has_remotes: boolean;
+  /** Worktree-relative directory with trailing slash, empty at the root. */
+  prefix: string;
   /** Absolute worktree root; status paths are relative to it. */
   workdir: string | null;
 }
