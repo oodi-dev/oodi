@@ -32,11 +32,8 @@ required), which `protect` exchanges for the auth cookie and a redirect to
 the only unauthenticated routes. An unavailable pairing link returns a
 script-free 401 page with the same no-store and framing policies as a live link.
 The pairing and passkey pages inline `src/connect/entry.css` so they need
-no app assets before sign-in. Connect and team pages serve the passkey
-sign-in button disabled, including the alternative to SSO. `signin.js`
-enables it after attaching the click handler and before checking the
-session. Once manual sign-in starts, late session results are ignored.
-The token itself never enters the URL. The desktop picker can start a kept-running desktop
+no app assets before sign-in. The
+token itself never enters the URL. The desktop picker can start a kept-running desktop
 server with `--tailscale`, on a saved port (`tailnet-port`, chosen below the
 ephemeral port ranges); its card polls the status while shown.
 Never print credentials, put them in URLs, or bypass this middleware for new APIs.
@@ -169,7 +166,13 @@ team mode.
 
 Members sign in with discoverable passkeys at the team URL. Its host is
 the RP ID. `/connect/login` serves the page and `signin.js` reads the
-endpoints from `data-*` on `<main>`. Ceremonies under `/team/` have a
+endpoints from `data-*` on `<main>`.
+Connect and team pages serve the passkey sign-in button disabled,
+including the alternative to SSO. `signin.js`
+enables it after attaching the click handler and before checking the
+session. Once manual sign-in starts, late session results are ignored.
+
+Ceremonies under `/team/` have a
 per-client start rate limit. The join page clears the fragment and keeps
 the form hidden while posting the code with an empty profile to the existing
 `/team/join/start`. This counts as one start. Keep the checks in order.

@@ -247,6 +247,39 @@ const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-team-sso-')))
 const browser = await launchBrowser(chromium, trustStack());
 try {
   await checkPasskeyReadiness(browser, url, 'sso');
+
+  await step('SSO stays available without passkey support', async () => {
+    const unsupported = await browser.newPage({ ignoreHTTPSErrors: true });
+    await unsupported.addInitScript(() => {
+      Reflect.deleteProperty(window, 'PublicKeyCredential');
+    });
+    await unsupported.goto(`${url}/connect/login`);
+    const login = unsupported.locator('#login');
+    assert(await login.isHidden());
+    assert(await login.isDisabled());
+    const sso = unsupported.locator('#sso');
+    assert(await sso.isVisible());
+    assert.equal(await sso.getAttribute('href'), '/sso/start');
+    await unsupported.close();
+  });
+
+  await step('a wrong origin directs sign-in to the team address', async () => {
+    const wrong = await browser.newPage({ ignoreHTTPSErrors: true });
+    const origin = 'https://team.example.test';
+    await wrong.route('**/connect/login', async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(/data-origin="[^"]+"/, `data-origin="${origin}"`);
+      await route.fulfill({ response, body });
+    });
+    await wrong.goto(`${url}/connect/login`);
+    assert(await wrong.locator('#login').isDisabled());
+    assert.equal(await wrong.locator('#sso').count(), 0);
+    const status = wrong.locator('#status');
+    assert.equal(await status.innerText(), `Sign in at ${origin}.`);
+    assert.equal(await status.getByRole('link').getAttribute('href'), `${origin}/`);
+    await wrong.close();
+  });
+
   const { Ada, Bob } = teamMembers();
   const page = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
 

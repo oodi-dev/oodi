@@ -49,8 +49,7 @@ actions, saved state, and API types can change in any release.
 
 - Connect and team sign-in keep the passkey button disabled until it can
   respond to the first click, tap or keypress
-  ([T355](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A355-passkey-readiness)).
-
+  ([#583](https://github.com/oodi-dev/oodi/pull/583)).
 - Short sidebars leave more room for **Recent**. Landscape phone drawers
   show Recent beside the page links. Opening the drawer no longer triggers
   footer tooltips, and page hints work after dismissing the drawer
