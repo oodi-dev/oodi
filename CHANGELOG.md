@@ -16,6 +16,11 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- **Tasks** replaces the dots with started and unfinished counts, such as
+  `3/12`, in the sidebar and phone drawer. When the sidebar is collapsed,
+  the counts appear under the icon. The tooltip breaks down started tasks
+  by stage and shows how many are blocked
+  ([#580](https://github.com/oodi-dev/oodi/pull/580)).
 - Settings shows pending edits, separates browser choices from temporary
   server changes and file writes, and asks before discarding edits or
   resetting overrides. Notifications shows when the browser blocks alerts

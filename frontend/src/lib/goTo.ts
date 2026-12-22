@@ -1,8 +1,8 @@
 import type { EpicView, SessionSnapshot, TaskView as Task, Workspace } from '../generated/protocol';
 import { agentGroup, AGENT_GROUP_LABELS, AGENT_SHAPE } from './agentGroups';
 import { cliLabel } from './agents';
-import { EPIC_SHAPE, EPIC_STATUS_LABELS, epicStatus, epicTasks, sortEpics, unfinished } from './epics';
-import { groupTasks, TASK_GROUP_LABELS, taskState, waitsOnUser } from './tasks';
+import { EPIC_SHAPE, EPIC_STATUS_LABELS, epicStatus, epicTasks, sortEpics } from './epics';
+import { groupTasks, TASK_GROUP_LABELS, taskState, unfinished, waitsOnUser } from './tasks';
 import type { StateShape } from './stateShapes';
 import { LIST_PAGE_TITLES, samePlace, type Ladder, type Place, type Step } from './ladder';
 import { matchesCase } from './smartCase';
