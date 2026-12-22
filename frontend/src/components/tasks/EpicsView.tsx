@@ -5,6 +5,7 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { shapeDot } from '../../lib/stateShapes';
 import { List, ListItem } from '@astryxdesign/core/List';
+import { FilterMiss } from './FilterMiss';
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
 import { Badge } from '@astryxdesign/core/Badge';
@@ -116,8 +117,8 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
   const missing = selectedId !== null && !selectedEpic && epicsLoaded;
   const selected = selectedEpic ?? (narrow || missing ? undefined : ordered[0]);
   const nothing = epics.length === 0;
-  const showList = !narrow || (!selected && !nothing && !missing);
-  const showDetail = !narrow || !!selected || nothing || missing;
+  const showList = !nothing && (!narrow || (!selected && !missing));
+  const showDetail = !!selected || nothing || missing || !narrow;
 
   const actions = useEpicActions(selected, tasks, request);
   const epicPage = useEpicPage(selected, actions, request);
@@ -659,7 +660,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       action: 'epic-filter',
       keys: ['/'],
       label: 'filter',
-      when: (ctx) => ctx.showList && !nothing,
+      when: (ctx) => ctx.showList,
       run: () => filterRef.current?.querySelector('input')?.focus(),
     },
     {
@@ -886,8 +887,17 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     />
   );
 
+  const noMatch = !nothing && matching.length === 0 && (
+    <FilterMiss
+      title="No epics match the filter."
+      onClear={() => {
+        setFilter('');
+        filterRef.current?.querySelector('input')?.focus();
+      }}
+    />
+  );
   const list = (
-    <VStack gap={3}>
+    <>
       <div ref={filterRef} data-page-filter>
         <TextInput
           type="search"
@@ -912,11 +922,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
           }}
         />
       </div>
-      {matching.length === 0 && !nothing && (
-        <Text type="supporting" color="secondary">
-          No epics match the filter.
-        </Text>
-      )}
+      {(narrow || selected || missing) && noMatch}
       {openEpics.length > 0 && (
         <List density="compact" data-epic-list="open" header={<SectionHeader label="Open" count={openEpics.length} />}>
           {openEpics.map(row)}
@@ -937,7 +943,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
           </List>
         </Collapsible>
       )}
-    </VStack>
+    </>
   );
 
   return (
@@ -1029,7 +1035,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
             </VStack>
           ) : (
             <VStack className="min-h-0 flex-1 overflow-auto p-4" gap={4}>
-              {nothing && empty}
+              {nothing ? empty : noMatch}
             </VStack>
           )}
         </div>

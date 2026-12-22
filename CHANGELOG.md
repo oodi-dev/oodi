@@ -62,6 +62,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Tasks, Needs you, Epics and Workspaces now offer **Clear filter** when
+  a search has no matches and distinguish that from an empty page. Tasks
+  and Needs you keep filter focus and selection when the toolbar moves
+  ([#588](https://github.com/oodi-dev/oodi/pull/588)).
 - **Close epic** requires consent before canceling unfinished work and
   reports a refusal once. Epics explain when tasks or a planner workspace
   prevent deletion ([#582](https://github.com/oodi-dev/oodi/pull/582)).

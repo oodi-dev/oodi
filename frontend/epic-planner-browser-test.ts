@@ -288,7 +288,7 @@ try {
     assert.match(await row.innerText(), new RegExp(`W${id} Research`));
     const filter = phone.getByRole('searchbox', { name: 'Filter tasks and agents' });
     await filter.fill('absent');
-    await phone.getByText('No tasks or agents match the filter.').waitFor();
+    await phone.getByRole('heading', { name: 'No tasks or agents match the filter.' }).waitFor();
     await filter.fill(`W${id} runner`);
     await row.waitFor();
     const rect = await box(row);

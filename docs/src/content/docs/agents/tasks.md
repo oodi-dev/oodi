@@ -41,6 +41,8 @@ epic planners. Click a row or press `Enter` to open its pane. Search for part
 of a question, a session or window name, a workspace like `W6`, or a planner's
 epic like `E3`. Use a `T` number like `T12` to limit results to tasks.
 Bare numbers also match agent details, such as a port in a question.
+Filtering leaves the sidebar count unchanged. If nothing matches, choose
+**Clear filter** or press `Esc` to show everything again.
 
 Each task has its own address, `/tasks/<id>`, which notifications
 about it open. Click a group's header to fold it to its count; the page

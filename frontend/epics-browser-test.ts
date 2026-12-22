@@ -535,7 +535,7 @@ try {
     await row.waitFor();
     await filter.fill('E2');
     await row.waitFor({ state: 'detached' });
-    await page.getByText('No tasks match the filter.').waitFor();
+    await page.getByRole('heading', { name: 'No tasks match the filter.' }).waitFor();
     await filter.fill('');
     await row.waitFor();
     // The badge opens the epic in the Epics tab.

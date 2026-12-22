@@ -809,12 +809,25 @@ the focused control and leaves focus on `<body>`, focus the visible Live
 agents page so Space and i still work on the selected agent. Leave surviving
 controls, portaled menus, dialogs and chats alone.
 
+Tasks, Needs you, Epics and Workspaces show a centered empty state when
+the underlying collection is empty. When a nonempty collection has no
+matches, `FilterMiss` offers **Clear filter** and returns focus to the field.
+Keep explicit details beside the results. On desktop, keep the Epics and
+Workspaces filter column fixed and use the available detail pane for a miss.
+Folding all Tasks groups keeps the list width. Switching layouts from the
+compact toolbar returns focus to the page. Only advertise Tab to results
+when it can focus a row. For Needs you, count both tasks and standalone agents before
+filtering and check both result lists afterward.
+
 Tasks and Needs you share a text filter across layouts. On narrow screens
 an empty List keeps the toolbar while the query is active or the field is
 focused. Deleting the last character keeps the field editable until blur.
-Escape and the clear button collapse the empty toolbar immediately. If a
-resize or layout switch removes the focused section, the page takes focus
-so page keys still work. Timeline always keeps the layout switch.
+Escape and the clear button collapse the empty toolbar immediately.
+When resizing moves the toolbar, keep the focused layout option or filter
+and its selection direction. The location bar portal can mount one render
+later. Restore focus only if it fell to the body. If the focused section
+disappears without a replacement, return focus to the page for shortcuts.
+Timeline always keeps the layout switch.
 
 Needs you and its badge use `needsYouItems` for the same unfiltered set.
 Count a task once if `waitsOnUser` matches or any of its agents is blocked.

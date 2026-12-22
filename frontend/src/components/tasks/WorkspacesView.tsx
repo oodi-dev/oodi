@@ -3,6 +3,7 @@ import { taskRef, taskStatus } from '../../lib/tasks';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
+import { FilterMiss } from './FilterMiss';
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
 import { Banner } from '@astryxdesign/core/Banner';
@@ -194,8 +195,9 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   );
   const narrow = useMediaQuery(NARROW_QUERY);
   const selected = workspaces.find((ws) => ws.id === selectedId) ?? (narrow ? undefined : ordered[0]);
-  const showList = !narrow || (!selected && workspaces.length > 0);
-  const showDetail = !narrow || !!selected || workspaces.length === 0;
+  const nothing = workspaces.length === 0;
+  const showList = !nothing && (!narrow || !selected);
+  const showDetail = !!selected || nothing || !narrow;
   const epicState = (ws: Workspace | undefined) => {
     const epic = ws && ownerEpic(ws);
     return epic == null ? undefined : epics.find((e) => e.id === epic)?.state;
@@ -548,7 +550,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       action: 'workspace-filter',
       keys: ['/'],
       label: 'filter',
-      when: (ctx) => ctx.showList && workspaces.length > 0,
+      when: (ctx) => ctx.showList,
       run: () => filterRef.current?.querySelector('input')?.focus(),
     },
     {
@@ -771,8 +773,17 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     </VStack>
   );
 
+  const noMatch = !nothing && shown.length === 0 && (
+    <FilterMiss
+      title="No workspaces match the filter."
+      onClear={() => {
+        setFilter('');
+        filterRef.current?.querySelector('input')?.focus();
+      }}
+    />
+  );
   const list = (
-    <VStack gap={3}>
+    <>
       <div ref={filterRef} data-page-filter>
         <TextInput
           type="search"
@@ -797,11 +808,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
           }}
         />
       </div>
-      {shown.length === 0 && workspaces.length > 0 && (
-        <Text type="supporting" color="secondary">
-          No workspaces match the filter.
-        </Text>
-      )}
+      {(narrow || selected) && noMatch}
       {groups.map(([group, members]) => (
         <div key={group} data-workspace-group={group}>
           <List
@@ -853,7 +860,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
           </List>
         </div>
       ))}
-    </VStack>
+    </>
   );
 
   return (
@@ -928,7 +935,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
             />
           ) : (
             <VStack className="min-h-0 flex-1 overflow-auto p-4" gap={4}>
-              {workspaces.length === 0 && empty}
+              {nothing ? empty : noMatch}
             </VStack>
           )}
         </div>

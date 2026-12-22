@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { command, isPagePath, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, expectPageHints, focusMatches, isPagePath, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import type { SessionSnapshot, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -668,6 +668,48 @@ try {
         }
       }
     }
+  });
+
+  await step('compact Timeline detail keeps filter and layout focus across resizes', async () => {
+    await page.evaluate(() => sessionStorage.setItem('oodi.tasks.layout', 'timeline'));
+    await page.setViewportSize({ width: 768, height: 800 });
+    await page.goto(`${url}/tasks/${taskId}`);
+    await page.locator('[data-page-section="detail"] [data-page-filter] input').waitFor();
+    await page.locator('[data-page-action="tasks-back"]').getByText('Timeline').waitFor();
+    await page.locator('[data-pages-view]').focus();
+    await page.keyboard.press('/');
+    const field = page.locator('[data-page-section="detail"] [data-page-filter] input:focus');
+    await field.waitFor();
+    await settled(page);
+    await expectPageHints(page, ['tab: next control'], ['tab: results']);
+    await field.fill('zzz');
+    await field.evaluate((input: HTMLInputElement) => input.setSelectionRange(0, 2, 'backward'));
+    for (const target of [1440, 768]) {
+      await page.setViewportSize({ width: target, height: 800 });
+      await settled(page);
+      const active = page.locator('[data-page-filter] input:focus');
+      assert.deepEqual(await active.evaluate((input: HTMLInputElement) => [
+        !!input.closest('[data-location-actions]'), input.value, input.selectionStart, input.selectionEnd,
+        input.selectionDirection,
+      ]), [target === 1440, 'zzz', 0, 2, 'backward']);
+    }
+    await expectPageHints(page, ['tab: next control'], ['tab: results']);
+    await page.keyboard.press('Escape');
+    const timeline = page.getByRole('radio', { name: 'Timeline', exact: true });
+    await timeline.focus();
+    for (const target of [1440, 768]) {
+      await page.setViewportSize({ width: target, height: 800 });
+      await settled(page);
+      assert(await timeline.evaluate((el) => el === document.activeElement));
+    }
+    await page.getByRole('radio', { name: 'List', exact: true }).click();
+    await page.locator('[data-task-list]').waitFor();
+    await settled(page);
+    assert(await focusMatches(page, '[data-pages-view]'));
+    await page.keyboard.press('/');
+    await page.locator('[data-task-list] [data-page-filter] input:focus').waitFor();
+    await page.keyboard.press('Escape');
+    await resize(1440);
   });
 
   await step('compact actions before dropping the last ancestor title', async () => {
