@@ -66,6 +66,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- The session menu in **Live agents** opens below its button and stays
+  beside it when a notification appears or expires
+  ([pull request](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A366-live-agents-picker)).
 - Files, Git changes and Git history keep every character and Backspace
   when you filter quickly
   ([#594](https://github.com/oodi-dev/oodi/pull/594)).

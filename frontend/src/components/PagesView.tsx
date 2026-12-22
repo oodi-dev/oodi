@@ -1109,6 +1109,8 @@ export function PagesView({ route, send, request }: Props) {
           size="sm"
           variant="secondary"
           width="100%"
+          // Follows the trigger when a notification's row changes. The default overlay measures only on opening.
+          placement="below"
           options={sessionOptions}
           renderOption={sessionLabel}
           renderValue={sessionLabel}
