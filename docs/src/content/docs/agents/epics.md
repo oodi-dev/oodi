@@ -89,7 +89,11 @@ Select an epic to show its page (`/epics/3`):
   to it.
 - **Tasks**: the epic's tasks, in the Tasks page's [groups](tasks.md)
   (Needs you, Drafts, Running, …, Finished), oldest first within each, the
-  order a planner creates them in; click one to open it on the Tasks page.
+  order a planner creates them in. Click a task to open it on the Tasks page.
+  Click or tap a group heading to hide its rows and keep the live count.
+  Groups start expanded. This browser tab remembers your choices separately
+  for each epic and the Tasks page. Start all, Cancel all and Close still
+  include hidden tasks.
 - **Docs**: the docs in the order prompts quote them, those included in full
   apart from those by reference, each with its tokens and an **Included**
   switch. **New doc** creates one and commits it, refused for a path Git
@@ -161,7 +165,9 @@ In its Tasks section, whose keys win over the page's:
 
 | Key | Action |
 | --- | --- |
-| `Up`/`Down`, `j`/`k` | Select a task |
+| `Up`/`Down`, `j`/`k` | Select a visible task |
+| `Shift+Up`/`Shift+Down` | Focus the current group heading, then move between headings |
+| `Enter` or `Space` on a heading | Collapse or expand that group |
 | `Enter` | Open the selected task on the Tasks page |
 | `n` | New task in this epic |
 

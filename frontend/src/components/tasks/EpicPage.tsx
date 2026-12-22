@@ -51,8 +51,8 @@ import type { EpicActions } from './epicActions';
 import type { ConfirmSpec } from '../../lib/pageKeys';
 import type { EpicsCtx } from './EpicsView';
 import { TaskAgent } from './TaskAgent';
-import { TaskGroups } from './TaskGroups';
-import { agentLabel, groupTasks } from '../../lib/tasks';
+import { TaskGroups, useFoldedGroups } from './TaskGroups';
+import { agentLabel, groupTasks, type TaskGroup } from '../../lib/tasks';
 
 /** The page's sections, in key and Tab order; `compaction` shows while one is under way. */
 export type EpicTab = 'tasks' | 'docs' | 'history' | 'compaction';
@@ -408,7 +408,13 @@ export function EpicPage({
               {mine.length ? (
                 // Spaced as on the Tasks page.
                 <VStack gap={3}>
-                  <TaskGroups groups={groups} row={taskRow} />
+                  <TaskGroups
+                    groups={groups}
+                    row={taskRow}
+                    folded={page.folded}
+                    onFold={page.toggleFold}
+                    focusGroup={page.task ? null : groups[0][0]}
+                  />
                 </VStack>
               ) : (
                 <EmptyState
@@ -637,7 +643,16 @@ export function useEpicPage(
   const setTab = (tab: EpicTab) => update(() => ({ tab }));
   // In plan order within each group: a planner creates tasks in the order they run.
   const groups = useMemo(() => groupTasks(mine, { order: 'oldest' }), [mine]);
-  const order = useMemo(() => groups.flatMap(([, members]) => members), [groups]);
+  const [folded, setFolded] = useFoldedGroups(`oodi.epics.${id}.tasks.folded`);
+  const toggleFold = (group: TaskGroup) => {
+    const next = new Set(folded);
+    if (!next.delete(group)) next.add(group);
+    setFolded(next);
+  };
+  const order = useMemo(
+    () => groups.flatMap(([group, members]) => (folded.has(group) ? [] : members)),
+    [groups, folded],
+  );
   const task = nearest(
     order,
     order.find((t) => t.id === fresh.task),
@@ -724,6 +739,8 @@ export function useEpicPage(
     /** Shows a section of this epic: one that another is selected since gets none. */
     setTab,
     groups,
+    folded,
+    toggleFold,
     order,
     task,
     selectTask: (task: Task) => update(() => ({ task: task.id, at: order.indexOf(task) })),
