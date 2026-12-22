@@ -329,8 +329,21 @@ try {
     });
     assert(clear, 'Usage overflows its focus ring at ' + width);
   }
+  // Home can interrupt PageDown mid-scroll and leave the section partway down.
+  const scroll = await usageSection.evaluateHandle((el) => {
+    const state = { ended: false };
+    el.addEventListener(
+      'scrollend',
+      () => {
+        state.ended = true;
+      },
+      { once: true },
+    );
+    return state;
+  });
   await page.keyboard.press('PageDown');
-  await poll(() => usageSection.evaluate((el) => el.scrollTop > 0), { message: 'PageDown did not scroll Usage' });
+  await poll(() => scroll.evaluate((state) => state.ended), { message: 'PageDown did not finish scrolling Usage' });
+  assert(await usageSection.evaluate((el) => el.scrollTop > 0), 'PageDown did not scroll Usage');
   await page.keyboard.press('Home');
   await poll(() => usageSection.evaluate((el) => el.scrollTop === 0), { message: 'Home did not scroll Usage' });
   // At this height the first chart is partly visible. Let focus reveal its outline.
