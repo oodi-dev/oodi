@@ -284,7 +284,7 @@ once, Codex from the next message. A level the agent doesn't apply is
 reported in the chat. Changing the model keeps the effort if the new model
 takes it, else the chat uses that model's default.
 
-The Settings dialog's General tab sets it and the default agent too.
+The Settings dialog's General section sets it and the default agent too.
 
 ## Scripts and agents
 

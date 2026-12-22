@@ -48,10 +48,11 @@ export function cycleTabs<T extends string>(
 
 /**
  * ArrowDown moves into the shown panel, as Tab no longer does: to its first
- * control, else the panel itself, so the keyboard can scroll it.
+ * control, else the panel itself, so the keyboard can scroll it. A vertical
+ * strip passes ArrowRight, as its own rows take ArrowDown.
  */
-export function enterTabPanel(e: KeyboardEvent<HTMLElement>): boolean {
-  if (e.key !== 'ArrowDown' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
+export function enterTabPanel(e: KeyboardEvent<HTMLElement>, key = 'ArrowDown'): boolean {
+  if (e.key !== key || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
   if (!navigates(e) || (e.target as Element).closest(PANEL)) return false;
   const panel = [...e.currentTarget.querySelectorAll<HTMLElement>(PANEL)].find((item) => item.checkVisibility());
   if (!panel) return false;

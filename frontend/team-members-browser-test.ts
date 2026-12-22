@@ -7,7 +7,18 @@
  */
 import assert from 'node:assert/strict';
 import type { Page, WebSocket } from 'playwright';
-import { addAuthenticator, expectSegmentsFit, launchBrowser, poll, settled, signInAs, step, teamMembers } from './browser-test-utils';
+import {
+  addAuthenticator,
+  expectSegmentsFit,
+  launchBrowser,
+  openSettingsSection,
+  poll,
+  settingsSection,
+  settled,
+  signInAs,
+  step,
+  teamMembers,
+} from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -28,7 +39,7 @@ const terminal = (page: Page) => page.getByLabel('Terminal').first().waitFor({ s
 async function settings(page: Page, tab: string) {
   await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Settings' });
-  await dialog.getByRole('tab', { name: tab, exact: true }).click();
+  await openSettingsSection(dialog, tab);
   return dialog;
 }
 
@@ -68,7 +79,7 @@ try {
     // Bob sees his account, not the members.
     const dialog = await settings(bob, 'Account');
     await dialog.getByRole('list', { name: 'Your passkeys' }).waitFor();
-    assert.equal(await dialog.getByRole('tab', { name: 'Members', exact: true }).count(), 0);
+    assert.equal(await settingsSection(dialog, 'Members').count(), 0);
     await bob.keyboard.press('Escape');
   });
 
@@ -202,7 +213,7 @@ try {
     await dialog.getByRole('button', { name: 'Manage Bob' }).click();
     await ada.getByRole('menuitem', { name: 'Make admin' }).click();
     await dialog.locator('[data-member="Bob"]').getByText('Admin', { exact: true }).waitFor();
-    await mine.getByRole('tab', { name: 'Members', exact: true }).click();
+    await openSettingsSection(mine, 'Members');
     // An invite Bob sends ends when he stops being an admin.
     await mine.getByRole('button', { name: 'Create invite link' }).click();
     const link = (await mine.locator('[data-invite-link]').innerText()).trim();
@@ -212,8 +223,8 @@ try {
     await ada.getByRole('menuitem', { name: 'Make member' }).click();
     await pending.waitFor({ state: 'detached' });
     // His Members tab goes, and with it the page he was on.
-    await mine.getByRole('tab', { name: 'Members', exact: true }).waitFor({ state: 'detached' });
-    await mine.getByRole('tab', { name: 'General', exact: true, selected: true }).waitFor();
+    await settingsSection(mine, 'Members').waitFor({ state: 'detached' });
+    await settingsSection(mine, 'General', true).waitFor();
     const code = new URL(link).hash.slice(1);
     const start = await fetch(`${url}/team/join/start`, {
       method: 'POST',

@@ -1,0 +1,421 @@
+// browser-test-stack: team
+import assert from 'node:assert/strict';
+import { chmodSync } from 'node:fs';
+import { join } from 'node:path';
+import { devices, webkit, type Locator, type Page } from 'playwright';
+import {
+  command,
+  hasFocus,
+  launchBrowser,
+  openSettingsSection,
+  poll,
+  settingsSection,
+  settled,
+  signInAs,
+  step,
+  teamMembers,
+} from './browser-test-utils';
+
+const url = process.env.OODI_TEST_URL!;
+const configFile = join(process.env.OODI_TEST_CONFIG_HOME!, 'oodi', 'config.toml');
+const SECTIONS = [
+  'General',
+  'Notifications',
+  'Key binds',
+  'Logging',
+  'Wallpaper',
+  'Terminal',
+  'Effects',
+  'Connect',
+  'Account',
+  'Members',
+  'Config file',
+];
+const { Ada } = teamMembers();
+
+const settingsOf = (page: Page) => page.getByRole('dialog', { name: 'Settings', exact: true });
+const button = (scope: Locator | Page, name: string) => scope.getByRole('button', { name, exact: true });
+const searchOf = (page: Page) => settingsOf(page).getByRole('textbox', { name: 'Search settings' });
+const openSettings = async (page: Page, tab?: 'account') => {
+  await page.evaluate(async (tab) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.getState().setSettingsOpen(true, tab);
+  }, tab);
+  await settingsOf(page).waitFor();
+  await settled(page);
+};
+const preview = (page: Page) =>
+  page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().configPreview?.vscode_keys as boolean | undefined;
+  });
+const focused = (page: Page) =>
+  page.evaluate(() => {
+    const active = document.activeElement as HTMLElement | null;
+    return `${active?.tagName}:${active?.innerText?.split('\n')[0] ?? ''}`;
+  });
+const expectFocus = (page: Page, want: string) =>
+  poll(async () => (await focused(page)) === want, { timeout: 3000, message: `focus never reached ${want}` });
+
+/** Its center takes a press, all of it is on screen, and none of its text is cut. */
+async function expectPressable(target: Locator, what: string) {
+  const problem = await target.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    if (box.left < 0 || box.top < 0 || box.right > innerWidth + 0.5 || box.bottom > innerHeight + 0.5)
+      return `off screen at ${JSON.stringify(box)}`;
+    for (let at = el.parentElement; at && !at.matches('dialog'); at = at.parentElement) {
+      const clip = at.getBoundingClientRect();
+      if (getComputedStyle(at).overflowY !== 'visible' && (box.top < clip.top - 0.5 || box.bottom > clip.bottom + 0.5))
+        return `clipped by ${at.className}`;
+    }
+    const cut = [el, ...el.querySelectorAll('*')].find(
+      (part) => getComputedStyle(part).overflowX !== 'visible' && part.scrollWidth > part.clientWidth + 1,
+    );
+    if (cut) return `cuts "${cut.textContent}"`;
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return el.contains(hit) ? '' : `covered by ${hit?.outerHTML.slice(0, 120)}`;
+  });
+  assert.equal(problem, '', `${what}: ${problem}`);
+}
+/** The same after scrolling to it, for what a short screen can't fit. */
+async function expectReachable(target: Locator, what: string) {
+  await target.evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
+  await expectPressable(target, what);
+}
+
+const browser = await launchBrowser();
+const touch = await launchBrowser(webkit);
+try {
+  const page = await signInAs(browser, url, Ada);
+  page.setDefaultTimeout(10_000);
+  const settings = settingsOf(page);
+  const search = searchOf(page);
+  const alert = page.getByRole('alertdialog');
+  const prefix = settings.getByLabel('Prefix key', { exact: true });
+  const shown = async () =>
+    (await settings.locator('[data-tab-strip] [aria-current="page"]').allInnerTexts()).join() || null;
+
+  await step('every section shows in full beside the settings', async () => {
+    await openSettings(page);
+    for (const [width, height] of [
+      [1280, 800],
+      [1024, 560],
+      [768, 1024],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await settled(page);
+      assert.deepEqual(await settings.locator('[data-tab-value]').allInnerTexts(), SECTIONS);
+      for (const name of SECTIONS)
+        await expectPressable(settingsSection(settings, name), `${name} at ${width}×${height}`);
+      assert.equal(await shown(), 'General');
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await settled(page);
+  });
+
+  await step('arrows move through the sections, and Right enters one', async () => {
+    await settingsSection(settings, 'General').focus();
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await shown(), 'Notifications');
+    await expectFocus(page, 'BUTTON:Notifications');
+    await page.keyboard.press('End');
+    assert.equal(await shown(), 'Config file');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await shown(), 'Config file');
+    // Tab cycles as in other dialogs' tab strips.
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await shown(), 'Members');
+    await openSettingsSection(settings, 'Logging');
+    await page.keyboard.press('ArrowRight');
+    const level = settings.getByRole('textbox', { name: 'Console level', exact: true });
+    assert(await hasFocus(level));
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expectFocus(page, 'BUTTON:Logging');
+    assert.equal(await shown(), 'Logging');
+  });
+
+  await step('a search counts matches by section and finds the config file', async () => {
+    await search.fill('toolbar');
+    await button(settings, 'Effects, 3 found').waitFor();
+    assert.equal(await shown(), null);
+    await search.fill('home manager');
+    await button(settings, 'Open Config file').waitFor();
+    const actions = settings.getByRole('button', { name: /^(Apply|Save|Reset)/ });
+    assert.equal(await actions.count(), 0);
+    assert.equal(await settings.locator('#settings-search-status').innerText(), 'Config file section found');
+    await button(settings, 'Open Config file').click();
+    await button(settings, 'Reset shared settings').waitFor();
+    assert.equal(await search.inputValue(), '');
+    assert.equal(await shown(), 'Config file');
+    // Sections stay reachable from the results.
+    await search.fill('toolbar');
+    await settingsSection(settings, 'Members').click();
+    await settings.getByRole('group', { name: 'Members', exact: true }).waitFor();
+    assert.equal(await search.inputValue(), '');
+    assert.equal(await shown(), 'Members');
+  });
+
+  await step('zooming in keeps the field, its focus and the draft', async () => {
+    await openSettingsSection(settings, 'General');
+    await prefix.fill('C-x');
+    const field = (await prefix.elementHandle())!;
+    // 200% on a 1280×800 window.
+    await page.setViewportSize({ width: 640, height: 400 });
+    await settled(page);
+    await settings.getByRole('heading', { name: 'General', exact: true }).waitFor();
+    assert(await field.evaluate((el) => el === document.activeElement), 'the field lost focus');
+    await settings.getByText('1 pending change', { exact: true }).waitFor();
+    for (const name of ['Apply to team', 'Save to config.toml', 'All settings', 'Close'])
+      await expectPressable(button(settings, name), `${name} at 640×400`);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await settled(page);
+    assert(await field.evaluate((el) => el === document.activeElement), 'the field lost focus');
+    assert.equal(await prefix.inputValue(), 'C-x');
+    // A focused section goes away with the list.
+    await settingsSection(settings, 'General').focus();
+    await page.setViewportSize({ width: 640, height: 400 });
+    await expectFocus(page, 'H2:General');
+    // A search stays, above the list.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await search.fill('prefix');
+    await page.setViewportSize({ width: 640, height: 400 });
+    await settled(page);
+    assert(await hasFocus(search));
+    assert.equal(await prefix.inputValue(), 'C-x');
+  });
+
+  await step('Escape and Back leave the search, the section, then Settings', async () => {
+    await page.keyboard.press('Escape');
+    assert.equal(await search.inputValue(), '');
+    assert(await hasFocus(search));
+    await page.keyboard.press('ArrowDown');
+    await expectFocus(page, 'BUTTON:General');
+    await page.keyboard.press('ArrowDown');
+    await expectFocus(page, 'BUTTON:Notifications');
+    assert.equal(await shown(), 'General', 'arrows in the full list only move focus');
+    await page.keyboard.press('Enter');
+    await expectFocus(page, 'H2:Notifications');
+    await page.keyboard.press('Escape');
+    await expectFocus(page, 'BUTTON:Notifications');
+    // Typing in a section searches.
+    await page.keyboard.press('Enter');
+    await expectFocus(page, 'H2:Notifications');
+    await page.keyboard.type('vs code');
+    assert.equal(await search.inputValue(), 'vs code');
+    await settings.getByRole('switch', { name: 'VS Code keys' }).waitFor();
+    await page.keyboard.press('Escape');
+    await settingsSection(settings, 'Notifications').click();
+    // The close request an Android back gesture makes.
+    const back = () => settings.evaluate((el) => el.dispatchEvent(new Event('cancel', { cancelable: true })));
+    await back();
+    await expectFocus(page, 'BUTTON:Notifications');
+    await back();
+    await button(alert, 'Keep editing').click();
+    await alert.waitFor({ state: 'hidden' });
+    await expectFocus(page, 'BUTTON:Notifications');
+    await settings.getByText('1 pending change', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await button(alert, 'Discard changes').click();
+    await settings.waitFor({ state: 'hidden' });
+  });
+
+  const context = await touch.newContext({
+    ...devices['iPhone 15'],
+    viewport: { width: 390, height: 844 },
+    storageState: await page.context().storageState(),
+  });
+  const phone = await context.newPage();
+  phone.setDefaultTimeout(10_000);
+  await phone.goto(url);
+  await phone.getByLabel('Terminal').first().waitFor({ state: 'attached' });
+  await settled(phone);
+  const form = settingsOf(phone);
+  const phoneAlert = phone.getByRole('alertdialog');
+  const tapSection = async (name: string) => {
+    const back = button(form, 'All settings');
+    if (await back.isVisible()) await back.tap();
+    await settingsSection(form, name).tap();
+    await form.getByRole('group', { name, exact: true }).waitFor();
+  };
+  const resize = async (width: number, height: number) => {
+    await phone.setViewportSize({ width, height });
+    await settled(phone);
+  };
+
+  await step('a phone lists the sections and Back returns to the one left', async () => {
+    await openSettings(phone);
+    assert.deepEqual(await form.locator('[data-tab-value]').allInnerTexts(), SECTIONS);
+    for (const [width, height] of [
+      [390, 844],
+      [320, 568],
+      [844, 390],
+    ]) {
+      await resize(width, height);
+      for (const name of SECTIONS) {
+        const row = settingsSection(form, name);
+        await expectReachable(row, `${name} at ${width}×${height}`);
+        assert((await row.boundingBox())!.height >= 44);
+      }
+    }
+    await settingsSection(form, 'Members').tap();
+    await expectFocus(phone, 'H2:Members');
+    await expectPressable(button(form, 'All settings'), 'Back in landscape');
+    await button(form, 'All settings').tap();
+    await expectFocus(phone, 'BUTTON:Members');
+    await expectPressable(settingsSection(form, 'Members', true), 'the section left');
+    await button(form, 'Close').tap();
+    await form.waitFor({ state: 'hidden' });
+    // The account menu goes straight to its section.
+    await openSettings(phone, 'account');
+    await form.getByRole('group', { name: 'Account', exact: true }).waitFor();
+    await button(form, 'Close').tap();
+    await form.waitFor({ state: 'hidden' });
+  });
+
+  await step('long actions and the reset stay reachable at 390×664', async () => {
+    await command(page, { type: 'update_config', update: { show_pane_titles: true } });
+    await resize(390, 664);
+    await openSettings(phone);
+    await tapSection('General');
+    await form.getByRole('switch', { name: 'Animations' }).tap();
+    await form.getByRole('switch', { name: 'VS Code keys' }).tap();
+    await form.getByText('2 pending changes', { exact: true }).waitFor();
+    const actions = ['Apply to browser and team', 'Save to browser and config.toml'];
+    for (const name of actions) await expectPressable(button(form, name), name);
+    await tapSection('Config file');
+    for (const name of ['Reset shared settings', ...actions]) await expectPressable(button(form, name), name);
+    await button(form, 'Reset shared settings').tap();
+    await phoneAlert.waitFor();
+    await settled(phone);
+    await expectPressable(button(phoneAlert, 'Reset shared settings'), 'the reset confirmation');
+    await button(phoneAlert, 'Cancel').tap();
+    await phoneAlert.waitFor({ state: 'hidden' });
+  });
+
+  await step('a failed mixed save keeps focus and both drafts', async () => {
+    await tapSection('General');
+    const draft = await preview(phone);
+    const save = button(form, 'Save to browser and config.toml');
+    chmodSync(configFile, 0o444);
+    try {
+      await save.focus();
+      await phone.keyboard.press('Enter');
+      await form.getByRole('group', { name: 'Config file', exact: true }).waitFor();
+      await settled(phone);
+    } finally {
+      chmodSync(configFile, 0o644);
+    }
+    assert(await hasFocus(save), `focus went to ${await focused(phone)}`);
+    assert.equal(await preview(phone), draft);
+    await form.getByText('2 pending changes', { exact: true }).waitFor();
+  });
+
+  await step('notifications leave everything reachable with config and profile edits', async () => {
+    // The failed save left an error notification.
+    const toast = form.locator('.astryx-toast');
+    await toast.first().waitFor();
+    await tapSection('Account');
+    assert.equal(await form.getByRole('button', { name: /^(Apply|Reset)|config\.toml/ }).count(), 0);
+    await form.getByRole('textbox', { name: 'Name', exact: true }).fill('Ada Pending');
+    await form.getByText('2 pending changes · Unsaved profile').waitFor();
+    const draft = await preview(phone);
+    for (const [width, height] of [
+      [320, 568],
+      [320, 400],
+      [844, 390],
+    ]) {
+      const at = ` at ${width}×${height}`;
+      await resize(width, height);
+      await expectPressable(toast.first().getByRole('button', { name: 'Dismiss notification' }), 'Dismiss' + at);
+      await tapSection('General');
+      for (const name of ['All settings', 'Close']) await expectPressable(button(form, name), name + at);
+      await expectReachable(form.getByRole('switch', { name: 'VS Code keys' }), 'a setting' + at);
+      for (const name of ['Apply to browser and team', 'Save to browser and config.toml'])
+        await expectReachable(button(form, name), name + at);
+      await tapSection('Config file');
+      await expectReachable(button(form, 'Reset shared settings'), 'Reset' + at);
+      await expectReachable(button(form, 'Save to browser and config.toml'), 'Save' + at);
+      await tapSection('Account');
+      await expectReachable(button(form, 'Save'), 'the profile’s Save' + at);
+      await button(form, 'Close').tap();
+      await phoneAlert.waitFor();
+      await settled(phone);
+      for (const name of ['Discard changes', 'Keep editing']) await expectReachable(button(phoneAlert, name), name + at);
+      await button(phoneAlert, 'Keep editing').tap();
+      await phoneAlert.waitFor({ state: 'hidden' });
+      assert(await phone.evaluate(() => !!document.activeElement?.closest('dialog:modal')), 'focus left Settings' + at);
+      assert.equal(await preview(phone), draft);
+      assert.equal(await form.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Ada Pending');
+    }
+    await button(form, 'All settings').tap();
+    await form.getByText('2 pending changes · Unsaved profile').waitFor();
+    // T308-H1: what takes focus on touch, and whether the tap could raise the keyboard.
+    await phone.evaluate(() => {
+      const log: string[] = ((window as any).focusLog = []);
+      let tapping = false;
+      document.addEventListener('click', () => ((tapping = true), setTimeout(() => (tapping = false))), true);
+      document.addEventListener('focusin', (e) => {
+        const input = (e.target as Element).matches('textarea');
+        if (input) log.push(`textarea during ${tapping ? 'the tap' : 'a later task'}`);
+      });
+    });
+    await button(form, 'Close').tap();
+    await button(phoneAlert, 'Discard changes').tap();
+    await form.waitFor({ state: 'hidden' });
+    await settled(phone);
+    console.log('Focus after closing on touch', await focused(phone), await phone.evaluate(() => (window as any).focusLog));
+    assert.equal(await preview(phone), undefined);
+    await command(page, { type: 'reset_config' });
+  });
+
+  await step('system details stack on phones without breaking words', async () => {
+    const path = '/System/Volumes/' + 'a-long-volume-name-'.repeat(6);
+    await context.route('**/api/system', async (route) => {
+      const info = await (await route.fetch()).json();
+      const host = { model: 'MacBook Pro (16-inch, M5 Pro)', shell: '/opt/' + 'x'.repeat(80) };
+      const disk = { mount: path, usage: { used: 1, total: 2 }, file_system: 'apfs', removable: false };
+      await route.fulfill({ json: { ...info, ...host, disks: [disk] } });
+    });
+    const about = phone.getByRole('dialog', { name: 'oodi' });
+    const open = (tab: string) =>
+      phone.evaluate(async (tab) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setOverlay({ mode: 'info', tab });
+      }, tab);
+    await resize(390, 664);
+    await open('system');
+    await about.getByText('MacBook Pro').waitFor();
+    for (const width of [390, 320, 844]) {
+      await resize(width, 664);
+      const report = await about.locator('dl').first().evaluate((list) => {
+        const dialog = list.closest('dialog')!.getBoundingClientRect();
+        const split: string[] = [];
+        for (const value of list.querySelectorAll('dd')) {
+          const texts = document.createTreeWalker(value, NodeFilter.SHOW_TEXT);
+          while (texts.nextNode()) {
+            const text = texts.currentNode as Text;
+            // Words longer than a line may wrap, as paths do.
+            for (const { index, 0: word } of text.data.matchAll(/[^\s-]+-?/g)) {
+              const range = document.createRange();
+              range.setStart(text, index);
+              range.setEnd(text, index + word.length);
+              if (word.length < 24 && new Set([...range.getClientRects()].map((r) => r.top)).size > 1) split.push(word);
+            }
+          }
+        }
+        const label = [...list.querySelectorAll('dt')].find((dt) => dt.textContent === 'Host')!;
+        const value = label.nextElementSibling!.getBoundingClientRect();
+        const wide = [...list.querySelectorAll('dt, dd')].filter((el) => el.getBoundingClientRect().right > dialog.right);
+        const over = [...list.querySelectorAll('*')].filter((el) => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 1);
+        return { split, stacked: value.top >= label.getBoundingClientRect().bottom, wide: wide.length, over: over.length };
+      });
+      assert.deepEqual(report, { split: [], stacked: width < 560, wide: 0, over: 0 }, `${width}px`);
+    }
+    await phone.keyboard.press('Escape');
+  });
+} finally {
+  await browser.close();
+  await touch.close();
+}

@@ -600,6 +600,20 @@ export async function expectSegmentsFit(group: Locator, what: string) {
   }
 }
 
+/** A section's row in Settings, or only while it is the one shown. */
+export const settingsSection = (settings: Locator | Page, name: string, current = false) => {
+  const row = settings.locator('[data-tab-strip]').getByRole('button', { name, exact: true });
+  return current ? row.and(settings.locator('[aria-current="page"]')) : row;
+};
+
+/** Shows a section of Settings, from the section list in compact layouts. */
+export async function openSettingsSection(settings: Locator | Page, name: string) {
+  const back = settings.getByRole('button', { name: 'All settings', exact: true });
+  if (await back.isVisible()) await back.click();
+  await settingsSection(settings, name).click();
+  await settings.getByRole('group', { name, exact: true }).waitFor();
+}
+
 export async function setColorScheme(page: Page, colorScheme: 'light' | 'dark') {
   await page.emulateMedia({ colorScheme });
   await waitForAsync(page, async (scheme) => {

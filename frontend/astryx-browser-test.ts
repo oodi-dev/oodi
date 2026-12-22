@@ -1,6 +1,6 @@
 /** Run with `just test-browser`, or against a running stack with OODI_TEST_URL and OODI_AUTH_TOKEN. */
 import assert from 'node:assert/strict';
-import { launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
+import { launchBrowser, openSettingsSection, poll, settingsSection, settled, waitForAsync } from './browser-test-utils';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1010,7 +1010,7 @@ try {
   await settings.click();
   const dialog = page.locator('dialog[open]');
   await dialog.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
-  const spacing = await dialog.getByRole('tabpanel').evaluate((panel) => {
+  const spacing = await dialog.locator('[data-tab-panel]').evaluate((panel) => {
     const dialog = panel.closest('dialog')!;
     return panel.getBoundingClientRect().left - dialog.getBoundingClientRect().left;
   });
@@ -1028,7 +1028,7 @@ try {
     .click();
   await page.locator('.astryx-toast').filter({ hasText: 'Toast in settings' }).waitFor({ state: 'detached' });
   await dialog.getByRole('heading', { name: 'Settings', exact: true }).focus();
-  const settingsTab = () => dialog.locator('[role="tab"][aria-selected="true"]').innerText();
+  const settingsTab = () => dialog.locator('[data-tab-strip] [aria-current="page"]').innerText();
   const firstTab = await settingsTab();
   await page.keyboard.press('Tab');
   assert(await page.evaluate(() => document.activeElement?.closest('dialog')?.open));
@@ -1040,25 +1040,25 @@ try {
   await page.keyboard.press('Tab');
   // ArrowDown enters the panel, where Tab moves between its controls.
   await page.keyboard.press('ArrowDown');
-  const inPanel = () => page.evaluate(() => !!document.activeElement?.closest('[role="tabpanel"]'));
+  const inPanel = () => page.evaluate(() => !!document.activeElement?.closest('[data-tab-panel]'));
   assert(await inPanel(), 'ArrowDown enters the panel');
   await page.keyboard.press('Tab');
   assert(await inPanel(), 'Tab stays in the panel');
   assert.equal(await settingsTab(), firstTab, 'Tab in a panel keeps the tab');
-  await dialog.getByRole('tab', { name: firstTab, exact: true }).focus();
+  await settingsSection(dialog, firstTab).focus();
   await page.keyboard.press('Tab');
   const focusedTab = await page.evaluate(() => {
     const active = document.activeElement as HTMLElement;
-    return active.getAttribute('role') === 'tab' ? active.innerText : null;
+    return active.matches('[data-tab-value]') ? active.innerText : null;
   });
   assert.equal(focusedTab, await settingsTab(), 'focus follows the selected tab');
   await page.keyboard.press('Shift+Tab');
   // Tab walks the footer up to Save instead of cycling tabs.
-  await dialog.getByRole('tab', { name: 'Logging', exact: true }).click();
+  await openSettingsSection(dialog, 'Logging');
   const consoleLevel = dialog.getByRole('textbox', { name: 'Console level', exact: true });
   const consoleHelp = dialog.getByRole('button', { name: 'About Console level', exact: true });
-  await page.keyboard.press('ArrowDown');
-  assert(await consoleLevel.evaluate((input) => input === document.activeElement), 'ArrowDown enters the first field');
+  await page.keyboard.press('ArrowRight');
+  assert(await consoleLevel.evaluate((input) => input === document.activeElement), 'ArrowRight enters the first field');
   await consoleLevel.fill('debug');
   // Help is behind info tips, not under the fields.
   assert.equal(
@@ -1088,7 +1088,8 @@ try {
   await dialog.getByRole('heading', { name: 'Settings', exact: true }).focus();
   await page.keyboard.type('toolbar');
   assert.equal(await search.inputValue(), 'toolbar', 'typing goes to the search');
-  assert.equal(await dialog.getByRole('tablist').count(), 0, 'search results replace the tabs');
+  assert.equal(await dialog.locator('[aria-current="page"]').count(), 0, 'no section is shown during a search');
+  await dialog.getByRole('button', { name: /^Effects, \d+ found$/ }).waitFor();
   const results = dialog.getByRole('region', { name: 'Search results', exact: true });
   assert.deepEqual(await results.getByRole('heading').allInnerTexts(), ['Effects']);
   await results.getByRole('slider', { name: 'Toolbar blur (px)' }).waitFor();
@@ -1152,7 +1153,7 @@ try {
   assert(await dialog.isVisible(), 'Escape with a search keeps settings open');
   assert.equal(await status.innerText(), '', 'the status empties with the search');
   // Recording a key binding keeps focus on its button, the list's first included.
-  await dialog.getByRole('tab', { name: 'Key binds', exact: true }).click();
+  await openSettingsSection(dialog, 'Key binds');
   const firstBind = dialog.getByRole('button', { name: /^Change key for / }).first();
   const bindLabel = await firstBind.getAttribute('aria-label');
   await firstBind.focus();
@@ -1166,7 +1167,7 @@ try {
   );
   // The config file is a tab, and the dialog keeps its size.
   const settingsBox = (await dialog.boundingBox())!;
-  await dialog.getByRole('tab', { name: 'Config file', exact: true }).click();
+  await openSettingsSection(dialog, 'Config file');
   // ArrowDown stays in the generated TOML.
   await dialog.getByRole('textbox', { name: 'Generated TOML', exact: true }).focus();
   await page.keyboard.press('ArrowDown');
@@ -1198,7 +1199,7 @@ try {
   await toastIsOnTop('Toast before settings');
 
   await settings.click();
-  await dialog.getByRole('tab', { name: 'Wallpaper', exact: true }).click();
+  await openSettingsSection(dialog, 'Wallpaper');
   const wallpaper = dialog.getByRole('textbox', { name: 'Wallpaper URL or path', exact: true });
   const wallpaperStatus = async (value: string, status: string, message?: string) => {
     await wallpaper.fill(value);
@@ -1274,8 +1275,8 @@ try {
   const opened = await browserNow();
   await pushConnect(opened, opened + 600);
   await clockedSettings.click();
-  const connectPanel = clocked.getByRole('tabpanel', { name: 'Connect' });
-  await clocked.getByRole('tab', { name: 'Connect', exact: true }).click();
+  const connectPanel = clocked.getByRole('group', { name: 'Connect' });
+  await openSettingsSection(clocked, 'Connect');
   const renews = connectPanel.getByText(/^Renews /);
   const renewsBefore = await renews.innerText();
   assert.match(renewsBefore, /^Renews in \d+ minutes$/);

@@ -190,8 +190,30 @@ the weight supported by the selected family.
 Personal-only edits never send a config command. Restoring defaults clears
 only browser preferences and display drafts. Shared reset lives on Config file.
 
+**Settings navigation:** `ConfigPage` lists its sections as Astryx
+`SideNavItem`s in a labeled `navigation` region, marking the shown one with
+`aria-current`. Below 768px wide or at most 500px tall the dialog fills the
+screen and shows either the list or one section, titled with its name. Keep
+the nav, search field and section at the same place in the tree, so resizing
+and zooming preserve the focused field. When a layout change removes the
+focused control, focus moves to the section's row or title. Escape and the
+browser's close request (Android's back gesture) share `dismiss`: search
+first, then the section, then Settings. The header's Close skips to the
+discard check. Settings opens on the list on small screens unless
+`settingsTab` names a section.
+
+In the list, Up, Down, Home and End move between sections and Right enters
+the shown one. Tab cycles sections as in other dialogs. During a search the
+wide list counts matches. The generated config file has no settings to match,
+so a search for it offers **Open Config file** without the config footer.
+The settings scroll above the pinned actions. If fewer than 6rem would remain,
+the whole column scrolls. At 500px tall or less the actions' explanation
+scrolls with the settings. `settings-layout-browser-test.ts` hit-tests these
+layouts in Chromium and WebKit. In other tests, change sections with
+`openSettingsSection`.
+
 **Settings actions:** Keep config drafts in `ConfigPage` and profile edits
-in `useAccountForm` across tabs, search and incoming config updates. Track
+in `useAccountForm` across sections, search and incoming config updates. Track
 name and email independently. Refresh untouched fields when the profile
 changes or the section reopens. Send only edited fields on Save. Only
 show the config footer for config sections or matching search results.

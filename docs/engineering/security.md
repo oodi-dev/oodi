@@ -149,7 +149,7 @@ checks), `oodi open-editor` naming one gets 403 and runs `$EDITOR`, and
 `client_event` rewrites each control socket's config (`relayed`, no
 `browser`, `editors` without those off, `editor` falling back to `native`),
 which the store's surface setters check, toasting why. Relayed pane output is compressed (see `/ws/pane`).
-`connect/status.rs` keeps what Settings' Connect tab shows (`ConnectStatus`:
+`connect/status.rs` keeps what Settings' Connect section shows (`ConnectStatus`:
 the tunnel's state, the certificate, ACME renewal, the passkeys), updated by
 the tunnel, the ACME maintainer, and `Passkeys`, and pushed as
 `ServerMessage::Connect` on connect and on change. The tab manages passkeys

@@ -8,8 +8,9 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
-import { Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { flushSync } from 'react-dom';
 import type { ClientMessage } from '../protocol/messages';
 import type { ClientConfig, ColorMode } from '../state/types';
@@ -66,19 +67,27 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { Slider } from '@astryxdesign/core/Slider';
 import { FormLayout } from '@astryxdesign/core/FormLayout';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { TabList, Tab } from '@astryxdesign/core/TabList';
-import { cycleTabs, enterTabPanel, firstControl } from '../lib/tabKeys';
+import { SideNavItem } from '@astryxdesign/core/SideNav';
+import { cycleTabs, enterTabPanel, firstControl, TABLIST } from '../lib/tabKeys';
 import { layerTakesEscape } from '../lib/layerEscape';
 import { Text } from '@astryxdesign/core/Text';
 import { Heading } from '@astryxdesign/core/Heading';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
-import { useClipboard, useMediaQuery } from '@astryxdesign/core/hooks';
+import { useClipboard, useListFocus, useMediaQuery } from '@astryxdesign/core/hooks';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
-import { Layout, LayoutContent, LayoutFooter, LayoutHeader, HStack, VStack } from '@astryxdesign/core/Layout';
+import {
+  Layout,
+  LayoutContent,
+  LayoutFooter,
+  LayoutHeader,
+  LayoutPanel,
+  HStack,
+  VStack,
+} from '@astryxdesign/core/Layout';
 import { KeyCap } from './KeyHint';
 import { dialogSize, useAlertWidth } from '../lib/dialogSize';
-import { NARROW_QUERY, TOUCH_QUERY, plainTextInput } from '../lib/touch';
+import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY, plainTextInput } from '../lib/touch';
 import { actionLabel } from '../lib/actionLabel';
 import { keyRows, recordedKey, takenNote } from '../lib/keyEditor';
 import { keyText } from '../lib/viewKeys';
@@ -355,6 +364,11 @@ type SettingsView = SettingsTab | 'file';
 const VIEWS: SettingsView[] = [...SETTINGS_TABS, 'file'];
 const isConfigView = (view: SettingsView) => view !== 'account' && view !== 'members' && view !== 'connect';
 const VIEW_LABELS: Record<SettingsView, string> = { ...TAB_LABELS, file: 'Config file' };
+const FILE_TERMS = 'config file config.toml home manager nix reset temporary shared settings overrides';
+/** Too narrow or short for the section list beside a section. */
+const COMPACT_QUERY = `${NARROW_QUERY}, ${SHORT_QUERY}`;
+/** Room for every section at 32px a row, team ones included. */
+const ROOMY_QUERY = '(min-height: 640px)';
 
 /**
  * One setting: a stable id (its React key, so edits never remount it), the
@@ -486,18 +500,19 @@ function escapeClearsSearch(e: ReactKeyboardEvent<HTMLElement>, searching: boole
 }
 
 /**
- * A character typed outside a text field (on a tab, a switch, the dialog)
+ * A character typed outside a text field (on a section, a switch, the dialog)
  * goes to the search field, which takes focus before the key types into it.
  */
-function typeToSearch(e: ReactKeyboardEvent<HTMLElement>, search: HTMLInputElement | null): boolean {
-  if (!search || e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey) return false;
+function typeToSearch(e: ReactKeyboardEvent<HTMLElement>, show: () => HTMLInputElement | null): boolean {
+  if (e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey) return false;
   const target = e.target as HTMLElement;
-  if (target === search || !e.currentTarget.contains(target)) return false;
+  if (!e.currentTarget.contains(target)) return false;
   if (target.matches('input, textarea, select, [contenteditable]')) return false;
   // Listbox and menu typeahead.
   if (target.closest('[role="listbox"], [role="menu"], [role="option"], [role="menuitem"]')) return false;
-  search.focus();
-  return true;
+  const search = show();
+  search?.focus();
+  return !!search;
 }
 
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
@@ -641,8 +656,13 @@ function NotificationStatus({ enabled }: { enabled: boolean }) {
 }
 
 export function ConfigPage({ config, send, request }: Props) {
-  const isNarrow = useMediaQuery(NARROW_QUERY);
+  const compact = useMediaQuery(COMPACT_QUERY);
+  const short = useMediaQuery(SHORT_QUERY);
+  const roomy = useMediaQuery(ROOMY_QUERY);
+  const touch = useMediaQuery(TOUCH_QUERY);
   const [tab, setTab] = useState<SettingsView>(() => useStore.getState().settingsTab ?? 'general');
+  // Compact layouts show the section list or one section.
+  const [browsing, setBrowsing] = useState(() => !useStore.getState().settingsTab);
   const connect = useStore((state) => state.connect);
   // Team mode: Account for members, Members for admins.
   const me = useTeamMe();
@@ -675,7 +695,16 @@ export function ConfigPage({ config, send, request }: Props) {
   const wallpaperCheck = useWallpaperCheck(draft.wallpaper);
   const { copy, isCopied } = useClipboard({ announce: 'Copied' });
   const [query, setQuery] = useState('');
-  const showFile = tab === 'file' && query.trim() === '';
+  const searching = query.trim() !== '';
+  const showFile = tab === 'file' && !searching;
+  const place = !compact ? 'wide' : searching ? 'search' : browsing ? 'list' : 'section';
+  const inSection = place === 'section';
+  const openSection = (view: SettingsView) => {
+    setQuery('');
+    setTab(view);
+    setBrowsing(false);
+  };
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const resultsRef = useRef<HTMLElement>(null);
   const [fileFormat, setFileFormat] = useState<FileFormat>(storedFileFormat);
@@ -817,10 +846,7 @@ export function ConfigPage({ config, send, request }: Props) {
       const error = await request({ type: action === 'save' ? 'save_config' : 'update_config', update: shared });
       setSubmitting(null);
       if (error) {
-        if (action === 'save') {
-          setQuery('');
-          setTab('file');
-        }
+        if (action === 'save') openSection('file');
         return;
       }
       if (action === 'apply')
@@ -835,8 +861,7 @@ export function ConfigPage({ config, send, request }: Props) {
       setEdits({});
       setCustomShell(false);
       setCustomFont(false);
-      setQuery('');
-      setTab('account');
+      openSection('account');
     } else setSettingsOpen(false);
   };
 
@@ -897,6 +922,17 @@ export function ConfigPage({ config, send, request }: Props) {
     return () => useStore.setState({ requestSettingsClose: null });
   }, [requestClose]);
   const goBack = () => requestClose(() => setSettingsOpen(false));
+  const clearSearch = () => {
+    setQuery('');
+    // The focused result may unmount with the results.
+    searchRef.current?.focus();
+  };
+  // Escape and the system's Back go up one level at a time.
+  const dismiss = () => {
+    if (searching) clearSearch();
+    else if (inSection) setBrowsing(true);
+    else goBack();
+  };
   const exit: SettingsExit = {
     requestClose,
     warning: hasPending ? ' Pending changes in Settings will be lost.' : '',
@@ -1458,107 +1494,209 @@ export function ConfigPage({ config, send, request }: Props) {
   useEffect(() => {
     if (!tabShown) setTab('general');
   }, [tabShown]);
+  // Leaving the wide layout keeps showing its section, or its search above the list.
+  useEffect(() => {
+    if (!compact) setBrowsing(false);
+    else if (searching) setBrowsing(true);
+  }, [compact, searching]);
+  const sections = useListFocus({ itemSelector: '[data-tab-value]', wrap: true });
+  const focusSection = useCallback(
+    () => sections.listRef.current?.querySelector<HTMLElement>(`[data-tab-value="${tab}"]`)?.focus(),
+    [sections.listRef, tab],
+  );
+  // Follow the list and its sections, and recover focus from what a layout change removed.
+  const lastPlace = useRef<typeof place>(undefined);
+  useLayoutEffect(() => {
+    const from = lastPlace.current;
+    lastPlace.current = place;
+    // The dialog focuses its title on opening.
+    if (!from) return;
+    const lost = !document.activeElement || document.activeElement === document.body;
+    const moved = (from === 'list' && place === 'section') || (from === 'section' && place === 'list');
+    if (!lost && !moved) return;
+    if (place === 'section') dialogRef.current?.querySelector<HTMLElement>('h2')?.focus();
+    else if (place === 'search') searchRef.current?.focus();
+    else focusSection();
+  }, [place, tab, focusSection]);
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const searching = words.length > 0;
   const results = SETTINGS_TABS.map((value) => ({
     tab: value,
     found: entries[value].filter((item) => matchesQuery(TAB_LABELS[value], item, words)),
   })).filter(({ found }) => found.length > 0);
+  const fileFound = searching && words.every((word) => FILE_TERMS.includes(word));
   const resultCount = results.reduce((sum, { found }) => sum + found.length, 0);
 
-  const configActions = searching ? results.some(({ tab }) => isConfigView(tab)) : isConfigView(tab);
+  const configSection = searching
+    ? results.some(({ tab }) => isConfigView(tab))
+    : place !== 'list' && isConfigView(tab);
+  // Compact layouts have Close in the header alone.
+  const configActions = configSection && (!compact || showFile || showSave || dirty.size > 0);
   const scope = team ? 'the team' : 'all tabs';
   const serverNote = config.has_overrides
     ? `Temporary settings affect ${scope} until restart or config reload.${showSave ? ' Save writes all overrides to config.toml.' : ''}`
     : `Apply changes server settings for ${scope} until restart or config reload. Save writes to config.toml.`;
+  const actionsNote = (
+    <Text type="supporting" color="secondary">
+      {team && (!hasShared || hasPersonal) && 'Display choices stay in this browser. '}
+      {(!hasPersonal || hasShared || config.has_overrides) && serverNote}
+    </Text>
+  );
   const filePanel = (
-    <div id="settings-file" role="tabpanel" aria-label={VIEW_LABELS.file} className="h-full min-h-0">
-      <Layout
-        header={
-          <LayoutHeader paddingBlockEnd={0}>
-            <SegmentedControl
-              label="Config format"
-              size="sm"
-              value={fileFormat}
-              onChange={(value) => {
-                const format = value as FileFormat;
-                setFileFormat(format);
-                try {
-                  localStorage.setItem(FILE_FORMAT_KEY, format);
-                } catch {
-                  // Remembering the choice is best effort.
-                }
-              }}
-            >
-              <SegmentedControlItem value="toml" label="config.toml" />
-              <SegmentedControlItem value="nix" label="Home Manager" />
-            </SegmentedControl>
-          </LayoutHeader>
-        }
-        content={
-          <LayoutContent padding={6} isScrollable={false} className="relative [&>.astryx-field]:h-full">
-            <TextArea
-              label={`Generated ${FILE_FORMAT_NAMES[fileFormat]}`}
-              isLabelHidden
-              value={configText}
-              status={configPreview.error ? { type: 'error', message: configPreview.error } : undefined}
-              isReadOnly
-              hasSpellCheck={false}
-              statusVariant="detached"
-              controlClassName="h-full [&_textarea]:h-full [&_textarea]:resize-none [&_textarea]:pr-10 [&_textarea]:font-mono"
+    <VStack gap={4} id="settings-file" role="group" data-tab-panel aria-label={VIEW_LABELS.file} className="h-full">
+      <SegmentedControl
+        label="Config format"
+        size="sm"
+        value={fileFormat}
+        onChange={(value) => {
+          const format = value as FileFormat;
+          setFileFormat(format);
+          try {
+            localStorage.setItem(FILE_FORMAT_KEY, format);
+          } catch {
+            // Remembering the choice is best effort.
+          }
+        }}
+      >
+        <SegmentedControlItem value="toml" label="config.toml" />
+        <SegmentedControlItem value="nix" label="Home Manager" />
+      </SegmentedControl>
+      <div className="relative min-h-40 flex-1 [&>.astryx-field]:h-full">
+        <TextArea
+          label={`Generated ${FILE_FORMAT_NAMES[fileFormat]}`}
+          isLabelHidden
+          value={configText}
+          status={configPreview.error ? { type: 'error', message: configPreview.error } : undefined}
+          isReadOnly
+          hasSpellCheck={false}
+          statusVariant="detached"
+          controlClassName="h-full [&_textarea]:h-full [&_textarea]:resize-none [&_textarea]:pr-10 [&_textarea]:font-mono"
+        />
+        <IconButton
+          variant="ghost"
+          size="sm"
+          icon={<Icon icon={isCopied ? 'check' : 'copy'} size="sm" color="inherit" />}
+          tooltip="Copy"
+          label={isCopied ? 'Copied' : `Copy ${FILE_FORMAT_NAMES[fileFormat]}`}
+          onClick={() => void copy(configText)}
+          isDisabled={configPreview.isStale || !configText}
+          className="absolute top-2 right-2"
+        />
+      </div>
+    </VStack>
+  );
+
+  const matches = new Map((searching ? results : []).map(({ tab, found }) => [tab as SettingsView, found.length]));
+  const nav = (
+    <LayoutPanel
+      padding={2}
+      width={compact ? '100%' : 200}
+      hasDivider={!compact}
+      role="navigation"
+      label="Settings sections"
+    >
+      <VStack
+        ref={sections.listRef as RefObject<HTMLDivElement>}
+        data-tab-strip
+        onKeyDown={(e) => {
+          const from = document.activeElement;
+          sections.handleKeyDown(e);
+          const to = document.activeElement as HTMLElement;
+          // As in a tab strip, arrows show the section they reach.
+          if (place === 'wide' && !searching && to !== from) setTab(to.dataset.tabValue as SettingsView);
+        }}
+      >
+        {shownViews.map((value) => {
+          const label = VIEW_LABELS[value];
+          const count = matches.get(value);
+          return (
+            <SideNavItem
+              key={value}
+              label={label}
+              aria-label={count ? `${label}, ${count} found` : undefined}
+              data-tab-value={value}
+              tabIndex={compact || value === tab ? 0 : -1}
+              size={roomy || compact ? 'md' : 'sm'}
+              className={touch ? 'h-11' : undefined}
+              isSelected={!searching && value === tab}
+              onClick={() => openSection(value)}
+              endContent={
+                compact ? (
+                  <Icon icon={ChevronRight} size="sm" color="secondary" />
+                ) : count ? (
+                  <Text type="supporting" color="secondary" hasTabularNumbers>
+                    {count}
+                  </Text>
+                ) : undefined
+              }
             />
-            <IconButton
-              variant="ghost"
-              size="sm"
-              icon={<Icon icon={isCopied ? 'check' : 'copy'} size="sm" color="inherit" />}
-              tooltip="Copy"
-              label={isCopied ? 'Copied' : `Copy ${FILE_FORMAT_NAMES[fileFormat]}`}
-              onClick={() => void copy(configText)}
-              isDisabled={configPreview.isStale || !configText}
-              className="absolute top-8 right-8"
-            />
-          </LayoutContent>
-        }
-      />
-    </div>
+          );
+        })}
+      </VStack>
+    </LayoutPanel>
   );
 
   const settings = (
     <Dialog
+      ref={dialogRef}
       isOpen
+      aria-label="Settings"
       onOpenChange={(open) => {
-        if (!open) goBack();
+        if (!open) dismiss();
       }}
       purpose="form"
-      {...dialogSize('L', { fixed: true, fullscreen: isNarrow })}
+      {...dialogSize('L', { fixed: true, fullscreen: compact })}
       // No blur or dim: the app behind previews the changes.
       className="btm-clear-backdrop"
       // Clicking text keeps focus here, so Tab still reaches the handler.
       tabIndex={-1}
       onKeyDown={(e) => {
         if (escapeClearsSearch(e, searching)) {
-          setQuery('');
-          // The focused result may unmount with the results.
-          searchRef.current?.focus();
+          clearSearch();
           return;
         }
-        if (typeToSearch(e, searchRef.current)) return;
-        if (!searching && !cycleTabs(e, shownViews, tab, setTab)) enterTabPanel(e);
+        if (
+          typeToSearch(e, () => {
+            // The search field is above the list.
+            if (inSection) flushSync(() => setBrowsing(true));
+            return searchRef.current;
+          })
+        )
+          return;
+        if (searching || e.defaultPrevented) return;
+        if (place === 'list') {
+          if (e.key === 'ArrowDown' && (e.target as Element).matches('h2, dialog')) {
+            e.preventDefault();
+            focusSection();
+          }
+        } else if (inSection || !cycleTabs(e, shownViews, tab, setTab))
+          enterTabPanel(e, (e.target as Element).closest(TABLIST) ? 'ArrowRight' : 'ArrowDown');
       }}
     >
       <Layout
         header={
           <DialogHeader
-            title="Settings"
-            subtitle={isNarrow && pending && <span role="status">{pending}</span>}
+            title={inSection ? VIEW_LABELS[tab] : 'Settings'}
+            startContent={
+              inSection && (
+                <IconButton
+                  variant="ghost"
+                  icon={<Icon icon={ChevronLeft} size="sm" color="inherit" />}
+                  label="All settings"
+                  // Center on the title, as the header does Close.
+                  className={touch ? '-my-3.5 -ms-3 -me-2 size-11' : '-my-2 -ms-2'}
+                  onClick={() => setBrowsing(true)}
+                />
+              )
+            }
+            subtitle={compact && pending && <span role="status">{pending}</span>}
             endContent={
-              !isNarrow && (
+              !compact && (
                 <Text type="supporting" role="status">
                   {pending}
                 </Text>
               )
             }
-            hasDivider={false}
+            hasDivider={inSection}
             onOpenChange={(open) => {
               if (!open) goBack();
             }}
@@ -1567,8 +1705,8 @@ export function ConfigPage({ config, send, request }: Props) {
         content={
           <Layout
             header={
-              <LayoutHeader paddingBlockEnd={searching ? undefined : 0}>
-                <VStack gap={3}>
+              !inSection && (
+                <LayoutHeader hasDivider={!compact || searching} className="-mt-3">
                   <TextInput
                     ref={(input) => {
                       searchRef.current = input;
@@ -1583,98 +1721,99 @@ export function ConfigPage({ config, send, request }: Props) {
                     value={query}
                     onChange={setQuery}
                     onKeyDown={(e) => {
-                      if (e.key === 'ArrowDown' && searching) {
-                        e.preventDefault();
-                        firstControl(resultsRef.current)?.focus();
-                      }
+                      if (e.key !== 'ArrowDown' || (!searching && place !== 'list')) return;
+                      e.preventDefault();
+                      if (searching) firstControl(resultsRef.current)?.focus();
+                      else focusSection();
                     }}
                   />
-                  {!searching && (
-                    <TabList
-                      value={tab}
-                      onChange={(value) => setTab(value as SettingsView)}
-                      role="tablist"
-                      hasDivider
-                      isFullBleed
-                    >
-                      {shownViews.map((value) => (
-                        <Tab key={value} value={value} label={VIEW_LABELS[value]} panelId={`settings-${value}`} />
-                      ))}
-                    </TabList>
-                  )}
                   {/* Mounted throughout, so screen readers announce changes from the search field. */}
                   <VisuallyHidden as="div" role="status" id="settings-search-status">
                     {!searching
                       ? ''
                       : resultCount
                         ? `${resultCount} ${resultCount === 1 ? 'setting' : 'settings'} found`
-                        : `No settings match “${query.trim()}”.`}
+                        : fileFound
+                          ? 'Config file section found'
+                          : `No settings match “${query.trim()}”.`}
                   </VisuallyHidden>
-                </VStack>
-              </LayoutHeader>
-            }
-            content={
-              showFile ? (
-                filePanel
-              ) : (
-                <LayoutContent padding={6} inert={submitting !== null}>
-                  {!searching && tab !== 'file' ? (
-                    <VStack gap={4} id={`settings-${tab}`} role="tabpanel" aria-label={TAB_LABELS[tab]}>
-                      {scopedEntries(tab, entries[tab])}
-                    </VStack>
-                  ) : results.length ? (
-                    <VStack ref={resultsRef} gap={8} role="region" aria-label="Search results">
-                      {results.map(({ tab: value, found }) => (
-                        <VStack key={value} gap={4} role="group" aria-label={TAB_LABELS[value]}>
-                          <Heading level={4}>{TAB_LABELS[value]}</Heading>
-                          {scopedEntries(value, found)}
-                        </VStack>
-                      ))}
-                    </VStack>
-                  ) : (
-                    <Text color="secondary">No settings match “{query.trim()}”.</Text>
-                  )}
-                </LayoutContent>
+                </LayoutHeader>
               )
             }
-            footer={
-              configActions && (
-                <LayoutFooter hasDivider>
-                  <VStack gap={2}>
-                    <Text type="supporting" color="secondary">
-                      {team && (!hasShared || hasPersonal) && 'Display choices stay in this browser. '}
-                      {(!hasPersonal || hasShared || config.has_overrides) && serverNote}
-                    </Text>
-                    <HStack gap={2} wrap="wrap" hAlign="end" vAlign="center">
-                      {showFile && (
-                        <Button
-                          label={resetLabel}
-                          onClick={() => setConfirm('reset')}
-                          isDisabled={saving || !config.has_overrides}
-                        />
-                      )}
-                      <Button label="Close" onClick={goBack} isDisabled={saving} />
-                      {dirty.size > 0 && (
-                        <Button
-                          label={applyLabel}
-                          variant={showSave ? 'secondary' : 'primary'}
-                          onClick={() => void submit('apply')}
-                          isLoading={submitting === 'apply'}
-                          isDisabled={invalid || (saving && submitting !== 'apply')}
-                        />
-                      )}
-                      {showSave && (
-                        <Button
-                          label={hasPersonal ? 'Save to browser and config.toml' : 'Save to config.toml'}
-                          variant="primary"
-                          onClick={() => void submit('save')}
-                          isLoading={submitting === 'save'}
-                          isDisabled={invalid || (saving && submitting !== 'save')}
-                        />
-                      )}
-                    </HStack>
-                  </VStack>
-                </LayoutFooter>
+            start={(place === 'wide' || place === 'list') && nav}
+            content={
+              place !== 'list' && (
+                // The settings scroll above the actions. Without room for both, all of it scrolls.
+                <div className="flex h-full flex-col overflow-y-auto">
+                  {/* Keyed so each section starts at the top. */}
+                  <LayoutContent
+                    key={searching ? 'search' : tab}
+                    padding={compact ? 4 : 6}
+                    style={{ minHeight: '6rem' }}
+                    inert={submitting !== null}
+                  >
+                    {showFile ? (
+                      filePanel
+                    ) : !searching && tab !== 'file' ? (
+                      <VStack gap={4} id={`settings-${tab}`} role="group" data-tab-panel aria-label={TAB_LABELS[tab]}>
+                        {scopedEntries(tab, entries[tab])}
+                      </VStack>
+                    ) : results.length || fileFound ? (
+                      <VStack ref={resultsRef} gap={8} role="region" aria-label="Search results">
+                        {results.map(({ tab: value, found }) => (
+                          <VStack key={value} gap={4} role="group" aria-label={TAB_LABELS[value]}>
+                            <Heading level={4}>{TAB_LABELS[value]}</Heading>
+                            {scopedEntries(value, found)}
+                          </VStack>
+                        ))}
+                        {fileFound && (
+                          <HStack key="file" gap={2} vAlign="center" hAlign="between">
+                            <Heading level={4}>{VIEW_LABELS.file}</Heading>
+                            <Button label="Open Config file" onClick={() => openSection('file')} />
+                          </HStack>
+                        )}
+                      </VStack>
+                    ) : (
+                      <Text color="secondary">No settings match “{query.trim()}”.</Text>
+                    )}
+                    {configActions && short && <div className="pt-4">{actionsNote}</div>}
+                  </LayoutContent>
+                  {configActions && (
+                    <LayoutFooter hasDivider>
+                      <VStack gap={2}>
+                        {!short && actionsNote}
+                        <HStack gap={2} wrap="wrap" hAlign="end" vAlign="center">
+                          {showFile && (
+                            <Button
+                              label={resetLabel}
+                              onClick={() => setConfirm('reset')}
+                              isDisabled={saving || !config.has_overrides}
+                            />
+                          )}
+                          {!compact && <Button label="Close" onClick={goBack} isDisabled={saving} />}
+                          {dirty.size > 0 && (
+                            <Button
+                              label={applyLabel}
+                              variant={showSave ? 'secondary' : 'primary'}
+                              onClick={() => void submit('apply')}
+                              isLoading={submitting === 'apply'}
+                              isDisabled={invalid || (saving && submitting !== 'apply')}
+                            />
+                          )}
+                          {showSave && (
+                            <Button
+                              label={hasPersonal ? 'Save to browser and config.toml' : 'Save to config.toml'}
+                              variant="primary"
+                              onClick={() => void submit('save')}
+                              isLoading={submitting === 'save'}
+                              isDisabled={invalid || (saving && submitting !== 'save')}
+                            />
+                          )}
+                        </HStack>
+                      </VStack>
+                    </LayoutFooter>
+                  )}
+                </div>
               )
             }
           />
