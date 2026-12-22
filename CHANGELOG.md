@@ -58,6 +58,9 @@ actions, saved state, and API types can change in any release.
 - Sign-in and pairing pages fit narrow screens and explain how to replace unusable
   links. Spent team invites are caught before you enter your name and email
   ([#560](https://github.com/oodi-dev/oodi/pull/560)).
+- Rotating a phone with **Keys** open brings back the pane minimap whenever
+  the full dock fits
+  ([#566](https://github.com/oodi-dev/oodi/pull/566)).
 - Notifications and **Dismiss all** stay clear of dialog controls, page
   actions, the chat composer and the phone dock. Use **+N more** to review
   waiting notifications, including errors, without dismissing any
