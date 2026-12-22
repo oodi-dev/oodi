@@ -21,6 +21,27 @@ import { cycleTabs, enterTabPanel } from '../lib/tabKeys';
 
 type UpdateResult = UpdateStatus | { state: 'unreachable' };
 
+function isUpdateStatus(value: unknown): value is UpdateStatus {
+  if (!value || typeof value !== 'object' || !('state' in value)) return false;
+  switch (value.state) {
+    case 'disabled':
+      return true;
+    case 'error':
+      return 'message' in value && typeof value.message === 'string';
+    case 'current':
+    case 'available':
+      return (
+        'latest' in value &&
+        typeof value.latest === 'string' &&
+        value.latest.length > 0 &&
+        (value.state === 'current' ||
+          ('url' in value && typeof value.url === 'string' && value.url.startsWith('https://')))
+      );
+    default:
+      return false;
+  }
+}
+
 function checkFailed(update: UpdateResult | null) {
   return update?.state === 'error' || update?.state === 'unreachable';
 }
@@ -59,8 +80,8 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
     fetch('/api/update', { signal: controller.signal, cache: 'no-store' })
       .then(async (response) => {
         if (!response.ok) throw new Error();
-        const result: UpdateStatus = await response.json();
-        if (!['current', 'available', 'disabled', 'error'].includes(result.state)) throw new Error();
+        const result: unknown = await response.json();
+        if (!isUpdateStatus(result)) throw new Error();
         return result;
       })
       .catch((): UpdateResult => ({ state: 'unreachable' }))

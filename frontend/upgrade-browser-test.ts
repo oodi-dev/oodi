@@ -79,6 +79,8 @@ try {
     if (checks === 2) return route.fulfill({ status: 503 });
     if (checks === 3) return route.abort('connectionrefused');
     if (checks === 4) return route.fulfill({ json: { unexpected: true } });
+    if (checks === 5) return route.fulfill({ json: { state: 'current', latest: { version: 'bad' } } });
+    if (checks === 6) return route.fulfill({ json: { state: 'available', latest: '1.0.0' } });
     await held;
     return route.fulfill({ json: { state: 'current', latest: '0.0.1' } });
   });
@@ -89,7 +91,7 @@ try {
   assert.doesNotMatch(await about.innerText(), /private.invalid/);
   const feedback = about.getByRole('status');
   await feedback.getByText(/could not check GitHub/).waitFor();
-  for (const expected of [2, 3, 4]) {
+  for (const expected of [2, 3, 4, 5, 6]) {
     await retry.click();
     await poll(() => checks === expected && retry.isEnabled());
     await feedback.getByText(/Check your connection to the server/).waitFor();
@@ -106,7 +108,7 @@ try {
   await page.keyboard.press('Enter');
   releaseCheck();
   await about.getByText(/Up to date/).waitFor();
-  assert.equal(checks, 5);
+  assert.equal(checks, 7);
   assert(await about.evaluate(el => el.contains(document.activeElement)));
   await page.keyboard.press('Escape');
   await about.waitFor({ state: 'hidden' });
