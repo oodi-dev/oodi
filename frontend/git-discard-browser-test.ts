@@ -19,7 +19,7 @@ const git = (...args: string[]) =>
 const write = (name: string, text: string) => writeFileSync(path.join(repo, name), text);
 const read = (name: string) => readFileSync(path.join(repo, name), 'utf8');
 /** Waits for a discard. `git restore` removes the file before writing it again. */
-const restored = (name: string, text: string) =>
+const discardLeaves = (name: string, text: string) =>
   poll(() => {
     try {
       return read(name) === text;
@@ -209,7 +209,7 @@ try {
   await page.getByText('1 file', { exact: true }).waitFor();
   await page.keyboard.press('y');
   await prompt.waitFor({ state: 'detached' });
-  await restored('src/c.txt', 'one\n');
+  await discardLeaves('src/c.txt', 'one\n');
   assert.equal(read('src/c.txt'), 'one\n');
   assert.equal(read('a.txt'), 'outside\n', 'changes outside the browsed directory are kept');
 
@@ -238,7 +238,7 @@ try {
   await page.keyboard.press('d');
   await page.getByText('Discard changes to', { exact: false }).waitFor();
   await page.keyboard.press('y');
-  await restored('b.txt', 'staged\n');
+  await discardLeaves('b.txt', 'staged\n');
   assert.equal(read('b.txt'), 'staged\n');
   // The staged version still exists, but Open needs the working copy.
   write('src/c.txt', 'staged again\n');
