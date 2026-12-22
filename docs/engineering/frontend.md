@@ -846,9 +846,22 @@ workspace's Open.
 
 Following one calls `PageKeysHost.remember`, which keeps the filter, the
 cursor or selected task, and the focused control for that history entry
-(`lib/pageReturn.ts`), with the number of finished tasks shown. Back restores
-them once. Use `useRemember` on other
-links between details. Modified clicks leave the page alone.
+(`lib/pageReturn.ts`), with the number of finished tasks shown. Use
+`useRemember` on other links between details. Modified clicks leave the page alone.
+
+Back and Forward restore the entry on every visit. Keep up to 50 reference
+origins in the signed-in tab, keyed by the router's location key. Reload or
+a member change clears them along with unfinished New forms. Only a traversal
+to a remembered entry reinitializes the list. Update its record as the user
+edits it. Restore focus once after the query renders, matching the section,
+row ID and link destination. If the link disappears, Enter on the restored
+row opens that row even when a different detail is selected.
+
+If a focused reference loses its whole row, hand focus to the list filter.
+When its selected detail also disappears, replace the detail URL with the
+list URL. Carry only the lookup key in router state (`pageReturnKey`) so the
+next visit can still find the record. Moving from the task filter into
+the already previewed row focuses it without replacing the URL.
 
 An epic's count comes from `needsYouByEpic`, over the same items as Needs you
 with the filter `E<id>`: its tasks and its planner's request. An `E` number

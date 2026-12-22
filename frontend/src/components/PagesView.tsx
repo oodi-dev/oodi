@@ -50,7 +50,7 @@ import { useSelectedRowInView } from '../hooks/useSelectedRowInView';
 import { PageKeysContext, usePageKeys, type PageKeysHost, type ShownPageKeys } from '../hooks/usePageKeys';
 import clsx from 'clsx';
 import { focusSection, sectionOf, type PageHint, type PageKeyTable } from '../lib/pageKeys';
-import { findFocusTarget, type FocusTarget, type PageReturn, type TaskQuery } from '../lib/pageReturn';
+import { findFocusTarget, PageReturns, type PageReturn, type TaskQuery } from '../lib/pageReturn';
 import { layerTakesEscape } from '../lib/layerEscape';
 import { AgentBroadcastDialog, type BroadcastTarget } from './AgentBroadcastDialog';
 import { NewDialog } from './tasks/NewDialog';
@@ -366,8 +366,25 @@ function SizeDeadline({ paneId, onExpire }: { paneId: string; onExpire: (paneId:
   return null;
 }
 
+/** Counts changes of the member this page is signed in as, which a reconnect can bring without a reload. */
+function useAccountChanges(): number {
+  const me = useStore((s) => s.teamMe);
+  const id = me && (me.id ?? 'token');
+  const [known, setKnown] = useState(id);
+  const [changes, setChanges] = useState(0);
+  if (id && id !== known) {
+    setKnown(id);
+    if (known) setChanges((n) => n + 1);
+  }
+  return changes;
+}
+
 /** The pages: Needs you, Epics, Tasks, Workspaces, Sessions, Live agents (with live mirrors of the ones chosen), and Usage. */
-export function PagesView({ route, send, request }: Props) {
+export function PagesView(props: Props) {
+  return <MemberPages key={useAccountChanges()} {...props} />;
+}
+
+function MemberPages({ route, send, request }: Props) {
   const open = route !== null;
   // Hidden, it keeps showing the tab it showed last.
   const [lastRoute, setLastRoute] = useState<PageRoute>(route ?? { page: 'tasks', taskId: null });
@@ -580,24 +597,32 @@ export function PagesView({ route, send, request }: Props) {
   // A link's list (`/needs-you?filter=E3`) shows every match, whatever the timeline's day or the folds hide.
   const linkFolds = (view === 'needs-you' && taskQuery.link?.folds) || null;
   const tasksLayout = linkFolds ? 'list' : storedLayout;
-  const { key: locationKey, pathname, search } = useLocation();
+  const { key: locationKey, pathname, search, state } = useLocation();
+  const returnKey = typeof state?.pageReturnKey === 'string' ? state.pageReturnKey : locationKey;
   const linkedFilter = open ? new URLSearchParams(search).get('filter') : null;
-  // Pages left through a reference, by history entry; Back restores them.
-  const returns = useRef(new Map<string, { query: TaskQuery; state: PageReturn; focus: FocusTarget }>());
-  const wentBack = useNavigationType() === 'POP';
-  const restored = open && wentBack ? returns.current.get(locationKey) : undefined;
-  const leaving = useRef({ key: locationKey, query: taskQuery, state: {} as PageReturn, restored });
-  leaving.current = { ...leaving.current, key: locationKey, query: taskQuery, restored };
+  const [returns] = useState(() => new PageReturns());
+  const traversal = useNavigationType() === 'POP';
+  // Saving another link during this visit must not make it a new arrival.
+  const entry = useMemo(() => (open ? returns.get(returnKey) : undefined), [open, returns, returnKey]);
+  const restored = traversal ? entry : undefined;
+  // A traversal can come from another detail in the same mounted list.
+  // Initialize that list again only on arrival at a remembered entry.
+  const [visit, setVisit] = useState({ entry: restored, generation: 0 });
+  if (visit.entry !== restored) {
+    setVisit({ entry: restored, generation: visit.generation + (restored ? 1 : 0) });
+  }
+  const leaving = useRef({ key: returnKey, query: taskQuery, state: {} as PageReturn, entry });
+  leaving.current = { ...leaving.current, key: returnKey, query: taskQuery, entry };
   useLayoutEffect(() => {
     if (!open) return;
-    if (restored) setTaskQuery(restored.query);
-    else
-      setTaskQuery((query) => {
-        const { text, link } = query;
-        if (linkedFilter === null) return link ? { text: link.own, link: null } : query;
-        if (link && text === linkedFilter) return query;
-        return { text: linkedFilter, link: { folds: new Set(), own: link ? link.own : text } };
-      });
+    const saved = isTasksPage(view) ? restored?.query : undefined;
+    setTaskQuery((query) => {
+      const { text, link } = query;
+      if (linkedFilter === null) return saved ?? (link ? { text: link.own, link: null } : query);
+      if (!saved && link && text === linkedFilter) return query;
+      // A temporary list owns its folds. The personal query may have changed elsewhere.
+      return { text: linkedFilter, link: { folds: saved?.link?.folds ?? new Set(), own: link ? link.own : text } };
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, locationKey]);
   /** Once the filter or layout is the user's, the address no longer names it. */
@@ -697,19 +722,18 @@ export function PagesView({ route, send, request }: Props) {
     return () => cancelAnimationFrame(id);
   }, [open, view, taskId, epicId, workspaceId]);
 
-  // Back to a page left through a reference returns to that link, or its row.
+  // Restore focus once on each visit, after the query has rendered.
   useEffect(() => {
     if (!restored) return;
-    // The restored query's rows render first.
+    const active = document.activeElement;
     const id = requestAnimationFrame(() => {
-      returns.current.delete(locationKey);
+      if (document.activeElement !== active) return;
       const target = dialogRef.current && findFocusTarget(dialogRef.current, restored.focus);
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: 'nearest' });
     });
     return () => cancelAnimationFrame(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locationKey]);
+  }, [restored, locationKey]);
 
   // Swapping inline actions and the compact menu can remove the focused control without a React blur.
   const tileFocus = useRef<Element | null>(null);
@@ -846,6 +870,11 @@ export function PagesView({ route, send, request }: Props) {
     // A nav item keeping focus would take the view's keys.
     dialogRef.current?.focus();
   };
+  // Clearing a vanished detail replaces the URL. Keep its list's lookup key across that replacement.
+  const selectionOptions = useCallback((id: number | null, replace: boolean) => {
+    const { key, entry } = leaving.current;
+    return replace && id === null && entry ? { replace, state: { pageReturnKey: key } } : { replace };
+  }, []);
   // Selecting a task is a step in history; moving through the list with keys replaces it.
   // Needs you keeps its own paths, so its nav item stays selected.
   const selectTask = useCallback(
@@ -854,22 +883,23 @@ export function PagesView({ route, send, request }: Props) {
       const needs = view === 'needs-you';
       const path = id === null ? pagePath(needs ? 'needs-you' : 'tasks') : needs ? needsYouPath(id) : taskPath(id);
       // A linked list keeps its filter through its details.
-      navigate(needs && linkedFilter !== null ? path + search : path, { replace });
+      navigate(needs && linkedFilter !== null ? path + search : path, selectionOptions(id, replace));
     },
-    [taskId, view, linkedFilter, search, navigate],
+    [taskId, view, linkedFilter, search, navigate, selectionOptions],
   );
   const selectEpic = useCallback(
     (id: number | null, replace = false) => {
-      if (id !== epicId) navigate(id === null ? pagePath('epics') : epicPath(id), { replace });
+      if (id !== epicId) navigate(id === null ? pagePath('epics') : epicPath(id), selectionOptions(id, replace));
     },
-    [epicId, navigate],
+    [epicId, navigate, selectionOptions],
   );
 
   const selectWorkspace = useCallback(
     (id: number | null, replace = false) => {
-      if (id !== workspaceId) navigate(id === null ? pagePath('workspaces') : workspacePath(id), { replace });
+      if (id !== workspaceId)
+        navigate(id === null ? pagePath('workspaces') : workspacePath(id), selectionOptions(id, replace));
     },
-    [workspaceId, navigate],
+    [workspaceId, navigate, selectionOptions],
   );
 
   const changeTasksLayout = (layout: TasksLayout) => {
@@ -1079,14 +1109,19 @@ export function PagesView({ route, send, request }: Props) {
       focusView: () => dialogRef.current?.focus(),
       remember: (focus, state) => {
         const { key, query, state: kept } = leaving.current;
-        returns.current.set(key, { query, state: state ?? kept, focus });
+        returns.set(key, { query, state: state ?? kept, focus });
       },
       keep: (state) => {
         leaving.current.state = state;
+        const { entry, query } = leaving.current;
+        if (entry) {
+          entry.state = state;
+          if (isTasksPage(view)) entry.query = query;
+        }
       },
-      restored: () => leaving.current.restored?.state,
+      restored: () => leaving.current.entry?.state,
     }),
-    [view, navigate],
+    [view, navigate, returns],
   );
 
   const liveKeys = usePageKeys(liveTable, liveCtx, {
@@ -1743,6 +1778,7 @@ export function PagesView({ route, send, request }: Props) {
               {view === 'epics' && open && (
                 <VStack id="page-epics" data-tab-panel role="region" aria-label="Epics" className="h-full">
                   <EpicsView
+                    key={visit.generation}
                     send={send}
                     request={request}
                     onGoToPane={goToPane}
@@ -1755,6 +1791,7 @@ export function PagesView({ route, send, request }: Props) {
               {isTasksPage(view) && open && (
                 <VStack id="page-tasks" data-tab-panel role="region" aria-label={PAGE_TITLES[view]} className="h-full">
                   <TasksView
+                    key={visit.generation}
                     send={send}
                     request={request}
                     onGoToPane={goToPane}
@@ -1776,6 +1813,7 @@ export function PagesView({ route, send, request }: Props) {
               {view === 'workspaces' && open && (
                 <VStack id="page-workspaces" data-tab-panel role="region" aria-label="Workspaces" className="h-full">
                   <WorkspacesView
+                    key={visit.generation}
                     send={send}
                     request={request}
                     onGoToPane={goToPane}
