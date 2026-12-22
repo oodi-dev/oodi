@@ -1754,7 +1754,7 @@ try {
     page.evaluate(async (pane) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       useStore.setState({
-        // Enough of a task for the status bar's task dots too.
+        // Enough of a task for the sidebar's task counts too.
         tasks: pane
           ? [
               {

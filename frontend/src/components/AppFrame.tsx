@@ -95,7 +95,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const enableTooltips = tooltips ? undefined : () => setDrawerInteracted(true);
   const tooltip = (label: string) => (tooltips ? label : undefined);
   const appearanceLabel = `Appearance: ${appearance.label}${scope}`;
-  // Keep tracking across the account's moves, even when background task dots change the pin.
+  // Keep tracking across the account's moves, even when the navigation changes height.
   const followPage = useRef(true);
   useEffect(() => {
     followPage.current = true;
@@ -110,7 +110,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
     // Reflow can clamp scrollTop before ResizeObserver runs. Only compare observed
     // sizes. Content below the link can change scrollHeight without a callback.
     const topHeight = () => topEl?.offsetHeight ?? 0;
-    // The list above Recent: Tasks' dots grow it, moving the link.
+    // The list above Recent: it can grow, moving the link.
     const list = scroller.querySelector<HTMLElement>('.btm-nav-body > :first-child');
     const layout = () => `${scroller.clientHeight}:${topHeight()}:${list?.offsetHeight ?? 0}`;
     let lastLayout = layout();

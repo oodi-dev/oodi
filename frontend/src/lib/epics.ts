@@ -7,7 +7,7 @@ import type {
   TaskView as Task,
   Workspace,
 } from '../generated/protocol';
-import { mergeable, waitsOnUser } from './tasks';
+import { mergeable, unfinished, waitsOnUser } from './tasks';
 import type { StateShape } from './stateShapes';
 
 /** Where an epic stands: open while a task is unfinished, idle once all finished (or before it has any). */
@@ -47,9 +47,6 @@ export function progressKind(task: Task): ProgressKind {
       return 'running';
   }
 }
-
-/** Whether the task is still to finish: merged, done, and canceled tasks are finished. */
-export const unfinished = (task: Task) => !['merged', 'done', 'canceled'].includes(task.phase);
 
 export const epicTasks = (id: number, tasks: Task[]) => tasks.filter((task) => task.epic === id);
 

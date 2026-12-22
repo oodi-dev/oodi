@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../state/store';
 import { needsYouItems } from '../lib/needsYou';
-import { unfinished } from '../lib/epics';
+import { taskCounts } from '../lib/tasks';
 import {
   currentPlaces,
   navPlaces,
@@ -44,7 +44,6 @@ import { openPlace } from '../lib/openPlace';
 import { PAGE_TITLES, pageNavPath, type PageRoute, type PageName } from '../lib/views';
 import { RouterLink } from './RouterLink';
 import { BadgedIcon } from './BadgedIcon';
-import { TaskDots, useTaskDots } from './TaskDots';
 
 const PAGE_ICONS: Record<PageName, LucideIcon> = {
   'needs-you': CircleAlert,
@@ -60,7 +59,6 @@ const PAGE_ICONS: Record<PageName, LucideIcon> = {
 function usePageCounts(): Partial<Record<PageName, number>> {
   const needsYou = useStore((s) => needsYouItems(s.tasks, s.allSessions).count);
   const epics = useStore((s) => s.epics.filter((epic) => epic.state !== 'closed').length);
-  const tasks = useStore((s) => s.tasks.filter(unfinished).length);
   const workspaces = useStore((s) => s.workspaces.filter((ws) => ws.phase === 'active').length);
   const sessions = useStore((s) => s.allSessions.length);
   const live = useStore((s) => {
@@ -69,7 +67,7 @@ function usePageCounts(): Partial<Record<PageName, number>> {
       for (const win of session.windows) for (const pane of win.panes) if (s.agentPanes.has(pane.id)) count++;
     return count;
   });
-  return { 'needs-you': needsYou, epics, tasks, workspaces, sessions, live };
+  return { 'needs-you': needsYou, epics, workspaces, sessions, live };
 }
 
 /**
@@ -94,7 +92,22 @@ export function AppNav({
   const { isCollapsed: rail } = useSideNavCollapse();
   const size = compact ? 'sm' : 'md';
   const counts = usePageCounts();
-  const { dots, summary } = useTaskDots();
+  const tasks = useStore((s) => s.tasks);
+  const { started, total, summary } = useMemo(() => taskCounts(tasks), [tasks]);
+  // Keep double digits on one line in the 32px rail. Longer pairs can break after the slash.
+  const pair = (
+    <span
+      data-page-count="tasks"
+      className={
+        rail
+          ? 'w-8 text-center text-[11px] leading-3 font-medium tracking-tight tabular-nums text-primary whitespace-normal'
+          : 'text-secondary tabular-nums'
+      }
+    >
+      {started}/<wbr />
+      {total}
+    </span>
+  );
   const tab = route?.page;
   return (
     <>
@@ -104,8 +117,7 @@ export function AppNav({
           const title = PAGE_TITLES[page];
           const count = counts[page];
           const warning = page === 'needs-you';
-          // Tasks carries a dot per started task, and their summary.
-          const taskDots = page === 'tasks' && dots.length > 0;
+          const isTasks = page === 'tasks';
           // The rail clips endContent, so Needs you's count rides on the icon.
           const icon = (
             <BadgedIcon
@@ -114,44 +126,39 @@ export function AppNav({
               data-page-count={page}
             />
           );
-          const details = [count, taskDots ? summary : ''].filter((detail) => detail !== undefined && detail !== '');
+          const details = isTasks ? summary : count?.toString();
           return (
             <SideNavItem
               size={size}
               key={page}
               // The rail's tooltip shows the label, so it carries the count.
-              label={rail && details.length ? [title, ...details].join(' · ') : title}
-              aria-label={details.length ? `${title}, ${details.join('; ')}` : undefined}
+              label={rail && details ? `${title} · ${details}` : title}
+              aria-label={details ? `${title}, ${details}` : undefined}
               data-nav-page={page}
-              // Rows of dots grow the item rather than overflow it. On the rail, the icon
-              // keeps its place, so the dots stay clear of the item above.
-              className={
-                taskDots
-                  ? `h-auto ${compact ? 'min-h-(--size-element-sm)' : 'min-h-(--size-element-md)'} ${rail ? 'pt-2 pb-1' : 'py-1'}`
-                  : undefined
-              }
+              className={rail && isTasks ? 'h-auto pt-2 pb-1' : undefined}
               icon={
-                rail && taskDots ? (
+                rail && isTasks ? (
                   <VStack hAlign="center" gap={0.5} className="shrink-0">
                     {icon}
-                    <TaskDots dots={dots} />
+                    {pair}
                   </VStack>
                 ) : (
                   icon
                 )
               }
               endContent={
-                rail || count === undefined ? undefined : warning ? (
+                rail ? undefined : isTasks ? (
+                  <Tooltip content={summary} touchTrigger="none" placement="end" hasHoverIndication={false}>
+                    {pair}
+                  </Tooltip>
+                ) : count === undefined ? undefined : warning ? (
                   count > 0 ? (
                     <Badge variant="warning" label={count} data-page-count={page} />
                   ) : undefined
                 ) : (
-                  <HStack gap={2} vAlign="center">
-                    {taskDots && <TaskDots dots={dots} />}
-                    <Text type="supporting" color="secondary" hasTabularNumbers data-page-count={page}>
-                      {count}
-                    </Text>
-                  </HStack>
+                  <Text type="supporting" color="secondary" hasTabularNumbers data-page-count={page}>
+                    {count}
+                  </Text>
                 )
               }
               href={pageNavPath(page)}
