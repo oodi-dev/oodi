@@ -5,7 +5,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chromium, type Locator } from 'playwright';
-import { launchBrowser, poll, settled } from './browser-test-utils';
+import { launchBrowser, openSettingsSection, poll, settled } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -326,7 +326,7 @@ try {
     try {
       const dialog = page.locator('dialog[open]');
       await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
-      await dialog.getByRole('tab', { name: 'Wallpaper', exact: true }).click();
+      await openSettingsSection(dialog, 'Wallpaper');
       const field = dialog.getByRole('textbox', { name: 'Wallpaper URL or path', exact: true });
       const previews = async (source: string, expected: number[]) => {
         await field.fill(source);
@@ -518,7 +518,7 @@ try {
     );
   await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await dialog.getByRole('tab', { name: 'Wallpaper', exact: true }).click();
+  await openSettingsSection(dialog, 'Wallpaper');
   const first = dialog.getByRole('group', { name: 'Layer 1: Aurora', exact: true });
   await first.getByRole('button', { name: 'Aurora settings' }).click();
   await first.getByRole('button', { name: 'About Center', exact: true }).click();
@@ -613,7 +613,7 @@ try {
   assert(await addLayer.isDisabled(), 'the stack must stop at 8 layers');
 
   const layers = await preview();
-  await dialog.getByRole('tab', { name: 'Config file', exact: true }).click();
+  await openSettingsSection(dialog, 'Config file');
   await dialog.getByRole('button', { name: 'Copy TOML', exact: true }).click();
   const toml = await page.evaluate(() => navigator.clipboard.readText());
   const exported = (Bun.TOML.parse(toml) as any)['wallpaper-shader'].map((entry: any) => layer(entry.shader, entry));

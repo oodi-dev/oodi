@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { SystemInfo, Theme, Usage } from '../generated/protocol';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { Banner } from '@astryxdesign/core/Banner';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
@@ -10,7 +11,10 @@ import { LoadingText } from './LoadingText';
 import { CONFIG_DEFAULTS } from '../state/configDefaults';
 import { collectClientInfo, type ClientInfo } from '../lib/clientInfo';
 
-const LABEL = { position: 'start', width: 132 } as const;
+const LABEL_BESIDE = { position: 'start', width: 132 } as const;
+const LABEL_ABOVE = { position: 'top' } as const;
+/** Where the dialog leaves values beside their labels too little room. */
+const STACK_QUERY = '(max-width: 560px)';
 
 /** A fastfetch-style report of the server host and this browser. */
 export function SystemInfoPanel({ desktopVersion }: { desktopVersion: string | null }) {
@@ -18,6 +22,7 @@ export function SystemInfoPanel({ desktopVersion }: { desktopVersion: string | n
   const [error, setError] = useState<string | null>(null);
   const [client, setClient] = useState<ClientInfo | null>(null);
   const config = useStore((s) => s.config);
+  const label = useMediaQuery(STACK_QUERY) ? LABEL_ABOVE : LABEL_BESIDE;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,7 +54,7 @@ export function SystemInfoPanel({ desktopVersion }: { desktopVersion: string | n
       ) : !host ? (
         <LoadingText size="base">Collecting host information…</LoadingText>
       ) : (
-        <MetadataList title={<Title user={host.user} host={host.host_name} />} label={LABEL}>
+        <MetadataList title={<Title user={host.user} host={host.host_name} />} label={label}>
           <Item label="OS" value={[host.os, host.arch].filter(Boolean).join(' ')} />
           <Item label="Host" value={host.model} />
           <Item label="Kernel" value={host.kernel} />
@@ -92,7 +97,7 @@ export function SystemInfoPanel({ desktopVersion }: { desktopVersion: string | n
         </MetadataList>
       )}
       {client ? (
-        <MetadataList title={<Text type="large">This browser</Text>} label={LABEL}>
+        <MetadataList title={<Text type="large">This browser</Text>} label={label}>
           <Item label="Browser" value={client.browser} />
           <Item label="OS" value={client.os} />
           <Item label="Display" value={client.display} />
@@ -128,7 +133,7 @@ function Title({ user, host }: { user: string | null; host: string | null }) {
 function Item({ label, value }: { label: string; value: string | null | undefined }) {
   return (
     <MetadataListItem label={label}>
-      <Text className="break-all">{value || 'Unavailable'}</Text>
+      <Text>{value || 'Unavailable'}</Text>
     </MetadataListItem>
   );
 }

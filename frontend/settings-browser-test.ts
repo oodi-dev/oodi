@@ -1,6 +1,6 @@
 // browser-test-stack: surface-stubs
 import assert from 'node:assert/strict';
-import { command, launchBrowser, poll, settled, step } from './browser-test-utils';
+import { command, launchBrowser, openSettingsSection, poll, settled, step } from './browser-test-utils';
 
 const browser = await launchBrowser();
 try {
@@ -18,7 +18,7 @@ try {
   const settings = page.getByRole('button', { name: 'Settings', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   const alert = page.getByRole('alertdialog');
-  const view = (name: string) => dialog.getByRole('tab', { name, exact: true }).click();
+  const view = (name: string) => openSettingsSection(dialog, name);
   const button = (name: string) => dialog.getByRole('button', { name, exact: true });
   const keys = dialog.getByRole('switch', { name: 'VS Code keys' });
   const state = () =>

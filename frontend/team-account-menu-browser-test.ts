@@ -8,7 +8,17 @@ import assert from 'node:assert/strict';
 import { devices, type Page } from 'playwright';
 import { contrastRatio } from './src/lib/astryx-theme';
 import {
-  command, fullRecentRows, launchBrowser, poll, settled, signInAs, step, teamMembers, waitForAsync,
+  command,
+  fullRecentRows,
+  launchBrowser,
+  openSettingsSection,
+  poll,
+  settingsSection,
+  settled,
+  signInAs,
+  step,
+  teamMembers,
+  waitForAsync,
 } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -87,7 +97,7 @@ try {
     await focused(ada, 'Members');
     await ada.keyboard.press('Enter');
     const settings = ada.getByRole('dialog', { name: 'Settings' });
-    await settings.getByRole('tab', { name: 'Members', exact: true, selected: true }).waitFor();
+    await settingsSection(settings, 'Members', true).waitFor();
   });
 
   await step('Settings → Members has the same avatars', async () => {
@@ -100,7 +110,7 @@ try {
     await settings.waitFor({ state: 'hidden' });
     // Opened any other way, Settings starts on General.
     await ada.getByRole('button', { name: 'Settings', exact: true }).click();
-    await settings.getByRole('tab', { name: 'General', exact: true, selected: true }).waitFor();
+    await settingsSection(settings, 'General', true).waitFor();
     await ada.keyboard.press('Escape');
     await settings.waitFor({ state: 'hidden' });
   });
@@ -108,7 +118,7 @@ try {
   await step('profile and config edits survive switching sections and search with separate actions', async () => {
     await ada.getByRole('button', { name: 'Settings', exact: true }).click();
     const dialog = ada.getByRole('dialog', { name: 'Settings' });
-    const view = (name: string) => dialog.getByRole('tab', { name, exact: true }).click();
+    const view = (name: string) => openSettingsSection(dialog, name);
     const name = dialog.getByRole('textbox', { name: 'Name', exact: true });
     const actions = dialog.getByRole('button', { name: /^(Apply|Save|Reset)/ });
     await dialog.getByLabel('Prefix key', { exact: true }).fill('C-g');
@@ -140,14 +150,14 @@ try {
   await step('profile Save preserves a refreshed email while the name is pending', async () => {
     await ada.getByRole('button', { name: 'Settings', exact: true }).click();
     const dialog = ada.getByRole('dialog', { name: 'Settings' });
-    const account = dialog.getByRole('tab', { name: 'Account', exact: true });
+    const account = settingsSection(dialog, 'Account');
     await account.click();
     const name = dialog.getByRole('textbox', { name: 'Name', exact: true });
     const email = dialog.getByRole('textbox', { name: /Email/ });
     await name.fill('Ada Lovelace');
     await email.fill('temporary@example.com');
     await email.fill('ada@example.com');
-    await dialog.getByRole('tab', { name: 'General' }).click();
+    await openSettingsSection(dialog, 'General');
     const update = (email: string) => post(ada, '/api/team/account', { name: 'Ada', email });
     assert.equal(await update('updated@example.com'), 200);
     await account.click();
@@ -173,7 +183,7 @@ try {
     assert.deepEqual(await bob.getByRole('menuitem').allInnerTexts(), ['Account settings', 'Sign out']);
     await bob.getByRole('menuitem', { name: 'Account settings' }).click();
     const settings = bob.getByRole('dialog', { name: 'Settings' });
-    await settings.getByRole('tab', { name: 'Account', exact: true, selected: true }).waitFor();
+    await settingsSection(settings, 'Account', true).waitFor();
     await bob.keyboard.press('Escape');
     await settings.waitFor({ state: 'hidden' });
   });
@@ -342,7 +352,10 @@ try {
     });
     await ada.getByRole('menuitem', { name: 'Account settings' }).click();
     const settings = ada.getByRole('dialog', { name: 'Settings' });
-    await settings.getByRole('tab', { name: 'Account', exact: true, selected: true }).waitFor();
+    await settings.getByRole('group', { name: 'Account', exact: true }).waitFor();
+    // A short window has the sections behind this one.
+    await ada.keyboard.press('Escape');
+    await settingsSection(settings, 'Account').waitFor();
     await ada.keyboard.press('Escape');
     await settings.waitFor({ state: 'hidden' });
 
@@ -421,7 +434,7 @@ try {
     const settings = ada.getByRole('dialog', { name: 'Settings' });
     await settings.locator('[data-member="Ada"]').waitFor();
     await drawer.waitFor({ state: 'hidden' });
-    await ada.keyboard.press('Escape');
+    await settings.getByRole('button', { name: 'Close', exact: true }).click();
     await settings.waitFor({ state: 'hidden' });
     await ada.setViewportSize({ width: 1200, height: 800 });
   });
@@ -439,7 +452,7 @@ try {
     await bob.getByRole('button', { name: 'Settings', exact: true }).click();
     const settings = bob.getByRole('dialog', { name: 'Settings' });
     await settings.getByRole('switch', { name: 'VS Code keys' }).click();
-    await settings.getByRole('tab', { name: 'Account', exact: true }).click();
+    await openSettingsSection(settings, 'Account');
     const name = settings.getByRole('textbox', { name: 'Name', exact: true });
     await name.fill('Pending name');
     const alert = bob.getByRole('alertdialog');

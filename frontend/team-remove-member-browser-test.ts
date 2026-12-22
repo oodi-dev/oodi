@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { command, launchBrowser, poll, signInAs, step, teamMembers } from './browser-test-utils';
+import { command, launchBrowser, openSettingsSection, poll, signInAs, step, teamMembers } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const configHome = process.env.OODI_TEST_CONFIG_HOME;
@@ -65,7 +65,7 @@ try {
   await step('Ada removes him; the confirmation says what that affects', async () => {
     await ada.getByRole('button', { name: 'Settings', exact: true }).first().click();
     const dialog = ada.getByRole('dialog', { name: 'Settings' });
-    await dialog.getByRole('tab', { name: 'Members', exact: true }).click();
+    await openSettingsSection(dialog, 'Members');
     // Until its preview arrives, nothing removes him; a failed one retries.
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));

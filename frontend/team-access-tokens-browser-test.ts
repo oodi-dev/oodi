@@ -10,7 +10,16 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { command, launchBrowser, poll, signInAs, step, teamMembers, testBinary } from './browser-test-utils';
+import {
+  command,
+  launchBrowser,
+  openSettingsSection,
+  poll,
+  signInAs,
+  step,
+  teamMembers,
+  testBinary,
+} from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const server = process.env.OODI_TEST_BACKEND_URL;
@@ -54,7 +63,7 @@ const rest = (token: string, path: string, init: RequestInit = {}) =>
 async function accountSettings(page: Page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Settings' });
-  await dialog.getByRole('tab', { name: 'Account', exact: true }).click();
+  await openSettingsSection(dialog, 'Account');
   return dialog.locator('[data-access-tokens]');
 }
 

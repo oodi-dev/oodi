@@ -11,7 +11,17 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chromium, webkit, type BrowserContext, type Page } from 'playwright';
-import { addAuthenticator, launchBrowser, provider, step, teamMembers, trustStack, waitForAsync } from './browser-test-utils';
+import {
+  addAuthenticator,
+  fetchModules,
+  launchBrowser,
+  openSettingsSection,
+  provider,
+  step,
+  teamMembers,
+  trustStack,
+  waitForAsync,
+} from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL!;
 const token = process.env.OODI_AUTH_TOKEN!;
@@ -51,19 +61,7 @@ for (const type of [chromium, webkit]) {
   const browser = await launchBrowser(type, type === chromium ? trustStack() : {});
   const open = async (): Promise<[Page, BrowserContext]> => {
     const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, ignoreHTTPSErrors: true });
-    if (type === webkit) {
-      // WebKit drops some of Vite's thousand module requests over HTTPS, so
-      // Playwright makes those; the app's own requests stay the browser's.
-      await context.route(/^https:[/][/][^/]+[/](src|node_modules|@[^/]+)[/]/, async (route) => {
-        // Once more: on a busy machine, some of so many at once fail.
-        const response = await route
-          .fetch()
-          .catch(() => route.fetch())
-          .catch(() => undefined);
-        // The page may be gone by now.
-        await (response ? route.fulfill({ response }) : route.abort()).catch(() => {});
-      });
-    }
+    if (type === webkit) await fetchModules(context);
     return [await context.newPage(), context];
   };
   try {
@@ -287,7 +285,7 @@ try {
   const openSettings = async (page: Page, tab: string) => {
     await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
-    await settings.getByRole('tab', { name: tab, exact: true }).click();
+    await openSettingsSection(settings, tab);
     return settings;
   };
   const wide = { viewport: { width: 1200, height: 800 }, ignoreHTTPSErrors: true };
