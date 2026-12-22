@@ -240,6 +240,9 @@ tools or the page's actions on its right:
   list or on a page such as Usage, the page name is a heading. Use the
   sidebar to switch pages.
 
+As the bar narrows, long titles shorten. A step can show just its number
+to leave room for the task title and your current location.
+
 Open a step's menu to see the other tasks in the epic, panes in the window,
 or sessions, along with their states. Pick one to go there. **Up a level**
 goes to that step's parent or list.

@@ -169,18 +169,50 @@ export function parentRoute(ladder: Ladder, route: PageRoute | null, paneId: str
   return crumbs.length ? (upOf(ladder, crumbs, crumbs.length - 1)?.route ?? null) : null;
 }
 
+/** A title can disappear only if its tag still identifies the step. */
+interface AncestorTitle {
+  kind: string;
+  width: number;
+  gap: number;
+}
+
+const MIN_TITLE = 64;
+
+/** How much narrower the trail can get with one useful ancestor, or just tags. */
+export function titleSavings(titles: AncestorTitle[]) {
+  const keep = titles.find((title) => title.kind === 'task') ?? titles[titles.length - 1];
+  const tagsOnly = titles.reduce((sum, title) => sum + title.width + title.gap, 0);
+  const withTitle = keep ? tagsOnly - keep.gap - Math.min(MIN_TITLE, keep.width) : 0;
+  return { tagsOnly, withTitle };
+}
+
+/** Share a cap among long titles, leaving the current step and controls untouched. */
+export function fitAncestors(titles: AncestorTitle[], over: number): Record<string, number> {
+  const widths: Record<string, number> = {};
+  let room = titles.reduce((sum, title) => sum + title.width, 0) - over;
+  // Drop outer titles first, keeping the task ahead of its workspace.
+  const visible = [...titles].sort((a, b) => Number(a.kind === 'task') - Number(b.kind === 'task'));
+  while (visible.length && room < visible.reduce((sum, title) => sum + Math.min(MIN_TITLE, title.width), 0)) {
+    const hidden = visible.shift()!;
+    widths[hidden.kind] = 0;
+    room += hidden.gap;
+  }
+  // Short labels give their unused share to the longer ones.
+  visible.sort((a, b) => a.width - b.width);
+  for (const [i, title] of visible.entries()) {
+    const width = Math.min(title.width, room / (visible.length - i));
+    widths[title.kind] = width === title.width ? width : Math.floor(width);
+    room -= width;
+  }
+  return widths;
+}
+
 /** How much the location bar gives up to keep its trail on one line, in order. */
 export const FIT = {
-  /** Titles above the last go to screen readers. */
-  titles: 1,
   /** The tools and the page's actions go compact. */
-  compact: 2,
+  compact: 1,
   /** The Tasks filter and layout switch move into the page, as on narrow screens. */
-  toolbar: 3,
-  /** The window tabs scroll in the room left. */
-  tabs: 4,
-  /** The last title truncates in the room left. */
-  last: 5,
+  toolbar: 2,
 } as const;
 
 // Only step menus live in the trail. Page actions may have their own menus.

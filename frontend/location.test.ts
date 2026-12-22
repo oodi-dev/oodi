@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { pageNavPath, rememberPageRoute } from './src/lib/views';
 import { createLadder, type LadderState } from './src/lib/ladder';
-import { crumbMenu, locationCrumbs, parentRoute, upOf, FIRST_STEPS_SHOWN, type Crumb } from './src/lib/location';
+import { fitAncestors, titleSavings, crumbMenu, locationCrumbs, parentRoute, upOf, FIRST_STEPS_SHOWN, type Crumb } from './src/lib/location';
 import type { EpicView, Layout, SessionSnapshot, TaskView, Workspace } from './src/generated/protocol';
 
 const epic = (id: number, title: string) => ({ id, title, state: 'open', closed_at: null }) as unknown as EpicView;
@@ -147,5 +147,31 @@ describe('step menus', () => {
     const menu = crumbMenu(many, locationCrumbs(many, null, 'p19'), 0)!;
     expect(menu.items).toHaveLength(FIRST_STEPS_SHOWN);
     expect(menu.items.at(-1)?.key).toBe('session:s19');
+  });
+});
+
+describe('location title fitting', () => {
+  const titles = [
+    { kind: 'epic', width: 224, gap: 6 },
+    { kind: 'task', width: 224, gap: 6 },
+    { kind: 'workspace', width: 120, gap: 6 },
+  ];
+
+  test('compact before losing the task or the only workspace title', () => {
+    expect(titleSavings(titles)).toEqual({ withTitle: 516, tagsOnly: 586 });
+    expect(titleSavings([{ ...titles[2], width: 40 }])).toEqual({ withTitle: 0, tagsOnly: 46 });
+    expect(titleSavings([titles[1], { ...titles[2], width: 24 }])).toEqual({ withTitle: 190, tagsOnly: 260 });
+    expect(titleSavings([])).toEqual({ withTitle: 0, tagsOnly: 0 });
+  });
+
+  test('short titles give the remaining space to longer ones', () => {
+    expect(fitAncestors(titles, 148)).toEqual({ epic: 150, task: 150, workspace: 120 });
+    expect(fitAncestors([{ ...titles[0], width: 24 }, titles[1]], 120)).toEqual({ epic: 24, task: 104 });
+  });
+
+  test('drop the epic first and recover each gap before dropping the task', () => {
+    expect(fitAncestors(titles, 400)).toEqual({ epic: 0, task: 87, workspace: 87 });
+    expect(fitAncestors(titles, 516)).toEqual({ epic: 0, task: 64, workspace: 0 });
+    expect(fitAncestors(titles, 517)).toEqual({ epic: 0, task: 0, workspace: 0 });
   });
 });
