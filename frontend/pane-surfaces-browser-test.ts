@@ -7,8 +7,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { Locator, Page, WebSocketRoute } from 'playwright';
+import { webkit, type Locator, type Page, type WebSocketRoute } from 'playwright';
 import { command, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { checkSurfaceNotifications } from './surface-notification-checks';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -889,6 +890,14 @@ try {
     await button('Editor', false).waitFor();
     await context.close();
   });
+  await checkSurfaceNotifications(browser, url, token, false);
+  await checkSurfaceNotifications(browser, url, token, true);
+  const touch = await launchBrowser(webkit);
+  try {
+    await checkSurfaceNotifications(touch, url, token, true);
+  } finally {
+    await touch.close();
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

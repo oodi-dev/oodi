@@ -140,8 +140,7 @@ export function useToastLayer(rows: readonly Notification[]) {
       host.removeAttribute('data-tight');
       const { width, height: fullHeight } = host.getBoundingClientRect();
       let height = fullHeight;
-      const fit =
-        height && (popup || column || hasChat) ? freeSpace(frame, protectedControls, reserved, failed) : null;
+      const fit = height && (popup || column || hasChat) ? freeSpace(frame, protectedControls, reserved, failed) : null;
       const fits = (node: HTMLElement) => {
         const box = node.getBoundingClientRect();
         return fit?.(column ? box.width : frame.width, box.height);

@@ -434,6 +434,39 @@ export async function checkSurfaceNotifications(browser: Browser, url: string, t
       await pressBoth('vscode', right, 'It closed before it was ready.', 'a roomy pane');
       await dismissAll();
     });
+    await step('chats and pages keep their own placement around a failure', async () => {
+      const response = await page.request.post(`${url}/api/chats`, {
+        headers: { Authorization: `Bearer ${token}` },
+        data: { pane_id: left, agent: 'claude', prompt: 'hello' },
+      });
+      assert(response.ok(), await response.text());
+      const { pane_id: chat } = await response.json();
+      await page.locator(`[data-chat-pane="${chat}"] [data-chat-dock]`).waitFor();
+      await open('neovim', right, LONG);
+      await queue();
+      for (const height of [800, 420]) {
+        await resize(1200, height);
+        const { notifications } = await clear(`beside a chat at 1200×${height}`);
+        const controls = await page
+          .locator(`[data-chat-pane="${chat}"] :is([data-chat-header], [data-chat-dock])`)
+          .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect));
+        assert.equal(controls.length, 2);
+        for (const n of notifications)
+          for (const c of controls)
+            assert(n.right <= c.left || n.left >= c.right || n.bottom <= c.top || n.top >= c.bottom, JSON.stringify([n, c]));
+      }
+      await page.locator('[data-nav-page="usage"]').click();
+      await page.locator('[data-pages-view="usage"]').waitFor();
+      await settled(page);
+      assert.equal(await page.locator('.btm-toasts').getAttribute('data-surface-failure'), null, 'a page covers it');
+      await page.goBack();
+      await clear('back from a page');
+      await show('neovim', null);
+      await settled(page);
+      assert.equal(await page.locator('.btm-toasts').getAttribute('data-surface-failure'), null);
+      await dismissAll();
+      await resize(1200, 800);
+    });
     writeConfig('');
   }
   await command(page, { type: 'kill_window', window_id: (await layout()).window });

@@ -97,6 +97,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Notifications no longer cover **Retry** and **Close** when Neovim, VS Code
+  or the browser doesn't start, even in a small pane or on a phone
+  ([T395](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A395-notifications-clear-failure-actions)).
 - Desktop notifications can appear over the planner beside a full task list
   without moving the page. The bell still opens the queue when a chat has
   too little room for a card
