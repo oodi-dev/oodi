@@ -108,7 +108,7 @@ async function checkFollowing(type: BrowserType) {
       await settled(page);
     };
     /** Ends the background job and delivers the turn it starts. */
-    const resume = async (order: Order, reader?: Reader): Promise<Sample[]> => {
+    const resume = async (order: Order, reader?: Reader, grow = 0): Promise<Sample[]> => {
       const events: SeqEvent[] = (held = []);
       writeFileSync(join(agents!, 'background-done'), '');
       await poll(() => events.at(-1)?.type === 'turn_ended', { message: 'the resumed turn' });
@@ -117,7 +117,7 @@ async function checkFollowing(type: BrowserType) {
       const end = events.findIndex((event) => event.type === 'assistant_message') + 1;
       assert(text > 0 && end > text && events.slice(0, text).some((event) => event.type === 'turn_started'));
       const log = await chat.evaluate(
-        async (root, { pane, start, text, end, order, reader }) => {
+        async (root, { pane, start, text, end, order, reader, grow }) => {
           const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
           const connection = chatConnection(pane);
           const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
@@ -151,6 +151,10 @@ async function checkFollowing(type: BrowserType) {
           };
           note('waiting');
           if (reader === 'before resize') scrollUp();
+          if (grow) {
+            root.style.height = `${root.offsetHeight + grow}px`;
+            note('grown');
+          }
           if (order === 'same commit') await commit([...start, ...text]);
           else {
             await commit(start);
@@ -167,7 +171,15 @@ async function checkFollowing(type: BrowserType) {
           el.removeEventListener('scroll', onScroll, { capture: true });
           return log;
         },
-        { pane, start: events.slice(0, text), text: events.slice(text, end), end: events.slice(end), order, reader },
+        {
+          pane,
+          start: events.slice(0, text),
+          text: events.slice(text, end),
+          end: events.slice(end),
+          order,
+          reader,
+          grow,
+        },
       );
       held = null;
       await ready.waitFor({ state: 'attached' });
@@ -195,7 +207,9 @@ async function checkFollowing(type: BrowserType) {
       else assert(scroll > resize.index && scroll < text.index, details);
     };
     const evidence = (log: Sample[]) =>
-      log.map((s) => `${s.event} ${s.top}/${s.height}/${s.client} header ${s.header}${s.follow ? '' : ' away'}`).join(', ');
+      log
+        .map((s) => `${s.event} ${s.top}/${s.height}/${s.client} header ${s.header}${s.follow ? '' : ' away'}`)
+        .join(', ');
     const titles = (show: boolean) =>
       command(page, { type: 'update_config', update: { show_pane_titles: show } }).then(() => settled(page));
     const showChat = async (shown: boolean) => {
@@ -227,6 +241,10 @@ async function checkFollowing(type: BrowserType) {
       const name = `${size.join('×')}, titles ${titled ? 'on' : 'off'}${toasts ? ', notification' : ''}, text ${order}`;
       await check(name, async () => {
         await titles(titled);
+        // The pane number moves with the titles, so the header wraps at other widths.
+        const number = '[aria-label^="Pane "]';
+        assert.equal(await chat.locator('[data-chat-header]').locator(number).count(), titled ? 0 : 1);
+        assert.equal(await chat.locator('[data-pane-title-bar]').locator(number).count(), titled ? 1 : 0);
         if (toasts) {
           await page.evaluate(async () => {
             const { showNotification } = await import('/src/lib/notifications.ts' as string);
@@ -259,6 +277,14 @@ async function checkFollowing(type: BrowserType) {
     await atChatSize(chat, 625, 871, async () => {
       await check('the terminal switch keeps following', async () => {
         await toBottom();
+        for (const completion of ['first', 'second']) {
+          await wait();
+          await atBottom(`before the ${completion} visible job`);
+          checkOrder(await resume('before scroll'), 'before scroll', true);
+          await following(`after the ${completion} visible job`);
+        }
+        // Not scrolled there: the spring settles by itself.
+        await atBottom('before hiding');
         const covered = page.locator(`[data-pane-id="${pane}"] [data-pane-terminal]`);
         const inert = () => covered.evaluate((el) => !!el.closest('[inert]'));
         assert(await inert(), 'the covered terminal is inert');
@@ -277,6 +303,24 @@ async function checkFollowing(type: BrowserType) {
         await following('on return from the terminal');
       });
 
+      for (const order of ['before scroll', 'same commit'] as const) {
+        await check(`a pane that just grew keeps following, text ${order}`, async () => {
+          await atChatSize(chat, 625, 800, async () => {
+            await toBottom();
+            await wait();
+            await atBottom('before growing');
+            const log = await resume(order, undefined, 54);
+            console.log(`  ${evidence(log)}`);
+            const [before, grown, text] = ['waiting', 'grown', 'text'].map((event) => at(log, event));
+            assert(grown.top < before.top && grown.height - grown.client - grown.top < 1, JSON.stringify(log));
+            const scroll = log.findIndex((sample) => sample.event === 'scroll');
+            assert(scroll < 0 || scroll > text.index, JSON.stringify(log));
+            await following('after growing', log);
+          });
+          await toBottom();
+        });
+      }
+
       for (const reader of ['before resize', 'after resize'] as const) {
         await check(`a 3px scroll up ${reader} stays`, async () => {
           await toBottom();
@@ -285,7 +329,10 @@ async function checkFollowing(type: BrowserType) {
           const log = await resume('before scroll', reader);
           console.log(`  ${evidence(log)}`);
           const text = at(log, 'text');
-          assert(log.every(({ event }, i) => event !== 'scroll' || i > text.index), JSON.stringify(log));
+          assert(
+            log.every(({ event }, i) => event !== 'scroll' || i > text.index),
+            JSON.stringify(log),
+          );
           await settled(page);
           const away = await place();
           assert(!away.follow && away.top === text.top, JSON.stringify({ away, log }));
@@ -314,6 +361,73 @@ async function checkFollowing(type: BrowserType) {
         });
       }
     });
+
+    // Other changes above the transcript, each followed by text before the scroll event.
+    const shrink = async (change: 'model' | 'settings' | 'plan' | 'collapse') => {
+      const log = await chat.evaluate(
+        async (root, { pane, change }) => {
+          const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+          const connection = chatConnection(pane);
+          const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
+          const log: { event: string; top: number; gap: number }[] = [];
+          const note = (event: string) =>
+            log.push({ event, top: el.scrollTop, gap: el.scrollHeight - el.clientHeight - el.scrollTop });
+          const onScroll = (event: Event) => event.isTrusted && note('scroll');
+          const click = async (target: HTMLElement) => {
+            target.click();
+            for (let i = 0; i < 5; i++) await Promise.resolve();
+          };
+          const send = async (event: object) => {
+            const events = [{ seq: connection.state.view.lastSeq + 1, at: Date.now(), ...event }];
+            const button = document.createElement('button');
+            button.onclick = () => connection.receive({ type: 'events', events });
+            await click(button);
+          };
+          const frames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const toggle = root.querySelector<HTMLElement>('[aria-label="Chat settings"]')!;
+          const planToggle = () => root.querySelector<HTMLElement>('[data-chat-plan] button')!;
+          const plan = (content: string) => send({ type: 'plan', entries: [{ content, status: 'pending' }] });
+          const { info } = connection.state.view;
+          // The taller state first, then back to the bottom.
+          if (change === 'model')
+            await send({ type: 'session_info', info: { ...info, model: 'long-model-name-'.repeat(8) } });
+          if (change === 'settings') await click(toggle);
+          if (change === 'plan' || change === 'collapse') await plan('A step long enough to wrap. '.repeat(10));
+          if (change === 'collapse' && planToggle().getAttribute('aria-expanded') === 'false')
+            await click(planToggle());
+          for (let still = 0, last = -1; still < 5;) {
+            if (!still) el.scrollTop = el.scrollHeight;
+            await frames();
+            still = el.scrollTop === last && el.scrollHeight - el.clientHeight - el.scrollTop < 1 ? still + 1 : 0;
+            last = el.scrollTop;
+          }
+          const follows = el.hasAttribute('data-astryx-scroll-anchoring');
+          el.addEventListener('scroll', onScroll, { capture: true });
+          note('tall');
+          if (change === 'model') await send({ type: 'session_info', info });
+          if (change === 'settings') await click(toggle);
+          if (change === 'plan') await plan('Short');
+          if (change === 'collapse') await click(planToggle());
+          note('short');
+          await send({ type: 'assistant_message', id: crypto.randomUUID(), text: 'More output.' });
+          note('text');
+          await frames();
+          el.removeEventListener('scroll', onScroll, { capture: true });
+          return { follows, log };
+        },
+        { pane, change },
+      );
+      const details = JSON.stringify(log);
+      const [tall, short, text] = log.log;
+      assert.deepEqual([tall.event, short.event, text.event], ['tall', 'short', 'text'], details);
+      assert(log.follows && tall.gap < 1 && short.top < tall.top && short.gap < 1 && text.gap > 10, details);
+      await following(`after the ${change} change`, log);
+    };
+    await titles(false);
+    for (const change of ['model', 'plan', 'collapse'] as const) {
+      await check(`${change} shrinking keeps following`, () => atChatSize(chat, 520, 871, () => shrink(change)));
+    }
+    await check('closing Chat settings keeps following', () => atChatSize(chat, 400, 371, () => shrink('settings')));
 
     assert(await terminal.evaluate((el) => el.isConnected), 'the same terminal');
     assert.equal(sockets.filter((url) => url.includes(pane)).length, 1, 'one socket for this chat');
