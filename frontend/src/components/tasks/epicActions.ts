@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type { EpicAction, EpicView, PaneSnapshot, TaskView as Task } from '../../generated/protocol';
 import type { ControlRequest } from '../../protocol/messages';
 import { useStore } from '../../state/store';
@@ -6,9 +6,14 @@ import { epicStatus, epicTasks, plannerState, plannerWorkspace, unfinished } fro
 import type { ConfirmSpec } from '../../lib/pageKeys';
 
 function closeError(message: string) {
-  if (message.includes('--cancel-tasks'))
-    return 'Review the unfinished tasks. Finish them or select the cancellation option when closing the epic.';
-  return message.replace(/Clean it up anyway with --force[^.]*\./, 'Resolve the workspace issue before trying again.');
+  if (message.includes('--cancel-tasks')) {
+    const tasks = message.match(/task T\d+/g)?.map((task) => task.slice(5));
+    const subject = tasks?.length ? `Unfinished tasks (${tasks.join(', ')}).` : 'Review the unfinished tasks.';
+    return `${subject} Finish them or select the cancellation option when closing the epic.`;
+  }
+  return message
+    .replace(/Clean it up anyway with --force[^.]*\./, 'Resolve the workspace issue before trying again.')
+    .replace('Close the epic again to retry.', 'Reopen the epic, then close it again to retry cleanup.');
 }
 
 /** Every pane by id. */
@@ -68,6 +73,15 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
   const closed = epic?.state === 'closed';
   const planner = usePlanner(epic);
 
+  // The action group and banner unmount together, including when the docs editor opens.
+  const bannerEpic = useRef<number | undefined>(undefined);
+  const trackActions = useCallback(
+    (node: HTMLElement | null) => {
+      bannerEpic.current = node ? id : undefined;
+    },
+    [id],
+  );
+
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const sent = useRef(new Set<string>());
   const [error, setError] = useState<{ epic: number; title: string; description: string } | null>(null);
@@ -78,12 +92,20 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
     const key = `${id}:${action.type}`;
     if (sent.current.has(key)) return false;
     sent.current.add(key);
+    if (action.type === 'close') setError((shown) => (shown?.epic === id ? null : shown));
     setBusy(new Set(sent.current));
     try {
       const closing = action.type === 'close';
       const refused = await request({ type: 'epic_action', id, action }, { inlineError: closing });
       if (refused) {
-        setError({ epic: id, title: failure, description: closing ? closeError(refused) : refused });
+        const description = closing ? closeError(refused) : refused;
+        const title =
+          closing && refused.startsWith(`E${id} is closed, but`) ? "Couldn't clean up the planner workspace" : failure;
+        if (closing && bannerEpic.current !== id) {
+          useStore.getState().showToast(`${title} (E${id})`, 'error', { body: description });
+        } else {
+          setError({ epic: id, title, description });
+        }
         return false;
       }
       setError((shown) => (shown?.epic === id ? null : shown));
@@ -123,12 +145,18 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
   });
   const draftCount = `${drafts.length} ${drafts.length === 1 ? 'draft' : 'drafts'}`;
   const taskCount = `${open.length} unfinished ${tasksWord(open.length)}`;
+  const workspace = planner.ws && `planner workspace W${planner.ws.id}`;
+  const cleanup = isBusy('close')
+    ? `Cleaning up ${workspace}…`
+    : closed
+      ? `To delete this epic, reopen it and close it again to retry cleanup of ${workspace}.`
+      : `To delete this epic, close it first to clean up ${workspace}.`;
   const deleteReason = started.length
     ? `To delete this epic, finish or cancel its ${taskCount}${drafts.length ? `, including ${draftCount}` : ''}.`
     : drafts.length
       ? `To delete this epic, cancel or delete its ${draftCount} first.`
-      : planner.ws
-        ? `To delete this epic, close it first to clean up planner workspace W${planner.ws.id}.`
+      : workspace
+        ? cleanup
         : null;
   const confirmClose = (): ConfirmSpec => ({
     title: `Close E${id}?`,
@@ -185,6 +213,7 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
     canCancelAll: !!epic && !closed && open.length > 0 && !isBusy('cancel_all'),
     canClose: !!epic && !closed && !isBusy('close'),
     canReopen: !!epic && closed && !isBusy('reopen'),
+    trackActions,
     deleteReason,
     canDelete: !!epic && !deleteReason && !isBusy('delete'),
     plannerStartable,

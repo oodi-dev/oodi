@@ -465,8 +465,9 @@ checks as `oodi workspace rm`: uncommitted changes, unpushed commits, or
 programs running there (but the planner) refuse the close, and `oodi epic
 close E3 --force` cleans up anyway. A refused close changes nothing, not
 even with `--cancel-tasks`. If removing the workspace fails after the epic
-closed, close it again to retry; until then the planner keeps its limits. A
-reopened epic can start a new planner.
+closed, retry with `oodi epic close E3`. On the Epics page, choose **Reopen**
+and then **Close** to retry cleanup. Until then the planner keeps its limits.
+A reopened epic can start a new planner.
 Its workspace can't be cleaned up on its own while the epic is open, nor
 promoted to a task, nor retried once the epic closed.
 

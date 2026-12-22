@@ -566,6 +566,7 @@ the focused section's hint. Both the list preview and a direct epic route
 keep the epic title and one wrapping action group above the tabs. Docs
 selects that epic's Docs tab. Planner opens its pane or window, falling
 back to the planner section. New task presets the open epic from any tab.
+The docs editor replaces the detail controls with its own toolbar.
 
 Epic Close includes the started and draft task IDs and planner workspace
 in the confirmation subject. A change dismisses the dialog and returns
@@ -573,8 +574,9 @@ focus. A required checkbox gates both the button and `y`. Drafts alone
 allow closing without cancellation. Delete and its shortcut share the
 same eligibility check. Show the reason inline when tasks or a planner
 workspace prevent deletion. Close uses `inlineError` on its control
-request so only the epic banner reports a refusal.
-The docs editor replaces the detail controls with its own toolbar.
+request. When the reply arrives, the mounted action group identifies
+the epic that can show a banner. If the user has switched epics, left
+the page or opened the docs editor, send one toast naming the epic instead.
 
 Picking a page from a menu sends no `switch_window`. `openPlace` switches
 only for `/s/` routes and closes Recent windows on the window it opens.

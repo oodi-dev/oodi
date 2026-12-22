@@ -175,7 +175,7 @@ export function EpicPage({
   const { editor } = page;
 
   const actions = (
-    <HStack gap={2} wrap="wrap" role="group" aria-label="Epic actions" data-epic-actions>
+    <HStack ref={epicActions.trackActions} gap={2} wrap="wrap" role="group" aria-label="Epic actions" data-epic-actions>
       <Button
         label="Docs"
         size="sm"

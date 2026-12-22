@@ -49,7 +49,7 @@ actions, saved state, and API types can change in any release.
 
 - **Close epic** requires consent before canceling unfinished work and
   reports a refusal once. Epics explain when tasks or a planner workspace
-  prevent deletion ([T319](https://github.com/oodi-dev/oodi/pulls?q=head%3A319-epic-close)).
+  prevent deletion ([#582](https://github.com/oodi-dev/oodi/pull/582)).
 
 - Short sidebars leave more room for **Recent**. Landscape phone drawers
   show Recent beside the page links. Opening the drawer no longer triggers

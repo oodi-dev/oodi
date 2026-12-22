@@ -19,7 +19,7 @@ import {
   writeConfig,
 } from './browser-test-utils';
 import type { Locator, Page } from 'playwright';
-import type { NewEpic, TaskView, Workspace } from './src/generated/protocol';
+import type { EpicView, NewEpic, TaskView, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -145,10 +145,104 @@ try {
     assert.match(news, /The epic's tasks now/);
   });
 
-  await step('closing the epic cleans up its planner’s workspace', async () => {
-    const id = (await planner(2))!.id;
-    const closed = await rest('POST', '/api/epics/2/action', { type: 'close' });
-    assert.equal(closed.status, 200, String(closed.body));
+  await step('a late close refusal follows the user without leaving a hidden banner', async () => {
+    const client = await context.newPage();
+    let reply: ((error: string) => void) | undefined;
+    await client.routeWebSocket(/\/ws\/control/, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((frame) => {
+        const msg = JSON.parse(frame.toString());
+        if (msg.type === 'epic_action' && msg.action.type === 'close') {
+          reply = (error) => socket.send(JSON.stringify({ type: 'command_result', request_id: msg.request_id, error }));
+        } else server.send(frame);
+      });
+    });
+    await client.goto(`${url}/epics/2`);
+    const actions = client.locator('[data-epic-page="2"] [data-epic-actions]');
+    const navigate = (route: string) => client.evaluate(async (route) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().navigateFn(route);
+    }, route);
+    const holdClose = async () => {
+      reply = undefined;
+      await actions.getByRole('button', { name: 'Close', exact: true }).click();
+      await client.getByRole('alertdialog').getByRole('button', { name: 'Close epic' }).click();
+      return poll(() => reply, { message: 'no close request' });
+    };
+    for (const route of ['/tasks', '/epics/1', 'editor']) {
+      const release = await holdClose();
+      if (route === 'editor') {
+        await actions.getByRole('button', { name: 'Docs', exact: true }).click();
+        await client.locator('[data-epic-doc="index.md"] [data-page-action="epic-doc-open"]').click();
+        await client.locator('[data-epic-editor]').waitFor();
+      } else {
+        await navigate(route);
+        await client.locator(route === '/tasks' ? '[data-pages-view="tasks"]' : '[data-epic-page="1"]').waitFor();
+      }
+      release('E2 has unfinished tasks (task T31, task T32): cancel them, or close with --cancel-tasks');
+      const toast = client.locator('.astryx-toast').filter({ hasText: /unfinished tasks/i });
+      await toast.waitFor();
+      await settled(client);
+      assert.equal(await toast.count(), 1);
+      const text = await toast.innerText();
+      assert.match(text, /E2/);
+      assert.match(text, /T31, T32/);
+      assert.doesNotMatch(text, /--|task T/);
+      await toast.getByRole('button', { name: 'Dismiss notification' }).click();
+      await toast.waitFor({ state: 'hidden' });
+      if (route === 'editor') await client.locator('[data-epic-editor-close]').click();
+      else await navigate('/epics/2');
+      await actions.waitFor();
+      assert.equal(await client.locator('[data-epic-error]').count(), 0);
+    }
+
+    // Closing commits before planner cleanup finishes. Simulate a failure after that commit.
+    const release = await holdClose();
+    await client.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const state = useStore.getState();
+      state.setEpics(state.epics.map((epic: EpicView) => epic.id === 2 ? { ...epic, state: 'closed' } : epic));
+    });
+    await actions.getByRole('button', { name: 'Reopen' }).waitFor();
+    await actions.getByText(/Cleaning up planner workspace W/).waitFor();
+    release("E2 is closed, but its planner's workspace wasn't cleaned up: busy. Close the epic again to retry.");
+    await actions.getByText(/reopen it and close it again to retry cleanup/).waitFor();
+    await client.locator('[data-epic-error]').getByText(/Reopen the epic, then close it again/).waitFor();
+    assert.equal(await actions.getByRole('button', { name: 'Delete' }).count(), 0);
+    await client.close();
+  });
+
+  await step('closing checks the planner worktree before cleanup and deletion', async () => {
+    const { id, worktree } = (await planner(2))!;
+    assert(worktree);
+    const file = path.join(worktree, 'uncommitted.txt');
+    writeFileSync(file, 'Keep this change', { flag: 'wx' });
+    await page.goto(`${url}/epics/2`);
+    const actions = page.locator('[data-epic-actions]');
+    await actions.getByText(`To delete this epic, close it first to clean up planner workspace W${id}.`).waitFor();
+    assert.equal(await actions.getByRole('button', { name: 'Delete' }).count(), 0);
+    await page.locator('[data-pages-view]').focus();
+    await pressKey(page, 'd');
+    assert.equal(await page.getByRole('alertdialog').count(), 0);
+    const close = async () => {
+      await actions.getByRole('button', { name: 'Close', exact: true }).click();
+      const confirm = page.getByRole('alertdialog', { name: 'Close E2?' });
+      await confirm.getByText(`Closing stops the planner and cleans up W${id}.`, { exact: false }).waitFor();
+      await confirm.getByRole('button', { name: 'Close epic' }).click();
+      await settled(page);
+    };
+    await close();
+    const banner = page.locator('[data-epic-error]');
+    await banner.getByText(/1 file has uncommitted changes/).waitFor();
+    assert.doesNotMatch(await banner.innerText(), /--/);
+    assert.equal(await page.locator('.astryx-toast').filter({ hasText: /uncommitted changes|--force/ }).count(), 0);
+    assert(await actions.getByRole('button', { name: 'Close', exact: true }).isEnabled());
+    assert.equal(readFileSync(file, 'utf8'), 'Keep this change');
+    rmSync(file);
+    await close();
+    await banner.waitFor({ state: 'hidden' });
+    await actions.getByRole('button', { name: 'Reopen' }).waitFor();
+    await actions.getByRole('button', { name: 'Delete' }).waitFor();
     await poll(async () => (await workspaces()).find((ws) => ws.id === id)?.phase === 'cleaned_up', {
       timeout: 30_000,
       message: 'never cleaned up',

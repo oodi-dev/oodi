@@ -1235,7 +1235,8 @@ try {
     assert.equal(await dialog.getByRole('checkbox').count(), 0);
     await pressKey(page, 'y');
     const banner = page1.locator('[data-epic-error]');
-    await banner.getByText(/Review the unfinished tasks/).waitFor();
+    const running = tasks.find((task) => task.title === 'Write the schema')!;
+    await banner.getByText(`Unfinished tasks (T${running.id}).`, { exact: false }).waitFor();
     assert.doesNotMatch(await banner.innerText(), /--/);
     assert.equal(await more.innerText(), queued);
     assert.equal(await page.locator('.astryx-toast').filter({ hasNotText: 'Queued' }).count(), 0);
