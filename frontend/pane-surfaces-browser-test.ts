@@ -595,6 +595,7 @@ try {
   });
 
   await step('an address typed on a failure survives until the browser answers', async () => {
+    hold = true;
     held.clear();
     await openSurface(page, SURFACES[2], pane);
     // The failed socket stays open.
