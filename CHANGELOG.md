@@ -44,6 +44,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Short sidebars leave more room for **Recent**. Landscape phone drawers
+  show Recent beside the page links. Opening the drawer no longer triggers
+  footer tooltips, and page hints work after dismissing the drawer
+  ([#573](https://github.com/oodi-dev/oodi/pull/573)).
 - Retry a lost connection without reloading or losing edits. About lets you
   retry failed update checks. **Show error** includes the server config path
   when available and explains how to retry loading it
