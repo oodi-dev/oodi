@@ -353,14 +353,14 @@ pub async fn create_in(
 
 /// Keep the repository locked through the blocking add even if its caller
 /// is canceled. Release it before opening the window.
-pub async fn create_for_workspace(
+pub async fn add_for_workspace(
     state: &AppState,
     session_id: Uuid,
     dir: &Path,
     name: &str,
     detached: Option<&str>,
     registration: tokio::sync::OwnedMutexGuard<()>,
-) -> Result<Created, Error> {
+) -> Result<(PathBuf, String), Error> {
     if !state.read().await.has_session(session_id) {
         return Err(Error::Conflict("The session no longer exists".into()));
     }
@@ -370,7 +370,7 @@ pub async fn create_for_workspace(
         name.to_string(),
         detached.map(str::to_owned),
     );
-    let (path, name) = as_actor(move || {
+    as_actor(move || {
         let _registration = registration;
         let Some(commit) = detached else {
             return add(&dir, name.trim(), None, &template);
@@ -388,8 +388,7 @@ pub async fn create_for_workspace(
         )?;
         Ok((path, name))
     })
-    .await??;
-    open_in(state, session_id, &path, &name, false).await
+    .await?
 }
 
 /// Opens a window in `session_id` on the worktree at `path`, named `name`.

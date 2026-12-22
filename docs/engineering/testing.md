@@ -61,6 +61,21 @@ Use `waitForAsync` (`browser-test-utils.ts`) for async page predicates.
 `just test-browser-surface`, also on demand, covers the browser surface and needs Chrome or Chromium.
 `just test-frontend` runs the frontend unit tests (`bun test`, the LaTeX detector and theme mapping).
 
+## Workspace restarts
+
+`workspaces::shutdown_tests` pauses create and Retry after checkout or
+between opening the window and recording it. Check both SQLite and
+`state.json` before resuming in a fresh manager. Keep the separate test
+that holds an older session write through the final snapshot.
+
+Stacks with `// browser-test-stack: restarts` record each child in
+`backend.pid`. The Workspaces test checks the authenticated backend against
+that PID, its address, executable, config, state and Vite proxy before
+shutdown. Release the checkout hook on HTTP 202 so Git can finish before
+the old process exits. Check the live window and shell before **Open**
+and after a structural broadcast. **Open** can replace a missing window,
+which would hide a failed restore.
+
 ## Epic deletion on macOS
 
 When changing epic deletion, run `just test-browser-files epics-browser-test.ts`

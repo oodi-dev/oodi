@@ -2,14 +2,21 @@
 // browser-test-stack: restarts
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
 import { command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, hasFocus, launchBrowser, poll, pressKey, settled, step, tabToIn, waitForAsync, writeConfig } from './browser-test-utils';
-import type { Workspace } from './src/generated/protocol';
+import type { ServerInfo, SessionSnapshot, Workspace } from './src/generated/protocol';
 
-const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+const url = process.env.OODI_TEST_URL;
+const backend = process.env.OODI_TEST_BACKEND_URL;
+const config = process.env.OODI_TEST_CONFIG_HOME;
+assert(url && backend && config);
+assert.match(url, /^http:\/\/localhost:\d+$/);
+assert.match(backend, /^http:\/\/127\.0\.0\.1:\d+$/);
+const stack = path.dirname(config);
+assert.match(path.basename(path.dirname(stack)), /^oodi-browser-test-/);
 const token = process.env.OODI_AUTH_TOKEN;
 assert(token, 'OODI_AUTH_TOKEN is required');
 const headers = { Authorization: `Bearer ${token}` };
@@ -58,6 +65,77 @@ const rest = async (method: string, route: string, body?: unknown) => {
   return { status: response.status, body: text ? JSON.parse(text) : null };
 };
 
+async function stackInfo() {
+  const response = await fetch(`${backend}/api/info`, { headers, redirect: 'error' });
+  assert.equal(response.status, 200);
+  const info = (await response.json()) as ServerInfo;
+  assert.equal(info.pid, Number(readFileSync(path.join(stack, 'backend.pid'), 'utf8')));
+  assert.equal(info.listen_address, new URL(backend!).host);
+  assert.equal(realpathSync(info.config_file!), realpathSync(path.join(stack, 'config/oodi/config.toml')));
+  assert.equal(realpathSync(path.dirname(info.state_file!)), realpathSync(path.join(stack, 'state/oodi')));
+  assert.equal(path.basename(info.state_file!), 'state.json');
+  const target = path.resolve(import.meta.dir, '..', process.env.CARGO_TARGET_DIR ?? 'target');
+  assert.equal(realpathSync(info.executable!), realpathSync(path.join(target, 'debug/oodi')));
+  assert.equal((await rest('GET', '/api/info')).body.instance, info.instance);
+  return info;
+}
+
+async function restart(release?: () => void) {
+  const before = await stackInfo();
+  try {
+    const shutdown = await fetch(`${backend}/api/server/shutdown`, { method: 'POST', headers, redirect: 'error' });
+    assert.equal(shutdown.status, 202);
+  } finally {
+    release?.();
+  }
+  await poll(
+    async () => {
+      try {
+        const after = await stackInfo();
+        return after.pid !== before.pid && after.instance !== before.instance;
+      } catch {
+        return false;
+      }
+    },
+    { timeout: 30_000, message: 'the stack never restarted' },
+  );
+}
+
+// Block Git until the shutdown acknowledgment. The old process can wait for Git on exit.
+async function restartDuringCheckout(page: Page, start: () => Promise<number>) {
+  const hold = path.join(parent, 'hold');
+  const started = path.join(parent, 'started');
+  const hook = path.join(repo, '.git', 'hooks', 'post-checkout');
+  execFileSync('mkfifo', [hold]);
+  const pipe = openSync(hold, constants.O_RDWR);
+  writeFileSync(hook, `#!/bin/bash
+exec 3<'${hold}'
+mkdir '${started}' || exit 1
+read -r -t 60 <&3
+`, { mode: 0o755 });
+  try {
+    const id = await start();
+    await poll(() => existsSync(started), { timeout: 30_000, message: 'the checkout never started' });
+    const pending = await readWorkspace(id);
+    assert.equal(pending.phase, 'setup');
+    await restart(() => writeSync(pipe, 'go\n'));
+    await poll(async () => (await readWorkspace(id)).phase === 'active', {
+      timeout: 30_000,
+      message: `W${id}: setup never finished after the restart`,
+    });
+    const ws = await checkRestart(page, id);
+    assert.equal(ws.session_id, pending.session_id);
+    assert.equal(ws.worktree, pending.worktree);
+    assert.equal(ws.branch, pending.branch);
+    return ws;
+  } finally {
+    closeSync(pipe);
+    rmSync(hook);
+    rmSync(hold);
+    rmSync(started, { recursive: true, force: true });
+  }
+}
+
 const press = pressKey;
 const expectHints = expectPageHints;
 const focused = focusMatches;
@@ -68,10 +146,74 @@ const activePane = (page: Page) =>
     return state.allSessions.map((s: { id: string }) => state.getActivePaneId(s.id));
   });
 
+const readWorkspace = async (id: number): Promise<Workspace> => (await rest('GET', `/api/workspaces/${id}`)).body;
+const sessionOf = async (ws: Workspace): Promise<SessionSnapshot> =>
+  (await rest('GET', `/api/sessions/${ws.session_id}`)).body;
+const target = (ws: Workspace) => [ws.session_id, ws.window_id, ws.shell_pane, ws.worktree, ws.branch];
+
+function checkShell(ws: Workspace, session: SessionSnapshot) {
+  assert.equal(ws.phase, 'active');
+  assert.equal(ws.session_id, session.id);
+  assert.equal(ws.branch, `ws-${ws.id}`);
+  assert.equal(ws.worktree, path.join(parent, `proj-ws-${ws.id}`));
+  assert(existsSync(ws.worktree!), 'no worktree');
+  assert(existsSync(path.join(ws.worktree!, 'README.md')));
+  assert(ws.window_id, 'no window');
+  assert(ws.shell_pane, 'no shell');
+  const window = session.windows.find((w) => w.id === ws.window_id);
+  assert(window, 'workspace window missing from its session');
+  assert.deepEqual(window.panes.map((p) => p.id), [ws.shell_pane]);
+  assert.deepEqual(
+    session.windows.flatMap((w) => w.panes.filter((p) => p.cwd === ws.worktree).map((p) => p.id)),
+    [ws.shell_pane],
+  );
+}
+
+async function openShell(page: Page, before: Workspace) {
+  const detail = page.locator(`[data-workspace-detail="${before.id}"]`);
+  await detail.getByRole('button', { name: 'Open', exact: true }).click();
+  await page.waitForURL(`${url}/s/proj/w/${before.branch}`);
+  await settled(page);
+  const ws = await readWorkspace(before.id);
+  const session = await sessionOf(ws);
+  checkShell(ws, session);
+  if (before.window_id) assert.deepEqual(target(ws), target(before));
+  assert.deepEqual(target((await workspace(page, ws.id))!), target(ws));
+  assert.equal(session.windows[session.active_window].id, ws.window_id);
+  assert((await activePane(page)).includes(ws.shell_pane!));
+  const terminal = page.locator(`[data-pane-id="${ws.shell_pane}"] [data-pane-terminal]`);
+  await terminal.waitFor();
+  await terminal.locator('textarea:focus').waitFor({ state: 'attached' });
+  await page.keyboard.type(`test "$(pwd -P)" = '${ws.worktree}' && printf 'W%s:%s\\n' ${ws.id} "$(git branch --show-current)"`);
+  await page.keyboard.press('Enter');
+  await poll(async () => {
+    const screen = await page.request.get(`${url}/api/panes/${ws.shell_pane}/capture`);
+    return (await screen.text()).includes(`W${ws.id}:${ws.branch}`);
+  }, { message: 'Open did not reach the expected worktree and branch' });
+  return ws;
+}
+
+async function checkRestart(page: Page, id: number) {
+  const ws = await readWorkspace(id);
+  checkShell(ws, await sessionOf(ws));
+  await page.goto(`${url}/workspaces/${id}`);
+  await page.locator(`[data-workspace-row="${id}"]`).waitFor();
+  await settled(page);
+  assert.deepEqual(target((await workspace(page, id))!), target(ws));
+  await command(page, { type: 'create_session', name: `broadcast-${id}` });
+  await settled(page);
+  const after = await readWorkspace(id);
+  assert.deepEqual(target(after), target(ws));
+  assert.deepEqual(target((await workspace(page, id))!), target(ws));
+  checkShell(after, await sessionOf(after));
+  return openShell(page, ws);
+}
+
 const browser = await launchBrowser();
 const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
 const page = await context.newPage();
 try {
+  await stackInfo();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(`${url}/s/0`);
@@ -555,47 +697,14 @@ try {
   });
 
   await step('setup goes on after a restart', async () => {
-    // Checkouts wait while `hold` exists, so the server restarts mid-setup.
-    const hold = path.join(parent, 'hold');
-    const started = path.join(parent, 'started');
-    writeFileSync(hold, '');
-    const hook = path.join(repo, '.git', 'hooks', 'post-checkout');
-    writeFileSync(hook, `#!/bin/sh\ntouch '${started}'\nwhile [ -e '${hold}' ]; do sleep 0.1; done\n`);
-    chmodSync(hook, 0o755);
-    const info = (await rest('GET', '/api/info')).body;
-    const created = await rest('POST', '/api/workspaces', { repo, interface: 'none', title: 'Restarted' });
-    assert.equal(created.status, 200, JSON.stringify(created.body));
-    const id = created.body.id as number;
-    await poll(() => existsSync(started), { timeout: 30_000, message: 'the checkout never started' });
-    assert.equal((await rest('GET', `/api/workspaces/${id}`)).body.phase, 'setup');
-    const shutdown = await rest('POST', '/api/server/shutdown');
-    assert(shutdown.status < 300, JSON.stringify(shutdown.body));
-    rmSync(hold);
-    await poll(
-      async () => {
-        try {
-          return (await rest('GET', '/api/info')).body.pid !== info.pid;
-        } catch {
-          return false;
-        }
-      },
-      { timeout: 30_000, message: 'the server never restarted' },
-    );
-    await poll(async () => (await rest('GET', `/api/workspaces/${id}`)).body?.phase === 'active', {
-      timeout: 30_000,
-      message: 'setup never finished after the restart',
+    await restartDuringCheckout(page, async () => {
+      const created = await rest('POST', '/api/workspaces', { repo, interface: 'none', title: 'Restarted' });
+      assert.equal(created.status, 200, JSON.stringify(created.body));
+      return created.body.id as number;
     });
-    const ws = (await rest('GET', `/api/workspaces/${id}`)).body as Workspace;
-    assert.equal(ws.branch, `ws-${id}`);
-    assert(existsSync(ws.worktree!), 'no worktree');
-    assert(ws.window_id, 'no window');
-    rmSync(hook);
-    await page.goto(`${url}/workspaces`);
-    await settled(page);
-    await page.locator(`[data-workspace-row="${id}"]`).waitFor();
   });
 
-  await step('a retried setup goes on after a restart', async () => {
+  const retried = await step('a retried setup goes on after a restart', async () => {
     // Where the next workspace's worktree goes, taken.
     const next = Math.max(...(await workspaces(page)).map((ws) => ws.id)) + 1;
     const taken = path.join(parent, `proj-ws-${next}`);
@@ -607,41 +716,40 @@ try {
       message: 'setup took a directory it found',
     });
     rmSync(taken, { recursive: true });
-    const hold = path.join(parent, 'hold');
-    const started = path.join(parent, 'started-retry');
-    writeFileSync(hold, '');
-    const hook = path.join(repo, '.git', 'hooks', 'post-checkout');
-    writeFileSync(hook, `#!/bin/sh\ntouch '${started}'\nwhile [ -e '${hold}' ]; do sleep 0.1; done\n`);
-    chmodSync(hook, 0o755);
-    const info = (await rest('GET', '/api/info')).body;
     await page.goto(`${url}/workspaces/${id}`);
     await page.locator(`[data-workspace-detail="${id}"]`).waitFor();
     await page.locator('[data-pages-view]').focus();
     await settled(page);
     await expectHints(page, ['r: retry', 'x: clean up'], ['g:', 't:']);
     assert((await expectActionKeys(page)).includes('workspace-retry'));
-    await press(page, 'r');
-    await poll(() => existsSync(started), { timeout: 30_000, message: 'the checkout never started' });
-    assert.equal((await rest('GET', `/api/workspaces/${id}`)).body.phase, 'setup');
-    const shutdown = await rest('POST', '/api/server/shutdown');
-    assert(shutdown.status < 300, JSON.stringify(shutdown.body));
-    rmSync(hold);
-    await poll(
-      async () => {
-        try {
-          return (await rest('GET', '/api/info')).body.pid !== info.pid;
-        } catch {
-          return false;
-        }
-      },
-      { timeout: 30_000, message: 'the server never restarted' },
-    );
-    await poll(async () => (await rest('GET', `/api/workspaces/${id}`)).body?.phase === 'active', {
-      timeout: 30_000,
-      message: 'the retried setup never finished after the restart',
+    return restartDuringCheckout(page, async () => {
+      await press(page, 'r');
+      return id;
     });
-    assert((await rest('GET', `/api/workspaces/${id}`)).body.window_id, 'no window');
-    rmSync(hook);
+  });
+
+  await step('a deliberately closed window stays closed across restart until Open', async () => {
+    const { id, window_id, shell_pane, worktree } = retried;
+    const windows = (await sessionOf(retried)).windows.length;
+    await command(page, { type: 'kill_window', window_id });
+    await untilWorkspace(page, id, (ws) => ws.window_id == null && ws.shell_pane == null, 'kept the closed window');
+    await restart();
+    await page.goto(`${url}/workspaces/${id}`);
+    await page.locator(`[data-workspace-detail="${id}"]`).waitFor();
+    await command(page, { type: 'create_session', name: 'broadcast-closed' });
+    await settled(page);
+    const closed = await readWorkspace(id);
+    assert.equal(closed.phase, 'active');
+    assert.deepEqual(target(closed), [retried.session_id, null, null, worktree, retried.branch]);
+    assert.deepEqual(target((await workspace(page, id))!), target(closed));
+    const session = await sessionOf(closed);
+    assert.equal(session.windows.length, windows - 1);
+    assert(!session.windows.some((w) => w.id === window_id || w.panes.some((p) => p.cwd === worktree)));
+    const replacement = await openShell(page, closed);
+    assert.equal(replacement.session_id, retried.session_id);
+    assert.notEqual(replacement.window_id, window_id);
+    assert.notEqual(replacement.shell_pane, shell_pane);
+    assert.equal((await sessionOf(replacement)).windows.length, windows);
   });
 
   await step('ordinary cleanup protects a chat with an outstanding question', async () => {

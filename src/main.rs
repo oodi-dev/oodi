@@ -782,8 +782,9 @@ async fn main() {
     chat::agents::find_programs(state.clone());
 
     // Persist the session tree to disk on every state change (debounced).
+    let session_writes = Arc::new(tokio::sync::Mutex::new(()));
     if let Some(path) = &state_file {
-        spawn_state_saver(path.clone(), state.clone()).await;
+        spawn_state_saver(path.clone(), state.clone(), session_writes.clone()).await;
     }
 
     let absolute_path = |path: &std::path::Path| {
@@ -949,18 +950,25 @@ async fn main() {
     paste_image::shutdown();
     capture::shutdown();
     if let Some(path) = state_file {
-        let (snapshots, commands) = {
-            let mgr = state.write().await;
-            mgr.chats.save_all();
-            mgr.tasks.stop();
-            if let Err(error) = mgr.save_pending() {
-                tracing::error!("changes since the last save are lost: {error}");
-            }
-            (mgr.all_snapshots(), mgr.command_panes())
-        };
-        if let Err(error) = persistence::save(&path, &snapshots, &commands) {
-            tracing::warn!("failed to persist state to {}: {}", path.display(), error);
+        save_on_shutdown(&state, &path, &session_writes).await;
+    }
+}
+
+async fn save_on_shutdown(state: &AppState, path: &Path, writes: &tokio::sync::Mutex<()>) {
+    let (snapshots, commands) = {
+        let mut mgr = state.write().await;
+        mgr.shutting_down = true;
+        mgr.chats.save_all();
+        mgr.tasks.stop();
+        if let Err(error) = mgr.save_pending() {
+            tracing::error!("changes since the last save are lost: {error}");
         }
+        (mgr.all_snapshots(), mgr.command_panes())
+    };
+    // Let an earlier rename finish without holding the manager lock.
+    let _write = writes.lock().await;
+    if let Err(error) = persistence::save(path, &snapshots, &commands) {
+        tracing::warn!("failed to persist state to {}: {}", path.display(), error);
     }
 }
 
@@ -1083,7 +1091,11 @@ fn changes_config(kind: notify::EventKind) -> bool {
 /// `events()`, so subscribing here gives us one signal per change. Debounced —
 /// a burst of mutations collapses into a single write after a short quiet
 /// period. A write failure is logged but never disrupts the session.
-async fn spawn_state_saver(path: std::path::PathBuf, state: AppState) {
+async fn spawn_state_saver(
+    path: std::path::PathBuf,
+    state: AppState,
+    writes: Arc<tokio::sync::Mutex<()>>,
+) {
     // Subscribe before spawning so we don't miss events emitted between now and
     // the task's first poll.
     let mut events = state.read().await.events().subscribe();
@@ -1106,21 +1118,37 @@ async fn spawn_state_saver(path: std::path::PathBuf, state: AppState) {
                     Err(tokio::sync::broadcast::error::TryRecvError::Closed) => break,
                 }
             }
-            let (snapshots, commands) = {
-                let mgr = state.read().await;
-                (mgr.all_snapshots(), mgr.command_panes())
+            let Some(save) = prepare_session_save(&state, path.clone(), writes.clone()).await
+            else {
+                break;
             };
-            let save_path = path.clone();
-            if let Err(e) = tokio::task::spawn_blocking(move || {
-                persistence::save(&save_path, &snapshots, &commands)
-            })
-            .await
-            .unwrap_or_else(|e| Err(e.to_string()))
+            if let Err(e) = tokio::task::spawn_blocking(save)
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()))
             {
                 tracing::warn!("failed to persist state to {}: {}", path.display(), e);
             }
         }
     });
+}
+
+/// Keep the writer permit from snapshot through rename, even if the
+/// blocking job outlives the task that started it.
+async fn prepare_session_save(
+    state: &AppState,
+    path: std::path::PathBuf,
+    writes: Arc<tokio::sync::Mutex<()>>,
+) -> Option<impl FnOnce() -> Result<(), String> + Send + 'static> {
+    let write = writes.lock_owned().await;
+    let mgr = state.read().await;
+    if mgr.shutting_down {
+        return None;
+    }
+    let (snapshots, commands) = (mgr.all_snapshots(), mgr.command_panes());
+    Some(move || {
+        let _write = write;
+        persistence::save(&path, &snapshots, &commands)
+    })
 }
 
 /// Drain OSC metadata-change signals and broadcast a fresh state snapshot.

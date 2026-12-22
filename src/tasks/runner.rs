@@ -6523,7 +6523,9 @@ mod tests {
         let repo = parent.join("repo");
         let task = get(&state, id).await;
         let ws = task.workspace.clone().unwrap();
-        let task_session = async |ws, repo| workspaces::lifecycle::session(&state, ws, repo).await;
+        let task_session = async |ws, repo| {
+            workspaces::lifecycle::session(&mut *state.write().await, ws, repo).await
+        };
         let named = async |name: &str| {
             let mgr = state.read().await;
             mgr.sessions.iter().find(|s| s.name == name).unwrap().id

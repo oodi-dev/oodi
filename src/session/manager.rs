@@ -70,6 +70,8 @@ fn hand_off(
 
 pub struct SessionManager {
     pub sessions: Vec<Session>,
+    /// The final session snapshot has been taken.
+    pub shutting_down: bool,
     pub telemetry: crate::telemetry::TelemetryStore,
     pub widgets: crate::widget::Widgets,
     pub popups: crate::popup::Popups,
@@ -185,6 +187,7 @@ impl SessionManager {
         let epics = std::sync::Arc::new(crate::epics::Epics::new(events.clone()));
         let manager = Self {
             sessions: Vec::new(),
+            shutting_down: false,
             telemetry: crate::telemetry::TelemetryStore::default(),
             shell,
             cli_shell,

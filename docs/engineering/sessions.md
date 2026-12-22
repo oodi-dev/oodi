@@ -67,6 +67,20 @@ row shows the last error with its time, and warns below 1 GiB free on the
 state directory's disk. Like Health's other server rows, every team member
 sees it. Tests block saves with `BEGIN IMMEDIATE` on another connection.
 
+## Shutdown
+
+`save_on_shutdown` sets `SessionManager::shutting_down`, flushes pending
+records and copies the session tree under one write lock. Workspace setup
+takes that same lock to open its window and record activation. Git runs
+outside the lock. A worker returning from checkout after the snapshot leaves
+the saved setup for startup to resume. Upgrade keeps its own handoff path
+and never sets this flag.
+
+The debounced saver takes the session file's writer lock before copying
+the tree and passes it to the blocking job through rename. It stops taking
+snapshots once shutdown has its copy. Shutdown releases the manager lock
+before waiting for any earlier write and publishing the final tree.
+
 ## SQLite
 
 `database.rs` opens one owner-only `oodi.db` per profile. Keep the state

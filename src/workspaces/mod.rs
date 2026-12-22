@@ -10,6 +10,8 @@ pub mod cli;
 pub mod control;
 pub mod git;
 pub(crate) mod lifecycle;
+#[cfg(test)]
+mod shutdown_tests;
 mod stale;
 pub use control::spawn;
 pub(crate) use lifecycle::holder;
@@ -355,6 +357,8 @@ pub struct Workspaces {
     /// Standalone workspaces being set up or cleaned up, so a second
     /// request waits its turn rather than racing it.
     busy: Mutex<std::collections::HashSet<WorkspaceId>>,
+    #[cfg(test)]
+    pub(crate) setup_pause: std::sync::OnceLock<shutdown_tests::Pause>,
     /// Setup operations sharing a Git common directory.
     setups: Mutex<std::collections::HashMap<PathBuf, Weak<tokio::sync::Mutex<()>>>>,
     /// Workspaces whose Git state to check soon, and what wakes the checker.
@@ -383,6 +387,8 @@ impl Workspaces {
             events,
             sending: Mutex::default(),
             busy: Mutex::default(),
+            #[cfg(test)]
+            setup_pause: Default::default(),
             setups: Mutex::default(),
             checks: Mutex::default(),
             check_wake: tokio::sync::Notify::new(),
