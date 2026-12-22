@@ -174,7 +174,7 @@ try {
     return useStore.getState().updateStatus?.state === 'disabled';
   });
   let apiUpdate: object = { state: 'disabled' };
-  await page.route('**/api/update', (route) => route.fulfill({ json: apiUpdate }));
+  await page.route('**/api/update', async (route) => route.fulfill({ json: await apiUpdate }));
   const setUpdate = (status: object) =>
     page.evaluate(async (status) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
@@ -196,7 +196,8 @@ try {
 
   const available = { state: 'available', latest: '99.0.0', url: 'https://example.invalid/' };
   const updateLabel = 'oodi 99.0.0 is available';
-  apiUpdate = available;
+  let finishUpdate!: (status: object) => void;
+  apiUpdate = new Promise<object>((resolve) => { finishUpdate = resolve; });
   await setUpdate(available);
   await dot.waitFor();
   const aboutButton = page.getByRole('button', { name: `About oodi (${updateLabel})`, exact: true });
@@ -208,11 +209,25 @@ try {
   await aboutButton.click();
   await about.locator('[data-update-state="available"]').waitFor();
   await about.getByText(updateLabel).waitFor();
+  const releaseNotes = about.getByRole('link', { name: 'Release notes' });
+  await releaseNotes.focus();
+  finishUpdate({ ...available, latest: '99.0.1' });
+  await about.getByText('oodi 99.0.1 is available').waitFor();
+  assert(await releaseNotes.evaluate(el => el === document.activeElement), 'refresh preserves Release notes focus');
   await closeAbout();
 
   const current = { state: 'current', latest: '0.0.1' };
-  apiUpdate = current;
+  apiUpdate = { state: 'error', message: 'test failure' };
+  await aboutButton.click();
+  const retryUpdate = about.getByRole('button', { name: 'Retry update check' });
+  await retryUpdate.focus();
   await setUpdate(current);
+  await about.getByText('Up to date (latest release: 0.0.1)').waitFor();
+  assert.equal(await retryUpdate.count(), 0);
+  assert(await about.evaluate(el => el.contains(document.activeElement)), 'pushed recovery keeps focus in About');
+  await closeAbout();
+
+  apiUpdate = current;
   await dot.waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'About oodi', exact: true }).click();
   await about.locator('[data-update-state="current"]').waitFor();

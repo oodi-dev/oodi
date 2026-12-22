@@ -400,7 +400,7 @@ function AppInner({
 const VERSION_MISMATCH_TOAST = 'version-mismatch';
 
 export function App() {
-  const { send, request } = useControlSocket();
+  const { send, request, retry } = useControlSocket();
   const allSessions = useStore((s) => s.allSessions);
   const config = useStore((s) => s.config);
   const configPreview = useStore((s) => s.configPreview);
@@ -441,7 +441,9 @@ export function App() {
     );
   }, [effectiveConfig?.theme, effectiveConfig?.desktop_background_opacity]);
 
+  const blocked = useStore((s) => s.controlOutage?.blocking);
   if (allSessions.length === 0 || !config) {
+    if (blocked) return <ConnectionBanner retry={retry} />;
     return (
       <VStack hAlign="center" vAlign="center" className="h-full bg-body">
         <Spinner size="xl" label="Connecting to oodi" />
@@ -452,7 +454,7 @@ export function App() {
   return (
     // Navigation renders synchronously, so an action leaving the pages finds its panes shown.
     <BrowserRouter useTransitions={false}>
-      <ConnectionBanner />
+      <ConnectionBanner retry={retry} />
       <NotificationToasts />
       <KeyOverlay />
       <AppInner send={send} request={request} />
