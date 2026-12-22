@@ -27,6 +27,8 @@ actions, saved state, and API types can change in any release.
   **0 Shell** no longer reads as a count. Hover or focus a workspace or pane
   button to see where it goes. Task ages line up at the right edge
   ([T370](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A370-epic-pane-chips)).
+- Tasks and Needs you put the filter above the list or timeline at every screen size
+  ([#603](https://github.com/oodi-dev/oodi/pull/603)).
 - **Files** and **Git** label **Open on server** before a binary file opens in
   the default app on the machine running oodi. The browser stays open and
   reports whether the server accepted the request

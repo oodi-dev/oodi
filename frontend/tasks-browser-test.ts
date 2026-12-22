@@ -641,6 +641,10 @@ try {
       if (label === 'Timeline') await touch.getByRole('radio', { name: label }).tap();
       const row = touch.locator(selector);
       await row.tap();
+      await back.getByText(label, { exact: true }).waitFor();
+      await settled(touch);
+      assert.equal(await search.count(), 0);
+      await expectPageHints(touch, [], ['/: filter', 'esc: clear filter']);
       await back.getByText(label, { exact: true }).tap();
       await row.waitFor();
       assert.equal(await search.inputValue(), 'T1');
