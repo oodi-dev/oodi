@@ -317,6 +317,8 @@ try {
     const checkTasks = async () => {
       await page.locator('[data-pages-view]').focus();
       await pressKey(page, '1');
+      // The planner can be running before it creates the row expectEpicScrollClear clones.
+      await epicPage.locator('[data-task-row]').filter({ hasText: 'Planned' }).waitFor();
       // A populated tab normally gives focus to its selected row.
       await epicPage.locator('[data-page-section="tasks"]').focus();
       await expectSectionRing(page, 'tasks');
