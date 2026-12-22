@@ -16,6 +16,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- **New epic** stays in the Epics header. Find **Docs**, **Planner**, and
+  **New task** under the selected epic's title on every tab
+  ([#564](https://github.com/oodi-dev/oodi/pull/564)).
 - **Workspaces** shows task progress and live agent requests. **Live agents**
   names owners and keeps tiles in list order as agents change state
   ([#565](https://github.com/oodi-dev/oodi/pull/565)).
@@ -48,7 +51,10 @@ actions, saved state, and API types can change in any release.
   number visible. **Display panes** highlights the active pane and keeps
   numbers readable over terminal output
   ([#577](https://github.com/oodi-dev/oodi/pull/577)).
-
+- Short sidebars leave more room for **Recent**. Landscape phone drawers
+  show Recent beside the page links. Opening the drawer no longer triggers
+  footer tooltips, and page hints work after dismissing the drawer
+  ([#573](https://github.com/oodi-dev/oodi/pull/573)).
 - Retry a lost connection without reloading or losing edits. About lets you
   retry failed update checks. **Show error** includes the server config path
   when available and explains how to retry loading it
@@ -56,6 +62,9 @@ actions, saved state, and API types can change in any release.
 - Sign-in and pairing pages fit narrow screens and explain how to replace unusable
   links. Spent team invites are caught before you enter your name and email
   ([#560](https://github.com/oodi-dev/oodi/pull/560)).
+- Rotating a phone with **Keys** open brings back the pane minimap whenever
+  the full dock fits
+  ([#566](https://github.com/oodi-dev/oodi/pull/566)).
 - Notifications and **Dismiss all** stay clear of dialog controls, page
   actions, the chat composer and the phone dock. Use **+N more** to review
   waiting notifications, including errors, without dismissing any

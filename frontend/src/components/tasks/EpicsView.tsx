@@ -432,7 +432,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       label: 'open task',
       when: (ctx) => ctx.section === 'tasks' && !!ctx.page.task && !ctx.inChip,
       run: (ctx, e) => {
-        // Another control (New task) presses itself.
+        // Other controls press themselves.
         const target = e?.target as Element | undefined;
         if (target?.closest('button, a[href]') && !target.closest('[data-task-row]')) return false;
         void navigate(taskPath(ctx.page.task!.id));
@@ -1007,7 +1007,6 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
               onGoToPane={onGoToPane}
               onPlannerClaim={setPlannerClaim}
               back={narrow && back}
-              inBar={selected === selectedEpic}
             />
           ) : missing ? (
             <VStack hAlign="center" vAlign="center" className="h-full" data-epic-missing>

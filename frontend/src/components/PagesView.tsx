@@ -395,8 +395,6 @@ export function PagesView({ route, send, request }: Props) {
   // The nav is a drawer here, and the view has no status bar to open it from.
   const navDrawer = useMediaQuery(PHONE_QUERY) || isNarrow;
   const barCompact = useStore((s) => s.locationFit >= FIT.compact);
-  // An epic the URL names puts its own actions in the bar; a missing one doesn't.
-  const urlEpicShown = useStore((s) => route?.epicId != null && s.epics.some((epic) => epic.id === route.epicId));
   // Tight, the Tasks page filters and switches its layout above the list, as on narrow screens.
   const toolbarInPage = useStore((s) => s.locationFit >= FIT.toolbar);
   const now = useNow(open);
@@ -571,7 +569,9 @@ export function PagesView({ route, send, request }: Props) {
   // Whether the page's sections take Tab, which then starts from the focused section.
   const pageTakesTab = useRef(false);
   const beforePress = useCallback(() => {
-    if (!pageTakesTab.current || !dialogRef.current?.contains(document.activeElement)) focusDialog();
+    // Menu regains focus after drawer dismissal, outside the page's key handler.
+    const section = document.activeElement?.closest('[data-tab-panel], [data-page-filter]');
+    if (!pageTakesTab.current || !section || !dialogRef.current?.contains(section)) focusDialog();
   }, [focusDialog]);
   const pressHint = usePressHint(dialogRef, beforePress);
   // The header shows these on the Tasks and Needs you pages.
@@ -1577,10 +1577,7 @@ export function PagesView({ route, send, request }: Props) {
         </>
       )}
       {isTasksPage(view) && <NewButton kind="task" iconOnly={isNarrow || barCompact} onClick={create} />}
-      {/* An epic's page puts its own actions in the bar (`EpicPage`). */}
-      {view === 'epics' && (navDrawer || !urlEpicShown) && (
-        <NewButton kind="epic" iconOnly={isNarrow || barCompact} onClick={create} />
-      )}
+      {view === 'epics' && <NewButton kind="epic" iconOnly={isNarrow || barCompact} onClick={create} />}
       {view === 'workspaces' && <NewButton kind="workspace" iconOnly={isNarrow || barCompact} onClick={create} />}
       {view === 'sessions' && <NewSessionButton iconOnly={isNarrow || barCompact} />}
     </>

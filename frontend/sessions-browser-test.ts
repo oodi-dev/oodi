@@ -635,21 +635,23 @@ try {
   });
 
   await step('pressing a different card keeps the target still when its extra hint would wrap', async () => {
-    await page.setViewportSize({ width: 768, height: 510 });
-    await go(page, '/sessions/0');
-    await settled(page);
-    const button = card(page, many.id).locator(`[data-session-window="${many.windows[0].id}"]`);
-    await button.evaluate((el) => el.scrollIntoView({ block: 'end' }));
-    await settled(page);
-    const { x, y, width, height } = (await button.boundingBox())!;
-    await page.mouse.move(x + width / 2, y + height / 2);
-    await page.mouse.down();
-    await settled(page);
-    const during = (await button.boundingBox())!;
-    await page.mouse.up();
-    assert(Math.abs(during.y - y) < 1, `button moved from ${y} to ${during.y}`);
-    await page.waitForURL(`${url}/s/many/w/${encodeURIComponent(many.windows[0].name)}`);
-    await openSessions(page);
+    for (const viewportWidth of [768, 774, 779]) {
+      await page.setViewportSize({ width: viewportWidth, height: 510 });
+      await go(page, '/sessions/0');
+      await settled(page);
+      const button = card(page, many.id).locator(`[data-session-window="${many.windows[0].id}"]`);
+      await button.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+      await settled(page);
+      const { x, y, width, height } = (await button.boundingBox())!;
+      await page.mouse.move(x + width / 2, y + height / 2);
+      await page.mouse.down();
+      await settled(page);
+      const during = (await button.boundingBox())!;
+      await page.mouse.up();
+      assert(Math.abs(during.y - y) < 1, `button moved from ${y} to ${during.y}`);
+      await page.waitForURL(`${url}/s/many/w/${encodeURIComponent(many.windows[0].name)}`);
+      await openSessions(page);
+    }
   });
 
   await step('a rename that reorders the cards keeps the selected overflow window visible', async () => {

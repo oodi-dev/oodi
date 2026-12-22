@@ -29,6 +29,7 @@ const MIN_NAV_LIST_HEIGHT = 120;
  * stats, so it needs more height.
  */
 const SHORT_RAIL_QUERY = '(max-height: 699px)';
+const COMPACT_NAV_QUERY = '(max-height: 759px)';
 const SHORT_NAV_QUERY = '(max-height: 479px)';
 /** Extra room needed to pin again, so the section doesn't flip at the threshold. */
 const PIN_HYSTERESIS = 24;
@@ -52,6 +53,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const mobileNavOpen = useStore((state) => state.mobileNavOpen);
   const phone = useMediaQuery(PHONE_QUERY);
   const shortRail = useMediaQuery(SHORT_RAIL_QUERY);
+  const compactNav = useMediaQuery(COMPACT_NAV_QUERY);
   const shortNav = useMediaQuery(SHORT_NAV_QUERY);
   // AppShell's drawer breakpoint below.
   const drawer = useMediaQuery(NARROW_QUERY) || phone;
@@ -81,7 +83,18 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const [topEl, setTopEl] = useState<HTMLElement | null>(null);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   // The drawer is expanded whatever the saved setting.
-  const statusScrolls = collapsed && !drawer ? shortRail : shortNav;
+  const rail = collapsed && !drawer;
+  const statusScrolls = rail ? shortRail : shortNav;
+  const compact = !rail && compactNav && !shortNav;
+  // Opening under a stationary pointer fires mouseenter on the footer.
+  const [drawerInteracted, setDrawerInteracted] = useState(false);
+  useEffect(() => {
+    if (!mobileNavOpen) setDrawerInteracted(false);
+  }, [mobileNavOpen]);
+  const tooltips = !drawer || drawerInteracted;
+  const enableTooltips = tooltips ? undefined : () => setDrawerInteracted(true);
+  const tooltip = (label: string) => (tooltips ? label : undefined);
+  const appearanceLabel = `Appearance: ${appearance.label}${scope}`;
   // Keep tracking across the account's moves, even when background task dots change the pin.
   const followPage = useRef(true);
   useEffect(() => {
@@ -91,7 +104,9 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const bodyRef = useCallback((el: HTMLDivElement | null) => setScroller(el?.parentElement ?? null), []);
   useEffect(() => {
     if (!scroller) return;
-    const link = pageName && scroller.querySelector(`[data-nav-page="${pageName}"]`);
+    const pageLink = pageName ? scroller.querySelector(`[data-nav-page="${pageName}"]`) : null;
+    // A focused Recent link can move to another column on rotation.
+    const target = () => scroller.querySelector('[data-recent-item]:focus') ?? pageLink;
     // Reflow can clamp scrollTop before ResizeObserver runs. Only compare observed
     // sizes. Content below the link can change scrollHeight without a callback.
     const topHeight = () => topEl?.offsetHeight ?? 0;
@@ -101,7 +116,9 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
     let lastLayout = layout();
     let lastTop = scroller.scrollTop;
     const onScroll = () => {
-      if (!link || scroller.scrollTop === lastTop) return;
+      if (scroller.scrollTop === lastTop) return;
+      const link = target();
+      if (!link) return;
       lastTop = scroller.scrollTop;
       if (lastLayout !== layout()) {
         lastLayout = layout();
@@ -120,7 +137,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
       const pin = room >= MIN_NAV_LIST_HEIGHT + (pinTop ? 0 : PIN_HYSTERESIS);
       setPinTop(pin);
       // Wait for the account to settle. The scroller's scroll padding clears both fades.
-      if (pin === pinTop && link && followPage.current) link.scrollIntoView({ block: 'nearest' });
+      if (pin === pinTop && followPage.current) target()?.scrollIntoView({ block: 'nearest' });
       lastTop = scroller.scrollTop;
       lastLayout = layout();
     };
@@ -132,10 +149,8 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
     observer.observe(scroller);
     if (topEl) observer.observe(topEl);
     if (list) observer.observe(list);
-    if (link) {
-      scroller.addEventListener('scroll', onScroll);
-      window.addEventListener('resize', onResize);
-    }
+    scroller.addEventListener('scroll', onScroll);
+    window.addEventListener('resize', onResize);
     return () => {
       observer.disconnect();
       scroller.removeEventListener('scroll', onScroll);
@@ -176,6 +191,9 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
       sideNav={
         <SideNav
           aria-label="Navigation"
+          onPointerDownCapture={enableTooltips}
+          onPointerMoveCapture={enableTooltips}
+          onKeyDownCapture={enableTooltips}
           className={`btm-side-nav btm-toolbar-glass${collapsed ? ' btm-side-nav-collapsed' : ''}`}
           collapsible={{
             isCollapsed: collapsed,
@@ -186,28 +204,29 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
               } catch {}
             },
           }}
+          data-compact-account={compact && account && !drawer ? 'true' : undefined}
           header={accountPinned ? account : undefined}
-          footer={statusScrolls ? undefined : <FrameStatus />}
+          footer={statusScrolls ? undefined : <FrameStatus tooltips={tooltips} compact={compact} />}
           footerIcons={
             <>
               <IconButton
-                label={`Appearance: ${appearance.label}${scope}`}
-                tooltip={`Appearance: ${appearance.label}${scope}`}
+                label={appearanceLabel}
+                tooltip={tooltip(appearanceLabel)}
                 variant="ghost"
                 icon={<appearance.icon />}
                 onClick={() => updateDisplay({ appearance: nextAppearance.value }, send)}
               />
               <IconButton
                 label={(animations ? 'Pause animations' : 'Resume animations') + scope}
-                tooltip={(animations ? 'Pause animations (saves battery)' : 'Resume animations') + scope}
+                tooltip={tooltip((animations ? 'Pause animations (saves battery)' : 'Resume animations') + scope)}
                 variant="ghost"
                 icon={animations ? <Zap /> : <ZapOff />}
                 onClick={() => updateDisplay({ animations: !animations }, send)}
               />
-              <TailscaleButton />
+              <TailscaleButton tooltips={tooltips} />
               <IconButton
                 label="Settings"
-                tooltip="Settings"
+                tooltip={tooltip('Settings')}
                 variant="ghost"
                 icon={<Settings2 />}
                 onClick={() => {
@@ -217,7 +236,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
               />
               <IconButton
                 label="Key bindings"
-                tooltip="Key bindings"
+                tooltip={tooltip('Key bindings')}
                 variant="ghost"
                 icon={<Keyboard />}
                 onClick={() => {
@@ -228,7 +247,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
               <span className="relative inline-flex">
                 <IconButton
                   label={updateLabel ? `About oodi (${updateLabel})` : 'About oodi'}
-                  tooltip={updateLabel ? `About oodi: ${updateLabel}` : 'About oodi'}
+                  tooltip={tooltip(updateLabel ? `About oodi: ${updateLabel}` : 'About oodi')}
                   variant="ghost"
                   icon={<Info />}
                   onClick={() => {
@@ -258,6 +277,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
           <div ref={bodyRef} className="btm-nav-body contents">
             <AppNav
               route={shownPage}
+              compact={compact && !drawer}
               closeSurfaces={closeSurfaces}
               onGoTo={() => {
                 closeSurfaces();
@@ -269,7 +289,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
               }}
             />
           </div>
-          {statusScrolls && <FrameStatus className="mt-auto" />}
+          {statusScrolls && <FrameStatus tooltips={tooltips} className="mt-auto" />}
         </SideNav>
       }
     >
@@ -279,13 +299,13 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
 }
 
 /** Global status above the footer icons: a reconnect in progress and the server's stats. */
-function FrameStatus({ className }: { className?: string }) {
+function FrameStatus({ className, compact, tooltips }: { className?: string; compact?: boolean; tooltips: boolean }) {
   const { isCollapsed: rail } = useSideNavCollapse();
   const config = useStore((state) => state.config);
   return (
     <VStack gap={2} hAlign={rail ? 'center' : 'stretch'} paddingBlock={1} className={className} data-frame-status>
       <ReconnectingIndicator compact={rail} />
-      <SysStatBar c={chromePalette(config?.theme ?? null)} collapsed={rail} />
+      <SysStatBar tooltips={tooltips} c={chromePalette(config?.theme ?? null)} collapsed={rail} compact={compact} />
     </VStack>
   );
 }

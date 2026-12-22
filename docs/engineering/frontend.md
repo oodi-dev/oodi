@@ -116,6 +116,17 @@ network samples for all its readers outside React, so the history survives the
 nav's remounts. With no reader, as while the mobile drawer is closed, the socket
 closes and the history pauses.
 
+At 480–759px high, the expanded sidebar keeps CPU, memory, disk and
+network readings in one row with the same accessible details and tooltips.
+The page links use Astryx's small size. Recent keeps its 32px rows.
+At 600px high, five full rows fit above the fade. With the team account
+pinned, shorten the fade to 8px to keep four full rows visible. Below
+480px the full meters scroll with the list. In drawers at least 600px wide
+and at most 500px high, pages and Recent share a scroller in two columns.
+The drawer enables footer and meter tooltips on a pointer press, pointer
+movement or keypress. Opening under a stationary pointer leaves them
+closed. A first tap on a meter still reveals its details.
+
 Icon buttons take a `tooltip`, with the key if one does the same (`Close (Esc)`),
 except the phone controls. A button shows `isLoading` while its own request runs,
 which keeps its width and focus and ignores presses. `isDisabled` is for other
@@ -219,6 +230,12 @@ the footer: large buttons (the key bar's keys in a panel, `layout="panel"`),
 and the minimap, below the panes so they cover no output. When the full dock
 would leave the panes less than half the height (the keyboard is up), it
 compacts to one scrolling row (`layout="row"`), Hide keyboard first.
+Measure the full dock after fitting the toolbar rows. Cache the open and closed
+Keys heights at the current dock width and minimap visibility. When both layouts
+need the compact row, keep it mounted so Keys retains focus and scroll. Rotation
+can shrink the shell before it widens the dock. The opposite order can pass
+through the tablet key bar, so `TouchControls` keeps Keys and armed modifiers
+across both layouts. `mobile-browser-test.ts` exercises both orders in WebKit.
 `useVisualViewport` sizes `#root` to the visual
 viewport, since iOS doesn't resize the layout for the keyboard. Swipes in
 alternate-screen or mouse-tracking programs become wheel events. Below 768px,
@@ -511,11 +528,13 @@ mounted behind a `TabList` while it's open, start over on each opening, and
 a submitting form keeps the dialog on it and open. Only windows have the app footer
 (status bar on narrow screens, key bar on touch screens, `PhoneDock`); on narrow
 screens a page's header has its title, actions, and a Menu button for the nav
-drawer, which hands the keyboard to the page picked in it. Wider, the location
-bar shows them. Pages have their own footer of the page's key hints
+drawer, which hands the keyboard to the page picked in it. On wider screens, the
+location bar shows the title and actions. Pages have their own footer of the page's key hints
 (`data-page-hints`), which wrap, or scroll in one row wherever the nav is
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
-first, so its handler gets the key.
+first, so its handler gets the key. After drawer dismissal, move focus from
+Menu to the page before sending the key. Preserve focus within an active
+page section for section shortcuts.
 
 `lib/ladder.ts` models the navigation ladder, Epic › Task › Workspace ›
 Window › Pane, as pure functions over the store's epics, tasks, workspaces,
@@ -558,12 +577,18 @@ filters in the mounted view. The sidebar still uses `pageNavPath` to restore
 the last detail. Pages portal their header's actions (filter, layout, New
 button) into the bar's end through `LocationActions`
 (`locationActionsSlot` in the store); `PagesView`'s key handler and the New
-dialog's focus return treat them as the page's. An epic the URL names puts
-Docs, Planner (its pane or window, else its section), and New task there
-instead of New epic, and drops its own title. Picking a page from a menu
-sends no `switch_window`: `openPlace` switches only for `/s/` routes, and
-closes Recent windows on the window it opens. Up a level (`upOf`): on a page, the crumb before; in a
-window, the nearest step above that isn't this window (a task, an epic, a
+dialog's focus return treat them as the page's. The Epics header always offers
+New epic, matching the page-level `n` hint. Inside Tasks or Docs, `n` follows
+the focused section's hint. Both the list preview and a direct epic route
+keep the epic title and one wrapping action group above the tabs. Docs
+selects that epic's Docs tab. Planner opens its pane or window, falling
+back to the planner section. New task presets the open epic from any tab.
+The docs editor replaces the detail controls with its own toolbar.
+
+Picking a page from a menu sends no `switch_window`. `openPlace` switches
+only for `/s/` routes and closes Recent windows on the window it opens.
+Up a level (`upOf`) goes to the previous crumb on a page. In a window it
+goes to the nearest step above that isn't this window (a task, an epic, a
 windowless workspace), else the first step's list page with it selected
 (`ladder.parent`). The bar is 28px in windows and 36px on pages, with 4px
 above and below the 28px controls. The page trail and actions use a 2px
@@ -646,7 +671,9 @@ remount the focused one; if Members goes while focused, the first item takes
 over.
 
 In `AppFrame`, changing the page, resizing the window or toggling the
-sidebar reveals the selected link. Keep following it as the account and the
+sidebar reveals the selected link. Give a focused Recent link priority
+during resize so it stays visible across drawer column changes.
+Keep following the selected link as the account and the
 status move in or out of the scroller. Scroll padding clears both fades. Scrolling
 away suspends tracking through background changes (including extra rows
 of task dots on the rail's Tasks item). Scrolling the link fully back into view resumes it.
