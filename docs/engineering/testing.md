@@ -12,8 +12,9 @@ just test-browser-files --jobs 1 phone-views-browser-test.ts mobile-browser-test
 ```
 
 Run the affected isolated browser files together on **both** paths. The
-harness may still compile a debug backend. Run any specialized suites that
-apply. Batch fixes before reporting a task step.
+harness compiles a debug backend only if it has none to
+[reuse](#shared-backend). Run any specialized suites that apply. Batch fixes
+before reporting a task step.
 
 Use the current PR target for review or CI fixes, even if only the last
 commit touches the UI. For a PR retargeted to `release`, fetch that branch
