@@ -1,4 +1,5 @@
 /** Run with `bun browser-test-stack.ts file-hints-browser-test.ts`. */
+import { checkFilename } from './filename-checks';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -478,10 +479,42 @@ try {
     await openBrowser(page, 'files', link);
     const row = page.locator('[data-index]').filter({ has: page.getByTitle('page.txt', { exact: true }) });
     await row.locator('[aria-label="1 changed"]').waitFor();
-    assert.equal(await page.evaluate(async () => {
-      const { useFileStore } = await import('/src/state/fileStore.ts' as string);
-      return useFileStore.getState().currentPath;
-    }), link);
+    assert.equal(
+      await page.evaluate(async () => {
+        const { useFileStore } = await import('/src/state/fileStore.ts' as string);
+        return useFileStore.getState().currentPath;
+      }),
+      link,
+    );
+    writeFileSync(path.join(dir, LONG), 'staged');
+    git('-C', dir, 'add', '--', LONG);
+    writeFileSync(path.join(dir, LONG), 'working');
+    for (const client of [page, touch]) {
+      await openBrowser(client, 'files', link);
+      const longRow = client.locator('[data-index]').filter({ hasText: LONG });
+      const markers = longRow.locator('[aria-label="1 staged, 1 changed"]');
+      await markers.waitFor();
+      assert.equal(await markers.textContent(), '+~');
+      assert(
+        await markers.evaluate((el) => {
+          const name = el.closest('[data-index]')!.querySelector('[title]')!.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          return name.width > 80 && name.right <= box.left && box.right <= innerWidth;
+        }),
+      );
+      if (client === touch) await longRow.tap();
+      else await longRow.click();
+      const preview = client.locator('.file-preview-content');
+      await preview.getByText('working', { exact: true }).waitFor();
+      await checkFilename(preview, LONG);
+      assert.equal(await preview.locator('[data-file-path]').getAttribute('title'), path.join(link, LONG));
+      if (client === touch) {
+        await action('Back to list').tap();
+        await selected('[data-index]').filter({ hasText: LONG }).waitFor();
+        await dialog.getByText('alias', { exact: true }).waitFor();
+      }
+    }
+    git('-C', dir, 'rm', '-f', '--', LONG);
     await openBrowser(page, 'git', dir, 1);
     await page.keyboard.press('j');
     await page.getByText('edited', { exact: true }).first().waitFor();
@@ -705,8 +738,15 @@ try {
   };
   const blob = path.join(binaries, 'blob.bin');
   const status = (client: Page, text: string) => client.locator('[data-launch-status]').getByText(text);
-  const asked = 'Asked the server to open blob.bin. Its opener accepted the request, but oodi can’t tell whether a window appeared.';
-  const failed = /^Couldn’t open blob\.bin\. (xdg-)?open failed \(.+\)\. The server may have no desktop or no app for this file\.$/;
+  const asked =
+    'Asked the server to open blob.bin. Its opener accepted the request, but oodi can’t tell whether a window appeared.';
+  const failure = (name: string) =>
+    new RegExp(
+      '^Couldn’t open ' +
+        name.replaceAll('.', '\\.') +
+        '\\. (xdg-)?open failed \\(.+\\)\\. The server may have no desktop or no app for this file\\.$',
+    );
+  const failed = failure('blob.bin');
   /** Waits for a whole outcome in view, then dismisses it. */
   const outcome = async (client: Page, text: string | RegExp) => {
     const line = client.locator('[data-launch-status]').getByText(text);
@@ -716,7 +756,16 @@ try {
       await line.evaluate((el) => {
         const region = el.closest('[data-launch-status]')!;
         const box = el.getBoundingClientRect();
-        return region.scrollHeight <= region.clientHeight && box.left >= 0 && box.right <= innerWidth;
+        const actions = region.parentElement!.querySelector('[data-file-actions]')?.getBoundingClientRect();
+        const preview = region.parentElement!.querySelector('.file-preview-content')?.getBoundingClientRect();
+        return (
+          region.scrollHeight <= region.clientHeight &&
+          el.scrollWidth <= el.clientWidth + 1 &&
+          box.left >= 0 &&
+          box.right <= innerWidth &&
+          box.top >= (preview?.bottom ?? 0) - 0.5 &&
+          box.bottom <= (actions?.top ?? innerHeight) + 0.5
+        );
       }),
       `${text} is cut off`,
     );
@@ -926,6 +975,57 @@ try {
     await page.getByRole('button', { name: 'Close file browser' }).waitFor({ state: 'detached' });
     await expectNoLaunch(page, before + 2);
   });
+
+  const deep = path.join(binaries, 'a-folder', 'nested', 'directory', 'path');
+  mkdirSync(deep, { recursive: true });
+  const wide = 'important資料検索画面設定表';
+  writeFileSync(path.join(deep, wide), 'wide name');
+  await openBrowser(page, 'files', deep);
+  await page.locator('[data-index]').filter({ hasText: wide }).click();
+  await page.locator('.file-preview-content').getByText('wide name').waitFor();
+  await checkFilename(page.locator('.file-preview-content'), wide);
+  const binary = LONG.replace('.txt', '.bin');
+  writeFileSync(path.join(deep, binary), Buffer.from([0, 1]));
+  writeFileSync(path.join(deep, 'huge.dat'), Buffer.alloc(11 * 1024 * 1024));
+  for (const width of [320, 390]) {
+    await step(`${width}px preview follows selection during a held launch`, async () => {
+      await touch.emulateMedia({ colorScheme: width === 320 ? 'light' : 'dark' });
+      await touch.setViewportSize({ width, height: 844 });
+      await openBrowser(touch, 'files', deep);
+      const preview = dialog.locator('.file-preview-content');
+      await dialog.locator('[data-index]').filter({ hasText: binary }).tap();
+      await preview.getByText(note).waitFor();
+      await checkFilename(preview, binary);
+      await checkActions('Back to list', 'Open on server');
+      control('hold', true);
+      control('fail', true);
+      try {
+        await action('Open on server').tap();
+        await status(touch, `Opening ${binary} on the server…`).waitFor();
+        await touch.keyboard.press('j');
+        await preview.getByText(/Can’t preview this file/).waitFor();
+        await checkFilename(preview, 'huge.dat');
+        await checkActions('Back to list', 'Open on server');
+        assert(
+          await preview.getByText(note).evaluate((el) => {
+            const probe = document.createElement('span');
+            probe.style.color = 'var(--color-text-secondary)';
+            el.append(probe);
+            const same = getComputedStyle(probe).color === getComputedStyle(el).color;
+            probe.remove();
+            return same;
+          }),
+        );
+        control('hold', false);
+        await outcome(touch, failure(binary));
+        await action('Back to list').tap();
+        await selected('[data-index]').filter({ hasText: 'huge.dat' }).waitFor();
+      } finally {
+        control('hold', false);
+        control('fail', false);
+      }
+    });
+  }
 
   for (const width of [320, 390]) {
     await step(`${width}px touch opens on the server and keeps Back to list`, async () => {
