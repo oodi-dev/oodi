@@ -130,9 +130,20 @@ interface FilePreviewProps {
   fileSend: (type: string, payload: Record<string, unknown>) => Promise<ServerFileMessage>;
   /** Whether the list shows beside it, with the spinner while it loads. */
   isListShown: boolean;
+  /** Whether Open runs the server's opener. */
+  opensOnServer: boolean;
 }
 
-export function FilePreview({ fileSend, isListShown }: FilePreviewProps) {
+/** What Open does with a file only the server can show. */
+export function ServerOpenNote() {
+  return (
+    <span className="btm-sans mt-2 block text-secondary">
+      <b>Open on server</b> uses the default app on the machine running oodi, not on this device.
+    </span>
+  );
+}
+
+export function FilePreview({ fileSend, isListShown, opensOnServer }: FilePreviewProps) {
   const fileContent = useFileStore((s) => s.fileContent);
   const selectedFile = useFileStore((s) => s.selectedFile);
   const isLoading = useFileStore((s) => s.isLoading);
@@ -147,7 +158,7 @@ export function FilePreview({ fileSend, isListShown }: FilePreviewProps) {
 
   const listLoading = isListShown ? null : <Placeholder isLoading>Loading…</Placeholder>;
   if (isGitMode) {
-    if (gitDiff) return <DiffPreview />;
+    if (gitDiff) return <DiffPreview note={opensOnServer && <ServerOpenNote />} />;
     if (!gitStatus) return listLoading;
     // Nothing to select outside a repo or in a clean tree.
     const hasChanges =
@@ -208,7 +219,7 @@ export function FilePreview({ fileSend, isListShown }: FilePreviewProps) {
   if (fileContent.encoding === 'base64') {
     return (
       <Placeholder>
-        Binary file ({fileContent.mime_type}, {formatSize(fileContent.size)})
+        Binary file ({fileContent.mime_type}, {formatSize(fileContent.size)}){opensOnServer && <ServerOpenNote />}
       </Placeholder>
     );
   }

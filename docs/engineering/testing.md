@@ -110,7 +110,8 @@ printed per file as it ends. Stacks put a fake
 `multipass` (`frontend/test-bin`) first on the server's `PATH`, logging its calls
 to the stack's `multipass` dir (`sandbox-browser-test.ts`), so no test starts a VM,
 a fake `agy`, whose `--version` waits while the stack's `agy/hold` exists,
-and a fake `grok`;
+a fake `grok`, and a system opener (`open`, `xdg-open`) that logs files to
+`OODI_TEST_OPENER/log`, waits while `hold` exists there and fails if `fail` does;
 its `test-editor` is the server's `$EDITOR`. The fakes must run under macOS's
 `/bin/bash` 3.2: no fractional `read -t`, associative arrays, `mapfile`,
 `${var,,}`, or `|&`, and guard empty arrays under `set -u`. A `// browser-test-stack: surface-stubs` line

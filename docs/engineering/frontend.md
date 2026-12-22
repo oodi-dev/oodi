@@ -358,6 +358,21 @@ an effect. A Git filter doesn't apply to the file list behind it.
 `checkFilterCommits` in `rapid-filter-checks.ts` types 120 keys without
 giving React a later task.
 
+## Opening files on the server
+
+`FileBrowserOverlay` asks `opens_on_server` about the file Enter would open and
+passes the answer to the hints, `TouchActions` and preview. Don't infer it from
+the preview: media and large files load no content, and a Git diff can differ
+from the working copy. The question never opens anything. Only `openPath`
+does, on Enter or a tap. `LaunchStatus` reports each request by filename above
+the hints, since the selection can move meanwhile. It wraps in full, unlike a
+notification in a dialog, which shows two lines. Use a notification only if
+Files closed before the answer. Say what the opener did, never that the file
+opened. Files stays open, so held Enter keys and a
+second press during a request are ignored. On narrow touch screens **Open on
+server** leaves room for one more action beside **More**. `TouchActions`
+returns focus to the list when a new selection removes the focused button.
+
 ## Git status
 
 Use `statusActions` for keyboard commands, desktop hints and touch actions.
