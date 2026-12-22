@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { pageHints, expectActionKeys, expectPageHints, expectEpicScrollClear, expectSectionRing, focusMatches, focusName, launchBrowser, poll, pressKey, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { pageHints, expectActionKeys, expectPageHints, expectEpicScrollClear, expectSectionRing, focusMatches, focusName, hasFocus, launchBrowser, poll, pressKey, setColorScheme, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { checkFoldAndReorder, checkTaps, expectNoTip, expectTip, numberContrast, rowLayout } from './epic-chip-checks';
 import { checkTrashRefusal, deletionFixture, expectMoved } from './epic-delete-checks';
 import type { EpicView, SessionSnapshot, TaskView } from './src/generated/protocol';
 
@@ -663,12 +664,59 @@ try {
     assert.equal(await chip.textContent(), `W${where.ws} ${windowName}`);
     const paneChip = row.locator(`[data-epic-panes] [data-epic-chip]`).filter({ hasText: 'Implementer' });
     await paneChip.waitFor();
-    assert.match((await paneChip.getAttribute('aria-label'))!, /^Select pane \d, Implementer, \w+$/);
+    const implementer = Number(await paneChip.locator('[data-epic-chip-number]').textContent());
+    const paneNames = (state: string) => `Switch to pane ${implementer} — Implementer (${state})`;
+    assert.match((await paneChip.getAttribute('aria-label'))!, /^Switch to pane \d — Implementer \(\w+\)$/);
+    assert(implementer > 0, 'the shell comes first');
+    const shellChip = row.locator('[data-epic-panes] [data-epic-chip]').first();
+    assert.equal(await shellChip.locator('[data-epic-chip-number]').textContent(), '0');
     // Its agent's state as a gray shape (amber only while blocked).
     const agentState = (await paneChip.getAttribute('data-epic-chip-agent'))!;
     const shapes = { blocked: 'attention', working: 'working', waiting: 'pending', done: 'done', idle: 'done' };
     await paneChip.locator(`[data-state-shape="${shapes[agentState as keyof typeof shapes]}"]`).waitFor();
     assert.equal(await page1.locator(`[data-task-row="${draftId}"] [data-epic-chips]`).count(), 0);
+
+    // Hovering says where each goes, and as what: the shell, a renamed pane and an agent as its state changes.
+    const windowTip = `Open workspace W${where.ws} — ${windowName}`;
+    await chip.hover();
+    await expectTip(page, chip, windowTip);
+    await shellChip.hover();
+    await expectTip(page, shellChip, 'Switch to pane 0 — Shell');
+    // Its tooltip opens below, clear of the workspace's button.
+    await chip.hover();
+    await expectTip(page, chip, windowTip);
+    const setAgent = async (state: string) => {
+      await post(`/api/panes/${where.pane}/agent-status`, { state, message: 'Which one?' });
+      await paneChip.and(page.locator(`[data-epic-chip-agent="${state}"]`)).waitFor();
+    };
+    await setAgent('working');
+    await paneChip.hover();
+    await expectTip(page, paneChip, paneNames('working'));
+    await setAgent('waiting');
+    await expectTip(page, paneChip, paneNames('waiting'));
+    assert.equal(await paneChip.locator('[data-epic-chip-state]').innerText(), 'waiting');
+    // Blocked, its row moves to Needs you, so an open tooltip goes with it.
+    await setAgent('blocked');
+    await page1.locator(`[data-task-group="attention"] [data-task-row="${running.id}"]`).waitFor();
+    await paneChip.locator('[data-state-shape="attention"]').waitFor();
+    await page.mouse.move(0, 0);
+    await expectNoTip(page);
+    await paneChip.hover();
+    await expectTip(page, paneChip, paneNames('blocked'));
+    await setAgent('working');
+    await page1.locator(`[data-task-group="running"] [data-task-row="${running.id}"]`).waitFor();
+    const renamed = 'release notes';
+    await post(`/api/panes/${splitPane}/input`, { text: `printf '\\033]2;${renamed}\\007'`, keys: ['Enter'] });
+    const splitChip = row.locator('[data-epic-panes] [data-epic-chip]').filter({ hasText: renamed });
+    await splitChip.hover();
+    await expectTip(page, splitChip, `Switch to pane ${await splitChip.locator('[data-epic-chip-number]').textContent()} — ${renamed}`);
+    await page.mouse.move(0, 0);
+    await expectNoTip(page);
+    // A modified click opens the window in a tab of its own.
+    const [tab] = await Promise.all([context.waitForEvent('page'), chip.click({ modifiers: ['ControlOrMeta'] })]);
+    await tab.waitForURL(windowUrl(where.windowName));
+    await tab.close();
+    assert.match(page.url(), /\/epics\/1$/);
 
     // The selected task's panes show whether or not its section has focus, so one click on a chip below lands.
     await page.locator('[data-pages-view]').focus();
@@ -682,6 +730,7 @@ try {
     await stuckRow.locator('[data-epic-panes] [data-epic-chip]').nth(1).waitFor();
     await chip.click();
     await page.waitForURL(windowUrl(where.windowName));
+    await expectNoTip(page);
 
     // Keys: right walks the selected row's chips, Enter presses one.
     await go(page, '/epics/1');
@@ -694,6 +743,7 @@ try {
     assert((await hintsOn(page)).includes('left: window and panes'), `${await hintsOn(page)}`);
     await pressOn(page, 'ArrowRight');
     assert(await focusMatches(page, `[data-epic-chip="W${where.ws}"]`), 'right focuses the window chip');
+    await expectTip(page, chip, windowTip);
     let keys = await hintsOn(page);
     assert(keys.includes('enter: go there') && !keys.includes('enter: open task'), `${keys}`);
     await expectActionKeys(page);
@@ -705,6 +755,7 @@ try {
       await pressOn(page, 'ArrowRight');
     keys = await hintsOn(page);
     assert(keys.includes('enter: go there'), `${keys}`);
+    await expectTip(page, paneChip, paneNames('working'));
     // Selects that pane in its window, though the split is active.
     assert.equal(await activePane(where.window), splitPane);
     await pressOn(page, 'Enter');
@@ -719,8 +770,10 @@ try {
     await post(`/api/windows/${where.window}/rename`, { name: longWindow });
     await go(page, '/epics/1');
     await chip.getByText(`${longSession}:${longWindow}`).waitFor();
-    assert.equal(await chip.getAttribute('aria-label'), `Open W${where.ws} ${longSession}:${longWindow}`);
-    const longPane = row.locator('[data-epic-chip]').filter({ hasText: 'a-folder-with-a-rather-long-name' });
+    assert.equal(await chip.getAttribute('aria-label'), `Open workspace W${where.ws} — ${longSession}:${longWindow}`);
+    const longTitle = 'a-folder-with-a-rather-long-name-for-its-pane';
+    await post(`/api/panes/${splitPane}/input`, { text: `printf '\\033]2;${longTitle}\\007'`, keys: ['Enter'] });
+    const longPane = row.locator('[data-epic-chip]').filter({ hasText: longTitle });
     await longPane.waitFor();
     for (const [width, wrapped] of [
       [1400, false],
@@ -728,57 +781,92 @@ try {
       [768, true],
       [390, true],
       [320, true],
-    ] as const) {
+    ] as const) for (const scheme of ['dark', 'light'] as const) {
       await page.setViewportSize({ width, height: 800 });
-      await settled(page);
+      await setColorScheme(page, scheme);
       await chip.waitFor();
       // A toast can expire between Playwright calls and move the entire row.
-      const { box, name, ownBox, chips, buttons } = await row.getByText('Write the schema').evaluate((title, width) => {
-        function rect(element: Element | null, label: string) {
-          if (!element) throw new Error(`${width}px: missing ${label}`);
-          const bounds = element.getBoundingClientRect();
-          if (!element.checkVisibility({ visibilityProperty: true }) || !bounds.width || !bounds.height)
-            throw new Error(`${width}px: hidden ${label} (${bounds.width}×${bounds.height})`);
-          const { top, bottom, left, right } = bounds;
-          return { top, bottom, left, right, width: bounds.width };
-        }
-
-        const task = title.closest('[data-task-row]')!;
-        return {
-          box: rect(task, 'task row'),
-          name: rect(title, 'task title'),
-          ownBox: rect(task.querySelector('button:not([data-epic-chip])'), 'task button'),
-          chips: rect(task.querySelector('[data-epic-chips]'), 'chip container'),
-          buttons: Array.from(task.querySelectorAll('[data-epic-chip]'), (button) => {
-            const label = button.getAttribute('data-epic-chip');
-            return { label, at: rect(button, `chip ${label}`) };
-          }),
-        };
-      }, width);
+      const { box, name, ownBox, age, plain, chips, buttons } = await rowLayout(row, draftId);
       assert.deepEqual(
-        buttons.map(({ label }) => label),
-        [`W${where.ws}`, ...[0, 1, 2].map((index) => `:${longWindow}.${index}`)],
+        buttons.map(({ label, number }) => [label, number?.text]),
+        [[`W${where.ws}`, undefined], ...[0, 1, 2].map((index) => [`:${longWindow}.${index}`, `${index}`])],
         `${width}px: expected the workspace, implementer, split and shell chips`,
       );
       assert(ownBox.width >= 150 && name.width >= 80, `${width}px: button width ${ownBox.width}, title width ${name.width}`);
       const layout = wrapped ? 'below' : 'beside';
       assert.equal(chips.top >= name.bottom, wrapped, `${width}px: expected chips ${layout} title, chips at ${chips.top}, title ends ${name.bottom}`);
-      for (const { label, at } of buttons) {
+      // The age ends its title's line, as in a row without chips.
+      const ages = [{ box, name, age }, plain].map((r) => [r.box.right - r.age.right, r.age.top - r.name.top]);
+      assert(
+        ages[0].every((offset, i) => Math.abs(offset - ages[1][i]) <= 0.5) && name.right <= age.left && age.left < width,
+        `${width}px: age offsets ${JSON.stringify(ages)}, title ends ${name.right}, age starts ${age.left}`,
+      );
+      assert(wrapped ? chips.top >= age.bottom : chips.right <= age.left, `${width}px: chips overlap the age`);
+      for (const [i, { label, at, number }] of buttons.entries()) {
         assert(
           at.left >= box.left - 0.5 && at.right <= box.right + 0.5 && at.right <= width,
           `${width}px: ${label} spans ${at.left}–${at.right}, the row ${box.left}–${box.right}`,
         );
         if (!wrapped)
           assert(at.left >= ownBox.right - 0.5, `${width}px: ${label} starts at ${at.left}, button ends ${ownBox.right}`);
+        if (number)
+          assert(number.at.width >= 16 && number.at.left >= at.left && number.at.right < at.right, `${width}px: ${label}'s number is cut`);
+        for (const { label: other, at: b } of buttons.slice(i + 1))
+          assert(
+            at.right <= b.left + 0.5 || b.right <= at.left + 0.5 || at.bottom <= b.top + 0.5 || b.bottom <= at.top + 0.5,
+            `${width}px: ${label} overlaps ${other}`,
+          );
       }
+      const contrast = await numberContrast(row);
+      assert(contrast.length === 3 && contrast.every((c) => c >= 4.5), `${scheme}: pane number contrast ${contrast}`);
     }
-    assert.equal(
-      await longPane.getAttribute('aria-label'),
-      `Select pane ${await longPane.getAttribute('data-epic-chip').then((l) => l!.split('.').pop())}, a-folder-with-a-rather-long-name-for-its-pane`,
-    );
+    // Cut short, its focus shows one tooltip with its full name.
+    const longTip = `Switch to pane ${await longPane.locator('[data-epic-chip-number]').textContent()} — ${longTitle}`;
+    assert(await longPane.locator('.truncate').evaluate((name) => name.scrollWidth > name.clientWidth), 'the long name fits');
+    await page.locator('[data-pages-view]').focus();
+    await pressOn(page, '1');
+    for (let i = 0; i < 5 && !(await focusMatches(page, own)); i++) await pressOn(page, 'j');
+    for (let i = 0; i < 5 && !(await hasFocus(longPane)); i++) await pressOn(page, 'ArrowRight');
+    await expectTip(page, longPane, longTip);
     await page.setViewportSize({ width: 1400, height: 900 });
     await post(`/api/sessions/${where.session}/rename`, { name: where.sessionName });
     await post(`/api/windows/${where.window}/rename`, { name: where.windowName });
+
+    await setColorScheme(page, 'dark');
+
+    // After the expanded layouts: folding, a live reorder, and first taps.
+    const stuckWindow = await windowOf(stuckId, 'shell_pane');
+    const lastPane = () =>
+      page.evaluate(async (window) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const { paneIdsInOrder } = await import('/src/state/layout.ts' as string);
+        for (const session of useStore.getState().allSessions as SessionSnapshot[])
+          for (const win of session.windows) if (win.id === window) return paneIdsInOrder(win.layout).at(-1) as string;
+        return null;
+      }, stuckWindow.window);
+    await checkFoldAndReorder(page, {
+      first: running.id,
+      second: stuckId,
+      open: async () => {
+        await go(page, '/epics/1');
+        await chip.waitFor();
+        await settled(page);
+      },
+    });
+    await page.waitForURL(windowUrl(stuckWindow.windowName));
+    await poll(async () => (await activePane(stuckWindow.window)) === (await lastPane()), { message: 'the wrong pane' });
+    const onPhone = (phone: Page) => phone.locator(`[data-epic-page="1"] [data-task-row="${running.id}"] [data-epic-chip]`);
+    const arrivedAt = (pane: string) => async (phone: Page) => {
+      await phone.waitForURL(windowUrl(where.windowName));
+      await poll(async () => (await activePane(where.window)) === pane, { message: 'the tap selected another pane' });
+    };
+    await checkTaps(browser, page, url, [
+      { chip: (phone) => onPhone(phone).filter({ hasText: longTitle }), arrived: arrivedAt(splitPane) },
+      { chip: (phone) => onPhone(phone).filter({ hasText: 'Implementer' }), arrived: arrivedAt(where.pane) },
+      { chip: (phone) => onPhone(phone).first(), arrived: arrivedAt(where.pane) },
+    ]);
+    await go(page, '/epics/1');
+    await chip.waitFor();
 
     const killed = await fetch(`${url}/api/panes/${splitPane}`, { method: 'DELETE', headers });
     assert.equal(killed.status, 204, await killed.text());

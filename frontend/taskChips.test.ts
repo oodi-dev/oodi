@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { LadderState } from './src/lib/ladder';
-import { taskChips } from './src/lib/taskChips';
+import { paneChipLabel, taskChips, workspaceChipLabel } from './src/lib/taskChips';
 import type { Layout, SessionSnapshot, TaskView, Workspace } from './src/generated/protocol';
 
 const task = (id: number, workspace: number | null, phase = 'running', extra: Partial<TaskView> = {}) =>
@@ -78,6 +78,33 @@ describe('taskChips', () => {
       [1, 'Implementer', 'working', 'p-impl'],
       [2, 'Shell', null, 'p-shell'],
     ]);
+  });
+
+  test('names say what each does, with the state and window as they are now', () => {
+    const live = state([t264], [ws]);
+    const labels = () => {
+      // The ladder caches by array, which the store replaces on every change.
+      const [{ step, panes }] = taskChips({ ...live, allSessions: [...live.allSessions] }, t264, true).workspaces;
+      return [workspaceChipLabel(step), ...panes.map(paneChipLabel)];
+    };
+    expect(labels()).toEqual([
+      'Open workspace W281 — oodi:task-264',
+      'Switch to pane 0 — codex (blocked)',
+      'Switch to pane 1 — Implementer (working)',
+      'Switch to pane 2 — Shell',
+    ]);
+    const [win] = live.allSessions[0].windows;
+    win.name = 'notes';
+    win.panes = [pane('p-impl', 'claude', 'done'), pane('p-shell', 'zsh'), pane('p-review', 'second look')] as typeof win.panes;
+    expect(labels()).toEqual([
+      'Open workspace W281 — oodi:notes',
+      'Switch to pane 0 — second look (idle)',
+      'Switch to pane 1 — Implementer (done)',
+      'Switch to pane 2 — Shell',
+    ]);
+    const setup = workspace(282, { task: 265 }, null, 'setting_up');
+    const [{ step }] = taskChips(state([task(265, 282)], [setup]), task(265, 282), true).workspaces;
+    expect(workspaceChipLabel(step)).toBe('Open workspace W282');
   });
 
   test('a task without a workspace has no chips', () => {

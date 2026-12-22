@@ -1958,17 +1958,23 @@ export function TaskListRow({
           )}
         </VStack>
       }
-      // A container: below 768px, or in a row narrower than 42rem, the chips take a line of their own.
-      className={
-        chips
-          ? '@container flex-wrap gap-y-1 *:last:max-w-full max-md:*:last:basis-full! @max-2xl:*:last:basis-full!'
-          : undefined
-      }
+      // A container: below 768px, or in a row narrower than 42rem, the end content's boxes dissolve
+      // into the row. The age stays beside the name and the chips take a line of their own.
+      className={chips ? '@container flex-wrap gap-y-1 max-md:*:last:contents! @max-2xl:*:last:contents!' : undefined}
       endContent={
-        <HStack gap={3} vAlign="start" hAlign="end" className="min-w-0">
-          {chips && <div className="min-w-0 max-md:flex-1 @max-2xl:flex-1">{chips}</div>}
+        <HStack
+          gap={3}
+          vAlign="start"
+          hAlign="end"
+          className={clsx('min-w-0', chips && 'max-md:contents! @max-2xl:contents!')}
+        >
+          {chips && (
+            <div className="min-w-0 max-md:order-last max-md:basis-full @max-2xl:order-last @max-2xl:basis-full">
+              {chips}
+            </div>
+          )}
           <VStack gap={1} hAlign="end">
-            <Text type="supporting" color="secondary" hasTabularNumbers>
+            <Text type="supporting" color="secondary" hasTabularNumbers data-task-age>
               {formatSince(task.attention?.since ?? task.created_at, now)}
             </Text>
             {task.epic != null && task.epic !== pageEpic && <EpicBadge epic={task.epic} />}

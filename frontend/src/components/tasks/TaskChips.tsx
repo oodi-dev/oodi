@@ -2,10 +2,18 @@ import type { ComponentProps } from 'react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Button } from '@astryxdesign/core/Button';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { useTooltip } from '@astryxdesign/core/Tooltip';
 import { useStore } from '../../state/store';
 import { AGENT_GROUP_LABELS, AGENT_SHAPE } from '../../lib/agentGroups';
 import { shapeDot } from '../../lib/stateShapes';
-import { taskChips, type PaneChip, type TaskChips as TaskChipsData } from '../../lib/taskChips';
+import {
+  paneChipLabel,
+  taskChips,
+  workspaceChipLabel,
+  type PaneChip,
+  type TaskChips as TaskChipsData,
+} from '../../lib/taskChips';
+import { PaneNumber } from '../PaneTitleBar';
 import { RouterLink } from '../RouterLink';
 import { TaskListRow } from './TasksView';
 
@@ -56,7 +64,8 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
           className="max-w-full min-w-0 max-md:items-start @max-2xl:items-start"
         >
           <Button
-            label={`Open ${step.label}${step.windowName ? ` ${step.windowName}` : ''}`}
+            label={workspaceChipLabel(step)}
+            tooltip={workspaceChipLabel(step)}
             size="sm"
             variant="secondary"
             href={step.route}
@@ -90,22 +99,38 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
 }
 
 function PaneButton({ pane, onGoToPane }: { pane: PaneChip; onGoToPane: (paneId: string) => void }) {
-  const state = pane.agent && AGENT_GROUP_LABELS[pane.agent];
+  const label = paneChipLabel(pane);
+  // Below, since the workspace's button is above. It repeats the name, so it doesn't describe the button too.
+  const tooltip = useTooltip({ placement: 'below' });
   return (
-    <Button
-      label={`Select pane ${pane.index}, ${pane.name}${state ? `, ${state.toLowerCase()}` : ''}`}
-      size="sm"
-      variant="secondary"
-      // Gray shapes; amber only while it needs you.
-      icon={pane.agent && <StatusDot {...shapeDot(AGENT_SHAPE[pane.agent])} label={state || ''} aria-hidden />}
-      className="max-w-full"
-      data-epic-chip={pane.step.label}
-      data-epic-chip-agent={pane.agent ?? undefined}
-      data-page-action="epic-task-chip"
-      onClick={() => onGoToPane(pane.step.place.id as string)}
-    >
-      <span className="btm-mono">{pane.index}</span> {pane.name}
-      {state && ` · ${state.toLowerCase()}`}
-    </Button>
+    <>
+      <Button
+        ref={tooltip.ref}
+        label={label}
+        size="sm"
+        variant="secondary"
+        className="max-w-full"
+        data-epic-chip={pane.step.label}
+        data-epic-chip-agent={pane.agent ?? undefined}
+        data-page-action="epic-task-chip"
+        onClick={() => onGoToPane(pane.step.place.id as string)}
+      >
+        {/* Only the name truncates. Hidden, it gets no second tooltip from Button on focus when it does. */}
+        <span className="flex min-w-0 items-center gap-1.5" aria-hidden>
+          <span className="flex shrink-0" data-epic-chip-number>
+            <PaneNumber index={pane.index} isActive={false} />
+          </span>
+          <span className="min-w-0 truncate">{pane.name}</span>
+          {pane.agent && (
+            <span className="flex shrink-0 items-center gap-1" data-epic-chip-state>
+              {/* Gray shapes; amber only while it needs you. */}
+              <StatusDot {...shapeDot(AGENT_SHAPE[pane.agent])} label={AGENT_GROUP_LABELS[pane.agent]} />
+              {AGENT_GROUP_LABELS[pane.agent].toLowerCase()}
+            </span>
+          )}
+        </span>
+      </Button>
+      {tooltip.renderTooltip(label)}
+    </>
   );
 }

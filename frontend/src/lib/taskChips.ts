@@ -1,5 +1,5 @@
 import type { TaskView as Task } from '../generated/protocol';
-import { agentGroup, type AgentGroup } from './agentGroups';
+import { AGENT_GROUP_LABELS, agentGroup, type AgentGroup } from './agentGroups';
 import { ladderOf, type LadderState, type Step } from './ladder';
 import { paneRole } from './tasks';
 
@@ -38,3 +38,11 @@ export function taskChips(state: LadderState, task: Task, withPanes: boolean): T
   });
   return { workspaces };
 }
+
+/** What a workspace chip does, as its name and tooltip. */
+export const workspaceChipLabel = ({ label, windowName }: Step) =>
+  `Open workspace ${label}${windowName ? ` — ${windowName}` : ''}`;
+
+/** What a pane chip does, as its name and tooltip. */
+export const paneChipLabel = ({ index, name, agent }: PaneChip) =>
+  `Switch to pane ${index} — ${name}${agent ? ` (${AGENT_GROUP_LABELS[agent].toLowerCase()})` : ''}`;
