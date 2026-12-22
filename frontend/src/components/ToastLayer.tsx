@@ -43,6 +43,18 @@ function visibleChat(chat: Element, frame: DOMRect) {
   );
 }
 
+// A stacked terminal keeps its height. If the reader is past it, keep the
+// rows below it still as the top edge of the scroller moves.
+function reserveSpace(area: HTMLElement, previous: number, next: number) {
+  if (previous === next) return;
+  const terminal = area.querySelector('[data-pages-view] [data-task-terminal]');
+  const details = terminal?.closest<HTMLElement>('[data-agent-split]');
+  const past = terminal && details && terminal.getBoundingClientRect().bottom <= details.getBoundingClientRect().top;
+  const top = past ? details.scrollTop : 0;
+  area.style.setProperty('--toast-space', next + 'px');
+  if (past) details.scrollTop = top + next - previous;
+}
+
 /** Keep one host (and running timers) as the active modal changes. */
 export function useToastLayer(rows: readonly Notification[]) {
   const [host] = useState(() => {
@@ -74,6 +86,7 @@ export function useToastLayer(rows: readonly Notification[]) {
     let livePage = false;
     let protectedControls: Element[] = [];
     let reserved = 0;
+    area.style.setProperty('--toast-space', '0px');
     const layout = () => {
       const modal = modals[modals.length - 1];
       const parent = popup ?? modal ?? area;
@@ -116,8 +129,9 @@ export function useToastLayer(rows: readonly Notification[]) {
       host.style.top = position ? position.top + 'px' : '';
       host.style.left = livePage ? (position?.left ?? (frame.width - width) / 2) + 'px' : '';
       // Reserve a row for pages and when controls leave no clear strip.
-      reserved = compact && !modal && !position && (!collapse || summary) ? height : 0;
-      area.style.setProperty('--toast-space', reserved + 'px');
+      const next = compact && !modal && !position && (!collapse || summary) ? height : 0;
+      reserveSpace(area, reserved, next);
+      reserved = next;
       if (compact || !height) {
         setCapacity(collapse ? 0 : 1);
         return;

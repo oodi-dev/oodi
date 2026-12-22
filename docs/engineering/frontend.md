@@ -337,7 +337,10 @@ let the user review the queue in a dialog. Ignore inert and hidden chats
 and stacked agents scrolled out of their detail viewport. Observe their
 sizes and recheck on scroll and navigation. Protect detail links and buttons
 and leave room for the footer hints even while focus hides them. A change to
-the reserved row leaves a fully scrolled-away agent out of view.
+the reserved row leaves a fully scrolled-away agent out of view. A stacked
+terminal still owns its PTY when scrolled past. Include the reserved height
+in its sizing and adjust the details scroll offset to keep the visible rows
+below it in place.
 
 On desktop live pages try five lines, then two with scrolling. Preserve
 the text's scroll offset if measuring five lines clamps it and the card

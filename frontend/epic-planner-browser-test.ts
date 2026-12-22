@@ -1056,6 +1056,39 @@ try {
     const controls = await box(queue);
     assert(controls.y + controls.height <= (await box(panel.locator('[data-chat-dock]'))).y);
     await queue.getByRole('button', { name: /1 more.*1 error/ }).waitFor();
+
+    // A stacked terminal still owns its PTY while scrolled out of sight.
+    await queue.getByRole('button', { name: /Dismiss all/ }).click();
+    await panel.getByRole('button', { name: 'Show the terminal' }).click();
+    await panel.locator('[data-task-terminal]').waitFor();
+    await page.locator('[data-pages-view]').focus();
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await settled(page);
+    await epic.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    const grid = () =>
+      waitForAsync(page, async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const box = document.querySelector('[data-task-terminal]')!;
+        const term = [...useStore.getState().terminals.values()].find((term) => box.contains(term.element));
+        const fit = term?.proposeDimensions();
+        if (!fit || fit.rows !== term.rows || fit.cols !== term.cols) return null;
+        return [term.cols, term.rows, box.clientHeight];
+      });
+    const original = await grid();
+    const last = page.locator('[data-epic-tasks] [data-task-row]').last();
+    const row = await box(last);
+    assert(row.y + row.height <= (await box(epic)).y + (await box(epic)).height);
+    assert((await box(panel)).y + (await box(panel)).height < 0);
+    await notify('Offscreen terminal');
+    await card.getByText('Offscreen terminal').waitFor();
+    await settled(page);
+    assert.notEqual((await position()).space, '0px');
+    assert.deepEqual(await grid(), original);
+    assert.deepEqual(await box(last), row);
+    await card.getByRole('button', { name: 'Dismiss notification' }).click();
+    await settled(page);
+    assert.deepEqual(await grid(), original);
+    assert.deepEqual(await box(last), row);
   });
 
   assert.deepEqual(errors, []);
