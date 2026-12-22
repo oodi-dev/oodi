@@ -154,6 +154,9 @@ export async function checkVisibleResize(
 
   let sent = 0;
   const reply = async (text: string, type = 'assistant_message', id = `resize-${sent++}`) => {
+    const end = text.split('\n').pop()!.trim();
+    const shown = () => scroller.evaluate((el, end) => el.textContent!.split(end).length, end);
+    const before = await shown();
     await chat.evaluate(
       async (_, { pane, id, text, type }) => {
         const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
@@ -163,7 +166,10 @@ export async function checkVisibleResize(
       },
       { pane, id, text, type },
     );
-    await settled(page, type === 'assistant_delta' ? 60_000 : undefined);
+    // With slow frames, one piece has faded in before the next shows, which looks settled.
+    if (type === 'assistant_delta')
+      await poll(async () => (await shown()) > before, { timeout: 60_000, message: `streaming ${end}` });
+    await settled(page);
     return id;
   };
   const follows = () => scroller.evaluate((el) => el.hasAttribute('data-astryx-scroll-anchoring'));
