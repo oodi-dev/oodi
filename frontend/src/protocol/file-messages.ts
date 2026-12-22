@@ -63,6 +63,11 @@ export async function searchFiles(
   return response;
 }
 
+export interface ContentSearchResponse {
+  results: SearchResult[];
+  partial: boolean;
+}
+
 export interface SearchResult {
   path: string;
   line: number | null;

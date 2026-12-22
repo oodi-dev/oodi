@@ -789,6 +789,19 @@ result leaves only Escape in the footer. Empty file and content searches
 also show Tab to switch modes. Show navigation when rows return and
 row actions when a row has focus.
 
+Keep the last successful listing and its preview on a failed folder change.
+Name the attempted folder and the retained path beside **Retry**. Keep
+both path endings visible on short screens. Return focus to the list for
+shortcuts that remove **Retry**. On an initial failure there is no
+listing to label or filter. Send Home as the requested path `~` so the
+server resolves it. Ignore late listing and preview replies.
+Clear search rows when the query, mode or root changes, including
+targets for Enter and the preview. A partial content search keeps the same
+row actions as a complete one. Keep the warning above the scroll area
+even when there are no matches in readable files. Center misses and wrap
+long queries inside the column. After a file socket disconnect, keep the
+query and rerun the current search on reconnect.
+
 Video and raster image previews shrink to fit the panel in split and maximized
 views while keeping their aspect ratio. Their wrappers need `min-h-0 min-w-0`
 so the media's natural size can't force the panel to clip it.
