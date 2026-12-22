@@ -985,7 +985,11 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     };
     const navigateRow = (index: number) => {
       const state = store.getState();
-      const current = !isGitMode ? focusedIndex : gitView === 'log' ? gitLogFocusedIndex : gitFocusedIndex;
+      const current = !isGitMode
+        ? state.focusedIndex
+        : gitView === 'log'
+          ? state.gitLogFocusedIndex
+          : state.gitFocusedIndex;
       if (index === current) state.revealRow();
       else if (!isGitMode) state.setFocusedIndex(index);
       else if (gitView === 'log') state.setGitLogFocusedIndex(index);
@@ -1032,6 +1036,9 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
 
       // Let the global keybinding handler consume prefix sequences.
       if (useStore.getState().prefixActive) return;
+
+      // A filter can open, change selection and close before React renders.
+      const { isFilterActive, filterQuery, gitFocusedIndex, gitLogFocusedIndex } = store.getState();
 
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -1086,9 +1093,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       if (isFilterActive && (e.key === 'Backspace' || (e.key.length === 1 && !e.metaKey && !e.ctrlKey))) {
         if (document.activeElement === filterInputRef.current) return;
         e.preventDefault();
-        // Several keydowns can arrive before the next render.
-        const query = store.getState().filterQuery;
-        applyFilterQuery(e.key === 'Backspace' ? query.slice(0, -1) : query + e.key);
+        applyFilterQuery(e.key === 'Backspace' ? filterQuery.slice(0, -1) : filterQuery + e.key);
         return;
       }
 
@@ -1211,6 +1216,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
 
         const items = gitStatus ? visibleGitItems(gitStatus, gitExpandedSections, isFilterActive, filterQuery) : [];
         const count = items.length;
+        const actions = statusActions(gitStatus, items[gitFocusedIndex]);
 
         if (isFilterActive) {
           if (e.key === 'Enter') {
@@ -1616,8 +1622,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     visible,
     focusedIndex,
     currentPath,
-    isFilterActive,
-    filterQuery,
     showDotFiles,
     showIgnored,
     isGitMode,
@@ -1626,9 +1630,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     gitStatus,
     gitLog,
     gitDiff,
-    actions,
-    gitFocusedIndex,
-    gitLogFocusedIndex,
     gitExpandedSections,
     treeDepth,
     navigate,

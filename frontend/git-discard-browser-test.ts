@@ -1,5 +1,5 @@
 /** Run with `bun browser-test-stack.ts git-discard-browser-test.ts`. */
-import { checkRapidFilter } from './rapid-filter-checks';
+import { checkRapidFilter, rapidKeys } from './rapid-filter-checks';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -100,6 +100,14 @@ try {
   await settled(page);
   assert(await hint('d: discard').isEnabled(), 'unstaged');
   assert(await hint('u: unstage').isDisabled());
+  await page.keyboard.press('G');
+  await hint('d: delete').waitFor();
+  await rapidKeys(page, '/', 'd');
+  assert.equal(await hint('y: confirm').count(), 0);
+  assert(await page.getByText('Filter: d', { exact: true }).isVisible());
+  await rapidKeys(page, 'Backspace', 'a', '.', 't', 'ArrowDown', 'Enter', 'd');
+  await page.getByText('Discard changes to a.txt?', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
   await page.keyboard.press('G');
   await hint('d: delete').waitFor();
   await page.keyboard.press('/');
