@@ -210,10 +210,19 @@ await context.addInitScript(() => {
     construct(target, args) {
       const socket: WebSocket = new (target as any)(...args);
       sockets.push(socket);
+      // Closed sockets stay listed, so drop the handlers that hold their terminals. The timer lets
+      // the app's own close handler run first.
+      socket.addEventListener('close', () =>
+        setTimeout(() => {
+          socket.onmessage = socket.onclose = socket.onerror = null;
+        }),
+      );
       const pane = /\/ws\/pane\/([^?]+)\?mirror=1/.exec(socket.url)?.[1];
       if (pane) {
         Object.defineProperty(socket, 'onmessage', {
-          set(handler: (event: MessageEvent) => void) {
+          get: () => onmessage.get!.call(socket),
+          set(handler: ((event: MessageEvent) => void) | null) {
+            if (!handler) return onmessage.set!.call(socket, null);
             onmessage.set!.call(socket, (event: MessageEvent) => {
               const held = typeof event.data === 'string' && event.data.includes('"current_size"') && holds.has(pane);
               if (!held) handler(event);
@@ -757,6 +766,12 @@ try {
   await settled(page);
   // absence: no later layout change.
   await page.waitForTimeout(300);
+  // Closed mirrors stay counted without keeping their terminals.
+  await waitForAsync(page, () =>
+    ((window as any).__sockets as WebSocket[])
+      .filter((socket) => socket.url.includes('mirror=1') && socket.readyState === WebSocket.CLOSED)
+      .every((socket) => !socket.onmessage && !socket.onclose && !socket.onerror),
+  );
   const reconnected = await stopWatching(page);
   assert.equal(reconnected.length, 1, `reconnect moved tiles: ${JSON.stringify(reconnected)}`);
 
@@ -1116,7 +1131,7 @@ try {
   await broadcast.waitFor({ state: 'hidden', timeout: 5000 });
 
   // The open session menu follows its trigger as a notification's row comes and goes.
-  // Without tiles, as each filter change remounts them and their WebAssembly memory can run out.
+  // Without tiles, as those that leave and return on each filter change remount.
   await page.getByRole('button', { name: 'Hide all', exact: true }).click();
   await tilesAre(0);
   const toastSpace = (reserved: boolean) =>
