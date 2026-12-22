@@ -368,6 +368,161 @@ try {
     }
   });
 
+  await step('touch drawer and scrolling page hints in both orientations', async () => {
+    const session = JSON.parse(await post('/api/sessions', { name: 'many' }));
+    for (let i = 1; i < 7; i++) await command(page, { type: 'create_window', session_id: session.id });
+    await post('/api/tasks', {
+      title: 'Phone draft', body: '', repo, implementer: { cli: 'claude', model: null, effort: null }, draft: true,
+    });
+    const phone = await browser.newPage({
+      hasTouch: true, viewport: PHONES[0], storageState: await context.storageState(), colorScheme: 'dark',
+    });
+    await phone.goto(url + '/sessions/many');
+    await phone.locator('[data-session-overflow]').waitFor();
+    await phone.evaluate(async (id) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const session = useStore.getState().allSessions.find((s: { id: string }) => s.id === id);
+      const places = session.windows.map(({ id }: { id: string }) => ({ kind: 'window', id }));
+      localStorage.setItem('oodi-recent', JSON.stringify(places));
+      window.dispatchEvent(new Event('oodi-recent'));
+    }, session.id);
+    await step('opening the drawer under the mouse keeps footer tooltips closed', async () => {
+      const mouse = await browser.newPage({
+        viewport: { width: 700, height: 800 }, storageState: await phone.context().storageState(),
+      });
+      await mouse.goto(url + '/s/many');
+      const sessionButton = mouse.getByRole('toolbar', { name: 'Terminal controls' })
+        .getByRole('button', { name: 'many', exact: true });
+      const nav = mouse.locator('dialog.btm-side-nav');
+      const cpu = nav.getByRole('img', { name: /^CPU:/ });
+      const quiet = async () => {
+        await cpu.waitFor();
+        await settled(mouse);
+        await mouse.waitForTimeout(400); // absence: past the tooltip's 200ms hover delay
+        assert.deepEqual(await mouse.getByRole('tooltip').allTextContents(), []);
+      };
+      await sessionButton.waitFor();
+      await mouse.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setTailscale({ state: 'error', message: 'tailscale is not running' });
+      });
+      await sessionButton.click();
+      await quiet();
+      const animations = nav.getByRole('button', { name: /animations/ });
+      assert(await animations.evaluate((el) => el.matches(':hover')), 'the drawer opened over the pointer');
+      for (const control of [
+        cpu, nav.getByRole('meter', { name: 'Memory' }), nav.getByRole('img', { name: /^Network:/ }),
+        nav.getByRole('button', { name: 'Tailnet: not serving' }), nav.getByRole('button', { name: 'Settings' }),
+        nav.getByRole('button', { name: 'Key bindings' }), nav.getByRole('button', { name: 'About oodi' }),
+      ]) {
+        const box = (await control.boundingBox())!;
+        await mouse.keyboard.press('Escape');
+        await nav.waitFor({ state: 'hidden' });
+        const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        await mouse.mouse.move(point.x, point.y);
+        await sessionButton.press('Enter');
+        await quiet();
+        assert(await control.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), point),
+          `pointer over ${control} at ${point.x}, ${point.y}`);
+      }
+      await mouse.mouse.move(600, 100);
+      await cpu.hover();
+      await mouse.getByRole('tooltip').filter({ hasText: /^CPU:/ }).waitFor();
+      await mouse.close();
+    });
+    const menu = phone.locator('[data-pages-view]').getByRole('button', { name: 'Menu', exact: true });
+    const drawer = phone.locator('dialog.btm-side-nav');
+    const landscape = { width: 844, height: 390 };
+    const hints = phone.locator('[data-page-hints]');
+    const lastHint = async (key: string, confirmation: RegExp) => {
+      const last = hints.locator('button').last();
+      await hints.getByRole('button', { name: key, exact: true }).waitFor();
+      await settled(phone);
+      assert.equal(await last.getAttribute('aria-label'), key);
+      const width = await hints.evaluate((el) => {
+        el.scrollLeft = el.scrollWidth;
+        return el.scrollLeft;
+      });
+      assert(width > 0, key);
+      assert.deepEqual(await cutText(hints.locator(':scope > :last-child')), []);
+      assert(await hit(last), key);
+      await last.tap();
+      const prompt = phone.getByRole('alertdialog', { name: confirmation });
+      await prompt.getByRole('button', { name: 'Back', exact: true }).tap();
+      await prompt.waitFor({ state: 'hidden' });
+    };
+    const hit = (target: Locator) => target.evaluate((el) => {
+      const { left, top, width, height } = el.getBoundingClientRect();
+      return [1, height / 2, height - 1].every((y) => el.contains(document.elementFromPoint(left + width / 2, top + y)));
+    });
+    await menu.tap();
+    await drawer.waitFor();
+    await settled(phone);
+    assert(await drawer.evaluate((el) => el.contains(document.activeElement)));
+    const appearance = drawer.getByRole('button', { name: /^Appearance:/ });
+    const tooltip = phone.getByRole('tooltip').filter({ hasText: 'Appearance' });
+    assert.equal(await tooltip.count(), 0);
+    // A tap with no prior pointer movement must still reveal the reading.
+    const cpu = drawer.getByRole('img', { name: /^CPU:/ });
+    const reading = phone.getByRole('tooltip').filter({ hasText: /^CPU:/ });
+    await cpu.tap();
+    await reading.waitFor();
+    await cpu.tap();
+    await reading.waitFor({ state: 'hidden' });
+    const box = (await appearance.boundingBox())!;
+    await drawer.getByRole('button', { name: 'Close navigation' }).tap();
+    await drawer.waitFor({ state: 'hidden' });
+    // A stationary mouse gets a synthetic enter when the drawer opens under it.
+    await phone.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await menu.press('Enter');
+    await appearance.waitFor();
+    await settled(phone);
+    await phone.waitForTimeout(400); // absence: past the tooltip's 200ms hover delay
+    assert.equal(await tooltip.count(), 0);
+    await drawer.locator('[data-recent-item]').last().focus();
+    await phone.keyboard.press('Tab');
+    await tooltip.waitFor();
+    assert(await appearance.evaluate((el) => el === document.activeElement));
+    await phone.keyboard.press('Escape');
+    await tooltip.waitFor({ state: 'hidden' });
+    await phone.keyboard.press('Escape');
+    await drawer.waitFor({ state: 'hidden' });
+    await waitForAsync(phone, () => document.activeElement?.getAttribute('aria-label') === 'Menu');
+    await lastHint('x: kill', /Kill session/);
+    await phone.setViewportSize(landscape);
+    await menu.tap();
+    const rows = drawer.locator('[data-recent-item]');
+    await rows.nth(6).waitFor();
+    await settled(phone);
+    assert(await hit(rows.first()), 'first Recent link on opening');
+    assert(await hit(rows.last()), 'seventh Recent link on opening');
+    await phone.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      for (const message of ['First', 'Second']) useStore.getState().showToast(message, 'error');
+    });
+    const dismiss = drawer.locator('[data-btm-dismiss-all]').getByRole('button');
+    await dismiss.waitFor();
+    await settled(phone);
+    assert(await hit(rows.first()), 'first Recent link below notifications');
+    await dismiss.tap();
+    await dismiss.waitFor({ state: 'hidden' });
+    await phone.setViewportSize({ width: 844, height: 280 });
+    await settled(phone);
+    await rows.last().focus();
+    await settled(phone);
+    assert(await hit(rows.last()), 'focused Recent link');
+    for (const size of [PHONES[0], { width: 844, height: 280 }, { width: 599, height: 390 }, landscape]) {
+      await phone.setViewportSize(size);
+      await settled(phone);
+      assert(await rows.last().evaluate((el) => el === document.activeElement));
+      assert(await hit(rows.last()), `focused Recent link at ${size.width}×${size.height}`);
+    }
+    await drawer.locator('[data-nav-page="tasks"]').tap();
+    await phone.waitForURL(/\/tasks$/);
+    await lastHint('d: delete', /Delete draft/);
+    await phone.close();
+  });
+
   assert.deepEqual(errors, []);
   console.log('PASS Usage, the process viewer, and Git mode fit phones');
 } finally {
