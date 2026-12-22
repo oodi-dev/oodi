@@ -1129,7 +1129,7 @@ try {
       reserved,
       15_000,
     );
-  // One snapshot, once two frames agree: the trigger, the menu and what a press on All sessions would hit.
+  // One snapshot after animations settle: the trigger, the menu and what a press on All sessions would hit.
   const menuLayout = async () => {
     await settled(page);
     return page.evaluate(() => {
@@ -1218,16 +1218,17 @@ try {
       await sessionMenu.click();
       // Off the notification, which hovering holds.
       await page.mouse.move(viewport.width - 5, viewport.height - 5);
-      const all = page.getByRole('option', { name: optionName('All sessions') });
+      // A capped list opens at the chosen session. Scroll it only here, so a later change can't be masked.
+      await page.getByRole('option', { name: optionName('All sessions') }).evaluate((option) => {
+        option.closest('[role="listbox"]')!.scrollTop = 0;
+      });
       if (change === 'open') {
-        await all.scrollIntoViewIfNeeded();
         expectReachable(await menuLayout(), `${state}, notified`);
         // An update restarts the card's normal timer. Wait it out once.
         if (viewport.height === 900) await toast(false);
         else await dismissToast();
       }
       await toastSpace(false);
-      await all.scrollIntoViewIfNeeded();
       const cleared = await menuLayout();
       expectReachable(cleared, `${state}, cleared`);
       assert(closed.y - cleared.page > 20, `${state}: the row stayed reserved`);
@@ -1236,7 +1237,6 @@ try {
       if (change === 'open') {
         await toast(true);
         await toastSpace(true);
-        await all.scrollIntoViewIfNeeded();
         const again = await menuLayout();
         expectReachable(again, `${state}, notified again`);
         assert(again.page - cleared.page > 20, `${state}: no row was reserved`);
@@ -1256,6 +1256,7 @@ try {
       await broadcast.waitFor({ state: 'hidden', timeout: 5000 });
     }
   }
+  await page.evaluate(() => (window as any).__menuObserver.disconnect());
   await page.setViewportSize({ width: 1440, height: 900 });
   // Keys work in the moved menu too: Escape returns to the trigger, and Enter picks the option.
   const menuState = (open: boolean) =>
