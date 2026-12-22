@@ -101,6 +101,8 @@ function PressableKey({
   label,
   onPress,
   disabled,
+  expanded,
+  controls,
   isBare = false,
   children,
 }: {
@@ -109,6 +111,8 @@ function PressableKey({
   onPress: (keys: string) => void;
   /** A key cap without its label, padded on touch screens for a larger target. */
   disabled?: boolean;
+  expanded?: boolean;
+  controls?: string;
   isBare?: boolean;
   children: ReactNode;
 }) {
@@ -117,6 +121,8 @@ function PressableKey({
       type="button"
       disabled={disabled}
       tabIndex={-1}
+      aria-expanded={expanded}
+      aria-controls={controls}
       aria-label={typeof label === 'string' ? `${keys}: ${label}` : keys}
       className={clsx(
         'flex flex-none cursor-pointer items-center gap-1 rounded-sm py-1 hover:bg-overlay-hover pointer-coarse:py-1.5',
@@ -136,7 +142,19 @@ function PressableKey({
 }
 
 /** Compact key-cap hint for overlay footers. With `onPress`, tapping a key presses it. */
-export function KeyHint({ keys, label, onPress, disabled }: Hint & { onPress?: (keys: string) => void }) {
+export function KeyHint({
+  keys,
+  label,
+  onPress,
+  disabled,
+  expanded,
+  controls,
+}: Hint & {
+  onPress?: (keys: string) => void;
+  /** For a single key that shows and hides the element with ID `controls`. */
+  expanded?: boolean;
+  controls?: string;
+}) {
   const text =
     typeof label === 'string' ? (
       <Text size="sm" color="secondary">
@@ -148,7 +166,14 @@ export function KeyHint({ keys, label, onPress, disabled }: Hint & { onPress?: (
   // A single key takes its label along, for a larger target.
   if (onPress && keys.length === 1)
     return (
-      <PressableKey keys={keys[0]} label={label} disabled={disabled} onPress={onPress}>
+      <PressableKey
+        keys={keys[0]}
+        label={label}
+        disabled={disabled}
+        expanded={expanded}
+        controls={controls}
+        onPress={onPress}
+      >
         <KeyCap keys={keys[0]} />
         {text}
       </PressableKey>

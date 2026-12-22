@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { checkPickerSelection, command, focusName, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { checkPickerSelection, command, focusName, launchBrowser, poll, setColorScheme, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import type { Locator } from 'playwright';
 import type { SessionSnapshot } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -258,6 +259,182 @@ try {
     await page.keyboard.press('Enter');
     await dialog.waitFor({ state: 'detached' });
     await page.waitForURL(`${url}/tasks/${bar}`);
+  });
+
+  await step('Filter by type explains the prefixes from the keyboard', async () => {
+    await openGoTo();
+    const toggle = dialog.getByRole('button', { name: 'ctrl+/: Filter by type', exact: true });
+    const help = dialog.locator('[data-go-to-help]');
+    const expectHelp = async (shown: boolean) => {
+      await settled(page);
+      assert.equal(await toggle.getAttribute('aria-expanded'), String(shown));
+      assert.equal((await help.textContent()) !== '', shown);
+      assert(await input.evaluate((el) => el === document.activeElement), 'focus left the query field');
+    };
+    await expectHelp(false);
+    await type('navigation');
+    await page.keyboard.press('ArrowDown');
+    await settled(page);
+    const before = await selected();
+    assert.equal(before.length, 1);
+    await page.keyboard.press('Control+/');
+    await expectHelp(true);
+    assert.equal(await toggle.getAttribute('aria-controls'), await help.getAttribute('id'));
+    const text = (await help.innerText()).replace(/\s+/g, ' ');
+    assert.match(text, /with one of these letters, then Space\. For example, t nav finds tasks matching “nav”\./);
+    assert.match(text, /e epics t tasks w workspaces s sessions and windows p panes$/);
+    // Pressing its text keeps the field focused, and the query and selection stay.
+    await help.getByText('Start your search', { exact: false }).click();
+    await expectHelp(true);
+    assert.equal(await input.inputValue(), 'navigation');
+    assert.deepEqual(await selected(), before);
+    await toggle.click();
+    await expectHelp(false);
+    await toggle.click();
+    await expectHelp(true);
+    await page.keyboard.press('Control+/');
+    await expectHelp(false);
+    assert.equal(await input.inputValue(), 'navigation');
+    assert.deepEqual(await selected(), before);
+
+    // The example works as shown, with the help still open.
+    await page.keyboard.press('Control+/');
+    await type('t nav');
+    await expectHelp(true);
+    assert.equal(await context(), 'tasks');
+    assert.deepEqual(await rows(), [`task:${frame}`]);
+    for (const [prefix, name] of [['e', 'epics'], ['w', 'workspaces'], ['s', 'sessions'], ['p', 'panes']]) {
+      await type(`${prefix} `);
+      assert.equal(await context(), name);
+    }
+    // Escape still closes Go to at once, and it reopens without the help.
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await openGoTo();
+    await expectHelp(false);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+  });
+
+  await step('the footer lines up and wraps, with Backspace and the help shown', async () => {
+    // One snapshot: labels line up with their caps and each other, nothing is cut, and results keep room.
+    const measure = (palette: Locator) =>
+      palette.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const footer = el.querySelector('[data-go-to-hints]')!.parentElement!;
+        const help = el.querySelector('[data-go-to-help]')!;
+        const top = el.querySelector('[role="combobox"]')!.getBoundingClientRect().bottom;
+        const bottom = footer.getBoundingClientRect().top;
+        const current = el.querySelector('[role="option"][data-highlighted]')!.getBoundingClientRect();
+        const hints = [...el.querySelectorAll('[data-go-to-hints] > button')].map((hint) => {
+          const label = hint.lastElementChild!;
+          const l = label.getBoundingClientRect();
+          const cap = hint.firstElementChild!.getBoundingClientRect();
+          const { fontSize, fontFamily, color } = getComputedStyle(label);
+          return {
+            row: Math.round(hint.getBoundingClientRect().top),
+            label: l.top + l.height / 2,
+            cap: cap.top + cap.height / 2,
+            font: `${fontSize} ${fontFamily} ${color}`,
+          };
+        });
+        const pieces = [...footer.querySelectorAll('kbd, button')].map((e) => e.getBoundingClientRect());
+        return {
+          hints,
+          results: bottom - top,
+          footer: footer.getBoundingClientRect().height,
+          currentShown: current.top >= top && current.bottom <= bottom + 0.5,
+          helpCut: help.scrollHeight - help.clientHeight,
+          inside:
+            pieces.every((r) => r.left >= box.left && r.right <= box.right) &&
+            hints.every((h) => h.label > bottom && h.label < box.bottom),
+          scrolls: el.scrollWidth > el.clientWidth || footer.scrollWidth > footer.clientWidth,
+        };
+      });
+    const expectFit = async (palette: Locator, what: string, hintCount: number) => {
+      await settled(palette.page());
+      const fit = await measure(palette);
+      what += `: ${JSON.stringify(fit)}`;
+      assert.equal(fit.hints.length, hintCount, what);
+      assert.equal(new Set(fit.hints.map((h) => h.font)).size, 1, what);
+      for (const hint of fit.hints) {
+        assert(Math.abs(hint.label - hint.cap) <= 1, what);
+        const row = fit.hints.filter((other) => other.row === hint.row);
+        assert(row.every((other) => Math.abs(hint.label - other.label) <= 0.5), what);
+      }
+      assert(fit.inside && !fit.scrolls && fit.currentShown, what);
+      return { ...fit, what };
+    };
+    for (const colorScheme of ['dark', 'light'] as const) {
+      await setColorScheme(page, colorScheme);
+      for (const [width, height, lines] of [[1280, 800, 1], [600, 800, 2], [320, 568, 3]]) {
+        await page.setViewportSize({ width, height });
+        await openGoTo();
+        await type('e ');
+        // Into the epic, where the empty field adds Backspace's hint.
+        await page.keyboard.press('Tab');
+        await dialog.getByRole('button', { name: 'backspace: every level', exact: true }).waitFor();
+        for (const help of [false, true]) {
+          if (help) await page.keyboard.press('Control+/');
+          const fit = await expectFit(dialog, `${colorScheme} ${width}×${height}, help ${help}`, 6);
+          assert.equal(new Set(fit.hints.map((h) => h.row)).size, lines, fit.what);
+          assert(fit.helpCut <= 0 && fit.results >= 150, fit.what);
+        }
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'detached' });
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // A touch screen, then with the room an open keyboard leaves.
+    const context = await browser.newContext({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
+    const phone = await context.newPage();
+    phone.on('pageerror', (error) => errors.push(error.message));
+    await phone.goto(url);
+    await phone.getByLabel('Access token').fill(token);
+    await phone.getByRole('button', { name: 'Connect', exact: true }).tap();
+    await waitForAsync(phone, async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore.getState().allSessions.length >= 3;
+    });
+    const palette = phone.getByRole('dialog', { name: 'Go to', exact: true });
+    const field = palette.getByRole('combobox', { name: 'Go to' });
+    const toggle = palette.getByRole('button', { name: 'ctrl+/: Filter by type', exact: true });
+    await phone.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().setGoToOpen(true);
+    });
+    await palette.waitFor();
+    await field.fill('s ');
+    await settled(phone);
+    const options = palette.getByRole('option');
+    const last = (await options.count()) - 1;
+    assert(last >= 5, `only ${last + 1} rows`);
+    for (const height of [664, 380]) {
+      await phone.setViewportSize({ width: 390, height });
+      await settled(phone);
+      // The last row, which opening the help would cover.
+      await field.press('ArrowUp');
+      if ((await options.nth(last).getAttribute('data-highlighted')) === null) {
+        for (let i = 0; i <= last; i++) {
+          await field.press('ArrowDown');
+          await settled(phone);
+          if ((await options.nth(last).getAttribute('data-highlighted')) !== null) break;
+        }
+      }
+      const row = await field.getAttribute('aria-activedescendant');
+      for (const shown of [true, false]) {
+        await toggle.tap();
+        await settled(phone);
+        assert.equal(await toggle.getAttribute('aria-expanded'), String(shown));
+        const fit = await expectFit(palette, `touch 390×${height}, help ${shown}`, 5);
+        assert(fit.results >= 60, fit.what);
+        assert.equal(await field.inputValue(), 's ');
+        assert.equal(await field.getAttribute('aria-activedescendant'), row);
+        assert(await field.evaluate((el) => el === document.activeElement), 'the tap took focus from the field');
+      }
+    }
+    await context.close();
   });
 
   await step('Tab lists children, Shift+Tab the parent’s level, and Enter opens a pane', async () => {

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   CommandPalette,
@@ -23,6 +23,7 @@ import {
   parseQuery,
   childScope,
   KIND_NAMES,
+  KIND_PREFIXES,
   type GoToData,
   type GoToResult,
   type GoToScope,
@@ -55,6 +56,14 @@ const KIND_MAX_NARROW = 9;
 
 // The palette's fixed height keeps the input still while results change.
 const PALETTE_HEIGHT = 'min(480px, calc(var(--btm-viewport-height, 100dvh) - 2rem))';
+
+const HELP_KEY = 'ctrl+/';
+
+/** Wrapped hints stay close together. */
+const HINT_ROWS = { rowGap: 'var(--spacing-1)' };
+
+/** Above a phone's keyboard, the help scrolls rather than push out the results. */
+const HELP_SIZE = { maxHeight: 'max(2.75rem, calc(var(--btm-viewport-height, 100dvh) - 16rem))' };
 
 /**
  * Go to (prefix + s): one fuzzy search over epics, tasks, workspaces, sessions, windows, and agent panes.
@@ -98,6 +107,12 @@ function GoToPalette({ send }: Props) {
 
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<GoToScope>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const helpId = useId();
+  // The help takes room from the list: keep the selected row in view.
+  useLayoutEffect(() => {
+    dialogRef.current?.querySelector('[role="option"][data-highlighted]')?.scrollIntoView({ block: 'nearest' });
+  }, [helpOpen]);
   // What to select once the list for the next query or scope shows: the current place on opening, as Recent has it.
   const [select] = useState<{ current: string | null }>(() => {
     return { current: current.selected ? entryId(current.selected) : null };
@@ -153,6 +168,7 @@ function GoToPalette({ send }: Props) {
             setQuery(value);
           }}
           onLeave={() => scope && changeScope(null, null)}
+          onHelp={() => setHelpOpen((shown) => !shown)}
           onTab={(item, shift) => {
             const place = item?.result.entry.step.place ?? scopePlace(scope);
             if (!place) return;
@@ -185,13 +201,30 @@ function GoToPalette({ send }: Props) {
         )
       }
       footer={
-        <CommandPaletteFooter>
-          <HStack gap={4} wrap="wrap" data-go-to-hints>
+        // Pressing the footer's text keeps focus (and an open keyboard) in the field.
+        <CommandPaletteFooter onMouseDown={(event) => event.preventDefault()}>
+          {/* Above the hints, so its own stays put. Mounted while empty, to be announced. */}
+          <div
+            id={helpId}
+            role="status"
+            className={helpOpen ? 'w-full overflow-y-auto' : 'sr-only'}
+            style={HELP_SIZE}
+            data-go-to-help
+          >
+            {helpOpen && <PrefixHelp />}
+          </div>
+          <HStack gap={4} wrap="wrap" style={HINT_ROWS} data-go-to-hints>
             <KeyHint keys={['enter']} label="open" onPress={pressHint} />
             <KeyHint keys={['tab']} label="children" onPress={pressHint} />
             <KeyHint keys={['shift+tab']} label="parent" onPress={pressHint} />
             {scope && !query && <KeyHint keys={['backspace']} label="every level" onPress={pressHint} />}
-            {!narrow && <Text color="secondary">e t w s p, then a space: one kind</Text>}
+            <KeyHint
+              keys={[HELP_KEY]}
+              label="Filter by type"
+              onPress={pressHint}
+              expanded={helpOpen}
+              controls={helpId}
+            />
             <KeyHint keys={['esc']} label="close" onPress={pressHint} />
           </HStack>
         </CommandPaletteFooter>
@@ -205,6 +238,30 @@ function GoToPalette({ send }: Props) {
       }}
       renderItem={(item) => <ResultRow result={item.result} narrow={narrow} kindWidth={kindWidth} />}
     />
+  );
+}
+
+/** How to filter by type: one letter and a space. */
+function PrefixHelp() {
+  return (
+    <VStack gap={1}>
+      <Text size="sm" color="secondary">
+        Start your search with one of these letters, then Space. For example,{' '}
+        <Text type="inherit" color="primary" className="btm-mono whitespace-nowrap">
+          t nav
+        </Text>{' '}
+        finds tasks matching “nav”.
+      </Text>
+      <HStack gap={4} wrap="wrap" style={HINT_ROWS}>
+        {Object.entries(KIND_PREFIXES).map(([letter, kind]) => (
+          <KeyHint
+            key={letter}
+            keys={[letter]}
+            label={kind === 'session' ? 'sessions and windows' : KIND_NAMES[kind]}
+          />
+        ))}
+      </HStack>
+    </VStack>
   );
 }
 
@@ -230,6 +287,7 @@ function TrackedInput({
   context,
   onQuery,
   onLeave,
+  onHelp,
   onTab,
 }: {
   items: GoToItem[];
@@ -240,6 +298,8 @@ function TrackedInput({
   onQuery: (value: string) => void;
   /** Backspace in an empty field: back from a level to every level. */
   onLeave: () => void;
+  /** Ctrl+/: show or hide how to filter by type. */
+  onHelp: () => void;
   onTab: (item: GoToItem | null, shift: boolean) => void;
 }) {
   const palette = useCommandPaletteContext()!;
@@ -310,6 +370,11 @@ function TrackedInput({
         if (event.key === 'Tab') {
           event.preventDefault();
           onTab(highlightedItem(), event.shiftKey);
+          return;
+        }
+        if (event.ctrlKey && event.key === '/') {
+          event.preventDefault();
+          if (!event.repeat) onHelp();
           return;
         }
         const count = palette.selectableItems.length;
