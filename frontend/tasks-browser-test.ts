@@ -1973,16 +1973,47 @@ try {
     }, route);
     await finishedRows.first().waitFor();
   };
-  // Back from a link keeps the rows shown.
-  const lateLink = finishedRows.nth(35).locator('[data-reference]');
-  await lateLink.focus();
-  await page.keyboard.press('Enter');
-  await page.waitForURL(/\/epics\/\d+$/);
+  // Activate Show more without scrolling it into the observer's range.
+  await openTasks('/tasks');
+  await showMoreFinished.dispatchEvent('click');
+  await settled(page);
+  assert.equal(await finishedRows.count(), 40);
+  const lateRow = finishedRows.nth(25);
+  const lateId = await lateRow.getAttribute('data-task-row');
+  await lateRow.locator('[data-reference]').click();
+  await page.waitForURL(`**/epics/${manyEpic}`);
+  const expectExpanded = async () => {
+    await page.goBack();
+    await settled(page);
+    assert.equal(new URL(page.url()).pathname, '/tasks');
+    assert.equal(await finishedRows.count(), 40);
+    assert(await focusMatches(page, `[data-task-row="${lateId}"] [data-reference]`));
+  };
+  await expectExpanded();
+  await page.goForward();
+  await settled(page);
+  assert.equal(new URL(page.url()).pathname, `/epics/${manyEpic}`);
+  await expectExpanded();
+  await pressKey(page, 'ArrowLeft');
+  assert(await focusMatches(page, `[data-task-row="${lateId}"] button`));
+  // Removing the association leaves the same row as the keyboard target.
+  await page.goForward();
+  await settled(page);
+  const changeEpic = async (epic: number | null) => {
+    await page.evaluate(async ({ lateId, epic }) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const state = useStore.getState();
+      state.setTasks(state.tasks.map((task: Task) => String(task.id) === lateId ? { ...task, epic } : task));
+    }, { lateId, epic });
+    await settled(page);
+  };
+  await changeEpic(null);
   await page.goBack();
-  await waitForAsync(page, async () => {
-    const rows = [...document.querySelectorAll('[data-task-group="finished"] [data-task-row]')];
-    return rows.length >= 40 && rows[35].contains(document.activeElement);
-  });
+  await settled(page);
+  assert(await focusMatches(page, `[data-task-row="${lateId}"] button`));
+  await pressKey(page, 'Enter');
+  assert.equal(new URL(page.url()).pathname, `/tasks/${lateId}`);
+  await changeEpic(manyEpic);
   // Down from the last rendered finished task renders the next batch and moves into it.
   const finishedIds = (await tasks(page))
     .filter((t) => t.phase === 'done' || t.phase === 'canceled')

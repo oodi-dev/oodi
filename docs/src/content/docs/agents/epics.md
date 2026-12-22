@@ -62,7 +62,10 @@ from.
 The Tasks page lists tasks with an `E3` badge for their epic, which opens the
 epic on the Epics page, and its filter matches `E3` too. When an epic in the
 list needs you, its count opens **Needs you** with just its tasks and its
-planner's request. Your browser's Back returns to the list as you left it.
+planner's request. Use Back and Forward to revisit a filtered list.
+Each time you return, the browser tab restores your filter and puts focus
+back on the link or, if the link disappeared, its row. Reloading clears
+these saved positions.
 
 Select an epic to show its page (`/epics/3`):
 

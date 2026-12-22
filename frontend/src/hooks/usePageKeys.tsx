@@ -25,7 +25,7 @@ import {
   type PageHint,
   type PageKeyTable,
 } from '../lib/pageKeys';
-import type { FocusTarget, PageReturn } from '../lib/pageReturn';
+import { findFocusTarget, focusTargetOf, type FocusTarget, type PageReturn } from '../lib/pageReturn';
 
 /** A page's keys as the pages take them: its handler and its footer hints. */
 export interface ShownPageKeys {
@@ -55,8 +55,28 @@ export function usePageKeysHost(): PageKeysHost | null {
   return useContext(PageKeysContext);
 }
 
+/** A live update can move a focused reference to another group or remove its link. */
+export function useReferenceFocus(root: RefObject<HTMLElement | null>) {
+  const last = useRef<{ link: HTMLElement; target: FocusTarget } | null>(null);
+  useLayoutEffect(() => {
+    const was = last.current;
+    if (!was || !root.current) return;
+    const active = document.activeElement;
+    const removed = active === document.body && !was.link.isConnected;
+    const changed = active === was.link && was.link.getAttribute('href') !== was.target.href;
+    if (active === was.link && !changed) return;
+    last.current = null;
+    if (removed || changed) findFocusTarget(root.current, was.target)?.focus();
+  });
+  return useCallback((element: Element | null) => {
+    const link = element?.closest<HTMLElement>(REFERENCE);
+    if (element && link !== last.current?.link) last.current = link ? { link, target: focusTargetOf(link) } : null;
+  }, []);
+}
+
 /** The focused section of a page whose list and detail can replace each other. */
 export function usePageFocus(root: RefObject<HTMLElement | null>, showList: boolean, showDetail: boolean) {
+  const trackReference = useReferenceFocus(root);
   const host = usePageKeysHost();
   const [section, setSection] = useState<string | null>(null);
   const [inFilter, setInFilter] = useState(false);
@@ -67,6 +87,7 @@ export function usePageFocus(root: RefObject<HTMLElement | null>, showList: bool
     // Dialogs keep the section that opened them.
     if (el?.closest(DIALOGS)) return;
     const target = el && root.current?.contains(el) ? el : null;
+    trackReference(target);
     const name = target ? (sectionOf(target)?.dataset.pageSection ?? null) : null;
     const filter = !!target?.matches(`${FILTER_FIELD} input`);
     const editorBar = !!target?.closest('[data-epic-editor]') && !target.closest('[data-page-editor]');

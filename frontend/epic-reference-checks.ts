@@ -170,6 +170,15 @@ export async function checkReferences(page: Page, { url, repo, agents, rest }: S
     await settled(page);
     await expectCounted(page);
 
+    assert.equal(at(), `/needs-you?filter=E${epic}`);
+    await back();
+    assert.equal(at(), from);
+    assert.equal(await filter.inputValue(), 'Linked');
+    assert(await hasFocus(count));
+    await pressKey(page, 'Enter');
+    assert.equal(at(), `/needs-you?filter=E${epic}`);
+    await expectCounted(page);
+
     // Its details keep the address's filter; elsewhere the user's own one returns.
     await list.locator(`[data-task-row="${lost}"] button`).click();
     await settled(page);
@@ -185,6 +194,26 @@ export async function checkReferences(page: Page, { url, repo, agents, rest }: S
     await expectCounted(page);
     await go('/tasks');
     assert.equal(await filter.inputValue(), 'own', 'the link replaced the filter on Tasks');
+
+    // Revisit a linked entry after changing the personal query elsewhere.
+    await go(`/needs-you?filter=E${epic}`);
+    await badge(asking).click();
+    await page.waitForURL(`**/epics/${epic}`);
+    await go('/tasks');
+    await filter.fill('newer');
+    await back();
+    await back();
+    await expectCounted(page);
+    assert(await hasFocus(badge(asking)));
+    await page.goForward();
+    await settled(page);
+    assert.equal(at(), `/epics/${epic}`);
+    await back();
+    assert.equal(at(), `/needs-you?filter=E${epic}`);
+    await expectCounted(page);
+    assert(await hasFocus(badge(asking)));
+    await go('/tasks');
+    assert.equal(await filter.inputValue(), 'newer');
     await filter.fill('');
     await go(`/needs-you?filter=E${epic}`);
     await expectCounted(page);
@@ -228,10 +257,38 @@ export async function checkReferences(page: Page, { url, repo, agents, rest }: S
     await badge(asking).click();
     await settled(page);
     assert.equal(at(), `/epics/${epic}`);
+    await filter.fill('Linked');
+    await count.click();
+    await settled(page);
+    const expectEpic = async (query: string) => {
+      assert.equal(at(), `/epics/${epic}`);
+      assert.equal(await filter.inputValue(), query);
+      assert(await list.locator(`[data-epic-row="${epic}"][data-page-section-focus]`).isVisible());
+      assert(await hasFocus(count));
+    };
     await back();
-    assert.equal(at(), `/tasks/${lost}`);
-    assert.equal(await filter.inputValue(), `E${epic}`);
-    assert(await hasFocus(badge(asking)));
+    await expectEpic('Linked');
+    await filter.fill('references');
+    await settled(page);
+    assert(await hasFocus(filter));
+    const expectTask = async () => {
+      assert.equal(at(), `/tasks/${lost}`);
+      assert.equal(await filter.inputValue(), `E${epic}`);
+      assert(await list.locator(`[data-task-row="${lost}"][data-page-section-focus]`).isVisible());
+      assert(await hasFocus(badge(asking)));
+    };
+    await back();
+    await expectTask();
+    await page.goForward();
+    await settled(page);
+    await expectEpic('references');
+    // A new entry can keep the same list mounted.
+    await go('/epics');
+    await filter.fill('no matches');
+    await back();
+    await expectEpic('references');
+    await back();
+    await expectTask();
     await pressKey(page, 'Enter');
     await settled(page);
     assert.equal(at(), `/epics/${epic}`);
@@ -354,7 +411,18 @@ export async function checkReferences(page: Page, { url, repo, agents, rest }: S
         await phone.setViewportSize({ width, height: 800 });
         await phone.goto(`${url}${route}`);
         const link = phone.locator(`[data-page-section="list"] ${selector}`);
+        await link.waitFor();
+        await settled(phone);
         await phone.locator('[data-page-filter] input').fill(query);
+        await settled(phone);
+        const cursor = phone.locator('[data-task-row][data-page-section-focus]');
+        let selected: string | null = null;
+        if (route === '/tasks') {
+          await pressKey(phone, 'Tab');
+          await pressKey(phone, 'ArrowDown');
+          assert(await focusMatches(phone, '[data-task-row][data-page-section-focus] button'));
+          selected = await cursor.getAttribute('data-task-row');
+        }
         await link.scrollIntoViewIfNeeded();
         await settled(phone);
         const box = (await link.boundingBox())!;
@@ -370,9 +438,21 @@ export async function checkReferences(page: Page, { url, repo, agents, rest }: S
         await settled(phone);
         await phone.goBack();
         await settled(phone);
+        assert(await hasFocus(link));
+        await phone.goForward();
+        await settled(phone);
+        assert.equal(phone.url(), `${url}${target}`);
+        await phone.goBack();
+        await settled(phone);
         assert.equal(new URL(phone.url()).pathname, route);
         assert.equal(await phone.locator('[data-page-filter] input').inputValue(), query);
+        if (selected) {
+          assert(await cursor.isVisible());
+          assert.equal(await cursor.getAttribute('data-task-row'), selected);
+        }
         assert(await hasFocus(link), `${width}px ${route}: focus after Back`);
+        await pressKey(phone, 'Enter');
+        assert.equal(phone.url(), `${url}${target}`);
       }
     await phone.close();
   });

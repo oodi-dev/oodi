@@ -107,7 +107,7 @@ import { AddReviewDialog } from './AddReviewDialog';
 import { DependencyList, DependencyPicker } from './DependencyPicker';
 import { STAGE_ICONS } from './stageIcons';
 import { TaskTimeline, TaskTimelineRow, useTimeMode, type TimelineKeys, type TimelineNav } from './TaskTimeline';
-import { usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
+import { usePageKeys, usePageKeysHost, useReferenceFocus } from '../../hooks/usePageKeys';
 import {
   controlStep,
   focusedRow,
@@ -531,6 +531,7 @@ export function TasksView({
   const foldedSelection = selectedGroup && folded.has(selectedGroup) ? selectedGroup : null;
 
   const rootRef = useRef<HTMLDivElement>(null);
+  const trackReference = useReferenceFocus(rootRef);
   const [inAgent, setInAgent] = useState(false);
   const [inReference, setInReference] = useState(false);
   // The task whose list or timeline row has focus, and the group whose header has it.
@@ -546,6 +547,7 @@ export function TasksView({
     const update = (el: Element | null) => {
       const root = rootRef.current;
       const inside = !!el && !!root?.contains(el);
+      trackReference(inside ? el : null);
       toolbarFocus.current = el?.closest(`${PAGE_FILTERS}, ${LAYOUT_SWITCH}`) ? el : null;
       // A dialog over the page (a confirmation, Add review) keeps the section, so its confirmation stays open.
       if (el?.closest('dialog, [role="dialog"], [role="alertdialog"]')) return;
@@ -590,7 +592,7 @@ export function TasksView({
       document.removeEventListener('focusin', focusIn);
       document.removeEventListener('focusout', focusOut);
     };
-  }, []);
+  }, [trackReference]);
 
   const sectionNamed = (name: string) =>
     rootRef.current?.querySelector<HTMLElement>(`[data-page-section="${name}"]`) ?? null;

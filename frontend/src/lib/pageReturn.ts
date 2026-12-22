@@ -31,6 +31,27 @@ export interface FocusTarget {
   href: string | null;
 }
 
+interface Entry {
+  query: TaskQuery;
+  state: PageReturn;
+  focus: FocusTarget;
+}
+
+/** Router keys distinguish visits to the same URL. Replaced entries can become unreachable. */
+export class PageReturns {
+  private entries = new Map<string, Entry>();
+
+  get(key: string) {
+    return this.entries.get(key);
+  }
+
+  set(key: string, entry: Entry) {
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    if (this.entries.size > 50) this.entries.delete(this.entries.keys().next().value!);
+  }
+}
+
 const ROWS = ['data-task-row', 'data-timeline-row', 'data-workspace-row', 'data-epic-row'];
 
 export function focusTargetOf(link: HTMLElement): FocusTarget {
@@ -47,5 +68,8 @@ export function findFocusTarget(root: HTMLElement, { section, row, href }: Focus
   const scope = section ? root.querySelector<HTMLElement>(`[data-page-section="${section}"]`) : root;
   const at = row ? scope?.querySelector<HTMLElement>(row) : scope;
   const link = href && at?.querySelector<HTMLElement>(`a[href="${CSS.escape(href)}"]`);
-  return link || (row && at?.querySelector<HTMLElement>('button')) || null;
+  if (link) return link;
+  if (row && at) return at.querySelector<HTMLElement>('button');
+  // Without the original row, Enter must not activate another item's preview.
+  return row && section === 'list' ? root.querySelector<HTMLElement>('[data-page-filter] input') : null;
 }

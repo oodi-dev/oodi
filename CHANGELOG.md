@@ -90,6 +90,11 @@ actions, saved state, and API types can change in any release.
   limits load, so a click or tap still reaches the selected option
   ([#599](https://github.com/oodi-dev/oodi/pull/599)).
 
+- Back and Forward restore the filter, selection and link focus on repeated
+  visits to Tasks, Needs you, Epics and Workspaces, including finished tasks
+  revealed with **Show more**
+  ([T382](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A382-page-history)).
+
 - The session menu in **Live agents** opens below its button and stays
   beside it when a notification appears or expires
   ([#597](https://github.com/oodi-dev/oodi/pull/597)).

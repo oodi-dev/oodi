@@ -9,7 +9,6 @@ import { layerTakesEscape } from '../../lib/layerEscape';
 import { NARROW_QUERY } from '../../lib/touch';
 import { NEW_KINDS, NEW_LABELS, type NewKind, type NewRequest } from '../../lib/newItem';
 import type { ClientMessage } from '../../protocol/messages';
-import { useStore } from '../../state/store';
 import { NewTaskForm } from './NewTaskDialog';
 import { NewEpicForm } from './NewEpicForm';
 import { NewWorkspaceForm } from './NewWorkspaceForm';
@@ -27,29 +26,12 @@ interface Props {
   onWorkspaceCreated: (id: number) => void;
 }
 
-/** Counts changes of the member this page is signed in as, which a reconnect can bring without a reload. */
-function useAccountChanges(): number {
-  const me = useStore((s) => s.teamMe);
-  const id = me && (me.id ?? 'token');
-  const [known, setKnown] = useState(id);
-  const [changes, setChanges] = useState(0);
-  if (id && id !== known) {
-    setKnown(id);
-    if (known) setChanges((n) => n + 1);
-  }
-  return changes;
-}
-
 /**
  * The one way to create tasks, epics, and workspaces: a form for each, behind
  * a switch. The forms stay mounted, open or not, so each keeps unfinished
  * input through switching, dismissal, and navigation. Another account starts over.
  */
-export function NewDialog(props: Props) {
-  return <NewForms key={useAccountChanges()} {...props} />;
-}
-
-function NewForms({ opened, onClose, request, onTaskCreated, onEpicCreated, onWorkspaceCreated }: Props) {
+export function NewDialog({ opened, onClose, request, onTaskCreated, onEpicCreated, onWorkspaceCreated }: Props) {
   const isOpen = opened !== null;
   const [shown, setShown] = useState<NewKind>('task');
   // What it opened with, kept while it closes.

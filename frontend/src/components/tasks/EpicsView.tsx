@@ -698,7 +698,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       run: (ctx, e) => {
         const target = e?.target as Element | undefined;
         if (target?.closest('button, a[href]') && !target.closest('[data-epic-row]')) return false;
-        onSelect(ctx.selected!.id);
+        onSelect(focusedRow('data-epic-row') ?? ctx.selected!.id);
         requestAnimationFrame(() => {
           const detail = sectionNamed('detail');
           if (detail) focusSection(detail);

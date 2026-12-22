@@ -556,7 +556,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       run: (ctx, e) => {
         const target = e?.target as Element | undefined;
         if (target?.closest('button, a[href]') && !target.closest('[data-workspace-row]')) return false;
-        onSelect(ctx.selected!.id);
+        onSelect(focusedRow('data-workspace-row') ?? ctx.selected!.id);
         requestAnimationFrame(() => {
           const detail = sectionNamed('detail');
           if (detail) focusSection(detail);

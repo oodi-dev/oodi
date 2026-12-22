@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { TaskView } from './src/generated/protocol';
+import type { TaskView, Workspace } from './src/generated/protocol';
 import {
   pageHints,
   expectPageHints,
@@ -538,6 +538,59 @@ try {
       await page.goto(`${url}/tasks`);
       await toggle.waitFor();
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    });
+
+    if (kind === 'workspace') await step('returning to a regrouped or removed workspace reference', async () => {
+      await page.setViewportSize(desktop);
+      await page.goto(`${url}/workspaces/${alpha}`);
+      const row = `[data-workspace-row="${beta}"]`;
+      await page.locator(row).waitFor();
+      await filter.fill('a');
+      const original = await page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return useStore.getState().workspaces as Workspace[];
+      });
+      const update = async (mode: 'task' | 'cleaned' | 'removed' | 'unowned') => {
+        await page.evaluate(async ({ original, beta, mode }) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().setWorkspaces(original.flatMap((ws) => {
+            if (ws.id !== beta || mode === 'unowned') return [ws];
+            if (mode === 'removed') return [];
+            return [{ ...ws, owner: { task: 1 }, phase: mode === 'cleaned' ? 'cleaned_up' : 'active' }];
+          }));
+        }, { original, beta, mode });
+        await settled(page);
+      };
+      await update('task');
+      const link = `${row} [data-workspace-task="1"]`;
+      await page.locator(link).click();
+      await page.waitForURL('**/tasks/1');
+      for (const mode of ['cleaned', 'removed', 'unowned'] as const) {
+        await update(mode);
+        await page.goBack();
+        await settled(page);
+        await expectSelected(alpha, 'Alpha');
+        assert.equal(await filter.inputValue(), 'a');
+        if (mode === 'unowned') {
+          assert(await focusMatches(page, `${row} button`));
+          await press('Enter');
+          await expectSelected(beta, 'Beta');
+          break;
+        }
+        if (mode === 'cleaned') {
+          assert(await focusMatches(page, link));
+          await update('task');
+          assert(await focusMatches(page, link), 'the reference moved with its row');
+        } else {
+          assert.equal(await page.locator(row).count(), 0);
+          assert(await focusMatches(page, '[data-page-filter] input'));
+          await press('Enter');
+          await expectSelected(alpha, 'Alpha');
+        }
+        await page.goForward();
+        await page.waitForURL('**/tasks/1');
+        await settled(page);
+      }
     });
 
     if (kind === 'epic') await step('live task changes keep epic keyboard targets reachable', async () => {
