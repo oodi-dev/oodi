@@ -234,9 +234,21 @@ async fn connect() -> Result<(Stream, PathBuf, watch::Receiver<State>), String> 
             Ok(stream) => return Ok((stream, path, state)),
             Err(e) => last_error = e.to_string(),
         }
+        if let State::Exited(status) = *state.borrow() {
+            return Err(early_exit(status));
+        }
         tokio::time::sleep(Duration::from_millis(40)).await;
     }
-    Err(format!("connect to nvim: {last_error}"))
+    Err(format!("Neovim didn't answer in time.\n{last_error}"))
+}
+
+/// Why the surface has no Neovim to show: plain text, then any detail on its own lines.
+fn early_exit(status: Option<ExitStatus>) -> String {
+    let status = status.map(|status| format!(" ({status})"));
+    format!(
+        "Neovim closed before it was ready{}. Run `nvim` in a terminal on the server to see why.",
+        status.unwrap_or_default()
+    )
 }
 
 fn spawn() -> Result<NvimServer, String> {
@@ -256,6 +268,7 @@ fn spawn() -> Result<NvimServer, String> {
     // `require("oodi")`. Plugin managers may reset 'runtimepath'
     // (lazy.nvim does by default), so `-c` restores it after user config
     // and loads the plugin if Neovim skipped it.
+    let home = dirs::home_dir().unwrap_or_else(|| "/".into());
     let mut child = Command::new("nvim")
         .args(["--embed", "--headless", "--cmd", "let g:oodi = 1", "--cmd"])
         .arg(format!(
@@ -269,13 +282,20 @@ fn spawn() -> Result<NvimServer, String> {
         ))
         .arg("--listen")
         .arg(&path)
-        .current_dir(dirs::home_dir().unwrap_or_else(|| "/".into()))
+        .current_dir(&home)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|e| format!("spawn nvim: {e}"))?;
+        .map_err(|e| {
+            // A missing working directory reports the same error.
+            if e.kind() == ErrorKind::NotFound && home.is_dir() {
+                "`nvim` isn't on the server's PATH.".into()
+            } else {
+                format!("The server couldn't run `nvim`.\n{e}")
+            }
+        })?;
     // Drain broadcast notifications so the stdio channel never blocks.
     if let Some(mut stdout) = child.stdout.take() {
         tokio::spawn(async move {
@@ -531,6 +551,16 @@ mod tests {
         assert!(crash.reason.contains("signal: 11"), "{}", crash.reason);
         assert_eq!(code(State::Exited(None)), close_code::ERROR);
         assert_eq!(code(State::Running), close_code::ERROR);
+    }
+
+    #[test]
+    fn an_early_exit_reads_as_a_sentence() {
+        use std::os::unix::process::ExitStatusExt;
+        let status = Some(ExitStatus::from_raw(1 << 8));
+        assert!(
+            early_exit(status).starts_with("Neovim closed before it was ready (exit status: 1).")
+        );
+        assert!(early_exit(None).starts_with("Neovim closed before it was ready."));
     }
 
     #[test]

@@ -993,7 +993,7 @@ fn spawn(kind: Kind, path: Option<OsString>) -> Result<Server, String> {
         .stderr(std::process::Stdio::piped())
         .process_group(0)
         .spawn()
-        .map_err(|e| format!("start {kind:?}: {e}"))?;
+        .map_err(|e| format!("The server couldn't run VS Code.\n{e}"))?;
     let lifeline = child.stdin.take();
     let extension_listener = match listen_for_extension(&extension_socket) {
         Ok(listener) => listener,
@@ -1129,15 +1129,17 @@ async fn connect(state: &AppState, start: bool) -> Result<UnixStream, StartError
                 let _ = tokio::time::timeout(Duration::from_secs(1), reader).await;
             }
             let output = Vec::from(output.lock().unwrap().clone()).join("\n");
-            return Err(StartError::Failed(format!(
-                "VS Code exited ({status}):\n{output}"
-            )));
+            return Err(StartError::Failed(
+                format!("VS Code closed before it was ready ({status}).\n{output}")
+                    .trim_end()
+                    .to_string(),
+            ));
         }
         drop(server);
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     Err(StartError::Failed(
-        "VS Code didn't start listening within 30 s".into(),
+        "VS Code didn't answer within 30 seconds.".into(),
     ))
 }
 

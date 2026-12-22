@@ -26,6 +26,7 @@ use tokio::sync::{mpsc, oneshot, watch, Mutex, Notify};
 
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
+const CLOSED: &str = "Chromium closed the connection";
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 const JPEG_QUALITY: u32 = 80;
@@ -503,7 +504,7 @@ impl Cdp {
         self.pending.lock().unwrap().remove(&id);
         match reply {
             Ok(Ok(result)) => result,
-            Ok(Err(_)) => Err("Chromium closed the connection".into()),
+            Ok(Err(_)) => Err(CLOSED.into()),
             Err(_) => Err(format!("{method} timed out")),
         }
     }
@@ -897,7 +898,12 @@ fn spawn_process(
     use std::process::Stdio;
     use tokio::net::unix::pipe;
 
-    let error = |e: std::io::Error| format!("start {}: {e}", program.display());
+    let error = |e: std::io::Error| {
+        format!(
+            "The server couldn't run Chrome or Chromium.\n{}: {e}",
+            program.display()
+        )
+    };
     // Close-on-exec, so an in-place upgrade closes them and Chromium exits.
     let (command_rd, command_wr) = std::io::pipe().map_err(error)?;
     let (reply_rd, reply_wr) = std::io::pipe().map_err(error)?;
@@ -1198,9 +1204,13 @@ async fn start(scale: u32) -> Result<Arc<Browser>, String> {
     let (target, session) = setup.await.map_err(|error| {
         let stderr = stderr.lock().unwrap();
         let output = stderr.iter().cloned().collect::<Vec<_>>().join("\n");
-        format!("Chromium didn't start: {error}\n{output}")
-            .trim_end()
-            .to_string()
+        // Plain text, then any detail on its own lines.
+        let reason = if error == CLOSED {
+            "Chromium closed before it was ready.".to_string()
+        } else {
+            format!("Chromium didn't respond as expected.\n{error}")
+        };
+        format!("{reason}\n{output}").trim_end().to_string()
     })?;
 
     let browser = Arc::new(Browser {
@@ -1248,7 +1258,7 @@ async fn connect(scale: u32) -> Result<Arc<Browser>, String> {
     }
     let browser = tokio::time::timeout(START_TIMEOUT, start(scale))
         .await
-        .map_err(|_| "Chromium didn't start within 30 s".to_string())??;
+        .map_err(|_| "Chromium didn't answer within 30 seconds.".to_string())??;
     *server = Some(browser.clone());
     Ok(browser)
 }
