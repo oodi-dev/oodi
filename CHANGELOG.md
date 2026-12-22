@@ -66,6 +66,9 @@ actions, saved state, and API types can change in any release.
   on screen and offers **Retry**. Content searches keep matches with a warning
   when some files are unreadable. Long queries wrap in empty results
   ([#575](https://github.com/oodi-dev/oodi/pull/575)).
+- The location bar shortens long titles as it narrows, keeping the task
+  title visible longer
+  ([#584](https://github.com/oodi-dev/oodi/pull/584)).
 - Short sidebars leave more room for **Recent**. Landscape phone drawers
   show Recent beside the page links. Opening the drawer no longer triggers
   footer tooltips, and page hints work after dismissing the drawer
