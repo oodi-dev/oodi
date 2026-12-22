@@ -775,10 +775,19 @@ ladder's children). Each live workspace the task owns gets a mono chip
 (`W281 oodi:task-264`) that opens its window, or its Workspaces page while it
 has no window. The selected task (whether or not its section has focus, so a
 click never moves a chip under the pointer) and each running one also list
-the window's panes in layout order: the number, the task's role for the pane
-(else its title), and an agent's state (`AGENT_SHAPE`). A pane chip selects
-the pane (`onGoToPane`). A task without a live workspace has no chips. The row
-drops its repository and branch when a chip's window name already says them. In
+the window's panes in layout order: the number as the title bar's `PaneNumber`
+badge (always gray), the task's role for the pane (else its title), and an
+agent's state (`AGENT_SHAPE`). Only the name truncates. A pane chip selects
+the pane (`onGoToPane`). `workspaceChipLabel` and `paneChipLabel` give each
+chip its accessible name and tooltip, such as “Switch to pane 1 — Implementer
+(working)”. Pane tooltips open below, clear of the workspace's chip. Chips
+wrap, so a tooltip can cover the next one: these ignore the pointer
+(`data-epic-chip-tip` in `index.css`), where Astryx's own stay open under it.
+Taps go there without a tooltip. A task without a live workspace has no
+chips. The row drops its repository and branch when a chip's window name
+already says them. Its age ends the title's line, as in rows without chips. When the chips wrap,
+`TaskListRow` makes the end content's boxes `display: contents`, so the age
+stays there and the chips take the next line. In
 the tasks section, Left and Right move focus along the selected row (its own
 button, then its chips), and Enter on a chip presses it (`epic-task-chip`).
 

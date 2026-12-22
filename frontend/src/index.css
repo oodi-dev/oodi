@@ -43,6 +43,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Over an epic row's next button, the tooltip lets the pointer reach it. */
+[role="tooltip"]:has([data-epic-chip-tip]) {
+  pointer-events: none;
+}
+
 /* Prose inside .btm-mono chrome, such as a toolbar popover. */
 .btm-sans {
   --font-family-body: var(--font-family-heading);
