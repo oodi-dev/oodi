@@ -378,6 +378,7 @@ export function TerminalPane({
     <div
       ref={outerRef}
       data-pane-id={paneId}
+      inert={chatCovers}
       data-pane-inactive={!isActive || undefined}
       onMouseDown={onMouseDown}
       style={{

@@ -278,6 +278,18 @@ try {
     assert(await show.locator('svg').isVisible());
     await titleBar.evaluate(el => { el.style.width = ''; });
     assert(keptFocus, 'Show chat retains keyboard focus across the icon breakpoint');
+    await page.keyboard.press('Enter');
+    const chat = page.locator(`[data-chat-pane="${first}"]`);
+    const chatLink = chat.locator('[data-pane-title-bar]').getByRole('link');
+    await chatLink.waitFor();
+    await chatLink.focus();
+    const terminalLink = titleBar.locator('a');
+    await terminalLink.evaluate(el => el.focus());
+    assert(await chatLink.evaluate(el => el === document.activeElement), 'covered link took focus');
+    await chat.getByRole('button', { name: 'Show the terminal' }).press('Enter');
+    await show.waitFor();
+    await terminalLink.focus();
+    assert(await terminalLink.evaluate(el => el === document.activeElement), 'terminal link stayed inert');
     await command(page, { type: 'update_config', update: { show_pane_titles: false } });
     await page.setViewportSize({ width: 1400, height: 900 });
     await settled(page);
