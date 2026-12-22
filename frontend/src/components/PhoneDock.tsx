@@ -98,12 +98,13 @@ function PhoneDock({
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [toolbarWidth, setToolbarWidth] = useState<number>();
   const hasMinimap = !!win && win.panes.length > 1;
-  // While compact, remember which full layout didn't fit.
-  const [compact, setCompact] = useState<{
+  const [compact, setCompact] = useState(false);
+  // Keep the compact row mounted when toggling between two known short-screen layouts.
+  const fullHeights = useRef<{
     width: number;
-    fullHeight: number;
-    keysOpen: boolean;
     hasMinimap: boolean;
+    open?: number;
+    closed?: number;
   } | null>(null);
   useLayoutEffect(() => {
     const dock = dockRef.current;
@@ -111,21 +112,21 @@ function PhoneDock({
     if (!dock || !shell) return;
     const row = rowRef.current;
     const toolbar = toolbarRef.current;
+    const keys = keysOpen ? 'open' : 'closed';
     const measure = () => {
       const width = dock.offsetWidth;
       const available = shell.clientHeight / 2;
+      if (!width || !available) return;
+      // Rotation can change the width after the height has already forced one row.
+      if (fullHeights.current?.width !== width || fullHeights.current.hasMinimap !== hasMinimap) {
+        fullHeights.current = { width, hasMinimap };
+      }
       if (compact) {
-        // Rotation can change the width after the height has already forced one row.
-        if (
-          width !== compact.width ||
-          keysOpen !== compact.keysOpen ||
-          hasMinimap !== compact.hasMinimap ||
-          compact.fullHeight <= available
-        )
-          setCompact(null);
+        const height = fullHeights.current[keys];
+        if (height === undefined || height <= available) setCompact(false);
         return;
       }
-      if (!row || !toolbar || !width || !available) return;
+      if (!row || !toolbar) return;
       // Balance the rows (6 + 6, not 11 + 1). Popovers leave empty nodes beside their buttons.
       const count = [...toolbar.children].filter((child) => (child as HTMLElement).offsetWidth > 0).length;
       const room = row.clientWidth - (hasMinimap ? MINIMAP_LEAST : 0) - TOOLBAR_FRAME + 4;
@@ -138,7 +139,8 @@ function PhoneDock({
         return;
       }
       const fullHeight = dock.offsetHeight;
-      if (fullHeight > available) setCompact({ width, fullHeight, keysOpen, hasMinimap });
+      fullHeights.current[keys] = fullHeight;
+      if (fullHeight > available) setCompact(true);
     };
     measure();
     const observer = new ResizeObserver(measure);

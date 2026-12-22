@@ -736,6 +736,25 @@ try {
   assert.equal(paneSockets.length, socketsBeforeRotation, 'rotation kept the pane sockets');
   await keys('Keys').tap();
   await keys('Ctrl').waitFor();
+  // Both full layouts have been measured at this width. Keep focus and scroll in the compact row.
+  await setViewportHeight('300px');
+  await minimap.waitFor({ state: 'detached' });
+  const compactKeys = await keys('Keys').elementHandle();
+  await compactKeys.focus();
+  const compactRow = dock.getByRole('toolbar', { name: 'Quick actions' });
+  await compactRow.evaluate((row) => (row.scrollLeft = 30));
+  for (const open of [false, true, false, true]) {
+    await page.keyboard.press('Enter');
+    await settled(page);
+    assert(
+      await compactKeys.evaluate((button) => button.isConnected && document.activeElement === button),
+      'toggling Keys keeps the compact button mounted and focused',
+    );
+    assert.equal(await compactKeys.getAttribute('aria-pressed'), String(open));
+    assert.equal(await compactRow.evaluate((row) => row.scrollLeft), 30);
+  }
+  await setViewportHeight(`${uprightSize.height}px`);
+  await minimap.waitFor();
   // Landscape phones also show one pane, with the minimap.
   // As wide as an iPhone 15 in landscape, past the side nav's breakpoint.
   await page.setViewportSize(landscape);
