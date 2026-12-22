@@ -323,6 +323,9 @@ try {
   await load();
   const form = settingsOf(phone);
   const phoneAlert = phone.getByRole('alertdialog');
+  /** Astryx holds touch input until a prompt has entered, which can outlast its animations. */
+  const alertTakesTouch = () =>
+    phoneAlert.locator(':scope > [popover="manual"][aria-hidden="true"]').waitFor({ state: 'detached' });
   const tapSection = async (name: string) => {
     const back = button(form, 'All settings');
     if (await back.isVisible()) await back.tap();
@@ -379,6 +382,7 @@ try {
     await button(form, 'Reset shared settings').tap();
     await phoneAlert.waitFor();
     await settled(phone);
+    await alertTakesTouch();
     await expectPressable(button(phoneAlert, 'Reset shared settings'), 'the reset confirmation');
     await button(phoneAlert, 'Cancel').tap();
     await phoneAlert.waitFor({ state: 'hidden' });
@@ -457,6 +461,7 @@ try {
       await button(form, 'Close').tap();
       await phoneAlert.waitFor();
       await settled(phone);
+      await alertTakesTouch();
       for (const name of ['Discard changes', 'Keep editing']) await expectReachable(button(phoneAlert, name), name + at);
       await button(phoneAlert, 'Keep editing').tap();
       await phoneAlert.waitFor({ state: 'hidden' });
