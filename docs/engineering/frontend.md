@@ -882,9 +882,12 @@ bar when it fits and otherwise goes above the field. A List miss uses the
 free detail pane so the field keeps its width. A phone detail hides the
 field and its shortcuts. Escape returns with the query intact.
 
-On narrow screens
-an empty List keeps the toolbar while the query is active or the field is
-focused. Deleting the last character keeps the field editable until blur.
+Editing a linked Needs you query can restore the saved Timeline and
+replace the focused input. Restore focus and selection in the same
+commit so the next keystroke goes to the new field.
+
+On narrow screens an empty List keeps the toolbar while the query is
+active or the field is focused. Deleting the last character keeps the field editable until blur.
 Escape and the clear button collapse the empty toolbar immediately.
 When resizing moves the toolbar, keep the focused layout option or filter
 and its selection direction. The location bar portal can mount one render

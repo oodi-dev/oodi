@@ -24,7 +24,7 @@ actions, saved state, and API types can change in any release.
 ### Changed
 
 - Tasks and Needs you put the filter above the list or timeline at every screen size
-  ([T369](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A369-task-filter)).
+  ([#603](https://github.com/oodi-dev/oodi/pull/603)).
 
 - Open a task from its workspace's row, and an epic from its planner's. An
   epic's **needs you** count opens **Needs you** with its tasks and planner

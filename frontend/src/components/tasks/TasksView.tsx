@@ -599,14 +599,20 @@ export function TasksView({
     if (document.activeElement !== document.body) return;
     const from = toolbarFocus.current;
     if (from && !from.isConnected) {
-      const frame = requestAnimationFrame(() => {
-        if (document.activeElement !== document.body || toolbarFocus.current !== from) return;
-        toolbarFocus.current = null;
+      const restore = () => {
         const to = replacementControl(from);
-        if (!to) return host?.focusView();
+        if (!to) return false;
         to.focus();
         if (from instanceof HTMLInputElement && to instanceof HTMLInputElement)
           to.setSelectionRange(from.selectionStart, from.selectionEnd, from.selectionDirection ?? undefined);
+        return true;
+      };
+      // Editing a linked filter can restore Timeline during the keystroke.
+      if (from instanceof HTMLInputElement && restore()) return;
+      const frame = requestAnimationFrame(() => {
+        if (document.activeElement !== document.body || toolbarFocus.current !== from) return;
+        toolbarFocus.current = null;
+        if (!restore()) host?.focusView();
       });
       return () => cancelAnimationFrame(frame);
     }

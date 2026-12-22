@@ -269,6 +269,44 @@ try {
     assert.equal((await list.boundingBox())!.width, width);
   });
 
+  await step('typing into a linked Needs you filter keeps focus when Timeline returns', async () => {
+    await page.evaluate(() => sessionStorage.setItem('oodi.tasks.layout', 'timeline'));
+    await page.goto(`${url}/needs-you?filter=E1`);
+    await page.locator('[data-task-list] [data-page-filter] input').waitFor();
+    await settled(page);
+    assert.equal(await filter.inputValue(), 'E1');
+    // Catch the first commit, before the next animation frame can repair focus.
+    await filter.focus();
+    const caret = await filter.evaluate((input: HTMLInputElement) => {
+      const root = input.closest('[data-task-view]')!;
+      return new Promise((resolve) => {
+        const observer = new MutationObserver(() => {
+          const next = root.querySelector<HTMLInputElement>('[data-page-section="timeline"] [data-page-filter] input');
+          if (!next) return;
+          observer.disconnect();
+          clearTimeout(timeout);
+          resolve([document.activeElement === next, next.value, next.selectionStart, next.selectionEnd]);
+        });
+        const timeout = setTimeout(() => {
+          observer.disconnect();
+          resolve(null);
+        }, 5000);
+        observer.observe(root, { subtree: true, childList: true });
+        input.setRangeText('2', 1, 1, 'end');
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, data: '2' }));
+      });
+    });
+    assert.deepEqual(caret, [true, 'E21', 2, 2]);
+    await page.keyboard.press('3');
+    await settled(page);
+    assert.equal(await filter.inputValue(), 'E231');
+    assert.equal(new URL(page.url()).search, '');
+    await filter.fill('');
+    await page.getByRole('radio', { name: 'List', exact: true }).click();
+    await page.goto(`${url}/tasks`);
+    await settled(page);
+  });
+
   await step('the last blocked agent resolves while filtered', async () => {
     await page.setViewportSize(desktop);
     const pane = await page.evaluate(async () => {
