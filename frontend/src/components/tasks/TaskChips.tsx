@@ -57,7 +57,7 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
           className="max-w-full min-w-0 max-md:items-start @max-2xl:items-start"
         >
           <Button
-            label={`Open ${step.label}${step.mono ? ` ${step.title}` : ''}`}
+            label={`Open ${step.label}${step.windowName ? ` ${step.windowName}` : ''}`}
             size="sm"
             variant="secondary"
             href={step.route}
@@ -68,7 +68,7 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
           >
             <span className="btm-mono">
               {step.label}
-              {step.mono && ` ${step.title}`}
+              {step.windowName && ` ${step.windowName}`}
             </span>
           </Button>
           {panes.length > 0 && (

@@ -28,6 +28,9 @@ actions, saved state, and API types can change in any release.
   server changes and file writes, and asks before discarding edits or
   resetting overrides. Notifications shows when the browser blocks alerts
   ([#567](https://github.com/oodi-dev/oodi/pull/567)).
+- **Go to**, Recent and breadcrumbs use the same workspace titles and omit
+  repeated pane names. Go to keeps distinct window endings and pane numbers
+  visible during searches ([#587](https://github.com/oodi-dev/oodi/pull/587)).
 - **New epic** stays in the Epics header. Find **Docs**, **Planner**, and
   **New task** under the selected epic's title on every tab
   ([#564](https://github.com/oodi-dev/oodi/pull/564)).

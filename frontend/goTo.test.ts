@@ -1,3 +1,5 @@
+import { recentRows } from './src/lib/recent';
+import { windowCrumbs } from './src/lib/location';
 import { describe, expect, test } from 'bun:test';
 import { createLadder, type LadderState } from './src/lib/ladder';
 import {
@@ -204,11 +206,82 @@ describe('results', () => {
   test("a workspace's window is the workspace, under its task", () => {
     const { results } = list('w task-264');
     expect(results.map((r) => r.entry.id)).toEqual(['workspace:281']);
-    expect([results[0].entry.title, results[0].entry.path]).toEqual(['oodi:task-264', 'E38 › T264 · task-264']);
+    expect([results[0].entry.title, results[0].entry.path]).toEqual(['Unified navigation frame', 'E38 › T264 · oodi:task-264 · task-264']);
     // Not a plain window too.
     expect(ids('s task-264')).toEqual([]);
     expect(ids('p task-264')).toEqual(['pane:p-264', 'pane:p-264-shell']);
     expect(list('p task-264').results[0].entry.path).toBe('E38 › T264 › W281 · Claude Code · claude');
+  });
+
+  test('workspace labels follow renames, live windows and windowless fallbacks', () => {
+    const place = { kind: 'workspace', id: 281 } as const;
+    for (const [title, window_id, expected] of [
+      ['Changed title', 'w-264', 'Changed title'],
+      ['', 'w-264', 'oodi:task-264'],
+      ['Changed title', null, 'Changed title'],
+      [' ', null, 'task-264'],
+    ] as const) {
+      const workspaces = [{ ...state.workspaces[1], title, window_id }];
+      const tree = createLadder({ ...state, workspaces });
+      const snapshot = { ...data, workspaces };
+      const recent = recentRows([place], tree, snapshot)[0];
+      expect(recent.name).toBe(`W281 ${expected}`);
+      expect(recent.route).toBe(window_id ? '/s/oodi/w/task-264' : '/workspaces/281');
+      for (const query of ['', 'w W281', `w ${expected}`, ...(window_id ? ['w oodi:task-264'] : [])]) {
+        const { results } = goToList(tree, snapshot, [place], null, query);
+        expect(results.map(({ entry }) => [entry.id, entry.title, entry.step.route])).toEqual([
+          ['workspace:281', expected, recent.route],
+        ]);
+      }
+    }
+  });
+
+  test('pane titles omit exact parents and keep distinct shell and directory names', () => {
+    const sessions = [session('s', 'demo', [win('w', 'ui.2', [
+      pane('a', 'demo'), pane('b', 'ui.2'), pane('c', 'Demo'),
+      { ...pane('d'), cwd: '/src/client' }, { ...pane('e'), cwd: '/src/demo' },
+    ])])];
+    const tree = createLadder({ ...state, allSessions: sessions });
+    const snapshot = { ...data, sessions };
+    const places = tree.children({ kind: 'window', id: 'w' }).map((s) => s.place);
+    const titles = ['', '', 'Demo', 'client', ''];
+    expect(places.map(({ id }) => windowCrumbs(tree, String(id)).at(-1)?.title)).toEqual(titles);
+    expect(recentRows(places, tree, snapshot).map((row) => row.context)).toEqual(
+      ['demo', 'demo', 'demo · Demo', 'demo · client', 'demo'],
+    );
+    const { results } = goToList(tree, snapshot, [], null, 'p demo:ui.2');
+    expect(results.map(({ entry }) => entry.path)).toEqual(titles);
+    expect(results[1].entry.kindLabel).toBe(':ui.2.1');
+  });
+
+  test('window endings ignore repeated pane numbers and keep code point matches', () => {
+    const prefix = 'storybook.📚-long-common-';
+    const sessions = [session('s', 'alpha', ['dashboard', 'reports'].map((ending) =>
+      win(ending, prefix + ending, [pane(ending + '0'), pane(ending + '1')]),
+    ))];
+    const tree = createLadder({ ...state, allSessions: sessions });
+    const query = (text: string) => goToList(tree, { ...data, sessions }, [], null, text).results;
+    for (const text of ['p ', 'p .1', 's ']) {
+      const rows = query(text).filter(({ entry }) => entry.step.place.kind !== 'session');
+      expect(rows.map((row) => row.sharedPrefix)).toEqual(Array(text === 'p ' ? 4 : 2).fill('alpha:' + prefix));
+    }
+    const [match] = query('p dashboard.1');
+    expect(match.sharedPrefix).toBeUndefined();
+    expect(match.labelHits.map((i) => [...match.entry.kindLabel!][i]).join('')).toBe('dashboard.1');
+  });
+
+  test('a window that prefixes another still keeps its ending beside a third window', () => {
+    const prefix = 'storybook.v2-long-common-';
+    const endings = ['dashboard', 'dashboard-preview', 'dashboard-staging', 'reports'];
+    const sessions = [session('s', 'alpha', endings.map((end) => win(end, prefix + end, [pane(end)])))];
+    const tree = createLadder({ ...state, allSessions: sessions });
+    const snapshot = { ...data, sessions };
+    const places = endings.map((id) => ({ kind: 'pane' as const, id }));
+    const recent = recentRows(places, tree, snapshot);
+    const { results } = goToList(tree, snapshot, places, null, '');
+    const expected = ['dashboard.0', 'preview.0', 'staging.0', 'reports.0'];
+    expect(recent.map((row) => row.title.slice(row.sharedPrefix?.length))).toEqual(expected);
+    expect(results.map((row) => row.entry.title.slice(row.sharedPrefix?.length))).toEqual(expected);
   });
 
   test('a prefix alone lists its kind, named at the input’s end', () => {
@@ -262,7 +335,7 @@ describe('levels', () => {
     const scratch = list('', childScope(ladder, { kind: 'window', id: 'w-scratch' }));
     expect([scratch.heading, scratch.context]).toEqual(['oodi:scratch', 'in oodi:scratch']);
     const ws = list('', childScope(ladder, { kind: 'workspace', id: 281 }));
-    expect([ws.heading, ws.context]).toEqual(['W281 oodi:task-264', 'in W281']);
+    expect([ws.heading, ws.context]).toEqual(['W281 Unified navigation frame', 'in W281']);
     expect(ws.results.map((r) => r.entry.id)).toEqual(['pane:p-264', 'pane:p-264-shell']);
   });
 

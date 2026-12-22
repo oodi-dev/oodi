@@ -95,7 +95,7 @@ describe('ladder paths', () => {
     expect(steps.map((s) => [s.label, s.title])).toEqual([
       ['E38', 'Revamp UI navigation'],
       ['T264', 'Unified navigation frame'],
-      ['W281', 'oodi:task-264'],
+      ['W281', 'Unified navigation frame'],
     ]);
     expect(steps[2].place).toEqual({ kind: 'workspace', id: 281 });
     expect(steps[2].route).toBe('/s/oodi/w/task-264');
@@ -167,7 +167,7 @@ describe('ladder labels', () => {
     };
     expect(pick({ kind: 'epic', id: 38 })).toEqual(['E38', 'Revamp UI navigation', false]);
     expect(pick({ kind: 'task', id: 264 })).toEqual(['T264', 'Unified navigation frame', false]);
-    expect(pick({ kind: 'workspace', id: 280 })).toEqual(['W280', 'oodi:epic-38-planner', true]);
+    expect(pick({ kind: 'workspace', id: 280 })).toEqual(['W280', 'epic-38-planner', false]);
     expect(pick({ kind: 'workspace', id: 283 })).toEqual(['W283', 'Ask before shutting down', false]);
     expect(pick({ kind: 'window', id: 'w-dev' })).toEqual([':dev', 'acme-api', true]);
     expect(pick({ kind: 'pane', id: 'p-dev1' })).toEqual([':dev.1', 'claude', true]);

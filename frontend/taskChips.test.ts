@@ -67,8 +67,8 @@ describe('taskChips', () => {
   test('a task with a workspace has its window chip', () => {
     const chips = taskChips(state([t264], [ws]), t264, false);
     expect(chips.none).toBe(false);
-    expect(chips.workspaces.map(({ step, panes }) => [step.label, step.title, step.mono, step.route, panes])).toEqual([
-      ['W281', 'oodi:task-264', true, '/s/oodi/w/task-264', []],
+    expect(chips.workspaces.map(({ step, panes }) => [step.label, step.windowName, step.title, step.route, panes])).toEqual([
+      ['W281', 'oodi:task-264', 'ws 281', '/s/oodi/w/task-264', []],
     ]);
   });
 
@@ -100,6 +100,6 @@ describe('taskChips', () => {
     const setup = workspace(282, { task: 265 }, null, 'setting_up');
     const t265 = task(265, 282);
     const [{ step, panes }] = taskChips(state([t265], [setup]), t265, true).workspaces;
-    expect([step.label, step.mono, step.route, panes]).toEqual(['W282', false, '/workspaces/282', []]);
+    expect([step.label, step.windowName, step.route, panes]).toEqual(['W282', undefined, '/workspaces/282', []]);
   });
 });

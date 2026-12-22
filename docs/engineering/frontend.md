@@ -579,8 +579,18 @@ page. `ladderOf(state)` builds one index per change of those slices. A place
 step's `siblings`, its `children`, and its `parent`. A step has a mono `label`
 (`E38`, `T264`, `W280`, `:dev`, `:dev.1`, or a session's name), a `title`, and
 a `route`. A workspace is one window, so a window a live workspace holds
-resolves to the workspace (`W281 oodi:task-264`), which sits under its task or
-its epic (a planner). Other windows are plain, under their session, even in a
+resolves to the workspace under its task or epic. Recent, Go to and the trail
+use the workspace title beside its W number. Go to also searches the live
+`session:window` shown in the path and breadcrumb menu. The crumb includes
+it for screen readers. Untitled workspaces use the window, then the branch
+or repository if the window is gone. Pane titles omit exact repeats of the
+session or window, keeping distinct directory names. Go to keeps the final
+`.N` outside truncation in both columns, including during highlighting.
+Go to and Recent shorten shared window prefixes first. Compare distinct
+window names without pane numbers so two panes numbered `.1` keep the
+different endings of their windows. Go to does this in the title column
+for the current results, including plain windows.
+Other windows are plain, under their session, even in a
 repo session with task windows. A pane sits under its window's step and is
 numbered in layout order (`paneIdsInOrder`), as display-panes numbers it.
 Children come from the workspace's owner, the same link `path` follows, so

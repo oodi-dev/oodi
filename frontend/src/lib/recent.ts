@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { SessionSnapshot, Workspace } from '../generated/protocol';
 import { entryBuilder, entryId, placeOfPath, type GoToData, type GoToState } from './goTo';
+import { sharedWindowPrefixes } from './windowLabels';
 import { samePlace, type Ladder, type Place } from './ladder';
 
 /** A place this browser visited: an epic, task, workspace, session, window, or pane, by stable ID. */
@@ -267,7 +268,6 @@ export function recentRows(places: Place[], ladder: Ladder, data: GoToData): Rec
   const sessionOfPane = new Map(
     data.sessions.flatMap((s) => s.windows.flatMap((w) => w.panes.map((p) => [p.id, s.name] as const))),
   );
-  const wsTitle = new Map(data.workspaces.map((ws) => [ws.id, ws.title]));
   const rows = places.flatMap((place): RecentRow[] => {
     const entry = build(place);
     if (!entry) return [];
@@ -280,7 +280,7 @@ export function recentRows(places: Place[], ladder: Ladder, data: GoToData): Rec
       label = null;
       context =
         place.kind === 'window' ? step.title : [sessionOfPane.get(place.id), step.title].filter(Boolean).join(' · ');
-    } else if (place.kind === 'workspace') title = wsTitle.get(place.id) || step.title;
+    }
     const named = [label, title, context, place.kind === 'session' && 'session'].filter(Boolean).join(' ');
     return [
       {
@@ -289,7 +289,7 @@ export function recentRows(places: Place[], ladder: Ladder, data: GoToData): Rec
         label,
         title,
         context,
-        mono: place.kind === 'session' || place.kind === 'window' || place.kind === 'pane',
+        mono: place.kind === 'window' || entry.mono,
         route: step.route,
         state: entry.state,
         name: entry.state ? `${named}, ${entry.state.label}` : named,
@@ -297,20 +297,8 @@ export function recentRows(places: Place[], ladder: Ladder, data: GoToData): Rec
     ];
   });
 
-  // Shorten the longest shared prefix first, keeping at least the first 5ch.
   const windows = rows.filter((row) => row.context);
-  const names = new Set(windows.map(recentWindowName));
-  for (const row of windows) {
-    const name = recentWindowName(row);
-    for (const other of names) {
-      if (name === other) continue;
-      let prefix = '';
-      for (const char of name) {
-        if (!other.startsWith(char, prefix.length)) break;
-        prefix += char;
-      }
-      if (prefix.length > (row.sharedPrefix?.length ?? 5) && prefix !== name) row.sharedPrefix = prefix;
-    }
-  }
+  const prefixes = sharedWindowPrefixes(windows.map(recentWindowName));
+  for (const row of windows) row.sharedPrefix = prefixes.get(recentWindowName(row));
   return rows;
 }

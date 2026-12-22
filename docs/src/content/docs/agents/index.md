@@ -231,7 +231,9 @@ the ladder Epic › Task › Workspace › Window › Pane, and holds the window
 tools or the page's actions on its right:
 
 - In a task's window: `E38 Revamp UI navigation › T264 Unified navigation
-  frame › W281 oodi:task-264 › .0 claude`, down to the pane.
+  frame › W281 Navigation prototype › .0 claude`, down to the pane.
+  The workspace menu also shows `oodi:task-264`. In **Go to**, search by
+  workspace title, W number or `session:window`.
 - In a plain session's window: the session, its window tabs (only its own
   windows, not task windows), then the pane.
 - On a page: the page, then the item it shows, such as `Tasks › E38 › T264`.

@@ -53,7 +53,7 @@ describe('location trails', () => {
     expect(show(locationCrumbs(ladder, null, 'p-264'))).toEqual([
       'E38 Revamp UI navigation',
       'T264 Unified navigation frame',
-      'W281 oodi:task-264',
+      'W281 frame',
       '.0 claude',
     ]);
   });
@@ -106,7 +106,7 @@ describe('step menus', () => {
     const crumbs = locationCrumbs(ladder, null, 'p-264');
     const menu = crumbMenu(ladder, crumbs, 1)!;
     expect(menu.title).toBe('E38');
-    expect(show(menu.items)).toEqual(['T264 Unified navigation frame', 'T265 Location bar', 'W280 oodi:epic-38-planner']);
+    expect(show(menu.items)).toEqual(['T264 Unified navigation frame', 'T265 Location bar', 'W280 planner']);
     expect(menu.all).toBeNull();
     expect(menu.up?.route).toBe('/epics/38');
   });

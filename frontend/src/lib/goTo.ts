@@ -4,7 +4,8 @@ import { cliLabel } from './agents';
 import { EPIC_SHAPE, EPIC_STATUS_LABELS, epicStatus, epicTasks, sortEpics } from './epics';
 import { groupTasks, TASK_GROUP_LABELS, taskState, unfinished, waitsOnUser } from './tasks';
 import type { StateShape } from './stateShapes';
-import { LIST_PAGE_TITLES, samePlace, type Ladder, type Place, type Step } from './ladder';
+import { LIST_PAGE_TITLES, samePlace, windowContext, type Ladder, type Place, type Step } from './ladder';
+import { sharedWindowPrefixes } from './windowLabels';
 import { matchesCase } from './smartCase';
 import { windowWorktrees, worktreeLabel } from './gitIdentity';
 import { windowOwners } from './paneOwners';
@@ -73,10 +74,13 @@ export interface GoToEntry {
 
 export interface GoToResult {
   entry: GoToEntry;
+  sharedPrefix?: string;
   /** Matched character positions in the title, for highlights. */
   titleHits: number[];
   /** Matched positions in the kind label. */
   labelHits: number[];
+  /** Matched positions in a workspace's session and window on the path. */
+  pathHits: number[];
 }
 
 export const entryId = (place: Place) => `${place.kind}:${place.id}`;
@@ -141,9 +145,9 @@ export function entryBuilder(ladder: Ladder, data: GoToData) {
         const ws = wsById.get(at.id)!;
         return {
           ...base,
-          path: path(up.length ? null : 'workspace', ws.branch),
+          path: path(up.length ? null : 'workspace', windowContext(step), ws.branch !== step.title ? ws.branch : null),
           state: null,
-          extra: [ws.title, ws.branch, ws.repo_name].filter((s): s is string => !!s),
+          extra: [ws.branch, ws.repo_name].filter((s): s is string => !!s),
         };
       }
       case 'session': {
@@ -307,25 +311,47 @@ const HIDDEN_PENALTY = 300;
 /** Search results shown at most, so a broad query stays quick; a list without text is whole. */
 export const RESULT_LIMIT = 50;
 
+/** Compare the displayed windows, ignoring layout numbers and repeated panes. */
+function distinguishWindows(results: GoToResult[]) {
+  const windows = results.flatMap((result) => {
+    const { title, step } = result.entry;
+    if (step.place.kind === 'window') return [{ result, name: title }];
+    if (step.place.kind === 'pane') return [{ result, name: title.slice(0, title.lastIndexOf('.')) }];
+    return [];
+  });
+  const prefixes = sharedWindowPrefixes(windows.map(({ name }) => name));
+  for (const { result, name } of windows) result.sharedPrefix = prefixes.get(name);
+  return results;
+}
+
 /** Entries matching `text`, best first; all of them, in order, without text. */
 export function rank(entries: GoToEntry[], text: string): GoToResult[] {
-  if (!text) return entries.map((entry) => ({ entry, titleHits: [], labelHits: [] }));
+  if (!text) return distinguishWindows(entries.map((entry) => ({ entry, titleHits: [], labelHits: [], pathHits: [] })));
   const scored: { result: GoToResult; score: number; order: number }[] = [];
   entries.forEach((entry, order) => {
     const title = fuzzyMatch(text, entry.title);
     const label = entry.kindLabel ? fuzzyMatch(text, entry.kindLabel) : null;
+    const context = windowContext(entry.step);
+    const window = context ? fuzzyMatch(text, context) : null;
     const extra = Math.max(-Infinity, ...entry.extra.map((key) => fuzzyMatch(text, key)?.score ?? -Infinity));
-    const shown = Math.max(title?.score ?? -Infinity, label?.score ?? -Infinity);
+    const shown = Math.max(title?.score ?? -Infinity, label?.score ?? -Infinity, window?.score ?? -Infinity);
     // What a row shows ranks first: a match only on a branch or repo comes after.
     const hidden = extra - HIDDEN_PENALTY;
     const score = Math.max(shown, hidden);
     if (score === -Infinity) return;
-    const highlight = shown >= hidden;
+    const titleWins = title?.score === score;
+    const labelWins = !titleWins && label?.score === score;
+    let pathHits: number[] = [];
+    if (!titleWins && !labelWins && context && window?.score === score) {
+      const offset = [...entry.path.slice(0, entry.path.indexOf(context))].length;
+      pathHits = window.hits.map((i) => offset + i);
+    }
     scored.push({
       result: {
         entry,
-        titleHits: highlight && title && title.score >= (label?.score ?? -Infinity) ? title.hits : [],
-        labelHits: highlight && label && label.score > (title?.score ?? -Infinity) ? label.hits : [],
+        titleHits: titleWins ? title.hits : [],
+        labelHits: labelWins ? label.hits : [],
+        pathHits,
       },
       score,
       order,
@@ -337,7 +363,7 @@ export function rank(entries: GoToEntry[], text: string): GoToResult[] {
       KIND_RANK[a.result.entry.step.place.kind] - KIND_RANK[b.result.entry.step.place.kind] ||
       a.order - b.order,
   );
-  return scored.slice(0, RESULT_LIMIT).map((s) => s.result);
+  return distinguishWindows(scored.slice(0, RESULT_LIMIT).map((s) => s.result));
 }
 
 /** What the list shows: search over every level, Recent, or a place's children or a first step's kind. */

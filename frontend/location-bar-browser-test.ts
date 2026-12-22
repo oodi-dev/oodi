@@ -17,6 +17,7 @@ const agents = process.env.OODI_TEST_AGENTS;
 assert(agents, 'run through browser-test-stack.ts');
 
 const epicTitle = 'Revamp navigation across sessions, windows and workspaces';
+const workspaceTitle = 'Research navigation';
 const taskTitle = 'Unified navigation frame for desktop and mobile';
 
 // A repository for a workspace and draft tasks.
@@ -288,7 +289,7 @@ try {
 
   let ws!: Workspace;
   await step('a workspace window: its step, then the pane', async () => {
-    const created = (await rest('POST', '/api/workspaces', { repo, title: 'Research', interface: 'none' })) as Workspace;
+    const created = (await rest('POST', '/api/workspaces', { repo, title: workspaceTitle, interface: 'none' })) as Workspace;
     ws = (await poll(
       async () => {
         const all = await page.evaluate(async () => {
@@ -303,7 +304,7 @@ try {
     const proj = (await sessions(page)).find((s) => s.windows.some((w) => w.id === ws.window_id))!;
     const win = proj.windows.find((w) => w.id === ws.window_id)!;
     await page.goto(`${url}/s/${proj.name}/w/${win.name}`);
-    await expectCrumbs(page, [`W${ws.id}${proj.name}:${win.name}`, '.0']);
+    await expectCrumbs(page, [`W${ws.id}${workspaceTitle} ${proj.name}:${win.name}`, '.0']);
     await shot(page, 'workspace');
   });
 
@@ -330,7 +331,12 @@ try {
       [ws2, ws],
     ]) {
       const menu = await openMenu(page, `workspace:${from.id}`);
-      await menu.getByRole('menuitemradio').filter({ hasText: `W${to.id}` }).click();
+      const item = menu.getByRole('menuitemradio').filter({ hasText: `W${to.id}` });
+      const session = await proj();
+      const target = session.windows.find((w) => w.id === to.window_id)!;
+      await item.getByText(to.title, { exact: true }).waitFor();
+      await item.getByText(`${session.name}:${target.name}`, { exact: true }).waitFor();
+      await item.click();
       await page.waitForURL(new RegExp(`/workspaces/${to.id}$`));
       await settled(page);
       assert.equal(await activeId(), before, `browsing W${to.id}'s page switched windows`);
@@ -342,6 +348,15 @@ try {
     const menu = await openMenu(page, `workspace:${ws.id}`);
     await menu.getByRole('menuitemradio').filter({ hasText: `W${ws2.id}` }).click();
     await poll(async () => (await activeId()) === ws2.window_id, { message: "W2's window never opened" });
+    await page.waitForFunction((id) => document.activeElement?.closest('[data-pane-id]')?.getAttribute('data-pane-id') === id, ws2.shell_pane);
+    await prefix(page, 's');
+    const dialog = page.getByRole('dialog', { name: 'Go to', exact: true });
+    await dialog.getByRole('combobox').fill('w Research');
+    await dialog.locator(`[data-go-to-row="workspace:${ws.id}"] [data-go-to-hit]`).waitFor();
+    await page.keyboard.press('Enter');
+    await page.waitForURL(`${url}/s/${session.name}/w/${win.name}`);
+    await page.waitForFunction((id) => document.activeElement?.closest('[data-pane-id]')?.getAttribute('data-pane-id') === id, ws.shell_pane);
+    assert.equal(await activeId(), ws.window_id);
   });
 
   await step('picking from the bar closes Recent windows on the window picked; sessions count all windows', async () => {
@@ -588,7 +603,7 @@ try {
     const nav = page.locator('nav.btm-side-nav');
     const collapse = nav.getByRole('button', { name: 'Collapse sidebar' });
     await collapse.waitFor();
-    const task = trail(page).getByRole('button', { name: new RegExp(taskTitle) });
+    const task = trail(page).locator(`[data-location-crumb="task:${taskId}"]`).getByRole('button', { name: taskTitle });
     await task.waitFor();
     await page.evaluate(() => document.fonts.ready);
     await settled(page);
@@ -775,12 +790,15 @@ try {
             if (expanded || !epic || !workspace) assert(before.gap < 120, where);
             assert(!epic || workspace, where);
             await trail(page).getByRole('button', { name: new RegExp(epicTitle) }).waitFor();
-            await trail(page).getByRole('button', { name: new RegExp(taskTitle) }).waitFor();
+            await trail(page).locator(`[data-location-crumb="task:${taskId}"]`).getByRole('button', { name: taskTitle }).waitFor();
           } else if (path === `/tasks/${taskId}` && expanded) {
             const filter = page.locator('[data-page-filter] input:visible');
             await filter.waitFor();
             assert.equal(await filter.evaluate((el) => !!el.closest('[data-location-actions]')), width >= 1024, where);
             if (width === 1280) assert(before.widths[0] >= 64, where);
+          } else if (path === `/s/${proj.name}/w/${win.name}`) {
+            await trail(page).getByRole('button', { name: workspaceTitle }).waitFor();
+            await trail(page).getByRole('button', { name: /\.0/ }).waitFor();
           } else if (path === '/s/alpha/w/dev') {
             assert.equal(await windowTabs(page).getByRole('button', { name: /a-window-with-a-long-name/ }).count(), 6);
             assert(before.gap < 80, where);
