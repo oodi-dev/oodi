@@ -16,6 +16,15 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- **Tasks** replaces the dots with started and unfinished counts, such as
+  `3/12`, in the sidebar and phone drawer. When the sidebar is collapsed,
+  the counts appear under the icon. The tooltip breaks down started tasks
+  by stage and shows how many are blocked
+  ([#580](https://github.com/oodi-dev/oodi/pull/580)).
+- Settings shows pending edits, separates browser choices from temporary
+  server changes and file writes, and asks before discarding edits or
+  resetting overrides. Notifications shows when the browser blocks alerts
+  ([#567](https://github.com/oodi-dev/oodi/pull/567)).
 - **New epic** stays in the Epics header. Find **Docs**, **Planner**, and
   **New task** under the selected epic's title on every tab
   ([#564](https://github.com/oodi-dev/oodi/pull/564)).
@@ -51,14 +60,28 @@ actions, saved state, and API types can change in any release.
   window and shell or finishes opening them on startup. Pending task steps
   and workspace agents still waiting for their instructions resume too
   ([#585](https://github.com/oodi-dev/oodi/pull/585)).
+- **Files** explains why a folder won’t open, identifies the directory still
+  on screen and offers **Retry**. Content searches keep matches with a warning
+  when some files are unreadable. Long queries wrap in empty results
+  ([#575](https://github.com/oodi-dev/oodi/pull/575)).
 - Short sidebars leave more room for **Recent**. Landscape phone drawers
   show Recent beside the page links. Opening the drawer no longer triggers
   footer tooltips, and page hints work after dismissing the drawer
   ([#573](https://github.com/oodi-dev/oodi/pull/573)).
+- Switching to the terminal hides the chat’s scroll button immediately.
+  Returning to chat keeps your place and the **New messages** indicator
+  ([#570](https://github.com/oodi-dev/oodi/pull/570)).
+- Chat now shows its pane number and honors pane titles. Search leaves the
+  number visible. **Display panes** highlights the active pane and keeps
+  numbers readable over terminal output
+  ([#577](https://github.com/oodi-dev/oodi/pull/577)).
 - Retry a lost connection without reloading or losing edits. About lets you
   retry failed update checks. **Show error** includes the server config path
   when available and explains how to retry loading it
   ([#569](https://github.com/oodi-dev/oodi/pull/569)).
+- Git actions reflect the selected change and explain when a first commit
+  or base branch is missing. Files marks changed files and names clean
+  folders ([#572](https://github.com/oodi-dev/oodi/pull/572)).
 - Sign-in and pairing pages fit narrow screens and explain how to replace unusable
   links. Spent team invites are caught before you enter your name and email
   ([#560](https://github.com/oodi-dev/oodi/pull/560)).
@@ -81,6 +104,10 @@ actions, saved state, and API types can change in any release.
 - Tasks show pending agent requests alongside report readiness. **Go to agent**
   takes you to the request, and **Accept** asks before closing it unanswered
   ([#552](https://github.com/oodi-dev/oodi/pull/552)).
+- **Go to** and `oodi pick` mark the keyboard selection even when the pointer
+  rests on another row. **Recent windows** separates each shortcut from its
+  `session:window` label
+  ([#562](https://github.com/oodi-dev/oodi/pull/562)).
 
 ## [0.0.261] - 2026-12-21
 

@@ -22,6 +22,17 @@
   }
 }
 
+/* Keep the keyboard cursor distinct from pointer hover and multi-pick marks. */
+[role="option"][data-highlighted]:has([data-go-to-row]),
+.btm-pick-current {
+  box-shadow: inset 3px 0 var(--color-text-primary);
+
+  @media (forced-colors: active) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 /* Code-like chrome (paths, keys, stats, Neovim) stays on the terminal font and
    weight; the remaps reach Astryx components that set body font or weight. */
 .btm-mono {
@@ -108,6 +119,13 @@
 }
 [data-chat-scroller] .astryx-chat-layout-scroll-button:not([inert]) {
   pointer-events: auto;
+}
+/* Astryx explicitly shows the pill and fades it out. Hide it with the pane
+   immediately, keeping the dock height and unread tracking intact. */
+[data-chat-pane][inert] .astryx-chat-layout-scroll-button {
+  visibility: hidden;
+  transition: none;
+  pointer-events: none;
 }
 [data-chat-has-requests] [data-chat-dock] {
   display: flex;
@@ -474,49 +492,6 @@
   }
   to {
     transform: scaleX(0);
-  }
-}
-
-/* Task dots (TaskDots.tsx): one per started task in its group's state shape (`lib/stateShapes.tsx`), gray but amber where it needs the user, which pulses. */
-.btm-task-dot {
-  --btm-task: var(--color-icon-secondary);
-  background: var(--btm-task);
-}
-.btm-task-dot[data-task-shape='attention'] {
-  --btm-task: var(--color-icon-warning);
-}
-.btm-task-dot[data-task-shape='ready'] {
-  background: linear-gradient(90deg, var(--btm-task) 50%, transparent 50%);
-  box-shadow: inset 0 0 0 1px var(--btm-task);
-}
-.btm-task-dot[data-task-shape='done'] {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--btm-task);
-}
-/* Dotted reads as dashed at this size. */
-.btm-task-dot[data-task-shape='pending'] {
-  background: transparent;
-  border: 1px dotted var(--btm-task);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .btm-task-dot[data-animate] {
-    animation: btm-task-dot-in 320ms cubic-bezier(0.2, 0, 0, 1) both;
-  }
-  .btm-task-dot[data-animate][data-task-shape='attention'] {
-    animation:
-      btm-task-dot-in 320ms cubic-bezier(0.2, 0, 0, 1) both,
-      btm-task-dot-pulse 2s ease-in-out 320ms infinite;
-  }
-}
-@keyframes btm-task-dot-in {
-  from {
-    opacity: 0;
-    transform: scale(0.3);
-  }
-}
-@keyframes btm-task-dot-pulse {
-  50% {
-    opacity: 0.35;
   }
 }
 

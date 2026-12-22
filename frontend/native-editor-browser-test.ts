@@ -846,10 +846,13 @@ try {
     await waitForText(page, paneId, 'stall\n');
     const dot = (state: string) => page.locator(`[data-editor-pane="${paneId}"] [data-lsp-state="${state}"]`);
     await dot('ready').waitFor();
+    // The lens shifts the first line below the pointer.
+    await editorPane.locator('.cm-lsp-code-lens').first().waitFor();
+    await page.mouse.move(0, 0);
     const word = (await wordRect(0, 'stall'))!;
     await page.mouse.move(word.x, word.y);
     await dot('unresponsive').waitFor({ timeout: 10_000 });
-    await page.getByLabel('Language server stall').getByText('stall: not responding').waitFor();
+    await editorPane.getByLabel('Language server stall').getByText('stall: not responding', { exact: true }).waitFor();
     await dot('ready').waitFor({ timeout: 8000 });
     console.log('PASS a silent language server shows as not responding until it answers');
 
@@ -944,9 +947,10 @@ try {
     const showsMode = (label: string, p = page) =>
       p.locator(`[data-editor-pane="${paneId}"] [aria-label="Vim mode"]`).getByText(label, { exact: true }).waitFor();
     await content.click();
-    await page.keyboard.press('g');
-    await page.keyboard.press('g');
+    // The buffer can appear before the Vim keymap loads.
     await showsMode('NORMAL');
+    await page.keyboard.press('g');
+    await page.keyboard.press('g');
     const cursor = page.locator(`[data-editor-pane="${paneId}"] .cm-vimCursorLayer .cm-fat-cursor`);
     await cursor.waitFor();
     // The theme's cursor color, not codemirror-vim's default.

@@ -42,8 +42,39 @@ pub struct SearchResult {
     pub text: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchError {
+    MissingFileTool,
+    MissingContentTool,
+    Failed,
+}
+
+impl SearchError {
+    // Only fixed guidance crosses the socket.
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::MissingFileTool if cfg!(windows) => {
+                "File search needs fd (`winget install sharkdp.fd`)"
+            }
+            Self::MissingFileTool => "File search needs fd or find. Install fd on the server.",
+            Self::MissingContentTool => {
+                "Content search needs ripgrep (rg) or grep. Install one on the server."
+            }
+            Self::Failed => "Search failed",
+        }
+    }
+
+    fn fallback(error: std::io::Error, missing: Self) -> Self {
+        if error.kind() == ErrorKind::NotFound {
+            missing
+        } else {
+            Self::Failed
+        }
+    }
+}
+
 type Files = Arc<Vec<String>>;
-type Listing = watch::Receiver<Option<Result<Files, String>>>;
+type Listing = watch::Receiver<Option<Result<Files, SearchError>>>;
 
 #[derive(Clone, Copy)]
 struct Timing {
@@ -111,7 +142,7 @@ impl FileIndex {
         root: &Path,
         fresh: bool,
         boost: &HashMap<String, u32>,
-    ) -> Result<FileSearch, String> {
+    ) -> Result<FileSearch, SearchError> {
         let root_path = crate::fs_ops::client_path(root);
         if query.trim().is_empty() {
             self.warm(root);
@@ -130,7 +161,7 @@ impl FileIndex {
         let results =
             tokio::task::spawn_blocking(move || match_files(&files, &query, &prefix, &boost))
                 .await
-                .map_err(|error| format!("File search failed: {}", error))?;
+                .map_err(|_| SearchError::Failed)?;
         Ok(FileSearch {
             results,
             refreshing,
@@ -167,7 +198,7 @@ impl FileIndex {
 
     /// `root`'s files, listed now if it has none, and whether they are being
     /// listed again. `fresh` waits for a listing in flight.
-    async fn files(&self, root: &Path, fresh: bool) -> Result<(Files, bool), String> {
+    async fn files(&self, root: &Path, fresh: bool) -> Result<(Files, bool), SearchError> {
         let (mut listing, stale) = {
             let mut roots = self.roots.lock().unwrap();
             let entry = self.touch(&mut roots, root);
@@ -194,7 +225,7 @@ impl FileIndex {
         };
         let result = match listing.wait_for(Option::is_some).await {
             Ok(result) => result.clone().unwrap(),
-            Err(_) => Err("File listing stopped".to_string()),
+            Err(_) => Err(SearchError::Failed),
         };
         match (result, stale) {
             (Ok(files), _) => Ok((files, false)),
@@ -258,12 +289,12 @@ async fn sweep(roots: Weak<Mutex<Vec<Root>>>, timing: Timing) {
     }
 }
 
-async fn list_files(root: &Path) -> Result<Vec<String>, String> {
+async fn list_files(root: &Path) -> Result<Vec<String>, SearchError> {
     if !tokio::fs::metadata(root)
         .await
         .is_ok_and(|metadata| metadata.is_dir())
     {
-        return Err(format!("Not a directory: {}", root.display()));
+        return Err(SearchError::Failed);
     }
     let mut child = spawn_file_lister(root)?;
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
@@ -351,7 +382,7 @@ fn match_files(
 }
 
 /// Lists files with `fd` (respecting ignore files), else `find`.
-fn spawn_file_lister(root: &Path) -> Result<tokio::process::Child, String> {
+fn spawn_file_lister(root: &Path) -> Result<tokio::process::Child, SearchError> {
     // Debian and Ubuntu install fd as `fdfind`.
     for program in ["fd", "fdfind"] {
         let mut fd = Command::new(program);
@@ -369,13 +400,13 @@ fn spawn_file_lister(root: &Path) -> Result<tokio::process::Child, String> {
         match spawn_lister(fd, root) {
             Ok(child) => return Ok(child),
             Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("Failed to run fd: {}", error)),
+            Err(_) => return Err(SearchError::Failed),
         }
     }
 
     // Windows' `find` searches text.
     #[cfg(windows)]
-    return Err("File search needs fd (`winget install sharkdp.fd`)".into());
+    return Err(SearchError::MissingFileTool);
     #[cfg(unix)]
     {
         let mut find = Command::new("find");
@@ -396,7 +427,8 @@ fn spawn_file_lister(root: &Path) -> Result<tokio::process::Child, String> {
             "-path",
             "*/dist/*",
         ]);
-        spawn_lister(find, root).map_err(|error| format!("Failed to run fd or find: {}", error))
+        spawn_lister(find, root)
+            .map_err(|error| SearchError::fallback(error, SearchError::MissingFileTool))
     }
 }
 
@@ -409,9 +441,15 @@ fn spawn_lister(mut command: Command, root: &Path) -> std::io::Result<tokio::pro
         .spawn()
 }
 
-pub async fn content_search(query: &str, root: &Path) -> Result<Vec<SearchResult>, String> {
+#[derive(Debug, Default)]
+pub struct ContentSearch {
+    pub results: Vec<SearchResult>,
+    pub partial: bool,
+}
+
+pub async fn content_search(query: &str, root: &Path) -> Result<ContentSearch, SearchError> {
     if query.trim().is_empty() {
-        return Ok(Vec::new());
+        return Ok(ContentSearch::default());
     }
 
     let mut rg = Command::new("rg");
@@ -438,30 +476,33 @@ pub async fn content_search(query: &str, root: &Path) -> Result<Vec<SearchResult
     match rg.spawn() {
         Ok(child) => return collect_rg_results(child, root).await,
         Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(error) => return Err(format!("Failed to run ripgrep: {}", error)),
+        Err(_) => return Err(SearchError::Failed),
     }
     grep_search(query, root).await
 }
 
 /// `content_search` without ripgrep.
-async fn grep_search(query: &str, root: &Path) -> Result<Vec<SearchResult>, String> {
+async fn grep_search(query: &str, root: &Path) -> Result<ContentSearch, SearchError> {
+    let mut grep = grep_pattern(query);
+    grep.args(["-R", "-n", "-H", "-I", "."])
+        .current_dir(root)
+        .stdout(Stdio::piped());
+    let child = grep
+        .spawn()
+        .map_err(|error| SearchError::fallback(error, SearchError::MissingContentTool))?;
+    collect_grep_results(child, root, query).await
+}
+
+fn grep_pattern(query: &str) -> Command {
     let mut grep = Command::new("grep");
-    grep.args(["-R", "-n", "-H", "-I"]);
     if smart_case_ignores(query) {
         grep.arg("-i");
     }
     grep.arg("-e")
         .arg(query)
-        .arg(".")
-        .current_dir(root)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
         .stderr(Stdio::null());
-
-    let child = grep
-        .spawn()
-        .map_err(|error| format!("Failed to run ripgrep or grep: {}", error))?;
-    collect_grep_results(child, root).await
+    grep
 }
 
 /// Whether ripgrep's `--smart-case` ignores case in `pattern`: it has a
@@ -492,35 +533,38 @@ fn smart_case_ignores(pattern: &str) -> bool {
 async fn collect_rg_results(
     mut child: tokio::process::Child,
     root: &Path,
-) -> Result<Vec<SearchResult>, String> {
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| "Failed to read ripgrep output".to_string())?;
+) -> Result<ContentSearch, SearchError> {
+    let stdout = child.stdout.take().ok_or(SearchError::Failed)?;
     let mut lines = BufReader::new(stdout).lines();
     let mut results = Vec::new();
+    let mut summary = false;
 
     while results.len() < MAX_CONTENT_RESULTS {
-        let line = lines
-            .next_line()
-            .await
-            .map_err(|error| format!("Failed to read ripgrep output: {}", error))?;
+        let line = lines.next_line().await.map_err(|_| SearchError::Failed)?;
         let Some(line) = line else { break };
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) else {
             continue;
         };
-        if value.get("type").and_then(|t| t.as_str()) != Some("match") {
-            continue;
+        match value.get("type").and_then(|t| t.as_str()) {
+            Some("summary") => {
+                summary = true;
+                continue;
+            }
+            Some("match") => {}
+            _ => continue,
         }
         let Some(data) = value.get("data") else {
             continue;
         };
 
-        let rel_path = data
+        let Some(rel_path) = data
             .get("path")
             .and_then(|p| p.get("text"))
             .and_then(|t| t.as_str())
-            .unwrap_or("");
+            .filter(|path| !path.is_empty())
+        else {
+            continue;
+        };
         let line_number = data.get("line_number").and_then(|n| n.as_u64());
         let text = data
             .get("lines")
@@ -535,58 +579,62 @@ async fn collect_rg_results(
         });
     }
 
-    let limited = results.len() >= MAX_CONTENT_RESULTS;
     drop(lines);
-    if limited {
-        let _ = child.kill().await;
+    let partial = finish_search(child, results.len()).await?;
+    if partial && results.is_empty() && !summary {
+        return Err(SearchError::Failed);
     }
-    let status = child
-        .wait()
-        .await
-        .map_err(|error| format!("Failed to wait for ripgrep: {}", error))?;
-    if !limited && !matches!(status.code(), Some(0) | Some(1)) {
-        return Err(format!("ripgrep failed with status {}", status));
-    }
-
-    Ok(results)
+    Ok(ContentSearch { results, partial })
 }
 
 async fn collect_grep_results(
     mut child: tokio::process::Child,
     root: &Path,
-) -> Result<Vec<SearchResult>, String> {
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| "Failed to read grep output".to_string())?;
+    query: &str,
+) -> Result<ContentSearch, SearchError> {
+    let stdout = child.stdout.take().ok_or(SearchError::Failed)?;
     let mut lines = BufReader::new(stdout).lines();
     let mut results = Vec::new();
 
     while results.len() < MAX_CONTENT_RESULTS {
-        let line = lines
-            .next_line()
-            .await
-            .map_err(|error| format!("Failed to read grep output: {}", error))?;
+        let line = lines.next_line().await.map_err(|_| SearchError::Failed)?;
         let Some(line) = line else { break };
         if let Some(result) = parse_grep_result(&line, root) {
             results.push(result);
         }
     }
 
-    let limited = results.len() >= MAX_CONTENT_RESULTS;
     drop(lines);
+    let partial = finish_search(child, results.len()).await?;
+    // grep has no summary. Check an ambiguous miss against empty input.
+    if partial && results.is_empty() {
+        let status = grep_pattern(query)
+            .stdout(Stdio::null())
+            .status()
+            .await
+            .map_err(|_| SearchError::Failed)?;
+        if status.code() != Some(1) {
+            return Err(SearchError::Failed);
+        }
+    }
+    Ok(ContentSearch { results, partial })
+}
+
+/// Whether the tool reported an error after producing its output.
+async fn finish_search(
+    mut child: tokio::process::Child,
+    count: usize,
+) -> Result<bool, SearchError> {
+    let limited = count >= MAX_CONTENT_RESULTS;
     if limited {
         let _ = child.kill().await;
     }
-    let status = child
-        .wait()
-        .await
-        .map_err(|error| format!("Failed to wait for grep: {}", error))?;
-    if !limited && !matches!(status.code(), Some(0) | Some(1)) {
-        return Err(format!("grep failed with status {}", status));
+    match child.wait().await.map_err(|_| SearchError::Failed)?.code() {
+        Some(0 | 1) => Ok(false),
+        Some(2) => Ok(true),
+        _ if limited => Ok(false),
+        _ => Err(SearchError::Failed),
     }
-
-    Ok(results)
 }
 
 fn search_path(root: &Path, relative: &str) -> String {
@@ -910,6 +958,82 @@ mod tests {
         }
     }
 
+    #[test]
+    fn missing_tools_have_safe_guidance() {
+        use super::SearchError::{self, Failed, MissingContentTool, MissingFileTool};
+        use std::io::{Error, ErrorKind};
+        for tool in [MissingContentTool, MissingFileTool] {
+            let missing = SearchError::fallback(Error::new(ErrorKind::NotFound, "private"), tool);
+            assert_eq!(missing, tool);
+            assert!(!missing.message().contains("private"));
+            let denied =
+                SearchError::fallback(Error::new(ErrorKind::PermissionDenied, "private"), tool);
+            assert_eq!(denied, Failed);
+            assert_eq!(denied.message(), "Search failed");
+        }
+        assert!(MissingFileTool.message().contains("fd"));
+        assert!(MissingContentTool.message().contains("ripgrep"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn grep_distinguishes_incomplete_misses_from_invalid_patterns() {
+        if std::process::Command::new("grep")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let root = std::env::temp_dir();
+        let empty_error = || {
+            tokio::process::Command::new("sh")
+                .args(["-c", "exit 2"])
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+        let miss = super::collect_grep_results(empty_error(), &root, "absent")
+            .await
+            .unwrap();
+        assert!(miss.partial && miss.results.is_empty());
+        assert!(super::collect_grep_results(empty_error(), &root, "[")
+            .await
+            .is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn ripgrep_partial_results_require_matches_or_summary() {
+        let root = std::env::temp_dir();
+        let run = |output: &str, code: i32| {
+            let child = tokio::process::Command::new("sh")
+                .args([
+                    "-c",
+                    r#"printf '%s\n' "$1"; exit "$2""#,
+                    "rg",
+                    output,
+                    &code.to_string(),
+                ])
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            super::collect_rg_results(child, &root)
+        };
+        let hit = r#"{"type":"match","data":{"path":{"text":"./ok"},"line_number":7,"lines":{"text":"needle"}}}"#;
+        let search = run(hit, 2).await.unwrap();
+        assert!(search.partial);
+        assert_eq!(search.results.len(), 1);
+        assert_eq!(search.results[0].line, Some(7));
+        assert!(run(hit, 3).await.is_err());
+        assert!(run(r#"{"type":"match","data":{}}"#, 2).await.is_err());
+        let partial = run(r#"{"type":"summary"}"#, 2).await.unwrap();
+        assert!(partial.partial && partial.results.is_empty());
+        assert!(run("", 2).await.is_err());
+        let miss = run("", 1).await.unwrap();
+        assert!(!miss.partial && miss.results.is_empty());
+    }
+
     #[tokio::test]
     async fn content_search_finds_matching_lines() {
         let root =
@@ -921,7 +1045,9 @@ mod tests {
         )
         .unwrap();
 
-        let results = content_search("needle", &root).await.unwrap();
+        let search = content_search("needle", &root).await.unwrap();
+        assert!(!search.partial);
+        let results = search.results;
 
         assert_eq!(results.len(), 1);
         assert_eq!(
@@ -933,8 +1059,14 @@ mod tests {
 
         // Smart case.
         fs::write(root.join("upper.txt"), "Needle\n").unwrap();
-        assert_eq!(content_search("needle", &root).await.unwrap().len(), 2);
-        assert_eq!(content_search("Needle", &root).await.unwrap().len(), 1);
+        assert_eq!(
+            content_search("needle", &root).await.unwrap().results.len(),
+            2
+        );
+        assert_eq!(
+            content_search("Needle", &root).await.unwrap().results.len(),
+            1
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -950,8 +1082,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("oodi-grep-search-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("cases.txt"), "ABC\nabc\n123\n").unwrap();
-        let lines = |results: Vec<super::SearchResult>| {
-            let mut lines: Vec<_> = results.into_iter().filter_map(|r| r.line).collect();
+        let lines = |search: super::ContentSearch| {
+            let mut lines: Vec<_> = search.results.into_iter().filter_map(|r| r.line).collect();
             lines.sort();
             lines
         };

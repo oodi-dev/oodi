@@ -27,6 +27,13 @@ there and to `astryx-theme.test.ts`, which checks all bundled schemes:
 - The disabled color is only for what can't be used. An option that is off says
   so ("wrap: off").
 
+Go to marks the highlighted option (the input's active descendant) and
+`oodi pick` marks the current list row with a 3px inset line.
+Forced colors use an inset outline. Hover leaves the marker in place.
+In multi-pick, checkmarks still show which values Enter returns.
+Recent windows keeps the shortcut outside the `session:window` label and
+truncates the two names independently.
+
 A window's panes are flush and square. `PANE_GAP` (`state/layout.ts`) is the 1px
 between them, filled by each pane's `PANE_HAIRLINE`, and the outer ones meet the
 bars. The active pane has a 2px line along its top, magenta while zoomed, which
@@ -164,16 +171,14 @@ Draft and Blocked badges take the dashed ring as their `icon`; epics show
 theirs beside their status. The phone minimap draws agents' shapes in its
 number's color, cut with its fill, by setting the two tokens on the dot's
 wrapper, and names the state in the pane button. Notification dots keep their
-levels. `TaskDots`' 4px dots draw the same shapes in `index.css`, the dashed
-ring as a dotted border, which reads as dashed at that size.
+levels.
 
 Motion: only what needs the user now pulses: a blocked agent, a task in the
 Needs you group, an error alert. Ongoing work is a steady dot, without a
 spinner; the text shimmer on agents' "working" labels and tasks' statuses is its
 only motion. A finished turn and a task ready to merge or accept are news, so
 they stay still too. Pulse with `StatusDot`'s `isPulsing`, which stops with
-reduced motion, and only if `getAnimations(config)`. `TaskDots`' 4px dots are
-too small for `StatusDot` and pulse in `index.css`.
+reduced motion, and only if `getAnimations(config)`.
 
 A choice that a button applies later is a `CheckboxInput`, or `CheckboxField`
 (`FormFields.tsx`) with a `labelTooltip`. `Switch` is for what applies at once.
@@ -279,6 +284,17 @@ and pull request truncate first, and below 16rem the owner and pull request go,
 so Show chat, the LaTeX toggle, and the number stay inside the pane
 (`pane-corner-browser-test.ts`).
 
+With titles on, keep the pane number fixed and truncate badge labels
+before the title and working directory. Keep focus outlines inside the
+title buttons. Below 21rem of title bar content width, Show chat uses
+its icon so it still fits beside the LaTeX toggle.
+
+Pane search starts below the corner strip or inside the terminal body
+below a title bar. Display panes uses the same zero-based layout order as
+the small tokens and digit shortcuts. Keep the large numbers opaque and
+pointer-transparent. The active number has a double border and reverses
+the theme’s accent text and body colors for contrast in either scheme.
+
 ## Notification toasts
 
 `NotificationToasts` keeps the queue and mounts Astryx `Toast` cards only for
@@ -312,6 +328,21 @@ errors. Dismissing a browsed card reveals the next older one. **Dismiss all**
 includes the queue. Announce arrivals once, assertively for errors. Use
 Astryx's page announcer outside dialogs and a live region inside the active
 modal, where the page is inert.
+
+## Git status
+
+Use `statusActions` for keyboard commands, desktop hints and touch actions.
+A missing `head.commit_sha` disables single-file Unstage. Unstage all uses
+a separate Git command that can clear an unborn branch's index. Fetch and Push
+require a remote. Use `canPull` for Pull. A local branch can have an
+upstream in the same repository even with no remotes.
+
+File rows share one lightweight status scan of the listed directory. Use the
+status prefix to identify direct children by name. Match directory names
+literally for status, line counts and single-file Unstage. Keep the displayed path intact when
+it includes a symlink. A single file can carry both
+staged and unstaged markers. Keep folder scans separate for nested repositories.
+Name the folder when a scoped result has no changes.
 
 ## Branch changes
 
@@ -465,10 +496,14 @@ pages stay mounted once shown. Windows stay at `/s/<session>/w/<window>`. An
 unknown path under a page's goes to the page shown last. The side nav's
 header, `footer` (`FrameStatus`: `TailscaleButton`, `ReconnectingIndicator`,
 `SysStatBar`), and its one list (`AppNav.tsx`) are the same everywhere:
-Go to (`setGoToOpen`), each page with its
-count (Needs you's amber, Tasks' with a dot per started task, `TaskDots`),
-Commands, and Recent. The rail shows the same items as icons, with Needs
-you's count in a badge on its icon. When there are recent places, the rail's
+Go to (`setGoToOpen`), each page with its count, Commands, and Recent.
+Needs you keeps its amber badge on the rail icon. Tasks shows
+`started/unfinished` under its rail icon and beside the label elsewhere.
+`taskCounts` counts every task with a `taskStage`, including blocked tasks,
+and uses `unfinished` for the total, including drafts. The tooltip and link
+name list blocked tasks separately from the stage counts.
+
+When there are recent places, the rail's
 Recent button opens a `DropdownMenu` beside it. The expanded sidebar and
 touch drawer list the same links inline. If a focused place disappears from
 the menu, focus moves to the row in its slot or the last remaining row.
@@ -664,8 +699,8 @@ sidebar reveals the selected link. Give a focused Recent link priority
 during resize so it stays visible across drawer column changes.
 Keep following the selected link as the account and the
 status move in or out of the scroller. Scroll padding clears both fades. Scrolling
-away suspends tracking through background changes (including extra rows
-of task dots on the rail's Tasks item). Scrolling the link fully back into view resumes it.
+away suspends tracking through background changes.
+Scrolling the link fully back into view resumes it.
 Compare only the observed sizes to distinguish reflow from manual scrolling.
 A reconnect indicator below the link can change the scroll height alone.
 
@@ -788,6 +823,19 @@ With a match, Escape keeps it selected in the full list. An empty filter
 result leaves only Escape in the footer. Empty file and content searches
 also show Tab to switch modes. Show navigation when rows return and
 row actions when a row has focus.
+
+Keep the last successful listing and its preview on a failed folder change.
+Name the attempted folder and the retained path beside **Retry**. Keep
+both path endings visible on short screens. Return focus to the list for
+shortcuts that remove **Retry**. On an initial failure there is no
+listing to label or filter. Send Home as the requested path `~` so the
+server resolves it. Ignore late listing and preview replies.
+Clear search rows when the query, mode or root changes, including
+targets for Enter and the preview. A partial content search keeps the same
+row actions as a complete one. Keep the warning above the scroll area
+even when there are no matches in readable files. Center misses and wrap
+long queries inside the column. After a file socket disconnect, keep the
+query and rerun the current search on reconnect.
 
 Video and raster image previews shrink to fit the panel in split and maximized
 views while keeping their aspect ratio. Their wrappers need `min-h-0 min-w-0`

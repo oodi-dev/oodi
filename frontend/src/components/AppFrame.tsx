@@ -75,6 +75,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const animations = getAnimations(config);
   const updateDisplay = useStore((state) => state.updateDisplay);
   const scope = config?.team_url ? ' · This browser' : '';
+  const displayHint = scope || ' · Until restart or config reload';
   const update = useStore((state) => state.updateStatus);
   const updateLabel = update?.state === 'available' ? `oodi ${update.latest} is available` : null;
   const shownPage = parsePagePath(location.pathname);
@@ -94,8 +95,8 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const tooltips = !drawer || drawerInteracted;
   const enableTooltips = tooltips ? undefined : () => setDrawerInteracted(true);
   const tooltip = (label: string) => (tooltips ? label : undefined);
-  const appearanceLabel = `Appearance: ${appearance.label}${scope}`;
-  // Keep tracking across the account's moves, even when background task dots change the pin.
+  const appearanceLabel = `Appearance: ${appearance.label}`;
+  // Keep tracking across the account's moves, even when the navigation changes height.
   const followPage = useRef(true);
   useEffect(() => {
     followPage.current = true;
@@ -110,7 +111,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
     // Reflow can clamp scrollTop before ResizeObserver runs. Only compare observed
     // sizes. Content below the link can change scrollHeight without a callback.
     const topHeight = () => topEl?.offsetHeight ?? 0;
-    // The list above Recent: Tasks' dots grow it, moving the link.
+    // The list above Recent: it can grow, moving the link.
     const list = scroller.querySelector<HTMLElement>('.btm-nav-body > :first-child');
     const layout = () => `${scroller.clientHeight}:${topHeight()}:${list?.offsetHeight ?? 0}`;
     let lastLayout = layout();
@@ -210,15 +211,15 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
           footerIcons={
             <>
               <IconButton
-                label={appearanceLabel}
-                tooltip={tooltip(appearanceLabel)}
+                label={appearanceLabel + scope}
+                tooltip={tooltip(appearanceLabel + displayHint)}
                 variant="ghost"
                 icon={<appearance.icon />}
                 onClick={() => updateDisplay({ appearance: nextAppearance.value }, send)}
               />
               <IconButton
                 label={(animations ? 'Pause animations' : 'Resume animations') + scope}
-                tooltip={tooltip((animations ? 'Pause animations (saves battery)' : 'Resume animations') + scope)}
+                tooltip={tooltip((animations ? 'Pause animations (saves battery)' : 'Resume animations') + displayHint)}
                 variant="ghost"
                 icon={animations ? <Zap /> : <ZapOff />}
                 onClick={() => updateDisplay({ animations: !animations }, send)}
@@ -226,7 +227,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
               <TailscaleButton tooltips={tooltips} />
               <IconButton
                 label="Settings"
-                tooltip={tooltip('Settings')}
+                tooltip={tooltip(config?.has_overrides ? 'Settings · Temporary server changes' : 'Settings')}
                 variant="ghost"
                 icon={<Settings2 />}
                 onClick={() => {

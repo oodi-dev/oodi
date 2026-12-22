@@ -2,7 +2,8 @@ import { useMemo, useRef, useState } from 'react';
 import type { EpicAction, EpicView, PaneSnapshot, TaskView as Task } from '../../generated/protocol';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
-import { epicStatus, epicTasks, plannerState, plannerWorkspace, unfinished } from '../../lib/epics';
+import { epicStatus, epicTasks, plannerState, plannerWorkspace } from '../../lib/epics';
+import { unfinished } from '../../lib/tasks';
 import type { ConfirmSpec } from '../../lib/pageKeys';
 
 /** Every pane by id. */

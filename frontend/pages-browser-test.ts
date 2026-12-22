@@ -1623,8 +1623,9 @@ try {
   );
   await nav.getByRole('button', { name: 'Recent', exact: true }).waitFor();
   assert.equal(await nav.locator('[data-recent-item]:visible').count(), 0, 'the rail shows individual places');
-  // Of the counts, the rail shows only Needs you's, and that only when nonzero.
-  assert.equal(await nav.locator('[data-page-count]:not([data-page-count="needs-you"])').count(), 0, 'the rail shows counts');
+  // The rail keeps Tasks and the separate nonzero Needs you badge.
+  assert.equal(await nav.locator('[data-page-count="tasks"]').innerText(), '0/0');
+  assert.equal(await nav.locator('[data-page-count]:not([data-page-count="needs-you"], [data-page-count="tasks"])').count(), 0);
   for (const name of ['Memory', 'Server home volume'])
     assert.match((await nav.getByRole('meter', { name, exact: true }).getAttribute('aria-valuetext')) ?? '', /^\d+%, /);
   await nav.getByRole('img', { name: /^CPU: \d+%/ }).waitFor();
@@ -1796,7 +1797,6 @@ try {
       );
     });
   };
-  /** Shows `count` running tasks, each a dot on Tasks. */
   const runningTasks = async (count: number) => {
     await page.evaluate(async (count) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
@@ -1809,7 +1809,7 @@ try {
         })),
       });
     }, count);
-    await waitForAsync(page, (n) => document.querySelectorAll('nav [data-task-dot]').length === n, Math.min(count, 16));
+    await waitForAsync(page, (n) => document.querySelector('nav [data-page-count="tasks"]')?.textContent === `${n}/${n}`, count);
     await settled(page);
   };
   for (const expand of [true, false]) {
@@ -1819,14 +1819,14 @@ try {
     await prefixKey('u');
     await page.waitForURL(/\/usage$/);
     await expectUsageInView();
-    // Task dots grow Tasks, above Usage in the scroller.
+    // Large counts can wrap on Tasks, above Usage in the scroller.
     for (const height of expand ? [330] : [330, 450]) {
       await page.setViewportSize({ width: 900, height });
       await expectUsageInView();
       assert(await navBody.evaluate((body) => body.scrollTop > 0), 'Usage requires scrolling in a short window');
       if (!expand) {
         // Followed while it hasn't been scrolled away from.
-        for (const count of [16, 0]) {
+        for (const count of [100, 0]) {
           await runningTasks(count);
           await expectUsageInView();
         }
@@ -1844,9 +1844,9 @@ try {
       await settled(page);
       assert.equal(await navBody.evaluate((body) => body.scrollTop), 0, 'manual scrolling sticks');
       if (!expand) {
-        for (const count of [1, 5, 0]) {
+        for (const count of [1, 100, 0]) {
           await runningTasks(count);
-          assert.equal(await navBody.evaluate((body) => body.scrollTop), 0, `task dot count ${count} at ${height}px`);
+          assert.equal(await navBody.evaluate((body) => body.scrollTop), 0, `task count ${count} at ${height}px`);
         }
       }
       if (!expand && height === 330) {

@@ -106,7 +106,24 @@ the host's agent is outside the pane's foreground group. The fake agents
 (`frontend/test-bin/lib/fake-chat.ts`, behind `claude`, `codex`, `agy`, `grok`, `opencode`, `copilot`) run
 `chat-browser-test.ts`.
 
+## Pane identity
+
+In a window, the chat header ends with the terminal’s layout number.
+In compact headers, truncate the state label before wrapping the actions.
+With pane titles enabled, the title bar above the header carries the number
+instead. `TerminalPane` supplies the live grid dimensions and title details
+to both surfaces. The chat header already shows the agent state, so its
+title bar omits that badge. Keep the covered terminal mounted but inert so
+its controls and duplicate pull request link cannot take focus. Show chat
+keeps one button across the icon breakpoint. A chat embedded in task
+details has no window layout and omits the number.
+
 ## Following live replies
+
+Keep `ChatScrollButton` mounted when switching to the terminal. Its wrapper
+reserves space in the dock and its observer tracks new messages while away.
+Astryx sets `visibility: visible` on the pill and transitions visibility.
+The inert chat rule in `index.css` hides it immediately in both button states.
 
 When the transcript drops old rows at the 400-row limit, the browser can
 clamp `scrollTop` to a smaller bottom. A line of text can appear before
