@@ -176,12 +176,13 @@ or replacement. If none survived, use the saved position within the
 remaining scroll range.
 
 Hiding can interrupt the smooth scroll from **New messages** or swallow
-the final scrollend when the reader wheels back to the bottom. The button
-recognizes the bottom on scroll, but Astryx waits for scrollend. If a
-return is underway and Astryx is still unlocked, complete it and dispatch
-both events before hiding. Process a queued upward scroll first so the
-reader can cancel the return. A chat already following resumes from its
-previous position and Astryx handles new output.
+both scroll and scrollend when the reader wheels back to the bottom.
+Process any queued move before hiding. An upward move can cancel a return,
+and a downward move can reach the bottom. The button recognizes the bottom
+on scroll, but Astryx waits for scrollend. If a return is underway and
+Astryx is still unlocked, complete it and dispatch both events before
+hiding. A chat already following resumes from its previous position and
+Astryx handles new output.
 
 Ignore hidden scroll and scrollend events in both listeners. A zero-sized
 scroller would look like a return to the bottom and clear unread replies.

@@ -237,7 +237,9 @@ For interrupted returns, navigate from the transcript’s scroll listener.
 Enable animations for **New messages** and require an intermediate
 position. For the wheel, leave once the gap closes. Hold the browser’s
 scrollend through the switch to exercise the case where it never reaches
-the listeners. At the 400-row limit, evict the partially visible row and
+the listeners. Then hold both scroll and scrollend. Stop 35px short and
+check unread replies, then reach the bottom and check follow after more
+output. At the 400-row limit, evict the partially visible row and
 compare the offset of the next one by element identity.
 
 ## Workspace restarts

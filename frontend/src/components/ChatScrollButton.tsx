@@ -139,8 +139,8 @@ export function ChatScrollButton({
     if (el.clientHeight) settle();
     // Hiding or moving a pooled pane can reset scrollTop even without a scroll event.
     follow.hide = () => {
-      // Let both listeners see a queued upward move before the pane loses layout.
-      if (el.clientHeight && el.scrollTop < follow.seenTop) el.dispatchEvent(new Event('scroll'));
+      // A queued scroll can cancel a return or reach the bottom before the pane loses layout.
+      if (el.clientHeight && el.scrollTop !== follow.seenTop) el.dispatchEvent(new Event('scroll'));
       cancelAnimationFrame(springFrame);
       cancelAnimationFrame(forgetFrame);
       if (!el.clientHeight) return;

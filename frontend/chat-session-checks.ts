@@ -133,7 +133,25 @@ export async function checkSessionTrips(
 
   if (scenario === 'smooth' || scenario === 'wheel') {
     const smooth = scenario === 'smooth';
-    return step(destination + ' leave before scrollend', async () => {
+    // Engines can send both events in the same frame. Hold only the pending native events.
+    const holdUntilHidden = async (...events: string[]) => {
+      const release = await scroller.evaluateHandle((el, events) => {
+        const hold = (event: Event) => {
+          if (event.target === el && event.isTrusted) event.stopImmediatePropagation();
+        };
+        for (const event of events) el.addEventListener(event, hold, true);
+        return () => {
+          for (const event of events) el.removeEventListener(event, hold, true);
+        };
+      }, events);
+      return async () => {
+        await scroller.waitFor({ state: 'hidden' });
+        await arrived(other);
+        await release.evaluate((stop) => stop());
+        await release.dispose();
+      };
+    };
+    await step(destination + ' leave before scrollend', async () => {
       if (smooth) await command(page, { type: 'update_config', update: { animations: true } });
       await settled(page);
       await atBottom('before scrolling away');
@@ -144,15 +162,12 @@ export async function checkSessionTrips(
       await reply();
       await unread.waitFor();
       // Go to would let the scroll finish. Navigate on the first smooth step or the wheel's last step.
+      const hidden = await holdUntilHidden('scrollend');
       const departure = await scroller.evaluateHandle(
         async (el, { smooth, route }) => {
           const { useStore } = await import('/src/state/store.tsx' as string);
           const start = el.scrollTop;
           let gap = -1;
-          // Some engines send scrollend in the same frame. Hold it through the switch.
-          const hold = (event: Event) => {
-            if (event.target === el && event.isTrusted) event.stopImmediatePropagation();
-          };
           const leave = () => {
             const distance = el.scrollHeight - el.clientHeight - el.scrollTop;
             if (el.scrollTop <= start || (!smooth && distance >= 1)) return;
@@ -160,12 +175,8 @@ export async function checkSessionTrips(
             el.removeEventListener('scroll', leave);
             useStore.getState().navigateFn(route);
           };
-          el.addEventListener('scrollend', hold, true);
           el.addEventListener('scroll', leave);
-          return () => {
-            el.removeEventListener('scrollend', hold, true);
-            return gap;
-          };
+          return () => gap;
         },
         { smooth, route: other.route },
       );
@@ -175,9 +186,8 @@ export async function checkSessionTrips(
         await page.mouse.move(box.x + box.width / 2, box.y + 60);
         await page.mouse.wheel(0, 700);
       }
-      await scroller.waitFor({ state: 'hidden' });
-      await arrived(other);
-      const gap = await departure.evaluate((release) => release());
+      await hidden();
+      const gap = await departure.evaluate((read) => read());
       await departure.dispose();
       console.log('  departure gap ' + gap);
       assert(smooth ? gap > 10 : gap === 0);
@@ -189,6 +199,38 @@ export async function checkSessionTrips(
       await atBottom('following after interrupted return');
       assert(!(await unread.isVisible()));
       await scrollAndReturn(await scroller.evaluate((el) => el.scrollTop));
+    });
+    if (smooth) return;
+    return step(destination + ' leave before scroll', async () => {
+      await scroller.evaluate((el) => (el.scrollTop -= 300));
+      await poll(async () => !(await reading()).follow, { message: 'reading before queued scroll' });
+      // Stop short first, then finish the return. Hide before either native event reaches the listeners.
+      for (const gap of [35, 0]) {
+        const hidden = await holdUntilHidden('scroll', 'scrollend');
+        const top = await scroller.evaluate(
+          async (el, { gap, route }) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            el.scrollTop = el.scrollHeight - el.clientHeight - gap;
+            const top = el.scrollTop;
+            useStore.getState().navigateFn(route);
+            return top;
+          },
+          { gap, route: other.route },
+        );
+        await hidden();
+        await reply();
+        await visit(home);
+        if (gap) {
+          const back = await reading();
+          assert(!back.follow && back.top === top);
+          await unread.waitFor();
+        } else {
+          await atBottom('after queued return');
+          await reply();
+          await atBottom('following after queued return');
+          assert(!(await unread.isVisible()));
+        }
+      }
     });
   }
 
