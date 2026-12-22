@@ -16,6 +16,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Settings shows pending edits, separates browser choices from temporary
+  server changes and file writes, and asks before discarding edits or
+  resetting overrides. Notifications shows when the browser blocks alerts
+  ([#567](https://github.com/oodi-dev/oodi/pull/567)).
 - **New epic** stays in the Epics header. Find **Docs**, **Planner**, and
   **New task** under the selected epic's title on every tab
   ([#564](https://github.com/oodi-dev/oodi/pull/564)).

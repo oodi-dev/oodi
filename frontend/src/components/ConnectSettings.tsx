@@ -22,6 +22,7 @@ import { Timestamp } from '@astryxdesign/core/Timestamp';
 import type { ConnectStatus, PasskeySummary } from '../generated/protocol';
 import { useStore } from '../state/store';
 import { needsPasskey } from './AuthGate';
+import type { SettingsExit } from './ConfigPage';
 import { QrCode } from './QrCode';
 
 const LABEL = { position: 'start', width: 152 } as const;
@@ -182,7 +183,7 @@ function EnrollmentLink({ url, expires, onExpired }: { url: string; expires: num
 }
 
 /** oodi connect: this machine's address, tunnel, certificate, and passkeys. */
-export function ConnectSettings({ status }: { status: ConnectStatus }) {
+export function ConnectSettings({ status, exit }: { status: ConnectStatus; exit: SettingsExit }) {
   const alertWidth = useAlertWidth();
   const relayed = useStore((s) => s.config?.relayed ?? false);
   const teamUrl = useStore((s) => s.config?.team_url ?? null);
@@ -240,7 +241,11 @@ export function ConnectSettings({ status }: { status: ConnectStatus }) {
     setSigningOut(false);
   };
 
-  const thisBrowser = relayed ? ' If this browser signed in with it, it is signed out too.' : '';
+  const reauthUrl = '/connect/login?reauth';
+  const thisBrowser = relayed
+    ? ' If this browser signed in with it, it is signed out too.' +
+      (exit.warning ? ' Signing out discards pending changes in Settings.' : '')
+    : '';
   return (
     <VStack gap={6}>
       <MetadataList title={<Text type="large">This machine</Text>} label={LABEL}>
@@ -268,7 +273,17 @@ export function ConnectSettings({ status }: { status: ConnectStatus }) {
               status="warning"
               title="Sign in again to change passkeys"
               description="Over the relay, changes take a sign-in from the last 5 minutes."
-              endContent={<Button label="Sign in again" href="/connect/login?reauth" />}
+              endContent={
+                <Button
+                  label="Sign in again"
+                  href={reauthUrl}
+                  onClick={(event) => {
+                    if (!exit.warning || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    exit.requestClose(() => location.assign(reauthUrl), 'Discard and continue');
+                  }}
+                />
+              }
             />
           )}
           {error && <Banner status="error" title={error} />}
@@ -343,7 +358,7 @@ export function ConnectSettings({ status }: { status: ConnectStatus }) {
         onOpenChange={setSigningOut}
         width={alertWidth}
         title="Sign out everywhere?"
-        description={`Every browser signed in through the relay is signed out and its terminals close.${relayed ? ' This browser too.' : ''} Passkeys stay enrolled.`}
+        description={`Every browser signed in through the relay is signed out and its terminals close.${relayed ? ' This browser too.' : ''} Passkeys stay enrolled.${relayed ? exit.warning : ''}`}
         actionLabel="Sign out everywhere"
         isActionLoading={busy === 'sign-out'}
         onAction={() => void signOut()}
