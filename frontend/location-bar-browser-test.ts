@@ -580,6 +580,8 @@ try {
       await command(page, { type: 'update_config', update: { appearance: expanded ? 'light' : 'dark' } });
       await page.evaluate((expanded) => localStorage.setItem('oodi-nav-collapsed', String(!expanded)), expanded);
       for (const path of paths) {
+        const timelineDetail = path === `/tasks/${taskId}` && expanded;
+        if (timelineDetail) await page.evaluate(() => sessionStorage.setItem('oodi.tasks.layout', 'timeline'));
         await page.goto(`${url}${path}`);
         await bar(page).waitFor();
         await page.locator(expanded ? 'nav.btm-side-nav:not(.btm-side-nav-collapsed)' : 'nav.btm-side-nav-collapsed').waitFor();
@@ -591,6 +593,17 @@ try {
           if (path === '/tasks' && (width === 1440 || width === 768)) {
             await checkTaskControls(page, width === 768 && expanded);
             await page.locator('[data-pages-view]').focus();
+          }
+          if (timelineDetail && width === 768) {
+            await page.locator('[data-page-action="tasks-back"]').getByText('Timeline').waitFor();
+            await page.locator('[data-pages-view]').focus();
+            await page.keyboard.press('/');
+            await page.locator('[data-page-filter] input:focus').waitFor();
+            await page.keyboard.press('Escape');
+            await page.getByRole('radio', { name: 'List', exact: true }).click();
+            await page.locator('[data-task-list]').waitFor();
+            await page.locator('[data-pages-view]').focus();
+            await settled(page);
           }
           const before = await layout(page);
           await page.keyboard.press('Control+a');

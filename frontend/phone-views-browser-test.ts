@@ -520,6 +520,35 @@ try {
     await drawer.locator('[data-nav-page="tasks"]').tap();
     await phone.waitForURL(/\/tasks$/);
     await lastHint('d: delete', /Delete draft/);
+    await phone.setViewportSize(PHONES[0]);
+    await settled(phone);
+    const create = (kind: string) => phone.getByRole('button', { name: `New ${kind}`, exact: true }).first();
+    assert(await hit(create('task')));
+    const filter = phone.locator('[data-page-filter] input');
+    const clear = phone.getByRole('button', { name: 'Clear filter', exact: true });
+    await filter.fill('absent');
+    await clear.waitFor();
+    await settled(phone);
+    assert(await hit(clear));
+    await clear.tap();
+    const task = phone.locator('[data-task-row]').first();
+    await task.tap();
+    const back = phone.locator('[data-page-action="tasks-back"]');
+    await back.getByText('All tasks').tap();
+    await task.waitFor();
+    await phone.getByRole('radio', { name: 'Timeline' }).tap();
+    const bar = phone.locator('[data-timeline-row-button]').first();
+    await bar.tap();
+    await back.getByText('Timeline').tap();
+    await bar.waitFor();
+    await phone.getByRole('radio', { name: 'List', exact: true }).tap();
+    for (const kind of ['epic', 'workspace']) {
+      await menu.tap();
+      await drawer.locator(`[data-nav-page="${kind}s"]`).tap();
+      await phone.getByRole('heading', { name: `No ${kind}s yet` }).waitFor();
+      await settled(phone);
+      assert(await hit(create(kind)));
+    }
     await phone.close();
   });
 

@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { pageHints, command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, launchBrowser, poll, pressKey, settled, waitForAsync, writeConfig } from './browser-test-utils';
+import { pageHints, command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, launchBrowser, poll, pressKey, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -71,6 +71,12 @@ async function dependencyRowFits(scope: Locator, id: number, viewport?: number) 
   assert(box.width <= 641, `the rows are at most 40rem wide (${box.width})`);
   if (viewport) assert(box.x + box.width <= viewport, 'the rows fit the screen');
   assert(rule.x + rule.width <= box.x + box.width + 0.5, "the rule's selector stays in the row");
+  const label = row.getByText('If canceled:');
+  assert(await label.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return [...range.getClientRects()].every((rect) => Math.abs(rect.top - el.getBoundingClientRect().top) < 5);
+  }), 'separator stays on the cancellation label line');
   assert(rule.x >= status.x, 'the rule follows the status');
   if (!viewport) {
     assert(Math.abs(rule.y + rule.height / 2 - (status.y + status.height / 2)) < 8, 'the rule is on the status line');
@@ -596,7 +602,26 @@ try {
   await needsFilter.fill('1');
   await outside.waitFor();
   await requestBadge.waitFor();
-  await needsFilter.fill('');
+  const resetFilter = page.getByRole('button', { name: 'Clear filter', exact: true });
+  await needsFilter.fill('Allow changes?');
+  await page.locator('[data-task-row]').waitFor({ state: 'detached' });
+  assert(await outside.isVisible());
+  assert.equal(await resetFilter.count(), 0);
+  await pressKey(page, 'Tab');
+  assert(await focusMatches(page, '[data-blocked-agent] button'));
+  await pressKey(page, 'c');
+  assert.equal(await page.getByRole('alertdialog').count(), 0);
+  assert.match(page.url(), /\/needs-you\/1$/);
+  assert(await detail.isVisible());
+  await pressKey(page, '/');
+  await needsFilter.fill('no such request');
+  await page.getByRole('heading', { name: 'No tasks or agents match the filter.' }).waitFor();
+  assert.equal(await railCount.innerText(), '2');
+  await resetFilter.click();
+  await settled(page);
+  assert(await focusMatches(page, '[data-page-filter] input'));
+  assert.equal(await needsFilter.inputValue(), '');
+  await outside.waitFor();
   await page.locator('[data-task-row="1"] button').first().focus();
   await pressKey(page, 'ArrowDown');
   assert(await focusMatches(page, '[data-blocked-agent] button'));
@@ -604,6 +629,25 @@ try {
   assert.equal(await page.getByRole('dialog').count(), 0, 'agent keys cannot cancel a task');
   await pressKey(page, 'ArrowUp');
   assert(await focusMatches(page, '[data-task-row="1"] button'));
+  await step('touch back returns to the filtered Needs you list or Timeline', async () => {
+    const touch = await browser.newPage({
+      storageState: await context.storageState(), hasTouch: true, colorScheme: 'light', viewport: { width: 390, height: 844 },
+    });
+    await touch.goto(`${url}/needs-you`);
+    const search = touch.getByRole('searchbox', { name: 'Filter tasks and agents' });
+    await search.fill('T1');
+    const back = touch.locator('[data-page-action="tasks-back"]');
+    for (const [selector, label] of [['[data-task-row="1"]', 'Needs you'], ['[data-timeline-row-button]', 'Timeline']]) {
+      if (label === 'Timeline') await touch.getByRole('radio', { name: label }).tap();
+      const row = touch.locator(selector);
+      await row.tap();
+      await back.getByText(label, { exact: true }).tap();
+      await row.waitFor();
+      assert.equal(await search.inputValue(), 'T1');
+      assert.equal(await touch.locator('[data-blocked-agent]').count(), 0);
+    }
+    await touch.close();
+  });
   // In the narrow list Tab still has another section before leaving the page.
   await page.setViewportSize({ width: 500, height: 800 });
   await page.locator('[data-task-list]').waitFor({ state: 'hidden' });
@@ -618,6 +662,16 @@ try {
   await expectPageHints(page, ['tab: next page', 'enter: open pane']);
   await pressKey(page, 'Shift+Tab');
   assert(await focusMatches(page, '[data-task-row="1"] button'));
+  await pressKey(page, 't');
+  const narrowTimeline = page.locator('[data-timeline-row="1"] [data-timeline-row-button]');
+  await narrowTimeline.click();
+  await page.locator('[data-page-action="tasks-back"]').getByText('Timeline').waitFor();
+  await page.locator('[data-pages-view]').focus();
+  await settled(page);
+  await expectPageHints(page, ['esc: timeline']);
+  await pressKey(page, 'Escape');
+  await page.locator('[data-timeline-row="1"] [data-timeline-row-button]:focus').waitFor();
+  await pressKey(page, 't');
   await page.setViewportSize({ width: 1150, height: 900 });
   await detail.waitFor();
   await pressKey(page, 't');
@@ -977,7 +1031,7 @@ try {
   }
   const filterTasks = page.getByRole('searchbox', { name: 'Filter tasks' });
   await filterTasks.fill('no such task');
-  await page.getByText('No tasks match the filter.').waitFor();
+  await page.getByRole('heading', { name: 'No tasks match the filter.' }).waitFor();
   await timelineRow.waitFor({ state: 'detached' });
   await filterTasks.fill('T1');
   await page.locator('[data-timeline-row="1"]').getByRole('button', { name: /^T1 / }).click();

@@ -14,6 +14,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { ListItem } from '@astryxdesign/core/List';
+import { FilterMiss } from './FilterMiss';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Text, useTruncation } from '@astryxdesign/core/Text';
@@ -30,7 +31,7 @@ import { Selector } from '@astryxdesign/core/Selector';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { ArrowLeft, ChevronDown, ChevronUp, ListTodo, Plus, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, CircleAlert, ListTodo, Plus, X } from 'lucide-react';
 import clsx from 'clsx';
 import { NARROW_QUERY } from '../../lib/touch';
 import { getAnimations } from '../../state/configDefaults';
@@ -503,18 +504,18 @@ export function TasksView({
   // The timeline shows a task only once one is chosen; the list on wide screens, the first shown.
   const fallback = narrow || timeline ? undefined : visible[0];
   const selected = tasks.find((task) => task.id === selectedId) ?? fallback;
-  const nothing = (inbox?.count ?? listed.length) === 0;
+  const nothing = listed.length === 0 && !inbox?.agents.length;
   const navigate = useNavigate();
   const tasksLoaded = useStore((s) => s.tasksLoaded);
   // The section with focus, and whether the filter (in the panel or the view's header) has it.
   const [section, setSection] = useState<string | null>(null);
   const [inFilter, setInFilter] = useState(false);
-  // Deleting the last character keeps the empty list editable until blur.
-  const keepToolbar = (narrow || toolbarInPage) && (filtering || (section === 'list' && inFilter));
+  // A compact header moves the toolbar here. On phones keep an empty query editable until blur.
+  const keepToolbar = toolbarInPage || (narrow && (filtering || (section === 'list' && inFilter)));
   const showList = !timeline && (!nothing || keepToolbar) && (!narrow || !selected);
   // The timeline keeps its toolbar with no tasks: narrow screens switch the layout back there.
   const showTimeline = timeline && !selected;
-  const showDetail = timeline ? !!selected : !showList || (!narrow && (!!selected || !needsYou));
+  const showDetail = timeline ? !!selected : !showList || (!narrow && !!selected);
   const nav = showTimeline && shown.length > 0 ? timelineNav : null;
   // Narrow screens show the list without a selection: a cursor marks the row keys act on.
   const [cursorId, setCursorId] = useState<number | null>(null);
@@ -917,6 +918,13 @@ export function TasksView({
         : 'branch',
     );
   };
+  const focusFilter = () => {
+    const input = [...document.querySelectorAll<HTMLElement>(`:is(${PAGE_FILTERS}) input`)].find((el) =>
+      el.checkVisibility(),
+    );
+    if (!input) return false;
+    input.focus();
+  };
   const entries: PageKeyTable<TasksCtx> = [
     {
       action: 'next-section',
@@ -1083,13 +1091,7 @@ export function TasksView({
       label: 'filter',
       // Narrow screens filter above the list or timeline.
       when: (ctx) => !ctx.narrow || ctx.showList || ctx.showTimeline,
-      run: () => {
-        const input = [...document.querySelectorAll<HTMLElement>(`:is(${PAGE_FILTERS}) input`)].find((el) =>
-          el.checkVisibility(),
-        );
-        if (!input) return false;
-        input.focus();
-      },
+      run: focusFilter,
     },
     {
       action: 'tasks-layout',
@@ -1503,9 +1505,13 @@ export function TasksView({
   });
 
   const noMatch = shown.length === 0 && agents.length === 0 && !nothing && (
-    <Text type="supporting" color="secondary">
-      {needsYou ? 'No tasks or agents match the filter.' : 'No tasks match the filter.'}
-    </Text>
+    <FilterMiss
+      title={needsYou ? 'No tasks or agents match the filter.' : 'No tasks match the filter.'}
+      onClear={() => {
+        setFilter('');
+        focusFilter();
+      }}
+    />
   );
   // Wider screens filter and switch the layout in the location bar, unless it's tight.
   const toolbar =
@@ -1517,22 +1523,19 @@ export function TasksView({
               needsYou={needsYou}
               filter={filter}
               onChange={setFilter}
-              onDismiss={nothing && !timeline ? host?.focusView : undefined}
+              onDismiss={nothing && !timeline && !toolbarInPage ? host?.focusView : undefined}
             />
           </div>
           <TasksLayoutSwitch layout={layout} onChange={onLayoutChange} />
         </HStack>
-        {noMatch}
       </VStack>
-    ) : (
-      noMatch
-    );
+    ) : null;
 
   const empty = (
     <VStack hAlign="center" vAlign="center" className="h-full">
       {needsYou ? (
         <EmptyState
-          icon={<Icon icon={ListTodo} size="lg" color="secondary" />}
+          icon={<Icon icon={CircleAlert} size="lg" color="secondary" />}
           title="Nothing needs you"
           description="Tasks waiting for your decision and agents asking for input appear here."
         />
@@ -1668,13 +1671,20 @@ export function TasksView({
           data-task-list
           onMouseDown={(e) => {
             // Blurring an emptied filter would remove the pressed control before its click.
-            if (nothing && !filtering && inFilter && (e.target as Element).closest('button, [role="radio"]')) {
+            if (
+              nothing &&
+              !toolbarInPage &&
+              !filtering &&
+              inFilter &&
+              (e.target as Element).closest('button, [role="radio"]')
+            ) {
               e.preventDefault();
             }
           }}
           data-page-section="list"
         >
           {list}
+          {noMatch}
           {nothing && empty}
         </VStack>
       )}
@@ -1687,6 +1697,7 @@ export function TasksView({
           data-page-section-tabs
         >
           {toolbar}
+          {noMatch}
           {shown.length > 0 && (
             <TaskTimeline
               tasks={shown}
@@ -1721,6 +1732,7 @@ export function TasksView({
           data-page-section="detail"
           data-page-section-tabs
         >
+          {timeline && !narrow && toolbarInPage && <div className="px-4 pt-4">{toolbar}</div>}
           {selected ? (
             <TaskDetail
               key={selected.id}

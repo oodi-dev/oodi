@@ -84,7 +84,7 @@ function DependencyRow({
           <HStack gap={1} vAlign="center">
             <Text type="supporting" color="secondary">
               <Text type="inherit" aria-hidden>
-                ·{' '}
+                ·&nbsp;
               </Text>
               If canceled:
             </Text>

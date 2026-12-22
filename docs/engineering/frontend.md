@@ -714,6 +714,13 @@ the focused control and leaves focus on `<body>`, focus the visible Live
 agents page so Space and i still work on the selected agent. Leave surviving
 controls, portaled menus, dialogs and chats alone.
 
+Tasks, Needs you, Epics and Workspaces show a centered empty state when
+the underlying collection is empty. When a nonempty collection has no
+matches, `FilterMiss` offers **Clear filter** and returns focus to the field.
+Keep an explicit detail route beside the results. Without a detail, use the
+full width. For Needs you, count both tasks and standalone agents before
+filtering and check both result lists afterward.
+
 Tasks and Needs you share a text filter across layouts. On narrow screens
 an empty List keeps the toolbar while the query is active or the field is
 focused. Deleting the last character keeps the field editable until blur.

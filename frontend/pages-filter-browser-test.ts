@@ -25,6 +25,15 @@ const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: narrow });
 const press = (key: string) => pressKey(page, key);
 const filter = page.locator('[data-page-filter] input');
+const resetFilter = page.getByRole('button', { name: 'Clear filter', exact: true });
+const clearMiss = async (message: string) => {
+  await page.getByRole('heading', { name: message }).waitFor();
+  await resetFilter.click();
+  await settled(page);
+  assert.equal(await filter.inputValue(), '');
+  assert(await focusMatches(page, '[data-page-filter] input'));
+  assert.equal(await resetFilter.count(), 0);
+};
 const detail = page.locator('[data-page-section="detail"]');
 const expectEscape = async (action: string) =>
   assert.deepEqual(
@@ -55,6 +64,7 @@ try {
     await page.setViewportSize(phone);
     await settled(page);
     assert(await emptyTasks.isVisible());
+    assert.equal(await resetFilter.count(), 0);
     assert.equal(await filter.inputValue(), 'zzzz');
     await expectEscape('clear filter');
     await clear.click();
@@ -151,7 +161,7 @@ try {
       body: JSON.stringify({ title: 'Other', repo, implementer: { cli: 'claude' }, draft: true }),
     });
     assert(response.ok, `create draft: ${response.status}`);
-    await page.getByText('No tasks match the filter.').waitFor();
+    await page.getByRole('heading', { name: 'No tasks match the filter.' }).waitFor();
     assert(await focusMatches(page, '[data-page-filter] input'));
     assert.equal(await filter.inputValue(), 'zzzz');
     assert.equal(await page.locator('[data-task-row]').count(), 0);
@@ -169,6 +179,46 @@ try {
     await page.keyboard.press('Control+a');
     await press('t');
     await page.locator('[data-task-row]').waitFor();
+    assert.equal(await filter.inputValue(), '');
+  });
+
+  await step('clear a miss in List and Timeline', async () => {
+    for (const layout of ['List', 'Timeline']) {
+      await page.getByRole('radio', { name: layout, exact: true }).click();
+      await filter.fill('missing');
+      await clearMiss('No tasks match the filter.');
+      assert.equal(await page.locator('[data-task-row], [data-timeline-row]').count(), 1);
+    }
+    await page.getByRole('radio', { name: 'List', exact: true }).click();
+    await settled(page);
+  });
+
+  await step('the last blocked agent resolves while filtered', async () => {
+    await page.setViewportSize(desktop);
+    const pane = await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore.getState().allSessions[0].windows[0].panes[0].id as string;
+    });
+    const status = `${url}/api/panes/${pane}/agent-status`;
+    assert((await page.request.post(status, { headers, data: { state: 'blocked', message: 'Approve build?' } })).ok());
+    const nav = page.locator('a[data-nav-page="needs-you"]');
+    await nav.click();
+    const agent = page.locator('[data-blocked-agent] button');
+    await agent.waitFor();
+    await filter.fill('absent');
+    await resetFilter.waitFor();
+    assert.equal(await nav.getAttribute('aria-label'), 'Needs you, 1');
+    await clearMiss('No tasks or agents match the filter.');
+    await filter.fill('approve');
+    await press('ArrowDown');
+    assert(await focusMatches(page, '[data-blocked-agent] button'));
+    assert((await page.request.delete(status, { headers })).ok());
+    await page.getByRole('heading', { name: 'Nothing needs you' }).waitFor();
+    await settled(page);
+    assert.equal(await nav.getAttribute('aria-label'), 'Needs you, 0');
+    assert.equal(await resetFilter.count(), 0);
+    assert(await focusMatches(page, '[data-pages-view]'));
+    await press('Escape');
     assert.equal(await filter.inputValue(), '');
   });
 
@@ -209,6 +259,10 @@ try {
       await page.keyboard.press('Control+a');
       await press(kind === 'workspace' ? 'w' : 'e');
       assert.equal(new URL(page.url()).pathname, list);
+      await filter.fill('missing');
+      await clearMiss(`No ${kind}s match the filter.`);
+      assert.equal(await rows.count(), 3);
+      await press('Escape');
       await filterList();
       await press('ArrowDown');
       await expectSelected(alpha, 'Alpha');
@@ -258,6 +312,9 @@ try {
     await step(`desktop ${kind} filter hands focus to the selected result`, async () => {
       await page.setViewportSize(desktop);
       await detail.waitFor();
+      await filter.fill('missing');
+      await clearMiss(`No ${kind}s match the filter.`);
+      await press('Escape');
       await filterList();
       await press('ArrowDown');
       await expectSelected(alpha, 'Alpha');
