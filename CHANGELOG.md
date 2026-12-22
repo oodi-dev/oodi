@@ -102,6 +102,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- `F3` and `Shift+F3` step through matches from the native editor's Find
+  field, not only from the text
+  ([T396](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A396-find-f3)).
 - Chat keeps your place in older messages when you switch sessions and
   come back, even if new replies arrived while you were away
   ([#614](https://github.com/oodi-dev/oodi/pull/614)).

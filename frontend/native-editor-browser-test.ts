@@ -108,6 +108,14 @@ try {
     assert.equal(await status.textContent(), value);
     assert(await status.evaluate((el) => el.getBoundingClientRect().right <= innerWidth));
   };
+  /** The editor's main selection, with `line` from 1. */
+  const selected = () =>
+    input.evaluate((content) => {
+      const { state } = (content as any).cmTile.root.view;
+      const { from, to } = state.selection.main;
+      const line = state.doc.lineAt(from);
+      return { line: line.number as number, ch: (from - line.from) as number, text: state.sliceDoc(from, to) as string };
+    });
   await find.fill('e');
   await count('1 of 3');
   await find.press('Enter');
@@ -142,6 +150,94 @@ try {
   await find.press('Enter');
   await count('2 of 4');
   await find.press('Shift+Enter');
+  await count('1 of 4');
+  // F3 and Shift+F3 step from Find too, before the editor has had focus.
+  const findStep = async (key: string, value: string, selection: { line: number; ch: number; text: string }) => {
+    await page.keyboard.press(key);
+    await count(value);
+    assert(await find.evaluate((el) => el === document.activeElement), `${key} left Find`);
+    assert.deepEqual(await selected(), selection, key);
+  };
+  await findStep('F3', '2 of 4', { line: 2, ch: 0, text: '' });
+  await findStep('F3', '3 of 4', { line: 3, ch: 0, text: '' });
+  await findStep('F3', '4 of 4', { line: 4, ch: 0, text: '' });
+  await findStep('F3', '1 of 4', { line: 1, ch: 0, text: '' });
+  await findStep('Shift+F3', '4 of 4', { line: 4, ch: 0, text: '' });
+  await findStep('Shift+F3', '3 of 4', { line: 3, ch: 0, text: '' });
+  await find.fill('e');
+  await findStep('F3', '2 of 3', { line: 3, ch: 3, text: 'e' });
+  await findStep('Shift+F3', '1 of 3', { line: 1, ch: 2, text: 'e' });
+  await findStep('Shift+F3', '3 of 3', { line: 3, ch: 4, text: 'e' });
+  // Other function keys and chords stay with the global handler.
+  const reached = await find.evaluateHandle((el) => {
+    const keys: string[] = [];
+    el.addEventListener('keydown', (e) => keys.push((e as KeyboardEvent).key));
+    return keys;
+  });
+  for (const key of ['F4', 'Control+F3', 'Alt+F3', 'Meta+F3']) await page.keyboard.press(key);
+  assert.deepEqual((await reached.jsonValue()).filter((key) => /^F\d/.test(key)), []);
+  await count('3 of 3');
+  if (process.env.OODI_TEST_CONFIG_HOME) {
+    const keysConfig = async (toml: string, prefix: string, bound: boolean) => {
+      writeConfig(toml);
+      await waitForAsync(
+        page,
+        async ({ prefix, bound }) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const config = useStore.getState().config;
+          return config?.prefix === prefix && config.binds.some((b: any) => b.key === 'F3') === bound;
+        },
+        { prefix, bound },
+      );
+    };
+    const armed = () =>
+      page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return useStore.getState().prefixActive as boolean;
+      });
+    // An armed prefix takes F3, bound or not. Alone it still steps.
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('F3');
+    assert.equal(await armed(), false);
+    await count('3 of 3');
+    await keysConfig('[keys]\ncommand-palette = "F3"\n', 'C-a', true);
+    await findStep('F3', '1 of 3', { line: 1, ch: 2, text: 'e' });
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('F3');
+    const palette = page.locator('dialog:modal');
+    await palette.waitFor();
+    // The palette owns F3 while open.
+    await page.keyboard.press('F3');
+    await count('1 of 3');
+    await page.keyboard.press('Escape');
+    await palette.waitFor({ state: 'detached' });
+    await find.focus();
+    // As the prefix, F3 arms it.
+    await keysConfig('prefix = "F3"\n', 'F3', false);
+    await page.keyboard.press('F3');
+    assert.equal(await armed(), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await armed(), false);
+    await count('1 of 3');
+    await keysConfig('', 'C-a', false);
+    // Root keys leave text fields alone, so Find keeps F3.
+    writeConfig('[root-keys]\ncommand-palette = "F3"\n');
+    const rootBinds = (n: number) =>
+      waitForAsync(
+        page,
+        async (n) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          return useStore.getState().config?.root_binds.length === n;
+        },
+        n,
+      );
+    await rootBinds(1);
+    await findStep('F3', '2 of 3', { line: 3, ch: 3, text: 'e' });
+    assert.equal(await palette.count(), 0);
+    writeConfig('');
+    await rootBinds(0);
+  }
+  await find.fill('^');
   await count('1 of 4');
   await input.focus();
   await page.keyboard.press('F3');

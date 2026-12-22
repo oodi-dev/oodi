@@ -227,6 +227,12 @@ function rootBindFor(e: KeyboardEvent, binds: RootBind[]): RootBind | undefined 
   return binds.find((bind) => pressesRootKey(e, bind.key));
 }
 
+/** F3 or Shift+F3 in the native editor's Find field, which steps through matches (`EditorSearch`). */
+function findStepKey(e: KeyboardEvent): boolean {
+  if (e.key !== 'F3' || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return false;
+  return e.target instanceof Element && e.target.matches('.cm-oodi-search [main-field]');
+}
+
 /** In a modal dialog other than a popup, whose terminal takes root keys. */
 function inModalDialog(e: KeyboardEvent): boolean {
   const target = e.target instanceof Element ? e.target : document.activeElement;
@@ -444,7 +450,12 @@ export function useKeybindings(
         return;
       }
       // The pages' dialogs and menus take Cmd+Enter (`submitKey`, the dependency picker).
-      if ((e.metaKey || (isFKey && !prefixKey)) && !fromSurface && !inPageDialog(e) && !pageMenuSubmit(e)) {
+      if (
+        (e.metaKey || (isFKey && !prefixKey && !findStepKey(e))) &&
+        !fromSurface &&
+        !inPageDialog(e) &&
+        !pageMenuSubmit(e)
+      ) {
         // PaneTerminal translates Cmd editing chords; other surfaces never see them.
         if (macosEditKeysRef.current && macEditKey(e) !== null && inPaneTerminal(e.target)) return;
         e.stopPropagation();
