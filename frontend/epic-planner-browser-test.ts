@@ -236,6 +236,22 @@ try {
     await page.locator('[data-pages-view]').focus();
     await pressKey(page, 'd');
     assert.equal(await page.getByRole('alertdialog').count(), 0);
+    await page.locator('[data-task-group-toggle="finished"]').click();
+    await actions.getByRole('button', { name: 'Close', exact: true }).click();
+    const prompt = page.getByRole('alertdialog', { name: 'Close E2?' });
+    await prompt.waitFor();
+    const original = await page.evaluate(async (id) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const state = useStore.getState();
+      state.setWorkspaces(state.workspaces.filter((ws: Workspace) => ws.id !== id));
+      return state.workspaces as Workspace[];
+    }, id);
+    await prompt.waitFor({ state: 'hidden' });
+    await page.evaluate(async (workspaces) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().setWorkspaces(workspaces);
+    }, original);
+    await settled(page);
     const close = async () => {
       await actions.getByRole('button', { name: 'Close', exact: true }).click();
       const confirm = page.getByRole('alertdialog', { name: 'Close E2?' });

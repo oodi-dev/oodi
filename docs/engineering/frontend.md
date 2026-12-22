@@ -733,6 +733,16 @@ window). The tab's remembered sessions (`oodi-last-session`,
 (`lib/views.ts`) renames them as each session list arrives, before it
 renders, so `prefix + a` and `last-session` follow a rename made elsewhere.
 
+The epic preview and detail route share `useEpicPage`. Keep complete groups
+in oldest-first plan order for `TaskGroups` and derive the keyboard selection
+and chip targets from visible rows only. Shift+Up and Shift+Down reach
+headings without changing Tab between sections. With all groups folded,
+mark the first heading for section focus. Record the focused task ID even
+when it was selected by position. A hidden task can join its group ahead
+of it without unmounting the focused button. `useFoldedGroups` uses separate
+session storage keys for each epic and the main list. Keep bulk actions and
+Close consent on the full membership in `useEpicActions`.
+
 The epic page shows what runs under each task as chips (`EpicTaskRow` in
 `TaskChips.tsx`, from `taskChips` in `lib/taskChips.ts`, which reads the
 ladder's children). Each live workspace the task owns gets a mono chip
@@ -790,6 +800,9 @@ view. Reveal the title if a selected tile exceeds its viewport.
 
 Live agents uses `useSelectedRowInView` on the desktop sidebar or the
 narrow list above the mirrors. The session selector scrolls with the rows.
+It sets `placement="below"` so its open menu follows the trigger when a
+notification's row changes. Astryx's default overlay measures its position
+on opening and doesn't track the trigger.
 Showing a mirror or shrinking the list keeps a visible selection in view.
 Scrolling away by hand lasts through unrelated updates. `select` gets a
 constant index because other agents changing state reorder the list; a new

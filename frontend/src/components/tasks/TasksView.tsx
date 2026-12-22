@@ -133,7 +133,7 @@ import { AgentSplit } from './AgentSplit';
 import { EpicBadge } from './EpicBadge';
 import { blockedAgentRows, needsYouItems } from '../../lib/needsYou';
 import { BlockedAgents } from './BlockedAgents';
-import { TaskGroups } from './TaskGroups';
+import { TaskGroups, useFoldedGroups } from './TaskGroups';
 import { RouterLink } from '../RouterLink';
 import { pagePath, epicPath, taskPath, workspacePath } from '../../lib/views';
 import { EpicTokens } from './EpicPage';
@@ -206,28 +206,6 @@ export function useTasksLayout() {
     }
   };
   return [layout, set] as const;
-}
-
-const FOLDED_KEY = 'oodi.tasks.folded';
-
-/** The list's folded groups, remembered per browser tab. */
-function useFoldedGroups() {
-  const [folded, setFolded] = useState<ReadonlySet<TaskGroup>>(() => {
-    try {
-      return new Set(JSON.parse(sessionStorage.getItem(FOLDED_KEY) ?? '[]') as TaskGroup[]);
-    } catch {
-      return new Set();
-    }
-  });
-  const set = (next: ReadonlySet<TaskGroup>) => {
-    setFolded(next);
-    try {
-      sessionStorage.setItem(FOLDED_KEY, JSON.stringify([...next]));
-    } catch {
-      // Storage may be unavailable; folding still applies here.
-    }
-  };
-  return [folded, set] as const;
 }
 
 /** Switches between the list and the timeline. */
@@ -448,7 +426,7 @@ export function TasksView({
   const [timelineNav, setTimelineNav] = useState<TimelineNav | null>(null);
   const [timeMode, setTimeMode] = useTimeMode('all', 'active');
   const timeline = layout === 'timeline';
-  const [folded, setFolded] = useFoldedGroups();
+  const [folded, setFolded] = useFoldedGroups('oodi.tasks.folded');
   const memberNames = useStore((s) => s.memberNames);
   const inbox = useMemo(() => (needsYou ? needsYouItems(tasks, allSessions) : null), [needsYou, tasks, allSessions]);
   const listed = inbox?.tasks ?? tasks;

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { HStack } from '@astryxdesign/core/Layout';
 import { List } from '@astryxdesign/core/List';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
@@ -9,6 +9,30 @@ import { getAnimations } from '../../state/configDefaults';
 import { useStore } from '../../state/store';
 import { GROUP_SHAPE, TASK_GROUP_LABELS, type TaskGroup } from '../../lib/tasks';
 import { shapeDot } from '../../lib/stateShapes';
+
+function readFolded(key: string): ReadonlySet<TaskGroup> {
+  try {
+    return new Set(JSON.parse(sessionStorage.getItem(key) ?? '[]') as TaskGroup[]);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Switch lists without rendering the previous list's folds. */
+export function useFoldedGroups(key: string) {
+  const [state, setState] = useState(() => ({ key, folded: readFolded(key) }));
+  const current = state.key === key ? state : { key, folded: readFolded(key) };
+  if (current !== state) setState(current);
+  const set = (folded: ReadonlySet<TaskGroup>) => {
+    setState({ key, folded });
+    try {
+      sessionStorage.setItem(key, JSON.stringify([...folded]));
+    } catch {
+      // Keep local toggles usable without storage.
+    }
+  };
+  return [current.folded, set] as const;
+}
 
 interface Props {
   /** From `groupTasks`, maybe capped. */
@@ -56,7 +80,10 @@ export function TaskGroups({ groups, row, hiddenFinished = 0, folded, onFold, fo
               data-task-group-toggle={group}
               data-page-action="tasks-fold"
               data-page-section-focus={focusGroup === group || undefined}
-              onClick={() => onFold(group)}
+              onClick={(event) => {
+                event.currentTarget.focus({ preventScroll: true });
+                onFold(group);
+              }}
             >
               {isFolded ? (
                 <ChevronRight className="size-3.5 shrink-0" aria-hidden />

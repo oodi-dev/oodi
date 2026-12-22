@@ -19,7 +19,7 @@ import { NARROW_QUERY } from '../../lib/touch';
 import type { EpicView, Resolution, TaskView as Task } from '../../generated/protocol';
 import type { ClientMessage, ControlRequest } from '../../protocol/messages';
 import { useStore } from '../../state/store';
-import { draftView, taskGroup } from '../../lib/tasks';
+import { draftView, taskGroup, type TaskGroup } from '../../lib/tasks';
 import { taskPath } from '../../lib/views';
 import {
   EPIC_SHAPE,
@@ -135,7 +135,8 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
   const rootRef = useRef<HTMLDivElement>(null);
   const { section, inFilter, inEditorBar, updateFocus, onBlur } = usePageFocus(rootRef, showList, showDetail);
   const filterRef = useRef<HTMLDivElement>(null);
-  // A task row's chip has focus: Enter presses it.
+  // Enter activates the focused heading or chip before the selected task.
+  const [header, setHeader] = useState<TaskGroup | null>(null);
   const [inChip, setInChip] = useState(false);
 
   /** Moves the selection, keeping focus on its row; narrow screens hide the list: keys stay on the view. */
@@ -175,13 +176,30 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     row?.scrollIntoView({ block: 'nearest' });
     row?.querySelector<HTMLElement>('button')?.focus();
   };
+  const stepGroup = (by: 1 | -1) => (ctx: EpicsCtx) => {
+    const { groups, task } = ctx.page;
+    const current = ctx.header ?? (task && taskGroup(task));
+    const at = groups.findIndex(([group]) => group === current);
+    // A focused empty panel may have gained only folded groups.
+    const next = at < 0 ? groups[0] : (groups[at + (ctx.header ? by : 0)] ?? groups[at]);
+    if (next) sectionNamed('tasks')?.querySelector<HTMLElement>(`[data-task-group-toggle="${next[0]}"]`)?.focus();
+  };
   const stepTask = (by: 1 | -1) => (ctx: EpicsCtx) => {
-    const { order, task } = ctx.page;
+    const { order, task, groups } = ctx.page;
+    if (ctx.header) {
+      const at = groups.findIndex(([group]) => group === ctx.header);
+      const before = groups
+        .slice(0, at)
+        .reduce((n, [group, members]) => n + (ctx.page.folded.has(group) ? 0 : members.length), 0);
+      selectTask(order[by > 0 ? before : before - 1] ?? task);
+      return;
+    }
     selectTask(task ? (order[order.indexOf(task) + by] ?? task) : order[0]);
   };
   /** Whether the selected task's row has chips. */
   const chipsShown = (ctx: EpicsCtx) =>
     ctx.section === 'tasks' &&
+    !ctx.header &&
     !!ctx.page.task &&
     taskChips(useStore.getState(), ctx.page.task, false).workspaces.length > 0;
   /** Moves focus along the selected task's row: its own button, then its chips. */
@@ -298,6 +316,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     plannerFit: plannerPane && !(plannerChat && !chatHidden.has(plannerPane.id)) ? plannerClaim : null,
     section,
     inDetail,
+    header,
     inChip,
     inFilter,
     inEditorBar: inEditorBar && !!epicPage.editor.pane,
@@ -388,6 +407,25 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     })),
     // The tasks section's keys win over the page's while it has focus.
     {
+      action: 'tasks-fold',
+      keys: ['space', 'enter'],
+      label: (ctx) => (ctx.header && ctx.page.folded.has(ctx.header) ? 'unfold group' : 'fold group'),
+      when: (ctx) => ctx.section === 'tasks' && !!ctx.header,
+      run: (ctx, e) => {
+        if (e?.nativeEvent.isTrusted) return false;
+        ctx.page.toggleFold(ctx.header!);
+      },
+    },
+    ...([-1, 1] as const).map((by): PageKey<EpicsCtx> => ({
+      action: by < 0 ? 'epic-group-previous' : 'epic-group-next',
+      keys: [by < 0 ? 'shift+up' : 'shift+down'],
+      hintKeys: ['shift+up', 'shift+down'],
+      label: 'group headings',
+      hidden: by < 0,
+      when: (ctx) => ctx.section === 'tasks' && ctx.page.groups.length > (ctx.header ? 1 : 0),
+      run: stepGroup(by),
+    })),
+    {
       action: 'epic-task-previous',
       keys: ['up', 'k'],
       label: 'select task',
@@ -431,7 +469,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       action: 'epic-task-open',
       keys: ['enter'],
       label: 'open task',
-      when: (ctx) => ctx.section === 'tasks' && !!ctx.page.task && !ctx.inChip,
+      when: (ctx) => ctx.section === 'tasks' && !ctx.header && !!ctx.page.task && !ctx.inChip,
       run: (ctx, e) => {
         // Other controls press themselves.
         const target = e?.target as Element | undefined;
@@ -960,6 +998,14 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         // The docs editor gives focus back to the docs section once hidden.
         const back = e.target.closest('[data-epic-editor]') ? 'docs' : name;
         lastFocus.current = back ? { el: e.target, section: back } : null;
+        // Pin a fallback selection before live changes can put another row at its index.
+        if (epicPage.task && e.target.closest('[data-task-row][data-page-section-focus]')) {
+          epicPage.selectTask(epicPage.task);
+        }
+        setHeader(
+          (e.target.closest('[data-task-group-toggle]')?.getAttribute('data-task-group-toggle') as TaskGroup | null) ??
+            null,
+        );
         setInChip(!!e.target.closest(CHIP));
         updateFocus(e.target);
       }}
@@ -1144,6 +1190,7 @@ export interface EpicsCtx {
   section: string | null;
   /** Focus is in the detail or one of its sections. */
   inDetail: boolean;
+  header: TaskGroup | null;
   /** A task row's chip has focus. */
   inChip: boolean;
   /** The doc, commit, or conflict side a button acts on, else the selected one. */

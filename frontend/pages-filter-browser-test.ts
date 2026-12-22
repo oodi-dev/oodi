@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import type { TaskView } from './src/generated/protocol';
 import {
   pageHints,
   expectPageHints,
@@ -405,6 +406,111 @@ try {
       await expectEscape(`all ${kind}s`);
       await press('Escape');
       assert.equal(await filter.inputValue(), 'a');
+    });
+
+    if (kind === 'epic') await step('epic folds survive a miss, route changes and a fully folded Tasks list', async () => {
+      for (const epic of [alpha, beta]) {
+        const response = await fetch(`${url}/api/tasks`, {
+          method: 'POST', headers,
+          body: JSON.stringify({ title: 'Plan', repo, implementer: { cli: 'claude' }, draft: true, epic }),
+        });
+        assert(response.ok, `create draft: ${response.status}`);
+      }
+      await page.setViewportSize(desktop);
+      await page.goto(`${url}/tasks`);
+      const toggle = page.locator('[data-task-group-toggle="draft"]');
+      await toggle.click();
+      await settled(page);
+      assert.equal(await page.locator('[data-task-list] [data-task-row]').count(), 0);
+      await page.goto(`${url}/epics`);
+      const row = detail.locator('[data-task-row]');
+      await row.waitFor();
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+      await toggle.click();
+      await page.locator(`[data-epic-row="${beta}"] button`).first().click();
+      await expectSelected(beta, 'Beta');
+      await row.waitFor();
+      await page.locator(`[data-epic-row="${alpha}"] button`).first().click();
+      await expectSelected(alpha, 'Alpha');
+      await settled(page);
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+      await toggle.click();
+      await row.waitFor();
+      const listColumn = page.locator('[data-page-section="list"]');
+      const width = (await listColumn.boundingBox())!.width;
+      await filter.fill('missing');
+      await page.getByRole('heading', { name: 'No epics match the filter.' }).waitFor();
+      await expectPageHints(page, [], results);
+      await toggle.click();
+      await settled(page);
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+      assert(await toggle.isVisible());
+      assert.equal(await row.count(), 0);
+      await expectSelected(alpha, 'Alpha');
+      assert.equal((await listColumn.boundingBox())!.width, width);
+      assert(await resetFilter.isVisible());
+      await page.reload();
+      await toggle.waitFor();
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+      await page.evaluate(() => Object.defineProperty(window, 'sessionStorage', {
+        get() { throw new Error('Storage unavailable'); },
+      }));
+      await toggle.click();
+      await row.waitFor();
+      await toggle.click();
+      await row.waitFor({ state: 'hidden' });
+      await page.goto(`${url}/tasks`);
+      await toggle.waitFor();
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    });
+
+    if (kind === 'epic') await step('live task changes keep epic keyboard targets reachable', async () => {
+      await page.goto(`${url}/epics/${alpha}`);
+      const toggle = detail.locator('[data-task-group-toggle="draft"]');
+      await toggle.waitFor();
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+      // An empty, focused panel receives a group that was previously folded.
+      const tasks = await page.evaluate(async (alpha) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const state = useStore.getState();
+        state.setTasks(state.tasks.filter((t: TaskView) => t.epic !== alpha));
+        return state.tasks as TaskView[];
+      }, alpha);
+      await detail.getByText('No tasks yet', { exact: true }).waitFor();
+      await press('1');
+      assert(await focusMatches(page, '[data-page-section="tasks"]'));
+      await page.evaluate(async (tasks) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setTasks(tasks);
+      }, tasks);
+      await toggle.waitFor();
+      await press('Shift+ArrowDown');
+      assert(await focusMatches(page, '[data-task-group-toggle="draft"]'), 'reach the returning folded group');
+      // A hidden draft joins the visible group ahead of its focused row.
+      const moveToBlocked = async (from: number) => {
+        await page.evaluate(async ({ from, alpha }) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const state = useStore.getState();
+          state.setTasks(state.tasks.map((t: TaskView) =>
+            t.epic === from && t.phase === 'draft' ? { ...t, epic: alpha, phase: 'blocked' } : t,
+          ));
+        }, { from, alpha });
+        await settled(page);
+      };
+      await moveToBlocked(beta);
+      await press('1');
+      const row = detail.locator('[data-task-row]');
+      const focused = await row.getAttribute('data-task-row');
+      const button = `[data-task-row="${focused}"] button`;
+      assert(await focusMatches(page, button));
+      await moveToBlocked(alpha);
+      assert.equal(await row.count(), 2);
+      assert.equal(await row.last().getAttribute('data-task-row'), focused);
+      assert(await focusMatches(page, button));
+      await press('Enter');
+      assert.equal(new URL(page.url()).pathname, `/tasks/${focused}`);
+      await page.goto(`${url}/epics`);
+      await settled(page);
     });
   }
 } finally {
