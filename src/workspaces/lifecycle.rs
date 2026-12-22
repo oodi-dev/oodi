@@ -57,6 +57,9 @@ pub async fn setup(
     }
     let result = set_up(state, &ws, start, fetched, wanted).await;
     let mgr = state.read().await;
+    if mgr.shutting_down {
+        return Ok(());
+    }
     mgr.workspaces.update(id, |ws| match &result {
         Ok(()) => ws.error = None,
         Err(error) if ws.phase != WorkspacePhase::CleanedUp => {
@@ -139,7 +142,10 @@ async fn set_up(
     let registration = lock.lock_owned().await;
     {
         let mgr = state.read().await;
-        if !wanted(&mgr) || mgr.workspaces.get(ws.id).is_none_or(|w| w.cleaned_up()) {
+        if mgr.shutting_down
+            || !wanted(&mgr)
+            || mgr.workspaces.get(ws.id).is_none_or(|w| w.cleaned_up())
+        {
             return Ok(());
         }
     }
@@ -179,17 +185,19 @@ async fn set_up(
         return Ok(());
     }
 
-    let ws = state
-        .read()
-        .await
-        .workspaces
-        .get(ws.id)
-        .ok_or_else(|| missing(ws.id))?;
-    let (session_id, created) = session(state, &ws, &root).await;
-    state.read().await.workspaces.update(ws.id, |w| {
-        w.session_id = Some(session_id);
-        w.created_session = created;
-    });
+    let (ws, session_id) = {
+        let mut mgr = state.write().await;
+        if mgr.shutting_down || !wanted(&mgr) {
+            return Ok(());
+        }
+        let ws = mgr.workspaces.get(ws.id).ok_or_else(|| missing(ws.id))?;
+        let (session_id, created) = session(&mut mgr, &ws, &root).await;
+        mgr.workspaces.update(ws.id, |w| {
+            w.session_id = Some(session_id);
+            w.created_session = created;
+        });
+        (ws, session_id)
+    };
 
     let label = match (&branch, start) {
         (Some(branch), _) => branch.clone(),
@@ -199,16 +207,24 @@ async fn set_up(
     // workspace takes it.
     let path = match &ws.worktree {
         Some(path) => PathBuf::from(path),
-        None => {
-            let path = crate::worktree::path_for(state, &root, &label)
-                .await
-                .map_err(|e| e.to_string())?;
-            reserve(&state.read().await.workspaces, ws.id, &path)?;
-            path
-        }
+        None => crate::worktree::path_for(state, &root, &label)
+            .await
+            .map_err(|e| e.to_string())?,
     };
+    {
+        let mgr = state.read().await;
+        if mgr.shutting_down || !wanted(&mgr) {
+            return Ok(());
+        }
+        if !mgr.has_session(session_id) {
+            return Err("The session no longer exists".into());
+        }
+        if ws.worktree.is_none() {
+            reserve(&mgr.workspaces, ws.id, &path)?;
+        }
+    }
     // It was free when reserved, so what's there now this workspace added.
-    let created = if path.symlink_metadata().is_ok() {
+    let (path, label) = if path.symlink_metadata().is_ok() {
         if !(git::is_worktree(&root, &path).await && checked_out(&path, branch.as_deref()).await) {
             return Err(format!(
                 "{} isn't the worktree this workspace added",
@@ -216,39 +232,61 @@ async fn set_up(
             ));
         }
         drop(registration);
-        crate::worktree::open_in(state, session_id, &path, &label, false).await
+        (path, label)
     } else {
         let detached = branch.is_none().then_some(base_commit.as_str());
-        crate::worktree::create_for_workspace(
-            state,
+        crate::worktree::add_for_workspace(&root, path, &label, detached, registration)
+            .await
+            .map_err(|e| e.to_string())?
+    };
+
+    #[cfg(test)]
+    let places = state.read().await.workspaces.clone();
+    #[cfg(test)]
+    if let Some(pause) = places.setup_pause.get() {
+        pause.at(false).await;
+    }
+    // Opening and recording must fall on the same side of the final snapshot.
+    let mut mgr = state.write().await;
+    if mgr.shutting_down
+        || !wanted(&mgr)
+        || !mgr
+            .workspaces
+            .get(ws.id)
+            .is_some_and(|w| matches!(w.phase, WorkspacePhase::Setup | WorkspacePhase::Error))
+    {
+        return Ok(());
+    }
+    let pane = mgr
+        .create_window_named(
             session_id,
-            &root,
-            &label,
-            detached,
-            registration,
+            Some(crate::git::sanitize_name(&label)),
+            Some(path.clone()),
+            false,
         )
         .await
+        .ok_or("The session no longer exists")?;
+    #[cfg(test)]
+    if let Some(pause) = places.setup_pause.get() {
+        pause.at(true).await;
     }
-    .map_err(|e| e.to_string())?;
-    let window_id = {
-        let mgr = state.read().await;
-        window_of(&mgr, created.pane_id)
-    };
+    let window_id = window_of(&mgr, pane);
     let record = |w: &mut Workspace| {
-        w.worktree = Some(created.path.clone());
+        w.worktree = Some(path.to_string_lossy().into_owned());
         w.window_id = window_id;
-        w.shell_pane = Some(created.pane_id);
-        if !w.cleaned_up() {
-            w.phase = WorkspacePhase::Active;
-            w.error = None;
-        }
+        w.shell_pane = Some(pane);
+        w.phase = WorkspacePhase::Active;
+        w.error = None;
     };
-    let mgr = state.read().await;
     if let Some(task) = ws.owner.and_then(super::Owner::task) {
-        mgr.tasks.workspace_transition(task, ws.id, false, record)?;
+        if let Err(error) = mgr.tasks.workspace_transition(task, ws.id, false, record) {
+            let _ = mgr.kill_pane_by_id(pane);
+            return Err(error);
+        }
     } else {
         mgr.workspaces.update(ws.id, record);
     }
+    broadcast_state(&mgr);
     Ok(())
 }
 
@@ -301,12 +339,11 @@ async fn checked_out(worktree: &Path, branch: Option<&str>) -> bool {
 /// The repository's session, by name, and whether it was made for the
 /// workspace. Never a sandboxed one: oodi runs Git on the host in the
 /// worktree, and its hooks and filters would be the guest's to set.
-pub(crate) async fn session(state: &AppState, ws: &Workspace, root: &Path) -> (Uuid, bool) {
+pub(crate) async fn session(mgr: &mut SessionManager, ws: &Workspace, root: &Path) -> (Uuid, bool) {
     let name = root
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "workspace".into());
-    let mut mgr = state.write().await;
     let local = || {
         mgr.sessions
             .iter()
@@ -328,7 +365,7 @@ pub(crate) async fn session(state: &AppState, ws: &Workspace, root: &Path) -> (U
                     crate::session::Runtime::Local,
                 )
                 .await;
-            broadcast_state(&mgr);
+            broadcast_state(mgr);
             (id, true)
         }
     }
@@ -362,9 +399,12 @@ pub async fn reopen_window(
             .as_deref()
             .ok_or("The workspace has no repository")?,
     );
-    let (session_id, created) = session(state, &ws, &root).await;
     let name = ws.branch.as_deref().map(crate::git::sanitize_name);
     let mut mgr = state.write().await;
+    if mgr.shutting_down {
+        return Ok(None);
+    }
+    let (session_id, created) = session(&mut mgr, &ws, &root).await;
     let pane = mgr
         .create_window_named(session_id, name, Some(worktree), false)
         .await
@@ -644,10 +684,8 @@ mod tests {
             .unwrap();
         let system = mgr.owned_session(owner).unwrap();
         let ws = Workspace::new(1, "t".into(), "/tmp/E3".into(), None);
-        let state: AppState = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
-        let (id, created) = session(&state, &ws, Path::new("/tmp/E3")).await;
+        let (id, created) = session(&mut mgr, &ws, Path::new("/tmp/E3")).await;
         assert!(created && id != system);
-        let mgr = state.read().await;
         assert_eq!(
             mgr.sessions.iter().find(|s| s.id == id).unwrap().name,
             "E3-2"

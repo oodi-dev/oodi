@@ -554,6 +554,54 @@ fn default_branch(id: WorkspaceId, owner: Option<Owner>) -> String {
     }
 }
 
+/// Only the server that typed the command knows it is still pending.
+pub(crate) struct PendingLaunch {
+    workspace: WorkspaceId,
+    owner: Option<Owner>,
+    chat: Option<Uuid>,
+}
+
+pub(crate) fn clear_pending_launch(mgr: &mut SessionManager, pane: Uuid, chat: Option<Uuid>) {
+    if let Some(pane) = mgr.find_pane_mut(pane) {
+        pane.workspace_launch.take_if(|launch| launch.chat == chat);
+    }
+}
+
+/// A helper that missed the outgoing listener cannot get its prompt.
+/// Leave that launch for startup in the same workspace shell.
+pub(crate) fn defer_pending_agents(mgr: &SessionManager) {
+    for pane in mgr
+        .sessions
+        .iter()
+        .flat_map(|s| &s.windows)
+        .flat_map(|w| &w.panes)
+    {
+        let Some(launch) = &pane.workspace_launch else {
+            continue;
+        };
+        mgr.workspaces.update(launch.workspace, |ws| {
+            if ws.phase != WorkspacePhase::Active
+                || ws.owner != launch.owner
+                || ws.shell_pane != Some(pane.id)
+                || pane.chat.is_some()
+                || pane.pty.local_cwd().as_deref().map(Path::new)
+                    != ws.worktree.as_deref().map(Path::new)
+            {
+                return;
+            }
+            if let Some(agent) = ws
+                .agent
+                .as_mut()
+                .filter(|agent| agent.pane_id == Some(pane.id) && agent.chat_id == launch.chat)
+            {
+                agent.pane_id = None;
+                agent.chat_id = None;
+                agent.launched_at = None;
+            }
+        });
+    }
+}
+
 /// Starts the workspace's first agent in `target`, else its shell's pane,
 /// once. An epic's planner gets its job and the epic's context as its
 /// prompt, and the epic's folder. An agent that doesn't start leaves its
@@ -575,7 +623,7 @@ async fn launch_agent(
     target: Option<Uuid>,
     on_failure: Unsaved,
 ) -> Result<(), String> {
-    let (agent, pane, epic) = {
+    let (agent, pane, owner) = {
         let mgr = state.read().await;
         let Some(ws) = mgr.workspaces.get(id) else {
             return Ok(());
@@ -585,30 +633,46 @@ async fn launch_agent(
         };
         let epic = ws.owner.and_then(Owner::epic);
         // No planner for an epic that closed (its cleanup failed).
-        if ws.phase != WorkspacePhase::Active
+        if mgr.shutting_down
+            || ws.phase != WorkspacePhase::Active
             || agent.pane_id.is_some()
             || mgr.find_pane(pane).is_none()
             || epic.is_some_and(|epic| !crate::epics::planner::wanted(&mgr, epic))
         {
             return Ok(());
         }
-        (agent, pane, epic)
+        (agent, pane, ws.owner)
     };
-    let planner = match epic {
-        Some(epic) => match crate::epics::planner::prompt(state, epic, "").await {
-            Ok(prompt) => {
-                let dirs = crate::epics::planner::add_dirs(&*state.read().await, epic);
-                Some((prompt, dirs))
-            }
-            Err(error) => {
-                state.read().await.workspaces.update(id, |w| {
-                    if let Some(agent) = &mut w.agent {
-                        agent.error = Some(error);
-                    }
-                });
-                return Ok(());
-            }
-        },
+    let prompt = match owner.and_then(Owner::epic) {
+        Some(epic) => Some((epic, crate::epics::planner::prompt(state, epic, "").await)),
+        None => None,
+    };
+    // Shutdown may have passed us while we read the epic's context.
+    let mut mgr = state.write().await;
+    if mgr.shutting_down
+        || mgr.find_pane(pane).is_none()
+        || !mgr.workspaces.get(id).is_some_and(|ws| {
+            ws.phase == WorkspacePhase::Active
+                && ws.owner == owner
+                && ws.agent.as_ref() == Some(&agent)
+                && target.or(ws.shell_pane) == Some(pane)
+        })
+        || owner
+            .and_then(Owner::epic)
+            .is_some_and(|epic| !crate::epics::planner::wanted(&mgr, epic))
+    {
+        return Ok(());
+    }
+    let planner = match prompt {
+        Some((epic, Ok(prompt))) => Some((prompt, crate::epics::planner::add_dirs(&mgr, epic))),
+        Some((_, Err(error))) => {
+            mgr.workspaces.update(id, |w| {
+                if let Some(agent) = &mut w.agent {
+                    agent.error = Some(error);
+                }
+            });
+            return Ok(());
+        }
         None => None,
     };
     let chat = (agent.interface == WorkspaceInterface::Chat).then(Uuid::new_v4);
@@ -621,16 +685,24 @@ async fn launch_agent(
             agent.launched_at = Some(crate::tasks::now());
         }
     };
-    let workspaces = state.read().await.workspaces.clone();
     match on_failure {
-        Unsaved::Undo => workspaces.try_update(id, |w| {
+        Unsaved::Undo => mgr.workspaces.try_update(id, |w| {
             record(w);
             Ok(())
         })?,
         Unsaved::Keep => {
-            workspaces.update(id, record);
+            mgr.workspaces.update(id, record);
         }
     }
+    // Startup can retry a workspace's own shell, never a separate target.
+    mgr.find_pane_mut(pane).unwrap().workspace_launch = (target.is_none()
+        && agent.interface != WorkspaceInterface::None)
+        .then_some(PendingLaunch {
+            workspace: id,
+            owner,
+            chat,
+        });
+    drop(mgr);
     let result = match agent.interface {
         WorkspaceInterface::Chat => {
             let (prompt, add_dirs) = match planner {
@@ -663,8 +735,13 @@ async fn launch_agent(
         WorkspaceInterface::None => Ok(()),
     };
     if let Err(error) = result {
+        let mut mgr = state.write().await;
+        if mgr.shutting_down {
+            return Ok(());
+        }
+        clear_pending_launch(&mut mgr, pane, chat);
         tracing::warn!("workspace W{id}: can't start its agent: {error}");
-        state.read().await.workspaces.update(id, |w| {
+        mgr.workspaces.update(id, |w| {
             if let Some(agent) = &mut w.agent {
                 agent.pane_id = None;
                 agent.launched_at = None;
@@ -890,6 +967,9 @@ async fn open(state: &AppState, ws: &Workspace) -> Result<(), ActError> {
     }
     {
         let mgr = state.read().await;
+        if mgr.shutting_down {
+            return Ok(());
+        }
         let window = mgr
             .sessions
             .iter()
@@ -1626,6 +1706,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn shutdown_before_worktree_add_keeps_the_reserved_path() {
+        let (state, repo) = repo().await;
+        // The previous server reserved the path under a different template.
+        let reserved = repo.with_file_name("reserved");
+        let id = state.read().await.workspaces.transact(|saved| {
+            saved.insert(|id| Workspace {
+                worktree: Some(reserved.display().to_string()),
+                ..Workspace::new(id, "reserved".into(), repo.display().to_string(), None)
+            })
+        });
+        set_up_now(&state, id).await.unwrap();
+        let ws = state.read().await.workspaces.get(id).unwrap();
+        assert_eq!(ws.phase, WorkspacePhase::Active);
+        assert_eq!(ws.worktree.as_deref(), reserved.to_str());
+        assert!(reserved.join(".git").is_file());
+        assert!(!repo.with_file_name("proj-ws-1").exists());
+        std::fs::remove_dir_all(repo.parent().unwrap()).unwrap();
+    }
+
+    #[tokio::test]
     async fn setup_goes_on_from_a_worktree_it_added_before_a_restart() {
         let (state, repo) = repo().await;
         let ws = standalone(&state, &repo, |_| {}).await;
@@ -2213,6 +2313,45 @@ mod tests {
         mgr.create_session(Some("other".into())).await;
         let state = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
         (state, repo, dir)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn closure_after_shutdown_keeps_the_saved_target() {
+        let (state, repo, dir) = saving().await;
+        let ws = standalone(&state, &repo, |_| {}).await;
+        let path = dir.join("state.json");
+        crate::save_on_shutdown(&state, &path, &tokio::sync::Mutex::new(())).await;
+        {
+            let mut mgr = state.write().await;
+            mgr.kill_pane_by_id(ws.shell_pane.unwrap()).unwrap();
+            broadcast_state(&mgr);
+        }
+        let mut mgr = crate::tasks::tests::loaded_from(&dir);
+        assert_eq!(mgr.workspaces.get(ws.id).unwrap(), ws);
+        mgr.restore_from_snapshots(crate::persistence::load(&path).unwrap());
+        let windows = mgr
+            .snapshot_by_id(ws.session_id.unwrap())
+            .unwrap()
+            .windows
+            .len();
+        let restarted = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
+        let opened = act(&restarted, ws.id, WorkspaceAction::Open, Caller::default())
+            .await
+            .ok()
+            .unwrap()
+            .unwrap();
+        assert_eq!(opened.workspace, ws);
+        let mgr = restarted.read().await;
+        assert!(mgr.find_pane(ws.shell_pane.unwrap()).is_some());
+        assert_eq!(
+            mgr.snapshot_by_id(ws.session_id.unwrap())
+                .unwrap()
+                .windows
+                .len(),
+            windows
+        );
+        std::fs::remove_dir_all(repo.parent().unwrap()).unwrap();
     }
 
     #[cfg(unix)]

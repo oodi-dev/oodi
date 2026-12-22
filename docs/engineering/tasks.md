@@ -17,7 +17,7 @@ after the tasks' (`Tasks` holds the store too), so a task and its workspace
 change together (the epics lock comes after the tasks' and before the
 workspaces'); readers take both as one snapshot (`Placed`, from
 `Tasks::placed`/`list_placed`). `workspaces::setup` (resolve, clone, branch,
-session, `worktree::create_for_workspace`), `reopen_window`, and `clean_up` (worktree,
+session, `worktree::add_for_workspace`), `reopen_window`, and `clean_up` (worktree,
 window, branch, session, `owns_branch`) do the work, given what the owner
 still wants (`Wanted`), checked under the state lock before anything is
 recorded; a cleaned-up workspace stays listed for the task's history until the
@@ -48,8 +48,18 @@ requested checkout or saved root before listing worktrees. A concurrent
 root discovery, branch creation, path planning and registration under the
 same guard. Wait without the manager lock and recheck `Wanted` before
 creating a branch. The blocking actor holds the guard through Git's exit
-even if the caller is canceled. Opening the window and launching an agent
-happen after release. Other repositories proceed independently.
+even if the caller is canceled. Pass the reserved path to Git, including on
+restart. A changed `worktree-path` applies only to new reservations. Opening
+the window and launching an agent happen after release. Other repositories
+proceed independently.
+
+After Git finishes, setup rechecks the owner and shutdown under the manager
+write lock. Keep that lock from opening the window through recording its
+shell, activating the workspace and broadcasting the tree. This applies both
+to a new checkout and to a reserved worktree validated on retry or startup.
+If the [final snapshot](sessions.md#shutdown) came first, leave setup for
+the next server. An active standalone workspace whose window was closed
+stays windowless until **Open**.
 
 `Tasks` (on `SessionManager`) keeps tasks and steps in separate tables
 and broadcasts `ServerMessage::Tasks` on every change; `create_task` and
@@ -116,7 +126,7 @@ observation time and consecutive failure count unchanged.
 
 The runner reconciles each task from saved state, so restarts and upgrades
 need no handoff: setup (clone,
-`worktree::create_for_workspace`, branch `task-N`), then steps (an optional `Plan`, its
+`worktree::add_for_workspace`, branch `task-N`), then steps (an optional `Plan`, its
 `PlanReview`, and a `Revise` pasted to the planner when the plan reviewer's
 findings go to it; plan steps commit nothing, and the plan is the summary
 last reported by the planner or a reviser (`Task::plan_text`), quoted in
@@ -346,6 +356,12 @@ A request the queue dropped (`pr_queued`) is cleared. The auto-merge it may
 turn on (`merge_armed`) is turned off before a fix and on cancel (`disarm`).
 `merge` claims the task (`merge_in_flight`, not saved) under the task lock,
 and cancel refuses while it's set, so no merge follows a cancel.
+
+Keep a new step's pane split and `mark_launched` under one manager write
+lock. If [shutdown](sessions.md#shutdown) wins, leave the step unlaunched.
+Recheck shutdown for a follow-up after waiting to submit its prompt so
+the next runner can pick it up without a blocked alert.
+
 At startup (`resume_interrupted`), a step whose pane runs no program (a
 restart, not an upgrade) gets a new agent, told the step was interrupted.
 After a restore the runner waits until automation is resumed (Paused automation in

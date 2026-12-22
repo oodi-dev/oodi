@@ -821,12 +821,21 @@ pub async fn api_launch(
     Path(pane_id): Path<Uuid>,
     Query(query): Query<LaunchQuery>,
 ) -> Response {
-    let mgr = state.read().await;
+    let mut mgr = state.write().await;
     if query.default_agent && mgr.find_pane(pane_id).is_some() {
         return axum::Json(mgr.file_config().chat.default_agent).into_response();
     }
+    if mgr.shutting_down {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
     match mgr.chats.take_launch(pane_id) {
-        Some(launch) => axum::Json(launch).into_response(),
+        Some(launch) => {
+            if let Some(chat) = launch.chat {
+                crate::workspaces::control::clear_pending_launch(&mut mgr, pane_id, Some(chat));
+            }
+            drop(mgr);
+            axum::Json(launch).into_response()
+        }
         None => (StatusCode::NOT_FOUND, "no chat is starting in this pane").into_response(),
     }
 }

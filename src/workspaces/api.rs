@@ -237,14 +237,22 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
         agent.prompt = Some(prompt);
     }
     match terminal_args(&agent, permissions, &add_dirs, &chat_args) {
-        Ok(args) => Json(AgentLaunch {
-            cli: agent.cli,
-            permissions,
-            add_dirs,
-            args,
-            chat: None,
-        })
-        .into_response(),
+        Ok(args) => {
+            let mut mgr = state.write().await;
+            if mgr.shutting_down {
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+            control::clear_pending_launch(&mut mgr, pane_id, None);
+            drop(mgr);
+            Json(AgentLaunch {
+                cli: agent.cli,
+                permissions,
+                add_dirs,
+                args,
+                chat: None,
+            })
+            .into_response()
+        }
         Err(error) => (StatusCode::CONFLICT, error).into_response(),
     }
 }

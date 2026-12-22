@@ -120,6 +120,8 @@ pub struct Pane {
     /// The most severe notification since the pane was last viewed.
     pub unread: Option<PaneAlert>,
     pub prompt: Arc<PromptLock>,
+    /// The workspace command has yet to fetch its launch instructions.
+    pub(crate) workspace_launch: Option<crate::workspaces::control::PendingLaunch>,
     pub editor: PaneEditor,
     /// The chat its `oodi agent-host` runs, kept after the host exits.
     pub chat: Option<crate::chat::store::PaneChat>,
@@ -301,6 +303,7 @@ impl Pane {
             owner,
             unread: None,
             prompt: Arc::default(),
+            workspace_launch: None,
             editor: PaneEditor::default(),
             chat: None,
             tag: None,

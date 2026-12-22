@@ -67,6 +67,42 @@ row shows the last error with its time, and warns below 1 GiB free on the
 state directory's disk. Like Health's other server rows, every team member
 sees it. Tests block saves with `BEGIN IMMEDIATE` on another connection.
 
+## Shutdown
+
+`save_on_shutdown` sets `SessionManager::shutting_down`, flushes pending
+records and copies the session tree under one write lock. Workspace setup
+takes that same lock to open its window and record activation. Git runs
+outside the lock. A worker returning from checkout after the snapshot leaves
+the saved setup for startup to resume. Upgrade keeps its own handoff path
+and never sets this flag.
+
+An active workspace can still be waiting for its first agent. After preparing
+any planner prompt, the worker checks shutdown and records the launch under
+one manager write lock. If shutdown won, startup launches the agent in the
+restored shell. Late launch errors leave the saved record alone.
+
+The command in a workspace shell still needs to fetch its instructions
+from the server. During shutdown the listener can stop before this request.
+Keep `Pane::workspace_launch` in memory until the terminal or chat helper
+fetches them. At the final snapshot, clear the launch record for an
+unclaimed command only in the same owner's active workspace shell, still
+in the worktree without another chat. Startup can then retry it. Once the
+helper fetches the instructions, never replay the prompt on restart. This
+tracks delivery to the helper, which can still fail to start the agent.
+
+The task runner holds the write lock from splitting a pane through marking
+the step launched. It also checks shutdown before submitting a follow-up and again
+when recording it. Unlaunched steps stay pending for the next runner.
+
+A broadcast after the snapshot can report an exit. `forget_closed` then
+leaves the saved window and shell IDs intact so **Open** reuses the restored
+pane. Closing a window before the snapshot still clears those IDs.
+
+The debounced saver takes the session file's writer lock before copying
+the tree and passes it to the blocking job through rename. It stops taking
+snapshots once shutdown has its copy. Shutdown releases the manager lock
+before waiting for any earlier write and publishing the final tree.
+
 ## SQLite
 
 `database.rs` opens one owner-only `oodi.db` per profile. Keep the state

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { launchBrowser, poll, waitForAsync } from './browser-test-utils';
+import { launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -114,6 +114,18 @@ try {
   await about.waitFor({ state: 'hidden' });
   await page.unroute('**/api/update');
   await page.setViewportSize({ width: 1200, height: 800 });
+  // Replay includes blank rows. Let the terminal leave the phone grid before taking the baseline.
+  await settled(page);
+  await waitForAsync(
+    page,
+    async (id) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const term = useStore.getState().terminals.get(id);
+      const fit = term?.proposeDimensions();
+      return fit && term.cols === fit.cols && term.rows === fit.rows;
+    },
+    pane,
+  );
 
   const readTerminal = () =>
     page.evaluate(async (id) => {

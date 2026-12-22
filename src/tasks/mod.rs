@@ -6035,6 +6035,16 @@ esac
         mgr
     }
 
+    /// Capture launch commands in a PTY without executing them.
+    #[cfg(unix)]
+    pub(crate) fn capturing_launches(
+        dir: &std::path::Path,
+    ) -> crate::session::manager::SessionManager {
+        let mgr = manager_with_shell("/bin/cat");
+        mgr.tasks.load(dir.join("tasks.json"));
+        mgr
+    }
+
     #[test]
     fn setup_retries_the_pair_after_a_failed_save() {
         let dir = crate::epics::Scratch::new();

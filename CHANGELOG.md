@@ -66,6 +66,10 @@ actions, saved state, and API types can change in any release.
   on screen and offers **Retry**. Content searches keep matches with a warning
   when some files are unreadable. Long queries wrap in empty results
   ([#575](https://github.com/oodi-dev/oodi/pull/575)).
+- Restarting during workspace setup or Retry now preserves the workspace
+  window and shell or finishes opening them on startup. Pending task steps
+  and workspace agents still waiting for their instructions resume too
+  ([#585](https://github.com/oodi-dev/oodi/pull/585)).
 - The location bar shortens long titles as it narrows, keeping the task
   title visible longer
   ([#584](https://github.com/oodi-dev/oodi/pull/584)).

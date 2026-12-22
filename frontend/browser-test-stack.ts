@@ -482,7 +482,8 @@ async function withPorts(
     );
   let backend = launchBackend();
   let stopping = false;
-  const restart = (current: ChildProcess) =>
+  const restart = (current: ChildProcess) => {
+    writeFileSync(path.join(dir, 'backend.pid'), String(current.pid));
     void exited(current).then((code) => {
       if (!stopping && !interrupted && code === 0) {
         live.delete(current);
@@ -490,6 +491,7 @@ async function withPorts(
         restart(backend);
       }
     });
+  };
   if (restarts) restart(backend);
   const vite = start(
     'bunx',
