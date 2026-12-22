@@ -149,12 +149,28 @@ async fn dispatch(request: &ClientMessage, state: &FilesState) -> ServerMessage 
                 .unwrap_or("");
 
             match fs_ops::open_if_binary(&root, path).await {
-                Ok(opened) => ServerMessage {
+                Ok(launch) => ServerMessage {
                     id,
                     msg_type: "open_if_binary_result".to_string(),
-                    payload: serde_json::json!({ "opened": opened }),
+                    payload: serde_json::json!({ "launch": launch }),
                 },
                 Err(e) => error_response(id, &e),
+            }
+        }
+        // Asks what `open_if_binary` would do, so the browser can say so first.
+        "opens_on_server" => {
+            let path = request
+                .payload
+                .get("path")
+                .and_then(|p| p.as_str())
+                .unwrap_or("");
+
+            ServerMessage {
+                id,
+                msg_type: "opens_on_server_result".to_string(),
+                payload: serde_json::json!({
+                    "opens_on_server": fs_ops::opens_on_server(&root, path).await,
+                }),
             }
         }
         "get_metadata" => {

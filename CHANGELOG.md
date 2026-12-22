@@ -26,6 +26,10 @@ actions, saved state, and API types can change in any release.
 - Tasks and Needs you put the filter above the list or timeline at every screen size
   ([#603](https://github.com/oodi-dev/oodi/pull/603)).
 
+- **Files** and **Git** label **Open on server** before a binary file opens in
+  the default app on the machine running oodi. The browser stays open and
+  reports whether the server accepted the request
+  ([#605](https://github.com/oodi-dev/oodi/pull/605)).
 - Open a task from its workspace's row, and an epic from its planner's. An
   epic's **needs you** count opens **Needs you** with its tasks and planner
   request. Browser Back returns to the same filter and row
