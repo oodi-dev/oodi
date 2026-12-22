@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Collapse task groups in an epic’s Tasks tab and keep their live counts.
+  Each browser tab remembers your choices separately for each epic
+  ([#598](https://github.com/oodi-dev/oodi/pull/598)).
+
 - The phone dock shows the current session and window together, even with
   the keyboard open. Tap the names to open the navigation drawer
   ([#581](https://github.com/oodi-dev/oodi/pull/581)).
@@ -71,6 +75,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- The session menu in **Live agents** opens below its button and stays
+  beside it when a notification appears or expires
+  ([#597](https://github.com/oodi-dev/oodi/pull/597)).
 - Files, Git changes and Git history keep every character and Backspace
   when you filter quickly
   ([#594](https://github.com/oodi-dev/oodi/pull/594)).

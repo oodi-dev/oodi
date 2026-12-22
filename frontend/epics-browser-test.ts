@@ -1153,6 +1153,56 @@ try {
     assert.deepEqual(groups, ['draft', 'running']);
     assert.deepEqual(await epicGroup('draft'), { ids: drafts, count: 2 });
     assert.deepEqual(await epicGroup('running'), { ids: [running.id], count: 1 });
+    const toggle = (group: string) => `[data-task-group-toggle="${group}"]`;
+    const press = (key: string) => pressKey(page, key);
+    await press('1');
+    await press('Shift+ArrowUp');
+    assert(await focusMatches(page, toggle('draft') + ':focus-visible'));
+    await press('Enter');
+    assert.deepEqual(await epicGroup('draft'), { ids: [], count: 2 });
+    assert.deepEqual(await epicGroup('running'), { ids: [running.id], count: 1 });
+    await press('j');
+    assert(await focusIn(page, 'tasks', `[data-task-row="${running.id}"] button`));
+    await press('k');
+    assert(await focusIn(page, 'tasks', `[data-task-row="${running.id}"] button`));
+    await page1.locator(toggle('running')).click();
+    assert(await focusMatches(page, toggle('running')));
+    await press('2');
+    await press('1');
+    assert(await focusMatches(page, toggle('draft')));
+    assert.equal(await page1.locator('[data-task-row]').count(), 0);
+    assert(!(await pageHints(page)).some((hint) => /select task|open task|window and panes|go there/.test(hint)));
+    await press('Shift+ArrowDown');
+    assert(await focusMatches(page, toggle('running')));
+    await press('Space');
+    assert.deepEqual(await epicGroup('running'), { ids: [running.id], count: 1 });
+    await press('1');
+    // Move the focused row into a folded group, then remove the group.
+    const original = await store<TaskView[]>(page, 'tasks');
+    const replace = async (tasks: TaskView[]) => {
+      await page.evaluate(async (tasks) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setTasks(tasks);
+      }, tasks);
+      await settled(page);
+    };
+    await replace(original.map((t) => t.id === drafts[0] ? { ...t, phase: 'blocked' } : t));
+    await page1.locator(toggle('blocked')).click();
+    await press('1');
+    assert(await focusIn(page, 'tasks', `[data-task-row="${running.id}"] button`));
+    await replace(original.map((t) => t.id === running.id || t.id === drafts[0] ? { ...t, phase: 'blocked' } : t));
+    assert.deepEqual(await epicGroup('blocked'), { ids: [], count: 2 });
+    assert(await focusMatches(page, toggle('draft')));
+    await press('Shift+ArrowDown');
+    assert(await focusMatches(page, toggle('blocked')));
+    await replace(original);
+    assert(await focusIn(page, 'tasks', `[data-task-row="${running.id}"] button`));
+    await page1.locator(toggle('draft')).click();
+    assert.deepEqual(await epicGroup('draft'), { ids: drafts, count: 2 });
+    await press('Space');
+    await page1.locator(toggle('running')).click();
+    assert.equal(await page1.locator('[data-task-row]').count(), 0);
+    assert(!(await pageHints(page)).includes('d: delete'));
     const phone = await browser.newPage({
       hasTouch: true, viewport: { width: 320, height: 568 }, colorScheme: 'dark',
       storageState: await context.storageState(),
@@ -1163,6 +1213,17 @@ try {
       await phone.emulateMedia({ colorScheme: width === 320 ? 'dark' : 'light' });
       const group = phone.locator('[data-epic-actions]');
       await group.getByText(/including 2 drafts/).waitFor();
+      for (const name of ['draft', 'running']) {
+        const heading = phone.locator(toggle(name));
+        if (width === 390) await heading.tap();
+        assert.equal(await heading.getAttribute('aria-expanded'), 'true');
+        await heading.tap();
+        await settled(phone);
+        assert.equal(await heading.getAttribute('aria-expanded'), 'false');
+        const bounds = await heading.boundingBox();
+        assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width);
+      }
+      assert.equal(await phone.locator('[data-epic-tasks] [data-task-row]').count(), 0);
       await group.getByRole('button', { name: 'Close', exact: true }).tap();
       const prompt = phone.getByRole('alertdialog', { name: 'Close E1?' });
       const agree = prompt.getByRole('checkbox', { name: 'Cancel 3 unfinished tasks' });
@@ -1192,6 +1253,17 @@ try {
     await dialog.getByRole('checkbox', { name: 'Cancel 3 unfinished tasks' }).click();
     assert(await submit.isEnabled());
     await page.mouse.move(0, 0);
+    // Even a replacement that leaves every count unchanged requires fresh consent.
+    for (const id of [running.id, drafts[0]]) {
+      await replace(original.map((t) => t.id === id ? { ...t, id: 10000 + id } : t));
+      await dialog.waitFor({ state: 'hidden' });
+      assert.deepEqual(closes, []);
+      await replace(original);
+      await close.click();
+      assert(await submit.isDisabled());
+      await dialog.getByRole('checkbox', { name: 'Cancel 3 unfinished tasks' }).click();
+      assert(await submit.isEnabled());
+    }
     // Removing drafts invalidates the consent.
     for (const id of drafts) {
       const response = await fetch(`${url}/api/tasks/${id}/action`, {
@@ -1469,6 +1541,7 @@ try {
       'epic-start-planner',
       'epic-task-open',
       'epics-toggle-closed',
+      'tasks-fold',
     ]);
 
     // Tab goes from the list to the detail, Shift+Tab back to the row.
@@ -1494,6 +1567,9 @@ try {
     await press('Shift+Tab');
     assert(await focused('[data-epic-row="3"] button'), 'Shift+Tab from the first control goes to the row');
 
+    await page3.locator('[data-task-group-toggle="draft"]').click();
+    assert.equal(await page3.locator('[data-task-row]').count(), 0);
+    await page.locator('[data-epic-row="3"] button').first().focus();
     await page3.getByText(/To delete this epic, cancel or delete its 2 drafts first/).waitFor();
     await press('x');
     const optional = confirm.getByRole('checkbox', { name: 'Cancel 2 drafts' });
@@ -1758,6 +1834,7 @@ try {
       'epic-start-planner',
       'epic-task-open',
       'epics-toggle-closed',
+      'tasks-fold',
     ]);
     // j and k move through its tasks, not the epics.
     await press('j');
