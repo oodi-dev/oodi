@@ -2,23 +2,44 @@ import { useLayoutEffect, useState } from 'react';
 import { openModals } from '../lib/modalGuard';
 import { MAX_VISIBLE_TOASTS } from '../lib/notifications';
 
-// A toast must not change a live terminal's grid or break a chat's scroll anchoring.
-// Look for a strip between controls, normally at the top of the transcript.
-function freeTop(area: HTMLElement, controls: Element[], height: number, reserved: number) {
-  const frame = area.getBoundingClientRect();
+// Look over the agent first. A full column of task buttons beside it is no obstacle.
+function freeSpace(frame: DOMRect, controls: Element[], width: number, reserved: number) {
   const boxes = controls
-    .filter((el) => el.checkVisibility())
+    .filter((el) => el.checkVisibility({ visibilityProperty: true }))
     .map((el) => el.getBoundingClientRect())
-    .filter((box) => box.height && box.width)
+    .filter((box) => box.height && box.width && box.bottom > frame.top && box.top < frame.bottom)
     .sort((a, b) => a.top - b.top);
   // Don't count the space we made ourselves on the previous measurement.
   const start = frame.top + reserved;
-  let top = start;
-  for (const box of boxes) {
-    if (top + height <= box.top) break;
-    top = Math.max(top, box.bottom);
-  }
-  return top + height <= frame.bottom ? top - start : null;
+  const extra = Math.max(0, frame.width - width);
+  const offsets = extra ? [extra, extra / 2, 0] : [0];
+  return (height: number) => {
+    for (const left of offsets) {
+      let top = start;
+      for (const box of boxes) {
+        if (top + height <= box.top) break;
+        if (box.right <= frame.left + left || box.left >= frame.left + left + width) continue;
+        top = Math.max(top, box.bottom);
+      }
+      if (top + height <= frame.bottom) return { left, top: top - start };
+    }
+    return null;
+  };
+}
+
+function visibleChat(chat: Element, frame: DOMRect) {
+  if (chat.closest('[inert]') || !chat.checkVisibility({ visibilityProperty: true })) return false;
+  const box = chat.getBoundingClientRect();
+  // A stacked agent can scroll past the detail viewport while remaining laid out.
+  const clip = chat.closest('[data-page-section="detail"]')?.getBoundingClientRect() ?? frame;
+  return (
+    box.width > 0 &&
+    box.height > 0 &&
+    box.right > clip.left &&
+    box.left < clip.right &&
+    box.bottom > clip.top &&
+    box.top < clip.bottom
+  );
 }
 
 /** Keep one host (and running timers) as the active modal changes. */
@@ -36,10 +57,11 @@ export function useToastLayer() {
     const area = document.querySelector<HTMLElement>('[data-toast-area]')!;
     let modals: readonly HTMLDialogElement[] = [];
     let popup: HTMLElement | null = null;
-    let compact = false;
-    let live = false;
-    let hasChat = false;
+    let page: Element | null = null;
+    let chats: Element[] = [];
+    let livePage = false;
     let cardHeight = 0;
+    let cardWidth = 0;
     let protectedControls: Element[] = [];
     let reserved = 0;
     const layout = () => {
@@ -47,19 +69,31 @@ export function useToastLayer() {
       const parent = popup ?? modal ?? area;
       if (host.parentElement !== parent) parent.appendChild(host);
 
+      const frame = (popup ?? area).getBoundingClientRect();
+      const hasChat = chats.some((chat) => visibleChat(chat, frame));
+      const compact = !!(modal || page || hasChat);
       host.toggleAttribute('data-compact', compact);
-      const height = host.offsetHeight;
+      host.toggleAttribute('data-live-page', livePage);
+      const { width, height } = host.getBoundingClientRect();
       // Reserving a card above a short chat can push Send behind the key panel.
       // Keep its measured height so the smaller summary doesn't immediately
       // make the card look like it would fit again.
-      const top = live && height ? freeTop(popup ?? area, protectedControls, height, reserved) : null;
+      const fit =
+        height && (popup || livePage || hasChat)
+          ? freeSpace(frame, protectedControls, livePage ? width : frame.width, reserved)
+          : null;
+      const position = fit?.(height);
       const summary = hasChat && !!host.querySelector('[data-toast-summary]');
       const single = hasChat && !!host.querySelector('[data-toast-id]:only-child');
-      if (single) cardHeight = height;
-      const collapse = summary ? freeTop(area, protectedControls, cardHeight, reserved) == null : single && top == null;
-      host.style.top = top == null ? '' : top + 'px';
+      if (single) {
+        cardHeight = height;
+        cardWidth = width;
+      }
+      const collapse = summary ? width === cardWidth && !fit?.(cardHeight) : single && !position;
+      host.style.top = position ? position.top + 'px' : '';
+      host.style.left = position && livePage ? position.left + 'px' : '';
       // Reserve a row for pages and when controls leave no clear strip.
-      reserved = compact && !modal && top == null && (!collapse || summary) ? height : 0;
+      reserved = compact && !modal && !position && (!collapse || summary) ? height : 0;
       area.style.setProperty('--toast-space', reserved + 'px');
       if (compact || !height) {
         setCapacity(collapse ? 0 : 1);
@@ -92,40 +126,37 @@ export function useToastLayer() {
         if (popup) resize.observe(popup);
       }
       const active = host.childElementCount > 0;
-      const page = active ? area.querySelector('[data-pages-view]') : null;
-      const scope = page ?? area;
-      const chat = active && scope.querySelector('[data-chat-pane]:not([inert])');
-      const next = !!(modal || page || chat);
-      const chatVisible = !modal && !!chat;
-      const hasLivePane =
-        !!popup || (!modal && !!(chat || page?.querySelector('[data-task-agent], [data-page-editor]')));
+      const nextPage = active && !modal ? area.querySelector('[data-pages-view]') : null;
+      const scope = nextPage ?? area;
+      const nextChats = active && !modal ? [...scope.querySelectorAll('[data-chat-pane]:not([inert])')] : [];
+      const nextLivePage = !!nextPage?.querySelector('[data-task-agent], [data-page-editor]');
       const controls = popup
         ? [...popup.querySelectorAll('[data-pane-search], [data-pane-widget]')]
-        : hasLivePane
+        : nextLivePage || nextChats.length
           ? [
               ...scope.querySelectorAll(
                 '[data-chat-pane]:not([inert]) :is([data-chat-header], [data-chat-plan], [data-chat-pause], [data-chat-ended], [data-chat-dock]), ' +
-                  '[data-page-title], [data-page-action], [data-page-actions], [data-page-hints]',
+                  '[data-page-filter], [data-page-title], [data-page-action], [data-page-actions], [data-page-hints]',
               ),
             ]
           : [];
-      const changed =
-        controls.length !== protectedControls.length || controls.some((el, i) => protectedControls[i] !== el);
+      const observed = [...nextChats, ...controls];
+      const targets = [...chats, ...protectedControls];
+      const changed = observed.length !== targets.length || observed.some((el, i) => targets[i] !== el);
       if (changed) {
-        for (const el of protectedControls) resize.unobserve(el);
-        for (const el of controls) resize.observe(el);
+        for (const el of targets) resize.unobserve(el);
+        for (const el of observed) resize.observe(el);
         protectedControls = controls;
       }
       if (
         changed ||
-        compact !== next ||
-        live !== hasLivePane ||
-        hasChat !== chatVisible ||
+        page !== nextPage ||
+        livePage !== nextLivePage ||
         host.parentElement !== (popup ?? modal ?? area)
       ) {
-        compact = next;
-        live = hasLivePane;
-        hasChat = chatVisible;
+        page = nextPage;
+        chats = nextChats;
+        livePage = nextLivePage;
         layout();
       }
     };
@@ -140,7 +171,7 @@ export function useToastLayer() {
     });
     const scroll = (event: Event) => {
       if (
-        live &&
+        livePage &&
         host.childElementCount &&
         event.target instanceof Element &&
         event.target.closest('[data-pages-view]')

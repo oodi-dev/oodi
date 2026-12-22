@@ -836,6 +836,90 @@ try {
     await input.waitFor({ timeout: 30_000 });
     const section = await box(page.locator(`[data-epic-page="${id}"] [data-epic-planner]`));
     assert((await box(panel)).x >= section.x + section.width, 'the chat is beside the details');
+    // Fill the details column with buttons all the way down, beside an unobstructed transcript.
+    for (let i = 0; i < 16; i++) {
+      const task = await rest('POST', '/api/tasks', {
+        title: 'Task ' + i,
+        body: '',
+        repo,
+        implementer: { cli: 'claude', model: null, effort: null },
+        draft: true,
+        epic: id,
+      });
+      assert.equal(task.status, 200, String(task.body));
+    }
+    await page.locator('[data-epic-tasks] [data-task-row]').nth(15).waitFor();
+    await page.mouse.move(0, 0);
+    const details = page.locator('[data-epic-details]');
+    await details.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await settled(page);
+    const geometry = () =>
+      details.evaluate((el) => {
+        const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().toJSON();
+        return {
+          scroll: el.scrollTop,
+          row: rect('[data-epic-tasks] [data-task-row]:last-child'),
+          panel: rect('[data-task-agent-panel]'),
+          transcript: rect('[data-task-agent-panel] [data-chat-scroller]'),
+          space: document.querySelector<HTMLElement>('[data-toast-area]')!.style.getPropertyValue('--toast-space'),
+        };
+      });
+    const before = await geometry();
+    assert(before.scroll > 400);
+    const notify = (message: string) =>
+      page.evaluate(async (message) => {
+        const { showNotification } = await import('/src/lib/notifications.ts' as string);
+        showNotification({ message, body: 'Check the build log and try again.', taskId: 1, level: 'error' });
+      }, message);
+    const card = page.locator('.astryx-toast');
+    const checkCard = async (message: string) => {
+      await settled(page);
+      assert.deepEqual(await geometry(), before);
+      assert.equal(await card.count(), 1);
+      await card.getByText(message).waitFor();
+      await card.getByRole('button', { name: 'View task' }).waitFor();
+      const result = await card.evaluate((el) => {
+        const body = el.querySelector('[data-btm-toast]')!;
+        const box = el.getBoundingClientRect();
+        const header = document.querySelector('[data-task-agent-panel] [data-chat-header]')!.getBoundingClientRect();
+        const dock = document.querySelector('[data-task-agent-panel] [data-chat-dock]')!.getBoundingClientRect();
+        return {
+          fits: box.left >= header.left && box.right <= innerWidth && box.top >= header.bottom && box.bottom <= dock.top,
+          readable: body.scrollWidth <= body.clientWidth && body.scrollHeight <= body.clientHeight,
+          buttons: [...el.closest('.btm-toasts')!.querySelectorAll('button')].map((button) => {
+            const r = button.getBoundingClientRect();
+            return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          }),
+        };
+      });
+      assert(result.fits && result.readable && result.buttons.every(Boolean), JSON.stringify(result));
+    };
+    await notify('First failure');
+    await checkCard('First failure');
+    await notify('Second failure');
+    await checkCard('Second failure');
+    await page.getByRole('button', { name: /1 more.*1 error/ }).click();
+    await checkCard('First failure');
+    for (const message of ['First failure', 'Second failure']) {
+      await card.getByText(message).waitFor();
+      await card.getByRole('button', { name: 'Dismiss notification' }).click();
+    }
+    await card.waitFor({ state: 'detached' });
+    await settled(page);
+    assert.deepEqual(await geometry(), before);
+
+    // Stacked and scrolled past, the mounted chat no longer needs a bell.
+    await page.setViewportSize({ width: 800, height: 600 });
+    await settled(page);
+    await page.locator('[data-epic-page]').evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await settled(page);
+    assert((await box(panel)).y + (await box(panel)).height < 0);
+    await notify('Offscreen planner');
+    await settled(page);
+    await card.getByText('Offscreen planner').waitFor();
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await settled(page);
+    await card.getByRole('button', { name: 'Dismiss notification' }).click();
     await input.click();
     await page.keyboard.type('hello from the epic page');
     await page.keyboard.press('Enter');

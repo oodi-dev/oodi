@@ -769,6 +769,30 @@ try {
       for (let i = 0; i < 5 && !(await hasFocus(paneChip)); i++) await pressOn(page, 'ArrowRight');
       await expectTip(page, paneChip, paneNames(state));
     }
+    // Keep the keyboard target on a wrapped row through arrival and expiry.
+    // Leave no earlier queued alert to expire under the later pointer checks.
+    await page.evaluate(async () => (await import('/src/lib/notifications.ts' as string)).dismissAllNotifications());
+    await page.setViewportSize({ width: 800, height: 900 });
+    await settled(page);
+    const wrapped = await rowLayout(row, draftId);
+    assert(wrapped.chips.top >= wrapped.name.bottom);
+    const target = async () => {
+      assert(await hasFocus(paneChip));
+      assert.equal(await paneChip.getAttribute('aria-label'), paneNames('working'));
+      assert.equal(await chip.getAttribute('aria-label'), windowTip);
+      assert.match((await chip.getAttribute('href'))!, windowUrl(where.windowName));
+    };
+    await target();
+    await page.evaluate(async () => {
+      const { showNotification } = await import('/src/lib/notifications.ts' as string);
+      showNotification({ message: 'Pane ready', level: 'info' });
+    });
+    const notice = page.locator('.astryx-toast').filter({ hasText: 'Pane ready' });
+    await notice.waitFor();
+    await target();
+    await notice.waitFor({ state: 'detached', timeout: 10_000 });
+    await settled(page);
+    await target();
     // Selects that pane in its window, though the split is active.
     assert.equal(await activePane(where.window), splitPane);
     await pressOn(page, 'Enter');
