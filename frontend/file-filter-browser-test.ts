@@ -1,5 +1,6 @@
 // browser-test-stack: missing-home
 /** No matches in the file filter and searches show no stale preview, and recover. */
+import { checkRapidFilter, rapidKeys } from './rapid-filter-checks';
 import assert from 'node:assert/strict';
 import type { Locator } from 'playwright';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -170,9 +171,22 @@ try {
     console.log('200-character miss', size);
   };
 
+  await step('rapid file filter edits keep the matching preview', async () => {
+    await page.keyboard.press('/');
+    await checkRapidFilter(page, 'alp', 'files');
+    assert.match((await focusedRow())!, /alpha.txt/);
+    await previewShows('alpha body');
+    const before = actions.length;
+    await rapidKeys(page, 'q', 'Enter');
+    assert.deepEqual(actions.slice(before), []);
+    assert.equal(await list.innerText(), 'No files match “alpq”.');
+    await page.keyboard.press('Escape');
+  });
+
   await step('long misses wrap in the filter and both search modes', async () => {
     await page.keyboard.press('/');
     await page.keyboard.type(longQuery);
+    await page.getByText('Filter: ' + longQuery, { exact: true }).waitFor();
     await checkWrap(list.getByText(`No files match “${longQuery}”.`));
     await page.keyboard.press('Escape');
     await page.keyboard.press('f');

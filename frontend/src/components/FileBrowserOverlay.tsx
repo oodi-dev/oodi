@@ -893,9 +893,10 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     [send, fileSend, currentPath, onClose, paneId],
   );
 
+  const renderedQuery = isFilterActive ? filterQuery : '';
   const visible = useMemo(
-    () => listedEntries(entries, showDotFiles, showIgnored, isFilterActive ? filterQuery : ''),
-    [entries, showDotFiles, showIgnored, isFilterActive, filterQuery],
+    () => listedEntries(entries, showDotFiles, showIgnored, renderedQuery),
+    [entries, showDotFiles, showIgnored, renderedQuery],
   );
 
   // Auto-preview focused entry (file, directory, or search result)
@@ -985,7 +986,11 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     };
     const navigateRow = (index: number) => {
       const state = store.getState();
-      const current = !isGitMode ? focusedIndex : gitView === 'log' ? gitLogFocusedIndex : gitFocusedIndex;
+      const current = !isGitMode
+        ? state.focusedIndex
+        : gitView === 'log'
+          ? state.gitLogFocusedIndex
+          : state.gitFocusedIndex;
       if (index === current) state.revealRow();
       else if (!isGitMode) state.setFocusedIndex(index);
       else if (gitView === 'log') state.setGitLogFocusedIndex(index);
@@ -1032,6 +1037,9 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
 
       // Let the global keybinding handler consume prefix sequences.
       if (useStore.getState().prefixActive) return;
+
+      // A filter can open, change selection and close before React renders.
+      const { isFilterActive, filterQuery, focusedIndex, gitFocusedIndex, gitLogFocusedIndex } = store.getState();
 
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -1083,13 +1091,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         return;
       }
 
-      // The filter input edits the query itself.
-      if (
-        isFilterActive &&
-        document.activeElement === filterInputRef.current &&
-        (e.key === 'Backspace' || (e.key.length === 1 && !e.metaKey && !e.ctrlKey))
-      )
+      if (isFilterActive && (e.key === 'Backspace' || (e.key.length === 1 && !e.metaKey && !e.ctrlKey))) {
+        if (document.activeElement === filterInputRef.current) return;
+        e.preventDefault();
+        applyFilterQuery(e.key === 'Backspace' ? filterQuery.slice(0, -1) : filterQuery + e.key);
         return;
+      }
 
       if (
         e.key === 'm' &&
@@ -1136,11 +1143,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             if (e.key === 'Enter') {
               e.preventDefault();
               closeLogFilter();
-              return;
-            }
-            if (e.key === 'Backspace' || (e.key.length === 1 && !e.metaKey && !e.ctrlKey)) {
-              e.preventDefault();
-              applyFilterQuery(e.key === 'Backspace' ? filterQuery.slice(0, -1) : filterQuery + e.key);
               return;
             }
             if (!e.ctrlKey && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -1215,16 +1217,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
 
         const items = gitStatus ? visibleGitItems(gitStatus, gitExpandedSections, isFilterActive, filterQuery) : [];
         const count = items.length;
+        const actions = statusActions(gitStatus, items[gitFocusedIndex]);
 
         if (isFilterActive) {
           if (e.key === 'Enter') {
             e.preventDefault();
             closeStatusFilter();
-            return;
-          }
-          if (e.key === 'Backspace' || (e.key.length === 1 && !e.metaKey && !e.ctrlKey)) {
-            e.preventDefault();
-            applyFilterQuery(e.key === 'Backspace' ? filterQuery.slice(0, -1) : filterQuery + e.key);
             return;
           }
           if (!e.ctrlKey && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -1425,23 +1423,20 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         return;
       }
 
+      const query = isFilterActive ? filterQuery : '';
+      const rows = query === renderedQuery ? visible : listedEntries(entries, showDotFiles, showIgnored, query);
       if (isFilterActive && e.key !== 'Enter') {
-        if (e.key === 'Backspace' || (e.key.length === 1 && !e.metaKey && !e.ctrlKey)) {
-          e.preventDefault();
-          applyFilterQuery(e.key === 'Backspace' ? filterQuery.slice(0, -1) : filterQuery + e.key);
-          return;
-        }
         const down = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n');
         if (down || e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) {
           e.preventDefault();
-          const next = step(focusedIndex, down ? 1 : -1, visible.length);
+          const next = step(focusedIndex, down ? 1 : -1, rows.length);
           navigateRow(next);
           return;
         }
         if (!e.ctrlKey) return;
       }
 
-      const focusedEntry = visible[focusedIndex];
+      const focusedEntry = rows[focusedIndex];
       const focusedFullPath = focusedEntry ? joinPath(currentPath, focusedEntry.name) : null;
 
       if (e.ctrlKey && e.key === 'n') {
@@ -1451,7 +1446,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           store.getState().setTreeDepth(newDepth);
           selectDir(focusedFullPath, newDepth);
         } else {
-          navigateRow(step(focusedIndex, 1, visible.length));
+          navigateRow(step(focusedIndex, 1, rows.length));
         }
         return;
       }
@@ -1462,7 +1457,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           store.getState().setTreeDepth(newDepth);
           selectDir(focusedFullPath, newDepth);
         } else {
-          navigateRow(step(focusedIndex, -1, visible.length));
+          navigateRow(step(focusedIndex, -1, rows.length));
         }
         return;
       }
@@ -1482,19 +1477,19 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         case 'j':
         case 'ArrowDown':
           e.preventDefault();
-          navigateRow(step(focusedIndex, 1, visible.length));
+          navigateRow(step(focusedIndex, 1, rows.length));
           break;
         case 'k':
         case 'ArrowUp':
           e.preventDefault();
-          navigateRow(step(focusedIndex, -1, visible.length));
+          navigateRow(step(focusedIndex, -1, rows.length));
           break;
         case ' ': {
           // Toggle selection on focused entry, advance cursor
           e.preventDefault();
           if (!focusedFullPath) break;
           store.getState().toggleSelectedPath(focusedFullPath);
-          navigateRow(Math.min(focusedIndex + 1, visible.length - 1));
+          navigateRow(Math.min(focusedIndex + 1, rows.length - 1));
           break;
         }
         case 'Enter': {
@@ -1562,7 +1557,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           break;
         case 'G':
           e.preventDefault();
-          navigateRow(visible.length - 1);
+          navigateRow(rows.length - 1);
           break;
         case '~':
           e.preventDefault();
@@ -1628,10 +1623,9 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     return () => window.removeEventListener('keydown', handler, true);
   }, [
     visible,
-    focusedIndex,
+    renderedQuery,
+    entries,
     currentPath,
-    isFilterActive,
-    filterQuery,
     showDotFiles,
     showIgnored,
     isGitMode,
@@ -1640,9 +1634,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     gitStatus,
     gitLog,
     gitDiff,
-    actions,
-    gitFocusedIndex,
-    gitLogFocusedIndex,
     gitExpandedSections,
     treeDepth,
     navigate,

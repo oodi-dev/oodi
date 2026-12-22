@@ -1,4 +1,5 @@
 /** Run with `bun browser-test-stack.ts git-log-browser-test.ts`. */
+import { checkRapidFilter } from './rapid-filter-checks';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -251,6 +252,10 @@ try {
   assert(await preview.evaluate((element) => document.activeElement?.contains(element)));
   await page.keyboard.press('k');
   await summary.getByRole('status').filter({ hasText: '3 files changed' }).waitFor();
+  await page.keyboard.press('/');
+  await checkRapidFilter(page, 'Emp', 'commits');
+  assert.match(await page.locator('[data-git-log-index].bg-accent-bg').innerText(), /Empty/);
+  await page.keyboard.press('Escape');
   await page.keyboard.press('/');
   await page.keyboard.type('Empty');
   await summary.getByRole('status').filter({ hasText: '0 files changed, 0 insertions(+), 0 deletions(−)' }).waitFor();
