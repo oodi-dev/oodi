@@ -944,9 +944,10 @@ try {
     const showsMode = (label: string, p = page) =>
       p.locator(`[data-editor-pane="${paneId}"] [aria-label="Vim mode"]`).getByText(label, { exact: true }).waitFor();
     await content.click();
-    await page.keyboard.press('g');
-    await page.keyboard.press('g');
+    // The buffer can appear before the Vim keymap loads.
     await showsMode('NORMAL');
+    await page.keyboard.press('g');
+    await page.keyboard.press('g');
     const cursor = page.locator(`[data-editor-pane="${paneId}"] .cm-vimCursorLayer .cm-fat-cursor`);
     await cursor.waitFor();
     // The theme's cursor color, not codemirror-vim's default.

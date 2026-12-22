@@ -19,11 +19,14 @@ export function Placeholder({
       hAlign="center"
       vAlign="center"
       gap={2}
-      role={isLoading ? 'status' : undefined}
-      className="min-h-0 flex-1 p-4 text-center"
+      role={isLoading || isError ? 'status' : undefined}
+      className="min-h-0 min-w-0 flex-auto overflow-auto p-4 text-center"
     >
       {isLoading && <Spinner size="sm" aria-label="Loading" />}
-      <Text color={isError ? 'inherit' : 'secondary'} className={clsx(isError && 'text-error')}>
+      <Text
+        color={isError ? 'inherit' : 'secondary'}
+        className={clsx('min-w-0 max-w-full [overflow-wrap:anywhere]', isError && 'text-error')}
+      >
         {children}
       </Text>
     </VStack>
