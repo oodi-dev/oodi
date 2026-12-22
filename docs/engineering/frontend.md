@@ -75,6 +75,21 @@ keys too. Confirmations name their action in the title and the button
 ("Kill pane?", "Kill pane"), with the consequences in the description.
 Confirming acts on the ID of what the dialog named, not on what is active by
 then.
+
+After authentication, show recovery even when the first control connection
+fails before the session list arrives. **Retry now** skips the delay or
+replaces a socket still waiting for its first state after five seconds.
+Keep Retry busy during those five seconds or until failure. Only the state
+snapshot ends the outage. Browser offline status is advisory. Keep the
+automatic wake and liveness paths active and leave Settings mounted.
+
+About retries only `GET /api/update` and keeps transport errors out of
+the UI. Validate the response before rendering it. A later status from
+the control socket can clear a failure while About is open. Move focus
+to the status only when the focused action disappears. The config error
+dialog uses `serverConfig` for the diagnostic and loads the optional file
+path from authenticated `GET /api/info`.
+
 Loading and reconnecting show a small spinner beside still text, as
 `LoadingText` draws it: the text is the `status` and the spinner is hidden from
 screen readers, so it is announced once. An error in its place has no spinner
@@ -626,6 +641,25 @@ away suspends tracking through background changes (including extra rows
 of task dots on the rail's Tasks item). Scrolling the link fully back into view resumes it.
 Compare only the observed sizes to distinguish reflow from manual scrolling.
 A reconnect indicator below the link can change the scroll height alone.
+
+Needs you, Workspaces and Live agents use `paneOwner` on visible snapshots.
+Task ownership follows `ownsAgentPane` through merged cleanup. Only the
+planner pane gets the epic label in an adopted workspace. A sibling shell
+keeps its workspace number. Show task status independently of pane requests.
+Use the shared pane navigation to uncover a blocked chat or terminal.
+Workspace rows and details read agent status without mounting extra mirrors.
+A workspace can launch its agent in the original shell pane. Check agent
+and task roles before falling back to Shell. Derive the panel heading and
+activity summary from the same role through promotion and release.
+When resolving a request removes the focused Open button, restore focus
+to the detail section.
+
+Live agents filters the urgency-ordered list by shown pane IDs before packing
+tiles. Keep mirrors keyed by pane through reorders. DOM moves can reset
+native scrollback, so restore the live bottom in a layout effect when the
+shown order changes. After regrouping, restore the same control (eye or
+open pane) even on an unselected row. Fall back to the selection, then the
+view. Reveal the title if a selected tile exceeds its viewport.
 
 Live agents uses `useSelectedRowInView` on the desktop sidebar or the
 narrow list above the mirrors. The session selector scrolls with the rows.

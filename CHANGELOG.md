@@ -16,6 +16,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- **Workspaces** shows task progress and live agent requests. **Live agents**
+  names owners and keeps tiles in list order as agents change state
+  ([#565](https://github.com/oodi-dev/oodi/pull/565)).
 - On touch screens, **Files** and **Git** have larger rows and show actions
   for the selected item. Tap **Filter** to narrow the list or **Search** in
   Files to find names and contents. Keyboard navigation resumes when you
@@ -44,6 +47,10 @@ actions, saved state, and API types can change in any release.
 - Switching to the terminal hides the chat’s scroll button immediately.
   Returning to chat keeps your place and the **New messages** indicator
   ([#570](https://github.com/oodi-dev/oodi/pull/570)).
+- Retry a lost connection without reloading or losing edits. About lets you
+  retry failed update checks. **Show error** includes the server config path
+  when available and explains how to retry loading it
+  ([#569](https://github.com/oodi-dev/oodi/pull/569)).
 - Sign-in and pairing pages fit narrow screens and explain how to replace unusable
   links. Spent team invites are caught before you enter your name and email
   ([#560](https://github.com/oodi-dev/oodi/pull/560)).

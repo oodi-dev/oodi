@@ -394,7 +394,12 @@ binds a key to it.
 
 The Live agents page lists every agent on the server, grouped by state with the most urgent first: **blocked**, then
 **done**, **working**, **waiting**, and **idle**. Within a group, the agent
-that has waited longest comes first.
+that has waited longest comes first. Tiles follow the same order as the
+list. The selection stays with the pane when its state changes.
+
+A task agent shows its task number, an epic planner its epic number, and
+other agents in a workspace its workspace number. In a team, the pane
+owner's name appears when available.
 
 Each row shows the pane title, agent message, time in state, session, window,
 and Git branch. Click a row to go to its pane. The eye button opens a live

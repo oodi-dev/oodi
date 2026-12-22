@@ -39,9 +39,19 @@ try {
   const stats = await holdable(/\/ws\/sysstat$/, true);
   const files = await holdable(/\/ws\/files$/, false);
 
+  let refuseControl = true;
+  await page.routeWebSocket(/\/ws\/control/, socket => {
+    if (refuseControl) void socket.close();
+    else socket.connectToServer();
+  });
   await page.goto(url);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const interrupted = page.getByRole('alertdialog', { name: 'Connection lost' });
+  await interrupted.getByText(/Failed attempts/).waitFor();
+  refuseControl = false;
+  await interrupted.getByRole('button', { name: 'Retry now' }).click();
+  await interrupted.waitFor({ state: 'detached' });
   await waitForAsync(page, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     return useStore.getState().terminals.size > 0;

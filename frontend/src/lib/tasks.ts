@@ -918,7 +918,6 @@ export function paneRole(
   workspace: Workspace | null,
   paneId: string,
 ): { role: string; agent: string | null } {
-  if (paneId === workspace?.shell_pane) return { role: 'Shell', agent: null };
   const step = [...task.steps].reverse().find((s) => s.pane_id === paneId);
   if (step)
     return {
@@ -934,6 +933,7 @@ export function paneRole(
     return { role: task.outcome?.type === 'report' ? 'Researcher' : 'Implementer', agent: agentLabel(agent) };
   }
   if (paneId === task.planner_pane) return { role: 'Planner', agent: task.plan ? agentLabel(task.plan.planner) : null };
+  if (paneId === workspace?.shell_pane) return { role: 'Shell', agent: null };
   return { role: 'Agent', agent: null };
 }
 
