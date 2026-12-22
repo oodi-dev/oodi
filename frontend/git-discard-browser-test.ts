@@ -200,6 +200,15 @@ try {
   await page.keyboard.press('y');
   await poll(() => read('b.txt') === 'staged\n');
   assert.equal(read('b.txt'), 'staged\n');
+  // The staged version still exists, but Open needs the working copy.
+  write('src/c.txt', 'staged again\n');
+  git('add', 'src/c.txt');
+  rmSync(path.join(repo, 'src/c.txt'));
+  await openGit(path.join(repo, 'src'), 1);
+  await page.keyboard.press('j');
+  await page.locator('[data-git-index="1"].bg-accent-bg').waitFor();
+  assert(await hint('enter: open').isDisabled());
+  assert(await hint('u: unstage').isEnabled());
   assert.deepEqual(errors, []);
   console.log('PASS discards keep staged, untracked, and out-of-scope changes; chords stay with the browser');
 } finally {

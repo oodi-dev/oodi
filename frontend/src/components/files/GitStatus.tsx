@@ -25,8 +25,14 @@ export function statusActions(status: GitStatusResult | null, item?: GitItem) {
   const staged = item?.section === 'staged';
   const tracked = !!status?.unstaged.length;
   const commit = !!status?.staged.length;
+  const removed =
+    staged &&
+    file &&
+    status?.unstaged.some(
+      (entry) => (entry.path === item.path && entry.status === 'deleted') || entry.old_path === item.path,
+    );
   return {
-    open: file && item.status !== 'deleted',
+    open: file && item.status !== 'deleted' && !removed,
     stage: !!item && !staged,
     unstage: file && staged && !!status?.head.commit_sha,
     needsCommit: file && staged && !status?.head.commit_sha,
