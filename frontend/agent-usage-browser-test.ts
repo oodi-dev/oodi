@@ -276,6 +276,9 @@ try {
   assert.equal(await failing.locator('[data-agent-limits]').count(), 0);
   limitsFail = false;
   await failing.close();
+  const aboutLimits = page.getByRole('button', { name: 'About plan limits' });
+  await aboutLimits.focus();
+  assert(await aboutLimits.evaluate((button) => button === document.activeElement));
   await post(`/api/panes/${codex}/telemetry/v1/logs`, { resourceLogs: [{ scopeLogs: [{ logRecords: logs }] }] });
   await post(`/api/panes/${claude}/telemetry/v1/metrics`, { resourceMetrics: [{ scopeMetrics: [{ metrics }] }] });
   await post(`/api/panes/${claude}/telemetry/v1/metrics`, {
@@ -307,6 +310,7 @@ try {
   });
   await page.getByRole('table', { name: 'Agent usage by pane' }).waitFor();
   await waitForAsync(page, () => document.querySelectorAll('[data-agent-chart]').length === 4);
+  assert(await aboutLimits.evaluate((button) => button === document.activeElement), 'first telemetry moved focus');
   assert.equal(await page.locator('[data-usage-total="Tokens"]').textContent(), '73.9K');
   assert.match((await page.locator('[data-usage-total="Reported cost"]').textContent()) ?? '', /0\.25/);
   await page.keyboard.press('Shift');
