@@ -298,17 +298,23 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
   await detail(page, a).locator('[data-epic-actions]').getByRole('button', { name: 'Docs' }).click();
   await detail(page, a).locator('[data-epic-doc="index.md"] [data-page-action="epic-doc-open"]').click();
   await page.locator('[data-epic-editor]').waitFor();
+  // The editor mounts and takes focus after its toolbar appears.
+  const editor = await page.locator('[data-page-editor] .cm-content[data-native-editor]:focus').elementHandle();
+  assert(editor);
   editing.refuse(REFUSAL);
   await expectToast(page, a);
+  assert(await editor.evaluate((el) => el === document.activeElement));
   await page.locator('[data-epic-editor-close]').click();
   await expectIdle(page, a);
   assert.equal(await banners(page).count(), 0);
-  await clearToasts(page);
+  await expectToast(page, a);
 
   // A lost connection leaves the outcome open.
   await button(page, a).click();
   await prompt(page, a).getByRole('button', { name: 'Delete' }).click();
-  (await take(a)).drop();
+  const retry = await take(a);
+  await toasts(page).waitFor({ state: 'detached' });
+  retry.drop();
   await expectBanner(page, 'The epic may still be deleted.');
   await expectIdle(page, a);
 

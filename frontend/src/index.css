@@ -1017,6 +1017,15 @@ dialog > .btm-toasts {
 .btm-toasts[data-compact] [data-btm-toast] {
   max-height: calc(2lh + 4px);
 }
+/* Keep the card and queue together in one column beside page controls. */
+.btm-toasts[data-live-page] {
+  width: min(100%, 416px);
+}
+@media (min-width: 768px) and (min-height: 501px) {
+  .btm-toasts[data-live-page]:not([data-tight]) [data-btm-toast] {
+    max-height: calc(5lh + 4px);
+  }
+}
 [data-pages-view] {
   top: var(--toast-space, 0px);
 }

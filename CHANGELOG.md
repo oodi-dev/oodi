@@ -96,6 +96,10 @@ actions, saved state, and API types can change in any release.
 - Chat keeps your place in older messages when you switch sessions and
   come back, even if new replies arrived while you were away
   ([#614](https://github.com/oodi-dev/oodi/pull/614)).
+- Desktop notifications can appear over the planner beside a full task list
+  without moving the page. The bell still opens the queue when a chat has
+  too little room for a card
+  ([#612](https://github.com/oodi-dev/oodi/pull/612)).
 - Chat keeps following replies when its width changes quickly, such as while
   dragging the window's edge. The latest rows no longer slip behind the
   message box

@@ -452,6 +452,68 @@ async function checkFollowing(type: BrowserType, trial?: SessionTrial) {
     }
     await check('closing Chat settings keeps following', () => atChatSize(chat, 400, 371, () => shrink('settings')));
 
+    for (const away of [false, true]) {
+      await check(`expiry during streaming, reader ${away ? 'away' : 'following'}`, async () => {
+        await page.mouse.move(0, 0);
+        await toBottom();
+        if (away) {
+          await scroller.evaluate((el) => (el.scrollTop -= 550));
+          await poll(async () => !(await place()).follow, { message: 'reader scrolled up' });
+        }
+        const before = await place();
+        const height = () => scroller.evaluate((el) => el.clientHeight);
+        const client = await height();
+        const card = page.locator('.astryx-toast').filter({ hasText: 'Streaming' });
+        const stream = away ? 'Away' : 'Following';
+        await page.evaluate(
+          async ({ pane, stream }) => {
+            const { showNotification } = await import('/src/lib/notifications.ts' as string);
+            const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+            const connection = chatConnection(pane);
+            const id = crypto.randomUUID();
+            showNotification({ message: 'Streaming', level: 'info' });
+            const send = (type: string, id: string, text: string) => {
+              const seq = connection.state.view.lastSeq + 1;
+              connection.receive({ type: 'events', events: [{ seq, at: Date.now(), type, id, text }] });
+            };
+            let count = 0;
+            const timer = setInterval(() => {
+              if (++count >= 60 || !document.querySelector('.astryx-toast')) {
+                clearInterval(timer);
+                send('assistant_message', id, (stream + ' reply.\n\n').repeat(count));
+                send('assistant_message', crypto.randomUUID(), stream + ' later');
+                return;
+              }
+              send('assistant_delta', id, stream + ' reply.\n\n');
+            }, 220);
+          },
+          { pane, stream },
+        );
+        await card.waitFor();
+        await chat
+          .getByText(stream + ' reply.')
+          .first()
+          .waitFor();
+        assert.equal(await height(), client);
+        assert.equal(
+          await page.locator('[data-toast-area]').evaluate((el) => el.style.getPropertyValue('--toast-space')),
+          '0px',
+        );
+        await card.waitFor({ state: 'detached', timeout: 10_000 });
+        assert.equal(await height(), client);
+        await chat.getByText(stream + ' later').waitFor();
+        await settled(page);
+        if (away) {
+          await newMessages.waitFor();
+          assert.equal((await place()).top, before.top);
+          assert(!(await place()).follow);
+        } else await following('after expiry and later text');
+        const after = await place();
+        assert(after.top + after.gap > before.top + before.gap);
+        console.log('expiry', client, before, after);
+      });
+    }
+
     // The header folds as the draft wraps further, so the bottom never drops and the chat gets no scroll event.
     // Before the width cases, whose long lines would wrap too.
     for (const reduced of [false, true]) {
