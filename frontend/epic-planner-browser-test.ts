@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
+  command,
   expectActionKeys,
   expectPageHints,
   expectEpicScrollClear,
@@ -168,6 +169,30 @@ try {
       },
       { timeout: 30_000, message: 'W never set up' },
     );
+    const status = `/api/panes/${shell}/agent-status`;
+    const question = `Which runner should handle ${'x'.repeat(120)}?`;
+    assert.equal((await rest('POST', status, { state: 'blocked', message: question })).status, 204);
+    const phone = await browser.newPage({
+      viewport: { width: 375, height: 720 }, hasTouch: true, colorScheme: 'light',
+      storageState: await context.storageState(),
+    });
+    await phone.goto(`${url}/needs-you`);
+    const row = phone.locator(`[data-blocked-agent="${shell}"]`);
+    await row.getByText(question).waitFor();
+    assert.match(await row.innerText(), new RegExp(`W${id} Research`));
+    const filter = phone.getByRole('searchbox', { name: 'Filter tasks and agents' });
+    await filter.fill('absent');
+    await phone.getByText('No tasks or agents match the filter.').waitFor();
+    await filter.fill(`W${id} runner`);
+    await row.waitFor();
+    const rect = await box(row);
+    assert(rect.x >= 0 && rect.x + rect.width <= 375 && rect.height >= 44, JSON.stringify(rect));
+    assert(await phone.locator('[data-task-list]').evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await row.tap();
+    await phone.waitForURL(/\/s\//);
+    await phone.close();
+    assert.equal((await rest('DELETE', status)).status, 204);
+
     // Typed, never sent: the planner mustn't run it.
     const marker = path.join(parent, 'unsent');
     const typed = await rest('POST', `/api/panes/${shell}/input`, { text: `touch ${marker}` });
@@ -183,6 +208,37 @@ try {
       message: 'the planner never ran there',
     });
     assert(!existsSync(marker), 'the unsent command ran');
+  });
+
+  await step('Needs you opens the planner pane beside the original shell', async () => {
+    const ws = (await planner(3))!;
+    const pane = ws.agent!.pane_id!;
+    const status = `/api/panes/${pane}/agent-status`;
+    await page.goto(`${url}/needs-you`);
+    // Let the fake planner's Stop hook finish before setting its next request.
+    await waitForAsync(page, async (pane) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore.getState().allSessions.some((s: any) =>
+        s.windows.some((w: any) => w.panes.some((p: any) => p.id === pane && p.agent_status.state === 'done')),
+      );
+    }, pane, 30_000);
+    await command(page, { type: 'select_pane', session_id: ws.session_id!, pane_id: ws.shell_pane! });
+    assert.equal((await rest('POST', status, { state: 'blocked', agent: 'claude', message: 'Which milestone?' })).status, 204);
+    const row = page.locator(`[data-blocked-agent="${pane}"]`);
+    await row.getByText('Which milestone?').waitFor();
+    assert.match(await row.innerText(), /E3 planner Adopted/);
+    await page.getByRole('searchbox', { name: 'Filter tasks and agents' }).fill('E3 milestone');
+    await pressKey(page, 'ArrowDown');
+    assert(await row.evaluate((el) => el.contains(document.activeElement)));
+    await pressKey(page, 'Enter');
+    await page.waitForURL(/\/s\//);
+    await waitForAsync(page, async (pane) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const s = useStore.getState();
+      const session = s.allSessions.find((item: any) => item.name === decodeURIComponent(location.pathname.split('/')[2]));
+      return session && s.getActivePaneId(session.id) === pane;
+    }, pane);
+    assert.equal((await rest('DELETE', status)).status, 204);
   });
 
   await step('the New epic form starts a planner once it has a repository', async () => {

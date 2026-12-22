@@ -236,19 +236,29 @@ export function visitRecorder(
   };
 }
 
-/** A Recent row: its mono kind label (null for a session, which shows a glyph) and title. */
+/** A Recent row, shared by the sidebar, drawer and rail menu. */
 export interface RecentRow {
   place: Place;
   /** `task:264`. */
   key: string;
+  /** Epic, task or workspace ID. */
   label: string | null;
   title: string;
+  /** A window's session, plus the pane title when available. */
+  context?: string;
+  /** The part of the window name to shorten first when names start alike. */
+  sharedPrefix?: string;
   /** Sessions, windows, and panes: their titles are identifiers. */
   mono: boolean;
   route: string;
   state: GoToState | null;
   /** The accessible name: label, title, then the state. */
   name: string;
+}
+
+/** A window's label without a pane suffix. Window names can themselves contain dots. */
+export function recentWindowName(row: RecentRow) {
+  return row.place.kind === 'pane' ? row.title.slice(0, row.title.lastIndexOf('.')) : row.title;
 }
 
 /** Rows for recent places, with Go to's states. */
@@ -258,23 +268,27 @@ export function recentRows(places: Place[], ladder: Ladder, data: GoToData): Rec
     data.sessions.flatMap((s) => s.windows.flatMap((w) => w.panes.map((p) => [p.id, s.name] as const))),
   );
   const wsTitle = new Map(data.workspaces.map((ws) => [ws.id, ws.title]));
-  return places.flatMap((place): RecentRow[] => {
+  const rows = places.flatMap((place): RecentRow[] => {
     const entry = build(place);
     if (!entry) return [];
     const { step } = entry;
     let title = entry.title;
-    // A window's session; a pane's session and its title.
-    if (place.kind === 'window') title = step.title;
-    else if (place.kind === 'pane') title = [sessionOfPane.get(place.id), step.title].filter(Boolean).join(' · ');
-    else if (place.kind === 'workspace') title = wsTitle.get(place.id) || step.title;
-    const label = entry.kindLabel;
-    const named = [label, title].filter(Boolean).join(' ');
+    let label = entry.kindLabel;
+    let context: string | undefined;
+    if (place.kind === 'window' || place.kind === 'pane') {
+      title = step.label;
+      label = null;
+      context =
+        place.kind === 'window' ? step.title : [sessionOfPane.get(place.id), step.title].filter(Boolean).join(' · ');
+    } else if (place.kind === 'workspace') title = wsTitle.get(place.id) || step.title;
+    const named = [label, title, context, place.kind === 'session' && 'session'].filter(Boolean).join(' ');
     return [
       {
         place,
         key: entry.id,
         label,
         title,
+        context,
         mono: place.kind === 'session' || place.kind === 'window' || place.kind === 'pane',
         route: step.route,
         state: entry.state,
@@ -282,4 +296,21 @@ export function recentRows(places: Place[], ladder: Ladder, data: GoToData): Rec
       },
     ];
   });
+
+  // Shorten the longest shared prefix first, keeping at least the first 5ch.
+  const windows = rows.filter((row) => row.context);
+  const names = new Set(windows.map(recentWindowName));
+  for (const row of windows) {
+    const name = recentWindowName(row);
+    for (const other of names) {
+      if (name === other) continue;
+      let prefix = '';
+      for (const char of name) {
+        if (!other.startsWith(char, prefix.length)) break;
+        prefix += char;
+      }
+      if (prefix.length > (row.sharedPrefix?.length ?? 5) && prefix !== name) row.sharedPrefix = prefix;
+    }
+  }
+  return rows;
 }

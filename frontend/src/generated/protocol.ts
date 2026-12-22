@@ -822,7 +822,11 @@ color_scheme: string,
 /**
  * Both variants, for previews and the browser's first paint.
  */
-dark_theme: Theme, light_theme: Theme,
+dark_theme: Theme, light_theme: Theme, dark_source: string, light_source: string,
+/**
+ * Original slots for local theme changes, including inline variants.
+ */
+color_scheme_palettes: { [key in string]: BaseTheme },
 /**
  * Repeat window in ms for repeatable keys; 0 disables.
  */

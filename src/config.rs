@@ -2622,8 +2622,7 @@ pub struct FontEntry {
 }
 
 /// Fully resolved config the frontend needs: the active prefix, the second-key
-/// bind table, terminal options, and the resolved color theme. This
-/// is the single source of truth — the browser renders it directly.
+/// bind table, terminal options, and shared display defaults.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ClientConfig {
@@ -2681,6 +2680,10 @@ pub struct ClientConfig {
     /// Both variants, for previews and the browser's first paint.
     pub dark_theme: Theme,
     pub light_theme: Theme,
+    pub dark_source: String,
+    pub light_source: String,
+    /// Original slots for local theme changes, including inline variants.
+    pub color_scheme_palettes: BTreeMap<String, BaseTheme>,
     /// Repeat window in ms for repeatable keys; 0 disables.
     pub repeat_time: u32,
     /// Whether VS Code's keys work without the prefix.
@@ -3888,8 +3891,8 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
     let (dark_palette, dark_source) = variant_palette(file, ColorMode::Dark);
     let (light_palette, light_source) = variant_palette(file, ColorMode::Light);
     let (color_palette, color_scheme) = match color_mode {
-        ColorMode::Dark => (dark_palette.clone(), dark_source),
-        ColorMode::Light => (light_palette.clone(), light_source),
+        ColorMode::Dark => (dark_palette.clone(), dark_source.clone()),
+        ColorMode::Light => (light_palette.clone(), light_source.clone()),
     };
     let theme = color_palette.to_theme();
 
@@ -3897,7 +3900,7 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
 
     // Configured URLs and paths are listed too, so pickers can preview them.
     let mut color_schemes = list_color_schemes();
-    let mut color_scheme_themes = BTreeMap::new();
+    let mut color_scheme_palettes = BTreeMap::new();
     for (colors, resolved) in [
         (&file.colors_dark, &file.resolved_colors_dark),
         (&file.colors_light, &file.resolved_colors_light),
@@ -3914,16 +3917,23 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
             if !color_schemes.contains(colors) {
                 color_schemes.push(colors.clone());
             }
-            color_scheme_themes.insert(colors.clone(), palette.to_theme());
+            color_scheme_palettes.insert(colors.clone(), palette);
         }
     }
     for name in &color_schemes {
-        if !color_scheme_themes.contains_key(name) && !is_color_scheme_url(name) {
+        if !color_scheme_palettes.contains_key(name) && !is_color_scheme_url(name) {
             if let Some(palette) = load_color_scheme(name) {
-                color_scheme_themes.insert(name.clone(), palette.to_theme());
+                color_scheme_palettes.insert(name.clone(), palette);
             }
         }
     }
+
+    let color_scheme_themes = color_scheme_palettes
+        .iter()
+        .map(|(name, palette)| (name.clone(), palette.to_theme()))
+        .collect();
+    color_scheme_palettes.insert(dark_source.clone(), dark_palette.clone());
+    color_scheme_palettes.insert(light_source.clone(), light_palette.clone());
 
     let off = crate::surfaces::Off::server();
     ClientConfig {
@@ -3964,6 +3974,9 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
         color_scheme,
         dark_theme: dark_palette.to_theme(),
         light_theme: light_palette.to_theme(),
+        dark_source,
+        light_source,
+        color_scheme_palettes,
         repeat_time: file.repeat_time,
         vscode_keys: file.vscode_keys,
         animations: file.animations,

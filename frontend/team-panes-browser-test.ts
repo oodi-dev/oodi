@@ -308,11 +308,23 @@ try {
     assert.equal(await backupStatus(), 'warning');
   });
 
+  const ada = await signInAs(browser, url, Ada);
+  await step("Needs you names the owner of another member's blocked pane", async () => {
+    const status = `${url}/api/panes/${pane}/agent-status`;
+    assert((await bob.request.post(status, { data: { state: 'blocked', message: 'Run the tests?' } })).ok());
+    await ada.goto(`${url}/needs-you`);
+    const row = ada.locator(`[data-blocked-agent="${pane}"]`);
+    await row.getByText('Run the tests?').waitFor();
+    await row.getByText('Bob').waitFor();
+    assert((await bob.request.delete(status)).ok());
+    await row.waitFor({ state: 'detached' });
+    await ada.goto(`${url}/s/0`);
+  });
+
   await step("`oodi invite` works from an admin's pane, not a member's", async () => {
     const refused = await inShell(bob, pane, 'invite-bob', `"$OODI_BIN" invite`);
     assert.match(refused, /Only an admin can do this/, refused);
     assert.match(refused, /rc=1$/m, refused);
-    const ada = await signInAs(browser, url, Ada);
     const { id: adaId } = await me(ada);
     const known = await panes(ada);
     const sessionId = await ada.evaluate(async () => {
