@@ -70,6 +70,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Usage keeps the token type and time range controls in place when plan
+  limits load, so a click or tap still reaches the selected option
+  ([#599](https://github.com/oodi-dev/oodi/pull/599)).
+
 - The session menu in **Live agents** opens below its button and stays
   beside it when a notification appears or expires
   ([#597](https://github.com/oodi-dev/oodi/pull/597)).

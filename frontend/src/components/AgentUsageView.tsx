@@ -519,6 +519,57 @@ export function AgentUsageView() {
   ];
   const { run } = usePageKeys(table, ctx, { register: true });
 
+  const controls = panes.length > 0 && (
+    <HStack gap={3} wrap="wrap" vAlign="center">
+      <VStack gap={1} className="min-w-0 flex-1 max-md:min-w-[min(100%,16rem)]">
+        <Heading level={2}>
+          {selectedPane ? labels.get(selectedPane.pane_id) : 'All agents'}
+          {selectedModel && ` · ${modelName(selectedModel)}`}
+        </Heading>
+        <Text color="secondary">
+          Running total over {range.label} · {panes.length} {panes.length === 1 ? 'pane' : 'panes'}
+        </Text>
+      </VStack>
+      {selectedPane && (
+        <Button
+          label="All agents"
+          variant="ghost"
+          data-page-action="usage-agent"
+          onClick={() => run('usage-agent', { agentTo: null })}
+        />
+      )}
+      {selectedModel && (
+        <Button
+          label="All models"
+          variant="ghost"
+          data-page-action="usage-model"
+          onClick={() => run('usage-model', { modelTo: null })}
+        />
+      )}
+      <SegmentedControl
+        label="Token type"
+        value={tokenType}
+        onChange={(value) => run('usage-token-type', { tokenTo: value })}
+        size="sm"
+        data-page-action="usage-token-type"
+      >
+        {TOKEN_TYPES.map((item) => (
+          <SegmentedControlItem key={item.value} value={item.value} label={item.label} />
+        ))}
+      </SegmentedControl>
+      <SegmentedControl
+        label="Usage time range"
+        value={minutes}
+        onChange={(value) => run('usage-range', { rangeTo: RANGES.findIndex((item) => item.value === value) })}
+        size="sm"
+        data-page-action="usage-range"
+      >
+        {RANGES.map((item) => (
+          <SegmentedControlItem key={item.value} value={item.value} label={item.label} />
+        ))}
+      </SegmentedControl>
+    </HStack>
+  );
   const body =
     panes.length === 0 ? (
       <VStack hAlign="center" vAlign="center" className="flex-1">
@@ -535,55 +586,6 @@ export function AgentUsageView() {
       </VStack>
     ) : (
       <>
-        <HStack gap={3} wrap="wrap" vAlign="center">
-          <VStack gap={1} className="min-w-0 flex-1 max-md:min-w-[min(100%,16rem)]">
-            <Heading level={2}>
-              {selectedPane ? labels.get(selectedPane.pane_id) : 'All agents'}
-              {selectedModel && ` · ${modelName(selectedModel)}`}
-            </Heading>
-            <Text color="secondary">
-              Running total over {range.label} · {panes.length} {panes.length === 1 ? 'pane' : 'panes'}
-            </Text>
-          </VStack>
-          {selectedPane && (
-            <Button
-              label="All agents"
-              variant="ghost"
-              data-page-action="usage-agent"
-              onClick={() => run('usage-agent', { agentTo: null })}
-            />
-          )}
-          {selectedModel && (
-            <Button
-              label="All models"
-              variant="ghost"
-              data-page-action="usage-model"
-              onClick={() => run('usage-model', { modelTo: null })}
-            />
-          )}
-          <SegmentedControl
-            label="Token type"
-            value={tokenType}
-            onChange={(value) => run('usage-token-type', { tokenTo: value })}
-            size="sm"
-            data-page-action="usage-token-type"
-          >
-            {TOKEN_TYPES.map((item) => (
-              <SegmentedControlItem key={item.value} value={item.value} label={item.label} />
-            ))}
-          </SegmentedControl>
-          <SegmentedControl
-            label="Usage time range"
-            value={minutes}
-            onChange={(value) => run('usage-range', { rangeTo: RANGES.findIndex((item) => item.value === value) })}
-            size="sm"
-            data-page-action="usage-range"
-          >
-            {RANGES.map((item) => (
-              <SegmentedControlItem key={item.value} value={item.value} label={item.label} />
-            ))}
-          </SegmentedControl>
-        </HStack>
         <Grid columns={{ minWidth: 160, max: 4 }} gap={4}>
           {[
             ['Tokens', formatTokens(total.input_tokens + total.output_tokens)],
@@ -749,6 +751,7 @@ export function AgentUsageView() {
       data-page-section="usage"
       data-page-section-tabs
     >
+      {controls}
       <AgentLimitsPanel agents={limits} now={now} />
       {body}
     </VStack>

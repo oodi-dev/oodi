@@ -276,6 +276,9 @@ try {
   assert.equal(await failing.locator('[data-agent-limits]').count(), 0);
   limitsFail = false;
   await failing.close();
+  const aboutLimits = page.getByRole('button', { name: 'About plan limits' });
+  await aboutLimits.focus();
+  assert(await aboutLimits.evaluate((button) => button === document.activeElement));
   await post(`/api/panes/${codex}/telemetry/v1/logs`, { resourceLogs: [{ scopeLogs: [{ logRecords: logs }] }] });
   await post(`/api/panes/${claude}/telemetry/v1/metrics`, { resourceMetrics: [{ scopeMetrics: [{ metrics }] }] });
   await post(`/api/panes/${claude}/telemetry/v1/metrics`, {
@@ -307,6 +310,7 @@ try {
   });
   await page.getByRole('table', { name: 'Agent usage by pane' }).waitFor();
   await waitForAsync(page, () => document.querySelectorAll('[data-agent-chart]').length === 4);
+  assert(await aboutLimits.evaluate((button) => button === document.activeElement), 'first telemetry moved focus');
   assert.equal(await page.locator('[data-usage-total="Tokens"]').textContent(), '73.9K');
   assert.match((await page.locator('[data-usage-total="Reported cost"]').textContent()) ?? '', /0\.25/);
   await page.keyboard.press('Shift');
@@ -325,8 +329,21 @@ try {
     });
     assert(clear, 'Usage overflows its focus ring at ' + width);
   }
+  // Home can interrupt PageDown mid-scroll and leave the section partway down.
+  const scroll = await usageSection.evaluateHandle((el) => {
+    const state = { ended: false };
+    el.addEventListener(
+      'scrollend',
+      () => {
+        state.ended = true;
+      },
+      { once: true },
+    );
+    return state;
+  });
   await page.keyboard.press('PageDown');
-  await poll(() => usageSection.evaluate((el) => el.scrollTop > 0), { message: 'PageDown did not scroll Usage' });
+  await poll(() => scroll.evaluate((state) => state.ended), { message: 'PageDown did not finish scrolling Usage' });
+  assert(await usageSection.evaluate((el) => el.scrollTop > 0), 'PageDown did not scroll Usage');
   await page.keyboard.press('Home');
   await poll(() => usageSection.evaluate((el) => el.scrollTop === 0), { message: 'Home did not scroll Usage' });
   // At this height the first chart is partly visible. Let focus reveal its outline.
@@ -549,9 +566,9 @@ try {
     }
     assert(!stops.some((stop) => stop.endsWith('(no focus ring)')), `focus must show: ${stops.join('\n')}`);
     const expected = [
-      /^button About plan limits$/,
       /^radio Total$/,
       /^radio 24 hours$/,
+      /^button About plan limits$/,
       /^img Tokens, running total$/,
       /^img Completed requests, running total$/,
       /^img Tool calls, running total$/,
@@ -591,11 +608,11 @@ try {
 
     // Clearing a filter from its focused button keeps focus on the page, and keys keep working.
     await press('ArrowDown');
-    assert.equal(await focusName(), 'button About plan limits');
+    assert.equal(await focusName(), 'radio Total');
     await press('m');
     keys = await hinted();
     assert(keys.includes('esc: show all') && !keys.includes('esc: leave controls'), `${keys}`);
-    await press('Tab');
+    await press('Shift+Tab');
     assert.equal(await focusName(), 'button All models');
     await press('Enter');
     assert.equal(await heading(), 'All agents');
@@ -628,7 +645,11 @@ try {
     await press('[');
     assert.equal(await focusName(), 'radio 1 hour');
     await press('Tab');
+    assert.equal(await focusName(), 'button About plan limits');
+    await press('Tab');
     assert.equal(await focusName(), 'img Tokens, running total');
+    await press('Shift+Tab');
+    assert.equal(await focusName(), 'button About plan limits');
     await press('Shift+Tab');
     assert.equal(await focusName(), 'radio 1 hour');
     await press('Shift+Tab');
