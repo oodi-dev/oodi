@@ -226,6 +226,13 @@ They check that order, then that later replies end above the dock. Don't
 set the position once a trial starts. A 3px scroll up without text before
 its event follows again, as a scroll ending within 10px of the bottom does.
 
+For session switches, `chat-session-checks.ts` uses the natural pane at
+1300×900. Start each trip 550px above the bottom of the 60-line fixture.
+Use a text range to compare the same line and offset after terminal cover,
+Go to and later replies. The whole reply is a single row and follow can
+stay off even at the wrong position. Count only the scroller’s own events,
+since the two height boxes scroll independently.
+
 ## Workspace restarts
 
 `workspaces::shutdown_tests` pauses create and Retry after checkout or

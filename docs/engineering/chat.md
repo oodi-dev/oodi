@@ -164,7 +164,22 @@ reader's scroll whose event is still queued, unless a resize clamped it.
 the browser's own event, so even a 3px scroll up stops following. They
 record an earlier clamp before the commit. A chat under its terminal is
 still laid out and keeps following. One in an inactive session has no
-height and is left alone.
+height and is left alone by these guards.
+
+`PaneScroll` tracks whether the pane itself has layout, independently of
+terminal cover. Before React hides it, `ChatScrollButton` saves the
+position and, for someone reading older messages, the first visible
+transcript row and its offset from the scroller. Hiding the pane can
+reset the position even when the session pool keeps it in the same DOM
+order. Restore once on return, before paint. If the row has gone, use the
+saved scroll position within the remaining range. A following chat resumes
+from its previous position and Astryx handles new output.
+
+Ignore hidden scroll and scrollend events in both listeners. A zero-sized
+scroller would look like a return to the bottom and clear unread replies.
+Keep watching messages, cancel pending measurement frames on hide and
+refresh the width measurements after restoring. A zero position in either
+`LowestHeight` box after a move gives no evidence of a width clamp.
 
 Resizes outside these commits, such as a window resize, can also clamp the
 position before text arrives. A chat that widens and narrows again within
@@ -180,8 +195,8 @@ event. When `ChatScrollButton` gets the event before ChatLayout does:
 
 `seenTop` can't decide this, as ChatLayout's spring moves on between scroll
 events. Boxes that grow are measured again after that layout, as ChatLayout
-jumps to new text before any scroll event under reduced motion. Nothing
-else is measured outside scroll events, and no token forces a layout. Keep
+jumps to new text before any scroll event under reduced motion. No token
+forces a layout. Keep
 `overflow-anchor: none` on the boxes, as Chromium otherwise undoes their
 clamp, and their eightfold scale. Positions are whole pixels, and without
 it rounding was up to 2px off, enough to lose follow.

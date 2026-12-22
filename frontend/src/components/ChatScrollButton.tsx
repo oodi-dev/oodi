@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { PureComponent, useEffect, useRef, useState, type RefObject } from 'react';
 import { ChatLayoutScrollButton } from '@astryxdesign/core/Chat';
 import { useStore } from '../state/store';
 import { getAnimations } from '../state/configDefaults';
@@ -14,12 +14,36 @@ const LOWEST_SCALE = 8;
 export type ChatFollow = {
   /** The position the scroll listeners last saw. */
   seenTop: number;
+  hide: () => void;
+  show: () => void;
   /** Whether a resize may have moved the position up since, onto what was the bottom then. */
   clamped: () => boolean;
   /** Until the next scroll event, a position above the last one is a reader's, whatever resizes. */
   readerScrolled: () => void;
 };
-export const newChatFollow = (): ChatFollow => ({ seenTop: 0, clamped: () => false, readerScrolled: () => {} });
+export const newChatFollow = (): ChatFollow => ({
+  seenTop: 0,
+  hide: () => {},
+  show: () => {},
+  clamped: () => false,
+  readerScrolled: () => {},
+});
+
+// Read before React hides the entire pane, restore after it has layout again.
+export class PaneScroll extends PureComponent<{ visible: boolean; follow: RefObject<ChatFollow> }> {
+  getSnapshotBeforeUpdate() {
+    if (!this.props.visible) this.props.follow.current.hide();
+    return null;
+  }
+
+  componentDidUpdate() {
+    if (this.props.visible) this.props.follow.current.show();
+  }
+
+  render() {
+    return null;
+  }
+}
 
 /**
  * Remembers the lowest height of the box it's in, even one that no event
@@ -66,6 +90,7 @@ export function ChatScrollButton({
     const lowest = [...el.querySelectorAll('[data-chat-lowest-height] > div')];
     let bottom = 0;
     let heights: number[] = [];
+    let saved: { top: number; row?: Element; offset: number } | undefined;
     let springFrame = 0;
     let forgetFrame = 0;
     const forget = () => {
@@ -83,6 +108,7 @@ export function ChatScrollButton({
     // One box can shrink as the other grows, which leaves the chat's position alone and no scroll event to settle it.
     // Any that did come runs before this frame's callbacks, so a later scroll is the reader's.
     const onLowered = ({ currentTarget }: Event) => {
+      if (!el.clientHeight) return;
       const box = currentTarget as Element;
       if (box.scrollTop >= heights[lowest.indexOf(box)]) return;
       const top = el.scrollTop;
@@ -94,8 +120,11 @@ export function ChatScrollButton({
     };
     // ChatLayout can jump to grown content before any scroll event raises the heights. A lower box waits for its event.
     const grown = new ResizeObserver(() => {
-      if (!el.clientHeight || bottom === Infinity) return;
-      if (lowest.every((box, i) => box.scrollTop >= heights[i])) forget();
+      // A newly shown pane can still be waiting for layout.
+      if (!el.clientHeight) return;
+      if (saved) return follow.show();
+      if (bottom === Infinity) return;
+      if (!heights.length || lowest.every((box, i) => box.scrollTop >= heights[i])) forget();
     });
     follow.clamped = () => {
       const now = lowest.map((box) => box.scrollTop);
@@ -107,7 +136,34 @@ export function ChatScrollButton({
       return drop > 0 && el.scrollTop > bottom - drop - 1.5;
     };
     follow.readerScrolled = () => (bottom = Infinity);
-    settle();
+    if (el.clientHeight) settle();
+    // Hiding or moving a pooled pane can reset scrollTop even without a scroll event.
+    follow.hide = () => {
+      // Let both listeners see a queued upward move before the pane loses layout.
+      if (el.clientHeight && el.scrollTop < follow.seenTop) el.dispatchEvent(new Event('scroll'));
+      cancelAnimationFrame(springFrame);
+      cancelAnimationFrame(forgetFrame);
+      if (!el.clientHeight) return;
+      const top = el.scrollTop;
+      const edge = el.getBoundingClientRect().top;
+      const row = locked
+        ? undefined
+        : [...el.querySelectorAll('[data-chat-row], [data-chat-marker]')].find(
+            (row) => row.getBoundingClientRect().bottom > edge,
+          );
+      saved = { top, row, offset: row ? row.getBoundingClientRect().top - edge : 0 };
+    };
+    follow.show = () => {
+      if (!saved || !el.clientHeight) return;
+      const { row, offset, top } = saved;
+      saved = undefined;
+      // Rows above the reader may have expired. Leave new output to ChatLayout.
+      el.scrollTop =
+        row && el.contains(row)
+          ? el.scrollTop + row.getBoundingClientRect().top - el.getBoundingClientRect().top - offset
+          : top;
+      settle();
+    };
     const messages = el.getElementsByClassName('astryx-chat-message');
     let last: Element | undefined = messages[messages.length - 1];
 
@@ -117,7 +173,9 @@ export function ChatScrollButton({
       setNewMessages(false);
     };
     // Runs before ChatLayout's own listener, which its effect adds after this one.
-    const onScroll = () => {
+    const onScroll = (event: Event) => {
+      // Neither listener can infer direction or the bottom from a hidden pane.
+      if (!el.clientHeight) return event.stopImmediatePropagation();
       // The reader was at the bottom until a resize and more output, or another resize, opened a gap.
       if (!atBottom() && el.hasAttribute('data-astryx-scroll-anchoring') && follow.clamped()) {
         el.scrollTop = el.scrollHeight;
@@ -136,7 +194,8 @@ export function ChatScrollButton({
         chasing = false;
       } else if (!up && dist() <= LOCK_THRESHOLD) lock();
     };
-    const onScrollEnd = () => {
+    const onScrollEnd = (event: Event) => {
+      if (!el.clientHeight) return event.stopImmediatePropagation();
       if (dist() <= LOCK_THRESHOLD) lock();
       // Content grew past the smooth scroll's target: this scroll's end locks ChatLayout's hook too.
       else if (chasing) el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
@@ -153,6 +212,7 @@ export function ChatScrollButton({
     const dock = el.lastElementChild;
     let height = dock?.clientHeight ?? 0;
     const dockResize = new ResizeObserver(([entry]) => {
+      if (!el.clientHeight) return;
       const next = entry.target.clientHeight;
       const growth = next - height;
       height = next;
