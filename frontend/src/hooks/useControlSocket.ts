@@ -25,6 +25,7 @@ const notSent = () => {
   return `${outage && !outageLost(outage) ? 'Reconnecting…' : 'Connection lost.'} The command was not sent.`;
 };
 const RECONNECT_GRACE_MS = 3000;
+const RETRY_GUARD_MS = 5000;
 let osNotificationsOffered = false;
 
 // Shown toasts of panes and tasks that need the user, dismissed once they
@@ -106,6 +107,7 @@ function offerOsNotifications(showToast: ReturnType<typeof useStore.getState>['s
 }
 
 export function useControlSocket() {
+  const retryRef = useRef<(() => void) | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const setSessions = useStore((s) => s.setSessions);
   const setAllSessions = useStore((s) => s.setAllSessions);
@@ -117,6 +119,7 @@ export function useControlSocket() {
   useEffect(() => {
     let ws: WebSocket | null = null;
     let reconnectTimer: number | null = null;
+    let retryGuard: number | undefined;
     let graceTimer: number | undefined;
     let disposed = false;
     // This connection's id; the server names the client that shows OS notifications.
@@ -176,6 +179,15 @@ export function useControlSocket() {
       const socket = new WebSocket(`${protocol}//${window.location.host}/ws/control?color_mode=${systemColorMode()}`);
       ws = socket;
       wsRef.current = socket;
+      if (outage) {
+        outage = { ...outage, attempting: true };
+        setControlConnectionState('reconnecting', outage);
+        retryGuard = window.setTimeout(() => {
+          if (ws !== socket || !outage) return;
+          outage = { ...outage, attempting: false };
+          setControlConnectionState('reconnecting', outage);
+        }, RETRY_GUARD_MS);
+      }
       // Got the state, so its loss is a new outage rather than a failed attempt.
       let established = false;
 
@@ -235,6 +247,7 @@ export function useControlSocket() {
           setAgentPanes(msg.agent_panes);
           clearPaneToasts(msg.all_sessions, !established);
           established = true;
+          clearTimeout(retryGuard);
           outage = null;
           clearGrace();
           setControlConnectionState('connected');
@@ -383,10 +396,11 @@ export function useControlSocket() {
         console.error('[oodi] control socket error:', ev);
       };
 
-      const lost = (retryingOnWake: boolean) => {
+      const lost = (reason: 'close' | 'wake' | 'timeout' | 'manual') => {
         if (ws !== socket) return;
         ws = null;
-        if (!disposed)
+        clearTimeout(retryGuard);
+        if (!disposed && reason !== 'manual')
           fetch('/api/sessions', { cache: 'no-store' })
             .then((response) => {
               if (disposed || needsPasskey(response)) return;
@@ -405,8 +419,15 @@ export function useControlSocket() {
             outage = { resumed, failures: 0, blocking: false };
           } else if (!outage) {
             outage = { resumed: false, failures: 1, blocking: true };
-          } else if (!retryingOnWake && (!outage.resumed || document.visibilityState === 'visible')) {
-            outage = { ...outage, failures: outage.failures + 1, blocking: true };
+          } else {
+            outage = { ...outage, attempting: false };
+            if (
+              (reason === 'close' || reason === 'timeout') &&
+              (!outage.resumed || document.visibilityState === 'visible')
+            ) {
+              outage.failures++;
+              outage.blocking = true;
+            }
           }
           setControlConnectionState('reconnecting', outage);
           updateGrace();
@@ -415,13 +436,25 @@ export function useControlSocket() {
           reconnectTimer = window.setTimeout(connect, delay);
         }
       };
-      socket.onclose = () => lost(false);
-      watchSocket(socket, PING, (reason) => {
-        lost(reason === 'wake');
+      socket.onclose = () => lost('close');
+      const restart = (reason: 'wake' | 'timeout' | 'manual') => {
+        if (disposed || ws !== socket) return;
+        stopWatching();
+        lost(reason);
         socket.close();
         if (reconnectTimer !== null) clearTimeout(reconnectTimer);
         connect();
-      });
+      };
+      const stopWatching = watchSocket(socket, PING, restart);
+      // An open socket can still be waiting for its first snapshot.
+      retryRef.current = () => {
+        if (!outage?.blocking || outage.attempting || disposed) return;
+        if (ws === socket) restart('manual');
+        else if (!ws && reconnectTimer !== null) {
+          clearTimeout(reconnectTimer);
+          connect();
+        }
+      };
     }
 
     connect();
@@ -434,6 +467,8 @@ export function useControlSocket() {
 
     return () => {
       disposed = true;
+      retryRef.current = null;
+      clearTimeout(retryGuard);
       offWake();
       window.removeEventListener('focus', reportFocus);
       document.removeEventListener('visibilitychange', reportFocus);
@@ -478,5 +513,5 @@ export function useControlSocket() {
     return () => void delete w.__oodiTest;
   }, [request]);
 
-  return { send, request };
+  return { send, request, retry: () => retryRef.current?.() };
 }

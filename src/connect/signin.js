@@ -9,8 +9,10 @@ const endpoints = () => ({
   ...document.querySelector('main')?.dataset,
 });
 
-const showStatus = (text) => {
-  document.getElementById('status').textContent = text;
+const showStatus = (text, error = false) => {
+  const status = document.getElementById('status');
+  status.setAttribute('role', error ? 'alert' : 'status');
+  status.textContent = text;
 };
 
 async function post(path, body) {
@@ -76,16 +78,25 @@ function credentialJSON(credential) {
 }
 
 function failed(error) {
-  showStatus(error.name === 'NotAllowedError' ? 'The passkey prompt was dismissed. Try again.' : error.message);
+  if (error.name === 'NotAllowedError') {
+    showStatus('The passkey prompt was dismissed. Try again.', true);
+  } else if (error.name === 'InvalidStateError') {
+    showStatus('This device already has a passkey for this server. Sign in with it instead.', true);
+  } else if (error instanceof DOMException) {
+    showStatus('Could not use this passkey. Try another passkey or device.', true);
+  } else if (error.status && error.status < 500) {
+    showStatus(error.message, true);
+  } else {
+    showStatus('Could not complete sign-in. Check your connection and try again.', true);
+  }
 }
 
-async function enroll(button) {
+async function enroll(button, fragment) {
   // The code arrives in the fragment, which never reaches a server or a log.
-  const code = new URLSearchParams(location.hash.slice(1)).get('code');
-  history.replaceState(null, '', location.pathname);
+  const code = new URLSearchParams(fragment.slice(1)).get('code');
   if (!code) {
-    showStatus('This link has no enrollment code. Ask for a new one.');
-    button.disabled = true;
+    showStatus('This page has no enrollment code. Open the original link again or run oodi connect-enroll for a new link.', true);
+    button.hidden = true;
     return;
   }
   let started;
@@ -101,7 +112,8 @@ async function enroll(button) {
       location.replace('/');
     } catch (error) {
       failed(error);
-      button.disabled = false;
+      if (error.status === 401 || error.name === 'InvalidStateError') button.hidden = true;
+      else button.disabled = false;
     }
   });
 }
@@ -138,16 +150,10 @@ async function login(button) {
   // `?reauth` asks for a fresh sign-in even with a session, as changes over
   // the relay require.
   const reauth = new URLSearchParams(location.search).has('reauth');
-  // A Strict cookie stays home on cross-site navigations (a link from chat):
-  // if this browser is signed in after all, a same-site reload sends it.
   const api = endpoints();
-  if (!reauth && (await fetch(api.session, { cache: 'no-store' })).status === 204) {
-    const note = document.getElementById('signed-in');
-    if (note && new URLSearchParams(location.search).has('link')) stillSignedIn(note);
-    else proceed();
-    return;
-  }
+  let signingIn = false;
   button.addEventListener('click', async () => {
+    signingIn = true;
     button.disabled = true;
     showStatus('');
     try {
@@ -169,6 +175,19 @@ async function login(button) {
       button.disabled = false;
     }
   });
+
+  // A same-site reload sends a Strict cookie omitted on cross-site navigation.
+  // Once a user starts signing in, ignore even a late success or network error.
+  if (reauth) return;
+  try {
+    const response = await fetch(api.session, { cache: 'no-store' });
+    if (signingIn || response.status !== 204) return;
+    const note = document.getElementById('signed-in');
+    if (note && new URLSearchParams(location.search).has('link')) stillSignedIn(note);
+    else proceed();
+  } catch (error) {
+    if (!signingIn) failed(error);
+  }
 }
 
 // Where this page was headed, if anywhere, for the provider to return to.
@@ -194,7 +213,10 @@ function linkAccount(link) {
       const { url } = await post(endpoints().link, { link, then: headedTo() });
       location.assign(url);
     } catch (error) {
-      failed(error);
+      // Use the fixed SSO guidance even when a proxy supplied the body.
+      if (error.status === 503) showStatus("The identity provider can't be reached. Try again later.", true);
+      else if (error.status === 500) showStatus("oodi couldn't finish signing you in. Ask an admin to check its log.", true);
+      else failed(error);
       // The passkey sign-in expired: only another gets further.
       if (error.status === 401) show(false);
     }
@@ -212,12 +234,11 @@ function singleSignOn(link) {
 
 // Team mode's first admin: the access token (or a setup link from
 // `oodi team-setup`, whose code is in the fragment), a name, and a passkey.
-function bootstrap(form) {
+function bootstrap(form, fragment) {
   const api = endpoints();
   const button = form.querySelector('button');
   // Like enrollment codes, kept out of servers and logs, and the address bar.
-  const setup = new URLSearchParams(location.hash.slice(1)).get('setup');
-  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  const setup = new URLSearchParams(fragment.slice(1)).get('setup');
   const token = form.elements.namedItem('token');
   if (setup) {
     token.required = false;
@@ -261,17 +282,36 @@ function bootstrap(form) {
 }
 
 // An invite link (`/team/join#<code>`): a name, an email, and a passkey.
-function join(form) {
+async function join(form, fragment) {
   const api = endpoints();
   const button = form.querySelector('button');
   // Kept out of servers, logs, and the address bar, like setup codes.
-  const code = location.hash.slice(1);
-  if (location.hash) history.replaceState(null, '', location.pathname);
+  const code = fragment.slice(1);
+  const unavailable = () => {
+    form.hidden = true;
+    showStatus('This invite was used, revoked, or has expired. Ask an admin for a new one.', true);
+  };
   if (!code) {
-    showStatus('This link has no invite code. Ask an admin for a new one.');
-    for (const control of form.elements) control.disabled = true;
+    showStatus('This page has no invite code. Open the original invite link again, or ask an admin for a new one.', true);
     return;
   }
+
+  // join_start checks the invite before rejecting the empty profile (400).
+  // No ceremony starts. Only a definitive refusal rules out submitting.
+  showStatus('Checking invite…');
+  try {
+    await post(api.joinStart, { code, name: '', email: '' });
+  } catch (error) {
+    if (error.status === 401) return unavailable();
+    if (error.status !== 400) {
+      showStatus(error.status === 429
+        ? 'Too many attempts. Open the original invite again in a minute.'
+        : 'Could not check the invite. Open the original link again.', true);
+      return;
+    }
+  }
+  showStatus('');
+  form.hidden = false;
   let started;
   let sent;
   form.addEventListener('submit', async (event) => {
@@ -302,13 +342,32 @@ function join(form) {
       showStatus('Passkey added. Opening oodi…');
       location.replace('/');
     } catch (error) {
+      if (error.status === 401 && error.message.startsWith('This invite ')) return unavailable();
       failed(error);
       button.disabled = false;
     }
   });
 }
 
+function hasEntryFragment() {
+  return location.hash && (
+    location.pathname === '/team/join' ||
+    location.pathname === '/connect/enroll' ||
+    new URLSearchParams(location.hash.slice(1)).has('setup')
+  );
+}
+
+// Reopening a link in this tab can change only the fragment. Start with
+// fresh forms and handlers so a previous code or ceremony can't be reused.
+window.addEventListener('hashchange', () => {
+  if (hasEntryFragment()) location.reload();
+});
+
 document.addEventListener('DOMContentLoaded', () => {
+  const fragment = location.hash;
+  if (hasEntryFragment()) {
+    history.replaceState(null, '', location.pathname + location.search);
+  }
   // Passkeys are bound to one address; elsewhere they can't work.
   const origin = document.querySelector('main')?.dataset.origin;
   if (origin && origin !== location.origin) {
@@ -330,7 +389,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (ssoLink) {
     singleSignOn(ssoLink);
     // With a provider, the first admin's setup shows only for a setup link.
-    if (bootstrapForm && new URLSearchParams(location.hash.slice(1)).has('setup')) {
+    if (bootstrapForm && new URLSearchParams(fragment.slice(1)).has('setup')) {
       document.getElementById('sign-in').hidden = true;
       document.getElementById('setup').hidden = false;
       loginButton = null;
@@ -343,12 +402,17 @@ document.addEventListener('DOMContentLoaded', () => {
       loginButton.hidden = true;
       login(loginButton).catch(failed);
     } else {
-      showStatus('This browser has no passkey support.');
+      for (const control of [enrollButton, loginButton, bootstrapForm]) {
+        if (control) control.hidden = true;
+      }
+      if (enrollButton || loginButton || bootstrapForm || joinForm) {
+        showStatus('Open the original link in a browser that supports passkeys.', true);
+      }
     }
     return;
   }
-  if (enrollButton) enroll(enrollButton);
+  if (enrollButton) enroll(enrollButton, fragment);
   if (loginButton) login(loginButton).catch(failed);
-  if (bootstrapForm) bootstrap(bootstrapForm);
-  if (joinForm) join(joinForm);
+  if (bootstrapForm) bootstrap(bootstrapForm, fragment);
+  if (joinForm) join(joinForm, fragment);
 });

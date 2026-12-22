@@ -12,9 +12,9 @@ import { cliLabel } from './agents';
 export type WorkspaceGroup = 'active' | 'tasks' | 'planners' | 'stale' | 'cleaned_up';
 
 export const WORKSPACE_GROUP_LABELS: Record<WorkspaceGroup, string> = {
-  active: 'Active',
-  tasks: 'Tasks’',
-  planners: 'Epics’ planners',
+  active: 'Standalone workspaces',
+  tasks: 'Task workspaces',
+  planners: 'Epic planners',
   stale: 'Stale',
   cleaned_up: 'Cleaned up',
 };

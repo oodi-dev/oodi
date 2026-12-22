@@ -683,35 +683,39 @@ fn pairing_code_param(params: &str) -> Option<&str> {
 }
 
 fn pairing_code_spent() -> Response {
+    pairing_page(
+        StatusCode::UNAUTHORIZED,
+        "oodi pairing link unavailable",
+        r#"<p role="alert">This link is invalid, already used, or expired.</p>
+           <p>Open Tailnet in oodi on a signed-in device and scan a new QR code or copy a new link.</p>"#,
+    )
+}
+
+fn pairing_page(status: StatusCode, title: &str, body: &str) -> Response {
+    let style = crate::connect::passkeys::STYLE;
+    let html = format!(
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>{title} · oodi</title><style>{style}</style></head>
+        <body><main><h1>{title}</h1>{body}</main></body></html>"#
+    );
     (
-        [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
-        (
-            StatusCode::UNAUTHORIZED,
-            "This pairing code was used or has expired. Get a new one.",
-        ),
+        status,
+        [
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                HeaderValue::from_static(
+                    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+                ),
+            ),
+            // `no-referrer` would make the form's Origin `null`.
+            (header::REFERRER_POLICY, HeaderValue::from_static("same-origin")),
+        ],
+        Html(html),
     )
         .into_response()
 }
-
-const PAIR_PAGE: &str = r#"<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<title>Sign in to oodi</title>
-<style>
-  body { font: 16px system-ui, sans-serif; display: grid; place-items: center; min-height: 90vh; margin: 0 1em; }
-  main { text-align: center; }
-  button { font: inherit; padding: 0.6em 2em; border-radius: 8px; cursor: pointer; }
-</style>
-<main>
-  <h1>Sign in to oodi</h1>
-  <p>This browser will be signed in to the oodi server that issued this link.</p>
-  <form method="post" action="/pair">
-    <input type="hidden" name="code" value="CODE">
-    <button autofocus>Sign in</button>
-  </form>
-</main>
-"#;
 
 /// The page a pairing link (QR code or copied) opens. Fetching it leaves the
 /// code unspent, so link previews and scanners can't use it up; its button
@@ -724,21 +728,17 @@ fn pair_page(auth: &Auth, request: &Request) -> Response {
     else {
         return pairing_code_spent();
     };
-    (
-        [
-            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
-            (
-                header::CONTENT_SECURITY_POLICY,
-                HeaderValue::from_static(
-                    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
-                ),
-            ),
-            // `no-referrer` would make the form's Origin `null`.
-            (header::REFERRER_POLICY, HeaderValue::from_static("same-origin")),
-        ],
-        Html(PAIR_PAGE.replace("CODE", &code)),
+    pairing_page(
+        StatusCode::OK,
+        "Sign in to oodi",
+        &format!(
+            r#"<p>This browser will sign in to the oodi server that issued this link.</p>
+            <form method="post" action="/pair">
+              <input type="hidden" name="code" value="{code}">
+              <button autofocus>Sign in</button>
+            </form>"#
+        ),
     )
-        .into_response()
 }
 
 /// Spend a pairing code from `pair_page`'s form for the auth cookie. The post

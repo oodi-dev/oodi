@@ -189,7 +189,7 @@ const replaysShown = (page: Page, count: number) =>
     count,
   );
 
-// One by one, as the tiles follow their sessions' order, and the layout depends on it.
+// Start in order to break ties in the urgency groups.
 // In this order, the nine tiles of the kill check are narrow.
 const agentD = await startAgent('agent-d', 160, 45);
 const agentC = await startAgent('agent-c', 90, 24);
@@ -395,6 +395,7 @@ try {
     page.$$eval(selector, (els, attribute) => els.map((el) => el.getAttribute(attribute)!), attribute);
   const rowIds = await ids('[data-agent-row]', 'data-agent-row');
   const tileIds = await ids('[data-agent-tile]', 'data-agent-tile');
+  assert.deepEqual(tileIds, rowIds);
   const selectedTile = () =>
     page.evaluate(
       () => document.querySelector('[data-agent-tile]:has(input:checked)')?.getAttribute('data-agent-tile') ?? null,
@@ -770,7 +771,7 @@ try {
   const resized = await stopWatching(page);
   assert.equal(resized.length, 2, `live resize: ${JSON.stringify(resized)}`);
   // The resized tile grows; its neighbors make room, so the narrowest needn't.
-  const widened = tileIds.indexOf(agents[2].id);
+  const widened = (await ids('[data-agent-tile]', 'data-agent-tile')).indexOf(agents[2].id);
   assert(resized[1][widened].w > resized[0][widened].w, JSON.stringify(resized));
 
   // A new agent is listed, hidden; shown, it joins in one layout change, without a placeholder size.
@@ -1122,7 +1123,9 @@ try {
   await page.getByRole('button', { name: 'Hide all', exact: true }).click();
   await tilesAre(0);
   const mixed = [];
-  for (const [i, rows] of [12, 24, 48, 48].entries()) mixed.push(await startAgent(`agent-mixed-${i}`, 100, rows));
+  // Keep scrollback after startAgent clears the replay bursts.
+  for (const [i, rows] of [12, 24, 48, 48].entries())
+    mixed.push(await startAgent(`agent-mixed-${i}`, 100, rows, undefined, 'seq 1 500; sleep 99999'));
   agents.push(...mixed);
   for (const agent of mixed) {
     await eye(agent.id).waitFor({ timeout: 5000 });
@@ -1310,11 +1313,80 @@ try {
   assert(temporary.ok());
   const sessionUrl = `${url}/api/sessions/${(await temporary.json()).id}`;
   const temporaryPane = (await (await page.request.get(sessionUrl, { headers })).json()).windows[0].panes[0].id;
+  await burst(temporaryPane, 100, 24, 0);
   const status = `${url}/api/panes/${temporaryPane}/agent-status`;
   assert((await page.request.post(status, { headers, data: { state: 'blocked' } })).ok());
   await page.locator('[data-blocked-agent]').getByText('Waiting for input').waitFor();
   await badge.waitFor();
+  await nav.locator('[data-nav-page="live"]').click();
+  const tempRow = page.locator(`[data-agent-row="${temporaryPane}"]`);
+  await tempRow.waitFor();
+  await tempRow.locator('[data-agent-eye]').click();
+  await tempRow.locator('button:not([aria-pressed])').focus();
+  await tempRow.locator('[data-agent-eye][aria-pressed="true"]').waitFor();
+  await page.locator(`[data-agent-tile="${temporaryPane}"] [data-agent-mirror]`).waitFor();
+  await replaysShown(page, 5);
+  const expectLiveOutput = async () => {
+    await settled(page);
+    const offsets = await page.locator('[data-agent-mirror] .btm-wterm').evaluateAll((terms) =>
+      terms.map((el) => ({ top: el.scrollTop, bottom: el.scrollHeight - el.clientHeight })),
+    );
+    assert.equal(offsets.length, 5);
+    for (const { top, bottom } of offsets) assert(bottom > 0 && Math.abs(top - bottom) <= 1, JSON.stringify(offsets));
+  };
+  await expectLiveOutput();
+  const beforeReorder = await mirrorCount();
+  const longMessage = 'Describe the next step ' + 'a'.repeat(160);
+  assert((await page.request.post(status, { headers, data: { state: 'waiting', message: longMessage } })).ok());
+  await tempRow.getByText(longMessage).waitFor();
+  await waitForAsync(page, () => !!document.activeElement?.closest('[data-agent-row][data-selected]'));
+  assert.equal(await selectedTile(), temporaryPane);
+  await expectLiveOutput();
+  // Tab can focus a different pane from the selected one. Regroup that pane in both directions.
+  const beforeMove = await ids('[data-agent-tile]', 'data-agent-tile');
+  assert.equal(beforeMove[4], temporaryPane);
+  await page.locator('[data-pages-view]').focus();
+  await pressAndExpect('ArrowLeft', beforeMove[3]);
+  for (const control of ['button:not([aria-pressed])', '[data-agent-eye]']) {
+    await tempRow.locator(control).focus();
+    for (const state of ['blocked', 'waiting']) {
+      const message = `Now ${state}: ${longMessage}`;
+      assert((await page.request.post(status, { headers, data: { state, message } })).ok());
+      await tempRow.getByText(message).waitFor();
+      await tempRow.locator(`${control}:focus`).waitFor();
+      assert.equal(await selectedTile(), beforeMove[3]);
+      const tiles = await ids('[data-agent-tile]', 'data-agent-tile');
+      assert.equal(tiles[0], state === 'blocked' ? temporaryPane : beforeMove[0]);
+      await expectLiveOutput();
+    }
+  }
+  assert.equal(await mirrorCount(), beforeReorder);
+  await page.locator('[data-pages-view]').focus();
+  await pressAndExpect('ArrowRight', temporaryPane);
+  assert.deepEqual(
+    await ids('[data-agent-tile]', 'data-agent-tile'),
+    await ids('[data-agent-row][data-shown]', 'data-agent-row'),
+  );
+  const original = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 280 });
+  await settled(page);
+  assert(
+    await tempRow.evaluate((el) => {
+      const bounds = el.closest('[data-agent-list]')!.getBoundingClientRect();
+      const eye = el.querySelector('[data-agent-eye]')!.getBoundingClientRect();
+      return (
+        el.getBoundingClientRect().height > bounds.height &&
+        eye.top >= bounds.top - 1 &&
+        eye.bottom <= bounds.bottom + 1
+      );
+    }),
+  );
+  await tempRow.locator('button:not([aria-pressed])').focus();
   assert((await page.request.delete(sessionUrl, { headers })).ok());
+  await tempRow.waitFor({ state: 'detached' });
+  await waitForAsync(page, () => !!document.activeElement?.closest('[data-agent-row][data-selected]'));
+  await page.setViewportSize(original);
+  await needs.click();
   await page.getByRole('heading', { name: 'Nothing needs you' }).waitFor();
   assert.equal(await badge.count(), 0);
   // A window is a place in the frame: no page is selected there, only its Recent row.
@@ -1505,8 +1577,8 @@ try {
     (await navItems()).map((name) => name!.split(/[,·]/)[0].trim()),
     ['Go to', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Sessions', 'Live agents', 'Usage', 'Commands'],
   );
-  // Recent stays, as tags under the page icons.
-  assert((await nav.locator('[data-recent-item] [data-recent-column]').count()) > 0, 'the rail drops Recent');
+  await nav.getByRole('button', { name: 'Recent', exact: true }).waitFor();
+  assert.equal(await nav.locator('[data-recent-item]:visible').count(), 0, 'the rail shows individual places');
   // Of the counts, the rail shows only Needs you's, and that only when nonzero.
   assert.equal(await nav.locator('[data-page-count]:not([data-page-count="needs-you"])').count(), 0, 'the rail shows counts');
   for (const name of ['Memory', 'Server home volume'])

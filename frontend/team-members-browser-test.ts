@@ -58,7 +58,7 @@ try {
     });
     assert.equal(invited.status, 201);
     const { url: link, invite } = (await invited.json()) as { url: string; invite: { id: string; role: string } };
-    assert(link.startsWith(`${url}/team/join#`), link);
+    assert(link.startsWith(`${url}/team/join#`), 'expected a team invite');
     assert.equal(invite.role, 'member');
     const revoked = await fetch(`${url}/api/team/invites/${invite.id}`, {
       method: 'DELETE',
@@ -90,7 +90,7 @@ try {
     await role.getByRole('radio', { name: 'Member' }).click();
     await dialog.getByRole('button', { name: 'Create invite link' }).click();
     link = (await dialog.locator('[data-invite-link]').innerText()).trim();
-    assert(link.startsWith(`${url}/team/join#`), link);
+    assert(link.startsWith(`${url}/team/join#`), 'expected a team invite');
     await dialog.getByRole('list', { name: 'Pending invites' }).getByRole('listitem').first().waitFor();
     // Left open: the join shows up in it.
   });
@@ -105,12 +105,32 @@ try {
     cy.on('websocket', (socket) => {
       if (new URL(socket.url()).pathname.startsWith('/ws/')) sockets.push(socket);
     });
+    const again = await browser.newPage({ viewport: { width: 320, height: 568 } });
+    await addAuthenticator(again);
+    await again.goto(link);
+    await again.getByLabel('Your name').waitFor();
+    await again.reload();
+    await again.getByRole('alert').filter({ hasText: 'Open the original invite link again' }).waitFor();
+    assert(await again.locator('#join').isHidden());
+    // Reopening in the same tab changes only the fragment.
+    await again.goto(link);
+    await again.getByLabel('Your name').waitFor();
+    await cy.setViewportSize({ width: 320, height: 568 });
     await cy.goto(link);
-    assert.equal(new URL(cy.url()).hash, '', 'the code stayed in the address');
+    assert(!new URL(cy.url()).hash, 'the code stayed in the address');
+    await cy.getByRole('heading', { name: /Join oodi on/ }).waitFor();
     const form = cy.locator('#join');
-    await form.getByLabel('Your name').fill('Cy');
-    await form.getByLabel('Email').fill('cy@example.com');
-    await form.getByRole('button', { name: 'Create your passkey' }).click();
+    await form.waitFor();
+    assert(await cy.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await cy.keyboard.press('Tab');
+    assert(await form.getByLabel('Your name').evaluate((input) => input === document.activeElement));
+    await cy.keyboard.type('Cy');
+    await cy.keyboard.press('Tab');
+    await cy.keyboard.type('cy@example.com');
+    await cy.keyboard.press('Tab');
+    assert(await form.getByRole('button').evaluate((button) => button.matches(':focus-visible')));
+    await cy.keyboard.press('Enter');
+    await cy.setViewportSize({ width: 1200, height: 800 });
     await cy.waitForURL(`${url}/`);
     await terminal(cy);
     const me = (await cy.evaluate(() => fetch('/api/team/me').then((r) => r.json()))) as {
@@ -120,14 +140,20 @@ try {
     };
     const { name, email, role } = me;
     assert.deepEqual({ name, email, role }, { name: 'Cy', email: 'cy@example.com', role: 'member' });
-    // Single use.
-    const again = await browser.newPage();
-    await addAuthenticator(again);
-    await again.goto(link);
-    await again.locator('#join').getByLabel('Your name').fill('Mallory');
-    await again.locator('#join').getByLabel('Email').fill('m@example.com');
+    // A form opened before redemption must still fail on submit.
+    await again.getByLabel('Your name').fill('Mallory');
+    await again.getByLabel('Email').fill('m@example.com');
     await again.getByRole('button', { name: 'Create your passkey' }).click();
-    await again.getByText('This invite was used, revoked, or has expired.', { exact: false }).waitFor();
+    const spent = again.getByRole('alert').filter({ hasText: 'This invite was used, revoked, or has expired.' });
+    await spent.waitFor();
+    assert(await again.locator('#join').isHidden());
+    // A fresh visit needs no profile entry.
+    await again.goto('about:blank');
+    await again.goto(link);
+    await spent.waitFor();
+    assert(!new URL(again.url()).hash);
+    assert(await again.locator('#join').isHidden());
+    assert(await again.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await again.close();
     // Ada's open Members list picks up the join by itself.
     const members = ada.getByRole('dialog', { name: 'Settings' });

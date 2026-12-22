@@ -136,13 +136,20 @@ try {
     assert.equal(preview.headers()['set-cookie'], undefined);
   }
   const paired = await pairing.newPage();
+  await paired.setViewportSize({ width: 320, height: 568 });
   await paired.goto(link);
+  await paired.getByRole('heading', { name: 'Sign in to oodi' }).waitFor();
+  assert(await paired.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await paired.getByRole('button', { name: 'Sign in' }).click();
   await waitForAsync(paired, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     return useStore.getState().terminals.size > 0;
   });
   assert.equal((await paired.goto(link))!.status(), 401);
+  await paired.getByRole('alert').waitFor();
+  await paired.getByText(/Open Tailnet in oodi/).waitFor();
+  assert.equal(await paired.getByRole('button').count(), 0);
+  assert(await paired.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await pairing.close();
 
   // A link from another site (a web QR scanner) signs in too: the sign-in
@@ -1785,10 +1792,20 @@ try {
   });
   // While held, control sockets open but get no state, as when the network is slow to return.
   let holdControl = false;
+  let delaySnapshot = false;
+  let releaseSnapshot: (() => void) | undefined;
   const controlSockets: { page: WebSocketRoute; server: WebSocketRoute | null }[] = [];
   await resumeContext.routeWebSocket(/\/ws\/control/, (socket) => {
     if (!holdControl) {
-      controlSockets.push({ page: socket, server: socket.connectToServer() });
+      const server = socket.connectToServer();
+      controlSockets.push({ page: socket, server });
+      if (delaySnapshot) {
+        server.onMessage((message) => {
+          if (typeof message === 'string' && JSON.parse(message).type === 'state' && delaySnapshot) {
+            releaseSnapshot ??= () => socket.send(message);
+          } else socket.send(message);
+        });
+      }
       return;
     }
     controlSockets.push({ page: socket, server: null });
@@ -1939,8 +1956,41 @@ try {
   await connectionDialog.waitFor({ timeout: 4500 });
   assert(Date.now() - lostAt > 2500, `dialog after ${Date.now() - lostAt} ms`);
   assert.match((await connectionDialog.textContent()) ?? '', /Connection lost/);
+  await resumed.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    window.dispatchEvent(new Event('offline'));
+  });
+  await connectionDialog.getByText(/browser is offline/).waitFor();
+  const retry = connectionDialog.getByRole('button', { name: 'Retry now' });
+  await resumed.setViewportSize({ width: 320, height: 280 });
+  await resumed.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    for (let i = 0; i < 3; i++) useStore.getState().showToast(`Failure ${i}`, 'error');
+  });
+  await connectionDialog.getByRole('button', { name: 'Dismiss all' }).waitFor();
+  await poll(() => retry.isEnabled());
+  await retry.scrollIntoViewIfNeeded();
+  await poll(() => retry.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  }));
   holdControl = false;
-  await controlConnected(await dropControl());
+  delaySnapshot = true;
+  const attempt = controlSockets.length;
+  await retry.tap();
+  await poll(() => releaseSnapshot);
+  assert.equal(await retry.getAttribute('aria-busy'), 'true');
+  await retry.focus();
+  for (let i = 0; i < 2; i++) {
+    // Delay: press again during a three-second wait for the first state.
+    await resumed.waitForTimeout(1500);
+    await resumed.keyboard.press('Enter');
+  }
+  assert.equal(controlSockets.length, attempt + 1, 'repeated presses keep the pending socket');
+  delaySnapshot = false;
+  releaseSnapshot!();
+  await controlConnected(attempt);
+  assert.equal(controlSockets.length, attempt + 1);
   await connectionDialog.waitFor({ state: 'detached' });
   await resumeContext.close();
 
