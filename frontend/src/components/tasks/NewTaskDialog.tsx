@@ -20,7 +20,7 @@ import { Plus, Trash2, X } from 'lucide-react';
 import { STAGE_ICONS } from './stageIcons';
 import { SegmentedField } from '../FormFields';
 import { DependencyPicker } from './DependencyPicker';
-import { SubmitHint, submitKey, type NewFormProps } from './newForm';
+import { PresetConflict, SubmitHint, submitKey, useKeptForm, type NewFormProps } from './newForm';
 import type {
   Permissions,
   AgentCli,
@@ -41,6 +41,7 @@ import type {
   Workspace,
 } from '../../generated/protocol';
 import { cliLabel, TASK_AGENTS } from '../../lib/agents';
+import { taskPreset, taskRules, type TaskPreset } from '../../lib/keptForm';
 import type { NewRequest } from '../../lib/newItem';
 import { NARROW_QUERY } from '../../lib/touch';
 import { ownerTask, workspaceAction } from '../../lib/workspaces';
@@ -526,7 +527,9 @@ const NO_EPIC = 'none';
 function EpicField({ value, onChange }: { value: number | null; onChange: (epic: number | null) => void }) {
   const epics = useStore((s) => s.epics);
   const options = epics.filter((e) => e.state === 'open' || e.id === value);
-  if (!options.length) return null;
+  // A kept form's epic can go meanwhile; it stays listed, to move the task out of it.
+  const gone = value !== null && !options.some((e) => e.id === value);
+  if (!options.length && !gone) return null;
   return (
     <Selector
       label="Epic"
@@ -536,6 +539,7 @@ function EpicField({ value, onChange }: { value: number | null; onChange: (epic:
       hasSearch={options.length >= SEARCH_FROM}
       options={[
         { value: NO_EPIC, label: 'None' },
+        ...(gone ? [{ value: String(value), label: `E${value} (deleted)` }] : []),
         ...[...options].sort((a, b) => b.id - a.id).map((e) => ({ value: String(e.id), label: `E${e.id} ${e.title}` })),
       ]}
       value={value == null ? NO_EPIC : String(value)}
@@ -664,10 +668,59 @@ export function NewTaskDialog(props: Props) {
   );
 }
 
+interface FormValues {
+  spec: TaskSpec;
+  /** The profile last applied or saved. */
+  profileName: string;
+  link: ProfileLink | null;
+  /** The tasks it waits for. */
+  dependencies: Dependency[];
+  /** The epic it joins. */
+  epic: number | null;
+}
+
+const RULES = taskRules<FormValues>();
+
+/** Asks where an unfinished task goes, when it reopens from another epic or a report. */
+function TaskConflict({
+  values,
+  wanted,
+  last,
+  onChoose,
+}: {
+  values: FormValues;
+  wanted: TaskPreset;
+  /** The report it was started from, whose dependency the wanted one replaces. */
+  last: number | undefined;
+  onChoose: (use: boolean) => void;
+}) {
+  const inEpic = (epic: number | null) => (epic === null ? 'no epic' : `E${epic}`);
+  if (wanted.fromReport) {
+    const { id, repo, base } = wanted.fromReport;
+    const instead = last !== undefined && last !== id && values.dependencies.some((d) => d.task === last);
+    return (
+      <PresetConflict
+        title={`Use report ${taskRef(id)} for this task?`}
+        description={`You have an unfinished task. Using the report sets its repository to ${repo}, its base branch to ${base ?? "the remote's default"}, and its epic to ${wanted.epic === null ? 'none' : inEpic(wanted.epic)}, and makes it wait for ${taskRef(id)}${instead ? ` instead of ${taskRef(last)}` : ''}. Everything else you entered stays.`}
+        keep="Keep as is"
+        use={`Use ${taskRef(id)}`}
+        onChoose={onChoose}
+      />
+    );
+  }
+  return (
+    <PresetConflict
+      title="Which epic is this task for?"
+      description={`You opened New task from ${inEpic(wanted.epic)}. Your unfinished task has ${values.epic === null ? '' : 'epic '}${inEpic(values.epic)}. Everything else you entered stays.`}
+      keep={values.epic === null ? 'Keep no epic' : `Keep ${inEpic(values.epic)}`}
+      use={`Move to ${inEpic(wanted.epic)}`}
+      onChoose={onChoose}
+    />
+  );
+}
+
 /** A task to queue: what to do, where, and which agents plan, implement, and review it. */
 export function NewTaskForm({
-  isOpen,
-  isActive,
   onClose,
   onBusyChange,
   request,
@@ -678,33 +731,87 @@ export function NewTaskForm({
   epic: presetEpic = null,
   fromReport,
   onDone,
-}: Props &
+  ...opened
+}: Omit<Props, 'onClose'> &
   NewFormProps & {
+    /** Cancel, for a draft or workspace. */
+    onClose?: () => void;
     /** Called once the task is created, saved, started, or promoted, which closes the form. */
     onDone: () => void;
   }) {
-  const [spec, setSpec] = useState<TaskSpec>(loadDefaults);
-  // The profile last applied or saved.
-  const [profileName, setProfileName] = useState('');
-  const report = spec.outcome.type === 'report';
+  const { isOpen, isActive, onDiscard } = opened;
   const savedProfiles = useStore((s) => s.taskProfiles);
   const profiles = useMemo(
     () => (promote ? savedProfiles.filter((p) => p.outcome.type === 'pull_request') : savedProfiles),
     [promote, savedProfiles],
   );
-  const [link, setLink] = useState<ProfileLink | null>(null);
-  // The tasks it waits for.
-  const [dependencies, setDependencies] = useState<Dependency[]>([]);
+  /** What it starts from: a draft, a workspace, or the last submitted settings and the preset. */
+  const startValues = (): FormValues => {
+    const defaults = loadDefaults();
+    const plain = { profileName: '', link: null, dependencies: [], epic: null };
+    if (draft) {
+      // Opened when the draft was, not as it changes.
+      const spec = draftSpec(draft, profiles);
+      const linked = draft.request && isProfileRequest(draft.request) ? draft.request : null;
+      return {
+        spec,
+        epic: draft.epic,
+        dependencies: draft.dependencies,
+        profileName: linked?.profile.trim() ?? '',
+        link: linked && {
+          settings: settingsKey(spec),
+          permissions: spec.permissions,
+          request: linked,
+          repo: spec.repo,
+          base: spec.base ?? '',
+        },
+      };
+    }
+    if (promote) {
+      // Its agent, if it has one, so the first step can go to it.
+      const agent: AgentSpec | null = promote.agent
+        ? { cli: promote.agent.cli, model: promote.agent.model, effort: promote.agent.effort }
+        : null;
+      return {
+        ...plain,
+        spec: {
+          ...defaults,
+          title: promote.title,
+          body: promote.agent?.prompt?.trim() ?? '',
+          repo: promote.repo_root ?? promote.repo,
+          base: null,
+          ...(agent && defaults.plan ? { plan: { ...defaults.plan, planner: agent } } : {}),
+          ...(agent && !defaults.plan ? { implementer: agent } : {}),
+        },
+      };
+    }
+    const values = { ...plain, spec: defaults, epic: presetEpic };
+    return preset ? RULES.apply(values, preset, null) : values;
+  };
+  const preset = draft || promote ? null : taskPreset({ epic: presetEpic, fromReport });
+  const {
+    values,
+    baseline,
+    source,
+    pending,
+    unfinished,
+    rootRef,
+    focusFirst,
+    edit,
+    update: set,
+    choose,
+    discard,
+    done,
+  } = useKeptForm({ ...opened, preset, defaults: startValues, rules: RULES });
+  const { spec, profileName, link, dependencies, epic } = values;
+  const report = spec.outcome.type === 'report';
   const tasks = useStore((s) => s.tasks);
-  // The epic it joins.
-  const [epic, setEpic] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState<'start' | 'draft' | null>(null);
   const [error, setError] = useState<{ title: string; description: string } | null>(null);
   // A closed epic keeps its drafts parked: edited, not started.
   const parkedIn = useStore((s) =>
     draft?.epic != null && s.epics.some((e) => e.id === draft.epic && e.state === 'closed') ? draft.epic : null,
   );
-  const titleRef = useRef<HTMLDivElement>(null);
   const addStageRef = useRef<HTMLButtonElement>(null);
   const defaultInterface = useStore((s) => s.config?.task_interface ?? 'chat');
   const defaultPermissions = useStore((s) => s.config?.task_permissions ?? 'auto');
@@ -721,81 +828,29 @@ export function NewTaskForm({
   ];
   const models = useAgentModels(isOpen && isActive, agents);
 
+  // Turned off and on again, planning and its review come back as they were, as does merging.
+  const lastPlan = useRef<PlanStage>({ planner: defaultAgent(), review: null });
+  const lastReview = useRef<PlanReview>({ reviewer: defaultAgent('codex'), reviser: 'reviewer' });
   const lastMerge = useRef<MergeMode>('manual');
+  // Before the next effect, which has the form's own.
+  useLayoutEffect(() => {
+    lastPlan.current = { planner: defaultAgent(), review: null };
+    lastReview.current = { reviewer: defaultAgent('codex'), reviser: 'reviewer' };
+    const { outcome } = loadDefaults();
+    lastMerge.current = outcome.type === 'pull_request' ? outcome.merge : 'manual';
+    setError(null);
+  }, [baseline]);
   useLayoutEffect(() => {
     if (spec.outcome.type === 'pull_request') lastMerge.current = spec.outcome.merge;
   }, [spec.outcome]);
-  const wasOpen = useRef(false);
-  // Before paint, so the dialog never shows the last form's values.
-  useLayoutEffect(() => {
-    if (isOpen && !wasOpen.current) {
-      const defaults = loadDefaults();
-      lastMerge.current = defaults.outcome.type === 'pull_request' ? defaults.outcome.merge : 'manual';
-      setError(null);
-      setEpic(draft ? draft.epic : promote ? null : presetEpic);
-      if (draft) {
-        // Opened when the draft was, not as it changes.
-        const opened = draftSpec(draft, profiles);
-        const linked = draft.request && isProfileRequest(draft.request) ? draft.request : null;
-        setSpec(opened);
-        setDependencies(draft.dependencies);
-        setProfileName(linked?.profile.trim() ?? '');
-        setLink(
-          linked
-            ? {
-                settings: settingsKey(opened),
-                permissions: opened.permissions,
-                request: linked,
-                repo: opened.repo,
-                base: opened.base ?? '',
-              }
-            : null,
-        );
-      } else if (promote) {
-        // Its agent, if it has one, so the first step can go to it.
-        const agent: AgentSpec | null = promote.agent
-          ? { cli: promote.agent.cli, model: promote.agent.model, effort: promote.agent.effort }
-          : null;
-        setSpec({
-          ...defaults,
-          title: promote.title,
-          body: promote.agent?.prompt?.trim() ?? '',
-          repo: promote.repo_root ?? promote.repo,
-          base: null,
-          ...(agent && defaults.plan ? { plan: { ...defaults.plan, planner: agent } } : {}),
-          ...(agent && !defaults.plan ? { implementer: agent } : {}),
-        });
-        setDependencies([]);
-        setProfileName('');
-        setLink(null);
-      } else {
-        setSpec({
-          ...defaults,
-          title: '',
-          body: '',
-          repo: fromReport?.repo ?? defaults.repo,
-          base: fromReport ? fromReport.base : defaults.base,
-        });
-        setDependencies(fromReport ? [{ task: fromReport.id, on_cancel: 'cancel' }] : []);
-        setProfileName('');
-        setLink(null);
-      }
-      if (isActive) requestAnimationFrame(() => titleRef.current?.querySelector('input')?.focus());
-    }
-    wasOpen.current = isOpen;
-  }, [isOpen, isActive, draft, profiles, promote, presetEpic, fromReport]);
   useEffect(() => onBusyChange?.(!!submitting), [submitting, onBusyChange]);
 
-  const update = (change: Partial<TaskSpec>) => setSpec((prev) => ({ ...prev, ...change }));
-  const canSubmit = !submitting && spec.title.trim() !== '' && spec.repo.trim() !== '';
+  const update = (change: Partial<TaskSpec>) => edit((prev) => ({ ...prev, spec: { ...prev.spec, ...change } }));
+  const canSubmit = !submitting && pending === null && spec.title.trim() !== '' && spec.repo.trim() !== '';
   // The profile's settings, unchanged: the request names it, so a draft takes its settings when started.
   const linked =
     link && link.request.profile.trim() === profileName && link.settings === settingsKey(spec) ? link : null;
   const missingProfile = linked && !profiles.some((p) => p.name === profileName);
-
-  const close = () => {
-    if (!submitting) onClose();
-  };
 
   /** The form as a request: the profile's name while its settings are unchanged, else the settings. */
   const requestOf = (task: TaskSpec): TaskRequest => {
@@ -817,6 +872,7 @@ export function NewTaskForm({
   };
 
   const submit = async (mode: 'start' | 'draft') => {
+    if (pending !== null) focusFirst();
     if (!canSubmit || (mode === 'start' && parkedIn != null)) return;
     setSubmitting(mode);
     setError(null);
@@ -876,7 +932,10 @@ export function NewTaskForm({
       setError({ title, description: failure });
       return;
     }
-    if (!draft) saveDefaults(task, lastMerge.current);
+    if (!draft) {
+      saveDefaults(task, lastMerge.current);
+      done(values);
+    }
     const title = task.title.trim();
     useStore.getState().showToast(mode === 'draft' ? `Draft saved: ${title}` : `Task queued: ${title}`, 'success');
     onDone();
@@ -885,9 +944,6 @@ export function NewTaskForm({
   const setStage = (index: number, change: { reviewer?: AgentSpec | null; fixer?: Fixer }) =>
     update({ stages: spec.stages.map((stage, i) => (i === index ? { ...stage, ...change } : stage)) });
 
-  // Turned off and on again, planning and its review come back as they were.
-  const lastPlan = useRef<PlanStage>({ planner: defaultAgent(), review: null });
-  const lastReview = useRef<PlanReview>({ reviewer: defaultAgent('codex'), reviser: 'reviewer' });
   const setPlan = (change: Partial<PlanStage>) => spec.plan && update({ plan: { ...spec.plan, ...change } });
   const togglePlan = (on: boolean) => {
     if (on) {
@@ -908,20 +964,22 @@ export function NewTaskForm({
     const profile = profiles.find((p) => p.name === name);
     if (!profile) return;
     const applied = applyProfile(spec, profile);
-    setSpec(applied);
-    setProfileName(name);
-    setLink({
-      settings: settingsKey(applied),
-      permissions: applied.permissions,
-      request: {
-        profile: name,
-        repo: null,
-        fallback_repo: spec.repo.trim() || null,
-        base: applied.base === profile.base ? null : applied.base,
-        permissions: null,
+    set({
+      spec: applied,
+      profileName: name,
+      link: {
+        settings: settingsKey(applied),
+        permissions: applied.permissions,
+        request: {
+          profile: name,
+          repo: null,
+          fallback_repo: spec.repo.trim() || null,
+          base: applied.base === profile.base ? null : applied.base,
+          permissions: null,
+        },
+        repo: applied.repo,
+        base: applied.base ?? '',
       },
-      repo: applied.repo,
-      base: applied.base ?? '',
     });
   };
   const deleteProfile = async (name: string) => {
@@ -938,11 +996,14 @@ export function NewTaskForm({
   const keyLabel = keyMode === 'draft' ? 'save draft' : draft ? 'start' : promote ? 'make task' : 'create task';
 
   return (
-    <VStack className="h-full min-h-0" onKeyDownCapture={submitKey(() => submit(keyMode))}>
+    <VStack ref={rootRef} className="h-full min-h-0" onKeyDownCapture={submitKey(() => submit(keyMode))}>
       <Layout
         content={
           <LayoutContent padding={4}>
             <VStack gap={4}>
+              {pending !== null && (
+                <TaskConflict values={values} wanted={pending} last={source?.fromReport?.id} onChoose={choose} />
+              )}
               {profiles.length > 0 && (
                 <HStack gap={2} vAlign="end">
                   <Selector
@@ -976,14 +1037,11 @@ export function NewTaskForm({
                   <Button
                     label="Use current settings"
                     variant="secondary"
-                    onClick={() => {
-                      setLink(null);
-                      setProfileName('');
-                    }}
+                    onClick={() => set({ link: null, profileName: '' })}
                   />
                 </HStack>
               )}
-              <VStack ref={titleRef}>
+              <VStack data-first-field>
                 <TextInput
                   label="Title"
                   isRequired
@@ -1073,11 +1131,11 @@ export function NewTaskForm({
                   onChange={(value) => update({ permissions: value as Permissions })}
                 />
               </HStack>
-              {!promote && <EpicField value={epic} onChange={setEpic} />}
+              {!promote && <EpicField value={epic} onChange={(epic) => set({ epic })} />}
               {!promote && (
                 <DependencyPicker
                   value={dependencies}
-                  onChange={setDependencies}
+                  onChange={(dependencies) => set({ dependencies })}
                   tasks={tasks}
                   self={draft?.id ?? null}
                   isInForm
@@ -1298,14 +1356,27 @@ export function NewTaskForm({
           <LayoutFooter hasDivider>
             <HStack gap={2} hAlign="between" wrap="wrap">
               <HStack gap={4} vAlign="center">
-                <SaveProfileButton spec={spec} initialName={profileName} request={request} onSaved={setProfileName} />
+                <SaveProfileButton
+                  spec={spec}
+                  initialName={profileName}
+                  request={request}
+                  onSaved={(profileName) => set({ profileName })}
+                />
                 <SubmitHint label={keyLabel} />
               </HStack>
               <HStack gap={2} wrap="wrap">
                 {draft && onDelete && (
                   <Button label="Delete" variant="ghost" isDisabled={!!submitting} onClick={onDelete} />
                 )}
-                <Button label="Cancel" variant="secondary" isDisabled={!!submitting} onClick={close} />
+                {onClose && <Button label="Cancel" variant="secondary" isDisabled={!!submitting} onClick={onClose} />}
+                {onDiscard && (
+                  <Button
+                    label="Discard"
+                    variant="ghost"
+                    isDisabled={!!submitting || !unfinished}
+                    onClick={() => onDiscard(discard)}
+                  />
+                )}
                 {!promote && (
                   <Button
                     label={draft ? 'Save draft' : 'Save as draft'}
