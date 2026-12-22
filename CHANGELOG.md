@@ -68,7 +68,7 @@ actions, saved state, and API types can change in any release.
 
 - Usage keeps the token type and time range controls in place when plan
   limits load, so a click or tap still reaches the selected option
-  ([T363](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A363-stable-usage-controls)).
+  ([#599](https://github.com/oodi-dev/oodi/pull/599)).
 
 - Files, Git changes and Git history keep every character and Backspace
   when you filter quickly
