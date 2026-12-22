@@ -58,6 +58,7 @@ import '@fontsource/cascadia-code/600-italic.css';
 import '@fontsource/cascadia-code/700-italic.css';
 import { setPageBackground } from './lib/desktopTransparency';
 import { followColorSchemeInFavicon } from './lib/favicon';
+import { guardModals } from './lib/modalGuard';
 
 // Set the same typography defaults used by terminal and chrome components
 // before React mounts, so CSS custom-property fallbacks do not become a second
@@ -67,6 +68,7 @@ document.documentElement.style.setProperty('--oodi-font-weight', String(STARTUP_
 
 setPageBackground(STARTUP_THEME.background, CONFIG_DEFAULTS.desktopBackgroundOpacity);
 followColorSchemeInFavicon();
+guardModals();
 
 function main() {
   const root = createRoot(document.getElementById('root')!);
