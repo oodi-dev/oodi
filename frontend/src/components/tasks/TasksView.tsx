@@ -47,7 +47,7 @@ import type {
   Workspace,
 } from '../../generated/protocol';
 import type { ClientMessage } from '../../protocol/messages';
-import { findPaneState, useStore } from '../../state/store';
+import { useStore } from '../../state/store';
 import { FIT } from '../../lib/location';
 import { formatSince } from '../../lib/agentGroups';
 import {
@@ -654,14 +654,6 @@ export function TasksView({
       }),
     );
   };
-  const openBlocked = (id: string) => {
-    const store = useStore.getState();
-    const pane = findPaneState(store, id);
-    store.hideEditorSurfaces(id);
-    if (pane?.chat) store.toggleChat(id, true);
-    else if (pane?.editor.shown) send({ type: 'editor_view', pane_id: id, op: { kind: 'hide' } });
-    onGoToPane(id);
-  };
   // Timeline and standalone rows take focus without selecting a task.
   const rowButtons = () => [
     ...(rootRef.current?.querySelectorAll<HTMLElement>('[data-timeline-row-button], [data-blocked-agent] button') ??
@@ -1011,7 +1003,7 @@ export function TasksView({
       label: 'open pane',
       when: (ctx) => ctx.section === 'agents',
       run: () => {
-        if (blockedFocus.current) openBlocked(blockedFocus.current);
+        if (blockedFocus.current) onGoToPane(blockedFocus.current);
       },
     },
     {
@@ -1579,7 +1571,7 @@ export function TasksView({
       data-page-section="agents"
       className={timeline ? clsx('min-h-0 overflow-auto', shown.length && 'max-h-[40%] shrink-0') : undefined}
     >
-      <BlockedAgents rows={agents} onOpen={openBlocked} />
+      <BlockedAgents rows={agents} onOpen={onGoToPane} />
     </div>
   );
 

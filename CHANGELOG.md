@@ -21,6 +21,9 @@ actions, saved state, and API types can change in any release.
   resetting overrides. Notifications shows when the browser blocks alerts
   ([#567](https://github.com/oodi-dev/oodi/pull/567)).
 
+- **Workspaces** shows task progress and live agent requests. **Live agents**
+  names owners and keeps tiles in list order as agents change state
+  ([#565](https://github.com/oodi-dev/oodi/pull/565)).
 - On touch screens, **Files** and **Git** have larger rows and show actions
   for the selected item. Tap **Filter** to narrow the list or **Search** in
   Files to find names and contents. Keyboard navigation resumes when you
