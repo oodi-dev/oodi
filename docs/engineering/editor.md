@@ -12,8 +12,12 @@ renders one per pane with files or shown; this tab's Neovim, VS Code, or
 browser over the pane hides it locally (`nativeEditorOver`).
 
 The find panel uses CodeMirror’s query cursor for both the first selection
-and the count. Query and document changes refresh matches. Selection changes
-update the position in the live status, including moves outside the panel.
+and the count. While the panel is open, step through those same non-overlapping
+matches. CodeMirror’s default reverse command can land on a different overlap,
+and its forward command can repeat a zero-width match. Query and document
+changes refresh matches. A step passes its position to the live status in
+a transaction annotation to avoid scanning again. Other selections update
+the position from the query cursor.
 Keep replacement text edits from moving the selection.
 
 The `Hub` (one per server) keeps one `Buffer` per canonical path: a `ropey`
