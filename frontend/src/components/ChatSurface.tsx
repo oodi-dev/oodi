@@ -1432,6 +1432,40 @@ interface Attached extends ChatImage {
   name: string;
 }
 
+function DraftImages({ images, onRemove }: { images: Attached[]; onRemove: (index: number) => void }) {
+  const [index, setIndex] = useState(0);
+  const current = Math.min(index, images.length - 1);
+  return (
+    <ChatComposerDrawer label="Images">
+      <HStack
+        data-chat-images
+        gap={1}
+        vAlign="center"
+        className="w-full overflow-x-auto [contain:inline-size] [scrollbar-width:none]"
+      >
+        {images.map((image, i) => (
+          <Thumbnail
+            key={i}
+            src={image.url}
+            alt={image.name}
+            data-current={images.length > 1 && i === current ? '' : undefined}
+            onPointerEnter={() => setIndex(i)}
+            onFocus={() => setIndex(i)}
+            onRemove={() => onRemove(i)}
+          />
+        ))}
+        <Text
+          key={`name-${current}-${images[current].name}`}
+          size="sm"
+          className="min-w-0 flex-[1_0_25px] overflow-x-auto whitespace-nowrap [scrollbar-width:thin]"
+        >
+          {images[current].name}
+        </Text>
+      </HStack>
+    </ChatComposerDrawer>
+  );
+}
+
 function readImage(file: File): Promise<Attached> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -1842,19 +1876,7 @@ function Composer({
         sendButton={<ChatSendButton isDisabled={!live || !hasMessage} onSend={() => submit(draft)} />}
         drawer={
           images.length > 0 ? (
-            <ChatComposerDrawer label="Images">
-              <HStack gap={1}>
-                {images.map((image, i) => (
-                  <Thumbnail
-                    key={i}
-                    src={image.url}
-                    label={image.name}
-                    alt={image.name}
-                    onRemove={() => setImages((prev) => prev.filter((_, j) => j !== i))}
-                  />
-                ))}
-              </HStack>
-            </ChatComposerDrawer>
+            <DraftImages images={images} onRemove={(i) => setImages((prev) => prev.filter((_, j) => j !== i))} />
           ) : undefined
         }
         input={
