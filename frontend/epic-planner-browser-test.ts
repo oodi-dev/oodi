@@ -201,6 +201,19 @@ try {
       assert.equal(await client.locator('[data-epic-error]').count(), 0);
     }
 
+    // A pending Close survives leaving Epics, and its refusal finds the page opened since.
+    const pending = await holdClose();
+    await navigate('/tasks');
+    await client.locator('[data-pages-view="tasks"]').waitFor();
+    await navigate('/epics/2');
+    const closing = actions.getByRole('button', { name: 'Close', exact: true });
+    await closing.waitFor();
+    assert(await closing.isDisabled());
+    pending('E2 is busy');
+    await client.locator('[data-epic-error]').getByText('E2 is busy').waitFor();
+    assert(await closing.isEnabled());
+    assert.equal(await client.locator('.astryx-toast').filter({ hasText: 'E2 is busy' }).count(), 0);
+
     // Closing commits before planner cleanup finishes. Simulate a failure after that commit.
     const release = await holdClose();
     await client.evaluate(async () => {

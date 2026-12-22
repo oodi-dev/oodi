@@ -1,8 +1,10 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import type { EpicAction, EpicView, PaneSnapshot, TaskView as Task } from '../../generated/protocol';
 import type { ControlRequest } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import { epicStatus, epicTasks, plannerState, plannerWorkspace } from '../../lib/epics';
+import { isUnanswered } from '../../lib/connectionState';
+import { dismissNotification } from '../../lib/notifications';
 import { unfinished } from '../../lib/tasks';
 import type { ConfirmSpec } from '../../lib/pageKeys';
 
@@ -16,6 +18,34 @@ function closeError(message: string) {
     .replace(/Clean it up anyway with --force[^.]*\./, 'Resolve the workspace issue before trying again.')
     .replace('Close the epic again to retry.', 'Reopen the epic, then close it again to retry cleanup.');
 }
+
+interface EpicError {
+  epic: number;
+  title: string;
+  description: string;
+}
+
+function refusal(id: number, action: EpicAction, message: string, failure: string) {
+  if (action.type === 'close') {
+    const title = message.startsWith(`E${id} is closed, but`) ? "Couldn't clean up the planner workspace" : failure;
+    return { title, description: closeError(message) };
+  }
+  // The socket closed after Delete was sent; the server may still finish it.
+  if (action.type === 'delete' && isUnanswered(message)) {
+    return {
+      title: 'No answer about deleting the epic',
+      description: 'The connection was lost before the server answered. The epic may still be deleted.',
+    };
+  }
+  return { title: failure, description: message };
+}
+
+/**
+ * The epic whose action group is mounted, with its banner. They unmount
+ * together, including when the docs editor opens. Outlives the page's state,
+ * so a late reply finds the banner of a page opened again.
+ */
+let banner: { epic: number; setError: Dispatch<SetStateAction<EpicError | null>> } | null = null;
 
 /** Every pane by id. */
 function usePanes(): Map<string, PaneSnapshot> {
@@ -74,49 +104,50 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
   const closed = epic?.state === 'closed';
   const planner = usePlanner(epic);
 
-  // The action group and banner unmount together, including when the docs editor opens.
-  const bannerEpic = useRef<number | undefined>(undefined);
+  const [error, setError] = useState<EpicError | null>(null);
   const trackActions = useCallback(
     (node: HTMLElement | null) => {
-      bannerEpic.current = node ? id : undefined;
+      banner = node && id !== undefined ? { epic: id, setError } : null;
     },
     [id],
   );
 
-  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  const sent = useRef(new Set<string>());
-  const [error, setError] = useState<{ epic: number; title: string; description: string } | null>(null);
+  const pending = useStore((s) => s.epicActionsPending);
 
   /** Runs an action on the epic once at a time per kind; true if it succeeded. */
   const act = async (action: EpicAction, failure: string): Promise<boolean> => {
     if (id === undefined) return false;
+    const { epicActionsPending, setEpicActionPending, showToast } = useStore.getState();
     const key = `${id}:${action.type}`;
-    if (sent.current.has(key)) return false;
-    sent.current.add(key);
-    if (action.type === 'close') setError((shown) => (shown?.epic === id ? null : shown));
-    setBusy(new Set(sent.current));
+    if (epicActionsPending.has(key)) return false;
+    // Its refusal shows in one place, chosen when the reply arrives.
+    const placed = action.type === 'close' || action.type === 'delete';
+    const toast = `epic-${key}`;
+    const clear = (shown: EpicError | null) => (shown?.epic === id ? null : shown);
+    if (placed) {
+      setError(clear);
+      dismissNotification(toast);
+    }
+    setEpicActionPending(key, true);
     try {
-      const closing = action.type === 'close';
-      const refused = await request({ type: 'epic_action', id, action }, { inlineError: closing });
-      if (refused) {
-        const description = closing ? closeError(refused) : refused;
-        const title =
-          closing && refused.startsWith(`E${id} is closed, but`) ? "Couldn't clean up the planner workspace" : failure;
-        if (closing && bannerEpic.current !== id) {
-          useStore.getState().showToast(`${title} (E${id})`, 'error', { body: description });
-        } else {
-          setError({ epic: id, title, description });
-        }
-        return false;
+      const refused = await request({ type: 'epic_action', id, action }, { inlineError: placed });
+      // The page may have closed and opened again since.
+      const show = banner?.epic === id ? banner.setError : null;
+      if (!refused) {
+        (show ?? setError)(clear);
+        return true;
       }
-      setError((shown) => (shown?.epic === id ? null : shown));
-      return true;
+      const { title, description } = refusal(id, action, refused, failure);
+      if (!placed) setError({ epic: id, title, description });
+      else if (show) show({ epic: id, title, description });
+      else showToast(`${title} (E${id})`, 'error', { body: description, id: toast });
+      return false;
     } finally {
-      sent.current.delete(key);
-      setBusy(new Set(sent.current));
+      setEpicActionPending(key, false);
     }
   };
-  const isBusy = (type: EpicAction['type']) => busy.has(`${id}:${type}`);
+  const isBusy = (type: EpicAction['type']) => pending.has(`${id}:${type}`);
+  const deleting = isBusy('delete');
 
   // The planner's form: a repository when it needs one, and whether it may start tasks, which follows the epic until changed.
   const [form, setForm] = useState<{ epic: number | undefined; repo: string; starts: boolean | null }>({
@@ -214,15 +245,17 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
     clearError: () => setError(null),
     canStartAll: !!epic && !closed && drafts.length > 0 && !isBusy('start_all'),
     canCancelAll: !!epic && !closed && open.length > 0 && !isBusy('cancel_all'),
-    canClose: !!epic && !closed && !closePending,
-    canReopen: !!epic && closed && !closePending && !isBusy('reopen'),
+    // Behind a pending Delete they would reach an epic that may be gone.
+    canClose: !!epic && !closed && !closePending && !deleting,
+    canReopen: !!epic && closed && !closePending && !deleting && !isBusy('reopen'),
     trackActions,
     deleteReason,
-    canDelete: !!epic && !deleteReason && !isBusy('delete'),
+    deleting,
+    canDelete: !!epic && !deleteReason && !deleting,
     plannerStartable,
     needsRepo,
     /** Startable as it is, with a repository when it needs one. */
-    canStartPlanner: plannerStartable && !isBusy('start_planner') && (!needsRepo || !!repo.trim()),
+    canStartPlanner: plannerStartable && !deleting && !isBusy('start_planner') && (!needsRepo || !!repo.trim()),
     repo,
     setRepo: (value: string) => setForm((f) => ({ ...f, repo: value })),
     starts,

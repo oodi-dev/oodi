@@ -74,7 +74,9 @@ Select an epic to show its page (`/epics/3`):
   to cancel all unfinished tasks, including drafts. With only drafts left,
   you can keep them. If the affected tasks change, open **Close** again
   to review the new counts. The action group explains what still needs
-  to happen before you can delete the epic.
+  to happen before you can delete the epic. Moving its docs to the trash can
+  take a while: the epic and its row show **Deleting…** until the server
+  answers. If it refuses, the epic stays and you can try again.
 - Above the tabs, **Docs** opens this epic's docs and **Planner** goes to
   its pane, window, or setup section. On an open epic, **New task** opens
   the form with this epic chosen from any tab.

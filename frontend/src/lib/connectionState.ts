@@ -20,5 +20,9 @@ export interface ControlOutage {
   attempting?: boolean;
 }
 
+/** What a control request resolves with when its socket closes before the reply: it may still have run. */
+export const UNANSWERED = { resumed: 'Reconnecting…', lost: 'Connection lost' } as const;
+export const isUnanswered = (error: string) => error === UNANSWERED.resumed || error === UNANSWERED.lost;
+
 /** "Connection lost" rather than "Reconnecting…": lost while visible, or attempts keep failing. */
 export const outageLost = (outage: ControlOutage) => !outage.resumed || outage.failures > 1;

@@ -92,6 +92,9 @@ interface AppStore {
   /** Whether the server has sent its epics yet. */
   epicsLoaded: boolean;
   setEpics: (epics: EpicView[]) => void;
+  /** Epic actions this tab awaits a reply to, as `id:type`; kept while the Epics page is closed. */
+  epicActionsPending: ReadonlySet<string>;
+  setEpicActionPending: (key: string, pending: boolean) => void;
   taskProfiles: TaskProfile[];
   setTaskProfiles: (taskProfiles: TaskProfile[]) => void;
   /** Team members' names by id, to name pane owners (team mode only). */
@@ -426,6 +429,14 @@ export const useStore = create<AppStore>((set, get) => ({
   epics: [],
   epicsLoaded: false,
   setEpics: (epics) => set({ epics, epicsLoaded: true }),
+  epicActionsPending: new Set(),
+  setEpicActionPending: (key, pending) =>
+    set((s) => {
+      const next = new Set(s.epicActionsPending);
+      if (pending) next.add(key);
+      else next.delete(key);
+      return { epicActionsPending: next };
+    }),
   taskProfiles: [],
   setTaskProfiles: (taskProfiles) => set({ taskProfiles }),
   memberNames: new Map(),

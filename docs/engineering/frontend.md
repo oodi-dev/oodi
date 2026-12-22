@@ -713,10 +713,18 @@ allow closing without cancellation. Keep Reopen and its shortcut disabled
 until Close replies, even if the epic already moved to Closed during
 planner cleanup. Delete and its shortcut share the same eligibility
 check. Show the reason inline when tasks or a planner
-workspace prevent deletion. Close uses `inlineError` on its control
-request. When the reply arrives, the mounted action group identifies
+workspace prevent deletion. Close and Delete use `inlineError` on their
+control requests. When the reply arrives, the mounted action group identifies
 the epic that can show a banner. If the user has switched epics, left
 the page or opened the docs editor, send one toast naming the epic instead.
+A retry dismisses that toast.
+
+`epicActionsPending` in the store holds the epic actions awaiting a reply, so
+they stay pending while the Epics page is closed. A pending Delete shows on the
+epic's row and in its Delete button. The button uses `aria-disabled` rather than
+`isDisabled` so it keeps focus. Delete, Close, Reopen, starting the planner and
+their shortcuts wait for the reply. The epic goes away only when the server's list drops it. If the
+connection closes first, say the epic may still be deleted.
 
 Picking a page from a menu sends no `switch_window`. `openPlace` switches
 only for `/s/` routes and closes Recent windows on the window it opens.
