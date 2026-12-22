@@ -2525,7 +2525,9 @@ try {
     await press('n');
     await confirm.waitFor({ state: 'hidden' });
     assert(await focused('[data-page-section="detail"]'), 'refusing gives focus back to the detail');
-    assert.equal((await heldTask())!.steps[0].attempts.length, 0);
+    const refusedStep = (await heldTask())!.steps[0];
+    assert.equal(refusedStep.attempts.length, 0);
+    assert.equal(refusedStep.pane_id, heldPane);
     await press('R');
     await confirm.getByText('Restart Implement?').waitFor();
     await press('y');
@@ -2533,7 +2535,7 @@ try {
     const restartedPane = await poll(
       async () => {
         const step = (await heldTask())?.steps[0];
-        return step?.attempts.length === 1 ? step.pane_id : null;
+        return step?.attempts.length === 1 && step.pane_id !== heldPane ? step.pane_id : null;
       },
       { timeout: 30_000, message: 'the restarted step never got a pane' },
     );
