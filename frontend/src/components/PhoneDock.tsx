@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import {
   Activity,
@@ -35,8 +36,9 @@ import type { Theme } from '../generated/protocol';
 import type { ClientMessage } from '../protocol/messages';
 
 const KEYS_STORAGE = 'oodi-phone-keys';
-/** A button with the gap after it, the toolbar's padding and border, and the minimap's least width with its gap. */
-const BUTTON = 48;
+const BUTTON = 44;
+const GAP = 4;
+const MENU_WIDTH = BUTTON * 2 + GAP;
 const TOOLBAR_FRAME = 10;
 const MINIMAP_LEAST = 64 + 10;
 const NO_OVERRIDES = new Map<string, number>();
@@ -96,7 +98,7 @@ function PhoneDock({
   const dockRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
-  const [toolbarWidth, setToolbarWidth] = useState<number>();
+  const [fit, setFit] = useState<{ width: number; gap: number }>();
   const hasMinimap = !!win && win.panes.length > 1;
   const [compact, setCompact] = useState(false);
   // Keep the compact row mounted when toggling between two known short-screen layouts.
@@ -129,13 +131,19 @@ function PhoneDock({
       if (!row || !toolbar) return;
       // Balance the rows (6 + 6, not 11 + 1). Popovers leave empty nodes beside their buttons.
       const count = [...toolbar.children].filter((child) => (child as HTMLElement).offsetWidth > 0).length;
-      const room = row.clientWidth - (hasMinimap ? MINIMAP_LEAST : 0) - TOOLBAR_FRAME + 4;
-      const perRow = Math.max(1, Math.floor(room / BUTTON));
-      const columns = Math.ceil(count / Math.ceil(count / perRow));
-      const fitted = columns * BUTTON - 4 + TOOLBAR_FRAME;
+      // Menu spans two slots. Trade horizontal gaps for the extra slot on a full row.
+      const room = row.clientWidth - (hasMinimap ? MINIMAP_LEAST : 0) - TOOLBAR_FRAME;
+      const perRow = Math.max(2, Math.floor((room + GAP) / (BUTTON + GAP)));
+      const fullRow = Math.min(count, perRow);
+      const slots = count + 1;
+      const packed = MENU_WIDTH + (fullRow - 1) * BUTTON;
+      const tight = count % fullRow === 0 && packed <= room;
+      const columns = Math.ceil(slots / Math.ceil(slots / perRow));
+      const gap = tight ? 0 : GAP;
+      const fitted = (tight ? packed : columns * (BUTTON + GAP) - GAP) + TOOLBAR_FRAME;
       // Measure only after the new wrapping has committed.
-      if (toolbarWidth !== fitted) {
-        setToolbarWidth(fitted);
+      if (fit?.width !== fitted || fit.gap !== gap) {
+        setFit({ width: fitted, gap });
         return;
       }
       const fullHeight = dock.offsetHeight;
@@ -153,7 +161,7 @@ function PhoneDock({
       observer.disconnect();
       mutations.disconnect();
     };
-  }, [keysOpen, hasMinimap, compact, toolbarWidth]);
+  }, [keysOpen, hasMinimap, compact, fit]);
   // An agent waiting on the user, else one with a result to read.
   const alert = useStore((state) => {
     let done = false;
@@ -209,8 +217,28 @@ function PhoneDock({
     />
   );
   const hide = action('Hide keyboard', <KeyboardOff />, hideKeyboard);
+  const menu = (
+    <Button
+      label="Menu"
+      aria-description={session && win ? `Session ${session.name}, window ${win.name}` : undefined}
+      variant="ghost"
+      size="lg"
+      className="shrink-0 px-1!"
+      style={{ width: MENU_WIDTH }}
+      onClick={() => open(() => useStore.getState().setMobileNavOpen(true))}
+    >
+      <span className="flex items-center gap-1">
+        <Menu size={18} className="shrink-0" />
+        {session && win && (
+          <span className="btm-mono min-w-0 text-left text-xs leading-4">
+            <span className="block truncate text-secondary">{session.name}</span>
+            <span className="block truncate">{win.name}</span>
+          </span>
+        )}
+      </span>
+    </Button>
+  );
   const surfaces = [
-    action('Menu', <Menu />, () => open(() => useStore.getState().setMobileNavOpen(true))),
     action('Go to', <Search />, () => open(() => useStore.getState().setGoToOpen(true))),
     // A toggle: phones may have no Esc key to close it.
     <IconButton
@@ -310,6 +338,7 @@ function PhoneDock({
         >
           {hide}
           {keys}
+          {menu}
           {keysOpen && keyPanel}
           {surfaces}
           {tools}
@@ -344,12 +373,14 @@ function PhoneDock({
             display: 'flex',
             // Take the room beside the minimap before wrapping.
             flex: '0 1 auto',
-            maxWidth: toolbarWidth,
+            maxWidth: fit?.width,
             flexWrap: 'wrap',
-            gap: 4,
+            rowGap: GAP,
+            columnGap: fit?.gap ?? GAP,
             padding: 4,
           }}
         >
+          {menu}
           {surfaces}
           {keys}
           {hide}

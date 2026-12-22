@@ -230,6 +230,10 @@ the footer: large buttons (the key bar's keys in a panel, `layout="panel"`),
 and the minimap, below the panes so they cover no output. When the full dock
 would leave the panes less than half the height (the keyboard is up), it
 compacts to one scrolling row (`layout="row"`), Hide keyboard first.
+Menu shows the session and active window on separate lines, each with
+its own ellipsis. Keep the full names in the button's accessible description.
+In the compact row, Menu follows Hide keyboard and Keys so it stays in
+view when the key panel opens.
 Measure the full dock after fitting the toolbar rows. Cache the open and closed
 Keys heights at the current dock width and minimap visibility. When both layouts
 need the compact row, keep it mounted so Keys retains focus and scroll. Rotation

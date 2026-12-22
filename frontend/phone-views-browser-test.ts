@@ -523,6 +523,94 @@ try {
     await phone.close();
   });
 
+  await step('Menu shows the live session and window above the keyboard and after rotation', async () => {
+    const { id: session_id, pane_id } = JSON.parse(await post('/api/sessions', { name: 'acme-api' }));
+    await command(page, { type: 'rename_window', session_id, name: 'dev' });
+    await page.setViewportSize({ width: 767, height: 900 });
+    await page.goto(url + '/s/acme-api');
+    const status = page.getByRole('toolbar', { name: 'Terminal controls' });
+    await status.getByRole('button', { name: 'acme-api', exact: true }).waitFor();
+    assert.equal(await status.getByRole('group', { name: 'Windows' }).locator('[aria-current="true"]').innerText(), '0 · dev');
+    assert.equal(await page.locator('[data-phone-dock]').count(), 0);
+    const phone = await browser.newPage({
+      hasTouch: true, viewport: PHONES[0], storageState: await context.storageState(), colorScheme: 'dark',
+    });
+    await phone.goto(url + '/s/acme-api');
+    const dock = phone.locator('[data-phone-dock]');
+    const menu = dock.getByRole('button', { name: 'Menu', exact: true });
+    const map = dock.getByRole('navigation', { name: 'Panes' });
+    const location = async (session: string, window: string, long = false) => {
+      await menu.waitFor();
+      await settled(phone);
+      assert.equal(await menu.getAttribute('aria-description'), `Session ${session}, window ${window}`);
+      for (const name of [session, window]) {
+        const label = menu.getByText(name, { exact: true });
+        assert(await label.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth &&
+            el.closest('button')!.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }), name);
+      }
+      assert.equal((await cutText(menu)).length, long ? 2 : 0);
+    };
+    const landscape = { width: 844, height: 390 };
+    // With Tailnet the original two rows were both full.
+    await menu.waitFor();
+    const tailnet = (enabled: boolean) => phone.evaluate(async (enabled) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().setTailscale(enabled ? { state: 'serving', url: location.origin } : null);
+    }, enabled);
+    await tailnet(true);
+    await dock.getByRole('button', { name: 'Tailnet', exact: true }).waitFor();
+    await location('acme-api', 'dev');
+    assert.equal((await dock.boundingBox())!.height, 122);
+    await tailnet(false);
+    for (const split of [false, true]) {
+      if (split) {
+        await post(`/api/panes/${pane_id}/split`, { direction: 'right' });
+        await map.waitFor();
+      }
+      for (const size of [PHONES[0], landscape]) {
+        await phone.setViewportSize(size);
+        await phone.waitForFunction(({ width, height }) => {
+          const shell = document.querySelector('.astryx-app-shell');
+          return shell?.clientWidth === width && shell.clientHeight === height;
+        }, size);
+        await location('acme-api', 'dev');
+        assert.equal(await map.isVisible(), split);
+        assert.equal((await dock.boundingBox())!.height, size === landscape ? 74 : split ? 170 : 122);
+      }
+    }
+    await menu.getByText('dev').tap();
+    const drawer = phone.locator('dialog.btm-side-nav');
+    await drawer.getByRole('button', { name: 'Close navigation' }).tap();
+    await drawer.waitFor({ state: 'hidden' });
+    await phone.emulateMedia({ colorScheme: 'light' });
+    await dock.getByRole('button', { name: 'Keys', exact: true }).tap();
+    await phone.setViewportSize({ width: 390, height: 300 });
+    await map.waitFor({ state: 'detached' });
+    await location('acme-api', 'dev');
+    assert.equal((await dock.boundingBox())!.height, 54);
+    const session = 'customer-onboarding-dashboard-experiments';
+    const window = 'storybook-and-visual-regression';
+    await command(phone, { type: 'create_window', session_id });
+    await command(phone, { type: 'rename_window', session_id, name: window });
+    await command(phone, { type: 'rename_session', session_id, name: session });
+    await location(session, window, true);
+    await command(phone, { type: 'switch_window', session_id, index: 0 });
+    await command(phone, { type: 'rename_session', session_id, name: 'work' });
+    await location('work', 'dev');
+    const other = JSON.parse(await post('/api/sessions', { name: 'docs' }));
+    await command(phone, { type: 'rename_window', session_id: other.id, name: 'site' });
+    await phone.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().navigateFn('/s/docs');
+    });
+    await menu.getByText('site', { exact: true }).waitFor();
+    await location('docs', 'site');
+    await phone.close();
+  });
+
   assert.deepEqual(errors, []);
   console.log('PASS Usage, the process viewer, and Git mode fit phones');
 } finally {
