@@ -8,8 +8,9 @@ const tips = (page: Page) => page.locator('[role="tooltip"]:popover-open');
 
 /** Exactly one tooltip shows, with the button's own name. */
 export async function expectTip(page: Page, chip: Locator, text: string) {
-  await poll(async () => (await tips(page).allTextContents()).join('|') === text, {
-    message: `expected only the tooltip “${text}”`,
+  let shown = '';
+  await poll(async () => (shown = (await tips(page).allTextContents()).join('” and “')) === text, {
+    message: () => `expected only the tooltip “${text}”, got “${shown}”`,
   });
   assert.equal(await chip.getAttribute('aria-label'), text);
   // It repeats the name, so it isn't its description too.

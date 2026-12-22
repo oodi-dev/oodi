@@ -733,6 +733,8 @@ try {
     await expectNoTip(page);
 
     // Keys: right walks the selected row's chips, Enter presses one.
+    // The pointer rests clear, since a button under it keeps its own tooltip.
+    await page.mouse.move(0, 0);
     await go(page, '/epics/1');
     await chip.waitFor();
     await page.locator('[data-pages-view]').focus();
