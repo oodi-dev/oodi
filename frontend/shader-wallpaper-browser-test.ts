@@ -337,6 +337,7 @@ try {
       await previews(imageUrl.replace('red', 'blue'), [255, 255, 0]);
       await previews(localPng, [0, 255, 255]);
       await page.keyboard.press('Escape');
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).click();
       await dialog.waitFor({ state: 'hidden' });
     } finally {
       rmSync(localPng, { force: true });

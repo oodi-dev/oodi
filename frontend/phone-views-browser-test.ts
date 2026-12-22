@@ -482,6 +482,7 @@ try {
     await drawer.locator('[data-recent-item]').last().focus();
     await phone.keyboard.press('Tab');
     await tooltip.waitFor();
+    assert.match(await tooltip.innerText(), /Until restart or config reload/);
     assert(await appearance.evaluate((el) => el === document.activeElement));
     await phone.keyboard.press('Escape');
     await tooltip.waitFor({ state: 'hidden' });

@@ -1034,6 +1034,7 @@ try {
   await surface(other, claude).locator('[data-chat-row="permission"]').waitFor({ state: 'detached' });
   await card.waitFor({ state: 'detached' });
   await other.close();
+  await checkChatLayout(surface(page, claude), ['Start dictation', 'Send']);
   // The tool call's row.
   const tools = surface(page, claude).locator('[data-chat-row="tools"]').first();
   await tools.waitFor();
@@ -1095,7 +1096,7 @@ try {
       throw new Error(`${error}: ${JSON.stringify(await overflowing())}`);
     });
   const layoutChat = surface(page, claude);
-  // The upgrade toast can still cover the composer.
+  // Start the size checks with an empty queue.
   await page.mouse.move(0, 0);
   await page.locator('[data-btm-toast]').filter({ hasText: 'Upgrading oodi' }).waitFor({ state: 'detached' });
   const idle = await checkChatSizes(layoutChat, ['Send']);
@@ -1128,6 +1129,23 @@ try {
   await page.keyboard.press('Escape');
   await details.waitFor({ state: 'detached' });
   await inspect.and(page.locator(':focus')).waitFor();
+  // A 400×371 split with six persistent notifications. Hit-test before scrolling.
+  await page.setViewportSize({ width: 850, height: 400 });
+  await settled(page);
+  await page.evaluate(async () => {
+    const { showNotification } = await import('/src/lib/notifications.ts' as string);
+    for (let i = 0; i < 6; i++) showNotification({ message: 'Pending ' + i, level: 'error', persistent: true });
+  });
+  const cards = page.locator('[data-btm-toast]');
+  const checkCompactChat = async () => {
+    await checkChatLayout(layoutChat, [
+      'Allow once', 'Always allow', 'Deny', 'Inspect request', 'Start dictation', 'Stop',
+    ]);
+    assert.equal(await cards.count(), 1);
+  };
+  await checkCompactChat();
+  await layoutChat.locator('[data-chat-scroller]').evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
+  await layoutChat.getByRole('button', { name: /^(Scroll to bottom|New messages)$/ }).waitFor();
   await inspect.press('Enter');
   await details.waitFor();
   const showChat = (shown: boolean) =>
@@ -1138,8 +1156,14 @@ try {
   await showChat(false);
   // Role queries omit a modal under an inert chat even when it still blocks the terminal.
   await page.locator('dialog:modal').waitFor({ state: 'detached' });
+  await settled(page);
+  assert((await cards.count()) > 1, 'the terminal has room for multiple notifications');
+  assert(!(await layoutChat.locator('.astryx-chat-layout-scroll-button').isVisible()));
   await showChat(true);
   await inspect.waitFor();
+  await composer(page, claude).and(page.locator(':focus')).waitFor();
+  await checkCompactChat();
+  await page.evaluate(async () => (await import('/src/lib/notifications.ts' as string)).dismissAllNotifications());
   assert.equal(await page.locator('dialog:modal').count(), 0);
   assert.equal(await reason.inputValue(), 'keep this reason');
   await page.setViewportSize({ width: 360, height: wideViewport.height });
@@ -1441,9 +1465,48 @@ try {
       const el = root.querySelector('[data-chat-scroller]')!;
       return !el.hasAttribute('data-astryx-scroll-anchoring') && !!button && !button.closest('[inert]');
     });
-  await scrollTo('top');
+  await scroller.evaluate((el) => el.scrollTo({ top: 120, behavior: 'instant' }));
   await until('scrolled up', () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight > 200));
   await until('unlocked', unlocked);
+  const switchScrolledChat = async (name: string) => {
+    const button = layoutChat.getByRole('button', { name, exact: true });
+    const toggle = layoutChat.getByRole('button', { name: 'Show the terminal' });
+    for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+      await page.emulateMedia({ reducedMotion });
+      await button.focus();
+      await settled(page);
+      const top = await scroller.evaluate((el) => el.scrollTop);
+      // Keep focus on the scroll button through the toggle. Inspect the first hidden
+      // frame before a fade can finish. Role queries already omit the inert chat.
+      const hidden = await toggle.evaluate(async (toggle) => {
+        const chat = toggle.closest('[data-chat-pane]')!;
+        const control = chat.querySelector<HTMLElement>('.astryx-chat-layout-scroll-button')!;
+        const box = control.getBoundingClientRect();
+        toggle.click();
+        await new Promise(requestAnimationFrame);
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return (
+          chat.hasAttribute('inert') && getComputedStyle(control).visibility === 'hidden' && !!hit && !chat.contains(hit)
+        );
+      });
+      assert(hidden, name + ' over the terminal with ' + reducedMotion);
+      await settled(page);
+      const pill = layoutChat.locator('.astryx-chat-layout-scroll-button');
+      assert(!(await pill.isVisible()));
+      await pill.locator('button').evaluate((el) => el.focus());
+      assert(!(await layoutChat.evaluate((el) => el.contains(document.activeElement))));
+      await page.getByRole('button', { name: 'Show chat', exact: true }).first().click();
+      await composer(page, claude).and(page.locator(':focus')).waitFor();
+      await button.waitFor();
+      assert.equal(await scroller.evaluate((el) => el.scrollTop), top);
+    }
+  };
+  await switchScrolledChat('Scroll to bottom');
+  await layoutChat.getByRole('button', { name: 'Scroll to bottom' }).click();
+  await until('jumped to latest', () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 10));
+  await page.emulateMedia({ reducedMotion: null });
+  await scrollTo('top');
+  await until('unlocked after jumping', unlocked);
   await checkComposerDock(composer(page, claude));
   await page.emulateMedia({ forcedColors: 'active' });
   await checkComposerDock(composer(page, claude), true);
@@ -1453,6 +1516,8 @@ try {
   });
   assert(away.ok(), await away.text());
   await newMessages.waitFor();
+  await switchScrolledChat('New messages');
+  await page.emulateMedia({ reducedMotion: null });
   await scrollTo('bottom');
   await newMessages.waitFor({ state: 'hidden' });
   const atBottom = () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 10);

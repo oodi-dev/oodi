@@ -28,7 +28,7 @@ import { editorButton } from './EditorIcon';
 import { ChatMenu, useChatMenuState } from './ChatMenu';
 import { TailscaleButton } from './TailscaleButton';
 import { MultipassButton } from './MultipassButton';
-import { MobileKeyBar, hideKeyboard, useModifiers } from './MobileKeyBar';
+import { MobileKeyBar, hideKeyboard, useModifiers, type Modifiers } from './MobileKeyBar';
 import { PaneMinimap } from './PaneMinimap';
 import { ReconnectingIndicator } from './ConnectionBanner';
 import type { Theme } from '../generated/protocol';
@@ -48,12 +48,43 @@ const card = (theme: Theme): CSSProperties => ({
   boxShadow: '0 2px 8px rgb(0 0 0 / 0.35)',
 });
 
+type TouchProps = { sessionId: string; send: (message: ClientMessage) => void };
+
+/** Rotation can pass through tablet dimensions. Keep Keys and armed modifiers across both layouts. */
+export function TouchControls({ phone, ...props }: TouchProps & { phone: boolean }) {
+  const [keysOpen, setKeysOpen] = useState(() => {
+    try {
+      return localStorage.getItem(KEYS_STORAGE) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const modifiers = useModifiers();
+  const toggleKeys = () => {
+    setKeysOpen(!keysOpen);
+    try {
+      localStorage.setItem(KEYS_STORAGE, String(!keysOpen));
+    } catch {}
+  };
+  return phone ? (
+    <PhoneDock {...props} keysOpen={keysOpen} toggleKeys={toggleKeys} modifiers={modifiers} />
+  ) : (
+    <MobileKeyBar {...props} modifiers={modifiers} />
+  );
+}
+
 /**
  * Phones have no key bar or status bar: large buttons open what they held, the
  * keys open in a panel above them, and a minimap of the window's panes switches
  * panes. They float below the panes, so they never cover terminal output.
  */
-export function PhoneDock({ sessionId, send }: { sessionId: string; send: (message: ClientMessage) => void }) {
+function PhoneDock({
+  sessionId,
+  send,
+  keysOpen,
+  toggleKeys,
+  modifiers,
+}: TouchProps & { keysOpen: boolean; toggleKeys: () => void; modifiers: Modifiers }) {
   const navigate = useNavigate();
   const editor = editorButton(useStore((state) => state.config?.editor) ?? 'native');
   const animations = useStore((state) => getAnimations(state.config));
@@ -62,75 +93,67 @@ export function PhoneDock({ sessionId, send }: { sessionId: string; send: (messa
   const chatMenu = useChatMenuState(session);
   const recentWindowsOpen = useStore((state) => state.recentWindowsOpen);
   const win = session?.windows[session.active_window];
-  const [keysOpen, setKeysOpen] = useState(() => {
-    try {
-      return localStorage.getItem(KEYS_STORAGE) === 'true';
-    } catch {
-      return false;
-    }
-  });
-  // Kept here: the keys remount when the dock compacts, which mustn't disarm them.
-  const modifiers = useModifiers();
-  const toggleKeys = () => {
-    setKeysOpen(!keysOpen);
-    try {
-      localStorage.setItem(KEYS_STORAGE, String(!keysOpen));
-    } catch {}
-  };
-  // Compact when the full dock would leave the panes less than half the app's height,
-  // as when the keyboard is up. Full heights are measured only while full, per keys state.
   const dockRef = useRef<HTMLDivElement>(null);
-  const [shellHeight, setShellHeight] = useState(0);
-  const [fullHeights, setFullHeights] = useState<Partial<Record<'open' | 'closed', number>>>({});
-  const keysState = keysOpen ? 'open' : 'closed';
-  const fullHeight = fullHeights[keysState];
-  const compact = fullHeight !== undefined && shellHeight > 0 && shellHeight - fullHeight < shellHeight / 2;
-  const compactRef = useRef(compact);
-  compactRef.current = compact;
+  const rowRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const [toolbarWidth, setToolbarWidth] = useState<number>();
+  const hasMinimap = !!win && win.panes.length > 1;
+  const [compact, setCompact] = useState(false);
+  // Keep the compact row mounted when toggling between two known short-screen layouts.
+  const fullHeights = useRef<{
+    width: number;
+    hasMinimap: boolean;
+    open?: number;
+    closed?: number;
+  } | null>(null);
   useLayoutEffect(() => {
     const dock = dockRef.current;
     const shell = dock?.closest('.astryx-app-shell');
     if (!dock || !shell) return;
+    const row = rowRef.current;
+    const toolbar = toolbarRef.current;
+    const keys = keysOpen ? 'open' : 'closed';
     const measure = () => {
-      setShellHeight(shell.clientHeight);
-      if (compactRef.current) return;
-      const height = dock.offsetHeight;
-      setFullHeights((heights) => (heights[keysState] === height ? heights : { ...heights, [keysState]: height }));
+      const width = dock.offsetWidth;
+      const available = shell.clientHeight / 2;
+      if (!width || !available) return;
+      // Rotation can change the width after the height has already forced one row.
+      if (fullHeights.current?.width !== width || fullHeights.current.hasMinimap !== hasMinimap) {
+        fullHeights.current = { width, hasMinimap };
+      }
+      if (compact) {
+        const height = fullHeights.current[keys];
+        if (height === undefined || height <= available) setCompact(false);
+        return;
+      }
+      if (!row || !toolbar) return;
+      // Balance the rows (6 + 6, not 11 + 1). Popovers leave empty nodes beside their buttons.
+      const count = [...toolbar.children].filter((child) => (child as HTMLElement).offsetWidth > 0).length;
+      const room = row.clientWidth - (hasMinimap ? MINIMAP_LEAST : 0) - TOOLBAR_FRAME + 4;
+      const perRow = Math.max(1, Math.floor(room / BUTTON));
+      const columns = Math.ceil(count / Math.ceil(count / perRow));
+      const fitted = columns * BUTTON - 4 + TOOLBAR_FRAME;
+      // Measure only after the new wrapping has committed.
+      if (toolbarWidth !== fitted) {
+        setToolbarWidth(fitted);
+        return;
+      }
+      const fullHeight = dock.offsetHeight;
+      fullHeights.current[keys] = fullHeight;
+      if (fullHeight > available) setCompact(true);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(shell);
     observer.observe(dock);
-    return () => observer.disconnect();
-  }, [keysState, compact]);
-  // Rows of equal length (6 + 6, not 11 + 1): the fewest rows that fit, then the fewest columns for them.
-  const rowRef = useRef<HTMLDivElement>(null);
-  const toolbarRef = useRef<HTMLDivElement>(null);
-  const [toolbarWidth, setToolbarWidth] = useState<number>();
-  const hasMinimap = !!win && win.panes.length > 1;
-  useLayoutEffect(() => {
-    const row = rowRef.current;
-    const toolbar = toolbarRef.current;
-    if (compact || !row || !toolbar) return;
-    const fit = () => {
-      // Popovers leave empty nodes beside their buttons.
-      const count = [...toolbar.children].filter((child) => (child as HTMLElement).offsetWidth > 0).length;
-      const room = row.clientWidth - (hasMinimap ? MINIMAP_LEAST : 0) - TOOLBAR_FRAME + 4;
-      const perRow = Math.max(1, Math.floor(room / BUTTON));
-      const columns = Math.ceil(count / Math.ceil(count / perRow));
-      setToolbarWidth(columns * BUTTON - 4 + TOOLBAR_FRAME);
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(row);
     // Tailnet and sandbox buttons come and go.
-    const mutations = new MutationObserver(fit);
-    mutations.observe(toolbar, { childList: true });
+    const mutations = new MutationObserver(measure);
+    if (toolbar) mutations.observe(toolbar, { childList: true });
     return () => {
       observer.disconnect();
       mutations.disconnect();
     };
-  }, [hasMinimap, compact]);
+  }, [keysOpen, hasMinimap, compact, toolbarWidth]);
   // An agent waiting on the user, else one with a result to read.
   const alert = useStore((state) => {
     let done = false;

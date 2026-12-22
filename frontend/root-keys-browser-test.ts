@@ -434,7 +434,7 @@ try {
     assert.equal(await pages.getByText('E runs New task instead').count(), 0);
     // Tab to Save.
     for (let i = 0; i < 20; i++) {
-      if (await page.evaluate(() => (document.activeElement as HTMLElement | null)?.innerText.trim() === 'Save')) break;
+      if (await page.evaluate(() => (document.activeElement as HTMLElement | null)?.innerText.trim() === 'Save to config.toml')) break;
       await press('Tab');
     }
     await press('Enter');

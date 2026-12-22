@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Search, File, FileText } from 'lucide-react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -8,16 +8,27 @@ import { Placeholder } from './Placeholder';
 import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
 import { clsx } from 'clsx';
 import { useFileStore } from '@/state/fileStore';
+import { FileConnectionError } from '@/hooks/useFileSocket';
 import { plainTextInput } from '@/lib/touch';
 import {
   searchFiles,
   type FileSearchResponse,
+  type ContentSearchResponse,
   type FileSearchResult,
   type SearchResult,
   type ServerFileMessage,
 } from '@/protocol/file-messages';
 
+const toolGuidance = new Set([
+  'File search needs fd (`winget install sharkdp.fd`)',
+  'File search needs fd or find. Install fd on the server.',
+  'Content search needs ripgrep (rg) or grep. Install one on the server.',
+]);
+
+type SearchStatus = 'idle' | 'loading' | 'complete' | 'partial' | 'disconnected' | { error: string };
+
 interface FileSearchProps {
+  connected: boolean;
   fileSend: (type: string, payload: Record<string, unknown>) => Promise<ServerFileMessage>;
   currentPath: string;
   focusedIndex: number;
@@ -25,7 +36,7 @@ interface FileSearchProps {
   onPreview?: () => void;
 }
 
-export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: FileSearchProps) {
+export function FileSearch({ connected, fileSend, currentPath, focusedIndex, onPreview }: FileSearchProps) {
   const searchMode = useFileStore((s) => s.searchMode);
   const searchQuery = useFileStore((s) => s.searchQuery);
   const searchResults = useFileStore((s) => s.searchResults);
@@ -33,73 +44,66 @@ export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: F
   const store = useFileStore;
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const searchGenerationRef = useRef(0);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // The search the results are for: the list is empty while the next one waits to run.
-  const key = `${currentPath}\n${searchMode}\n${searchQuery}`;
-  const [searched, setSearched] = useState<string | null>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [status, setStatus] = useState<SearchStatus>('idle');
 
   useEffect(() => {
-    setTimeout(() => inputRef.current?.focus(), 0);
+    const timer = setTimeout(() => inputRef.current?.focus(), 0);
+    return () => clearTimeout(timer);
   }, []);
 
-  useEffect(() => {
-    const generation = ++searchGenerationRef.current;
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    setError(null);
-    if (!searchQuery.trim()) {
-      store.getState().setSearchResults([]);
-      store.getState().setContentSearchResults([]);
-      setIsLoading(false);
+  useLayoutEffect(() => {
+    setStatus('idle');
+    if (!searchQuery.trim()) return;
+    if (!connected) {
+      setStatus('disconnected');
       return;
     }
-    if (searchMode === 'files') {
-      store.getState().setSearchResults([]);
-    } else {
-      store.getState().setContentSearchResults([]);
-    }
-    debounceRef.current = setTimeout(async () => {
-      if (generation !== searchGenerationRef.current) return;
-      setIsLoading(true);
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setStatus('loading');
+      const request = { query: searchQuery, path: '.', root: currentPath };
       try {
         if (searchMode === 'files') {
           const send = async (payload: Record<string, unknown>) =>
             (await fileSend('search_files', payload)).payload as unknown as FileSearchResponse;
-          const current = () => generation === searchGenerationRef.current;
-          const payload = await searchFiles(send, { query: searchQuery, path: '.', root: currentPath }, (fresh) =>
-            fresh.then(
-              (response) => current() && store.getState().setSearchResults(response.results ?? []),
-              () => {},
-            ),
-          );
-          if (current()) store.getState().setSearchResults(payload.results ?? []);
+          let refresh: Promise<FileSearchResponse> | undefined;
+          const response = await searchFiles(send, request, (fresh) => {
+            refresh = fresh;
+          });
+          if (!cancelled) store.setState({ searchResults: response.results });
+          const fresh = await refresh;
+          if (cancelled) return;
+          if (fresh) store.setState({ searchResults: fresh.results });
+          setStatus('complete');
         } else {
-          const resp = await fileSend('search_content', { query: searchQuery, path: '.', root: currentPath });
-          const payload = resp.payload as { results: SearchResult[] };
-          if (generation === searchGenerationRef.current) {
-            store.getState().setContentSearchResults(payload.results ?? []);
-          }
+          const resp = await fileSend('search_content', request);
+          if (cancelled) return;
+          const payload = resp.payload as unknown as ContentSearchResponse;
+          store.setState({ contentSearchResults: payload.results });
+          setStatus(payload.partial ? 'partial' : 'complete');
         }
-      } catch (err) {
-        if (generation === searchGenerationRef.current) {
-          const message = err instanceof Error ? err.message : 'Search failed';
-          setError(message);
-          console.error('search failed:', err);
-        }
-      } finally {
-        if (generation === searchGenerationRef.current) {
-          setIsLoading(false);
-          setSearched(key);
+      } catch (error) {
+        if (cancelled) return;
+        if (error instanceof FileConnectionError) {
+          setStatus('disconnected');
+        } else if (error instanceof Error && toolGuidance.has(error.message)) {
+          setStatus({ error: error.message });
+        } else {
+          setStatus({
+            error:
+              searchMode === 'content'
+                ? 'Content search failed. Check the search pattern or try another folder.'
+                : 'File search failed. Try another folder.',
+          });
         }
       }
     }, 300);
     return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      searchGenerationRef.current += 1;
+      clearTimeout(timer);
+      cancelled = true;
     };
-  }, [key, searchQuery, searchMode, currentPath, fileSend, store]);
+  }, [connected, searchQuery, searchMode, currentPath, fileSend, store]);
 
   const resultCount = searchMode === 'files' ? searchResults.length : contentSearchResults.length;
 
@@ -115,12 +119,6 @@ export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: F
     const el = listRef.current?.querySelector(`[data-index="${focusedIndex}"]`);
     el?.scrollIntoView({ block: 'nearest' });
   }, [focusedIndex]);
-
-  const isEmpty =
-    !!searchQuery.trim() &&
-    !isLoading &&
-    searched === key &&
-    (searchMode === 'files' ? searchResults.length === 0 : contentSearchResults.length === 0);
 
   return (
     <VStack className="min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -140,7 +138,7 @@ export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: F
             placeholder={searchMode === 'files' ? 'Search files…' : 'Search content…'}
             controlClassName="min-w-0 flex-1"
           />
-          {isLoading && <Spinner size="sm" aria-label="Searching" />}
+          {status === 'loading' && <Spinner size="sm" aria-label="Searching" />}
         </HStack>
         <SegmentedControl
           label="Search mode"
@@ -155,6 +153,21 @@ export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: F
         </SegmentedControl>
       </VStack>
 
+      {status === 'partial' && (
+        <div role="status" className="btm-sans flex-none px-2 py-1 text-yellow-vivid">
+          Partial results. Some files or folders couldn’t be read.
+        </div>
+      )}
+      {status === 'disconnected' && (
+        <div role="status" className="btm-sans flex-none px-2 py-1 text-yellow-vivid">
+          Connection lost. Search will retry after reconnecting.
+        </div>
+      )}
+      {typeof status === 'object' && resultCount > 0 && (
+        <div role="status" className="btm-sans flex-none px-2 py-1 text-yellow-vivid">
+          Couldn’t refresh. Showing earlier matches for this search.
+        </div>
+      )}
       <ScrollableArea
         label="Search results"
         axis="block"
@@ -162,6 +175,7 @@ export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: F
         className="min-w-0 flex-1 overflow-auto"
       >
         <div
+          className="flex min-h-full flex-col"
           ref={listRef}
           onClick={(event) => {
             const row = (event.target as Element).closest<HTMLElement>('[data-index]');
@@ -184,8 +198,11 @@ export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: F
                 focused={i === focusedIndex}
               />
             ))}
-          {error && <Placeholder isError>{error}</Placeholder>}
-          {!error && isEmpty && (
+          {typeof status === 'object' && !resultCount && <Placeholder isError>{status.error}</Placeholder>}
+          {status === 'partial' && !resultCount && (
+            <Placeholder>No matches for “{searchQuery.trim()}” in the files that could be read.</Placeholder>
+          )}
+          {status === 'complete' && !resultCount && (
             <Placeholder>
               {searchMode === 'files' ? 'No files match' : 'No file contains'} “{searchQuery.trim()}”.
             </Placeholder>

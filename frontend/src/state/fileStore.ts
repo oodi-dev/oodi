@@ -86,8 +86,6 @@ interface FileStore {
   setPendingRename: (rename: { path: string; name: string } | null) => void;
   setSearchMode: (mode: SearchMode) => void;
   setSearchQuery: (query: string) => void;
-  setSearchResults: (results: FileSearchResult[]) => void;
-  setContentSearchResults: (results: SearchResult[]) => void;
   setIsGitMode: (mode: boolean) => void;
   setGitView: (view: GitView) => void;
   setGitStatus: (status: GitStatusResult | null) => void;
@@ -97,7 +95,12 @@ interface FileStore {
   setGitFocusedIndex: (index: number) => void;
   setGitLogFocusedIndex: (index: number) => void;
   toggleGitSection: (section: string) => void;
-  reset: () => void;
+  closeBrowser: () => void;
+}
+
+// Invalidate rows (including Enter and preview targets) with the query.
+function clearResults() {
+  return { searchResults: [], contentSearchResults: [], focusedIndex: 0 };
 }
 
 export const useFileStore = create<FileStore>((set, get) => ({
@@ -139,7 +142,9 @@ export const useFileStore = create<FileStore>((set, get) => ({
   setDirectoryTree: (tree) => set({ directoryTree: tree }),
   setSelectedDirectory: (path) => set({ selectedDirectory: path }),
   setTreeDepth: (depth) => set({ treeDepth: depth }),
-  setCurrentPath: (path) => set({ currentPath: path }),
+  setCurrentPath: (path) => {
+    if (path !== get().currentPath) set({ currentPath: path, ...clearResults() });
+  },
   setEntries: (entries) => set({ entries, focusedIndex: 0 }),
   setSelectedFile: (path) => set({ selectedFile: path }),
   setFileContent: (content) => set({ fileContent: content }),
@@ -162,10 +167,13 @@ export const useFileStore = create<FileStore>((set, get) => ({
   clearSelection: () => set({ selectedPaths: new Set() }),
   setYankRegister: (register) => set({ yankRegister: register }),
   setPendingRename: (rename) => set({ pendingRename: rename }),
-  setSearchMode: (mode) => set({ searchMode: mode }),
-  setSearchQuery: (query) => set({ searchQuery: query }),
-  setSearchResults: (results) => set({ searchResults: results }),
-  setContentSearchResults: (results) => set({ contentSearchResults: results }),
+  setSearchMode: (mode) => {
+    if (mode !== get().searchMode)
+      set({ searchMode: mode, searchQuery: mode === 'off' ? '' : get().searchQuery, ...clearResults() });
+  },
+  setSearchQuery: (query) => {
+    if (query !== get().searchQuery) set({ searchQuery: query, ...clearResults() });
+  },
   setIsGitMode: (mode) => set({ isGitMode: mode }),
   setGitView: (view) => set({ gitView: view }),
   setGitStatus: (status) => set({ gitStatus: status }),
@@ -184,7 +192,7 @@ export const useFileStore = create<FileStore>((set, get) => ({
     else sections.add(section);
     set({ gitExpandedSections: sections });
   },
-  reset: () =>
+  closeBrowser: () =>
     set({
       currentPath: '/',
       entries: [],
@@ -199,7 +207,7 @@ export const useFileStore = create<FileStore>((set, get) => ({
       selectedDirectory: null,
       treeDepth: 1,
       selectedPaths: new Set(),
-      yankRegister: null,
+      previewFullscreen: false,
       pendingRename: null,
       searchMode: 'off',
       searchQuery: '',
