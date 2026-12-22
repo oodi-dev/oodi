@@ -16,6 +16,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Settings shows pending edits, separates browser choices from temporary
+  server changes and file writes, and asks before discarding edits or
+  resetting overrides. Notifications shows when the browser blocks alerts
+  ([#567](https://github.com/oodi-dev/oodi/pull/567)).
 - **New epic** stays in the Epics header. Find **Docs**, **Planner**, and
   **New task** under the selected epic's title on every tab
   ([#564](https://github.com/oodi-dev/oodi/pull/564)).
@@ -50,10 +54,17 @@ actions, saved state, and API types can change in any release.
 - Connect and team sign-in keep the passkey button disabled until it can
   respond to the first click, tap or keypress
   ([#583](https://github.com/oodi-dev/oodi/pull/583)).
+- **Files** explains why a folder won’t open, identifies the directory still
+  on screen and offers **Retry**. Content searches keep matches with a warning
+  when some files are unreadable. Long queries wrap in empty results
+  ([#575](https://github.com/oodi-dev/oodi/pull/575)).
 - Short sidebars leave more room for **Recent**. Landscape phone drawers
   show Recent beside the page links. Opening the drawer no longer triggers
   footer tooltips, and page hints work after dismissing the drawer
   ([#573](https://github.com/oodi-dev/oodi/pull/573)).
+- Switching to the terminal hides the chat’s scroll button immediately.
+  Returning to chat keeps your place and the **New messages** indicator
+  ([#570](https://github.com/oodi-dev/oodi/pull/570)).
 - Retry a lost connection without reloading or losing edits. About lets you
   retry failed update checks. **Show error** includes the server config path
   when available and explains how to retry loading it
@@ -80,6 +91,10 @@ actions, saved state, and API types can change in any release.
 - Tasks show pending agent requests alongside report readiness. **Go to agent**
   takes you to the request, and **Accept** asks before closing it unanswered
   ([#552](https://github.com/oodi-dev/oodi/pull/552)).
+- **Go to** and `oodi pick` mark the keyboard selection even when the pointer
+  rests on another row. **Recent windows** separates each shortcut from its
+  `session:window` label
+  ([#562](https://github.com/oodi-dev/oodi/pull/562)).
 
 ## [0.0.261] - 2026-12-21
 

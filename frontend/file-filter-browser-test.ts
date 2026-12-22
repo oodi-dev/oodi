@@ -1,9 +1,11 @@
+// browser-test-stack: missing-home
 /** No matches in the file filter and searches show no stale preview, and recover. */
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import type { Locator } from 'playwright';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
+import { launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -11,6 +13,9 @@ assert(token, 'OODI_AUTH_TOKEN is required');
 const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'oodi-file-filter-')));
 for (const name of ['alpha', 'beta', 'gamma']) writeFileSync(join(dir, `${name}.txt`), `${name} body\n`);
+const locked = join(dir, 'zz-locked');
+mkdirSync(locked);
+writeFileSync(join(locked, 'unlocked.txt'), 'readable');
 mkdirSync(join(dir, 'zz-empty'));
 mkdirSync(join(dir, 'zz-hidden'));
 writeFileSync(join(dir, 'zz-hidden', '.env'), 'X=1\n');
@@ -25,7 +30,7 @@ const session = await created.json();
 
 const browser = await launchBrowser();
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const actions: [string, string][] = [];
@@ -140,6 +145,176 @@ try {
     assert.equal(await input.inputValue(), query);
   };
 
+  const warning = page.getByRole('status').filter({ hasText: 'Partial results' });
+  const alert = page.getByRole('alert').filter({ hasText: 'Can’t open' });
+  const retry = page.getByRole('button', { name: 'Retry', exact: true });
+  const content = page.getByPlaceholder('Search content…');
+  const matches = page.getByRole('group', { name: 'Search results' });
+  const longQuery = 'x'.repeat(200);
+  const checkWrap = async (message: Locator) => {
+    await message.waitFor();
+    await settled(page);
+    const size = await message.evaluate((element) => {
+      const panel = element.closest('[data-preview-viewport]')!;
+      const box = element.getBoundingClientRect();
+      const bounds = panel.getBoundingClientRect();
+      return {
+        width: box.width,
+        height: box.height,
+        panel: bounds.width,
+        fits:
+          box.left >= bounds.left - 1 && box.right <= bounds.right + 1 && panel.scrollWidth <= panel.clientWidth + 1,
+      };
+    });
+    assert(size.fits && size.height > 40, JSON.stringify(size));
+    console.log('200-character miss', size);
+  };
+
+  await step('long misses wrap in the filter and both search modes', async () => {
+    await page.keyboard.press('/');
+    await page.keyboard.type(longQuery);
+    await checkWrap(list.getByText(`No files match “${longQuery}”.`));
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('f');
+    await page.getByPlaceholder('Search files…').fill(longQuery);
+    await checkWrap(matches.getByText(`No files match “${longQuery}”.`));
+    await page.keyboard.press('Tab');
+    await checkWrap(matches.getByText(`No file contains “${longQuery}”.`));
+    await page.keyboard.press('Escape');
+  });
+
+  await step('a missing Home keeps the current listing and preview until retry succeeds', async () => {
+    await focus('beta.txt');
+    await previewShows('beta body');
+    await page.keyboard.press('~');
+    await alert.filter({ hasText: 'Can’t open Home. Folder not found.' }).waitFor();
+    assert((await alert.innerText()).includes(`Still showing ${dir}.`));
+    assert.match((await focusedRow())!, /beta.txt/);
+    await previewShows('beta body');
+    const home = join(process.env.OODI_TEST_CONFIG_HOME!, '..', 'account');
+    assert(!(await alert.innerText()).includes(home));
+    mkdirSync(home);
+    writeFileSync(join(home, 'home.txt'), 'test home');
+    await retry.press('Enter');
+    await list.getByText('home.txt').waitFor();
+    assert.equal(await alert.count(), 0);
+    await page.keyboard.press('q');
+    await list.waitFor({ state: 'hidden' });
+    await settled(page);
+  });
+
+  await step('a missing starting directory has no stale or empty listing', async () => {
+    const missing = join(dir, 'missing');
+    await page.evaluate(async (path) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const state = useStore.getState();
+      state.setFileBrowserOpen(true, path, [...state.terminals.keys()][0], 'files');
+    }, missing);
+    await alert.filter({ hasText: 'Folder not found' }).waitFor();
+    const dialog = page.getByRole('dialog', { name: 'Files' });
+    assert.doesNotMatch(await dialog.innerText(), /Still showing|Empty directory|home\.txt/);
+    await page.keyboard.press('h');
+    await list.getByText('beta.txt').waitFor();
+    assert.equal(await alert.count(), 0);
+    await page.keyboard.press('q');
+    await list.waitFor({ state: 'hidden' });
+    await settled(page);
+  });
+
+  await step('permission errors retain list focus and recover without closing Files', async () => {
+    chmodSync(locked, 0);
+    await openFiles();
+    await focus('zz-locked');
+    await previewShows('Permission denied');
+    await page.keyboard.press('l');
+    await alert.filter({ hasText: 'Permission denied' }).waitFor();
+    const message = await alert.innerText();
+    assert(message.includes('zz-locked') && message.includes(`Still showing ${dir}.`));
+    assert.doesNotMatch(message, /os error/);
+    assert.match((await focusedRow())!, /zz-locked/);
+    await retry.focus();
+    await page.keyboard.press('j');
+    await previewShows('alpha body');
+    assert.equal(await retry.evaluate((el) => el === document.activeElement), false);
+    await retry.focus();
+    await page.keyboard.press('/');
+    await alert.waitFor({ state: 'hidden' });
+    await page.keyboard.type('gam');
+    await previewShows('gamma body');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('k');
+    await previewShows('beta body');
+    await page.keyboard.press('k');
+    await previewShows('alpha body');
+    // Reading names is insufficient when every metadata lookup fails.
+    chmodSync(locked, 0o400);
+    await page.keyboard.press('k');
+    await previewShows('Permission denied', ['Empty directory']);
+    await page.keyboard.press('l');
+    await list.getByText('zz-locked').waitFor();
+    assert.match(await alert.innerText(), /Permission denied/);
+    assert.match((await focusedRow())!, /zz-locked/);
+    chmodSync(locked, 0o700);
+    await page.keyboard.press('l');
+    await list.getByText('unlocked.txt').waitFor();
+    assert.equal(await alert.count(), 0);
+    await page.keyboard.press('h');
+    await list.getByText('beta.txt').waitFor();
+  });
+
+  await step('a deeper preview keeps readable siblings of an inaccessible folder', async () => {
+    const blocked = join(locked, 'blocked-child');
+    const readable = join(locked, 'readable-child');
+    mkdirSync(blocked);
+    mkdirSync(readable);
+    writeFileSync(join(readable, 'nested.txt'), 'nested');
+    chmodSync(blocked, 0);
+    try {
+      await focus('zz-locked');
+      await page.keyboard.press('Control+n');
+      await previewShows('nested.txt', ['Permission denied']);
+      await previewShows('blocked-child');
+      await previewShows('unlocked.txt');
+      await page.keyboard.press('Control+p');
+      await previewShows('blocked-child', ['nested.txt']);
+    } finally {
+      chmodSync(blocked, 0o700);
+    }
+  });
+
+  await step('partial matches, partial misses and invalid patterns stay distinct', async () => {
+    chmodSync(locked, 0);
+    await page.keyboard.press('s');
+    await content.fill('gamma body');
+    await warning.waitFor();
+    await matches.getByText('gamma body').waitFor();
+    await previewShows('gamma body');
+    await expectHints(...navigation, 'enter: open at line', insert, ...contentSearch);
+    await content.fill('absent');
+    await matches.getByText('No matches for “absent” in the files that could be read.').waitFor();
+    await warning.waitFor();
+    await neutral();
+    assert.doesNotMatch(await matches.innerText(), /Content search failed|No file contains|gamma/);
+    await expectHints(...contentSearch);
+    await content.fill('[');
+    const failed = matches.getByText(/Content search failed/);
+    await failed.waitFor();
+    assert.equal(await warning.count(), 0);
+    assert.doesNotMatch(await matches.innerText(), /No matches|ripgrep|exit status|gamma/);
+    chmodSync(locked, 0o700);
+    await content.fill('');
+    await matches.getByText('Type to search').waitFor();
+    await content.fill('alpha body');
+    await previewShows('alpha body');
+    assert.equal(await warning.count(), 0);
+    assert.equal(await failed.count(), 0);
+    await page.keyboard.press('Escape');
+    await list.getByText('beta.txt').waitFor();
+  });
+
+  await focus('beta.txt');
+  await previewShows('beta body');
+
   const pressWithoutMatch = async (key: string) => {
     assert.match((await focusedRow()) ?? '', /beta\.txt/);
     await page.keyboard.press('/');
@@ -225,6 +400,7 @@ try {
 
   await step('a real empty folder still says so', async () => {
     await focus('zz-empty');
+    await previewShows('Empty directory', ['No visible entries']);
     await page.keyboard.press('l');
     await list.getByText('Empty directory. Press a to add a file.').waitFor();
     assert.equal(await list.getByText(/match/).count(), 0);
@@ -234,12 +410,139 @@ try {
   await step('a folder of dotfiles says how to show them', async () => {
     await page.keyboard.press('h');
     await focus('zz-hidden');
+    await previewShows('No visible entries', ['Empty directory']);
     await page.keyboard.press('l');
     await list.getByText('Only dotfiles here. Press . to show them.').waitFor();
     await page.keyboard.press('.');
     await list.getByText('.env').waitFor();
     await page.keyboard.press('.');
     await list.getByText('Only dotfiles here. Press . to show them.').waitFor();
+  });
+
+  await step('touch search wraps and ignores a late partial result', async () => {
+    const touch = await browser.newPage({
+      hasTouch: true,
+      viewport: { width: 390, height: 844 },
+      colorScheme: 'light',
+    });
+    let release: (() => void) | undefined;
+    let partial = false;
+    let attempts = 0;
+    const install = 'File search needs fd (`winget install sharkdp.fd`)';
+    await touch.routeWebSocket(/\/ws\/files$/, (socket) => {
+      const server = socket.connectToServer();
+      let heldId: string | undefined;
+      socket.onMessage((message) => {
+        const { id, type, payload } = JSON.parse(message.toString());
+        if (type === 'search_files' && payload.query === 'missing-fd') {
+          socket.send(JSON.stringify({ type: 'error', id, payload: { message: install } }));
+          return;
+        }
+        if (type === 'search_content' && payload.query === 'alpha body' && ++attempts === 1) {
+          void socket.close();
+          return;
+        }
+        if (type === 'search_content' && payload.query === 'gamma body') heldId = id;
+        server.send(message);
+      });
+      server.onMessage((message) => {
+        const { id } = JSON.parse(message.toString());
+        if (heldId && id === heldId) {
+          partial = JSON.parse(message.toString()).payload.partial;
+          release = () => socket.send(message);
+        } else socket.send(message);
+      });
+    });
+    touch.on('pageerror', (error) => errors.push(error.message));
+    await touch.goto(`${url}/s/${encodeURIComponent(session.name)}`);
+    await touch.getByLabel('Access token').fill(token);
+    const button = (name: string) => touch.getByRole('button', { name, exact: true });
+    await button('Connect').tap();
+    await touch.locator('[data-pane-terminal]').first().tap();
+    await settled(touch);
+    chmodSync(locked, 0);
+    await touch.keyboard.press('Control+a');
+    await touch.keyboard.press('f');
+    await touch.getByRole('group', { name: 'Files', exact: true }).getByText('zz-locked').tap();
+    const denied = touch.getByRole('alert').filter({ hasText: 'Permission denied' });
+    await denied.waitFor();
+    for (const [width, height] of [
+      [320, 280],
+      [844, 390],
+      [390, 844],
+    ]) {
+      await touch.setViewportSize({ width, height });
+      await settled(touch);
+      const size = await denied.evaluate((el) => {
+        const paths = Array.from(el.querySelectorAll('bdi'));
+        return {
+          height: el.clientHeight,
+          scroll: el.scrollHeight,
+          endsVisible:
+            paths.length === 2 &&
+            paths.every((path) => {
+              const box = path.getBoundingClientRect();
+              const viewport = path.parentElement!.getBoundingClientRect();
+              return viewport.width >= 80 && box.right <= viewport.right + 1 && box.right > viewport.left;
+            }),
+        };
+      });
+      console.log('folder alert', width, size);
+      assert(size.scroll <= size.height + 1 && size.endsVisible, JSON.stringify(size));
+    }
+    const retrySize = await button('Retry').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        height: r.height,
+        width: r.width,
+        hit: el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),
+      };
+    });
+    assert(retrySize.hit && retrySize.height >= 44, JSON.stringify(retrySize));
+    console.log('touch retry', retrySize);
+    chmodSync(locked, 0o700);
+    await button('Retry').tap();
+    const files = touch.getByRole('group', { name: 'Files', exact: true });
+    await files.getByText('unlocked.txt').waitFor();
+    await touch.keyboard.press('h');
+    await files.getByText('zz-locked').waitFor();
+    await button('Search').tap();
+    const input = touch.getByPlaceholder('Search files…');
+    await input.fill(longQuery);
+    const results = touch.getByRole('group', { name: 'Search results' });
+    await results.getByText(`No files match “${longQuery}”.`).waitFor();
+    assert(await results.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await input.fill('missing-fd');
+    await results.getByText(install).waitFor();
+    await input.fill('');
+    await input.press('Tab');
+    const search = touch.getByPlaceholder('Search content…');
+    chmodSync(locked, 0);
+    await search.fill('gamma body');
+    const sendLate = await poll(() => release);
+    chmodSync(locked, 0o700);
+    await search.fill('beta body');
+    await results.getByText('beta body').waitFor();
+    assert(partial);
+    sendLate();
+    await settled(touch);
+    assert.equal(await touch.getByText(/Partial results/).count(), 0);
+    assert.equal(await results.getByText('gamma body').count(), 0);
+    await results.getByText('beta body').tap();
+    await touch.locator('.file-preview-content').getByText('beta body').waitFor();
+    await button('Back to list').tap();
+
+    await search.fill('alpha body');
+    const disconnected = touch.getByRole('status').filter({ hasText: 'Connection lost.' });
+    await disconnected.waitFor();
+    assert.equal(await search.inputValue(), 'alpha body');
+    assert.doesNotMatch(await results.innerText(), /Content search failed|beta body/);
+    await results.getByText('alpha body').waitFor();
+    assert.equal(attempts, 2);
+    assert.equal(await disconnected.count(), 0);
+    await button('Exit search').tap();
+    await files.getByText('beta.txt').waitFor();
+    await touch.close();
   });
 
   await step('Ctrl+Enter inserts the focused match and Enter opens a matching file', async () => {
@@ -271,5 +574,6 @@ try {
 } finally {
   await browser.close();
   await fetch(`${url}/api/sessions/${session.id}`, { method: 'DELETE', headers }).catch(() => {});
+  chmodSync(locked, 0o700);
   rmSync(dir, { recursive: true, force: true });
 }

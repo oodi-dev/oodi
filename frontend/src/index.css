@@ -22,6 +22,17 @@
   }
 }
 
+/* Keep the keyboard cursor distinct from pointer hover and multi-pick marks. */
+[role="option"][data-highlighted]:has([data-go-to-row]),
+.btm-pick-current {
+  box-shadow: inset 3px 0 var(--color-text-primary);
+
+  @media (forced-colors: active) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 /* Code-like chrome (paths, keys, stats, Neovim) stays on the terminal font and
    weight; the remaps reach Astryx components that set body font or weight. */
 .btm-mono {
@@ -108,6 +119,13 @@
 }
 [data-chat-scroller] .astryx-chat-layout-scroll-button:not([inert]) {
   pointer-events: auto;
+}
+/* Astryx explicitly shows the pill and fades it out. Hide it with the pane
+   immediately, keeping the dock height and unread tracking intact. */
+[data-chat-pane][inert] .astryx-chat-layout-scroll-button {
+  visibility: hidden;
+  transition: none;
+  pointer-events: none;
 }
 [data-chat-has-requests] [data-chat-dock] {
   display: flex;

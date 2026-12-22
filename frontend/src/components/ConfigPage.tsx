@@ -1,6 +1,8 @@
 import {
   Fragment,
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -50,8 +52,10 @@ import {
 import { useStore } from '../state/store';
 import { actionAvailable } from '../lib/actionAvailable';
 import { ConnectSettings, ConnectSetup } from './ConnectSettings';
-import { AccountSettings, MembersSettings } from './TeamSettings';
+import { AccountSettings, MembersSettings, useAccountForm } from './TeamSettings';
 import { useTeamMe } from '../hooks/useTeamMe';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
@@ -73,7 +77,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Layout, LayoutContent, LayoutFooter, LayoutHeader, HStack, VStack } from '@astryxdesign/core/Layout';
 import { KeyCap } from './KeyHint';
-import { dialogSize } from '../lib/dialogSize';
+import { dialogSize, useAlertWidth } from '../lib/dialogSize';
 import { NARROW_QUERY, TOUCH_QUERY, plainTextInput } from '../lib/touch';
 import { actionLabel } from '../lib/actionLabel';
 import { keyRows, recordedKey, takenNote } from '../lib/keyEditor';
@@ -86,6 +90,12 @@ interface Props {
   send: (message: ClientMessage) => void;
   /** Resolves with the command's error, or null. */
   request: (message: ClientMessage) => Promise<string | null>;
+}
+
+/** Actions that leave Settings can reuse the prompt or warn in their own confirmation. */
+export interface SettingsExit {
+  requestClose: (proceed: () => void, label: string) => void;
+  warning: string;
 }
 
 type Draft = {
@@ -343,6 +353,7 @@ const SETTINGS_TABS = Object.keys(TAB_LABELS) as SettingsTab[];
 /** The settings tabs plus the generated config file, which search skips. */
 type SettingsView = SettingsTab | 'file';
 const VIEWS: SettingsView[] = [...SETTINGS_TABS, 'file'];
+const isConfigView = (view: SettingsView) => view !== 'account' && view !== 'members' && view !== 'connect';
 const VIEW_LABELS: Record<SettingsView, string> = { ...TAB_LABELS, file: 'Config file' };
 
 /**
@@ -594,12 +605,50 @@ function KeyBindField({
   );
 }
 
+function NotificationStatus({ enabled }: { enabled: boolean }) {
+  const permission = () => (typeof Notification === 'undefined' ? ('unsupported' as const) : Notification.permission);
+  const [status, setStatus] = useState(permission);
+  useEffect(() => {
+    const refresh = () => setStatus(permission());
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, []);
+  const preference = enabled ? '' : ' The server preference is off.';
+  if (status === 'denied')
+    return (
+      <Banner
+        status="warning"
+        title="OS notifications are off in this browser"
+        description={`This site is blocked. Allow notifications in your browser’s site settings.${preference}`}
+      />
+    );
+  if (status === 'unsupported')
+    return <Text color="secondary">OS notifications are off. This browser does not support them.{preference}</Text>;
+  if (status === 'default')
+    return (
+      <HStack gap={2} vAlign="center">
+        <Text color="secondary">OS notifications are off. This browser needs permission.{preference}</Text>
+        <Button label="Allow" onClick={() => void Notification.requestPermission().then(setStatus)} />
+      </HStack>
+    );
+  return (
+    <Text color="secondary">
+      {enabled
+        ? 'OS notifications are on in this browser when oodi is in the background.'
+        : 'This browser allows notifications. The server preference is off.'}
+    </Text>
+  );
+}
+
 export function ConfigPage({ config, send, request }: Props) {
   const isNarrow = useMediaQuery(NARROW_QUERY);
   const [tab, setTab] = useState<SettingsView>(() => useStore.getState().settingsTab ?? 'general');
   const connect = useStore((state) => state.connect);
   // Team mode: Account for members, Members for admins.
   const me = useTeamMe();
+  const account = useAccountForm();
+  const alertWidth = useAlertWidth();
+  const [confirm, setConfirm] = useState<{ discard: () => void; label: string } | 'reset' | null>(null);
   const setConfigPreview = useStore((state) => state.setConfigPreview);
   const setSettingsOpen = useStore((state) => state.setSettingsOpen);
   const team = !!config.team_url;
@@ -608,15 +657,17 @@ export function ConfigPage({ config, send, request }: Props) {
   const updateDisplay = useStore((state) => state.updateDisplay);
   // Live defaults and edits from other tabs fill every untouched field.
   const [edits, setEdits] = useState<Partial<Draft>>({});
+  const initial = useMemo(() => initialDraft(config), [config]);
+  const requestedWeight = team ? (preferences.font_weight ?? getTerminalFontWeight(serverConfig)) : initial.fontWeight;
   const draft = useMemo(() => {
-    const values = { ...initialDraft(config), ...edits };
-    if (team && (edits.fontFamily !== undefined || edits.fontWeight !== undefined)) {
+    const values = { ...initial, ...edits };
+    if (edits.fontFamily !== undefined || edits.fontWeight !== undefined) {
       const { min, max } = getFontWeightRange(config.fonts, values.fontFamily);
-      const weight = edits.fontWeight ?? preferences.font_weight ?? getTerminalFontWeight(serverConfig);
+      const weight = edits.fontWeight ?? requestedWeight;
       values.fontWeight = Math.min(max, Math.max(min, weight));
     }
     return values;
-  }, [config, edits, team, preferences, serverConfig]);
+  }, [config, initial, edits, requestedWeight]);
   const dirty = useMemo(() => new Set(Object.keys(edits) as DraftKey[]), [edits]);
   const [customShell, setCustomShell] = useState(false);
   const [customFont, setCustomFont] = useState(false);
@@ -628,11 +679,14 @@ export function ConfigPage({ config, send, request }: Props) {
   const searchRef = useRef<HTMLInputElement | null>(null);
   const resultsRef = useRef<HTMLElement>(null);
   const [fileFormat, setFileFormat] = useState<FileFormat>(storedFileFormat);
-  // Save the requested weight even if a live family change limits the preview.
-  const { shared, personal } = useMemo(
-    () => splitDisplayUpdate(toConfigUpdate(edits, dirty), team),
-    [edits, dirty, team],
-  );
+  const { shared, personal } = useMemo(() => {
+    const update = toConfigUpdate(edits, dirty);
+    // Browser preferences retain the requested weight. Server writes use the preview.
+    if (!team && (dirty.has('fontWeight') || draft.fontWeight !== initial.fontWeight)) {
+      update.font_weight = draft.fontWeight;
+    }
+    return splitDisplayUpdate(update, team);
+  }, [edits, dirty, team, draft.fontWeight, initial.fontWeight]);
   const hasPersonal = Object.keys(personal).length > 0;
   const hasShared = Object.keys(shared).length > 0;
   // What Save would write, so it keeps settings the dialog doesn't show.
@@ -716,15 +770,17 @@ export function ConfigPage({ config, send, request }: Props) {
   }, [previewConfig, setConfigPreview]);
   useEffect(() => () => setConfigPreview(null), [setConfigPreview]);
 
-  useEffect(() => {
-    if (team) return;
-    setEdits({});
-    setCustomShell(false);
-    setCustomFont(false);
-  }, [config, team]);
-
   const update = <K extends DraftKey>(key: K, value: Draft[K]) => {
-    setEdits((current) => ({ ...current, [key]: value }));
+    setEdits((current) => {
+      const next = { ...current };
+      if (
+        value === (key === 'fontWeight' ? requestedWeight : initial[key]) ||
+        (key === 'wallpaperShaders' && JSON.stringify(value) === JSON.stringify(initial[key]))
+      ) {
+        delete next[key];
+      } else next[key] = value;
+      return next;
+    });
   };
 
   const knownShell = draft.shell === '' || config.shells.some((shell) => shell.command === draft.shell);
@@ -736,16 +792,15 @@ export function ConfigPage({ config, send, request }: Props) {
 
   const chooseFont = (value: string) => {
     setCustomFont(value === FONT_CUSTOM);
-    if (value === FONT_CUSTOM) return;
-    const { min, max } = getFontWeightRange(config.fonts, value);
-    update('fontFamily', value);
-    if (!team) update('fontWeight', Math.min(max, Math.max(min, draft.fontWeight)));
+    if (value !== FONT_CUSTOM) update('fontFamily', value);
   };
 
   const prefixInvalid = dirty.has('prefix') && draft.prefix.trim() !== '' ? prefixError(draft.prefix) : null;
 
-  const [saving, setSaving] = useState(false);
-  const canSave = !prefixInvalid && !fontInvalid && (hasShared || (!hasPersonal && config.has_overrides));
+  const [submitting, setSubmitting] = useState<'apply' | 'save' | 'reset' | null>(null);
+  const saving = submitting !== null || account.busy === 'save';
+  const invalid = !!prefixInvalid || !!fontInvalid;
+  const showSave = hasShared || (!hasPersonal && config.has_overrides);
   const applyLabel = !team
     ? 'Apply'
     : !hasPersonal
@@ -753,34 +808,36 @@ export function ConfigPage({ config, send, request }: Props) {
       : hasShared
         ? 'Apply to browser and team'
         : 'Apply to browser';
-  const apply = async () => {
-    if (saving || prefixInvalid || fontInvalid || !dirty.size) return;
-    if (hasShared) {
-      if (team) {
-        setSaving(true);
-        const error = await request({ type: 'update_config', update: shared });
-        setSaving(false);
-        if (error) return;
-      } else send({ type: 'update_config', update: shared });
-      useStore.getState().showToast(team ? 'Shared settings applied until restart or reload' : 'Applied until restart');
+
+  // Commit browser choices only after the server accepts the shared part.
+  const submit = async (action: 'apply' | 'save') => {
+    if (saving || invalid || (action === 'save' ? !showSave : !dirty.size)) return;
+    if (action === 'save' || hasShared) {
+      setSubmitting(action);
+      const error = await request({ type: action === 'save' ? 'save_config' : 'update_config', update: shared });
+      setSubmitting(null);
+      if (error) {
+        if (action === 'save') {
+          setQuery('');
+          setTab('file');
+        }
+        return;
+      }
+      if (action === 'apply')
+        useStore
+          .getState()
+          .showToast(
+            team ? 'Shared settings applied until restart or config reload' : 'Applied until restart or config reload',
+          );
     }
     if (hasPersonal) updateDisplay(personal, send);
-    setSettingsOpen(false);
-  };
-
-  // A failed write leaves both drafts intact and opens the shared file preview.
-  const save = async () => {
-    if (saving || !canSave) return;
-    setSaving(true);
-    const error = await request({ type: 'save_config', update: shared });
-    setSaving(false);
-    if (error) {
+    if (account.changed) {
+      setEdits({});
+      setCustomShell(false);
+      setCustomFont(false);
       setQuery('');
-      setTab('file');
-    } else {
-      if (hasPersonal) updateDisplay(personal, send);
-      setSettingsOpen(false);
-    }
+      setTab('account');
+    } else setSettingsOpen(false);
   };
 
   const resetBrowser = () => {
@@ -793,14 +850,17 @@ export function ConfigPage({ config, send, request }: Props) {
     updateDisplay(null, send);
   };
 
-  const reset = () => {
-    send({ type: 'reset_config' });
-    if (!team) setEdits({});
-    useStore
-      .getState()
-      .showToast(
-        team ? 'Shared settings reset to config.toml and defaults' : 'Settings reset to config.toml and defaults',
-      );
+  const resetLabel = team ? 'Reset shared settings' : 'Reset temporary settings';
+  useEffect(() => {
+    if (confirm === 'reset' && !config.has_overrides) setConfirm(null);
+  }, [confirm, config.has_overrides]);
+  const reset = async () => {
+    if (saving || !config.has_overrides) return;
+    setSubmitting('reset');
+    const error = await request({ type: 'reset_config' });
+    setSubmitting(null);
+    setConfirm(null);
+    if (!error) useStore.getState().showToast('Temporary settings cleared');
   };
 
   const { min: weightMin, max: weightMax } = getFontWeightRange(config.fonts, draft.fontFamily);
@@ -812,10 +872,35 @@ export function ConfigPage({ config, send, request }: Props) {
     pageKeys: { ...config.page_keys, ...draft.pageKeyOverrides },
   }).filter((row) => actionAvailable(row.action, config));
 
-  const goBack = () => setSettingsOpen(false);
-  const [osPermission, setOsPermission] = useState<NotificationPermission | 'unsupported'>(() =>
-    typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
+  const pendingCount = [...dirty].reduce(
+    (count, field) =>
+      count + (field === 'keyOverrides' || field === 'pageKeyOverrides' ? Object.keys(draft[field]).length : 1),
+    0,
   );
+  const pending = [
+    pendingCount && `${pendingCount} pending ${pendingCount === 1 ? 'change' : 'changes'}`,
+    account.changed && 'Unsaved profile',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const hasPending = !!pending;
+  const requestClose = useCallback(
+    (proceed: () => void, label = 'Discard changes') => {
+      if (saving || confirm) return;
+      if (hasPending) setConfirm({ discard: proceed, label });
+      else proceed();
+    },
+    [saving, confirm, hasPending],
+  );
+  useLayoutEffect(() => {
+    useStore.setState({ requestSettingsClose: requestClose });
+    return () => useStore.setState({ requestSettingsClose: null });
+  }, [requestClose]);
+  const goBack = () => requestClose(() => setSettingsOpen(false));
+  const exit: SettingsExit = {
+    requestClose,
+    warning: hasPending ? ' Pending changes in Settings will be lost.' : '',
+  };
 
   const toggle = (
     key: { [K in DraftKey]: Draft[K] extends boolean ? K : never }[DraftKey],
@@ -1265,7 +1350,22 @@ export function ConfigPage({ config, send, request }: Props) {
             value={row.unbound ? '' : row.key}
             note={note}
             onChange={(key) => {
-              setEdits((current) => ({ ...current, [field]: { ...current[field], [row.action]: key } }));
+              setEdits((current) => {
+                const bindings = { ...current[field] };
+                delete bindings[row.action];
+                // A different draft binding may have displaced the original key.
+                const without = { ...current, [field]: bindings };
+                const fallback = keyRows(config, {
+                  keys: { ...config.keys, ...without.keyOverrides },
+                  pageKeys: { ...config.page_keys, ...without.pageKeyOverrides },
+                }).find((item) => item.group === row.group && item.action === row.action);
+                if (key !== fallback?.key || fallback.unbound || fallback.taken.some((item) => item.key === key))
+                  bindings[row.action] = key;
+                const next = { ...current };
+                if (Object.keys(bindings).length) next[field] = bindings;
+                else delete next[field];
+                return next;
+              });
             }}
           />,
         ),
@@ -1273,42 +1373,34 @@ export function ConfigPage({ config, send, request }: Props) {
       };
     }),
     notifications: [
-      toggle('osNotifications', 'OS notifications', 'Alert while oodi is hidden or unfocused.'),
+      plainEntry(
+        'osPermission',
+        'OS notifications preference browser permission allow blocked hidden unfocused',
+        <NotificationStatus enabled={config.notifications.os} />,
+      ),
+      toggle('osNotifications', 'OS notifications preference', 'Alert while oodi is hidden or unfocused.'),
       choose('osNotificationLevel', 'Minimum level', [
         { value: 'info', label: 'Info and above' },
         { value: 'success', label: 'Success and above' },
         { value: 'attention', label: 'Attention and error' },
         { value: 'error', label: 'Errors only' },
       ]),
-      osPermission !== 'granted' &&
-        plainEntry(
-          'osPermission',
-          'OS notifications browser permission allow',
-          osPermission === 'default' ? (
-            <HStack key="permission" gap={2} vAlign="center">
-              <Text color="secondary">This browser has not allowed notifications yet.</Text>
-              <Button label="Allow" onClick={() => void Notification.requestPermission().then(setOsPermission)} />
-            </HStack>
-          ) : osPermission === 'denied' ? (
-            <Text key="permission" color="secondary">
-              Blocked; allow in site settings.
-            </Text>
-          ) : (
-            <Text key="permission" color="secondary">
-              This browser does not support notifications.
-            </Text>
-          ),
-        ),
-    ].filter(isEntry),
+    ],
     connect: [
       plainEntry(
         'connect',
         'Connect remote access relay passkeys sign in invite',
-        connect ? <ConnectSettings key="connect" status={connect} /> : <ConnectSetup key="connect" />,
+        connect ? <ConnectSettings key="connect" status={connect} exit={exit} /> : <ConnectSetup key="connect" />,
       ),
     ],
     account: me?.id
-      ? [plainEntry('account', 'Account name email passkeys sign out everywhere', <AccountSettings key="account" />)]
+      ? [
+          plainEntry(
+            'account',
+            'Account name email passkeys sign out everywhere',
+            <AccountSettings key="account" form={account} exit={exit} />,
+          ),
+        ]
       : [],
     members:
       me?.role === 'admin'
@@ -1327,7 +1419,7 @@ export function ConfigPage({ config, send, request }: Props) {
   };
 
   const scopedEntries = (value: SettingsTab, items: Entry[]) => {
-    if (!team || value === 'account' || value === 'members' || value === 'connect') return renderEntries(items);
+    if (!team || !isConfigView(value)) return renderEntries(items);
     const local = items.filter(browserEntry);
     const sharedItems = items.filter((entry) => !browserEntry(entry));
     return (
@@ -1374,6 +1466,11 @@ export function ConfigPage({ config, send, request }: Props) {
   })).filter(({ found }) => found.length > 0);
   const resultCount = results.reduce((sum, { found }) => sum + found.length, 0);
 
+  const configActions = searching ? results.some(({ tab }) => isConfigView(tab)) : isConfigView(tab);
+  const scope = team ? 'the team' : 'all tabs';
+  const serverNote = config.has_overrides
+    ? `Temporary settings affect ${scope} until restart or config reload.${showSave ? ' Save writes all overrides to config.toml.' : ''}`
+    : `Apply changes server settings for ${scope} until restart or config reload. Save writes to config.toml.`;
   const filePanel = (
     <div id="settings-file" role="tabpanel" aria-label={VIEW_LABELS.file} className="h-full min-h-0">
       <Layout
@@ -1426,7 +1523,7 @@ export function ConfigPage({ config, send, request }: Props) {
     </div>
   );
 
-  return (
+  const settings = (
     <Dialog
       isOpen
       onOpenChange={(open) => {
@@ -1453,6 +1550,14 @@ export function ConfigPage({ config, send, request }: Props) {
         header={
           <DialogHeader
             title="Settings"
+            subtitle={isNarrow && pending && <span role="status">{pending}</span>}
+            endContent={
+              !isNarrow && (
+                <Text type="supporting" role="status">
+                  {pending}
+                </Text>
+              )
+            }
             hasDivider={false}
             onOpenChange={(open) => {
               if (!open) goBack();
@@ -1512,7 +1617,7 @@ export function ConfigPage({ config, send, request }: Props) {
               showFile ? (
                 filePanel
               ) : (
-                <LayoutContent padding={6}>
+                <LayoutContent padding={6} inert={submitting !== null}>
                   {!searching && tab !== 'file' ? (
                     <VStack gap={4} id={`settings-${tab}`} role="tabpanel" aria-label={TAB_LABELS[tab]}>
                       {scopedEntries(tab, entries[tab])}
@@ -1533,51 +1638,83 @@ export function ConfigPage({ config, send, request }: Props) {
               )
             }
             footer={
-              <LayoutFooter hasDivider>
-                <HStack gap={2} wrap="wrap" hAlign="between" vAlign="center">
-                  <HStack gap={4} wrap="wrap" vAlign="center">
-                    {!team && <Button label="Reset" onClick={reset} />}
-                    {team && showFile && (
-                      <Button
-                        label="Reset shared settings"
-                        tooltip="Remove temporary overrides for everyone"
-                        onClick={reset}
-                        isDisabled={saving || !config.has_overrides}
-                      />
-                    )}
-                  </HStack>
-                  <HStack gap={2} wrap="wrap" vAlign="center">
-                    <Button label="Close" onClick={goBack} />
-                    <Button
-                      label={applyLabel}
-                      onClick={() => void apply()}
-                      isDisabled={saving || dirty.size === 0 || !!prefixInvalid || !!fontInvalid}
-                    />
-                    <Button
-                      label={
-                        !team
-                          ? 'Save'
-                          : hasPersonal && hasShared
-                            ? 'Save to browser and config.toml'
-                            : 'Save to config.toml'
-                      }
-                      variant="primary"
-                      tooltip={
-                        team
-                          ? 'Write shared settings to config.toml for everyone. Display choices stay in this browser.'
-                          : 'Write to config.toml'
-                      }
-                      onClick={() => void save()}
-                      isLoading={saving}
-                      isDisabled={!canSave}
-                    />
-                  </HStack>
-                </HStack>
-              </LayoutFooter>
+              configActions && (
+                <LayoutFooter hasDivider>
+                  <VStack gap={2}>
+                    <Text type="supporting" color="secondary">
+                      {team && (!hasShared || hasPersonal) && 'Display choices stay in this browser. '}
+                      {(!hasPersonal || hasShared || config.has_overrides) && serverNote}
+                    </Text>
+                    <HStack gap={2} wrap="wrap" hAlign="end" vAlign="center">
+                      {showFile && (
+                        <Button
+                          label={resetLabel}
+                          onClick={() => setConfirm('reset')}
+                          isDisabled={saving || !config.has_overrides}
+                        />
+                      )}
+                      <Button label="Close" onClick={goBack} isDisabled={saving} />
+                      {dirty.size > 0 && (
+                        <Button
+                          label={applyLabel}
+                          variant={showSave ? 'secondary' : 'primary'}
+                          onClick={() => void submit('apply')}
+                          isLoading={submitting === 'apply'}
+                          isDisabled={invalid || (saving && submitting !== 'apply')}
+                        />
+                      )}
+                      {showSave && (
+                        <Button
+                          label={hasPersonal ? 'Save to browser and config.toml' : 'Save to config.toml'}
+                          variant="primary"
+                          onClick={() => void submit('save')}
+                          isLoading={submitting === 'save'}
+                          isDisabled={invalid || (saving && submitting !== 'save')}
+                        />
+                      )}
+                    </HStack>
+                  </VStack>
+                </LayoutFooter>
+              )
             }
           />
         }
       />
     </Dialog>
+  );
+  return (
+    <>
+      {settings}
+      <AlertDialog
+        isOpen={!!confirm && confirm !== 'reset'}
+        onOpenChange={(open) => !open && setConfirm(null)}
+        width={alertWidth}
+        title="Discard changes?"
+        description={
+          account.changed
+            ? pendingCount
+              ? 'Your profile edits and pending settings will be lost. Previews will end.'
+              : 'Your unsaved profile edits will be lost.'
+            : 'Your pending settings will be lost and previews will end.'
+        }
+        cancelLabel="Keep editing"
+        actionLabel={confirm && confirm !== 'reset' ? confirm.label : 'Discard changes'}
+        onAction={() => {
+          if (!confirm || confirm === 'reset') return;
+          setConfirm(null);
+          confirm.discard();
+        }}
+      />
+      <AlertDialog
+        isOpen={confirm === 'reset'}
+        onOpenChange={(open) => !open && !saving && setConfirm(null)}
+        width={alertWidth}
+        title={`${resetLabel}?`}
+        description={`Remove all temporary overrides for ${team ? 'everyone on this server' : 'all tabs'} and restore the last loaded config.toml and defaults. The file${team ? ', browser choices' : ''} and pending edits stay unchanged.`}
+        actionLabel={resetLabel}
+        isActionLoading={submitting === 'reset'}
+        onAction={() => void reset()}
+      />
+    </>
   );
 }

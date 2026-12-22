@@ -231,16 +231,24 @@ try {
   assert(removedStatus === 401, `a removed passkey's browser answered ${removedStatus}`);
   await other.close();
   // A stale sign-in is asked to sign in again (the server's answer, stubbed).
+  await settings.getByRole('tab', { name: 'General' }).click();
+  await settings.getByRole('switch', { name: 'VS Code keys' }).click();
+  await settings.getByRole('tab', { name: 'Connect' }).click();
   const signOutRoute = '**/api/connect/sign-out-everywhere';
   await page.route(signOutRoute, (route) =>
     route.fulfill({ status: 403, body: 'Sign in again at /connect/login?reauth, then try again.' }),
   );
   const signOutEverywhere = async () => {
     await panel.getByRole('button', { name: 'Sign out everywhere' }).click();
+    await page.getByRole('alertdialog').getByText(/Pending changes in Settings will be lost/).waitFor();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out everywhere' }).click();
   };
   await signOutEverywhere();
   await panel.getByText('Sign in again to change passkeys').waitFor();
+  await panel.getByRole('link', { name: 'Sign in again' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing' }).click();
+  await page.getByRole('alertdialog').waitFor({ state: 'hidden' });
+  await settings.getByText('1 pending change', { exact: true }).waitFor();
   await page.unroute(signOutRoute);
   // Signing out everywhere from the app ends this browser's session too.
   await signOutEverywhere();

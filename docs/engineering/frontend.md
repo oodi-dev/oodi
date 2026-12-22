@@ -27,6 +27,13 @@ there and to `astryx-theme.test.ts`, which checks all bundled schemes:
 - The disabled color is only for what can't be used. An option that is off says
   so ("wrap: off").
 
+Go to marks the highlighted option (the input's active descendant) and
+`oodi pick` marks the current list row with a 3px inset line.
+Forced colors use an inset outline. Hover leaves the marker in place.
+In multi-pick, checkmarks still show which values Enter returns.
+Recent windows keeps the shortcut outside the `session:window` label and
+truncates the two names independently.
+
 A window's panes are flush and square. `PANE_GAP` (`state/layout.ts`) is the 1px
 between them, filled by each pane's `PANE_HAIRLINE`, and the outer ones meet the
 bars. The active pane has a 2px line along its top, magenta while zoomed, which
@@ -788,6 +795,19 @@ With a match, Escape keeps it selected in the full list. An empty filter
 result leaves only Escape in the footer. Empty file and content searches
 also show Tab to switch modes. Show navigation when rows return and
 row actions when a row has focus.
+
+Keep the last successful listing and its preview on a failed folder change.
+Name the attempted folder and the retained path beside **Retry**. Keep
+both path endings visible on short screens. Return focus to the list for
+shortcuts that remove **Retry**. On an initial failure there is no
+listing to label or filter. Send Home as the requested path `~` so the
+server resolves it. Ignore late listing and preview replies.
+Clear search rows when the query, mode or root changes, including
+targets for Enter and the preview. A partial content search keeps the same
+row actions as a complete one. Keep the warning above the scroll area
+even when there are no matches in readable files. Center misses and wrap
+long queries inside the column. After a file socket disconnect, keep the
+query and rerun the current search on reconnect.
 
 Video and raster image previews shrink to fit the panel in split and maximized
 views while keeping their aspect ratio. Their wrappers need `min-h-0 min-w-0`
