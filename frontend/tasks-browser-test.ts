@@ -789,9 +789,31 @@ try {
   await setOpen(page, false);
   await detail.waitFor({ state: 'hidden' });
 
+  // Keep the reviewer blocked until Playwright sees the return. Rapid pane changes can stall the locator.
+  const expectTaskOne = async () => {
+    const state = await page.evaluate(() => {
+      const view = document.querySelector('[data-pages-view="tasks"]');
+      const box = (el: Element | null) => {
+        if (!el) return null;
+        const { x, y, width, height } = el.getBoundingClientRect();
+        const visible = el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && width > 0 && height > 0;
+        return { visible, x, y, width, height };
+      };
+      return {
+        route: location.pathname === '/tasks/1',
+        tasks: box(view),
+        detail: box(view?.querySelector('[data-task-detail="1"]') ?? null),
+      };
+    });
+    assert(state.route && state.tasks?.visible && state.detail?.visible, `Expected visible T1: ${JSON.stringify(state)}`);
+  };
+  await setOpen(page, true);
+  await expectTaskOne();
+  await requestBadge.waitFor();
+  await agentBox.getByText('Which greeting?').waitFor();
+
   // Answered: the review goes on, its findings go to the implementer, then the second stage.
   rmSync(path.join(agents, 'ask'));
-  await setOpen(page, true);
   await waitForAsync(
     page,
     async () => {
@@ -802,6 +824,7 @@ try {
     30_000,
   );
   await detail.getByText('Done; no pull request').first().waitFor();
+  await expectTaskOne();
   await requestBadge.waitFor({ state: 'detached' });
   assert.equal(await detail.getByRole('button', { name: 'Go to agent' }).count(), 0);
   // The terminal followed the steps to the implementer's pane.
