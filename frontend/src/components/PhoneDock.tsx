@@ -39,9 +39,29 @@ const KEYS_STORAGE = 'oodi-phone-keys';
 const BUTTON = 44;
 const GAP = 4;
 const MENU_WIDTH = BUTTON * 2 + GAP;
+const MENU_TEXT_WIDTH = 66;
+const MENU_MAX = 200;
 const TOOLBAR_FRAME = 10;
-const MINIMAP_LEAST = 64 + 10;
+const MAP_GAP = 10;
+const MAP_MIN = 64;
+const MAP_MAX = 160;
 const NO_OVERRIDES = new Map<string, number>();
+
+function fitToolbar(width: number, count: number, hasMinimap: boolean) {
+  const room = width - TOOLBAR_FRAME - (hasMinimap ? MAP_GAP + MAP_MIN : 0);
+  const perRow = Math.max(1, Math.floor((room + GAP) / (BUTTON + GAP)));
+  // Keep the icon-only row count. Balance the rows with two slots for Menu.
+  const rows = Math.ceil(count / perRow);
+  const columns = Math.ceil((count + 1) / rows);
+  const gap = columns > perRow ? 0 : GAP;
+  const others = (columns - 2) * (BUTTON + gap);
+  const remaining = room - others;
+  // On one row give spare space to the names after reserving the full map.
+  const spare = remaining - (hasMinimap ? MAP_MAX - MAP_MIN : 0);
+  const limit = rows === 1 ? Math.max(MENU_TEXT_WIDTH, Math.min(MENU_MAX, spare)) : MENU_WIDTH;
+  const menu = Math.min(remaining, limit);
+  return { width: others + menu + TOOLBAR_FRAME, gap, menu };
+}
 
 /** A card floating in the dock, over the wallpaper. */
 const card = (theme: Theme): CSSProperties => ({
@@ -98,7 +118,7 @@ function PhoneDock({
   const dockRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState<{ width: number; gap: number }>();
+  const [fit, setFit] = useState<ReturnType<typeof fitToolbar>>();
   const hasMinimap = !!win && win.panes.length > 1;
   const [compact, setCompact] = useState(false);
   // Keep the compact row mounted when toggling between two known short-screen layouts.
@@ -129,21 +149,13 @@ function PhoneDock({
         return;
       }
       if (!row || !toolbar) return;
-      // Balance the rows (6 + 6, not 11 + 1). Popovers leave empty nodes beside their buttons.
+      // Popovers leave empty nodes beside their buttons.
       const count = [...toolbar.children].filter((child) => (child as HTMLElement).offsetWidth > 0).length;
-      // Menu spans two slots. Trade horizontal gaps for the extra slot on a full row.
-      const room = row.clientWidth - (hasMinimap ? MINIMAP_LEAST : 0) - TOOLBAR_FRAME;
-      const perRow = Math.max(2, Math.floor((room + GAP) / (BUTTON + GAP)));
-      const fullRow = Math.min(count, perRow);
-      const slots = count + 1;
-      const packed = MENU_WIDTH + (fullRow - 1) * BUTTON;
-      const tight = count % fullRow === 0 && packed <= room;
-      const columns = Math.ceil(slots / Math.ceil(slots / perRow));
-      const gap = tight ? 0 : GAP;
-      const fitted = (tight ? packed : columns * (BUTTON + GAP) - GAP) + TOOLBAR_FRAME;
+      if (!count) return;
+      const next = fitToolbar(row.clientWidth, count, hasMinimap);
       // Measure only after the new wrapping has committed.
-      if (fit?.width !== fitted || fit.gap !== gap) {
-        setFit({ width: fitted, gap });
+      if (fit?.width !== next.width || fit.gap !== next.gap || fit.menu !== next.menu) {
+        setFit(next);
         return;
       }
       const fullHeight = dock.offsetHeight;
@@ -217,18 +229,18 @@ function PhoneDock({
     />
   );
   const hide = action('Hide keyboard', <KeyboardOff />, hideKeyboard);
+  const menuWidth = compact ? MENU_WIDTH : (fit?.menu ?? MENU_WIDTH);
   const menu = (
     <Button
-      label="Menu"
-      aria-description={session && win ? `Session ${session.name}, window ${win.name}` : undefined}
+      label={session && win ? `Menu, session ${session.name}, window ${win.name}` : 'Menu'}
       variant="ghost"
       size="lg"
       className="shrink-0 px-1!"
-      style={{ width: MENU_WIDTH }}
+      style={{ width: 'max-content', minWidth: Math.min(menuWidth, MENU_WIDTH), maxWidth: menuWidth }}
       onClick={() => open(() => useStore.getState().setMobileNavOpen(true))}
     >
       <span className="flex items-center gap-1">
-        <Menu size={18} className="shrink-0" />
+        {(menuWidth >= MENU_WIDTH || !win) && <Menu size={18} className="shrink-0" />}
         {session && win && (
           <span className="btm-mono min-w-0 text-left text-xs leading-4">
             <span className="block truncate text-secondary">{session.name}</span>
@@ -361,7 +373,7 @@ function PhoneDock({
           {keyPanel}
         </div>
       )}
-      <div ref={rowRef} style={{ display: 'flex', alignItems: 'flex-end', gap: 10 }}>
+      <div ref={rowRef} style={{ display: 'flex', alignItems: 'flex-end', gap: MAP_GAP }}>
         <div
           ref={toolbarRef}
           role="toolbar"
@@ -388,7 +400,7 @@ function PhoneDock({
         </div>
         {minimap && (
           // The buttons' height, and the width they leave: narrow beside two rows, wider beside one.
-          <div className="ml-auto self-stretch" style={{ flex: '1 0 64px', maxWidth: 160 }}>
+          <div className="ml-auto self-stretch" style={{ flex: `1 0 ${MAP_MIN}px`, maxWidth: MAP_MAX }}>
             {minimap}
           </div>
         )}

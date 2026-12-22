@@ -289,7 +289,7 @@ try {
     });
     const phone = await context.newPage();
     await phone.goto(url);
-    await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
+    await phone.getByRole('button', { name: /^Menu, session / }).tap();
     await trigger(phone).tap();
     await details(phone).waitFor();
     await settled(phone);
@@ -322,7 +322,7 @@ try {
     await phone.goto(url);
     await phone.getByLabel('Terminal').first().waitFor({ state: 'attached' });
     await settled(phone);
-    await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
+    await phone.getByRole('button', { name: /^Menu, session / }).tap();
     const drawer = phone.getByRole('dialog', { name: 'Navigation' });
     const account = drawer.getByRole('button', { name: 'Account: Ada', exact: true });
     await account.getByText('Ada').waitFor();

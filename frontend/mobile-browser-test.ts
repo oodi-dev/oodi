@@ -768,7 +768,8 @@ try {
   await minimap.waitFor();
   assert.equal(await shown(), 1);
   // The drawer, not an inline side nav, holds the sessions there too.
-  await keys('Menu').waitFor();
+  const dockMenu = dock.getByRole('button', { name: /^Menu, session / });
+  await dockMenu.waitFor();
   assert(
     await page.evaluate(() =>
       [...document.querySelectorAll('.btm-side-nav')].every(
@@ -1194,7 +1195,7 @@ try {
   // The navigation drawer fills the screen.
   // No top bar: the Menu button opens it.
   assert.equal(await page.getByRole('button', { name: 'Open navigation' }).count(), 0);
-  await keys('Menu').tap();
+  await dockMenu.tap();
   const drawer = page.locator('dialog.btm-side-nav > div');
   await waitForAsync(page, async () => {
     const box = document.querySelector('dialog.btm-side-nav > div')!.getBoundingClientRect();

@@ -231,7 +231,11 @@ and the minimap, below the panes so they cover no output. When the full dock
 would leave the panes less than half the height (the keyboard is up), it
 compacts to one scrolling row (`layout="row"`), Hide keyboard first.
 Menu shows the session and active window on separate lines, each with
-its own ellipsis. Keep the full names in the button's accessible description.
+its own ellipsis. Include both full names in the button's accessible name.
+Fit rows at 44px per button plus 4px gaps before budgeting a second slot
+for Menu. Only trade the gaps for label space if that slot would add a row.
+Hide the Menu icon below 92px. On a single row the names can use up to
+200px of button width after allowing for the minimap.
 In the compact row, Menu follows Hide keyboard and Keys so it stays in
 view when the key panel opens.
 Measure the full dock after fitting the toolbar rows. Cache the open and closed

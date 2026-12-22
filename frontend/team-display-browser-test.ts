@@ -378,7 +378,7 @@ try {
       });
     });
     await phone.goto(url);
-    await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
+    await phone.getByRole('button', { name: /^Menu, session / }).tap();
     assert(
       await phone.evaluate(async () => {
         const { STARTUP_THEME, FALLBACK_LIGHT_THEME } = await import('/src/state/startupTheme.ts' as string);
