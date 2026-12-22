@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
-import { launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
+import { checkPickerSelection, launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -71,10 +71,15 @@ try {
 
   // Arrows and Tab move; a description isn't printed.
   await open();
+  const hovered = page.locator(`${PICKER} .astryx-list-item`).filter({ hasText: 'gamma' });
+  await hovered.hover();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('ArrowUp');
+  const current = page.locator(`${PICKER} .astryx-list-item:has([aria-current="true"])`);
+  assert.match(await current.innerText(), /alpha/);
+  await checkPickerSelection(current, hovered);
   await page.keyboard.press('Enter');
   await closed();
   await waitForOutput('rc=0');

@@ -24,6 +24,8 @@
  * members with the provider every second or two instead of hourly.
  * Members' homes are made in the stack's `homes` directory from its `skel`,
  * and the server's own `HOME` is its empty `account` directory.
+ * A `// browser-test-stack: missing-home` line sets the same path as the
+ * server's `HOME` in single-user mode but leaves it absent.
  * A `// browser-test-stack: surface-stubs` line puts stub `nvim`, `code`,
  * `openvscode-server`, and Chrome/Chromium first on the server's `PATH`, each
  * appending its name and arguments to `OODI_TEST_SURFACES` (a file) and
@@ -277,6 +279,7 @@ async function withStack(
   restarts: boolean,
   team: Team,
   surfaceStubs: boolean,
+  missingHome: boolean,
   epicTrash: string | undefined,
   preferredPort: number,
 ) {
@@ -297,6 +300,7 @@ async function withStack(
       releasesPort,
       team,
       surfaceStubs,
+      missingHome,
       epicTrash,
     );
   } finally {
@@ -315,6 +319,7 @@ async function withPorts(
   releasesPort: number,
   team: Team,
   surfaceStubs: boolean,
+  missingHome: boolean,
   epicTrash: string | undefined,
 ) {
   const token = randomBytes(18).toString('base64url');
@@ -448,7 +453,7 @@ async function withPorts(
         env: {
           ...backendEnv,
           ...xdg,
-          ...(team ? { HOME: accountHome } : {}),
+          ...(team || missingHome ? { HOME: accountHome } : {}),
           PATH: serverPath,
           OODI_FAKE_MULTIPASS: path.join(dir, 'multipass'),
           OODI_FAKE_GH: path.join(dir, 'gh'),
@@ -673,6 +678,7 @@ async function runFile(index: number, entry: Run, retry = false): Promise<void> 
       path.basename(test) === 'chat-browser-test.ts' || /^\/\/ browser-test-stack: restarts$/m.test(source),
       team,
       /^\/\/ browser-test-stack: surface-stubs$/m.test(source),
+      /^\/\/ browser-test-stack: missing-home$/m.test(source),
       epicTrash,
       retry ? 0 : Number(process.env.OODI_TEST_VITE_PORT ?? 0),
     );

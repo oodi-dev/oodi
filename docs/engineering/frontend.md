@@ -27,6 +27,13 @@ there and to `astryx-theme.test.ts`, which checks all bundled schemes:
 - The disabled color is only for what can't be used. An option that is off says
   so ("wrap: off").
 
+Go to marks the highlighted option (the input's active descendant) and
+`oodi pick` marks the current list row with a 3px inset line.
+Forced colors use an inset outline. Hover leaves the marker in place.
+In multi-pick, checkmarks still show which values Enter returns.
+Recent windows keeps the shortcut outside the `session:window` label and
+truncates the two names independently.
+
 A window's panes are flush and square. `PANE_GAP` (`state/layout.ts`) is the 1px
 between them, filled by each pane's `PANE_HAIRLINE`, and the outer ones meet the
 bars. The active pane has a 2px line along its top, magenta while zoomed, which
@@ -230,6 +237,12 @@ the footer: large buttons (the key bar's keys in a panel, `layout="panel"`),
 and the minimap, below the panes so they cover no output. When the full dock
 would leave the panes less than half the height (the keyboard is up), it
 compacts to one scrolling row (`layout="row"`), Hide keyboard first.
+Measure the full dock after fitting the toolbar rows. Cache the open and closed
+Keys heights at the current dock width and minimap visibility. When both layouts
+need the compact row, keep it mounted so Keys retains focus and scroll. Rotation
+can shrink the shell before it widens the dock. The opposite order can pass
+through the tablet key bar, so `TouchControls` keeps Keys and armed modifiers
+across both layouts. `mobile-browser-test.ts` exercises both orders in WebKit.
 `useVisualViewport` sizes `#root` to the visual
 viewport, since iOS doesn't resize the layout for the keyboard. Swipes in
 alternate-screen or mouse-tracking programs become wheel events. Below 768px,
@@ -272,6 +285,17 @@ resize the PTY. Keep them within its height. As panes narrow, status, owner,
 and pull request truncate first, and below 16rem the owner and pull request go,
 so Show chat, the LaTeX toggle, and the number stay inside the pane
 (`pane-corner-browser-test.ts`).
+
+With titles on, keep the pane number fixed and truncate badge labels
+before the title and working directory. Keep focus outlines inside the
+title buttons. Below 21rem of title bar content width, Show chat uses
+its icon so it still fits beside the LaTeX toggle.
+
+Pane search starts below the corner strip or inside the terminal body
+below a title bar. Display panes uses the same zero-based layout order as
+the small tokens and digit shortcuts. Keep the large numbers opaque and
+pointer-transparent. The active number has a double border and reverses
+the theme’s accent text and body colors for contrast in either scheme.
 
 ## Notification toasts
 
@@ -796,6 +820,19 @@ With a match, Escape keeps it selected in the full list. An empty filter
 result leaves only Escape in the footer. Empty file and content searches
 also show Tab to switch modes. Show navigation when rows return and
 row actions when a row has focus.
+
+Keep the last successful listing and its preview on a failed folder change.
+Name the attempted folder and the retained path beside **Retry**. Keep
+both path endings visible on short screens. Return focus to the list for
+shortcuts that remove **Retry**. On an initial failure there is no
+listing to label or filter. Send Home as the requested path `~` so the
+server resolves it. Ignore late listing and preview replies.
+Clear search rows when the query, mode or root changes, including
+targets for Enter and the preview. A partial content search keeps the same
+row actions as a complete one. Keep the warning above the scroll area
+even when there are no matches in readable files. Center misses and wrap
+long queries inside the column. After a file socket disconnect, keep the
+query and rerun the current search on reconnect.
 
 Video and raster image previews shrink to fit the panel in split and maximized
 views while keeping their aspect ratio. Their wrappers need `min-h-0 min-w-0`
