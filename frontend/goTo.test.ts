@@ -270,6 +270,20 @@ describe('results', () => {
     expect(match.labelHits.map((i) => [...match.entry.kindLabel!][i]).join('')).toBe('dashboard.1');
   });
 
+  test('a window that prefixes another still keeps its ending beside a third window', () => {
+    const prefix = 'storybook.v2-long-common-';
+    const endings = ['dashboard', 'dashboard-preview', 'dashboard-staging', 'reports'];
+    const sessions = [session('s', 'alpha', endings.map((end) => win(end, prefix + end, [pane(end)])))];
+    const tree = createLadder({ ...state, allSessions: sessions });
+    const snapshot = { ...data, sessions };
+    const places = endings.map((id) => ({ kind: 'pane' as const, id }));
+    const recent = recentRows(places, tree, snapshot);
+    const { results } = goToList(tree, snapshot, places, null, '');
+    const expected = ['dashboard.0', 'preview.0', 'staging.0', 'reports.0'];
+    expect(recent.map((row) => row.title.slice(row.sharedPrefix?.length))).toEqual(expected);
+    expect(results.map((row) => row.entry.title.slice(row.sharedPrefix?.length))).toEqual(expected);
+  });
+
   test('a prefix alone lists its kind, named at the input’s end', () => {
     const tasks = list('t ');
     expect(tasks.context).toBe('tasks');
