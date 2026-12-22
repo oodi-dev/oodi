@@ -170,6 +170,25 @@ export async function checkReferences(page: Page, { url, repo, agents, rest }: S
     await settled(page);
     await expectCounted(page);
 
+    // Its details keep the address's filter; elsewhere the user's own one returns.
+    await list.locator(`[data-task-row="${lost}"] button`).click();
+    await settled(page);
+    assert.equal(at(), `/needs-you/${lost}?filter=E${epic}`);
+    await expectCounted(page);
+    await nav.click();
+    await settled(page);
+    assert.equal(at(), '/needs-you');
+    assert.equal(await filter.inputValue(), '');
+    await go('/tasks');
+    await filter.fill('own');
+    await go(`/needs-you?filter=E${epic}`);
+    await expectCounted(page);
+    await go('/tasks');
+    assert.equal(await filter.inputValue(), 'own', 'the link replaced the filter on Tasks');
+    await filter.fill('');
+    await go(`/needs-you?filter=E${epic}`);
+    await expectCounted(page);
+
     // Folding here is this list's. Editing the filter makes it the user's: the address and folds go back.
     await list.locator('[data-task-group-toggle="attention"]').click();
     await list.locator('[data-task-row]').first().waitFor({ state: 'detached' });

@@ -3,8 +3,11 @@ import type { TaskGroup } from './tasks';
 /** The Tasks and Needs you pages' filter. */
 export interface TaskQuery {
   text: string;
-  /** Folds of the list a link opened. It shows every match at first, leaving the remembered layout and folds alone. */
-  linkFolds: ReadonlySet<TaskGroup> | null;
+  /**
+   * Set while the address names the filter (`?filter=E3`). The list has its own folds and shows every match
+   * at first; `own` is the user's filter, which returns afterwards.
+   */
+  link: { folds: ReadonlySet<TaskGroup>; own: string } | null;
 }
 
 /** What a page would lose on leaving for a reference. */
@@ -13,6 +16,8 @@ export interface PageReturn {
   filter?: string;
   /** The narrow Tasks list's cursor. */
   cursor?: number | null;
+  /** How many finished tasks the Tasks list shows. */
+  finished?: number;
   /** The epic page's selected task. */
   task?: number | null;
 }

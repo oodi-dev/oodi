@@ -143,7 +143,7 @@ import { blockedAgentRows, needsYouItems } from '../../lib/needsYou';
 import { BlockedAgents } from './BlockedAgents';
 import { TaskGroups, useFoldedGroups } from './TaskGroups';
 import { RouterLink } from '../RouterLink';
-import { pagePath, epicPath, taskPath, workspacePath } from '../../lib/views';
+import { epicPath, taskPath, workspacePath } from '../../lib/views';
 import { EpicTokens } from './EpicPage';
 import { formatTokens } from '../../lib/epics';
 
@@ -459,7 +459,7 @@ export function TasksView({
   const filtering = filter.trim() !== '';
   const allGroups = useMemo(() => groupTasks(shown), [shown]);
   // The finished group grows without bound: the list renders it a batch at a time.
-  const [finishedLimit, setFinishedLimit] = useState(FINISHED_BATCH);
+  const [finishedLimit, setFinishedLimit] = useState(() => host?.restored()?.finished ?? FINISHED_BATCH);
   const capped = useMemo(
     () => capFinished(allGroups, finishedLimit, selectedId),
     [allGroups, finishedLimit, selectedId],
@@ -524,7 +524,7 @@ export function TasksView({
   const nav = showTimeline && shown.length > 0 ? timelineNav : null;
   // Narrow screens show the list without a selection: a cursor marks the row keys act on.
   const [cursorId, setCursorId] = useState<number | null>(() => host?.restored()?.cursor ?? null);
-  useEffect(() => host?.keep({ cursor: cursorId }));
+  useEffect(() => host?.keep({ cursor: cursorId, finished: finishedLimit }));
   const cursor = narrow && showList && !selected ? visible.find((task) => task.id === cursorId) : undefined;
   // What the page's keys act on.
   const current = selected ?? cursor;
@@ -1530,10 +1530,8 @@ export function TasksView({
       seen.current = null;
       if (!tasksLoaded || gone.current === selectedId) return;
       gone.current = selectedId;
-      if (needsYou)
-        navigate(tasks.some((task) => task.id === selectedId) ? taskPath(selectedId) : pagePath('needs-you'), {
-          replace: true,
-        });
+      if (needsYou && tasks.some((task) => task.id === selectedId)) navigate(taskPath(selectedId), { replace: true });
+      else if (needsYou) setSelectedId(null, true);
       return;
     }
     gone.current = null;

@@ -577,9 +577,9 @@ export function PagesView({ route, send, request }: Props) {
   const pressHint = usePressHint(dialogRef, beforePress);
   // The header shows these on the Tasks and Needs you pages.
   const [storedLayout, setStoredLayout] = useTasksLayout();
-  const [taskQuery, setTaskQuery] = useState<TaskQuery>({ text: '', linkFolds: null });
+  const [taskQuery, setTaskQuery] = useState<TaskQuery>({ text: '', link: null });
   // A link's list (`/needs-you?filter=E3`) shows every match, whatever the timeline's day or the folds hide.
-  const linkFolds = view === 'needs-you' ? taskQuery.linkFolds : null;
+  const linkFolds = (view === 'needs-you' && taskQuery.link?.folds) || null;
   const tasksLayout = linkFolds ? 'list' : storedLayout;
   const { key: locationKey, pathname, search } = useLocation();
   const linkedFilter = open ? new URLSearchParams(search).get('filter') : null;
@@ -590,14 +590,21 @@ export function PagesView({ route, send, request }: Props) {
   const leaving = useRef({ key: locationKey, query: taskQuery, state: {} as PageReturn, restored });
   leaving.current = { ...leaving.current, key: locationKey, query: taskQuery, restored };
   useLayoutEffect(() => {
+    if (!open) return;
     if (restored) setTaskQuery(restored.query);
-    else if (linkedFilter !== null) setTaskQuery({ text: linkedFilter, linkFolds: new Set() });
+    else
+      setTaskQuery((query) => {
+        const { text, link } = query;
+        if (linkedFilter === null) return link ? { text: link.own, link: null } : query;
+        if (link && text === linkedFilter) return query;
+        return { text: linkedFilter, link: { folds: new Set(), own: link ? link.own : text } };
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, locationKey]);
   /** Once the filter or layout is the user's, the address no longer names it. */
-  const setOwnQuery = (text: string) => {
-    setTaskQuery({ text, linkFolds: null });
-    if (linkedFilter !== null) navigate(pathname, { replace: true });
+  const setOwnQuery = (text: string, path = pathname) => {
+    setTaskQuery({ text, link: null });
+    if (linkedFilter !== null) navigate(path, { replace: true });
   };
   const setTaskFilter = (text: string) => {
     if (text !== taskQuery.text) setOwnQuery(text);
@@ -847,9 +854,10 @@ export function PagesView({ route, send, request }: Props) {
       if (id === taskId) return;
       const needs = view === 'needs-you';
       const path = id === null ? pagePath(needs ? 'needs-you' : 'tasks') : needs ? needsYouPath(id) : taskPath(id);
-      navigate(path, { replace });
+      // A linked list keeps its filter through its details.
+      navigate(needs && linkedFilter !== null ? path + search : path, { replace });
     },
-    [taskId, view, navigate],
+    [taskId, view, linkedFilter, search, navigate],
   );
   const selectEpic = useCallback(
     (id: number | null, replace = false) => {
@@ -867,9 +875,9 @@ export function PagesView({ route, send, request }: Props) {
 
   const changeTasksLayout = (layout: TasksLayout) => {
     setStoredLayout(layout);
-    if (linkFolds) setOwnQuery(taskQuery.text);
     // The timeline shows all tasks until one is chosen.
-    if (layout === 'timeline') selectTask(null);
+    if (linkFolds) setOwnQuery(taskQuery.text, layout === 'timeline' ? pagePath('needs-you') : pathname);
+    else if (layout === 'timeline') selectTask(null);
   };
   // What had focus in the view when the New dialog opened, and its section, to give focus back to.
   const createOpener = useRef<{ el: HTMLElement; section: string | null; path: string } | null>(null);
@@ -1767,7 +1775,9 @@ export function PagesView({ route, send, request }: Props) {
                     filter={taskQuery.text}
                     onFilterChange={setTaskFilter}
                     linkFolds={linkFolds}
-                    onLinkFoldsChange={(folds) => setTaskQuery((query) => ({ ...query, linkFolds: folds }))}
+                    onLinkFoldsChange={(folds) =>
+                      setTaskQuery((query) => ({ ...query, link: query.link && { ...query.link, folds } }))
+                    }
                     needsYou={view === 'needs-you'}
                   />
                 </VStack>

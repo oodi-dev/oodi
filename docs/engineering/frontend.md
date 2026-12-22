@@ -766,15 +766,17 @@ workspace's Open.
 
 Following one calls `PageKeysHost.remember`, which keeps the filter, the
 cursor or selected task, and the focused control for that history entry
-(`lib/pageReturn.ts`). Back restores them once. Use `useRemember` on other
+(`lib/pageReturn.ts`), with the number of finished tasks shown. Back restores
+them once. Use `useRemember` on other
 links between details. Modified clicks leave the page alone.
 
 An epic's count comes from `needsYouByEpic`, over the same items as Needs you
 with the filter `E<id>`: its tasks and its planner's request. An `E` number
 matches only the epic, so the two agree. The count opens
-`/needs-you?filter=E<id>` as a list with its own folds (`TaskQuery.linkFolds`),
-so the remembered layout and folds hide nothing and stay as they were. Editing
-the filter or switching the layout drops the parameter.
+`/needs-you?filter=E<id>` as a list with its own folds (`TaskQuery.link`),
+so the remembered layout and folds hide nothing and stay as they were. Its
+details keep the parameter. An address without it brings the user's own filter
+back. Editing the filter or switching the layout makes it theirs.
 
 In team mode, `AccountMenu` (avatar and account menu) tops the side nav, in
 `SideNav`'s `header` slot. Without room for the list it moves into the
