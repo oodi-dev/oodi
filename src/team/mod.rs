@@ -1211,6 +1211,7 @@ impl Team {
     ) -> Result<(String, serde_json::Value), Refusal> {
         self.admit(client)?;
         self.takes_invites()?;
+        // The join page sends a blank profile first. Check the invite before profile validation.
         let invite = self
             .store()
             .pending_invite(&request.code, session::now())
@@ -1392,7 +1393,7 @@ impl Team {
                 "Join",
                 &format!(" data-origin=\"{origin}\""),
                 &format!(
-                    "<h1>Join {host}</h1>\
+                    "<h1>Join oodi on {host}</h1>\
                      <p>This team doesn't use invites. Sign in with your company account.</p>\
                      <p><a class=\"button\" href=\"{origin}/sso/start\">Sign in with {}</a></p>",
                     provider.name()
@@ -1406,10 +1407,10 @@ impl Team {
                  data-join-finish=\"/team/join/finish\""
             ),
             &format!(
-                "<h1>Join {host}</h1>\
-                 <p>An admin invited you. Give your name and email, then create a passkey \
+                "<h1>Join oodi on {host}</h1>\
+                 <form id=\"join\" hidden>\
+                 <p>Enter your name and email, then create a passkey \
                  to sign in with on this device.</p>\
-                 <form id=\"join\">\
                  <label>Your name<input name=\"display-name\" autocomplete=\"name\" \
                  maxlength=\"{MAX_NAME}\" required></label>\
                  <label>Email<input name=\"email\" type=\"email\" \
@@ -1434,7 +1435,7 @@ impl Team {
         let bootstrap = |hidden: &str, intro: &str| {
             format!(
                 "<section id=\"setup\"{hidden}>\
-                    <h1>Set up team mode for {host}</h1>\
+                    <h1>Set up oodi team mode for {host}</h1>\
                      <p>{intro}</p>\
                      <form id=\"bootstrap\">\
                      <label>Access token<input name=\"token\" type=\"password\" \
@@ -1489,7 +1490,7 @@ impl Team {
                 "Sign in",
                 &endpoints,
                 &format!(
-                    "<section id=\"sign-in\"><h1>Sign in to {host}</h1>{failure}\
+                    "<section id=\"sign-in\"><h1>Sign in to oodi on {host}</h1>{failure}\
                      <div id=\"ways\"><p>Use your company account.</p>\
                      <p><a id=\"sso\" class=\"button\" href=\"/sso/start\">Sign in with {name}</a></p>\
                      <p>{passkeys}</p>\
@@ -1517,7 +1518,7 @@ impl Team {
             "Sign in",
             &endpoints,
             &format!(
-                "<h1>Sign in to {host}</h1>\
+                "<h1>Sign in to oodi on {host}</h1>\
                  <p>Use your passkey for this team.</p>\
                  <button id=\"login\" type=\"button\">Sign in with a passkey</button>"
             ),
@@ -2117,6 +2118,31 @@ mod tests {
             "extensions": {},
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn blank_profile_checks_the_invite_without_spending_it() {
+        let dir = temp();
+        let team = team(&dir);
+        let code = team
+            .store()
+            .invite(Role::Member, None, session::now())
+            .unwrap();
+        let check = |code: &str| {
+            team.join_start(
+                JoinStart {
+                    code: code.into(),
+                    name: String::new(),
+                    email: String::new(),
+                },
+                Client::Unknown,
+            )
+            .unwrap_err()
+            .0
+        };
+        assert_eq!(check(&code), StatusCode::BAD_REQUEST);
+        assert!(team.store().pending_invite(&code, session::now()).is_some());
+        assert_eq!(check("bogus"), StatusCode::UNAUTHORIZED);
     }
 
     /// An invite's enrollment can't finish as the first admin's, which

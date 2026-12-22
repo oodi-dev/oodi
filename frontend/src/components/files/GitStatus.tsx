@@ -254,7 +254,7 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
                       useFileStore.getState().toggleGitSection(item.section);
                     }}
                     className={clsx(
-                      'flex items-center gap-1.5 px-2 cursor-pointer select-none leading-tight',
+                      'flex items-center gap-1.5 px-2 cursor-pointer select-none leading-tight pointer-coarse:min-h-11',
                       i === gitFocusedIndex ? 'bg-accent-bg text-on-accent' : 'text-secondary hover:bg-overlay-hover',
                     )}
                   >
@@ -289,7 +289,7 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
                     onPreview?.();
                   }}
                   className={clsx(
-                    'flex items-start gap-2 px-2 pl-5 cursor-pointer leading-tight',
+                    'flex items-start gap-2 px-2 pl-5 cursor-pointer leading-tight pointer-coarse:min-h-11 pointer-coarse:items-center',
                     i === gitFocusedIndex ? 'bg-accent-bg text-on-accent' : 'hover:bg-overlay-hover',
                   )}
                   title={item.oldPath ? `${item.oldPath} → ${path}` : path}
