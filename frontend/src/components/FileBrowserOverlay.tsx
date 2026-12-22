@@ -971,7 +971,11 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       const step = (index: number, delta: number, count: number) => stepIndex(index, delta, count, !e.repeat);
       if (commitModalOpen || createModalOpen || gitPopup || !rootRef.current?.contains(document.activeElement)) return;
 
-      if (document.activeElement?.hasAttribute('data-folder-retry') && ['Enter', ' ', 'Tab'].includes(e.key)) return;
+      if (document.activeElement?.hasAttribute('data-folder-retry')) {
+        if (['Enter', ' ', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+        // A list shortcut can remove Retry before the next key.
+        rootRef.current.focus({ preventScroll: true });
+      }
       if (touch) {
         const button = document.activeElement instanceof HTMLButtonElement;
         if (button && (e.key === 'Enter' || e.key === ' ') && !e.ctrlKey && !e.altKey && !e.metaKey) return;

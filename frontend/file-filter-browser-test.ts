@@ -232,7 +232,19 @@ try {
     assert(message.includes('zz-locked') && message.includes(`Still showing ${dir}.`));
     assert.doesNotMatch(message, /os error/);
     assert.match((await focusedRow())!, /zz-locked/);
+    await retry.focus();
     await page.keyboard.press('j');
+    await previewShows('alpha body');
+    assert.equal(await retry.evaluate((el) => el === document.activeElement), false);
+    await retry.focus();
+    await page.keyboard.press('/');
+    await alert.waitFor({ state: 'hidden' });
+    await page.keyboard.type('gam');
+    await previewShows('gamma body');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('k');
+    await previewShows('beta body');
+    await page.keyboard.press('k');
     await previewShows('alpha body');
     // Reading names is insufficient when every metadata lookup fails.
     chmodSync(locked, 0o400);
