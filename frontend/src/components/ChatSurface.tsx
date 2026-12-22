@@ -466,6 +466,7 @@ export function ChatSurface({
           paneId={paneId}
           visible={visible}
           view={view}
+          connected={connected}
           loaded={loaded}
           canSend={canSend}
           math={math}
@@ -669,15 +670,15 @@ type EarlierEntriesProps = {
 
 type ScrollSnapshot = { top: number; atBottom: boolean };
 
-// Only eviction needs geometry on both sides of React's DOM mutations.
-class EarlierEntries extends PureComponent<EarlierEntriesProps, unknown, ScrollSnapshot | null> {
-  private followingScroller() {
-    const el = this.props.scrollRef.current;
-    return el?.clientHeight && el.hasAttribute('data-astryx-scroll-anchoring') ? el : null;
-  }
+/** The transcript, if it's laid out and ChatLayout follows its newest message. */
+function followingScroller({ current: el }: React.RefObject<HTMLDivElement | null>) {
+  return el?.clientHeight && el.hasAttribute('data-astryx-scroll-anchoring') ? el : null;
+}
 
+// Eviction needs geometry on both sides of React's DOM mutations.
+class EarlierEntries extends PureComponent<EarlierEntriesProps, unknown, ScrollSnapshot | null> {
   getSnapshotBeforeUpdate() {
-    const el = this.followingScroller();
+    const el = followingScroller(this.props.scrollRef);
     if (!el) return null;
     const top = el.scrollTop;
     return { top, atBottom: el.scrollHeight - el.clientHeight - top < 1 };
@@ -685,7 +686,7 @@ class EarlierEntries extends PureComponent<EarlierEntriesProps, unknown, ScrollS
 
   componentDidUpdate(prev: EarlierEntriesProps, _state: unknown, before: ScrollSnapshot | null) {
     if (!before || this.props.hidden <= prev.hidden) return;
-    const el = this.followingScroller();
+    const el = followingScroller(this.props.scrollRef);
     if (!el) return;
     const bottom = el.scrollHeight - el.clientHeight;
     if (bottom - el.scrollTop >= 1) {
@@ -709,11 +710,46 @@ class EarlierEntries extends PureComponent<EarlierEntriesProps, unknown, ScrollS
   }
 }
 
+type HeaderResizeProps = {
+  /** Changes with the state token and the rows between the header and the transcript. */
+  status: string;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+  /** The position ChatScrollButton last saw. */
+  seenTop: React.RefObject<number>;
+};
+
+// "Waiting" can take a line that "Working" leaves. The taller transcript's
+// bottom is then higher up, and the browser clamps scrollTop to it.
+class HeaderResize extends PureComponent<HeaderResizeProps, unknown, { top: number; reader: boolean } | null> {
+  getSnapshotBeforeUpdate() {
+    const el = followingScroller(this.props.scrollRef);
+    if (!el) return null;
+    const top = el.scrollTop;
+    // The spring only moves down, so a higher position is a reader's scroll whose event is still queued.
+    return { top, reader: top < this.props.seenTop.current };
+  }
+
+  componentDidUpdate(_prev: HeaderResizeProps, _state: unknown, before: { top: number; reader: boolean } | null) {
+    const el = before && followingScroller(this.props.scrollRef);
+    if (!el || el.scrollTop >= before.top) return;
+    const bottom = el.scrollHeight - el.clientHeight;
+    // WebKit can clamp before this commit's new rows are in.
+    if (bottom - el.scrollTop >= 1) el.scrollTop = Math.min(before.top, bottom);
+    // Both listeners need the clamped position before more text arrives.
+    if (!before.reader && el.scrollTop < before.top) el.dispatchEvent(new Event('scroll'));
+  }
+
+  render() {
+    return null;
+  }
+}
+
 function Transcript({
   panel,
   paneId,
   visible,
   view,
+  connected,
   loaded,
   canSend,
   math,
@@ -724,6 +760,7 @@ function Transcript({
   paneId: string;
   visible: boolean;
   view: ChatView | null;
+  connected: boolean;
   loaded: boolean;
   canSend: boolean;
   math: boolean;
@@ -739,7 +776,18 @@ function Transcript({
     [connection],
   );
   const scrollRef = useRef<HTMLDivElement>(null);
+  const seenTop = useRef(0);
   const hasRequests = view && view.pending.length > 0;
+  // Once per state, not per token.
+  const status = JSON.stringify([
+    connected,
+    view?.live,
+    hasRequests,
+    view?.running,
+    view && backgroundSummary(view.background),
+    !!view?.pause,
+    view?.plan?.length,
+  ]);
   return (
     <ChatLayout
       ref={scrollRef}
@@ -762,7 +810,7 @@ function Transcript({
           {composer}
         </div>
       }
-      scrollButton={<ChatScrollButton scrollRef={scrollRef} />}
+      scrollButton={<ChatScrollButton scrollRef={scrollRef} seenTop={seenTop} />}
     >
       <ChatMessageList
         density="compact"
@@ -782,6 +830,7 @@ function Transcript({
         }
       >
         <EarlierEntries hidden={view?.hidden ?? 0} scrollRef={scrollRef} />
+        <HeaderResize status={status} scrollRef={scrollRef} seenTop={seenTop} />
         {grouped.map((block) =>
           block.rows[0].kind === 'tool' ? (
             <ToolGroup key={block.key} rows={block.rows} pending={view!.pending} openPath={openPath} />

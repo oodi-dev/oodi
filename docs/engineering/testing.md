@@ -205,6 +205,18 @@ dependencies too.
   snapshot build get a plain `cargo build` in the worktree, honoring its Cargo
   target directory. CI jobs never share backends.
 
+## Chat scrolling
+
+`chat-follow-browser-test.ts` holds the fake Claude's resumed turn at the
+chat socket and delivers it in chosen commits, in Chromium and WebKit. The
+update runs in a click handler, which React commits in a microtask. Reading
+the geometry then lays the page out, and the next commit adds text before
+any frame can dispatch the scroll event. Waiting for a `ResizeObserver`
+isn't enough to force that order, as a layout read during the commit can
+queue the event a frame earlier. The test checks the recorded order and
+that the header shrank. If a font or header change moves the wrap, pick
+widths where **Waiting** and **Working** differ. It logs numbers only.
+
 ## Workspace restarts
 
 `workspaces::shutdown_tests` pauses create and Retry after checkout or

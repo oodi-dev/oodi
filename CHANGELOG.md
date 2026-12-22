@@ -90,6 +90,9 @@ actions, saved state, and API types can change in any release.
 - Switching to the terminal hides the chat’s scroll button immediately.
   Returning to chat keeps your place and the **New messages** indicator
   ([#570](https://github.com/oodi-dev/oodi/pull/570)).
+- Chat keeps following replies when background work finishes and the agent
+  resumes. Before, later output could slip behind the message box
+  ([T356](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A356-chat-follow-header-resize)).
 - Chat now shows its pane number and honors pane titles. Search leaves the
   number visible. **Display panes** highlights the active pane and keeps
   numbers readable over terminal output
