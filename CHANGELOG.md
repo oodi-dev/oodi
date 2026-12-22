@@ -127,6 +127,10 @@ actions, saved state, and API types can change in any release.
   rests on another row. **Recent windows** separates each shortcut from its
   `session:window` label
   ([#562](https://github.com/oodi-dev/oodi/pull/562)).
+- The **Go to** footer lines up again. Press Ctrl+/ or click **Filter by
+  type** to see which letter to type, then Space, for only epics, tasks,
+  workspaces, sessions or panes. It also works on phones
+  ([pull request](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A368-go-to-filter-hint)).
 
 ## [0.0.261] - 2026-12-21
 
