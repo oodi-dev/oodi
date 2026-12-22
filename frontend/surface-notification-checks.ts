@@ -48,7 +48,7 @@ export async function checkSurfaceNotifications(browser: Browser, url: string, t
   await page.goto(url);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await page.locator('[data-pane-id] .btm-wterm').first().waitFor();
+  await page.locator('[data-pane-id] .btm-wterm:visible').first().waitFor();
   const layout = () =>
     page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
