@@ -1,5 +1,5 @@
 import { Button } from '@astryxdesign/core/Button';
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ServerInfo, UpdateStatus } from '../generated/protocol';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { dialogSize } from '../lib/dialogSize';
@@ -53,14 +53,28 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
   const [tab, setTab] = useState<InfoTab>(initialTab);
   const [info, setInfo] = useState<ServerInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [fetched, setFetched] = useState<UpdateResult | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [checking, setChecking] = useState(true);
   const updateLine = useRef<HTMLDivElement>(null);
   const pushed = useStore((state) => state.updateStatus);
-  // The server pushes what it last fetched; About asks again for a fresh one.
-  const update = fetched ?? pushed;
+  const [update, setUpdate] = useState<UpdateResult | null>(pushed);
   const desktopVersion = useDesktopVersion();
+
+  const showUpdate = useCallback((result: UpdateResult) => {
+    const line = updateLine.current;
+    if (
+      (!checkFailed(result) && line?.querySelector('button:focus')) ||
+      (result.state !== 'available' && line?.querySelector('a:focus'))
+    ) {
+      line.focus({ preventScroll: true });
+    }
+    setUpdate(result);
+  }, []);
+
+  // A later check in another tab can resolve a failed check here.
+  useEffect(() => {
+    if (pushed) showUpdate(pushed);
+  }, [pushed, showUpdate]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -87,18 +101,11 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
       .catch((): UpdateResult => ({ state: 'unreachable' }))
       .then((result) => {
         if (controller.signal.aborted) return;
-        const line = updateLine.current;
-        if (
-          (!checkFailed(result) && line?.querySelector('button:focus')) ||
-          (result.state !== 'available' && line?.querySelector('a:focus'))
-        ) {
-          line.focus({ preventScroll: true });
-        }
-        setFetched(result);
+        showUpdate(result);
         setChecking(false);
       });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, showUpdate]);
 
   const updateFeedback = (
     <div ref={updateLine} tabIndex={-1} className="wrap-anywhere">

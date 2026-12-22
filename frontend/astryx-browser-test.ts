@@ -217,8 +217,17 @@ try {
   await closeAbout();
 
   const current = { state: 'current', latest: '0.0.1' };
-  apiUpdate = current;
+  apiUpdate = { state: 'error', message: 'test failure' };
+  await aboutButton.click();
+  const retryUpdate = about.getByRole('button', { name: 'Retry update check' });
+  await retryUpdate.focus();
   await setUpdate(current);
+  await about.getByText('Up to date (latest release: 0.0.1)').waitFor();
+  assert.equal(await retryUpdate.count(), 0);
+  assert(await about.evaluate(el => el.contains(document.activeElement)), 'pushed recovery keeps focus in About');
+  await closeAbout();
+
+  apiUpdate = current;
   await dot.waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'About oodi', exact: true }).click();
   await about.locator('[data-update-state="current"]').waitFor();
