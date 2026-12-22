@@ -324,14 +324,34 @@ overlays the card inside `data-popup-body`, below the header and above the
 key bar, so the program keeps its grid.
 
 Outside a modal the frame's content box excludes the bars and phone dock.
-On pages and in chats show one compact card. Look for a clear strip between
-controls if a chat, task agent or page editor is visible. Resizing these on
-each notification can break chat scroll anchoring or change a PTY's grid.
-Reserve a row on other pages. If a chat has no room for a card, show a bell
-with the counts and let the user review the queue in a dialog. Measure for
-the full card again when space returns. Terminal windows allow up to five
-cards (two on narrow screens), depending on height. Long messages scroll
-separately from their actions.
+On pages and in chats show one card. On pages with an agent or editor,
+keep the queue controls with the card in a column up to 416px wide.
+Look for a gap on the right first, then in the center and on the left.
+Only controls crossing that column block placement. This keeps a full list
+of task buttons beside the planner from pushing the planner down. Resizing
+a live pane on each notification can break chat scroll anchoring or change
+a PTY's grid. Other pages reserve a row.
+
+If a visible chat has no room for a card, show a bell with the counts and
+let the user review the queue in a dialog. Ignore inert and hidden chats
+and stacked agents scrolled out of their detail viewport. Observe their
+sizes and recheck on scroll and navigation. Protect detail links and buttons
+and leave room for the footer hints even while focus hides them. A change to
+the reserved row leaves a fully scrolled-away agent out of view. A stacked
+terminal still owns its PTY when scrolled past. Include the reserved height
+in its sizing and adjust the details scroll offset to keep the visible rows
+below it in place.
+
+On desktop live pages try five lines, then two with scrolling. Preserve
+the text's scroll offset if measuring five lines clamps it and the card
+still needs two. Transcript scrolling leaves the header and sticky dock
+in place, so it needs no new fit check. Keep the bell
+mounted while measuring the newest card and queue controls at the current
+width in a hidden, inert portal with expiry disabled. When the card fits,
+move keyboard focus from the bell to its scrollable text. Center the stack
+when reserving a row. Terminal windows allow up to five cards (two on narrow
+screens), depending on height. Long messages scroll separately from their
+actions.
 
 F6 enters the stack. Focus and hover keep incoming cards from displacing
 the current ones. **+N more** cycles through hidden cards and counts hidden

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react';
+import clsx from 'clsx';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
@@ -176,7 +177,11 @@ export function TaskAgent({
         // sliver of what follows, so it fills the area once scrolled to and shrinks with the iOS keyboard; at
         // least room for a chat's header, a few messages, and its composer (useFocusInView keeps it in view).
         // Beside the details (see AgentSplit), the rest of the view's height.
-        className="relative isolate h-[calc(100cqh-4.5rem)] min-h-64 w-full overflow-hidden @min-[50rem]/detail:h-auto @min-[50rem]/detail:min-h-0 @min-[50rem]/detail:flex-1"
+        className={clsx(
+          'relative isolate min-h-64 w-full overflow-hidden @min-[50rem]/detail:h-auto @min-[50rem]/detail:min-h-0 @min-[50rem]/detail:flex-1',
+          // A temporary row shrinks the scroller, but the terminal still owns its PTY grid.
+          showChat ? 'h-[calc(100cqh-4.5rem)]' : 'h-[calc(100cqh+var(--toast-space,0px)-4.5rem)]',
+        )}
         style={{ background }}
         onKeyDownCapture={(e) => {
           if (!onDoubleEscape) return;
@@ -256,11 +261,19 @@ function useFocusInView(ref: RefObject<HTMLElement | null>) {
     const box = ref.current;
     const detail = box?.closest<HTMLElement>('[data-agent-split]');
     if (!box || !detail) return;
+    let space = getComputedStyle(detail).getPropertyValue('--toast-space');
     const observer = new ResizeObserver(() => {
+      const previous = space;
+      space = getComputedStyle(detail).getPropertyValue('--toast-space');
       // Split, the agent is in no scroller.
       const details = detailsScroller(box);
       if (!details || !box.contains(document.activeElement)) return;
       const view = details.getBoundingClientRect();
+      // Reserving a notification row must not pull a scrolled-away agent back into view.
+      if (space !== previous) {
+        const agent = box.getBoundingClientRect();
+        if (agent.bottom <= view.top || agent.top >= view.bottom) return;
+      }
       // A chat's composer, else the box: a terminal's input follows its cursor.
       const focused = document.activeElement;
       const target = focused instanceof HTMLElement && !focused.closest('[data-pane-terminal]') ? focused : box;

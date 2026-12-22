@@ -990,6 +990,50 @@ try {
     });
   }
 
+  await step('closing Files during a launch leaves one readable warning at 320px', async () => {
+    await touch.setViewportSize({ width: 320, height: 568 });
+    await openBrowser(touch, 'files', binaries);
+    await select(touch, 'blob.bin');
+    const before = launches().length;
+    control('hold', true);
+    try {
+      await action('Open on server').tap();
+      await status(touch, 'Opening blob.bin on the server…').waitFor();
+      await poll(() => launches().length > before);
+      await touch.getByRole('button', { name: 'Close file browser' }).tap();
+      await dialog.waitFor({ state: 'hidden' });
+    } finally {
+      control('hold', false);
+    }
+    // Closing the file socket leaves the outcome unknown, even if the opener succeeds.
+    const card = touch.locator('.astryx-toast');
+    await card.getByText('No answer about opening blob.bin').waitFor();
+    await card.getByText('Files closed first. The file may still open on the server.').waitFor();
+    await settled(touch);
+    assert.deepEqual(launches().slice(before), [blob]);
+    assert.equal(await card.count(), 1);
+    const center = await card.evaluate((el) => {
+      const body = el.querySelector('[data-btm-toast]')!;
+      const button = el.querySelector('button')!;
+      const r = button.getBoundingClientRect();
+      const x = r.left + r.width / 2,
+        y = r.top + r.height / 2;
+      const box = el.getBoundingClientRect();
+      return box.left >= 0 &&
+        box.right <= innerWidth &&
+        box.top >= 0 &&
+        box.bottom <= innerHeight &&
+        body.scrollHeight <= body.clientHeight &&
+        body.scrollWidth <= body.clientWidth &&
+        button.contains(document.elementFromPoint(x, y))
+        ? { x, y }
+        : null;
+    });
+    assert(center);
+    await touch.touchscreen.tap(center.x, center.y);
+    await card.waitFor({ state: 'detached' });
+    await expectNoLaunch(touch, before + 1);
+  });
   await step('Enter on the focused touch button launches once, with the outcome in view in landscape', async () => {
     await touch.setViewportSize({ width: 844, height: 390 });
     await openBrowser(touch, 'files', binaries);
