@@ -585,7 +585,8 @@ function buildUi() {
   return (builtUi ??= (async () => {
     const out = path.join(temp, 'ui');
     const log = path.join(temp, 'vite-build.log');
-    const build = start('bunx', ['vite', 'build', '--outDir', out, '--emptyOutDir'], {
+    // Its own output directory, so build.rs may run Vite meanwhile.
+    const build = start('bunx', ['vite', 'build', '--bypass-lock', '--outDir', out, '--emptyOutDir'], {
       cwd: frontend,
       env: baseEnv(),
       log,
