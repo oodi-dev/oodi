@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from 'bun:test';
 import { spawnSync, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   appendFileSync,
   chmodSync,
@@ -65,7 +66,9 @@ while [ -e '${dir}/hold' ] && [ "$source" != unrelated ]; do sleep 0.05; done
 [ "$kind" = snapshot ] && [ -e '${dir}/fail' ] && exit 1
 mkdir -p "$target/debug"
 exe="$target/debug/oodi"
-printf '#!/bin/sh\\necho "oodi %s %s"\\n' "$source" "$(cat extras/nvim/* | tr '\\n' ' ')" > "$exe.new"
+check='case "$0" in */noexec/*) exit 1 ;; esac'
+[ -e '${dir}/broken' ] && check='exit 1'
+printf '#!/bin/sh\\n%s\\necho "oodi %s %s"\\n' "$check" "$source" "$(cat extras/nvim/* | tr '\\n' ' ')" > "$exe.new"
 chmod 755 "$exe.new"
 mv "$exe.new" "$exe"
 echo "$exe: $PWD/src/main.rs $(cat '${dir}/reads' 2>/dev/null)" > "$exe.d"
@@ -78,6 +81,7 @@ echo "{\\"reason\\":\\"compiler-artifact\\",\\"target\\":{\\"name\\":\\"oodi\\"}
   };
   for (const name of ['Cargo.toml', 'Cargo.lock', 'build.rs', 'skills/oodi/SKILL.md', 'docs/public/openapi.json'])
     write(name, name);
+  write('Cargo.lock', '[[package]]\nname = "oodi"\n');
   write('src/main.rs', 'one');
   write('extras/nvim/a.lua', 'a');
   write('frontend/src/App.tsx', 'ui');
@@ -162,6 +166,8 @@ unixTest('worktrees that differ in their frontend share one build, which outlive
 
 unixTest('every backend input and build setting gets its own build', async () => {
   const f = fixture();
+  // Cargo can list what it read relative to the package.
+  writeFileSync(path.join(f.dir, 'reads'), 'src/main.rs');
   await f.acquire();
   let builds = 1;
   const misses = async (what: string, env?: NodeJS.ProcessEnv) => {
@@ -181,18 +187,17 @@ unixTest('every backend input and build setting gets its own build', async () =>
   rmSync(path.join(f.root, 'extras/nvim/a.lua'));
   expect(await misses('a removed asset')).toBe('oodi two b');
   for (const name of [
-    ...['Cargo.toml', 'Cargo.lock', 'build.rs', 'rust-toolchain.toml', '.cargo/config.toml'],
+    ...['Cargo.toml', 'Cargo.lock', 'build.rs', 'rust-toolchain.toml'],
     ...['skills/oodi/SKILL.md', 'docs/public/openapi.json', 'src/connect/entry.css'],
   ]) {
     f.write(name, '# changed');
     await misses(name);
   }
-  // Git ignores this one, Cargo doesn't.
-  f.write('.gitignore', '.cargo/\ntarget/\n');
-  f.git(f.root, 'rm', '-q', '--cached', '--ignore-unmatch', '.cargo/config.toml');
-  f.write('.cargo/config.toml', '# ignored');
-  await misses('an ignored Cargo config');
-  expect(readFileSync(path.join(f.root, 'target/oodi-browser-test/src/.cargo/config.toml'), 'utf8')).toBe('# ignored');
+  // Git ignores this one, rustup doesn't.
+  f.write('.gitignore', 'rust-toolchain\ntarget/\n');
+  f.write('rust-toolchain', 'ignored');
+  await misses('an ignored toolchain file');
+  expect(readFileSync(path.join(f.root, 'target/oodi-browser-test/src/rust-toolchain'), 'utf8')).toBe('ignored');
   writeFileSync(path.join(f.dir, 'rustc-version'), 'rustc 2\n');
   await misses('the toolchain');
   await misses('flags', { RUSTFLAGS: '-C debuginfo=0' });
@@ -235,6 +240,76 @@ unixTest('damaged entries are replaced', async () => {
     f.logs.length = 0;
     expect((await f.acquire()).source).toBe('hit');
   }
+});
+
+unixTest('a backend that does not run is never cached, nor kept', async () => {
+  const f = fixture();
+  const broken = path.join(f.dir, 'broken');
+  writeFileSync(broken, '');
+  expect((await f.acquire()).source).toBe('worktree');
+  expect(f.logs.at(-1)).toContain("the new backend doesn't run");
+  expect(readdirSync(f.entries)).toEqual([]);
+  rmSync(broken);
+  expect((await f.acquire()).source).toBe('built');
+
+  // One that ran when it was cached, such as before an OS update.
+  const entry = path.join(f.entries, readdirSync(f.entries)[0]);
+  const stopRunning = () => {
+    const binary = path.join(entry, 'oodi');
+    const manifest = path.join(entry, 'manifest.json');
+    const text = '#!/bin/sh\nexit 1\n';
+    for (const file of [binary, manifest]) chmodSync(file, 0o700);
+    writeFileSync(binary, text);
+    const sha256 = createHash('sha256').update(text).digest('hex');
+    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), sha256, size: text.length }));
+  };
+  stopRunning();
+  const compiled = () => statSync(path.join(f.root, 'target/oodi-browser-test/src/src/main.rs')).mtimeMs;
+  const before = compiled();
+  const replaced = await f.acquire();
+  expect([replaced.source, says(replaced)]).toEqual(['built', 'oodi one a']);
+  expect(compiled()).toBeGreaterThan(before);
+  expect(f.logs.some((line) => line.includes("discarding the cached copy (doesn't run)"))).toBe(true);
+  expect((await f.acquire()).source).toBe('hit');
+
+  stopRunning();
+  writeFileSync(broken, '');
+  expect((await f.acquire()).source).toBe('worktree');
+  expect(readdirSync(f.entries)).toEqual([]);
+});
+
+unixTest('a run directory that forbids programs leaves the entry alone', async () => {
+  const f = fixture();
+  await f.acquire();
+  const logs: string[] = [];
+  const dir = path.join(f.dir, 'noexec');
+  const backend = await acquireBackend({ root: f.root, dir, env: f.env, log: (message) => logs.push(message) });
+  expect(backend.source).toBe('worktree');
+  expect(logs.at(-1)).toContain("programs don't run from");
+  expect((await f.acquire()).source).toBe('hit');
+});
+
+unixTest('symlinked paths to the worktree and Cargo home are the same ones', async () => {
+  const f = fixture();
+  const link = `${f.dir}-link`;
+  symlinkSync(f.dir, link);
+  mkdirSync(path.join(f.dir, '.cargo'));
+  writeFileSync(path.join(f.dir, '.cargo/config.toml'), '[build]\nrustflags = ["--cfg", "a"]\n');
+  expect((await f.acquire(path.join(link, 'main'), { CARGO_HOME: path.join(f.dir, '.cargo') })).source).toBe('built');
+  expect((await f.acquire(f.root, { CARGO_HOME: path.join(link, '.cargo') })).source).toBe('hit');
+});
+
+unixTest('build settings edited during the build are not cached under the old ones', async () => {
+  const f = fixture();
+  mkdirSync(f.env.CARGO_HOME);
+  writeFileSync(path.join(f.dir, 'hold'), '');
+  const pending = f.acquire();
+  await until(() => f.builds()[0]?.startsWith('snapshot'));
+  writeFileSync(path.join(f.env.CARGO_HOME, 'config.toml'), '[profile.dev]\ndebug = 0\n');
+  rmSync(path.join(f.dir, 'hold'));
+  expect((await pending).source).toBe('worktree');
+  expect(readdirSync(f.entries)).toEqual([]);
+  expect((await f.acquire()).source).toBe('built');
 });
 
 unixTest('a run keeps its copy when the entry goes', async () => {
@@ -330,19 +405,28 @@ unixTest('what the key cannot vouch for is built in the worktree', async () => {
   await falls('', { CI: 'true' });
   await falls('', { CI: 'true', CARGO_TARGET_DIR: path.join(f.dir, 'custom') });
   await falls('RUSTC_WRAPPER is set', { RUSTC_WRAPPER: 'sccache' });
-  mkdirSync(path.join(f.dir, '.cargo'));
-  writeFileSync(path.join(f.dir, '.cargo/config.toml'), '');
-  await falls('above the worktree');
-  rmSync(path.join(f.dir, '.cargo'), { recursive: true });
+  for (const dir of [f.dir, f.root]) {
+    mkdirSync(path.join(dir, '.cargo'));
+    // Cargo would read these flags twice from a snapshot below its original.
+    writeFileSync(path.join(dir, '.cargo/config.toml'), '[build]\nrustflags = ["--cfg", "a"]\n');
+    await falls(`${dir}/.cargo has a Cargo config`);
+    rmSync(path.join(dir, '.cargo'), { recursive: true });
+  }
   mkdirSync(f.env.CARGO_HOME);
   for (const [text, name] of [
     ['[patch.crates-io]\na = { path = "/a" }\n', 'patch'],
     ['[build]\nrustc-wrapper = "x"\n', 'rustc-wrapper'],
+    ['[source.vendored]\ndirectory = "/vendor"\n', 'source'],
   ]) {
     writeFileSync(path.join(f.env.CARGO_HOME, 'config.toml'), text);
     await falls(`sets ${name}`);
   }
   rmSync(f.env.CARGO_HOME, { recursive: true });
+  const lock = readFileSync(path.join(f.root, 'Cargo.lock'), 'utf8');
+  // As a path dependency, `[patch]` or `[replace]` leaves it.
+  f.write('Cargo.lock', `${lock}[[package]]\nname = "helper"\nversion = "1.0.0"\n`);
+  await falls('helper is a local crate');
+  f.write('Cargo.lock', lock);
   writeFileSync(path.join(f.dir, 'reads'), `${f.root}/frontend/src/App.tsx`);
   await falls('no known input');
   rmSync(path.join(f.dir, 'reads'));

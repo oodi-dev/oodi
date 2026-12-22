@@ -52,15 +52,14 @@ export const INPUTS = [
   'build.rs',
   'rust-toolchain',
   'rust-toolchain.toml',
-  '.cargo',
   'src',
   'extras',
   ':(exclude)extras/brand',
   'skills/oodi/SKILL.md',
   'docs/public/openapi.json',
 ];
-/** Cargo and rustup read these even if Git ignores them. */
-const TOOL_CONFIG = ['.cargo/config', '.cargo/config.toml', 'rust-toolchain', 'rust-toolchain.toml'];
+/** Rustup reads these even if Git ignores them. */
+const TOOLCHAIN_FILES = ['rust-toolchain', 'rust-toolchain.toml'];
 const PLACEHOLDER = {
   path: 'frontend/dist/index.html',
   data: Buffer.from('<!doctype html><title>oodi browser tests</title>Vite serves the UI of browser tests.\n'),
@@ -82,7 +81,7 @@ const KEYED_ENV =
 const UNSUPPORTED_ENV = /^(RUSTC|RUSTC_WRAPPER|RUSTC_WORKSPACE_WRAPPER|CARGO_BUILD_RUSTC\w*|CARGO_UNSTABLE_\w+)$/;
 const SUPPORTED_CONFIG = new Set([
   ...['alias', 'build', 'cache', 'cargo-new', 'credential-alias', 'future-incompat-report', 'http', 'install'],
-  ...['net', 'profile', 'registries', 'registry', 'source', 'target', 'term'],
+  ...['net', 'profile', 'registries', 'registry', 'target', 'term'],
 ]);
 
 /** Something the cache can't vouch for: build in the worktree instead. */
@@ -110,6 +109,7 @@ export type Backend = {
 
 type Inputs = Map<string, Buffer>;
 type Context = Required<BackendOptions>;
+type Settings = { key: string; toolchain: string; env: NodeJS.ProcessEnv };
 type Manifest = { schema: number; key: string; sha256: string; size: number; toolchain: string; built: string };
 
 export async function acquireBackend(options: BackendOptions): Promise<Backend> {
@@ -205,30 +205,32 @@ async function cachedBackend(context: Context): Promise<Backend & { key: string 
   ).trim();
   const cache = path.join(realpathSync(common), 'oodi-browser-test');
   for (const dir of [cache, path.join(cache, 'entries'), path.join(cache, 'locks')]) privateDir(dir);
-  const { settings, toolchain, env } = await buildSettings(context);
   const binary = path.join(context.dir, 'oodi');
 
   // Test what the worktree holds now, not what it held when a long build began.
   for (let attempt = 0; attempt < 3; attempt++) {
+    const settings = await buildSettings(context);
     const inputs = await readInputs(context, git);
     const key = cacheKey(inputs, settings);
     const entry = path.join(cache, 'entries', key);
     let source: 'hit' | 'built' = 'hit';
-    if (context.fresh || (await take(entry, key, binary)) !== 'ok') {
+    if (context.fresh || (await reuse(context, entry, key, binary)) !== 'ok') {
       source = await withLock(context, path.join(cache, 'locks', key), short(key), async () => {
-        const state = context.fresh ? 'missing' : await take(entry, key, binary);
+        const state = context.fresh ? 'missing' : await reuse(context, entry, key, binary);
         if (state === 'ok') return 'hit';
-        if (state !== 'missing') context.log(`Backend ${short(key)}: discarding the cached copy (${state})`);
-        const built = await buildSnapshot(context, key, inputs, env, toolchain);
-        await publish(cache, key, built, toolchain);
-        const taken = await take(entry, key, binary);
+        if (state !== 'missing') {
+          context.log(`Backend ${short(key)}: discarding the cached copy (${state})`);
+          remove(path.join(cache, 'entries'), key);
+        }
+        const built = await buildSnapshot(context, key, inputs, settings, context.fresh || state !== 'missing');
+        await publish(cache, key, built, settings.toolchain);
+        const taken = await reuse(context, entry, key, binary);
         if (taken !== 'ok') throw new Error(`the new entry is unusable (${taken})`);
         prune(cache, key);
         return 'built';
       });
     }
-    await checkRuns(context, binary);
-    if (cacheKey(await readInputs(context, git), settings) === key) return { binary, source, key };
+    if (cacheKey(await readInputs(context, git), await buildSettings(context)) === key) return { binary, source, key };
     context.log('Backend inputs changed meanwhile; checking again');
   }
   throw new Unsupported('backend inputs keep changing');
@@ -257,7 +259,7 @@ async function readInputs(context: Context, env: NodeJS.ProcessEnv): Promise<Inp
     env,
   );
   const inputs: Inputs = new Map();
-  for (const name of [...new Set([...listed.split('\0'), ...TOOL_CONFIG])].filter(Boolean).sort()) {
+  for (const name of [...new Set([...listed.split('\0'), ...TOOLCHAIN_FILES])].filter(Boolean).sort()) {
     const file = path.join(context.root, name);
     let stat;
     try {
@@ -273,10 +275,10 @@ async function readInputs(context: Context, env: NodeJS.ProcessEnv): Promise<Inp
   return inputs;
 }
 
-function cacheKey(inputs: Inputs, settings: string) {
+function cacheKey(inputs: Inputs, settings: Settings) {
   const hash = createHash('sha256');
   const add = (data: string | Buffer) => hash.update(`${Buffer.byteLength(data)}:`).update(data);
-  add(settings);
+  add(settings.key);
   for (const [name, data] of inputs) {
     add(name);
     add(data);
@@ -285,7 +287,7 @@ function cacheKey(inputs: Inputs, settings: string) {
 }
 
 /** What besides the sources decides the binary, and the environment to build it in. */
-async function buildSettings(context: Context) {
+async function buildSettings(context: Context): Promise<Settings> {
   const env: NodeJS.ProcessEnv = {};
   const keyed: Record<string, string> = {};
   for (const [name, value] of Object.entries(context.env).sort(([a], [b]) => (a < b ? -1 : 1))) {
@@ -298,9 +300,9 @@ async function buildSettings(context: Context) {
     else if (KEYED_ENV.test(name)) env[name] = keyed[name] = value;
   }
   const cargoHome = cargoHomeOf(context);
-  const configs = [...cargoConfigs(cargoHome), ...cargoConfigs(path.join(context.root, '.cargo'))];
+  const configs = cargoConfigs(cargoHome);
   for (const { file, text } of configs) checkConfig(file, text);
-  checkAncestors(context.root, cargoHome);
+  checkProjectConfig(context.root, cargoHome);
   const toolchain = await rustVersions(context, context.root, env);
   const [cc, sdk] = await Promise.all([
     run(context, env.CC || 'cc', ['--version'], { cwd: context.root, env, quiet: true }),
@@ -309,7 +311,7 @@ async function buildSettings(context: Context) {
       : undefined,
   ]);
   if (!cc.ok) throw new Unsupported('cannot identify the C compiler');
-  const settings = JSON.stringify({
+  const key = JSON.stringify({
     schema: SCHEMA,
     platform: [process.platform, process.arch],
     args: CARGO_ARGS,
@@ -320,7 +322,7 @@ async function buildSettings(context: Context) {
     env: keyed,
     config: configs.map(({ text }) => text),
   });
-  return { settings, toolchain, env };
+  return { key, toolchain, env };
 }
 
 async function rustVersions(context: Context, cwd: string, env: NodeJS.ProcessEnv) {
@@ -345,14 +347,25 @@ function checkConfig(file: string, text: string) {
   if (unsupported) throw new Unsupported(`${file} sets ${unsupported}`);
 }
 
-/** Cargo merges the config of every parent directory, which a build elsewhere wouldn't see. */
-function checkAncestors(dir: string, ...known: string[]) {
-  for (let parent = path.dirname(dir); ; parent = path.dirname(parent)) {
+/**
+ * Cargo merges the config files in `dir` and above, and a snapshot in the
+ * worktree's target directory has other parents than one elsewhere.
+ */
+function checkProjectConfig(dir: string, cargoHome: string) {
+  const known = existsSync(cargoHome) && realpathSync(cargoHome);
+  for (let parent = realpathSync(dir); ; parent = path.dirname(parent)) {
     const config = path.join(parent, '.cargo');
-    if (!known.includes(config) && cargoConfigs(config).length)
-      throw new Unsupported(`${config} has a Cargo config above the worktree`);
+    if (cargoConfigs(config).length && realpathSync(config) !== known)
+      throw new Unsupported(`${config} has a Cargo config`);
     if (parent === path.dirname(parent)) return;
   }
+}
+
+/** Cargo.lock has no source for packages from a folder, whose files the key would miss. */
+function checkPackages(lock: Buffer) {
+  const { package: packages = [] } = Bun.TOML.parse(lock.toString()) as { package?: { name: string; source?: string }[] };
+  const local = packages.find(({ name, source }) => !source && name !== 'oodi');
+  if (local) throw new Unsupported(`${local.name} is a local crate`);
 }
 
 /** Compile `inputs`, returning the executable Cargo made. */
@@ -360,9 +373,10 @@ async function buildSnapshot(
   context: Context,
   key: string,
   inputs: Inputs,
-  env: NodeJS.ProcessEnv,
-  toolchain: string,
+  settings: Settings,
+  recompile: boolean,
 ): Promise<string> {
+  checkPackages(inputs.get('Cargo.lock')!);
   const metadata = JSON.parse(
     await need(context, 'cargo', ['metadata', '--no-deps', '--locked', '--format-version', '1'], context.root),
   );
@@ -378,32 +392,35 @@ async function buildSnapshot(
     const marker = path.join(stage, 'built');
     const files: Inputs = new Map([...inputs, [PLACEHOLDER.path, PLACEHOLDER.data]]);
     const current = existsSync(marker) && readFileSync(marker, 'utf8') === key;
-    if (!current || context.fresh) rmSync(marker, { force: true });
+    rmSync(marker, { force: true });
     writeSnapshot(source, files);
-    // Cargo misses a file added to an embedded folder, so always recompile.
-    if (!existsSync(marker)) utimesSync(path.join(source, 'src', 'main.rs'), new Date(), new Date());
-    checkAncestors(source, path.join(context.root, '.cargo'), cargoHomeOf(context));
-    if ((await rustVersions(context, source, env)) !== toolchain)
+    // Cargo misses a file added to an embedded folder, so recompile for every key.
+    if (!current || recompile) utimesSync(path.join(source, 'src', 'main.rs'), new Date(), new Date());
+    checkProjectConfig(source, cargoHomeOf(context));
+    if ((await rustVersions(context, source, settings.env)) !== settings.toolchain)
       throw new Unsupported('the target directory uses another Rust toolchain');
 
     const errors = path.join(context.dir, 'backend-build.log');
     context.log(`Backend ${short(key)}: building (log: ${errors})`);
     const { ok, output } = await run(context, 'cargo', [...CARGO_ARGS, '--target-dir', path.join(stage, 'out')], {
       cwd: source,
-      env: { ...env, CARGO_BUILD_BUILD_DIR: buildDir, OODI_PREBUILT_FRONTEND: '1' },
+      env: { ...settings.env, CARGO_BUILD_BUILD_DIR: buildDir, OODI_PREBUILT_FRONTEND: '1' },
       errors,
     });
     const binary = ok && executable(output);
     if (!binary) throw new Unsupported(`the build failed (${errors})`);
-    checkDependencies(`${binary}.d`, buildDir);
+    checkDependencies(`${binary}.d`, source, buildDir);
     if (!sameSnapshot(source, files)) throw new Unsupported('the sources changed under the build');
+    if ((await buildSettings(context)).key !== settings.key)
+      throw new Unsupported('the build settings changed during the build');
+    if (!(await runs(context, binary))) throw new Unsupported("the new backend doesn't run");
     writeFileSync(marker, key);
     return binary;
   });
 }
 
 const cargoHomeOf = (context: Context) =>
-  path.resolve(context.root, context.env.CARGO_HOME ?? path.join(homedir(), '.cargo'));
+  path.resolve(context.root, context.env.CARGO_HOME || path.join(context.env.HOME || homedir(), '.cargo'));
 
 function listFiles(dir: string, prefix = ''): string[] {
   return readdirSync(path.join(dir, prefix), { withFileTypes: true }).flatMap((entry) => {
@@ -432,11 +449,11 @@ function sameSnapshot(dir: string, files: Inputs) {
 }
 
 /** Every file rustc read must be in the snapshot, or made by a build script beside it. */
-function checkDependencies(file: string, buildDir: string) {
+function checkDependencies(file: string, source: string, buildDir: string) {
   const [, listed] = /^.*?[^\\]: (.*)$/m.exec(readFileSync(file, 'utf8')) ?? [];
   if (!listed) throw new Unsupported(`${file} lists no dependencies`);
   for (const name of listed.split(/(?<!\\) /).filter(Boolean)) {
-    const dependency = path.resolve(name.replaceAll('\\ ', ' '));
+    const dependency = path.resolve(source, name.replaceAll('\\ ', ' '));
     if (!dependency.startsWith(buildDir + path.sep))
       throw new Unsupported(`the backend reads ${dependency}, which is no known input`);
   }
@@ -533,10 +550,18 @@ async function take(entry: string, key: string, target: string): Promise<string>
   }
 }
 
-/** The copy has to run from here, too. This also takes macOS's first-run scan. */
-async function checkRuns(context: Context, binary: string) {
+async function runs(context: Context, binary: string) {
   const { ok, output } = await run(context, binary, ['--version'], { cwd: context.dir, quiet: true });
-  if (!ok || !output.startsWith('oodi ')) throw new Unsupported(`${binary} doesn't run`);
+  return ok && output.startsWith('oodi ');
+}
+
+/** `take`, also trying the copy, which gets macOS's first-run scan over with. */
+async function reuse(context: Context, entry: string, key: string, target: string): Promise<string> {
+  const state = await take(entry, key, target);
+  if (state !== 'ok' || (await runs(context, target))) return state;
+  // The entry isn't to blame if nothing runs from this directory.
+  if (await runs(context, path.join(entry, 'oodi'))) throw new Unsupported(`programs don't run from ${context.dir}`);
+  return "doesn't run";
 }
 
 /** Drop an entry in one step, so that a partly deleted one never looks valid. */

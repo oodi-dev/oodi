@@ -113,8 +113,8 @@ dependencies too.
 - **Cache.** Entries are in `oodi-browser-test` in the repository's common Git
   directory (`git rev-parse --git-common-dir`), private to the user and about
   200 MB each. An entry appears by rename once its binary and manifest are
-  complete. Damaged ones are replaced. The last eight used within two weeks
-  stay. Deleting the folder is safe.
+  complete and it has run once. Damaged ones and any that no longer run are
+  replaced. The last eight used within two weeks stay. Deleting the folder is safe.
 - **Builds.** A miss compiles in `oodi-browser-test` under the worktree's Cargo
   build directory. It reuses the dependencies compiled there. The feature
   keeps `oodi` itself apart, so ordinary Cargo commands stay up to date and
@@ -122,9 +122,11 @@ dependencies too.
   build, others go ahead unless they share a target directory. The locks end
   with their process. If inputs change during a build, the harness checks
   again before testing.
-- **Fallback.** CI, a compiler wrapper, Cargo config above the worktree or with
-  patches, and a failed snapshot build get a plain `cargo build` in the
-  worktree, honoring its Cargo target directory. CI jobs never share backends.
+- **Fallback.** CI, a compiler wrapper, a `.cargo/config.toml` in or above the
+  worktree, user Cargo config with `[patch]`, `[source]` or other settings that
+  reach files outside the key, local crates in `Cargo.lock`, and a failed
+  snapshot build get a plain `cargo build` in the worktree, honoring its Cargo
+  target directory. CI jobs never share backends.
 
 ## Workspace restarts
 
