@@ -441,7 +441,9 @@ export function App() {
     );
   }, [effectiveConfig?.theme, effectiveConfig?.desktop_background_opacity]);
 
+  const blocked = useStore((s) => s.controlOutage?.blocking);
   if (allSessions.length === 0 || !config) {
+    if (blocked) return <ConnectionBanner retry={retry} />;
     return (
       <VStack hAlign="center" vAlign="center" className="h-full bg-body">
         <Spinner size="xl" label="Connecting to oodi" />

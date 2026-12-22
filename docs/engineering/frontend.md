@@ -76,14 +76,19 @@ keys too. Confirmations name their action in the title and the button
 Confirming acts on the ID of what the dialog named, not on what is active by
 then.
 
-During a blocking control outage, **Retry now** skips the delay or
+After authentication, show recovery even when the first control connection
+fails before the session list arrives. **Retry now** skips the delay or
 replaces a socket still waiting for its first state after five seconds.
 Keep Retry busy during those five seconds or until failure. Only the state
 snapshot ends the outage. Browser offline status is advisory. Keep the
 automatic wake and liveness paths active and leave Settings mounted.
+
 About retries only `GET /api/update` and keeps transport errors out of
-the UI. The config error dialog uses `serverConfig` for the diagnostic
-and loads the optional file path from authenticated `GET /api/info`.
+the UI. Validate the response before rendering it. A later status from
+the control socket can clear a failure while About is open. Move focus
+to the status only when the focused action disappears. The config error
+dialog uses `serverConfig` for the diagnostic and loads the optional file
+path from authenticated `GET /api/info`.
 
 Loading and reconnecting show a small spinner beside still text, as
 `LoadingText` draws it: the text is the `status` and the spinner is hidden from
