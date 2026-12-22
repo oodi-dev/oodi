@@ -176,13 +176,23 @@ interface AncestorTitle {
   gap: number;
 }
 
+const MIN_TITLE = 64;
+
+/** How much narrower the trail can get with one useful ancestor, or just tags. */
+export function titleSavings(titles: AncestorTitle[]) {
+  const keep = titles.find((title) => title.kind === 'task') ?? titles[titles.length - 1];
+  const tagsOnly = titles.reduce((sum, title) => sum + title.width + title.gap, 0);
+  const withTitle = keep ? tagsOnly - keep.gap - Math.min(MIN_TITLE, keep.width) : 0;
+  return { tagsOnly, withTitle };
+}
+
 /** Share a cap among long titles, leaving the current step and controls untouched. */
 export function fitAncestors(titles: AncestorTitle[], over: number): Record<string, number> {
   const widths: Record<string, number> = {};
   let room = titles.reduce((sum, title) => sum + title.width, 0) - over;
   // Drop outer titles first, keeping the task ahead of its workspace.
   const visible = [...titles].sort((a, b) => Number(a.kind === 'task') - Number(b.kind === 'task'));
-  while (visible.length && room < visible.reduce((sum, title) => sum + Math.min(64, title.width), 0)) {
+  while (visible.length && room < visible.reduce((sum, title) => sum + Math.min(MIN_TITLE, title.width), 0)) {
     const hidden = visible.shift()!;
     widths[hidden.kind] = 0;
     room += hidden.gap;
@@ -203,10 +213,6 @@ export const FIT = {
   compact: 1,
   /** The Tasks filter and layout switch move into the page, as on narrow screens. */
   toolbar: 2,
-  /** The window tabs scroll in the room left. */
-  tabs: 3,
-  /** The last title truncates in the room left. */
-  last: 4,
 } as const;
 
 // Only step menus live in the trail. Page actions may have their own menus.

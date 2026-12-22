@@ -49,7 +49,7 @@ actions, saved state, and API types can change in any release.
 
 - The location bar shortens long titles as it narrows, keeping the task
   title visible longer
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=head%3A316-breadcrumb-fit)).
+  ([#584](https://github.com/oodi-dev/oodi/pull/584)).
 - Short sidebars leave more room for **Recent**. Landscape phone drawers
   show Recent beside the page links. Opening the drawer no longer triggers
   footer tooltips, and page hints work after dismissing the drawer

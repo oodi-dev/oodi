@@ -585,11 +585,17 @@ When long titles would get less than 64px each, hide the epic title first,
 then the workspace title, then the task title. Keep the tags visible and
 the full titles in the buttons' accessible names.
 
-Compact window tools before dropping the task title. If a page still
-overflows, compact its actions, then move the Tasks filter and layout
-switch into the page. Refit titles in the space each change frees. Page
-actions follow the store's `locationFit`, so measure each `FIT` level once
-they show it. Plain windows scroll their tabs first, then shorten the
+Compact window tools or page actions before dropping the last ancestor
+title. If even the tags and current step would overflow, move the Tasks
+filter and layout switch into the page. With compact controls, shorten
+a long current title down to 96px if that keeps an ancestor readable.
+
+Keep the current controls mounted while remeasuring. Remember the width
+of each wider row so a title change or resize that still needs compact
+tools preserves focus and an open Tools menu. Page actions follow the
+store's `locationFit`, so measure each `FIT` level once they show it.
+Include tab dots and zoom marks when checking for changes to the trail.
+Plain windows scroll their tabs first, then shorten the
 session name down to 64px before shortening the pane title. The prefix
 key cap keeps its room while hidden, so pressing the prefix never resizes
 the bar. Shared actions `parent` (`prefix

@@ -109,7 +109,11 @@ const layout = (page: Page) =>
     const items = [...nav.querySelectorAll('ol > li')].map((li) => li.getBoundingClientRect());
     const endEl = bar.querySelector('[role="toolbar"], [data-location-actions]')!;
     const end = endEl.getBoundingClientRect();
-    const parts = [...endEl.children].map((child) => child.getBoundingClientRect()).filter((part) => part.width > 0);
+    // Astryx mounts open menus and tooltips here too, outside the row.
+    const parts = [...endEl.children]
+      .filter((child) => !child.hasAttribute('popover'))
+      .map((child) => child.getBoundingClientRect())
+      .filter((part) => part.width > 0);
     return {
       gap: Math.round(end.left - (items.at(-1)?.right ?? box.right)),
       widths: [...nav.querySelectorAll('[data-crumb-title]')].map((el) => {
@@ -615,6 +619,98 @@ try {
       if (sizes.has(width)) assert.deepEqual(at, sizes.get(width));
       sizes.set(width, at);
     }
+  });
+
+  const taskWorkspace = (await store<Workspace[]>(page, 'workspaces')).find(
+    ({ owner }) => owner && 'task' in owner && owner.task === taskId,
+  )!;
+  const resize = async (width: number) => {
+    await page.setViewportSize({ width, height: 600 });
+    await settled(page);
+    return expectFits(page, `at ${width}px`);
+  };
+  await step('compact actions before dropping the last ancestor title', async () => {
+    const session = (await sessions(page)).find((s) => s.id === ws.session_id)!;
+    const win = session.windows.find((w) => w.id === ws.window_id)!;
+    await page.goto(`${url}/s/${session.name}/w/${win.name}`);
+    await trail(page).locator('[data-crumb-title="workspace"]').waitFor();
+    for (const width of [900, 848, 832, 816, 800, 784, 768]) {
+      const at = await resize(width);
+      assert(at.widths[0] >= 64, `lost workspace at ${width}px: ${JSON.stringify(at)}`);
+    }
+    await page.goto(`${url}/workspaces/${taskWorkspace.id}`);
+    await trail(page).locator('[data-crumb-title="task"]').waitFor();
+    for (const width of [920, 888, 864, 840, 816, 768]) {
+      const at = await resize(width);
+      assert(at.widths[1] >= 64, `lost task on detail at ${width}px: ${JSON.stringify(at)}`);
+    }
+  });
+
+  const tools = bar(page).getByRole('button', { name: 'Tools', exact: true });
+  await step('Tools keeps focus and its menu through pane titles and small resizes', async () => {
+    await page.goto(`${url}${taskWindow}`);
+    const shell = taskWorkspace.shell_pane!;
+    await page.locator(`[data-pane-id="${shell}"] [data-pane-terminal]`).click();
+    const setTitle = async (title: string) => {
+      await rest('POST', `/api/panes/${shell}/input`, { text: `printf '\\033]2;${title}\\007'`, keys: ['Enter'] });
+      await trail(page).locator('[data-crumb-title="pane"]').filter({ hasText: title }).waitFor();
+      await settled(page);
+    };
+    await resize(900);
+    await page.mouse.move(0, 0);
+    await tools.focus();
+    const button = await tools.elementHandle();
+    assert(button);
+    await setTitle('a-long-running-command-with-progress');
+    const focused = () => button.evaluate((el) => el === document.activeElement);
+    assert(await focused(), 'title change dropped Tools focus');
+    await resize(904);
+    assert(await focused(), 'resize dropped Tools focus');
+    await tools.press('Enter');
+    const menu = page.locator('[role="menu"]:focus-within');
+    await menu.waitFor();
+    await setTitle('another-long-title-with-progress');
+    assert.equal(await menu.count(), 1, 'title change closed Tools');
+    await resize(900);
+    assert.equal(await menu.count(), 1, 'resize closed Tools');
+    await escapeMenu(page.getByRole('menu'));
+    await poll(focused, { message: 'Escape did not return to the same Tools button' });
+    for (const width of [1024, 840, 800, 768]) {
+      const at = await resize(width);
+      assert(at.widths[1] >= 64 && at.widths[3] >= 96, JSON.stringify({ width, at }));
+    }
+    await setTitle('acme-api-task-1');
+  });
+
+  await step('clearing a tab dot or zoom mark restores the full tools', async () => {
+    await resize(1440);
+    await page.goto(`${url}/s/alpha/w/dev`);
+    await windowTabs(page).waitFor();
+    const session_id = alpha.id;
+    await command(page, { type: 'rename_window', session_id, name: 'developer-console-with-long-output' });
+    await page.evaluate(() => document.fonts.ready);
+    const spare = await trail(page).evaluate((el) =>
+      el.getBoundingClientRect().width - el.querySelector('ol')!.getBoundingClientRect().width,
+    );
+    // Give the full toolbar two spare pixels, regardless of the platform font.
+    const edge = Math.ceil(1440 - spare) + 2;
+    await resize(edge);
+    const pane_id = alpha.windows[0].panes[0].id;
+    const status = `/api/panes/${alpha.windows[1].panes[0].id}/agent-status`;
+    assert.equal(await tools.count(), 0);
+    await rest('POST', status, { agent: 'claude', state: 'blocked' });
+    await windowTabs(page).getByRole('img', { name: 'Agent blocked' }).waitFor();
+    await settled(page);
+    assert.equal(await tools.count(), 1);
+    await rest('DELETE', status);
+    await windowTabs(page).getByRole('img', { name: 'Agent blocked' }).waitFor({ state: 'hidden' });
+    await settled(page);
+    assert.equal(await tools.count(), 0, 'Tools stayed compact after the dot cleared');
+    for (const zoomed of [true, false]) {
+      await command(page, { type: 'zoom_pane', session_id, pane_id });
+      assert.equal(await tools.count(), zoomed ? 1 : 0, `wrong fit with zoom ${zoomed}`);
+    }
+    await command(page, { type: 'rename_window', session_id, name: 'dev' });
   });
 
   await step('the bar keeps one line: many tabs, long names, either nav, and the prefix', async () => {
