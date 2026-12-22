@@ -2,6 +2,7 @@ import { PureComponent, useEffect, useRef, useState, type RefObject } from 'reac
 import { ChatLayoutScrollButton } from '@astryxdesign/core/Chat';
 import { useStore } from '../state/store';
 import { getAnimations } from '../state/configDefaults';
+import { readingPlace, readingShift, type ReadingPlace } from '../lib/chat/readingPlace';
 
 // As ChatLayout's scroll hook (useChatStreamScroll): the button shows past
 // 100px, and a scroll ending within 10px of the bottom follows the stream again.
@@ -93,6 +94,17 @@ export function ChatScrollButton({
     let saved: { top: number; anchors: { row: Element; offset: number }[] } | undefined;
     let springFrame = 0;
     let forgetFrame = 0;
+    // The scroller's size and the distance to the bottom when last settled.
+    let width = 0;
+    let height = 0;
+    let gap = 0;
+    // What a reader away from the bottom reads, to find again after a resize.
+    let place: ReadingPlace | undefined;
+    // The browser or a resize put the reader here, which says nothing about following, even at the bottom.
+    let held = false;
+    const following = () => el.hasAttribute('data-astryx-scroll-anchoring');
+    // ChatLayout unlocks after this, on the same scroll event.
+    const away = () => !locked && !chasing;
     const forget = () => {
       cancelAnimationFrame(forgetFrame);
       bottom = el.scrollHeight - el.clientHeight;
@@ -103,7 +115,39 @@ export function ChatScrollButton({
     };
     const settle = () => {
       follow.seenTop = el.scrollTop;
+      width = el.clientWidth;
+      height = el.clientHeight;
       forget();
+      gap = bottom - follow.seenTop;
+    };
+    // Reaches the bottom for ChatLayout too, which otherwise waits for a scrollend.
+    const finishReturn = () => {
+      held = false;
+      el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
+      settle();
+      el.dispatchEvent(new Event('scroll'));
+      el.dispatchEvent(new Event('scrollend'));
+    };
+    /** Whether the scroller's size changed. Keeps an away reader's line in place, and a return to the bottom going. */
+    const resized = () => {
+      const rewrapped = el.clientWidth !== width;
+      if (!rewrapped && el.clientHeight === height) return false;
+      width = el.clientWidth;
+      height = el.clientHeight;
+      const { seenTop } = follow;
+      const top = el.scrollTop;
+      if (following()) return true;
+      // Headed for the bottom, or there with its scrollend to come.
+      if (chasing || (locked && gap <= LOCK_THRESHOLD)) finishReturn();
+      // At the same width the browser only moves up, onto a smaller bottom. Any other move is a reader's queued scroll.
+      else if (away() && (rewrapped || top === seenTop || (top < seenTop && (atBottom() || follow.clamped())))) {
+        const shift = place && readingShift(el, place);
+        // Out of reach, the browser stops at the bottom. The place keeps the line's offset for the next layout.
+        if (shift && Math.abs(shift) >= 0.5) el.scrollTop = top + shift;
+        held = true;
+        settle();
+      }
+      return true;
     };
     // One box can shrink as the other grows, which leaves the chat's position alone and no scroll event to settle it.
     // Any that did come runs before this frame's callbacks, so a later scroll is the reader's.
@@ -145,11 +189,7 @@ export function ChatScrollButton({
       cancelAnimationFrame(forgetFrame);
       if (!el.clientHeight) return;
       // Hiding can interrupt New messages or swallow the wheel's scrollend before ChatLayout locks.
-      if ((locked || chasing) && !el.hasAttribute('data-astryx-scroll-anchoring')) {
-        el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
-        el.dispatchEvent(new Event('scroll'));
-        el.dispatchEvent(new Event('scrollend'));
-      }
+      if ((locked || chasing) && !following()) finishReturn();
       saved = { top: el.scrollTop, anchors: [] };
       if (locked) return;
       // A reply can evict the first visible row while the rest survive.
@@ -184,7 +224,7 @@ export function ChatScrollButton({
       // Neither listener can infer direction or the bottom from a hidden pane.
       if (!el.clientHeight) return event.stopImmediatePropagation();
       // The reader was at the bottom until a resize and more output, or another resize, opened a gap.
-      if (!atBottom() && el.hasAttribute('data-astryx-scroll-anchoring') && follow.clamped()) {
+      if (!atBottom() && following() && follow.clamped()) {
         el.scrollTop = el.scrollHeight;
         // A spring under way goes on from its own position, before this frame paints.
         cancelAnimationFrame(springFrame);
@@ -193,16 +233,26 @@ export function ChatScrollButton({
           if (el.clientHeight) follow.seenTop = el.scrollTop;
         });
       }
+      resized();
       setScrolledUp(dist() > BUTTON_THRESHOLD);
-      const up = el.scrollTop < follow.seenTop;
+      const { seenTop } = follow;
+      const up = el.scrollTop < seenTop;
       settle();
+      // Already dealt with.
+      if (held && el.scrollTop === seenTop) return;
+      // Only the browser moves a reader up onto the bottom, as the transcript or the dock shrinks.
+      held = away() && !following() && up && (held || (atBottom() && !!place?.node.isConnected));
       if (up && !atBottom()) {
         locked = false;
         chasing = false;
       } else if (!up && dist() <= LOCK_THRESHOLD) lock();
+      // Keep the line a smaller bottom moved.
+      if (!held || !atBottom()) place = away() ? readingPlace(el) : undefined;
     };
     const onScrollEnd = (event: Event) => {
       if (!el.clientHeight) return event.stopImmediatePropagation();
+      resized();
+      if (held) return event.stopImmediatePropagation();
       if (dist() <= LOCK_THRESHOLD) lock();
       // Content grew past the smooth scroll's target: this scroll's end locks ChatLayout's hook too.
       else if (chasing) el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
@@ -210,19 +260,43 @@ export function ChatScrollButton({
     // A new last message while the reader is scrolled away.
     const observer = new MutationObserver(() => {
       const now = messages[messages.length - 1];
+      // Rendered again, maybe at the same size. Observing anew reports back after the next layout.
+      if (place && !place.node.isConnected) {
+        layout.unobserve(content);
+        layout.observe(content);
+      }
       if (!now || now === last) return;
       last = now;
       if (!locked && !chasing) setNewMessages(true);
     });
+    const content = el.firstElementChild!;
+    let contentWidth = 0;
+    // Runs after layout and before paint, so a moved line never shows elsewhere.
+    const layout = new ResizeObserver((entries) => {
+      if (!el.clientHeight || saved) return;
+      const rewrapped = content.clientWidth !== contentWidth;
+      contentWidth = content.clientWidth;
+      const settled = !resized() && !rewrapped;
+      if (!away()) return;
+      // More of the same message can leave the reader behind without a scroll event.
+      setScrolledUp(dist() > BUTTON_THRESHOLD);
+      // A queued scroll finds its own place.
+      if (!settled || el.scrollTop !== follow.seenTop || !entries.some(({ target }) => target === content)) return;
+      // Other output or an expanded row: the reader's place is now where the line is, even if it was out of reach.
+      const shift = place && readingShift(el, place);
+      if (shift === undefined || Math.abs(shift) >= 0.5) place = readingPlace(el);
+    });
+    layout.observe(el);
+    layout.observe(content);
     // The stream spring owns any outstanding distance, including a new marker.
     // Follow only when dock growth alone opened the gap at the bottom.
     const dock = el.lastElementChild;
-    let height = dock?.clientHeight ?? 0;
+    let dockHeight = dock?.clientHeight ?? 0;
     const dockResize = new ResizeObserver(([entry]) => {
       if (!el.clientHeight) return;
       const next = entry.target.clientHeight;
-      const growth = next - height;
-      height = next;
+      const growth = next - dockHeight;
+      dockHeight = next;
       if (locked && growth > 0 && Math.abs(dist() - growth) <= 1) el.scrollTop = el.scrollHeight;
     });
     if (dock) dockResize.observe(dock);
@@ -236,7 +310,8 @@ export function ChatScrollButton({
     chaseRef.current = () => {
       setNewMessages(false);
       // Already there, no scroll ends.
-      if (dist() <= LOCK_THRESHOLD) return lock();
+      if (dist() <= LOCK_THRESHOLD) return following() ? lock() : finishReturn();
+      held = false;
       chasing = true;
       const reduce =
         matchMedia('(prefers-reduced-motion: reduce)').matches || !getAnimations(useStore.getState().config);
@@ -245,6 +320,7 @@ export function ChatScrollButton({
     return () => {
       observer.disconnect();
       dockResize.disconnect();
+      layout.disconnect();
       grown.disconnect();
       el.removeEventListener('scroll', onScroll);
       el.removeEventListener('scrollend', onScrollEnd);
