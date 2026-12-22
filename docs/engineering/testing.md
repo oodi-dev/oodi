@@ -63,7 +63,11 @@ Use `waitForAsync` (`browser-test-utils.ts`) for async page predicates.
 
 ## Epic deletion on macOS
 
-Run `just test-browser-files epics-browser-test.ts` for the keyboard paths.
+When changing epic deletion, run `just test-browser-files epics-browser-test.ts`
+locally on macOS with the default simulated Trash. Linux browser CI covers
+both keyboard deletions. Only the simulated macOS run exercises the held
+Delete, concurrent join refusal, numbered replies and retry.
+
 The stack puts a private `osascript` first on this backend's `PATH`.
 `frontend/browser-epic-trash.ts` accepts only the single Finder delete
 command emitted by `trash` for a canonical numbered epic in this stack's

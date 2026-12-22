@@ -22,11 +22,16 @@ export function installEpicTrash(dir: string) {
     path.join(bin, 'osascript'),
     `#!/usr/bin/env bun
 import { trashEpic } from ${JSON.stringify(import.meta.path)};
-await trashEpic(${JSON.stringify(fixture)}, process.argv.slice(2));
+try {
+  await trashEpic(${JSON.stringify(fixture)}, process.argv.slice(2));
+} catch (error) {
+  console.error(error.message.split('\\n')[0]);
+  process.exit(1);
+}
 `,
     { flag: 'wx', mode: 0o700 },
   );
-  return bin;
+  return { bin, fixture };
 }
 
 export async function trashEpic(fixture: { stack: string; root: string; bin: string }, args: string[]) {
@@ -39,18 +44,25 @@ export async function trashEpic(fixture: { stack: string; root: string; bin: str
   assert.equal(directory(bin), fixture.bin);
 
   const id = args[1]?.match(/\/([1-9][0-9]*)" \}$/)?.[1];
-  assert(id && Number.isSafeInteger(Number(id)));
+  assert(id && Number.isSafeInteger(Number(id)), 'Expected a numbered epic folder');
   const source = path.join(root, id);
-  assert.deepEqual(args, ['-e', `tell application "Finder" to delete { POSIX file "${source}" }`]);
+  assert.deepEqual(
+    args,
+    ['-e', `tell application "Finder" to delete { POSIX file "${source}" }`],
+    'Unexpected Finder command',
+  );
   directory(source);
   directory(path.join(source, '.git'));
   assert(lstatSync(path.join(source, 'index.md')).isFile());
 
   const hold = path.join(bin, `hold-${id}`);
   if (existsSync(hold)) {
-    const { poll } = await import('./browser-test-utils');
     writeFileSync(`${hold}.entered`, '', { flag: 'wx' });
-    await poll(() => !existsSync(hold), { message: 'Trash hold was never released' });
+    const deadline = performance.now() + 10_000;
+    while (existsSync(hold)) {
+      if (performance.now() >= deadline) throw new Error('Trash hold was never released');
+      await Bun.sleep(50);
+    }
     throw new Error('Simulated Trash refusal');
   }
 

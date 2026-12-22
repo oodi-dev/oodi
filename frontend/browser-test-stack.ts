@@ -605,7 +605,7 @@ async function runFile(index: number, entry: Run, retry = false): Promise<void> 
   try {
     const epicTrash =
       process.platform === 'darwin' && name === 'epics-browser-test' && process.env.OODI_TEST_NATIVE_EPIC_TRASH !== '1'
-        ? installEpicTrash(dir)
+        ? installEpicTrash(dir).bin
         : undefined;
     code = await withStack(
       dir,

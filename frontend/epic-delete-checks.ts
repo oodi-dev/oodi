@@ -32,7 +32,10 @@ export function expectMoved(dir: string) {
 
 /** Hold a second client's Delete while the browser and REST keep working. */
 export async function checkTrashRefusal(page: Page, id: number, dir: string, ids: number[], repo: string) {
-  if (!trash) return;
+  if (!trash) {
+    console.log('SKIP held Delete and refusal retry (requires simulated macOS Trash)');
+    return;
+  }
   const backend = process.env.OODI_TEST_BACKEND_URL!;
   assert.match(backend, /^http:\/\/127\.0\.0\.1:\d+$/);
   const headers = { Authorization: `Bearer ${process.env.OODI_AUTH_TOKEN}` };

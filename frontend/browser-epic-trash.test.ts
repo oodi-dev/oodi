@@ -12,13 +12,15 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { installEpicTrash } from './browser-epic-trash';
+import { installEpicTrash, trashEpic } from './browser-epic-trash';
 
-test.skipIf(process.platform === 'win32')('the Finder substitute accepts only its own synthetic epic', () => {
+test.skipIf(process.platform === 'win32')('the Finder substitute accepts only its own synthetic epic', async () => {
   const stack = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-trash-test-')));
+  const previous = process.env.XDG_STATE_HOME;
   try {
-    const bin = installEpicTrash(stack);
+    const { bin, fixture } = installEpicTrash(stack);
     const state = path.join(stack, 'state');
+    process.env.XDG_STATE_HOME = state;
     const root = path.join(state, 'oodi/epics');
     const epic = path.join(root, '3');
     const other = path.join(stack, 'other/state/oodi/epics/3');
@@ -36,10 +38,14 @@ test.skipIf(process.platform === 'win32')('the Finder substitute accepts only it
     writeFileSync(path.join(root, '6'), 'file');
     mkdirSync(path.join(root, '7'));
     const valid = ['-e', script(epic)];
+    const rejected = invoke(['-l', script(epic)]);
+    expect(rejected.exitCode).toBe(1);
+    expect(rejected.stderr.toString()).toBe('Unexpected Finder command\n');
+    expect(invoke(valid, path.join(stack, 'other/state')).exitCode).toBe(1);
+    expect(invoke(['-e', script(other)], path.join(stack, 'other/state')).exitCode).toBe(1);
     for (const args of [
       [],
       ['-e'],
-      ['-l', script(epic)],
       [...valid, '-e', script(other)],
       ['-e', script(epic) + '\n'],
       ['-e', script(epic).replace('Finder', 'Other')],
@@ -54,13 +60,11 @@ test.skipIf(process.platform === 'win32')('the Finder substitute accepts only it
         ...['03', '5', '6', '7', '8'].map((id) => path.join(root, id)),
       ].map((dir) => ['-e', script(dir)]),
     ]) {
-      expect(invoke(args).exitCode).toBe(1);
+      await expect(trashEpic(fixture, args)).rejects.toThrow();
     }
-    expect(invoke(valid, path.join(stack, 'other/state')).exitCode).toBe(1);
-    expect(invoke(['-e', script(other)], path.join(stack, 'other/state')).exitCode).toBe(1);
     renameSync(root, root + '-saved');
     symlinkSync(path.dirname(other), root);
-    expect(invoke(valid).exitCode).toBe(1);
+    await expect(trashEpic(fixture, valid)).rejects.toThrow();
     expect(existsSync(other)).toBe(true);
     rmSync(root);
     renameSync(root + '-saved', root);
@@ -72,6 +76,8 @@ test.skipIf(process.platform === 'win32')('the Finder substitute accepts only it
     const moved = readdirSync(bin).find((name) => name.startsWith('moved-'))!;
     expect(existsSync(path.join(bin, moved, '3/index.md'))).toBe(true);
   } finally {
+    if (previous === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = previous;
     rmSync(stack, { recursive: true, force: true });
   }
 });
