@@ -1,7 +1,7 @@
 /** Run with `bun browser-test-stack.ts file-hints-browser-test.ts`. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
@@ -42,8 +42,9 @@ const pane = (await (await fetch(`${url}/api/sessions/${session.id}`, { headers 
 const browser = await launchBrowser();
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const page = await context.newPage();
+const open = (mode: 'files' | 'git') => openBrowser(page, mode);
 
-const open = async (mode: 'files' | 'git') => {
+async function openBrowser(page: Page, mode: 'files' | 'git') {
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const { useFileStore } = await import('/src/state/fileStore.ts' as string);
@@ -69,7 +70,7 @@ const open = async (mode: 'files' | 'git') => {
     .getByRole('button', { name: 'Close file browser' })
     .evaluate((button) => (button.closest('[tabindex="-1"]') as HTMLElement).focus());
   await settled(page);
-};
+}
 
 /** The visible list's viewport and the selected row in it, and the hints footer. */
 const layout = (page: Page, row: string) =>
@@ -168,6 +169,7 @@ try {
   await step('desktop hints wrap', async () => {
     await open('git');
     const l = await layout(page, '[data-git-index]');
+    assert(l.row && l.row.height < 40, 'desktop rows stay compact');
     assert.equal(l.wrap, 'wrap');
     assert.notEqual(l.overflowX, 'auto');
   });
@@ -214,9 +216,15 @@ try {
       const input = page.getByRole('textbox', { name: 'Rename' });
       await input.waitFor();
       const box = (await input.boundingBox())!;
-      assert(box.width >= 180 && box.y + box.height <= viewport.height, `${size} rename input visible: ${JSON.stringify(box)}`);
+      assert(
+        box.width >= 180 && box.y + box.height <= viewport.height,
+        `${size} rename input visible: ${JSON.stringify(box)}`,
+      );
       await input.press('Escape');
       await input.waitFor({ state: 'detached' });
+      await page.keyboard.press('j');
+      await settled(page);
+      await expectRowInView('after Escape', '[data-index]', 'nested');
     });
   }
   for (const list of LISTS) {
@@ -302,8 +310,289 @@ try {
     await expectRowInView('files after empty filter', '[data-index]', `zz-${LONG}`);
   });
 
+  await step('dragging out of rename keeps the draft, clicking outside cancels', async () => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open('files');
+    await page.keyboard.press('r');
+    const rename = page.getByRole('textbox', { name: 'Rename' });
+    await rename.fill('cancel-me');
+    const { x, y, height } = (await rename.boundingBox())!;
+    await page.mouse.move(x + 12, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + 100, y - 60, { steps: 5 });
+    await page.mouse.up();
+    await settled(page);
+    assert(await rename.isVisible(), 'dragging to select text keeps rename open');
+    assert.equal(await rename.inputValue(), 'cancel-me');
+    await page.locator('[data-index="1"]').click();
+    await rename.waitFor({ state: 'detached' });
+    await page.keyboard.press('j');
+    await settled(page);
+    await expectRowInView('after clicking outside', '[data-index]', 'file-01.txt');
+  });
+
+  const touch = await browser.newPage({
+    hasTouch: true,
+    storageState: await context.storageState(),
+  });
+  touch.on('pageerror', (error) => errors.push(error.message));
+  await touch.goto(page.url());
+  await waitForAsync(touch, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return !!useStore.getState().config;
+  });
+  const dialog = touch.locator('dialog[open]');
+  const action = (name: string) => dialog.getByRole('button', { name, exact: true });
+  const selected = (row: string) => dialog.locator(`${row}.bg-accent-bg`);
+  const checkActions = async (...names: string[]) => {
+    await settled(touch);
+    for (const name of names) {
+      const button = action(name);
+      await button.waitFor();
+      const box = await button.evaluate((el) => {
+        const { x, y, height, width } = el.getBoundingClientRect();
+        return {
+          x,
+          y,
+          height,
+          width,
+          hit: el.contains(document.elementFromPoint(x + width / 2, y + height / 2)),
+          fits:
+            x >= 0 &&
+            x + width <= innerWidth &&
+            y >= 0 &&
+            y + height <= innerHeight &&
+            el.scrollWidth <= el.clientWidth &&
+            [...el.querySelectorAll('*')].every(
+              (child) => !child.clientWidth || child.scrollWidth <= child.clientWidth + 1,
+            ),
+        };
+      });
+      assert(box.hit && box.fits && box.height >= 40, `${name}: ${JSON.stringify(box)}`);
+    }
+    assert(
+      await dialog.locator('[data-file-actions], [data-file-hints]').evaluate((el) => el.scrollWidth <= el.clientWidth),
+    );
+  };
+
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 844, height: 390 },
+  ]) {
+    const size = `${viewport.width}x${viewport.height}`;
+    await touch.setViewportSize(viewport);
+    await touch.emulateMedia({ colorScheme: viewport.width === 390 ? 'dark' : 'light' });
+
+    await step(`${size} Browse enters the filtered folder in Files`, async () => {
+      await openBrowser(touch, 'files');
+      await action('Filter').tap();
+      const filter = dialog.getByRole('textbox', { name: 'Filter' });
+      await filter.fill('nested');
+      await dialog.locator('[data-index]').filter({ hasText: 'file-01' }).waitFor({ state: 'detached' });
+      await checkActions('Browse', 'Insert path', 'Close filter');
+      await action('Browse').tap();
+      await filter.waitFor({ state: 'detached' });
+      await selected('[data-index]').filter({ hasText: 'directory' }).waitFor();
+    });
+
+    await step(`${size} touch file actions and keyboard recovery`, async () => {
+      await openBrowser(touch, 'files');
+      await touch.keyboard.press('G');
+      const files = selected('[data-index]');
+      await files.filter({ hasText: LONG }).waitFor();
+      assert((await files.boundingBox())!.height >= 40);
+      await checkActions('Filter', 'Search', 'Open', 'Rename', 'Trash', 'More');
+      await action('Filter').tap();
+      await checkActions('Close filter', 'Insert path');
+      await action('Close filter').tap();
+      await action('Rename').tap();
+      const input = dialog.getByRole('textbox', { name: 'Rename' });
+      await input.waitFor();
+      assert.equal(await input.inputValue(), `zz-${LONG}`);
+      await checkActions('Cancel', 'Rename');
+      await action('Cancel').tap();
+      await action('Rename').tap();
+      await input.fill('zz-should-not-exist.txt');
+      await touch.keyboard.press('Tab');
+      assert(await action('Cancel').evaluate((el) => document.activeElement === el));
+      await touch.keyboard.press('Enter');
+      await input.waitFor({ state: 'detached' });
+      assert(!existsSync(path.join(repo, 'zz-should-not-exist.txt')));
+      assert(existsSync(path.join(repo, `zz-${LONG}`)));
+      await touch.keyboard.press('j');
+      await files.filter({ hasText: 'nested' }).waitFor();
+      await action('Actions for nested').tap();
+      await checkActions('Rename', 'Trash', 'Insert path');
+      await touch.keyboard.press('Escape');
+      await touch.keyboard.press('k');
+      await action('Trash').tap();
+      await dialog.getByText(`Move to trash zz-${LONG}?`, { exact: true }).waitFor();
+      await checkActions('Cancel', 'Move to trash');
+      await action('Cancel').tap();
+      await touch.keyboard.press('k');
+      await files.filter({ hasText: 'file-11' }).waitFor();
+      await action('More').tap();
+      await checkActions('Insert path', 'Copy path', 'Delete');
+      await action('Delete').tap();
+      await dialog.getByText('Permanently delete file-11.txt?', { exact: true }).waitFor();
+      await checkActions('Cancel', 'Delete');
+      await touch.keyboard.press('Escape');
+      await touch.keyboard.press('j');
+      await files.filter({ hasText: LONG }).waitFor();
+    });
+
+    await step(`${size} Git actions match the selected change`, async () => {
+      await openBrowser(touch, 'git');
+      await checkActions('Filter', 'Stage section', 'Log', 'More');
+      assert.equal(await action('Discard').count(), 0);
+      await touch.keyboard.press('G');
+      const changes = selected('[data-git-index]');
+      await changes.filter({ hasText: LONG }).waitFor();
+      await checkActions('Stage', 'Discard', 'Open', 'More');
+      await action('Discard').tap();
+      await dialog.getByText(`Discard changes to nested/directory/path/${LONG}?`, { exact: true }).waitFor();
+      await checkActions('Cancel', 'Discard');
+      await action('Cancel').tap();
+      await touch.keyboard.press('k');
+      await changes.filter({ hasText: 'file-11' }).waitFor();
+      assert((await changes.boundingBox())!.height >= 40);
+      await action('More').tap();
+      await action('Discard all').tap();
+      await dialog.getByText('Discard all unstaged changes to 13 files?', { exact: true }).waitFor();
+      await checkActions('Cancel', 'Discard');
+      await touch.keyboard.press('Escape');
+      await touch.keyboard.press('j');
+      await changes.filter({ hasText: LONG }).waitFor();
+    });
+  }
+
+  await touch.setViewportSize({ width: 390, height: 844 });
+  await step('closing a query leaves the next browser ready for actions', async () => {
+    await openBrowser(touch, 'files');
+    await action('Search').tap();
+    await dialog.getByRole('textbox', { name: 'Search files' }).fill('file');
+    await action('Close file browser').tap();
+    await openBrowser(touch, 'git');
+    await checkActions('Filter', 'Stage section', 'Log', 'More');
+    await action('Filter').tap();
+    await dialog.getByRole('textbox', { name: 'Filter' }).fill('file-03');
+    await action('Close file browser').tap();
+    await openBrowser(touch, 'files');
+    await checkActions('Filter', 'Search', 'Browse');
+  });
+
+  await step('touch buttons keep native keyboard activation and tab order', async () => {
+    await openBrowser(touch, 'files');
+    await touch.keyboard.press('j');
+    await action('More').focus();
+    await touch.keyboard.press('Enter');
+    await action('Copy path').focus();
+    await touch.keyboard.press('Tab');
+    assert(await action('Insert path').evaluate((el) => document.activeElement === el));
+    await touch.keyboard.press('Shift+Tab');
+    assert(await action('Copy path').evaluate((el) => document.activeElement === el));
+    await touch.keyboard.press('Escape');
+    await action('Trash').focus();
+    await touch.keyboard.press('Space');
+    await dialog.getByText('Move to trash file-00.txt?', { exact: true }).waitFor();
+    await action('Move to trash').focus();
+    await touch.keyboard.press('Shift+Tab');
+    assert(await action('Cancel').evaluate((el) => document.activeElement === el));
+    await touch.keyboard.press('Enter');
+    await touch.keyboard.press('j');
+    await selected('[data-index]').filter({ hasText: 'file-01.txt' }).waitFor();
+    await action('More').focus();
+    await touch.keyboard.press('d');
+    await action('Cancel').waitFor();
+    await touch.keyboard.press('n');
+    await action('Cancel').waitFor({ state: 'detached' });
+  });
+
+  await step('copying a selection leaves the current directory visible', async () => {
+    await openBrowser(touch, 'files');
+    await touch.keyboard.press('j');
+    await action('More').tap();
+    await action('Select').tap();
+    await action('Copy').tap();
+    await dialog.getByText('1 selected', { exact: true }).waitFor();
+    await dialog.getByText('1 to copy', { exact: true }).waitFor();
+    const directory = dialog.getByRole('navigation', { name: 'Current directory' });
+    for (const width of [320, 390]) {
+      await touch.setViewportSize({ width, height: 844 });
+      await checkActions('Filter', 'Search', 'Close file browser', 'More');
+      const available = await directory.evaluate((el) => el.parentElement!.clientWidth);
+      assert(available >= 80, `directory has only ${available}px at ${width}px`);
+    }
+    await touch.keyboard.press('Escape');
+    await touch.keyboard.press('Escape');
+  });
+
+  const back = action('Back to list');
+  await step('discarding a change from its preview returns to the list', async () => {
+    await openBrowser(touch, 'git');
+    const change = dialog.locator('[data-git-index]', { hasText: 'file-07.txt' });
+    await change.tap();
+    await back.waitFor();
+    await action('Discard').tap();
+    await dialog.getByText('Discard changes to file-07.txt?', { exact: true }).waitFor();
+    await action('Discard').tap();
+    await change.waitFor({ state: 'detached' });
+    await dialog.locator('[data-git-index]', { hasText: 'file-08.txt' }).waitFor();
+    assert(!(await back.isVisible()));
+    assert.equal(readFileSync(path.join(repo, 'file-07.txt'), 'utf8'), 'one\n');
+  });
+
+  await step('deleting a file from its preview returns to the list', async () => {
+    await openBrowser(touch, 'files');
+    const file = dialog.locator('[data-index]', { hasText: 'file-05.txt' });
+    await file.tap();
+    await back.waitFor();
+    await action('More').tap();
+    await action('Delete').tap();
+    await dialog.getByText('Permanently delete file-05.txt?', { exact: true }).waitFor();
+    await action('Delete').tap();
+    await file.waitFor({ state: 'detached' });
+    await selected('[data-index]').filter({ hasText: 'nested' }).waitFor();
+    assert(!(await back.isVisible()));
+    assert(!existsSync(path.join(repo, 'file-05.txt')));
+  });
+
+  await step('touch rename keeps the new name selected and restores navigation', async () => {
+    await openBrowser(touch, 'files');
+    await touch.keyboard.press('G');
+    await action('Rename').tap();
+    await dialog.getByRole('textbox', { name: 'Rename' }).fill('zz-renamed.txt');
+    await action('Rename').tap();
+    const files = selected('[data-index]');
+    await files.filter({ hasText: 'zz-renamed.txt' }).waitFor();
+    await touch.keyboard.press('j');
+    await files.filter({ hasText: 'nested' }).waitFor();
+  });
+  await step('a failed trash operation keeps the same preview', async () => {
+    // Never send a test file to the host's Trash.
+    await touch.routeWebSocket(/\/ws\/files/, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        const { type, id } = JSON.parse(message.toString());
+        if (type === 'trash_file') {
+          socket.send(JSON.stringify({ type: 'error', id, payload: { message: 'Trash unavailable' } }));
+        } else server.send(message);
+      });
+    });
+    await openBrowser(touch, 'files');
+    await dialog.locator('[data-index]', { hasText: 'file-06.txt' }).tap();
+    await back.waitFor();
+    await action('Trash').tap();
+    await action('Move to trash').tap();
+    await touch.getByText('Trash unavailable', { exact: true }).first().waitFor();
+    await settled(touch);
+    assert(await back.isVisible());
+    await action('Trash').tap();
+    await dialog.getByText('Move to trash file-06.txt?', { exact: true }).waitFor();
+    await action('Cancel').tap();
+  });
   assert.deepEqual(errors, []);
-  console.log('PASS file and Git lists stay visible above one row of hints in small windows');
+  console.log('PASS file and Git actions fit small windows and restore keyboard navigation');
 } finally {
   await browser.close();
   await fetch(`${url}/api/sessions/${session.id}`, { method: 'DELETE', headers }).catch(() => {});

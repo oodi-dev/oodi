@@ -58,18 +58,22 @@ workspace's number.
 
 ## The Workspaces page
 
-The list shows each workspace's title, number, repository, branch, and Git
-state: uncommitted changes, commits not pushed anywhere, and whether its
-branch is merged, and its first agent's status, as the pane shows it, or
-that the agent's pane was closed. A commit or a change to the index rechecks its Git state;
-selecting one checks it again too.
+The list and detail show the owning task's status and live agent messages.
+A task can be ready to accept while an agent still has a question. Open the
+agent beside its question to go to the exact pane, even when a planner
+shares its window with a shell. **Open** still goes to the workspace shell.
 
-| Group      | Workspaces                                                     |
-| ---------- | -------------------------------------------------------------- |
-| Active     | Standalone workspaces in use, newest first                     |
-| Tasks'     | Workspaces of tasks, with a link to the task                   |
-| Stale      | Standalone workspaces that are [probably done](#stale-workspaces) |
-| Cleaned up | Removed, kept in the list until you delete them                |
+The list includes the repository, branch and Git changes. A commit, an
+index change or selecting a standalone or planner workspace refreshes its
+Git state.
+
+| Group                 | Workspaces                                                     |
+| --------------------- | -------------------------------------------------------------- |
+| Standalone workspaces | Workspaces in use outside tasks and epics, newest first        |
+| Task workspaces       | Workspaces of tasks, with a link to the task                   |
+| Epic planners         | Workspaces of epic planners                                    |
+| Stale                 | Standalone workspaces that are [probably done](#stale-workspaces) |
+| Cleaned up            | Removed, kept in the list until you delete them                |
 
 The detail shows the first prompt, the agent's chat or terminal, where the
 worktree is, and the branch it started from. **Open** goes to its window,

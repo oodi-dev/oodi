@@ -28,7 +28,8 @@ import { Bot, Ellipsis, Eye, EyeOff, Menu, MessagesSquare, Plus, RotateCcw, X, t
 import { forgeKey, useStore } from '../state/store';
 import { AGENT_CLIS } from '../generated/protocol';
 import { ClientMessage } from '../protocol/messages';
-import { PANE_HAIRLINE } from '../state/layout';
+import { paneOwner } from '../lib/needsYou';
+import { PANE_HAIRLINE, paneIdsInOrder } from '../state/layout';
 import type { AgentStatus, PaneGit } from '../state/types';
 import { AgentStatusBadge } from './PaneTitleBar';
 import { AGENTS } from './AgentIcon';
@@ -84,7 +85,10 @@ interface Props {
 /** Keys a focused tab handles itself; the rest still reach the grid. */
 const TAB_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Enter', ' ']);
 
+type PageState = ReturnType<typeof useStore.getState>;
 interface AgentPaneEntry {
+  owner: string | null;
+  context: string;
   sessionId: string;
   sessionName: string;
   windowName: string;
@@ -103,15 +107,25 @@ interface AgentPaneEntry {
 }
 
 function buildEntries(
-  allSessions: ReturnType<typeof useStore.getState>['allSessions'],
+  allSessions: PageState['allSessions'],
   activePaneIds: Set<string>,
+  tasks: PageState['tasks'],
+  workspaces: PageState['workspaces'],
+  epics: PageState['epics'],
+  names: PageState['memberNames'],
 ): AgentPaneEntry[] {
   const entries: AgentPaneEntry[] = [];
   for (const session of allSessions) {
     session.windows.forEach((win, windowIndex) => {
-      win.panes.forEach((pane, paneIndex) => {
+      const ws = workspaces.find((w) => w.phase !== 'cleaned_up' && w.window_id === win.id);
+      win.panes.forEach((pane) => {
         if (!activePaneIds.has(pane.id)) return;
+        const { owner, title, role } = paneOwner(pane, ws, epics, tasks);
+        const member = pane.owner && names.get(pane.owner);
+        const paneIndex = paneIdsInOrder(win.layout).indexOf(pane.id);
         entries.push({
+          owner,
+          context: [member, role !== 'Agent' && role !== 'Planner' && role, title].filter(Boolean).join(' · '),
           sessionId: session.id,
           sessionName: session.name,
           windowName: win.name,
@@ -155,7 +169,7 @@ const sessionLabel = (option: SelectorOptionData) => (
 const paneLabel = (entry: AgentPaneEntry) =>
   entry.paneTitle ||
   (entry.agentStatus.agent && (AGENTS.get(entry.agentStatus.agent)?.name ?? entry.agentStatus.agent)) ||
-  `pane ${entry.paneIndex + 1}`;
+  `pane ${entry.paneIndex}`;
 
 /** What the agent says it is doing or waiting on. */
 const paneDetail = (entry: AgentPaneEntry) => entry.agentStatus.message || entry.agentStatus.background;
@@ -386,7 +400,14 @@ export function PagesView({ route, send, request }: Props) {
   // Tight, the Tasks page filters and switches its layout above the list, as on narrow screens.
   const toolbarInPage = useStore((s) => s.locationFit >= FIT.toolbar);
   const now = useNow(open);
-  const allEntries = useMemo(() => buildEntries(allSessions, agentPanes), [allSessions, agentPanes]);
+  const tasks = useStore((s) => s.tasks);
+  const workspaces = useStore((s) => s.workspaces);
+  const epics = useStore((s) => s.epics);
+  const names = useStore((s) => s.memberNames);
+  const allEntries = useMemo(
+    () => buildEntries(allSessions, agentPanes, tasks, workspaces, epics, names),
+    [allSessions, agentPanes, tasks, workspaces, epics, names],
+  );
   // A stored session that is gone lists all, without forgetting it.
   const [storedSession, setStoredSession] = useState(loadSessionFilter);
   const sessionFilter = allSessions.some((s) => s.id === storedSession) ? storedSession : null;
@@ -418,7 +439,7 @@ export function PagesView({ route, send, request }: Props) {
     [allEntries, sessionFilter],
   );
   const terminalBg = chromePalette(config?.theme ?? null).bodyBg;
-  // The list, numbers, and selection go by urgency; tiles keep pane order, so they don't move.
+  // List, numbers and mirrors share urgency order.
   const groups = useMemo(
     () =>
       groupAgents(
@@ -443,8 +464,9 @@ export function PagesView({ route, send, request }: Props) {
     setShownState(next);
     saveShown(next);
   };
-  const shown = useMemo(() => entries.filter((entry) => shownIds.has(entry.paneId)), [entries, shownIds]);
+  const shown = useMemo(() => ordered.filter((entry) => shownIds.has(entry.paneId)), [ordered, shownIds]);
 
+  const tileOrder = shown.map((entry) => entry.paneId).join();
   const [mirrorsReady, setMirrorsReady] = useState(false);
   const hasEverBeenReady = useRef(false);
   useEffect(() => {
@@ -493,7 +515,9 @@ export function PagesView({ route, send, request }: Props) {
   }, [open, allSized]);
   const [area, setArea] = useState<{ w: number; h: number; gap: number } | null>(null);
   const observerRef = useRef<ResizeObserver | null>(null);
+  const tileArea = useRef<HTMLElement | null>(null);
   const areaRef = useCallback((el: HTMLElement | null) => {
+    tileArea.current = el;
     observerRef.current?.disconnect();
     observerRef.current = null;
     if (!el) return;
@@ -657,7 +681,13 @@ export function PagesView({ route, send, request }: Props) {
     ordered.findIndex((entry) => entry.paneId === selectedId),
   );
   const selected = ordered[selectedIdx];
+  // Pin a replacement too, even if the previous pane returns later.
+  useEffect(() => {
+    if (open && view === 'live' && selected && selectedId && !allEntries.some((entry) => entry.paneId === selectedId))
+      setSelectedId(selected.paneId);
+  }, [open, view, selected, selectedId, allEntries]);
 
+  const rowFocus = useRef<{ row: HTMLElement; eye: boolean } | null>(null);
   const list = useSelectedRowInView({ row: selectedAgentRow, header: null });
   useLayoutEffect(() => {
     // Other agents changing state shift the index; only a new row is a new selection.
@@ -666,17 +696,51 @@ export function PagesView({ route, send, request }: Props) {
 
   // Keep Enter on the selected pane when focus follows the row.
   const selectedPane = selected?.paneId;
+  const previousPane = useRef(selectedPane);
+  const shownIndex = selected ? shown.indexOf(selected) : -1;
+  const tileHeight = packed?.heights[shownIndex];
+  useLayoutEffect(() => {
+    const viewport = tileArea.current;
+    if (
+      !viewport ||
+      !open ||
+      view !== 'live' ||
+      shownIndex < 0 ||
+      !tileHeight ||
+      viewport.scrollHeight <= viewport.clientHeight
+    )
+      return;
+    const card = viewport.querySelector<HTMLElement>('[data-agent-tile]:has(input:checked)');
+    if (!card) return;
+    const target =
+      card.offsetHeight > viewport.clientHeight ? (card.querySelector('[data-agent-title]') ?? card) : card;
+    const box = target.getBoundingClientRect();
+    const bounds = viewport.getBoundingClientRect();
+    if (box.top < bounds.top) viewport.scrollTop += box.top - bounds.top;
+    else if (box.bottom > bounds.bottom) viewport.scrollTop += box.bottom - bounds.bottom;
+  }, [open, view, selectedPane, shownIndex, tileHeight, area]);
+
   useEffect(() => {
-    if (!open || !selectedPane) return;
+    const changed = previousPane.current !== selectedPane;
+    previousPane.current = selectedPane;
+    if (!open || view !== 'live') return;
+    const previous = rowFocus.current;
+    const lost = previous && !previous.row.isConnected && document.activeElement === document.body;
     const focused = document.activeElement?.closest('[data-agent-row]');
-    if (!focused) return;
-    const row = dialogRef.current?.querySelector<HTMLElement>(selectedAgentRow());
-    if (row && focused !== row)
-      row.querySelector<HTMLElement>('button:not([aria-pressed])')?.focus({ preventScroll: true });
-  }, [open, selectedPane]);
+    if (!(changed && focused) && !lost) return;
+    const root = dialogRef.current;
+    const restored = lost && root?.querySelector<HTMLElement>(`[data-agent-row="${previous.row.dataset.agentRow}"]`);
+    const row = restored || root?.querySelector<HTMLElement>(selectedAgentRow());
+    if (!row) root?.focus();
+    else if (focused !== row) {
+      const control = restored && previous.eye ? '[data-agent-eye]' : 'button:not([aria-pressed])';
+      row.querySelector<HTMLElement>(control)?.focus({ preventScroll: !restored || row.hasAttribute('data-selected') });
+    }
+  }, [open, view, selectedPane, ordered, isNarrow]);
 
   const select = (entry: AgentPaneEntry | undefined) => {
     if (!entry) return;
+    if (entry.agentStatus.state === 'blocked') return goToPane(entry.paneId);
     send({ type: 'switch_window', session_id: entry.sessionId, index: entry.windowIndex });
     send({ type: 'select_pane', session_id: entry.sessionId, pane_id: entry.paneId });
     const session = allSessions.find((item) => item.id === entry.sessionId);
@@ -689,7 +753,14 @@ export function PagesView({ route, send, request }: Props) {
       const windowIndex = session.windows.findIndex((w) => w.panes.some((p) => p.id === paneId));
       if (windowIndex < 0) continue;
       const window = session.windows[windowIndex];
-      useStore.getState().setRecentWindowsOpen(false, window.id);
+      const pane = window.panes.find((p) => p.id === paneId)!;
+      const store = useStore.getState();
+      if (pane.agent_status.state === 'blocked') {
+        store.hideEditorSurfaces(paneId);
+        if (pane.chat) store.toggleChat(paneId, true);
+        else if (pane.editor.shown) send({ type: 'editor_view', pane_id: paneId, op: { kind: 'hide' } });
+      }
+      store.setRecentWindowsOpen(false, window.id);
       send({ type: 'switch_window', session_id: session.id, index: windowIndex });
       send({ type: 'select_pane', session_id: session.id, pane_id: paneId });
       navigate(`/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(window.name)}`);
@@ -1015,7 +1086,16 @@ export function PagesView({ route, send, request }: Props) {
   const since = (entry: AgentPaneEntry) => (entry.since == null ? null : formatSince(entry.since, now));
 
   const sidebar = (
-    <VStack gap={3}>
+    <VStack
+      gap={3}
+      onFocusCapture={(e) => {
+        const row = e.target.closest<HTMLElement>('[data-agent-row]');
+        rowFocus.current = row ? { row, eye: !!e.target.closest('[data-agent-eye]') } : null;
+      }}
+      onBlurCapture={() => {
+        rowFocus.current = null;
+      }}
+    >
       {/* A click outside the trigger's button (the chevron; anywhere in WebKit) leaves focus on the dialog. */}
       <VStack
         onClick={(e) => {
@@ -1106,17 +1186,27 @@ export function PagesView({ route, send, request }: Props) {
                     label={agent?.name ?? entry.agentStatus.agent ?? 'Agent'}
                   />
                 }
-                label={<Text maxLines={1}>{paneLabel(entry)}</Text>}
+                label={
+                  <Text maxLines={1}>
+                    {entry.owner && `${entry.owner} · `}
+                    {paneLabel(entry)}
+                  </Text>
+                }
                 description={
                   <VStack gap={0.5}>
+                    {entry.context && (
+                      <Text type="supporting" maxLines={1}>
+                        {entry.context}
+                      </Text>
+                    )}
                     {detail && (
                       <Text type="supporting" maxLines={2}>
                         {detail}
                       </Text>
                     )}
                     <Text type="supporting" color="secondary" maxLines={1} className="btm-mono">
-                      {entry.sessionName} › {entry.windowName}
-                      {branch && ` · ${branch}`}
+                      {entry.sessionName} › {entry.windowName}.{entry.paneIndex}
+                      {branch && branch !== entry.windowName && ` · ${branch}`}
                     </Text>
                   </VStack>
                 }
@@ -1268,7 +1358,7 @@ export function PagesView({ route, send, request }: Props) {
               style={{ boxShadow: PANE_HAIRLINE, background: terminalBg }}
             >
               <SelectableCard
-                label={`${entry.sessionName} › ${entry.windowName} › ${name}`}
+                label={[entry.owner, entry.sessionName, entry.windowName, name].filter(Boolean).join(' › ')}
                 isSelected={entry === selected}
                 onChange={() => select(entry)}
                 variant="transparent"
@@ -1282,9 +1372,10 @@ export function PagesView({ route, send, request }: Props) {
                     {n < 9 && <Kbd keys={String(n + 1)} />}
                     <Text maxLines={1} className="min-w-0 flex-1" data-agent-title>
                       {brief ? (
-                        shortName
+                        (entry.owner ?? shortName)
                       ) : (
                         <>
+                          {entry.owner && `${entry.owner} · `}
                           <Text color="secondary" className="btm-mono">
                             {entry.sessionName}
                           </Text>{' '}
@@ -1433,6 +1524,7 @@ export function PagesView({ route, send, request }: Props) {
                         style={{ maxWidth: naturals[entry.paneId]?.w, maxHeight: naturals[entry.paneId]?.h }}
                       >
                         <MirrorPane
+                          tileOrder={tileOrder}
                           paneId={entry.paneId}
                           visible={open && view === 'live'}
                           onNaturalSize={(w, h) => reportSize(entry.paneId, w, h)}

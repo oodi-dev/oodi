@@ -136,13 +136,20 @@ try {
     assert.equal(preview.headers()['set-cookie'], undefined);
   }
   const paired = await pairing.newPage();
+  await paired.setViewportSize({ width: 320, height: 568 });
   await paired.goto(link);
+  await paired.getByRole('heading', { name: 'Sign in to oodi' }).waitFor();
+  assert(await paired.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await paired.getByRole('button', { name: 'Sign in' }).click();
   await waitForAsync(paired, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     return useStore.getState().terminals.size > 0;
   });
   assert.equal((await paired.goto(link))!.status(), 401);
+  await paired.getByRole('alert').waitFor();
+  await paired.getByText(/Open Tailnet in oodi/).waitFor();
+  assert.equal(await paired.getByRole('button').count(), 0);
+  assert(await paired.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await pairing.close();
 
   // A link from another site (a web QR scanner) signs in too: the sign-in
@@ -703,9 +710,43 @@ try {
   const hideLandscape = (await keys('Hide keyboard').boundingBox())!;
   assert(hideLandscape.y + hideLandscape.height <= 150, `buttons end at ${hideLandscape.y + hideLandscape.height}px`);
   await setViewportHeight(`${portrait.width}px`);
-  await page.setViewportSize(portrait);
 
-  // File browser hints type their keys when tapped.
+  // Let WebKit and useVisualViewport finish rotating before opening fullscreen Files.
+  const fileViewport = { width: 390, height: 844 };
+  await page.setViewportSize(fileViewport);
+  await page.waitForFunction(
+    ({ width, height }) =>
+      innerWidth === width &&
+      innerHeight === height &&
+      document.documentElement.style.getPropertyValue('--btm-viewport-height') === `${height}px`,
+    fileViewport,
+  );
+  const fileDialog = page
+    .locator('dialog[open]')
+    .filter({ has: page.getByRole('button', { name: 'Close file browser' }) });
+  const fileButton = (name: string) => fileDialog.getByRole('button', { name, exact: true });
+  async function tapAction(name: string) {
+    const button = fileButton(name);
+    await button.waitFor();
+    await settled(page);
+    const box = await button.evaluate((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      const target = document.elementFromPoint(x + width / 2, y + height / 2);
+      return {
+        x,
+        y,
+        width,
+        height,
+        innerWidth,
+        innerHeight,
+        fits: x >= 0 && y >= 0 && x + width <= innerWidth && y + height <= innerHeight,
+        hit: el.contains(target),
+        target: target?.tagName,
+      };
+    });
+    assert(box.fits && box.height >= 40 && box.hit, `${name} is a visible tap target: ${JSON.stringify(box)}`);
+    await button.tap();
+  }
   const dir = mkdtempSync(path.join(tmpdir(), 'oodi-mobile-'));
   mkdirSync(path.join(dir, 'a-dir'));
   writeFileSync(path.join(dir, 'b.txt'), 'b\n');
@@ -717,12 +758,10 @@ try {
   }, dir);
   const row = (name: string) => page.locator('[data-index]', { hasText: name });
   await row('b.txt').waitFor();
-  await page.getByRole('button', { name: 'G: top/bottom', exact: true }).tap();
-  await waitForAsync(page, async () =>
-    /\bbg-accent-bg\b/.test(document.querySelector('[data-index="1"]')?.className ?? ''),
-  );
-  assert.match((await row('b.txt').getAttribute('class')) ?? '', /\bbg-accent-bg\b/);
-  await page.getByRole('button', { name: '.: dotfiles', exact: true }).tap();
+  assert((await row('b.txt').boundingBox())!.height >= 40);
+  assert.equal(await fileDialog.locator('[data-file-hints]').count(), 0);
+  await tapAction('More');
+  await tapAction('Show dotfiles');
   await row('.hidden').waitFor();
   // Narrow screens fill the screen, keep the path on one line, and show the
   // list or, after a tap, the preview.
@@ -744,15 +783,30 @@ try {
   const back = page.getByRole('button', { name: 'Back to list' });
   await back.waitFor();
   assert(!(await row('b.txt').isVisible()));
-  await page.getByRole('button', { name: 'esc: close', exact: true }).tap();
-  await row('b.txt').waitFor();
+  await tapAction('Rename');
+  const renameInput = page.getByRole('textbox', { name: 'Rename' });
+  await renameInput.waitFor();
+  assert(await renameInput.evaluate((el) => el === document.activeElement));
+  await tapAction('Cancel');
+  await page.keyboard.press('j');
+  await back.tap();
+  await row('a-dir').and(page.locator('.bg-accent-bg')).waitFor();
   assert(!(await back.isVisible()));
+  await tapAction('Filter');
+  await page.keyboard.type('b.txt');
+  await row('a-dir').waitFor({ state: 'detached' });
+  await tapAction('Close filter');
+  await tapAction('Trash');
+  await fileDialog.getByText('Move to trash b.txt?', { exact: true }).waitFor();
+  await tapAction('Cancel');
+  await page.keyboard.press('j');
+  await row('a-dir').and(page.locator('.bg-accent-bg')).waitFor();
   await row('b.txt').tap();
   await back.tap();
   await row('b.txt').waitFor();
-  // A hint that opens a text field focuses it during the tap, so the keyboard
+  // A button that opens a text field focuses it during the tap, so the keyboard
   // opens; search results open their preview when tapped.
-  const focusedInTap = await page.getByRole('button', { name: 'f: search', exact: true }).evaluate((button) => {
+  const focusedInTap = await fileButton('Search').evaluate((button) => {
     (button as HTMLElement).click();
     return document.activeElement?.tagName;
   });
@@ -762,17 +816,24 @@ try {
   assert.equal(await search.getAttribute('autocapitalize'), 'off');
   await page.keyboard.type('b.t');
   const result = page.getByLabel('Search results').locator('[data-index]', { hasText: 'b.txt' });
+  await result.waitFor();
+  assert((await result.boundingBox())!.height >= 40);
   await result.tap();
   await back.waitFor();
   await back.tap();
   await result.waitFor();
-  await page.getByRole('button', { name: 'esc: exit search', exact: true }).tap();
+  await tapAction('Exit search');
   await search.waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: 'esc: close', exact: true }).tap();
+  await tapAction('Close file browser');
   await page.getByRole('button', { name: 'Close file browser' }).waitFor({ state: 'hidden' });
 
   // Tapping a Git section header folds it.
   execFileSync('git', ['init', '-q'], { cwd: dir });
+  execFileSync(
+    'git',
+    ['-c', 'user.name=oodi', '-c', 'user.email=oodi@example.invalid', 'commit', '--allow-empty', '-m', 'Initial'],
+    { cwd: dir },
+  );
   await page.evaluate(async (dir) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const state = useStore.getState();
@@ -785,7 +846,7 @@ try {
   await page.getByText('UNTRACKED FILES', { exact: true }).tap();
   await untracked.waitFor();
   // Filters take text through an input, focused by the tap so the keyboard opens.
-  await page.getByRole('button', { name: '/: filter', exact: true }).tap();
+  await tapAction('Filter');
   const filter = page.getByRole('textbox', { name: 'Filter' });
   assert(await filter.evaluate((input) => input === document.activeElement));
   await page.keyboard.type('zz');
@@ -794,14 +855,34 @@ try {
   await page.keyboard.press('Backspace');
   await page.keyboard.press('Backspace');
   await untracked.waitFor();
-  await page.getByRole('button', { name: 'esc: close filter', exact: true }).tap();
+  await tapAction('Close filter');
   await filter.waitFor({ state: 'detached' });
-  // The browser keeps focus for its keys.
   assert(await page.evaluate(() => document.activeElement?.closest('dialog') !== null));
+  // Untracked files require explicit permanent deletion.
+  assert((await untracked.boundingBox())!.height >= 40);
+  await untracked.tap();
+  await tapAction('Delete');
+  await fileDialog.getByText('Permanently delete untracked file b.txt?', { exact: true }).waitFor();
+  await tapAction('Cancel');
+  await page.keyboard.press('k');
+  await back.tap();
+  await page.locator('[data-git-index].bg-accent-bg').filter({ hasText: '.hidden' }).waitFor();
+  await untracked.tap();
+  await tapAction('Stage');
+  await fileButton('Unstage').waitFor();
+  await fileButton('Commit').waitFor();
+  assert.equal(await fileButton('Delete').count(), 0);
+  await back.tap();
+  await fileDialog.getByText('STAGED CHANGES', { exact: true }).waitFor();
+  await untracked.and(page.locator('.bg-accent-bg')).waitFor();
+  await tapAction('Unstage');
+  await fileButton('Stage').waitFor();
+  await untracked.and(page.locator('.bg-accent-bg')).waitFor();
   await page.getByRole('button', { name: 'Close file browser' }).tap();
   await page.getByRole('button', { name: 'Close file browser' }).waitFor({ state: 'hidden' });
   rmSync(dir, { recursive: true, force: true });
 
+  await page.setViewportSize(portrait);
   // The process viewer: hints type their keys, the list or a row's details fill
   // the screen, and the filter takes text through an input.
   await keys('Process viewer').tap();

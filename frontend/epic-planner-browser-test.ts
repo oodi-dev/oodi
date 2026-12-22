@@ -132,7 +132,7 @@ try {
     await page.goto(`${url}/workspaces`);
     const ws = (await planner(2))!;
     await page.locator(`[data-workspace-row="${ws.id}"] [data-workspace-planner]`).getByText('E2 planner').waitFor();
-    await page.getByText('Epics’ planners').waitFor();
+    await page.getByText('Epic planners').waitFor();
   });
 
   await step('the planner hears of a finished task', async () => {
@@ -232,12 +232,52 @@ try {
     assert(await row.evaluate((el) => el.contains(document.activeElement)));
     await pressKey(page, 'Enter');
     await page.waitForURL(/\/s\//);
-    await waitForAsync(page, async (pane) => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      const s = useStore.getState();
-      const session = s.allSessions.find((item: any) => item.name === decodeURIComponent(location.pathname.split('/')[2]));
-      return session && s.getActivePaneId(session.id) === pane;
-    }, pane);
+    const atPlanner = () =>
+      waitForAsync(
+        page,
+        async (pane) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const s = useStore.getState();
+          const session = s.allSessions.find(
+            (item: any) => item.name === decodeURIComponent(location.pathname.split('/')[2]),
+          );
+          return session && s.getActivePaneId(session.id) === pane;
+        },
+        pane,
+      );
+    await atPlanner();
+    const shellStatus = `/api/panes/${ws.shell_pane}/agent-status`;
+    assert.equal(
+      (await rest('POST', shellStatus, { state: 'blocked', agent: 'claude', message: 'Shell question' })).status,
+      204,
+    );
+    for (const route of [`workspaces/${ws.id}`, 'live']) {
+      await command(page, { type: 'select_pane', session_id: ws.session_id!, pane_id: ws.shell_pane! });
+      await page.goto(`${url}/${route}`);
+      if (route === 'live') {
+        const agent = page.locator(`[data-agent-row="${pane}"]`);
+        await agent.filter({ hasText: 'Which milestone?' }).waitFor();
+        assert.match(await agent.innerText(), /E3 planner/);
+        const shell = page.locator(`[data-agent-row="${ws.shell_pane}"]`);
+        await shell.filter({ hasText: 'Shell question' }).waitFor();
+        assert.match(await shell.innerText(), new RegExp(`W${ws.id}`));
+        assert.doesNotMatch(await shell.innerText(), /E3 planner/);
+        await agent.locator('button:not([aria-pressed])').click();
+      } else {
+        for (const area of ['row', 'detail']) {
+          const place = page.locator(`[data-workspace-${area}="${ws.id}"]`);
+          await place.locator(`[data-workspace-pane="${pane}"]`).filter({ hasText: 'Which milestone?' }).waitFor();
+          await place
+            .locator(`[data-workspace-pane="${ws.shell_pane}"]`)
+            .filter({ hasText: 'Shell question' })
+            .waitFor();
+        }
+        await page.getByRole('button', { name: 'Open planner', exact: true }).click();
+      }
+      await page.waitForURL(/\/s\//);
+      await atPlanner();
+    }
+    assert.equal((await rest('DELETE', shellStatus)).status, 204);
     assert.equal((await rest('DELETE', status)).status, 204);
   });
 
@@ -317,9 +357,12 @@ try {
     const checkTasks = async () => {
       await page.locator('[data-pages-view]').focus();
       await pressKey(page, '1');
+      // The planner can be running before it creates the row expectEpicScrollClear clones.
+      await epicPage.locator('[data-task-row]').filter({ hasText: 'Planned' }).waitFor();
       // A populated tab normally gives focus to its selected row.
       await epicPage.locator('[data-page-section="tasks"]').focus();
       await expectSectionRing(page, 'tasks');
+      await epicPage.locator('[data-task-row]').first().waitFor();
       await expectEpicScrollClear(page);
     };
     await checkTasks();
