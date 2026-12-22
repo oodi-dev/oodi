@@ -225,11 +225,25 @@ try {
   await row('second.txt').waitFor();
   rmSync(path.join(repo, 'src/extra.txt'));
   rmSync(path.join(repo, 'src/second.txt'));
+  // A sibling's reply can clear an inherited marker before the held reply reaches the test.
+  const firstRender = await page.evaluateHandle(() => {
+    let marked: boolean | undefined;
+    const observer = new MutationObserver(() => {
+      const folder = document.querySelector('[data-index] [title="src"]')?.closest('[data-index]');
+      if (!folder) return;
+      marked = !!folder.querySelector('[aria-label]');
+      observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => marked;
+  });
   holdScan = true;
   await page.keyboard.press('h');
   const rejectNewScan = await heldScan();
   await row('src').waitFor();
-  assert.equal(await row('src').locator('[aria-label]').count(), 0, 'new listing inherited the old status');
+  assert.equal(await firstRender.evaluate((marked) => marked()), false, 'new listing inherited the old status');
+  await firstRender.dispose();
+  assert.equal(await row('src').locator('[aria-label]').count(), 0);
   rejectNewScan();
   await untracked('sub8', 2).waitFor();
   assert.equal(await row('src').locator('[aria-label]').count(), 0);
