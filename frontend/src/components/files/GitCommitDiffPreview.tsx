@@ -157,12 +157,27 @@ function StepHeading({ step }: { step: StepRange }) {
   );
 }
 
-export function BranchChanges({ cwd, context, step }: { cwd: string; context: number; step?: StepRange }) {
+export function BranchChanges({
+  cwd,
+  context,
+  step,
+  onMissingDefault,
+}: {
+  onMissingDefault: (missing: boolean) => void;
+  cwd: string;
+  context: number;
+  step?: StepRange;
+}) {
   // Time out stalled comparisons independently of longer Git operations.
   const { send } = useFileSocket({ stallMs: 60_000 });
   const fingerprint = useRef<string | undefined>(undefined);
   const [diff, setDiff] = useState<GitComparison>();
   const [error, setError] = useState('');
+  const [missing, setMissing] = useState<string | null>();
+  useEffect(() => {
+    onMissingDefault(missing !== undefined);
+    return () => onMissingDefault(false);
+  }, [missing, onMissingDefault]);
   useEffect(() => {
     let stopped = false;
     let pending = false;
@@ -183,7 +198,12 @@ export function BranchChanges({ cwd, context, step }: { cwd: string; context: nu
           fingerprint: fingerprint.current,
         });
         if (stopped) return;
-        if (!response.payload.unchanged) {
+        if (response.payload.missing_default) {
+          fingerprint.current = undefined;
+          setDiff(undefined);
+          setMissing(response.payload.remote as string | null);
+        } else if (!response.payload.unchanged) {
+          setMissing(undefined);
           const next = response.payload as unknown as GitComparison;
           fingerprint.current = next.fingerprint;
           setDiff(next);
@@ -211,6 +231,30 @@ export function BranchChanges({ cwd, context, step }: { cwd: string; context: nu
     };
   }, [cwd, context, send, step]);
 
+  if (missing !== undefined && !error)
+    return (
+      <Placeholder>
+        No base branch for comparison.
+        <br />
+        {missing ? (
+          <>
+            The default branch for <bdi className="btm-mono [overflow-wrap:anywhere]">{missing}</bdi> is unknown.{' '}
+            {missing === 'origin' ? (
+              <>
+                After fetching, you can refresh <code>origin/HEAD</code> with{' '}
+                <code>git remote set-head origin --auto</code>.
+              </>
+            ) : (
+              <>Check the remote’s default branch and refresh its local HEAD reference.</>
+            )}
+          </>
+        ) : (
+          <>This repository has no remote default to compare against.</>
+        )}
+        <br />
+        Choose Status to see local changes.
+      </Placeholder>
+    );
   if (!diff && error)
     return (
       <VStack className="min-h-0 flex-1" padding={3}>

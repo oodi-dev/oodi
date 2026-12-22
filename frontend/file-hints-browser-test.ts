@@ -1,7 +1,7 @@
 /** Run with `bun browser-test-stack.ts file-hints-browser-test.ts`. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
@@ -11,6 +11,7 @@ const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
 assert(token, 'OODI_AUTH_TOKEN is required');
 const repo = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-hints-')));
+const unborn = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-unborn-')));
 const git = (...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=oodi', '-c', 'user.email=oodi@example.invalid', ...args], {
     cwd: repo,
@@ -44,7 +45,7 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 900 
 const page = await context.newPage();
 const open = (mode: 'files' | 'git') => openBrowser(page, mode);
 
-async function openBrowser(page: Page, mode: 'files' | 'git') {
+async function openBrowser(page: Page, mode: 'files' | 'git', dir = repo, unstaged = 13) {
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const { useFileStore } = await import('/src/state/fileStore.ts' as string);
@@ -58,13 +59,13 @@ async function openBrowser(page: Page, mode: 'files' | 'git') {
       useStore.getState().navigateToPane(pane);
       useStore.getState().setFileBrowserOpen(true, repo, pane, mode);
     },
-    { pane, repo, mode },
+    { pane, repo: dir, mode },
   );
   if (mode === 'git')
-    await waitForAsync(page, async () => {
+    await waitForAsync(page, async (count) => {
       const { useFileStore } = await import('/src/state/fileStore.ts' as string);
-      return useFileStore.getState().gitStatus?.unstaged.length === 13;
-    });
+      return useFileStore.getState().gitStatus?.unstaged.length === count;
+    }, unstaged);
   else await page.locator('[data-index]').first().waitFor();
   await page
     .getByRole('button', { name: 'Close file browser' })
@@ -375,6 +376,127 @@ try {
     );
   };
 
+  await step('single-file Unstage requires HEAD on desktop and touch', async () => {
+    const dir = unborn;
+    git('init', '--initial-branch=topic', dir);
+    const clean = 'folder-'.repeat(24);
+    mkdirSync(path.join(dir, clean));
+    await openBrowser(page, 'files', dir);
+    await page.getByText('No commits yet', { exact: true }).waitFor();
+    await page.getByText(`No changes in ${clean}/`, { exact: true }).waitFor();
+    assert.equal(await page.getByText(/detached/).count(), 0);
+    const file = path.join(dir, LONG);
+    writeFileSync(file, 'index version');
+    git('-C', dir, 'add', LONG);
+    writeFileSync(file, 'working version');
+    await touch.setViewportSize({ width: 390, height: 844 });
+    await openBrowser(touch, 'git', path.join(dir, clean), 0);
+    const message = touch.getByText(`No changes in ${clean}/`, { exact: true });
+    await message.waitFor();
+    assert(await message.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return box.x >= 0 && box.right <= innerWidth && box.height > 0;
+    }), 'the full clean folder name wraps inside the phone');
+    const reason = 'Unstaging one file requires a first commit.';
+    for (const client of [page, touch]) {
+      await openBrowser(client, 'git', dir, 1);
+      await client.keyboard.press('j');
+      const explanation = client.getByText(reason, { exact: true });
+      await explanation.waitFor();
+      await settled(client);
+      const box = (await explanation.boundingBox())!;
+      const viewport = client.viewportSize()!;
+      assert(box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height);
+      console.log(`Unstage explanation at ${viewport.width}×${viewport.height}: ${box.width}×${box.height}`);
+      if (client === touch) {
+        await checkActions('Open', 'Commit', 'More');
+        await action('More').tap();
+        assert.equal(await action('Unstage').count(), 0);
+        assert.equal(await action('Fetch').count(), 0);
+        assert.equal(await action('Pull').count(), 0);
+        assert.equal(await action('Push').count(), 0);
+        await action('Unstage all').waitFor();
+        await action('Less').tap();
+      } else {
+        assert(await page.getByRole('button', { name: 'u: unstage', exact: true }).isDisabled());
+      }
+      await client.keyboard.press('u');
+      await settled(client);
+      assert.equal(git('-C', dir, 'show', ':' + LONG), 'index version');
+      assert.equal(readFileSync(file, 'utf8'), 'working version');
+    }
+    git('-C', dir, 'commit', '-m', 'First');
+    git('-C', dir, 'add', LONG);
+    await openBrowser(touch, 'git', dir, 0);
+    await touch.keyboard.press('j');
+    await checkActions('Open', 'Unstage', 'Commit');
+    await action('Unstage').tap();
+    await action('Stage').waitFor();
+    assert.equal(git('-C', dir, 'show', ':' + LONG), 'index version');
+    assert.equal(readFileSync(file, 'utf8'), 'working version');
+  });
+
+  await step('Pull from a local upstream on desktop and touch', async () => {
+    git('-C', unborn, 'branch', 'base');
+    git('-C', unborn, 'branch', '--set-upstream-to=base');
+    assert.equal(git('-C', unborn, 'remote'), '');
+    for (const client of [page, touch]) {
+      await openBrowser(client, 'git', unborn, 1);
+      if (client === touch) {
+        await action('More').tap();
+        await checkActions('Pull');
+        assert.equal(await action('Fetch').count(), 0);
+        assert.equal(await action('Push').count(), 0);
+        await action('Pull').tap();
+      } else {
+        const hints = page.locator('[data-file-hints]');
+        await hints.getByRole('button', { name: 'F: pull', exact: true }).waitFor();
+        assert.equal(await hints.getByRole('button', { name: /: (fetch|push)$/ }).count(), 0);
+        await page.keyboard.press('F');
+      }
+      const pull = client.getByRole('dialog', { name: 'Pull', exact: true });
+      await pull.getByText('base', { exact: true }).waitFor();
+      assert(await pull.getByRole('button', { name: /From upstream/ }).isEnabled());
+      await client.keyboard.press('Escape');
+      await pull.waitFor({ state: 'hidden' });
+    }
+  });
+
+  await step('file markers follow a symlink into a literal [id] folder', async () => {
+    const dir = path.join(unborn, '[id]');
+    mkdirSync(path.join(dir, 'nested'), { recursive: true });
+    writeFileSync(path.join(dir, 'page.txt'), 'initial\n');
+    git('-C', unborn, '--literal-pathspecs', 'add', '--', '[id]/page.txt');
+    git('-C', unborn, 'commit', '-m', 'Page');
+    writeFileSync(path.join(dir, 'page.txt'), 'edited\n');
+    writeFileSync(path.join(dir, 'nested', 'page.txt'), 'untracked\n');
+    const link = path.join(unborn, 'alias');
+    symlinkSync(dir, link, 'dir');
+    await openBrowser(page, 'files', link);
+    const row = page.locator('[data-index]').filter({ has: page.getByTitle('page.txt', { exact: true }) });
+    await row.locator('[aria-label="1 changed"]').waitFor();
+    assert.equal(await page.evaluate(async () => {
+      const { useFileStore } = await import('/src/state/fileStore.ts' as string);
+      return useFileStore.getState().currentPath;
+    }), link);
+    await openBrowser(page, 'git', dir, 1);
+    await page.keyboard.press('j');
+    await page.getByText('edited', { exact: true }).first().waitFor();
+  });
+
+  await step('Unstage keeps changes in a sibling that matches the filename as a glob', async () => {
+    const dir = path.join(unborn, '[id]');
+    mkdirSync(path.join(unborn, 'i'));
+    writeFileSync(path.join(unborn, 'i/page.txt'), 'sibling\n');
+    git('-C', unborn, '--literal-pathspecs', 'add', '--', '[id]/page.txt', 'i/page.txt');
+    await openBrowser(page, 'git', dir, 0);
+    await page.keyboard.press('j');
+    await page.getByRole('button', { name: 'u: unstage', exact: true }).click();
+    await page.getByText('UNSTAGED CHANGES', { exact: true }).waitFor();
+    assert.equal(git('-C', unborn, 'diff', '--cached', '--name-only'), 'i/page.txt\n');
+    assert.equal(readFileSync(path.join(dir, 'page.txt'), 'utf8'), 'edited\n');
+  });
+
   for (const viewport of [
     { width: 390, height: 844 },
     { width: 844, height: 390 },
@@ -596,5 +718,6 @@ try {
 } finally {
   await browser.close();
   await fetch(`${url}/api/sessions/${session.id}`, { method: 'DELETE', headers }).catch(() => {});
+  rmSync(unborn, { recursive: true, force: true });
   rmSync(repo, { recursive: true, force: true });
 }

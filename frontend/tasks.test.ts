@@ -35,7 +35,7 @@ import {
   taskAgentPane,
   taskGroup,
   taskIsActive,
-  taskDots,
+  taskCounts,
   taskStage,
   taskRows,
   taskState,
@@ -422,14 +422,16 @@ test('only tasks agents work on are animated', () => {
   ).toBe(false);
 });
 
-test('the Tasks nav dots: a stage for started, unfinished tasks, moving while agents work', () => {
+test('the Tasks count: a stage for started, unfinished tasks, moving while agents work', () => {
   const plan = { planner: agy, review: null };
   const pr = { ...openPr, status: 'open' as const };
   expect(taskStage(task(1, { phase: 'draft' }))).toBeNull();
   expect(taskStage(task(1, { phase: 'merged' }))).toBeNull();
   expect(taskStage(task(1, { phase: 'done' }))).toBeNull();
   expect(taskStage(task(1, { phase: 'canceled' }))).toBeNull();
-  expect(taskStage(task(1, { phase: 'ready', pr: { ...pr, status: 'merged' } }))).toBeNull();
+  const mergedPr = task(1, { phase: 'ready', pr: { ...pr, status: 'merged' } });
+  expect(taskStage(mergedPr)).toBeNull();
+  expect(taskCounts([mergedPr]).summary).toBe('0 started, 1 unfinished');
   // Before the steps, the stage it starts in.
   expect(taskStage(task(1, { phase: 'blocked' }))).toBe('implement');
   expect(taskStage(task(1, { phase: 'blocked', plan }))).toBe('plan');
@@ -443,9 +445,9 @@ test('the Tasks nav dots: a stage for started, unfinished tasks, moving while ag
   expect(taskStage(task(1, { steps: [step('plan', false)], attention }))).toBe('plan');
 });
 
-test('the Tasks nav dots: running tasks in pipeline order, then blocked ones, in their state shapes', () => {
+test('the Tasks count: started and unfinished totals with a stage breakdown', () => {
   const plan = { planner: agy, review: null };
-  const { dots, summary } = taskDots([
+  const counts = taskCounts([
     task(1, { phase: 'blocked' }),
     task(2, { steps: [step('review', false)] }),
     task(3, { phase: 'draft' }),
@@ -455,17 +457,15 @@ test('the Tasks nav dots: running tasks in pipeline order, then blocked ones, in
     task(7, { steps: [step('review', false)], attention }),
     task(8, { phase: 'ready', readiness: 'mergeable' }),
   ]);
-  expect(dots).toEqual([
-    { id: 5, stage: 'implement', shape: 'working', blocked: false },
-    { id: 2, stage: 'review', shape: 'working', blocked: false },
-    { id: 7, stage: 'review', shape: 'attention', blocked: false },
-    { id: 8, stage: 'merge', shape: 'ready', blocked: false },
-    { id: 4, stage: 'plan', shape: 'pending', blocked: true },
-    { id: 1, stage: 'implement', shape: 'pending', blocked: true },
-  ]);
-  expect(summary).toBe('6 tasks: 1 implementing, 2 in review, 1 at the pull request, 2 blocked');
-  expect(taskDots([task(1, { phase: 'blocked' })]).summary).toBe('1 task: 1 blocked');
-  expect(taskDots([task(1, { phase: 'draft' })])).toEqual({ dots: [], summary: '' });
+  expect(counts).toEqual({
+    started: 6,
+    total: 7,
+    summary: '6 started, 7 unfinished, 1 implementing, 2 in review, 1 at the pull request, 2 blocked',
+  });
+  expect(taskCounts([]).summary).toBe('0 started, 0 unfinished');
+  expect(taskCounts([task(1, { phase: 'draft' })]).summary).toBe('0 started, 1 unfinished');
+  expect(taskCounts(Array.from({ length: 20 }, (_, i) => task(i, { phase: 'blocked' }))).summary)
+    .toBe('20 started, 20 unfinished, 20 blocked');
 });
 
 const openPr = {
@@ -543,8 +543,8 @@ test('reports keep the latest complete version through findings and skipped step
   expect(taskGroup(t)).toBe('attention');
   expect(taskAbilities(t, null, false).accept).toBe(false);
   expect(taskAbilities(t, null, false).createFromReport).toBe(false);
-  expect(taskDots([t, { ...t, id: 2, steps: [ { ...step('implement'), report: done(draft) } ] }]).summary)
-    .toBe('2 tasks: 1 awaiting acceptance, 1 missing a report');
+  expect(taskCounts([t, { ...t, id: 2, steps: [ { ...step('implement'), report: done(draft) } ] }]).summary)
+    .toBe('2 started, 2 unfinished, 1 awaiting acceptance, 1 missing a report');
   expect(confirmCleanUp(t, [], null).description).not.toContain('Choose Accept');
   expect(taskStatus(t)).toContain('add a review');
   t.stages = Array(8).fill(t.stages[0]);
@@ -931,7 +931,6 @@ test("a task's state: merged is a ring, merging still works, and needs you comes
   expect(taskState(task(2, { phase: 'ready', readiness: 'merged' }))).toEqual({ shape: 'done', label: 'Merged' });
   expect(taskState(task(3, { phase: 'ready', readiness: 'merging' }))).toEqual({ shape: 'working', label: 'Merging' });
   expect(taskState(task(4, { phase: 'merged', attention }))).toEqual({ shape: 'attention', label: 'Needs you' });
-  expect(taskDots([task(5, { phase: 'ready', readiness: 'merging' })]).dots[0].shape).toBe('working');
 });
 
 test('recent rows name their state, also where two share a shape', () => {

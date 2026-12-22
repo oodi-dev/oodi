@@ -44,7 +44,7 @@ type Step =
   | { kind: 'wait' }
   | { kind: 'background' }
   | { kind: 'fail'; message: string }
-  | { kind: 'limit' };
+  | { kind: 'limit'; manual?: boolean };
 
 /** What a prompt makes the agent do. */
 function script(text: string): Step[] {
@@ -116,8 +116,7 @@ function script(text: string): Step[] {
   if (words.includes('background work')) return [{ kind: 'background' }, { kind: 'say', text: 'Waiting for the background job.' }];
   if (words.includes('slow')) return [{ kind: 'say', text: 'Starting a long job…' }, { kind: 'wait' }];
   if (words.includes('fail')) return [{ kind: 'fail', message: 'The fake agent failed.' }];
-  // A usage limit that resets 3 s from now.
-  if (words.includes('hit the limit')) return [{ kind: 'limit' }];
+  if (words.includes('hit the limit')) return [{ kind: 'limit', manual: words.includes('manual resume') }];
   if (words.includes('markdown'))
     return [
       {
@@ -381,7 +380,7 @@ async function claude() {
         case 'limit': {
           // As Claude Code: the rejection, then a synthetic message and an
           // error result with the plan's limit line.
-          const resetsAt = Math.ceil(Date.now() / 1000) + (limitedStep?.includes(': Switch CLI\n') ? 3600 : 3);
+          const resetsAt = Math.ceil(Date.now() / 1000) + (step.manual || limitedStep?.includes(': Switch CLI\n') ? 3600 : 3);
           const at = new Date(resetsAt * 1000);
           const hour = at.getUTCHours() % 12 || 12;
           const minute = String(at.getUTCMinutes()).padStart(2, '0');

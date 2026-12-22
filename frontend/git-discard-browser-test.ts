@@ -84,6 +84,43 @@ try {
   await openGit(repo, 2);
   await page.getByText('new.txt', { exact: true }).first().waitFor();
 
+  const hint = (name: string) => page.getByRole('button', { name, exact: true });
+  assert(await hint('d: discard').isDisabled(), 'header');
+  await page.keyboard.press('j');
+  await settled(page);
+  assert(await hint('d: discard').isDisabled(), 'staged');
+  assert(await hint('s: stage').isDisabled());
+  assert(await hint('u: unstage').isEnabled());
+  await page.keyboard.press('d');
+  await settled(page);
+  assert.equal(await hint('y: confirm').count(), 0);
+  await page.keyboard.press('j');
+  await page.keyboard.press('j');
+  await settled(page);
+  assert(await hint('d: discard').isEnabled(), 'unstaged');
+  assert(await hint('u: unstage').isDisabled());
+  await page.keyboard.press('G');
+  await hint('d: delete').waitFor();
+  await page.keyboard.press('g');
+  await settled(page);
+
+  await page.evaluate(async ({ pane, repo }) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.getState().setFileBrowserOpen(true, repo, pane, 'files');
+  }, { pane, repo });
+  const row = (name: string) => page.locator('[data-index]').filter({ has: page.getByTitle(name, { exact: true }) });
+  await row('b.txt').locator('[aria-label="1 staged, 1 changed"]').waitFor();
+  await row('a.txt').locator('[aria-label="1 changed"]').waitFor();
+  await row('new.txt').locator('[aria-label="1 untracked"]').waitFor();
+  assert.equal(await row('t.txt').locator('[aria-label]').count(), 0);
+  await page.getByText('No changes in src/', { exact: true }).waitFor();
+  await openGit(path.join(repo, 'src'), 0);
+  await page.getByText('No changes in src/', { exact: true }).waitFor();
+  assert(await hint('S: stage tracked').isDisabled());
+  assert(await hint('U: unstage all').isDisabled());
+  assert(await hint('c: commit').isDisabled());
+  await openGit(repo, 2);
+
   const prompt = page.getByText('Discard all unstaged changes to', { exact: false });
   // Chords stay with the browser.
   for (const chord of ['Meta+d', 'Alt+d', 'Meta+Shift+D', 'Alt+Shift+D']) {
@@ -163,6 +200,24 @@ try {
   await page.keyboard.press('y');
   await poll(() => read('b.txt') === 'staged\n');
   assert.equal(read('b.txt'), 'staged\n');
+  // The staged version still exists, but Open needs the working copy.
+  write('src/c.txt', 'staged again\n');
+  git('add', 'src/c.txt');
+  rmSync(path.join(repo, 'src/c.txt'));
+  await openGit(path.join(repo, 'src'), 1);
+  await page.keyboard.press('j');
+  await page.locator('[data-git-index="1"].bg-accent-bg').waitFor();
+  assert(await hint('enter: open').isDisabled());
+  assert(await hint('u: unstage').isEnabled());
+  await page.keyboard.press('G');
+  await page.keyboard.press('d');
+  await hint('y: confirm').click();
+  await page.locator('[data-git-index="3"]').waitFor({ state: 'detached' });
+  await page.locator('[data-git-index="1"].bg-accent-bg').waitFor();
+  assert.equal(read('src/c.txt'), 'staged again\n');
+  assert(await hint('enter: open').isEnabled());
+  assert(await hint('d: discard').isDisabled());
+  assert(await hint('j: navigate').isEnabled());
   assert.deepEqual(errors, []);
   console.log('PASS discards keep staged, untracked, and out-of-scope changes; chords stay with the browser');
 } finally {

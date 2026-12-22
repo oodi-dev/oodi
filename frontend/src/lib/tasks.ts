@@ -437,47 +437,33 @@ const STAGE_PHRASES: Record<TaskStage, string> = {
   merge: 'at the pull request',
 };
 
-/** A task's dot on the Tasks nav item. */
-export interface TaskDot {
-  id: number;
-  stage: TaskStage;
-  /** Its group's. */
-  shape: StateShape;
-  /** Waiting for its dependencies; `stage` is the one it will start in. */
-  blocked: boolean;
-}
+/** Whether the task is still to finish: merged, done, and canceled tasks are finished. */
+export const unfinished = (task: Task) => !['merged', 'done', 'canceled'].includes(task.phase);
 
-/**
- * One dot per started, unfinished task, in pipeline order with blocked tasks
- * last, and their summary ("" without any).
- */
-export function taskDots(tasks: Task[]): { dots: TaskDot[]; summary: string } {
-  const dots: TaskDot[] = [];
+/** Count blocked tasks once, separately from their planned stages. */
+export function taskCounts(tasks: Task[]) {
+  const stages = new Map<TaskStage, number>();
+  let started = 0;
+  let total = 0;
+  let blocked = 0;
   let missingReports = 0;
   for (const task of tasks) {
+    if (unfinished(task)) total++;
     const stage = taskStage(task);
-    if (stage === 'report' && !reportText(task)) missingReports++;
-    if (stage)
-      dots.push({
-        id: task.id,
-        stage,
-        shape: taskState(task).shape,
-        blocked: task.phase === 'blocked',
-      });
+    if (!stage) continue;
+    started++;
+    if (task.phase === 'blocked') blocked++;
+    else if (stage === 'report' && !reportText(task)) missingReports++;
+    else stages.set(stage, (stages.get(stage) ?? 0) + 1);
   }
-  dots.sort(
-    (a, b) => Number(a.blocked) - Number(b.blocked) || STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) || a.id - b.id,
-  );
   const counts = STAGES.flatMap((stage) => {
-    const count =
-      dots.filter((dot) => !dot.blocked && dot.stage === stage).length - (stage === 'report' ? missingReports : 0);
+    const count = stages.get(stage);
     return count ? [`${count} ${STAGE_PHRASES[stage]}`] : [];
   });
   if (missingReports) counts.push(`${missingReports} missing a report`);
-  const blocked = dots.filter((dot) => dot.blocked).length;
   if (blocked) counts.push(`${blocked} blocked`);
-  const summary = dots.length ? `${dots.length} task${dots.length === 1 ? '' : 's'}: ${counts.join(', ')}` : '';
-  return { dots, summary };
+  const summary = [`${started} started`, `${total} unfinished`, ...counts].join(', ');
+  return { started, total, summary };
 }
 
 export const ATTENTION_LABELS: Record<AttentionReason, string> = {

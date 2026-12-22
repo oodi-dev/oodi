@@ -1,10 +1,11 @@
 import { Button } from '@astryxdesign/core/Button';
 import { DEFAULT_TYPE_SCALE } from '@/lib/astryx-theme';
+import { canPull } from '@/lib/gitStatus';
 import { joinPath } from '@/lib/utils';
 import type { FileEntry } from '@/protocol/file-messages';
 import { useFileStore } from '@/state/fileStore';
 import { useStore } from '@/state/store';
-import type { GitItem } from './GitStatus';
+import { statusActions, type GitItem } from './GitStatus';
 
 type Action = [label: string, command: string | (() => void)];
 
@@ -19,6 +20,7 @@ async function copyPath(path: string) {
 
 interface TouchActionsProps {
   entry?: FileEntry;
+  missingDefault: boolean;
   gitItem?: GitItem;
   hasResult: boolean;
   canShowSource: boolean;
@@ -35,6 +37,7 @@ interface TouchActionsProps {
 /** Commands share the keyboard handler, including its confirmations. */
 export function TouchActions({
   entry,
+  missingDefault,
   gitItem,
   hasResult,
   canShowSource,
@@ -74,31 +77,33 @@ export function TouchActions({
     primary.push([isFilterActive ? 'Close filter' : 'Exit search', closeQuery]);
   } else if (isGitMode) {
     if (gitView === 'status' && gitStatus?.is_repo) {
-      const staged = gitItem?.section === 'staged';
-      if (gitItem?.kind === 'file') {
-        if (gitItem.status !== 'deleted') primary.push(['Open', 'enter']);
-        primary.push(staged ? ['Unstage', 'u'] : ['Stage', 's']);
-        if (!staged) primary.push([gitItem.section === 'untracked' ? 'Delete' : 'Discard', 'd']);
-      } else if (gitItem) {
-        primary.push(staged ? ['Unstage all', 'U'] : ['Stage section', 's']);
-      }
-      if (gitStatus.staged.length) {
+      const actions = statusActions(gitStatus, gitItem);
+      const header = gitItem?.kind === 'section-header';
+      if (actions.open) primary.push(['Open', 'enter']);
+      if (actions.stage) primary.push([header ? 'Stage section' : 'Stage', 's']);
+      if (actions.unstage) primary.push(['Unstage', 'u']);
+      if (actions.discard) primary.push([actions.untracked ? 'Delete' : 'Discard', 'd']);
+      if (actions.commit) {
+        (header && gitItem.section === 'staged' ? primary : more).push(['Unstage all', 'U']);
         primary.push(['Commit', 'c']);
-        if (!staged || gitItem?.kind === 'file') more.push(['Unstage all', 'U']);
       }
-      if (gitStatus.unstaged.length) {
-        if (gitItem?.kind !== 'section-header' || gitItem.section !== 'unstaged') more.push(['Stage tracked', 'S']);
+      if (actions.tracked) {
+        if (!header || gitItem.section !== 'unstaged') more.push(['Stage tracked', 'S']);
         more.push(['Discard all', 'D']);
       }
-      more.push([ignoreAllSpace ? 'Show whitespace' : 'Ignore whitespace', 'w']);
+      if (gitItem?.kind === 'file') more.push([ignoreAllSpace ? 'Show whitespace' : 'Ignore whitespace', 'w']);
     }
     if (gitView !== 'branch' && gitView !== 'status') primary.push(['Status', 's']);
     if (gitView !== 'log' && (gitView !== 'status' || gitStatus?.is_repo)) primary.push(['Log', 'o']);
     if ((gitView === 'status' || gitView === 'log') && gitStatus?.is_repo) {
-      more.push(['Branches', 'b'], ['Fetch', 'f'], ['Pull', 'F'], ['Push', 'P'], ['Stash', 'z'], ['Worktrees', '%']);
+      more.push(['Branches', 'b']);
+      if (gitStatus.has_remotes) more.push(['Fetch', 'f']);
+      if (canPull(gitStatus)) more.push(['Pull', 'F']);
+      if (gitStatus.has_remotes) more.push(['Push', 'P']);
+      more.push(['Stash', 'z'], ['Worktrees', '%']);
       if (!narrow) more.push(maximize);
     }
-    if (gitView !== 'status' || gitStatus?.is_repo) {
+    if (!missingDefault && (gitView !== 'status' || gitItem?.kind === 'file')) {
       more.push(['Less context', '-'], ['More context', '+'], [`Reset (${diffContext})`, '0']);
     }
   } else {
