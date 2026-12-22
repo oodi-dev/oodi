@@ -11,6 +11,11 @@ broadcasts `editor_reveal`. Cursor and scroll stay per tab. `SessionPane`
 renders one per pane with files or shown; this tab's Neovim, VS Code, or
 browser over the pane hides it locally (`nativeEditorOver`).
 
+The find panel uses CodeMirror’s query cursor for both the first selection
+and the count. Query and document changes refresh matches. Selection changes
+update the position in the live status, including moves outside the panel.
+Keep replacement text edits from moving the selection.
+
 The `Hub` (one per server) keeps one `Buffer` per canonical path: a `ropey`
 rope, a version, and a bounded update log. Tabs sync through
 `@codemirror/collab` with the server as the authority: a push on the current

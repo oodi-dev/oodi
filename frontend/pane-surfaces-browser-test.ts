@@ -3,8 +3,9 @@
  * browser-test-stack.ts, whose stub programs all fail to start.
  */
 // browser-test-stack: surface-stubs
+import { checkFilename } from './filename-checks';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page, WebSocketRoute } from 'playwright';
@@ -711,7 +712,7 @@ try {
   await step('a chat request shows over an open editor, and the terminal returns', async () => {
     const response = await page.request.post(`${url}/api/chats`, {
       headers: { Authorization: `Bearer ${token}` },
-      data: { session_id: await sessionId(), agent: 'claude', prompt: 'a question' },
+      data: { session_id: await sessionId(), agent: 'claude', prompt: 'a question', cwd: dir },
     });
     assert(response.ok(), await response.text());
     const { pane_id: chat } = await response.json();
@@ -755,6 +756,37 @@ try {
     await toggle('Hide editor', true);
     await toggle('Chat', false);
     await waitForAsync(page, (id) => !!document.activeElement?.closest(`[data-editor-pane="${id}"]`), chat);
+    await click('Hide editor');
+    await click('Chat');
+    await page.getByRole('menuitem', { name: /^Show chat/ }).click();
+    await toggle('Chat', true);
+    await click('Browser');
+    await onRetry('browser');
+    const folder = path.join(dir, 'deep', 'nested', 'project', 'fixtures');
+    mkdirSync(folder, { recursive: true });
+    const name = 'quick-open-with-a-long-distinctive-filename.txt';
+    writeFileSync(path.join(folder, name), 'deep file');
+    const terminal = page.locator(`[data-pane-id="${chat}"] [data-pane-terminal]`);
+    assert(await terminal.evaluate((el) => !!el.closest('[inert]')));
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press(':');
+    await page.keyboard.type('editor quick open');
+    await page.keyboard.press('Enter');
+    const native = page.locator(`[data-editor-pane="${chat}"]`);
+    const picker = native.getByRole('combobox', { name: 'Go to file' });
+    await picker.fill('distinctive');
+    await native.getByRole('option', { name: /quick-open-with/ }).waitFor();
+    await picker.press('Enter');
+    await native.locator('.cm-line').filter({ hasText: 'deep file' }).waitFor();
+    await toggle('Hide editor', true);
+    await toggle('Chat', false);
+    for (const width of [1200, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await settled(page);
+      await checkFilename(native.locator('[data-editor-status]'), name);
+      assert(await terminal.evaluate((el) => !!el.closest('[inert]')));
+    }
+    await page.setViewportSize({ width: 1200, height: 800 });
     await command(page, { type: 'kill_pane', session_id: await sessionId(), pane_id: chat });
   });
 

@@ -28,7 +28,7 @@ export interface SearchChange {
 export interface SearchPanelHandle {
   dom: HTMLElement;
   query(): SearchQuery;
-  /** Calls `listener` when the query changes, here or from a command (Mod-f on a selection). */
+  result(): string;
   subscribe(listener: () => void): () => void;
   set(change: SearchChange): void;
   next(): void;
@@ -49,9 +49,40 @@ export function searchPanel(show: (handle: SearchPanelHandle, open: boolean) => 
       const dom = document.createElement('div');
       dom.className = 'cm-oodi-search';
       const listeners = new Set<() => void>();
+      let total = 0;
+      let result = '';
+      // Count without retaining a range per hit. On a move, stop at the selection.
+      function updateResult(recount: boolean) {
+        const query = getSearchQuery(view.state);
+        if (!query.valid) {
+          result = '';
+          return;
+        }
+        const { from, to } = view.state.selection.main;
+        let seen = 0;
+        let current = 0;
+        if (recount || from !== to || query.regexp) {
+          const cursor = query.getCursor(view.state);
+          for (let hit = cursor.next(); !hit.done; hit = cursor.next()) {
+            seen++;
+            if (hit.value.from === from && hit.value.to === to) current = seen;
+            if (!recount && hit.value.from >= from) break;
+          }
+        }
+        if (recount) total = seen;
+        result = current
+          ? `${current} of ${total}`
+          : total === 0
+            ? 'No matches'
+            : total === 1
+              ? '1 match'
+              : `${total} matches`;
+      }
+      updateResult(true);
       const handle: SearchPanelHandle = {
         dom,
         query: () => getSearchQuery(view.state),
+        result: () => result,
         subscribe(listener) {
           listeners.add(listener);
           return () => listeners.delete(listener);
@@ -67,7 +98,10 @@ export function searchPanel(show: (handle: SearchPanelHandle, open: boolean) => 
             literal: query.literal,
             ...change,
           });
-          if (!next.eq(query)) view.dispatch({ effects: setSearchQuery.of(next) });
+          if (next.eq(query)) return;
+          const first = next.valid && change.replace === undefined ? next.getCursor(view.state).next() : null;
+          const selection = first && !first.done ? { anchor: first.value.from, head: first.value.to } : undefined;
+          view.dispatch({ effects: setSearchQuery.of(next), selection, scrollIntoView: !!selection });
         },
         next: () => void findNext(view),
         previous: () => void findPrevious(view),
@@ -82,8 +116,11 @@ export function searchPanel(show: (handle: SearchPanelHandle, open: boolean) => 
         top: true,
         mount: () => show(handle, true),
         update(update) {
-          if (update.transactions.some((tr) => tr.effects.some((e) => e.is(setSearchQuery))))
-            for (const listener of listeners) listener();
+          const changed =
+            update.docChanged || update.transactions.some((tr) => tr.effects.some((e) => e.is(setSearchQuery)));
+          if (!changed && !update.selectionSet) return;
+          updateResult(changed);
+          for (const listener of listeners) listener();
         },
         destroy: () => show(handle, false),
       };
