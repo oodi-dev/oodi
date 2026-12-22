@@ -234,8 +234,14 @@ try {
     assert.match((await focusedRow())!, /zz-locked/);
     await page.keyboard.press('j');
     await previewShows('alpha body');
+    // Reading names is insufficient when every metadata lookup fails.
+    chmodSync(locked, 0o400);
     await page.keyboard.press('k');
-    await previewShows('Permission denied');
+    await previewShows('Permission denied', ['Empty directory']);
+    await page.keyboard.press('l');
+    await list.getByText('zz-locked').waitFor();
+    assert.match(await alert.innerText(), /Permission denied/);
+    assert.match((await focusedRow())!, /zz-locked/);
     chmodSync(locked, 0o700);
     await page.keyboard.press('l');
     await list.getByText('unlocked.txt').waitFor();

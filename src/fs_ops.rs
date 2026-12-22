@@ -88,29 +88,40 @@ fn directory_path(root: &Path, path: &str) -> Result<PathBuf, String> {
     }
 }
 
+// A folder may allow reading names but deny access to every entry.
+async fn read_entries<T>(
+    path: &Path,
+    map: impl Fn(tokio::fs::DirEntry, std::fs::Metadata) -> T,
+) -> Result<Vec<T>, String> {
+    let mut dir = tokio::fs::read_dir(path).await.map_err(directory_error)?;
+    let mut entries = Vec::new();
+    let mut failure = None;
+    while let Some(entry) = dir.next_entry().await.map_err(directory_error)? {
+        match entry.metadata().await {
+            Ok(metadata) => entries.push(map(entry, metadata)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => failure = Some(error),
+        }
+    }
+    if entries.is_empty() {
+        if let Some(error) = failure {
+            return Err(directory_error(error));
+        }
+    }
+    Ok(entries)
+}
+
 pub async fn list_dir(root: &Path, path: &str) -> Result<(Vec<FileEntry>, String), String> {
     let dir_path = directory_path(root, path)?;
-
     let resolved_path = client_path(&dir_path);
-
-    let mut entries = Vec::new();
-    let mut read_dir = tokio::fs::read_dir(&dir_path)
-        .await
-        .map_err(directory_error)?;
-
-    while let Some(entry) = read_dir.next_entry().await.map_err(directory_error)? {
-        let metadata = match entry.metadata().await {
-            Ok(m) => m,
-            Err(_) => continue,
-        };
-
+    let mut entries = read_entries(&dir_path, |entry, metadata| {
         let name = entry.file_name().to_string_lossy().to_string();
         let extension = entry
             .path()
             .extension()
             .map(|e| e.to_string_lossy().to_string());
 
-        entries.push(FileEntry {
+        FileEntry {
             name,
             is_dir: metadata.is_dir(),
             size: metadata.len(),
@@ -120,8 +131,9 @@ pub async fn list_dir(root: &Path, path: &str) -> Result<(Vec<FileEntry>, String
                 .and_then(|t| time_to_string(t).ok()),
             extension,
             is_ignored: false,
-        });
-    }
+        }
+    })
+    .await?;
 
     entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
         (true, false) => std::cmp::Ordering::Less,
@@ -351,20 +363,14 @@ async fn build_tree_node(
         });
     }
 
-    let mut read_dir = tokio::fs::read_dir(path).await.map_err(directory_error)?;
-
-    let mut entries: Vec<(String, bool)> = Vec::new();
-    while let Some(entry) = read_dir.next_entry().await.map_err(directory_error)? {
-        let meta = match entry.metadata().await {
-            Ok(m) => m,
-            Err(_) => continue,
-        };
-        let entry_name = entry.file_name().to_string_lossy().to_string();
-        if entry_name.starts_with('.') {
-            continue;
-        }
-        entries.push((entry_name, meta.is_dir()));
-    }
+    let mut entries = read_entries(path, |entry, metadata| {
+        (
+            entry.file_name().to_string_lossy().into_owned(),
+            metadata.is_dir(),
+        )
+    })
+    .await?;
+    entries.retain(|(name, _)| !name.starts_with('.'));
 
     entries.sort_by(|a, b| match (a.1, b.1) {
         (true, false) => std::cmp::Ordering::Less,
