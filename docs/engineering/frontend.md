@@ -340,9 +340,12 @@ includes the queue. Announce arrivals once, assertively for errors. Use
 Astryx's page announcer outside dialogs and a live region inside the active
 modal, where the page is inert.
 
-Files, Git changes and Git history share keyboard filter editing. Read the
-query from the file store on each keydown because multiple edits can precede
-a render. A focused touch input supplies the whole value through `onChange`.
+## Files and Git filters
+
+Read filter activation, query and selection from the file store on each
+keydown. A filter can open, change and receive Enter before the next
+render. Resolve actions against the rows for that query. A focused touch
+input supplies the whole value through `onChange`.
 
 ## Git status
 

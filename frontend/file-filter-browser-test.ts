@@ -1,6 +1,6 @@
 // browser-test-stack: missing-home
 /** No matches in the file filter and searches show no stale preview, and recover. */
-import { checkRapidFilter } from './rapid-filter-checks';
+import { checkRapidFilter, rapidKeys } from './rapid-filter-checks';
 import assert from 'node:assert/strict';
 import type { Locator } from 'playwright';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -176,6 +176,10 @@ try {
     await checkRapidFilter(page, 'alp', 'files');
     assert.match((await focusedRow())!, /alpha.txt/);
     await previewShows('alpha body');
+    const before = actions.length;
+    await rapidKeys(page, 'q', 'Enter');
+    assert.deepEqual(actions.slice(before), []);
+    assert.equal(await list.innerText(), 'No files match “alpq”.');
     await page.keyboard.press('Escape');
   });
 

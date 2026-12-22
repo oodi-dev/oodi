@@ -893,9 +893,10 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     [send, fileSend, currentPath, onClose, paneId],
   );
 
+  const renderedQuery = isFilterActive ? filterQuery : '';
   const visible = useMemo(
-    () => listedEntries(entries, showDotFiles, showIgnored, isFilterActive ? filterQuery : ''),
-    [entries, showDotFiles, showIgnored, isFilterActive, filterQuery],
+    () => listedEntries(entries, showDotFiles, showIgnored, renderedQuery),
+    [entries, showDotFiles, showIgnored, renderedQuery],
   );
 
   // Auto-preview focused entry (file, directory, or search result)
@@ -1038,7 +1039,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       if (useStore.getState().prefixActive) return;
 
       // A filter can open, change selection and close before React renders.
-      const { isFilterActive, filterQuery, gitFocusedIndex, gitLogFocusedIndex } = store.getState();
+      const { isFilterActive, filterQuery, focusedIndex, gitFocusedIndex, gitLogFocusedIndex } = store.getState();
 
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -1422,18 +1423,20 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         return;
       }
 
+      const query = isFilterActive ? filterQuery : '';
+      const rows = query === renderedQuery ? visible : listedEntries(entries, showDotFiles, showIgnored, query);
       if (isFilterActive && e.key !== 'Enter') {
         const down = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n');
         if (down || e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) {
           e.preventDefault();
-          const next = step(focusedIndex, down ? 1 : -1, visible.length);
+          const next = step(focusedIndex, down ? 1 : -1, rows.length);
           navigateRow(next);
           return;
         }
         if (!e.ctrlKey) return;
       }
 
-      const focusedEntry = visible[focusedIndex];
+      const focusedEntry = rows[focusedIndex];
       const focusedFullPath = focusedEntry ? joinPath(currentPath, focusedEntry.name) : null;
 
       if (e.ctrlKey && e.key === 'n') {
@@ -1443,7 +1446,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           store.getState().setTreeDepth(newDepth);
           selectDir(focusedFullPath, newDepth);
         } else {
-          navigateRow(step(focusedIndex, 1, visible.length));
+          navigateRow(step(focusedIndex, 1, rows.length));
         }
         return;
       }
@@ -1454,7 +1457,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           store.getState().setTreeDepth(newDepth);
           selectDir(focusedFullPath, newDepth);
         } else {
-          navigateRow(step(focusedIndex, -1, visible.length));
+          navigateRow(step(focusedIndex, -1, rows.length));
         }
         return;
       }
@@ -1474,19 +1477,19 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         case 'j':
         case 'ArrowDown':
           e.preventDefault();
-          navigateRow(step(focusedIndex, 1, visible.length));
+          navigateRow(step(focusedIndex, 1, rows.length));
           break;
         case 'k':
         case 'ArrowUp':
           e.preventDefault();
-          navigateRow(step(focusedIndex, -1, visible.length));
+          navigateRow(step(focusedIndex, -1, rows.length));
           break;
         case ' ': {
           // Toggle selection on focused entry, advance cursor
           e.preventDefault();
           if (!focusedFullPath) break;
           store.getState().toggleSelectedPath(focusedFullPath);
-          navigateRow(Math.min(focusedIndex + 1, visible.length - 1));
+          navigateRow(Math.min(focusedIndex + 1, rows.length - 1));
           break;
         }
         case 'Enter': {
@@ -1554,7 +1557,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           break;
         case 'G':
           e.preventDefault();
-          navigateRow(visible.length - 1);
+          navigateRow(rows.length - 1);
           break;
         case '~':
           e.preventDefault();
@@ -1620,7 +1623,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     return () => window.removeEventListener('keydown', handler, true);
   }, [
     visible,
-    focusedIndex,
+    renderedQuery,
+    entries,
     currentPath,
     showDotFiles,
     showIgnored,

@@ -64,7 +64,7 @@ actions, saved state, and API types can change in any release.
 
 - Files, Git changes and Git history keep every character and Backspace
   when you filter quickly
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A364-rapid-filters)).
+  ([#594](https://github.com/oodi-dev/oodi/pull/594)).
 - Tasks, Needs you, Epics and Workspaces now offer **Clear filter** when
   a search has no matches and distinguish that from an empty page. Tasks
   and Needs you keep filter focus and selection when the toolbar moves
