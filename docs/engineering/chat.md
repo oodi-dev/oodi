@@ -221,6 +221,36 @@ smaller than that, queued in the same frame as the resize, then counts as a
 clamp if text opens a gap. So does one queued before the width changes, if
 the clamp overwrites it.
 
+### Reading older messages through a resize
+
+A smaller scroll range moves a reader up onto the bottom, and WebKit can
+misplace them as a planner crosses the split breakpoint. Neither is a
+return to live replies. `ChatScrollButton` treats an away reader apart from
+a following chat:
+
+- After each of the reader's scrolls it saves a character of the first fully
+  visible line and the line's offset (`lib/chat/readingPlace.ts`). A row is
+  no use here, as one reply can be many screens tall and rewraps inside.
+- A `ResizeObserver` on the scroller and the transcript runs after layout
+  and before paint. A new scroller size moves the saved line back to its
+  offset. If that is past the bottom, the browser stops there. The saved
+  offset stays, so the next layout, such as the header wrapping a layout
+  later, can still reach it.
+- `held` marks a position that the browser or a resize chose. Its scroll and
+  scrollend events don't lock either listener, even at the bottom. Any move
+  down by the reader clears it, so reaching the bottom or **New messages**
+  follows again. Moving up from there stays away.
+- Output at an unchanged size leaves the reader where they are and makes that
+  their place. Later layouts don't move them back to the earlier offset.
+- A return that Astryx hasn't seen end yet, by **New messages** or a scroll
+  still short of its scrollend, is finished at the new bottom.
+
+At an unchanged width the browser only moves up, onto a smaller bottom, so
+any other move is a reader's queued scroll and is left to its event. A
+width change moves text as well. A reader's scroll queued in that same
+frame is then lost, and scrolling again works. Lines are read only after a
+scroll or a layout, and only for an away reader. No token forces a layout.
+
 ## Permission alerts
 
 Codex runs its `PermissionRequest` hook before deciding, so the hook also

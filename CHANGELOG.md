@@ -97,6 +97,11 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Resizing the window or the sidebar keeps the line you're reading in chat
+  where it was and no longer jumps back to live replies. If the line can't
+  stay there, chat keeps it as close as it can and offers **New messages**
+  when more arrives
+  ([T392](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A392-visible-planner-resize)).
 - Chat keeps your place in older messages when you switch sessions and
   come back, even if new replies arrived while you were away
   ([#614](https://github.com/oodi-dev/oodi/pull/614)).

@@ -242,6 +242,15 @@ check unread replies, then reach the bottom and check follow after more
 output. At the 400-row limit, evict the partially visible row and
 compare the offset of the next one by element identity.
 
+`chat-resize-checks.ts` resizes the window around a real idle epic planner in
+the same run. Keep its header idle, as a synthetic `turn_started` hides the
+layout in which the header wraps. Find a line by hit testing and compare
+that character's offset, the true scroll range and follow after every size.
+An offset fits if the range reaches it, else the reader must be at the
+bottom without following. Wait for the bottom within 1px before a wheel up,
+since a spring still closing the last pixels in WebKit overwrites it. After
+a resize a following chat can stop short of the bottom until more output.
+
 ## Workspace restarts
 
 `workspaces::shutdown_tests` pauses create and Retry after checkout or
