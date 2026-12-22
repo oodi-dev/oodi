@@ -661,7 +661,12 @@ try {
     const detail = page.locator(`[data-workspace-detail="${id}"]`);
     const row = page.locator(`[data-workspace-row="${id}"]`);
     const question = '[data-workspace-pane]';
-    for (const area of [row, detail]) await area.locator(question).filter({ hasText: 'Which color?' }).waitFor();
+    for (const area of [row, detail]) {
+      const request = area.locator(question).filter({ hasText: 'Which color?' });
+      await request.getByText('Agent', { exact: true }).waitFor();
+    }
+    const openAgent = detail.getByRole('button', { name: 'Open agent', exact: true });
+    await openAgent.waitFor();
     const blue = detail.getByRole('button', { name: 'Blue', exact: true });
     await blue.waitFor();
     assert(existsSync(path.join(ws.worktree!, 'README.md')));
@@ -677,8 +682,11 @@ try {
     await page.setViewportSize({ width: 375, height: 720 });
     await detail.locator(question).filter({ hasText: 'Which color?' }).waitFor();
     assert(await detail.evaluate((el) => el.scrollWidth <= el.clientWidth));
-    await blue.click();
+    await openAgent.focus();
+    // Answer without moving keyboard focus off the disappearing action.
+    await blue.evaluate((button: HTMLElement) => button.click());
     await detail.locator('[data-workspace-agent="blocked"]').waitFor({ state: 'detached' });
+    await waitForAsync(page, () => !!document.activeElement?.closest('[data-page-section="detail"]'));
     await page.goto(`${url}/workspaces`);
     await row.filter({ hasText: title }).waitFor();
     assert.equal(await row.locator('[data-workspace-agent="blocked"]').count(), 0);

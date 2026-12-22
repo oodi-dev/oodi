@@ -466,6 +466,7 @@ export function PagesView({ route, send, request }: Props) {
   };
   const shown = useMemo(() => ordered.filter((entry) => shownIds.has(entry.paneId)), [ordered, shownIds]);
 
+  const tileOrder = shown.map((entry) => entry.paneId).join();
   const [mirrorsReady, setMirrorsReady] = useState(false);
   const hasEverBeenReady = useRef(false);
   useEffect(() => {
@@ -686,7 +687,7 @@ export function PagesView({ route, send, request }: Props) {
       setSelectedId(selected.paneId);
   }, [open, view, selected, selectedId, allEntries]);
 
-  const rowFocus = useRef<Element | null>(null);
+  const rowFocus = useRef<HTMLElement | null>(null);
   const list = useSelectedRowInView({ row: selectedAgentRow, header: null });
   useLayoutEffect(() => {
     // Other agents changing state shift the index; only a new row is a new selection.
@@ -723,13 +724,18 @@ export function PagesView({ route, send, request }: Props) {
     const changed = previousPane.current !== selectedPane;
     previousPane.current = selectedPane;
     if (!open || view !== 'live') return;
-    const lost = rowFocus.current && !rowFocus.current.isConnected && document.activeElement === document.body;
-    if (lost && !selectedPane) dialogRef.current?.focus();
+    const previous = rowFocus.current;
+    const lost = previous && !previous.isConnected && document.activeElement === document.body;
     const focused = document.activeElement?.closest('[data-agent-row]');
     if (!(changed && focused) && !lost) return;
-    const row = dialogRef.current?.querySelector<HTMLElement>(selectedAgentRow());
-    if (row && focused !== row)
-      row.querySelector<HTMLElement>('button:not([aria-pressed])')?.focus({ preventScroll: true });
+    const root = dialogRef.current;
+    const restored = lost && root?.querySelector<HTMLElement>(`[data-agent-row="${previous.dataset.agentRow}"]`);
+    const row = restored || root?.querySelector<HTMLElement>(selectedAgentRow());
+    if (!row) root?.focus();
+    else if (focused !== row)
+      row
+        .querySelector<HTMLElement>('button:not([aria-pressed])')
+        ?.focus({ preventScroll: !restored || row.hasAttribute('data-selected') });
   }, [open, view, selectedPane, ordered, isNarrow]);
 
   const select = (entry: AgentPaneEntry | undefined) => {
@@ -1517,6 +1523,7 @@ export function PagesView({ route, send, request }: Props) {
                         style={{ maxWidth: naturals[entry.paneId]?.w, maxHeight: naturals[entry.paneId]?.h }}
                       >
                         <MirrorPane
+                          tileOrder={tileOrder}
                           paneId={entry.paneId}
                           visible={open && view === 'live'}
                           onNaturalSize={(w, h) => reportSize(entry.paneId, w, h)}

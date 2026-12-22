@@ -1123,7 +1123,9 @@ try {
   await page.getByRole('button', { name: 'Hide all', exact: true }).click();
   await tilesAre(0);
   const mixed = [];
-  for (const [i, rows] of [12, 24, 48, 48].entries()) mixed.push(await startAgent(`agent-mixed-${i}`, 100, rows));
+  // Keep scrollback after startAgent clears the replay bursts.
+  for (const [i, rows] of [12, 24, 48, 48].entries())
+    mixed.push(await startAgent(`agent-mixed-${i}`, 100, rows, undefined, 'seq 1 500; sleep 99999'));
   agents.push(...mixed);
   for (const agent of mixed) {
     await eye(agent.id).waitFor({ timeout: 5000 });
@@ -1311,6 +1313,7 @@ try {
   assert(temporary.ok());
   const sessionUrl = `${url}/api/sessions/${(await temporary.json()).id}`;
   const temporaryPane = (await (await page.request.get(sessionUrl, { headers })).json()).windows[0].panes[0].id;
+  await burst(temporaryPane, 100, 24, 0);
   const status = `${url}/api/panes/${temporaryPane}/agent-status`;
   assert((await page.request.post(status, { headers, data: { state: 'blocked' } })).ok());
   await page.locator('[data-blocked-agent]').getByText('Waiting for input').waitFor();
@@ -1322,13 +1325,42 @@ try {
   await tempRow.locator('button:not([aria-pressed])').focus();
   await tempRow.locator('[data-agent-eye][aria-pressed="true"]').waitFor();
   await page.locator(`[data-agent-tile="${temporaryPane}"] [data-agent-mirror]`).waitFor();
+  await replaysShown(page, 5);
+  const expectLiveOutput = async () => {
+    await settled(page);
+    const offsets = await page.locator('[data-agent-mirror] .btm-wterm').evaluateAll((terms) =>
+      terms.map((el) => ({ top: el.scrollTop, bottom: el.scrollHeight - el.clientHeight })),
+    );
+    assert.equal(offsets.length, 5);
+    for (const { top, bottom } of offsets) assert(bottom > 0 && Math.abs(top - bottom) <= 1, JSON.stringify(offsets));
+  };
+  await expectLiveOutput();
   const beforeReorder = await mirrorCount();
   const longMessage = 'Describe the next step ' + 'a'.repeat(160);
   assert((await page.request.post(status, { headers, data: { state: 'waiting', message: longMessage } })).ok());
   await tempRow.getByText(longMessage).waitFor();
   await waitForAsync(page, () => !!document.activeElement?.closest('[data-agent-row][data-selected]'));
   assert.equal(await selectedTile(), temporaryPane);
+  await expectLiveOutput();
+  // Tab can focus a different pane from the selected one. Regroup that pane in both directions.
+  const beforeMove = await ids('[data-agent-tile]', 'data-agent-tile');
+  assert.equal(beforeMove[4], temporaryPane);
+  await page.locator('[data-pages-view]').focus();
+  await pressAndExpect('ArrowLeft', beforeMove[3]);
+  const focusedButton = tempRow.locator('button:not([aria-pressed])');
+  await focusedButton.focus();
+  for (const state of ['blocked', 'waiting']) {
+    const message = `Now ${state}: ${longMessage}`;
+    assert((await page.request.post(status, { headers, data: { state, message } })).ok());
+    await tempRow.getByText(message).waitFor();
+    await tempRow.locator('button:focus').waitFor();
+    assert.equal(await selectedTile(), beforeMove[3]);
+    assert.equal((await ids('[data-agent-tile]', 'data-agent-tile'))[0], state === 'blocked' ? temporaryPane : beforeMove[0]);
+    await expectLiveOutput();
+  }
   assert.equal(await mirrorCount(), beforeReorder);
+  await page.locator('[data-pages-view]').focus();
+  await pressAndExpect('ArrowRight', temporaryPane);
   assert.deepEqual(
     await ids('[data-agent-tile]', 'data-agent-tile'),
     await ids('[data-agent-row][data-shown]', 'data-agent-row'),

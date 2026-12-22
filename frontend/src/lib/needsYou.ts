@@ -42,7 +42,7 @@ export function paneOwner(pane: PaneSnapshot, ws: Workspace | undefined, epics: 
     ? paneRole(task, ws ?? null, pane.id).role
     : epic != null
       ? 'Planner'
-      : pane.id === ws?.shell_pane
+      : pane.id === ws?.shell_pane && pane.id !== ws.agent?.pane_id
         ? 'Shell'
         : 'Agent';
   return { owner, epic, role, title: task?.title ?? planner?.title ?? ws?.title };

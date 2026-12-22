@@ -734,8 +734,12 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     );
   }, [selected, ordered, workspaces, onSelect]);
 
-  // A row moving between groups (cleaned up, turned stale) remounts, and a dismissed refusal goes, dropping
-  // focus: it goes back to the section that had it.
+  const blockedPanes = windows
+    .find((w) => w.id === selected?.window_id)
+    ?.panes.filter((p) => p.agent_status.state === 'blocked')
+    .map((p) => p.id)
+    .join();
+  // Regrouping rows, dismissing refusals and resolving requests can remove the focused control.
   useEffect(() => {
     if (section === null) return;
     const id = requestAnimationFrame(() => {
@@ -746,7 +750,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     });
     return () => cancelAnimationFrame(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ordered, section, refusals, selected?.agent?.pane_id]);
+  }, [ordered, section, refusals, selected?.agent?.pane_id, blockedPanes]);
 
   const empty = (
     <VStack hAlign="center" vAlign="center" className="h-full">
@@ -931,7 +935,6 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   );
 }
 
-/** Its first agent's live status, or that its pane closed. */
 /** What it belongs to: a task, or an epic as its planner's. */
 function OwnerBadge({ ws }: { ws: Workspace }) {
   const task = ownerTask(ws);

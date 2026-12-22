@@ -228,6 +228,7 @@ try {
       .waitFor();
     const agent = page.locator(`[data-agent-row="${ws.agent!.pane_id}"]`);
     await agent.filter({ hasText: 'T1 ·' }).waitFor();
+    await agent.getByText(/Implementer/).waitFor();
     await agent.locator('[data-agent-eye]').click();
     await page
       .locator(`[data-agent-tile="${ws.agent!.pane_id}"] [data-agent-title]`)

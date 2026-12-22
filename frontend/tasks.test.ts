@@ -921,6 +921,8 @@ test('names the agent in a pane by its last step there', () => {
     role: 'Implementer',
     agent: agentLabel(emptySpec().implementer!),
   });
+  expect(paneRole(task(1, { implementer_pane: 'shell' }), workspace(), 'shell').role).toBe('Implementer');
+  expect(paneRole(task(1, { steps: [at('review', 'shell')] }), workspace(), 'shell').role).toBe('Reviewer');
   expect(paneRole(task(1), workspace(), 'shell')).toEqual({ role: 'Shell', agent: null });
 });
 

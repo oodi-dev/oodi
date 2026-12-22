@@ -595,11 +595,16 @@ planner pane gets the epic label in an adopted workspace. A sibling shell
 keeps its workspace number. Show task status independently of pane requests.
 Use the shared pane navigation to uncover a blocked chat or terminal.
 Workspace rows and details read agent status without mounting extra mirrors.
+A workspace can launch its agent in the original shell pane. Check agent
+and task roles before falling back to Shell. When resolving a request removes
+the focused Open button, restore focus to the detail section.
 
 Live agents filters the urgency-ordered list by shown pane IDs before packing
-tiles. Keep mirrors keyed by pane through reorders. Recover lost row focus
-on the selected pane or the first remaining agent. Reveal the title if a
-selected tile exceeds its viewport.
+tiles. Keep mirrors keyed by pane through reorders. DOM moves can reset
+native scrollback, so restore the live bottom in a layout effect when the
+shown order changes. After regrouping, recover the keyboard-focused pane
+even when another pane is selected. Fall back to the selection, then the
+view. Reveal the title if a selected tile exceeds its viewport.
 
 Live agents uses `useSelectedRowInView` on the desktop sidebar or the
 narrow list above the mirrors. The session selector scrolls with the rows.
