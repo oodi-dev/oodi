@@ -40,6 +40,12 @@ const { Ada } = teamMembers();
 const settingsOf = (page: Page) => page.getByRole('dialog', { name: 'Settings', exact: true });
 const button = (scope: Locator | Page, name: string) => scope.getByRole('button', { name, exact: true });
 const searchOf = (page: Page) => settingsOf(page).getByRole('textbox', { name: 'Search settings' });
+/** Settings lists Account and Members only once the member is known, which can be after the terminal attaches. */
+const memberKnown = (page: Page) =>
+  waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return !!useStore.getState().teamMe;
+  });
 const openSettings = async (page: Page, tab?: 'account') => {
   await page.evaluate(async (tab) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -95,6 +101,7 @@ const touch = await launchBrowser(webkit);
 try {
   const page = await signInAs(browser, url, Ada);
   page.setDefaultTimeout(10_000);
+  await memberKnown(page);
   const settings = settingsOf(page);
   const search = searchOf(page);
   const alert = page.getByRole('alertdialog');
@@ -310,11 +317,7 @@ try {
   const load = async () => {
     await phone.goto(url, { timeout: 30_000 });
     await phone.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 30_000 });
-    // Settings lists Account and Members only once the member is known.
-    await waitForAsync(phone, async () => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      return useStore.getState().teamMe !== null;
-    });
+    await memberKnown(phone);
     await settled(phone);
   };
   await load();
