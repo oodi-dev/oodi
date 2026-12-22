@@ -75,8 +75,10 @@ keys too. Confirmations name their action in the title and the button
 ("Kill pane?", "Kill pane"), with the consequences in the description.
 Confirming acts on the ID of what the dialog named, not on what is active by
 then.
+
 During a blocking control outage, **Retry now** skips the delay or
-replaces the socket still waiting for its first state. Only the state
+replaces a socket still waiting for its first state after five seconds.
+Keep Retry busy during those five seconds or until failure. Only the state
 snapshot ends the outage. Browser offline status is advisory. Keep the
 automatic wake and liveness paths active and leave Settings mounted.
 About retries only `GET /api/update` and keeps transport errors out of

@@ -15,7 +15,7 @@ export function ConfigErrorBanner() {
       status="error"
       container="section"
       title="Config error: config.toml was rejected"
-      description="oodi keeps using the last valid config, or the defaults, until the file is fixed."
+      description="oodi keeps using the last valid config, or the defaults, until the file loads."
       endContent={
         <Button
           label="Show error"
@@ -55,7 +55,9 @@ export function ConfigErrorDialog({ onClose }: { onClose: () => void }) {
         content={
           <LayoutContent padding={4}>
             <div className="flex min-w-0 flex-col gap-3">
-              <Text>Fix the server’s config.toml and save it. oodi will reload it automatically.</Text>
+              <Text>
+                Resolve the problem below, then save config.toml on the server again. oodi reloads it when it changes.
+              </Text>
               {path && (
                 <Text type="code" className="select-text break-all">
                   {path}

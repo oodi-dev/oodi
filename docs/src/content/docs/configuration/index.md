@@ -30,10 +30,11 @@ Saving updates every connected client. Log levels apply at server startup,
 `[vscode] server` when VS Code starts, and most of `[multipass]` when oodi
 creates the VM.
 
-If the file can't be parsed, oodi keeps the last valid configuration and
-shows a banner until it is fixed. Choose **Show error** for the full
-diagnostic and the server file path when available. Fix the file and save
-it again. The banner closes when oodi loads the file.
+If oodi can't parse the file or fetch a remote color scheme, it keeps the
+last valid configuration or uses defaults. Choose **Show error** for the
+full diagnostic and the server file path when available. Resolve the problem,
+then save `config.toml` on the server again. oodi reloads it when it changes
+and closes the banner once it loads.
 
 ## Settings
 
@@ -80,8 +81,9 @@ an update is available, it shows a toast and a dot on the About oodi button,
 and About marks the version with an arrow (a check when it is up to date). See [Upgrading](../start/installation.mdx#upgrading). Set
 `check-for-updates = false` to disable checks.
 
-If the check fails, make sure the server can reach GitHub and choose
-**Retry update check** in About. This checks the latest version without
+If About can't get a result, check your connection to the oodi server.
+If the server reports a failed GitHub check, try again later or check the
+server log. **Retry update check** checks the latest version without
 installing anything.
 
 ## Where things are set

@@ -16,6 +16,8 @@ export interface ControlOutage {
   failures: number;
   /** The grace period elapsed or an attempt failed. */
   blocking: boolean;
+  /** Give the current attempt time to receive its first snapshot. */
+  attempting?: boolean;
 }
 
 /** "Connection lost" rather than "Reconnecting…": lost while visible, or attempts keep failing. */

@@ -77,6 +77,8 @@ try {
     if (checks === 1)
       return route.fulfill({ json: { state: 'error', message: 'https://private.invalid/' + 'x'.repeat(2000) } });
     if (checks === 2) return route.fulfill({ status: 503 });
+    if (checks === 3) return route.abort('connectionrefused');
+    if (checks === 4) return route.fulfill({ json: { unexpected: true } });
     await held;
     return route.fulfill({ json: { state: 'current', latest: '0.0.1' } });
   });
@@ -85,9 +87,14 @@ try {
   const retry = about.getByRole('button', { name: 'Retry update check' });
   await retry.waitFor();
   assert.doesNotMatch(await about.innerText(), /private.invalid/);
-  await about.getByRole('status').getByText(/reach GitHub/).waitFor();
-  await retry.click();
-  await poll(() => checks === 2 && retry.isEnabled());
+  const feedback = about.getByRole('status');
+  await feedback.getByText(/could not check GitHub/).waitFor();
+  for (const expected of [2, 3, 4]) {
+    await retry.click();
+    await poll(() => checks === expected && retry.isEnabled());
+    await feedback.getByText(/Check your connection to the server/).waitFor();
+    assert.doesNotMatch(await about.innerText(), /GitHub|private.invalid/);
+  }
   await page.setViewportSize({ width: 390, height: 664 });
   await poll(() => retry.evaluate(el => {
     const r = el.getBoundingClientRect();
@@ -99,7 +106,7 @@ try {
   await page.keyboard.press('Enter');
   releaseCheck();
   await about.getByText(/Up to date/).waitFor();
-  assert.equal(checks, 3);
+  assert.equal(checks, 5);
   assert(await about.evaluate(el => el.contains(document.activeElement)));
   await page.keyboard.press('Escape');
   await about.waitFor({ state: 'hidden' });

@@ -22,6 +22,7 @@ function subscribeNetwork(change: () => void) {
 
 export function ConnectionBanner({ retry }: { retry: () => void }) {
   const online = useSyncExternalStore(subscribeNetwork, () => navigator.onLine);
+  const attempting = useStore((state) => state.controlOutage?.attempting);
   const failures = useStore((state) => state.controlOutage?.failures ?? 0);
   const state = useStore((state) => state.controlConnectionState);
   const { blocking, lost } = useControlReconnect();
@@ -33,13 +34,16 @@ export function ConnectionBanner({ retry }: { retry: () => void }) {
       ) : lost ? (
         <DialogHeader
           title="Connection lost"
-          subtitle={<LoadingText>{CONNECTION_STATE_LABEL.reconnecting}</LoadingText>}
+          subtitle={<LoadingText isLoading={!attempting}>{CONNECTION_STATE_LABEL.reconnecting}</LoadingText>}
         />
       ) : (
-        <DialogHeader title={CONNECTION_STATE_LABEL.reconnecting} startContent={<Spinner size="sm" aria-hidden />} />
+        <DialogHeader
+          title={CONNECTION_STATE_LABEL.reconnecting}
+          startContent={attempting ? undefined : <Spinner size="sm" aria-hidden />}
+        />
       )}
       {state === 'reconnecting' && (
-        <div className="flex flex-col items-start gap-3 px-4 pb-4">
+        <div className="flex min-h-0 flex-col items-start gap-3 overflow-y-auto px-4 pb-4 [&>*]:shrink-0">
           <div role="status">
             <Text>
               {!online
@@ -51,7 +55,7 @@ export function ConnectionBanner({ retry }: { retry: () => void }) {
             </Text>
           </div>
           {online && failures > 0 && <Text color="secondary">Failed attempts: {failures}</Text>}
-          <Button label="Retry now" onClick={retry} />
+          <Button label="Retry now" isLoading={attempting} onClick={retry} />
         </div>
       )}
     </Dialog>

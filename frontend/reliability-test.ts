@@ -219,7 +219,7 @@ try {
     await details.waitFor();
     const rejected = page.getByRole('dialog', { name: 'config.toml was rejected' });
     await rejected.getByText(configFile, { exact: true }).waitFor();
-    await rejected.getByText(/reload it automatically/).waitFor();
+    await rejected.getByText(/reloads it when it changes/).waitFor();
     assert((await details.innerText()).includes('a'.repeat(500)));
     await page.setViewportSize({ width: 390, height: 664 });
     await poll(() => details.evaluate(el => el.getBoundingClientRect().right <= innerWidth && el.scrollWidth <= el.clientWidth));
