@@ -75,6 +75,11 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Pressing Back repeatedly on Android no longer breaks a dialog that has to
+  stay open, such as **Connection lost**, a popup or a form being saved. What
+  you type no longer reaches the terminal behind it. Settings and its discard
+  question keep answering Back
+  ([pull request](https://github.com/oodi-dev/oodi/pulls?q=head%3A380-modal-native-back)).
 - Usage keeps the token type and time range controls in place when plan
   limits load, so a click or tap still reaches the selected option
   ([#599](https://github.com/oodi-dev/oodi/pull/599)).
