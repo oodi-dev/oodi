@@ -204,6 +204,11 @@ the footer: large buttons (the key bar's keys in a panel, `layout="panel"`),
 and the minimap, below the panes so they cover no output. When the full dock
 would leave the panes less than half the height (the keyboard is up), it
 compacts to one scrolling row (`layout="row"`), Hide keyboard first.
+Measure the full dock after fitting the toolbar rows. Its height applies only
+at that dock width and with the same Keys and minimap visibility. Rotation
+can shrink the shell before it widens the dock. The opposite order can pass
+through the tablet key bar, so `TouchControls` keeps Keys and armed modifiers
+across both layouts. `mobile-browser-test.ts` exercises both orders in WebKit.
 `useVisualViewport` sizes `#root` to the visual
 viewport, since iOS doesn't resize the layout for the keyboard. Swipes in
 alternate-screen or mouse-tracking programs become wheel events. Below 768px,

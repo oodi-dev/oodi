@@ -64,8 +64,7 @@ import { dismissNotification } from './lib/notifications';
 import { filledBy, useOnePane } from './hooks/useOnePane';
 import { useDesktopVersion } from './hooks/useDesktopVersion';
 import { useVisualViewport } from './hooks/useVisualViewport';
-import { MobileKeyBar } from './components/MobileKeyBar';
-import { PhoneDock } from './components/PhoneDock';
+import { TouchControls } from './components/PhoneDock';
 import { NARROW_QUERY, PHONE_QUERY, TOUCH_QUERY } from './lib/touch';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 
@@ -381,14 +380,8 @@ function AppInner({
               // Clear the home indicator and rounded screen corners; none above the keyboard.
               style={{ paddingBottom: 'var(--btm-safe-bottom, env(safe-area-inset-bottom, 0px))' }}
             >
-              {phone ? (
-                <PhoneDock sessionId={footerSessionId} send={send} />
-              ) : (
-                <>
-                  {touch && <MobileKeyBar sessionId={footerSessionId} send={send} />}
-                  {!desktop && <StatusBar sessionId={footerSessionId} send={send} />}
-                </>
-              )}
+              {touch && <TouchControls phone={phone} sessionId={footerSessionId} send={send} />}
+              {!phone && !desktop && <StatusBar sessionId={footerSessionId} send={send} />}
             </LayoutFooter>
           ) : undefined
         }

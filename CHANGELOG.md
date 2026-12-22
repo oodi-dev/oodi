@@ -26,6 +26,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Rotating a phone with **Keys** open brings back the pane minimap whenever
+  the full dock fits
+  ([T344 pull request](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A344-phone-dock-rotation)).
 - Small chat panes keep permission and question actions in view. Use **Inspect
   request** to read the full command and reason, and **Chat settings** to
   change the model, effort or mode. Plans start folded in small panes.
