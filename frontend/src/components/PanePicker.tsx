@@ -137,6 +137,7 @@ export function PanePicker(props: PaneWidgetProps) {
                     )}
                   </HStack>
                 }
+                className={row === selected ? 'btm-pick-current' : undefined}
                 isSelected={row === selected}
                 onClick={() => {
                   if (!multi) return answer({ type: 'pick', indices: [index] });

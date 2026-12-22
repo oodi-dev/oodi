@@ -7,7 +7,9 @@
 import assert from 'node:assert/strict';
 import { devices, type Page } from 'playwright';
 import { contrastRatio } from './src/lib/astryx-theme';
-import { command, fullRecentRows, launchBrowser, settled, signInAs, step, teamMembers, waitForAsync } from './browser-test-utils';
+import {
+  command, fullRecentRows, launchBrowser, poll, settled, signInAs, step, teamMembers, waitForAsync,
+} from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const { Ada, Bob } = teamMembers();
@@ -101,6 +103,68 @@ try {
     await settings.getByRole('tab', { name: 'General', exact: true, selected: true }).waitFor();
     await ada.keyboard.press('Escape');
     await settings.waitFor({ state: 'hidden' });
+  });
+
+  await step('profile and config edits survive switching sections and search with separate actions', async () => {
+    await ada.getByRole('button', { name: 'Settings', exact: true }).click();
+    const dialog = ada.getByRole('dialog', { name: 'Settings' });
+    const view = (name: string) => dialog.getByRole('tab', { name, exact: true }).click();
+    const name = dialog.getByRole('textbox', { name: 'Name', exact: true });
+    const actions = dialog.getByRole('button', { name: /^(Apply|Save|Reset)/ });
+    await dialog.getByLabel('Prefix key', { exact: true }).fill('C-g');
+    await view('Account');
+    await name.fill('Ada with a long unsaved profile name');
+    assert.deepEqual(await actions.allInnerTexts(), ['Save']);
+    for (const tab of ['Members', 'Connect']) {
+      await view(tab);
+      assert.equal(await actions.count(), 0);
+    }
+    const search = dialog.getByLabel('Search settings');
+    await search.fill('account');
+    assert.deepEqual(await actions.allInnerTexts(), ['Save']);
+    assert.equal(await name.inputValue(), 'Ada with a long unsaved profile name');
+    await ada.keyboard.press('Escape');
+    await ada.keyboard.press('Escape');
+    const alert = ada.getByRole('alertdialog');
+    await alert.getByRole('button', { name: 'Keep editing' }).click();
+    await view('General');
+    const prefix = dialog.getByLabel('Prefix key', { exact: true });
+    assert.equal(await prefix.inputValue(), 'C-g');
+    await prefix.fill('C-a');
+    await ada.keyboard.press('Escape');
+    await alert.getByText('Your unsaved profile edits will be lost.').waitFor();
+    await alert.getByRole('button', { name: 'Discard changes' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+  });
+
+  await step('profile Save preserves a refreshed email while the name is pending', async () => {
+    await ada.getByRole('button', { name: 'Settings', exact: true }).click();
+    const dialog = ada.getByRole('dialog', { name: 'Settings' });
+    const account = dialog.getByRole('tab', { name: 'Account', exact: true });
+    await account.click();
+    const name = dialog.getByRole('textbox', { name: 'Name', exact: true });
+    const email = dialog.getByRole('textbox', { name: /Email/ });
+    await name.fill('Ada Lovelace');
+    await email.fill('temporary@example.com');
+    await email.fill('ada@example.com');
+    await dialog.getByRole('tab', { name: 'General' }).click();
+    const update = (email: string) => post(ada, '/api/team/account', { name: 'Ada', email });
+    assert.equal(await update('updated@example.com'), 200);
+    await account.click();
+    await poll(async () => (await email.inputValue()) === 'updated@example.com');
+    assert.equal(await update('latest@example.com'), 200);
+    await poll(async () => (await email.inputValue()) === 'latest@example.com');
+    assert.equal(await name.inputValue(), 'Ada Lovelace');
+    const submitted = ada.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/team/account'));
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    assert.deepEqual((await submitted).postDataJSON(), { name: 'Ada Lovelace' });
+    await dialog.getByText('Unsaved profile').waitFor({ state: 'hidden' });
+    const saved = await ada.evaluate(() => fetch('/api/team/account').then((r) => r.json()));
+    assert.equal(saved.email, 'latest@example.com');
+    assert.equal(saved.name, 'Ada Lovelace');
+    await ada.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await update('ada@example.com'), 200);
   });
 
   await step('a member gets Account settings but not Members', async () => {
@@ -289,7 +353,7 @@ try {
     });
     const phone = await context.newPage();
     await phone.goto(url);
-    await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
+    await phone.getByRole('button', { name: /^Menu, session / }).tap();
     await trigger(phone).tap();
     await details(phone).waitFor();
     await settled(phone);
@@ -322,7 +386,7 @@ try {
     await phone.goto(url);
     await phone.getByLabel('Terminal').first().waitFor({ state: 'attached' });
     await settled(phone);
-    await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
+    await phone.getByRole('button', { name: /^Menu, session / }).tap();
     const drawer = phone.getByRole('dialog', { name: 'Navigation' });
     const account = drawer.getByRole('button', { name: 'Account: Ada', exact: true });
     await account.getByText('Ada').waitFor();
@@ -368,6 +432,30 @@ try {
     // Not waitForURL: the app's own 401 redirect may abort this one's.
     await ada.getByRole('button', { name: 'Sign in with a passkey' }).waitFor();
     assert.equal(await ada.evaluate(() => fetch('/api/sessions').then((r) => r.status)), 401);
+  });
+
+  await step('Account warns before signing out with a profile and settings draft', async () => {
+    await bob.setViewportSize({ width: 1200, height: 800 });
+    await bob.getByRole('button', { name: 'Settings', exact: true }).click();
+    const settings = bob.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('switch', { name: 'VS Code keys' }).click();
+    await settings.getByRole('tab', { name: 'Account', exact: true }).click();
+    const name = settings.getByRole('textbox', { name: 'Name', exact: true });
+    await name.fill('Pending name');
+    const alert = bob.getByRole('alertdialog');
+    await settings.getByRole('button', { name: 'Sign out everywhere' }).click();
+    await alert.getByText(/Pending changes in Settings will be lost/).waitFor();
+    await bob.keyboard.press('Escape');
+    await alert.waitFor({ state: 'hidden' });
+    const signOut = settings.getByRole('button', { name: 'Sign out', exact: true });
+    await signOut.click();
+    await alert.getByRole('button', { name: 'Keep editing' }).click();
+    await alert.waitFor({ state: 'hidden' });
+    await settings.getByText('1 pending change · Unsaved profile').waitFor();
+    assert.equal(await name.inputValue(), 'Pending name');
+    await signOut.click();
+    await alert.getByRole('button', { name: 'Discard and sign out' }).click();
+    await bob.getByRole('button', { name: 'Sign in with a passkey' }).waitFor();
   });
 } finally {
   await browser.close();

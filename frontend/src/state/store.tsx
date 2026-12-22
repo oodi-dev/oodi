@@ -52,6 +52,8 @@ interface AppStore {
   // cleared when the settings overlay unmounts.
   configPreview: ClientConfig | null;
   settingsOpen: boolean;
+  // Settings owns the drafts and decides when a notification may close it.
+  requestSettingsClose: ((proceed: () => void) => void) | null;
   /** The tab Settings opens on; null for General. */
   settingsTab: 'account' | 'members' | null;
   prefixActive: boolean;
@@ -251,7 +253,7 @@ interface AppStore {
   // Navigate to the window containing a pane, if it can be located.
   navigateToPane: (paneId: string) => void;
   /** Shows a task on its page, closing what would cover it. */
-  navigateToTask: (taskId: number) => void;
+  navigateToTask: (taskId: number, onNavigate?: () => void) => void;
   // Derive a session snapshot by id from allSessions
   getSession: (sessionId: string) => SessionState | null;
   getActivePaneId: (sessionId: string) => string | null;
@@ -393,6 +395,7 @@ export const useStore = create<AppStore>((set, get) => ({
   config: null,
   configPreview: null,
   settingsOpen: false,
+  requestSettingsClose: null,
   settingsTab: null,
   prefixActive: false,
   overlay: null,
@@ -661,20 +664,27 @@ export const useStore = create<AppStore>((set, get) => ({
       }
     }
   },
-  navigateToTask: (taskId) => {
-    const { navigateFn } = get();
-    if (!navigateFn) return;
-    set({
-      overlay: null,
-      settingsOpen: false,
-      recentWindowsOpen: false,
-      goToOpen: false,
-      mobileNavOpen: false,
-      fileBrowserOpen: false,
-      fileBrowserPaneId: null,
-      prefixActive: false,
-    });
-    navigateFn(taskPath(taskId));
+  navigateToTask: (taskId, onNavigate) => {
+    const { settingsOpen, requestSettingsClose } = get();
+    const proceed = () => {
+      const { navigateFn } = get();
+      if (!navigateFn) return;
+      onNavigate?.();
+      set({
+        overlay: null,
+        settingsOpen: false,
+        settingsTab: null,
+        recentWindowsOpen: false,
+        goToOpen: false,
+        mobileNavOpen: false,
+        fileBrowserOpen: false,
+        fileBrowserPaneId: null,
+        prefixActive: false,
+      });
+      navigateFn(taskPath(taskId));
+    };
+    if (settingsOpen && requestSettingsClose) requestSettingsClose(proceed);
+    else proceed();
   },
   getSession: (sessionId) => {
     return get().allSessions.find((s) => s.id === sessionId) ?? null;

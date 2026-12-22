@@ -13,7 +13,7 @@ export function GitModeHeader() {
     <HStack gap={2} vAlign="center" className="min-w-0 flex-none border-b border-border px-2 py-1.5">
       <Icon icon={GitBranch} size="sm" color="secondary" />
       <Text weight="medium" textWrap="nowrap" className="flex-none">
-        {head.branch ?? 'detached'}
+        {head.branch ?? (head.commit_sha ? 'detached' : 'No commits yet')}
       </Text>
       {head.commit_sha && (
         <Text type="code" size="sm" color="secondary">

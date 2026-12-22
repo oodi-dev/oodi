@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PaneTerminal, PaneTerminalOptions } from '../lib/paneTerminal';
 import { usePaneTerminal } from '../hooks/usePaneTerminal';
 import { chatOver, editorShown, recentWindowsCover, useStore } from '../state/store';
@@ -53,6 +53,7 @@ interface Props {
   onShowChat?: () => void;
   /** 0-based pane index within its window (layout order), shown as the badge. */
   paneIndex?: number;
+  renderChat?: (titleBar: ReactNode) => ReactNode;
   /**
    * Whether this pane is shown right now — i.e. it's in the active window of the
    * active session. Panes of inactive windows (or of pooled-but-inactive
@@ -130,6 +131,7 @@ export function TerminalPane({
   owner,
   onShowChat,
   paneIndex,
+  renderChat,
   visible,
   isZoomed = false,
   onePane = false,
@@ -361,10 +363,22 @@ export function TerminalPane({
   }, [connection]);
   const borderPlaying = borderTraceNonce > 0 && animations && paneSwitchBorderStyle !== null;
 
-  return (
+  const titleProps = {
+    index: paneIndex ?? 0,
+    title,
+    cwd,
+    forge,
+    cols: dims?.cols ?? null,
+    rows: dims?.rows ?? null,
+    isActive,
+    notification,
+    owner: ownerName,
+  };
+  const terminal = (
     <div
       ref={outerRef}
       data-pane-id={paneId}
+      inert={chatCovers}
       data-pane-inactive={!isActive || undefined}
       onMouseDown={onMouseDown}
       style={{
@@ -394,20 +408,12 @@ export function TerminalPane({
       )}
       {showTitle && (
         <PaneTitleBar
-          index={paneIndex ?? 0}
-          title={title}
-          cwd={cwd}
+          {...titleProps}
           agentStatus={agentStatus}
-          forge={forge}
-          cols={dims?.cols ?? null}
-          rows={dims?.rows ?? null}
-          isActive={isActive}
-          notification={notification}
           latexCount={latexMatches.length}
           latexOpen={latexOpen}
           onToggleLatex={toggleLatex}
           onShowChat={onShowChat}
-          owner={ownerName}
         />
       )}
       {!showTitle && (
@@ -500,6 +506,7 @@ export function TerminalPane({
         )}
         {searchOpen && term && (
           <PaneSearch
+            belowCorner={!showTitle}
             term={term}
             theme={config?.theme ?? null}
             onClose={() => useStore.getState().setSearchPaneId(null)}
@@ -516,5 +523,11 @@ export function TerminalPane({
         )}
       </div>
     </div>
+  );
+  return (
+    <>
+      {terminal}
+      {renderChat?.(showTitle && <PaneTitleBar {...titleProps} />)}
+    </>
   );
 }

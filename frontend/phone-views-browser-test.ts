@@ -482,6 +482,7 @@ try {
     await drawer.locator('[data-recent-item]').last().focus();
     await phone.keyboard.press('Tab');
     await tooltip.waitFor();
+    assert.match(await tooltip.innerText(), /Until restart or config reload/);
     assert(await appearance.evaluate((el) => el === document.activeElement));
     await phone.keyboard.press('Escape');
     await tooltip.waitFor({ state: 'hidden' });
@@ -549,6 +550,143 @@ try {
       await settled(phone);
       assert(await hit(create(kind)));
     }
+    await phone.close();
+  });
+
+  await step('Menu shows the live session and window above the keyboard and after rotation', async () => {
+    const { id: session_id, pane_id } = JSON.parse(await post('/api/sessions', { name: 'acme-api' }));
+    await command(page, { type: 'rename_window', session_id, name: 'dev' });
+    await page.setViewportSize({ width: 767, height: 900 });
+    await page.goto(url + '/s/acme-api');
+    const status = page.getByRole('toolbar', { name: 'Terminal controls' });
+    await status.getByRole('button', { name: 'acme-api', exact: true }).waitFor();
+    assert.equal(await status.getByRole('group', { name: 'Windows' }).locator('[aria-current="true"]').innerText(), '0 · dev');
+    assert.equal(await page.locator('[data-phone-dock]').count(), 0);
+    const phone = await browser.newPage({
+      hasTouch: true, viewport: PHONES[0], storageState: await context.storageState(), colorScheme: 'dark',
+    });
+    await phone.goto(url + '/s/acme-api');
+    const dock = phone.locator('[data-phone-dock]');
+    const menu = dock.getByRole('button', { name: /^Menu, session / });
+    const map = dock.getByRole('navigation', { name: 'Panes' });
+    const location = async (session: string, window: string, long = false) => {
+      await dock.getByRole('button', { name: `Menu, session ${session}, window ${window}`, exact: true }).waitFor();
+      await settled(phone);
+      for (const name of [session, window]) {
+        const label = menu.getByText(name, { exact: true });
+        assert(await label.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth &&
+            el.closest('button')!.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }), name);
+      }
+      assert.equal((await cutText(menu)).length, long ? 2 : 0);
+    };
+    const toolbar = dock.getByRole('toolbar', { name: 'Quick actions' });
+    await menu.waitFor();
+    const setActions = async (count: number) => {
+      await phone.evaluate(async (count) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.setState({
+          config: { ...useStore.getState().config, chat_agents: count >= 12 ? ['claude'] : [], multipass: count >= 13 },
+          tailscale: count === 14 ? { state: 'serving', url: location.origin } : null,
+        });
+      }, count);
+    };
+    for (const split of [false, true]) {
+      if (split) {
+        await post(`/api/panes/${pane_id}/split`, { direction: 'right' });
+        await map.waitFor();
+      }
+      const checkDock = async (count: number, width: number, height: number) => {
+        await setActions(count);
+        const size = { width, height: width === 844 ? 390 : 844 };
+        await phone.setViewportSize(size);
+        await phone.waitForFunction(({ width, height }) => {
+          const shell = document.querySelector('.astryx-app-shell');
+          return shell?.clientWidth === width && shell.clientHeight === height;
+        }, size);
+        await location('acme-api', 'dev');
+        const at = `${count} buttons at ${width}px, split=${split}`;
+        const buttons = await toolbar.getByRole('button').evaluateAll((buttons) =>
+          buttons.map((button) => button.getBoundingClientRect().toJSON()),
+        );
+        assert.equal(buttons.length, count, at);
+        assert(buttons.every((b) => b.width >= 44 && b.height === 44 && b.left >= 0 && b.right <= width), at);
+        assert.equal(await map.isVisible(), split, at);
+        assert.equal((await dock.boundingBox())!.height, height, at);
+        if (width === 844) {
+          for (let i = 1; i < count; i++) assert.equal(buttons[i].left - buttons[i - 1].right, 4, at);
+          if (split && count <= 13) assert.equal((await map.boundingBox())!.width, 160, at);
+        }
+      };
+      await checkDock(12, 320, split ? 170 : 122);
+      await checkDock(14, 375, split ? 170 : 122);
+      await checkDock(12, 390, 122);
+      await checkDock(13, 390, split ? 170 : 122);
+      for (const count of [11, 12, 14, 13]) await checkDock(count, 844, 74);
+      if (!split) {
+        await command(phone, { type: 'rename_session', session_id, name: 'customer-dashboard' });
+        await command(phone, { type: 'rename_window', session_id, name: 'storybook-visual' });
+        await location('customer-dashboard', 'storybook-visual');
+        await command(phone, { type: 'rename_window', session_id, name: 'dev' });
+        await command(phone, { type: 'rename_session', session_id, name: 'acme-api' });
+      }
+    }
+    await menu.getByText('dev').tap();
+    const drawer = phone.locator('dialog.btm-side-nav');
+    await drawer.getByRole('button', { name: 'Close navigation' }).tap();
+    await drawer.waitFor({ state: 'hidden' });
+    await phone.emulateMedia({ colorScheme: 'light' });
+    // At this keyboard height 12 actions fit in two rows. A thirteenth needs three.
+    await phone.setViewportSize({ width: 390, height: 300 });
+    await map.waitFor({ state: 'detached' });
+    await setActions(12);
+    await map.waitFor();
+    await location('acme-api', 'dev');
+    assert.equal((await dock.boundingBox())!.height, 122);
+    // A Tailnet update changes the count without reloading config and refocusing the terminal.
+    const tailnet = async (available: boolean) => {
+      await phone.evaluate(async (available) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setTailscale(available ? { state: 'serving', url: location.origin } : null);
+      }, available);
+    };
+    await tailnet(true);
+    await map.waitFor({ state: 'detached' });
+    const keys = dock.getByRole('button', { name: 'Keys', exact: true });
+    await keys.tap();
+    await location('acme-api', 'dev');
+    const compactKeys = await keys.elementHandle();
+    await compactKeys.focus();
+    await tailnet(false);
+    await location('acme-api', 'dev');
+    assert(await compactKeys.evaluate((button) => button.isConnected && document.activeElement === button));
+    await phone.setViewportSize({ width: 390, height: 464 });
+    await map.waitFor();
+    await location('acme-api', 'dev');
+    assert.equal((await dock.boundingBox())!.height, 232);
+    await phone.setViewportSize({ width: 390, height: 300 });
+    await map.waitFor({ state: 'detached' });
+    await location('acme-api', 'dev');
+    assert.equal((await dock.boundingBox())!.height, 54);
+    const session = 'customer-onboarding-dashboard-experiments';
+    const window = 'storybook-and-visual-regression';
+    await command(phone, { type: 'create_window', session_id });
+    await command(phone, { type: 'rename_window', session_id, name: window });
+    await command(phone, { type: 'rename_session', session_id, name: session });
+    await location(session, window, true);
+    await command(phone, { type: 'switch_window', session_id, index: 0 });
+    await command(phone, { type: 'rename_session', session_id, name: 'work' });
+    await location('work', 'dev');
+    const other = JSON.parse(await post('/api/sessions', { name: 'docs' }));
+    await command(phone, { type: 'rename_window', session_id: other.id, name: 'site' });
+    await phone.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().navigateFn('/s/docs');
+    });
+    await menu.getByText('site', { exact: true }).waitFor();
+    await location('docs', 'site');
     await phone.close();
   });
 

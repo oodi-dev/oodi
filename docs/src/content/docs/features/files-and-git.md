@@ -43,15 +43,30 @@ folder to act on it without opening it.
 | `m`, `w`                    | Preview fills the dialog, wrap lines                   |
 | `q`, `Esc`                  | Close                                                  |
 
+In Files, `+` marks staged changes, `~` marks changes since staging and
+`?` marks an untracked file. A file can show both `+` and `~`. Folder
+markers summarize the changes inside that folder.
+
 Previews cover code with syntax highlighting, Markdown, JSON, CSV, images (`v` shows an SVG's source),
 PDF, video, audio, and HTML (rendered without scripts; `v` shows the source).
 A directory previews as a tree. Binary files open with the server machine's
 default app instead of the editor.
 
+If a folder won’t open, Files tells you which directory is still on screen.
+Check the path and permissions, then choose **Retry** or open another folder.
+
 Name search uses `fd` and content search uses `rg` when they are installed,
 falling back to `find` and `grep`. Both show at most 100 results. Searches
 and filters here, as elsewhere in oodi, ignore case unless the query has an
 uppercase letter.
+
+**Partial results** means content search couldn’t read everything. You can
+open the matches it found. If there are no matches, the message applies
+only to files that oodi could read. Check permissions before ruling out
+a match in the other files.
+
+If the connection drops, Files runs your current search again when it
+reconnects. If a search tool is missing, install it on the oodi server.
 
 ## Git mode
 
@@ -62,8 +77,8 @@ uppercase letter.
 
 | Key                 | Action                                              |
 | ------------------- | --------------------------------------------------- |
-| `s` / `u`           | Stage / unstage the file (on a header: the section) |
-| `S` / `U`           | Stage / unstage everything                          |
+| `s` / `u`           | Stage / unstage the file. On a header, `s` stages the section. |
+| `S` / `U`           | Stage tracked changes / unstage everything                          |
 | `d` / `D`           | Discard the file's changes / all unstaged changes (asks first) |
 | `c`                 | Commit: subject and body, `Ctrl+Enter` to confirm   |
 | `Enter`             | Open the file in the editor, at the first change    |
@@ -74,6 +89,10 @@ uppercase letter.
 | `/`                 | Filter files, or commits in the log                 |
 | `Tab`, `h` / `l`    | Fold and unfold sections                            |
 | `q`, `Esc`          | Close                                               |
+
+Before the first commit, oodi can't unstage one file. **Unstage all**
+clears the entire staging area and keeps the files on disk. If you edited
+a file after staging it, the staged version may differ from the one on disk.
 
 ### Branch changes
 
@@ -91,7 +110,8 @@ chosen with `--ref`. Elsewhere, oodi uses the default branch recorded by
 the remote, such as `origin/HEAD`. With multiple remotes, oodi uses `origin`.
 It prefers the remote-tracking branch (such as `origin/main`) over a local
 copy and never fetches to open the view.
-If the default is unknown, run `git remote set-head origin --auto` after
+Without a remote or recorded base, choose **Status** to review local changes.
+If you have a remote but its default is unknown, run `git remote set-head origin --auto` after
 fetching, replacing `origin` with your remote's name if needed.
 Unrelated histories have no common commit to compare from.
 

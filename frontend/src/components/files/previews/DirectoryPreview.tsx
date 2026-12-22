@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Folder, File, GitBranch } from 'lucide-react';
 import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
 import type { FileStatus, GitStatusResult, ServerFileMessage, TreeNode } from '@/protocol/file-messages';
+import { cleanStatus } from '@/lib/gitStatus';
 import { Placeholder } from '../Placeholder';
 import { HStack } from '@astryxdesign/core/Layout';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -52,11 +53,15 @@ export function DirectoryPreview({ tree, path, fileSend }: DirectoryPreviewProps
           {tree.children?.length ? (
             tree.children.map((child) => <TreeNodeRow key={child.name} node={child} depth={0} />)
           ) : (
-            <span className="text-secondary">Empty directory</span>
+            <span className="text-secondary">
+              {tree.truncated ? 'No visible entries. Open the folder to check for dotfiles.' : 'Empty directory'}
+            </span>
           )}
         </div>
       </ScrollableArea>
-      {(gitStatusLoading || gitStatus) && <GitStatusPreview status={gitStatus} loading={gitStatusLoading} />}
+      {(gitStatusLoading || gitStatus) && (
+        <GitStatusPreview path={path ?? tree.name} status={gitStatus} loading={gitStatusLoading} />
+      )}
     </div>
   );
 }
@@ -87,13 +92,21 @@ const STATUS_SYMBOLS: Record<FileStatus, string> = {
   typechange: 'T',
 };
 
-function GitStatusPreview({ status, loading }: { status: GitStatusResult | null; loading: boolean }) {
+function GitStatusPreview({
+  path,
+  status,
+  loading,
+}: {
+  path: string;
+  status: GitStatusResult | null;
+  loading: boolean;
+}) {
   return (
     <div className="flex min-w-0 flex-1 flex-col border-l border-border">
       <HStack gap={2} vAlign="center" className="min-w-0 flex-none border-b border-border px-3 py-1.5">
         <Icon icon={GitBranch} size="sm" color="secondary" />
         <Text maxLines={1} className="min-w-0">
-          {loading ? 'Git status' : (status?.head.branch ?? 'detached')}
+          {loading ? 'Git status' : (status?.head.branch ?? (status?.head.commit_sha ? 'detached' : 'No commits yet'))}
         </Text>
       </HStack>
       {loading ? (
@@ -101,9 +114,11 @@ function GitStatusPreview({ status, loading }: { status: GitStatusResult | null;
       ) : status ? (
         <ScrollableArea label="Directory" axis="both" data-preview-viewport className="min-h-0 flex-1 overflow-auto">
           <div className="flex flex-col gap-3 p-3 leading-tight">
-            <div className="text-secondary">
-              On branch <span className="text-primary">{status.head.branch ?? 'HEAD detached'}</span>
-            </div>
+            {status.head.branch && (
+              <div className="text-secondary">
+                On branch <span className="text-primary">{status.head.branch}</span>
+              </div>
+            )}
             <GitSyncSummary status={status} />
             <GitStatusSection title="Changes to be committed" entries={status.staged} />
             <GitStatusSection title="Changes not staged for commit" entries={status.unstaged} />
@@ -120,11 +135,9 @@ function GitStatusPreview({ status, loading }: { status: GitStatusResult | null;
                 </div>
               </div>
             )}
-            {status.staged.length === 0 &&
-              status.unstaged.length === 0 &&
-              status.untracked.length === 0 &&
-              status.head.ahead === 0 &&
-              status.head.behind === 0 && <div className="text-secondary">Working tree clean</div>}
+            {status.staged.length === 0 && status.unstaged.length === 0 && status.untracked.length === 0 && (
+              <div className="text-secondary [overflow-wrap:anywhere]">{cleanStatus(status, path)}</div>
+            )}
           </div>
         </ScrollableArea>
       ) : null}

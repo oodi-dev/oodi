@@ -250,11 +250,17 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
                     height="100%"
                   >
                     <VStack gap={2} className="h-full min-h-0">
-                      <HStack gap={2} vAlign="center" className="min-w-0">
-                        {i < 9 && <Kbd keys={String(i + 1)} />}
-                        <Text maxLines={1} className="btm-mono min-w-0">
-                          <Text color="secondary">{entry.sessionName}</Text> <Text>{entry.windowName}</Text>
-                        </Text>
+                      <HStack gap={3} vAlign="center" className="min-w-0">
+                        {i < 9 && <Kbd keys={String(i + 1)} className="shrink-0" />}
+                        <HStack gap={0} className="btm-mono min-w-0 flex-1">
+                          <Text color="secondary" maxLines={1} className="max-w-max flex-[1_0_45%]">
+                            {entry.sessionName}
+                          </Text>
+                          <Text color="secondary">:</Text>
+                          <Text maxLines={1} className="min-w-0">
+                            {entry.windowName}
+                          </Text>
+                        </HStack>
                       </HStack>
                       <VStack
                         data-window-thumbnail

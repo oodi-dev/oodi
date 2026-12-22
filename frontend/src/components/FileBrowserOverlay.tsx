@@ -6,22 +6,31 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Token } from '@astryxdesign/core/Token';
 import { ChevronLeft, X } from 'lucide-react';
-import { useFileSocket } from '@/hooks/useFileSocket';
+import { FileConnectionError, useFileSocket } from '@/hooks/useFileSocket';
 import { DIVIDER_TOUCH_TARGET, useSidebarResize } from '@/hooks/useSidebarResize';
 import { useFileStore, type GitView } from '@/state/fileStore';
 import { useStore } from '@/state/store';
 import { TouchActions } from './files/TouchActions';
+import { Placeholder } from './files/Placeholder';
 import { FileTree } from './files/FileTree';
 import { FilePreview, renderedKind } from './files/FilePreview';
 import { Breadcrumb } from './files/Breadcrumb';
 import { GitModeHeader } from './files/GitModeHeader';
+import { canPull } from '@/lib/gitStatus';
 import { filterGitLog } from '@/lib/gitGraph';
 import { GitHistory } from './files/GitHistory';
 import { BranchChanges, GitCommitDiffPreview } from './files/GitCommitDiffPreview';
 import { GitCommitModal } from './files/GitCommitModal';
 import { GitPopup, type GitPopupKind } from './files/GitPopup';
 import { CreateEntryModal } from './files/CreateEntryModal';
-import { GitStatus, computeGitItems, filterGitItems, ALL_GIT_SECTIONS, type GitItem } from './files/GitStatus';
+import {
+  GitStatus,
+  statusActions,
+  computeGitItems,
+  filterGitItems,
+  ALL_GIT_SECTIONS,
+  type GitItem,
+} from './files/GitStatus';
 import { FileSearch } from './files/FileSearch';
 import { KeyHint, type Hint } from './KeyHint';
 import { LoadingText } from './LoadingText';
@@ -111,6 +120,29 @@ function visibleGitItems(
 const isComparison = (view: string | StepRange): view is 'branch' | StepRange =>
   view === 'branch' || typeof view === 'object';
 
+// Start long paths at the folder name while keeping the whole path scrollable.
+function FolderPath({ path }: { path: string }) {
+  return (
+    <span
+      dir="rtl"
+      className="inline-block max-w-[calc(100%-7em)] overflow-x-auto align-bottom whitespace-pre [scrollbar-width:none]"
+    >
+      <bdi dir="ltr" className="btm-mono">
+        {path}
+      </bdi>
+    </span>
+  );
+}
+
+function folderReason(error: unknown) {
+  if (error instanceof FileConnectionError) return 'Connection lost.';
+  if (error instanceof Error) {
+    if (error.message === 'Permission denied') return 'Permission denied. Check access.';
+    if (error.message === 'Folder not found') return 'Folder not found. Check the path.';
+  }
+  return 'Try again or choose another folder.';
+}
+
 interface FileBrowserOverlayProps {
   cwd: string | null;
   sessionId: string;
@@ -139,6 +171,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   const isGitMode = useFileStore((s) => s.isGitMode);
   const gitView = useFileStore((s) => s.gitView);
   const stepRange = typeof gitView === 'object' ? gitView : undefined;
+  const [missingDefault, setMissingDefault] = useState(false);
   const branchChanges = isGitMode && (gitView === 'branch' || !!stepRange);
   const treeDepth = useFileStore((s) => s.treeDepth);
   const gitStatus = useFileStore((s) => s.gitStatus);
@@ -158,6 +191,15 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   const gitPreviewGenRef = useRef(0);
   const gitCommitPreviewGenRef = useRef(0);
   const filePreviewGenRef = useRef(0);
+  const navigationGen = useRef(0);
+  const hasListing = useRef(false);
+  const [folderError, setFolderError] = useState<{
+    path: string;
+    focusTarget?: string;
+    reason: string;
+    retained: boolean;
+  } | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   // Bumped on entering Git mode and on close: older replies must not reach the store.
   const gitGenRef = useRef(0);
   // A popup key typed while the status loads, opened once it's a repo.
@@ -229,17 +271,15 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     if (rootRef.current?.contains(active) && !active?.checkVisibility()) rootRef.current.focus();
   }, [narrow, previewShown, previewFullscreen]);
 
-  // A reopen must not show old Git data or take keys until it reloads.
+  // Keep display preferences and copied paths, but no rows or pending replies.
   useEffect(
     () => () => {
-      gitGenRef.current += 1;
-      gitPreviewGenRef.current += 1;
-      gitCommitPreviewGenRef.current += 1;
-      const state = store.getState();
-      state.setGitStatus(null);
-      state.setGitLog(null);
-      state.setGitDiff(null);
-      state.setGitCommitDiff(null);
+      navigationGen.current++;
+      filePreviewGenRef.current++;
+      gitGenRef.current++;
+      gitPreviewGenRef.current++;
+      gitCommitPreviewGenRef.current++;
+      store.getState().closeBrowser();
     },
     [store],
   );
@@ -252,7 +292,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     if (!gitStatus) return;
     const kind = pendingGitPopupRef.current;
     pendingGitPopupRef.current = null;
-    if (kind && gitStatus.is_repo) setGitPopup(kind);
+    if (kind && popupAvailable(kind, gitStatus)) setGitPopup(kind);
   }, [gitStatus]);
 
   // Refocus after the popup's dialog has unmounted; focusing earlier hits the
@@ -274,18 +314,29 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     }
   }, []);
 
+  // Show a neutral preview and drop pending responses when nothing is focused.
+  const clearPreview = useCallback(() => {
+    filePreviewGenRef.current += 1;
+    setPreviewError(null);
+    const st = store.getState();
+    if (st.selectedFile !== null) st.setSelectedFile(null);
+    if (st.fileContent !== null) st.setFileContent(null);
+    if (st.selectedDirectory !== null) st.setSelectedDirectory(null);
+    if (st.directoryTree !== null) st.setDirectoryTree(null);
+  }, [store]);
+
   const navigate = useCallback(
     async (path: string, focusTarget?: string) => {
-      // Invalidate any file preview request from the directory we are leaving.
-      filePreviewGenRef.current += 1;
+      const generation = ++navigationGen.current;
+      setFolderError(null);
       store.getState().setIsLoading(true);
-      store.getState().setSelectedFile(null);
-      store.getState().setFileContent(null);
-      store.getState().setDirectoryTree(null);
-      store.getState().setSelectedDirectory(null);
-      store.getState().setTreeDepth(1);
       try {
-        const resp = await fileSend('list_dir', { root: path, path: '.' });
+        const request = path === '~' ? { root: store.getState().currentPath, path } : { root: path, path: '.' };
+        const resp = await fileSend('list_dir', request);
+        if (generation !== navigationGen.current) return;
+        hasListing.current = true;
+        clearPreview();
+        store.getState().setTreeDepth(1);
         const payload = resp.payload as { path: string; entries: FileEntry[] };
         store.getState().setCurrentPath(payload.path);
         store.getState().setEntries(payload.entries);
@@ -301,18 +352,22 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           if (idx !== -1) store.getState().setFocusedIndex(idx);
         }
       } catch (e) {
-        console.error('list_dir failed:', e);
+        if (generation !== navigationGen.current) return;
+        setFolderError({ path, focusTarget, reason: folderReason(e), retained: hasListing.current });
+        setPreviewShown(false);
+        store.getState().setPreviewFullscreen(false);
       } finally {
-        store.getState().setIsLoading(false);
+        if (generation === navigationGen.current) store.getState().setIsLoading(false);
       }
     },
-    [fileSend, store],
+    [clearPreview, fileSend, store],
   );
 
   const selectFile = useCallback(
     async (path: string, _isDir: boolean) => {
       if (store.getState().selectedFile === path && store.getState().fileContent !== null) return;
       const previewGen = ++filePreviewGenRef.current;
+      setPreviewError(null);
       store.getState().setSelectedFile(path);
       store.getState().setSelectedDirectory(null);
       // Do not let the previous file's MIME type determine the new preview
@@ -338,8 +393,9 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         if (filePreviewGenRef.current === previewGen && store.getState().selectedFile === path) {
           store.getState().setFileContent(resp.payload as unknown as FileContent);
         }
-      } catch (e) {
-        console.error('read_file failed:', e);
+      } catch {
+        if (filePreviewGenRef.current === previewGen)
+          setPreviewError('Can’t preview this file. Check the path and permissions.');
       }
     },
     [fileSend, currentPath, store],
@@ -348,6 +404,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   const selectDir = useCallback(
     async (path: string, depth?: number) => {
       const previewGen = ++filePreviewGenRef.current;
+      setPreviewError(null);
       store.getState().setSelectedFile(null);
       store.getState().setFileContent(null);
       store.getState().setSelectedDirectory(path);
@@ -359,21 +416,11 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           store.getState().setDirectoryTree(resp.payload as unknown as TreeNode);
         }
       } catch (e) {
-        console.error('list_tree failed:', e);
+        if (filePreviewGenRef.current === previewGen) setPreviewError(`Can’t preview this folder. ${folderReason(e)}`);
       }
     },
     [fileSend, store],
   );
-
-  // Show a neutral preview and drop pending responses when nothing is focused.
-  const clearPreview = useCallback(() => {
-    filePreviewGenRef.current += 1;
-    const st = store.getState();
-    if (st.selectedFile !== null) st.setSelectedFile(null);
-    if (st.fileContent !== null) st.setFileContent(null);
-    if (st.selectedDirectory !== null) st.setSelectedDirectory(null);
-    if (st.directoryTree !== null) st.setDirectoryTree(null);
-  }, [store]);
 
   const enterGitMode = useCallback(
     async (path: string, view: GitView = 'status') => {
@@ -525,7 +572,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         const payload = resp.payload as { status: GitStatusResult };
         updateIndexStatus(payload.status, path);
       } catch (e) {
-        console.error('git_unstage failed:', e);
+        if (gen === gitGenRef.current)
+          useStore.getState().showToast(e instanceof Error ? e.message : String(e), 'error');
       }
     },
     [fileSend, currentPath, updateIndexStatus],
@@ -714,6 +762,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     if (!isGitMode || gitView !== 'status' || !gitStatus) return undefined;
     return visibleGitItems(gitStatus, gitExpandedSections, isFilterActive, filterQuery)[gitFocusedIndex];
   }, [isGitMode, gitView, gitStatus, gitExpandedSections, isFilterActive, filterQuery, gitFocusedIndex]);
+  const actions = useMemo(() => statusActions(gitStatus, gitItem), [gitStatus, gitItem]);
   const gitPreviewPath = gitItem?.path;
   const gitPreviewStaged = gitItem?.section === 'staged';
 
@@ -778,8 +827,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     if (initialized.current) return;
     initialized.current = true;
     const startPath = cwd || '/';
+    store.getState().setCurrentPath(startPath);
     if (isComparison(fileBrowserInitialMode)) {
-      store.getState().setCurrentPath(startPath);
       store.getState().setIsFilterActive(false);
       store.getState().setSearchMode('off');
       setBrowserReady(true);
@@ -811,33 +860,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     [send, onClose, sessionId, paneId],
   );
 
-  const exitSearch = useCallback(() => {
-    store.getState().setSearchMode('off');
-    store.getState().setSearchQuery('');
-    store.getState().setSearchResults([]);
-    store.getState().setContentSearchResults([]);
-    store.getState().setFocusedIndex(0);
-  }, [store]);
-
-  // Files and Git share a store. Clear transient controls but keep the yank register.
-  useEffect(
-    () => () => {
-      const state = store.getState();
-      state.setPreviewFullscreen(false);
-      state.clearSelection();
-      state.setPendingRename(null);
-      state.setIsFilterActive(false);
-      exitSearch();
-    },
-    [store, exitSearch],
-  );
-
   const closeQuery = useCallback(() => {
-    if (searchMode !== 'off') exitSearch();
+    if (searchMode !== 'off') store.getState().setSearchMode('off');
     else if (!isGitMode) closeFileFilter();
     else if (gitView === 'log') closeLogFilter();
     else closeStatusFilter();
-  }, [searchMode, isGitMode, gitView, exitSearch, closeFileFilter, closeLogFilter, closeStatusFilter]);
+  }, [searchMode, isGitMode, gitView, store, closeFileFilter, closeLogFilter, closeStatusFilter]);
 
   const openPath = useCallback(
     async (path: string, isDir: boolean, line?: number) => {
@@ -951,8 +979,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       const kind = GIT_POPUP_KEYS[e.key];
       if (!kind || e.ctrlKey || e.metaKey || e.altKey || (gitStatus && !gitStatus.is_repo)) return false;
       e.preventDefault();
-      if (gitStatus) setGitPopup(kind);
-      else pendingGitPopupRef.current = kind;
+      if (!gitStatus) pendingGitPopupRef.current = kind;
+      else if (popupAvailable(kind, gitStatus)) setGitPopup(kind);
       return true;
     };
     const navigateRow = (index: number) => {
@@ -968,6 +996,11 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       const step = (index: number, delta: number, count: number) => stepIndex(index, delta, count, !e.repeat);
       if (commitModalOpen || createModalOpen || gitPopup || !rootRef.current?.contains(document.activeElement)) return;
 
+      if (document.activeElement?.hasAttribute('data-folder-retry')) {
+        if (['Enter', ' ', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+        // A list shortcut can remove Retry before the next key.
+        rootRef.current.focus({ preventScroll: true });
+      }
       if (touch) {
         const button = document.activeElement instanceof HTMLButtonElement;
         if (button && (e.key === 'Enter' || e.key === ' ') && !e.ctrlKey && !e.altKey && !e.metaKey) return;
@@ -1270,7 +1303,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           case 's': {
             e.preventDefault();
             const item = items[gitFocusedIndex];
-            if (item?.kind === 'file' && item.path && item.section !== 'staged') {
+            if (!actions.stage) break;
+            if (item?.kind === 'file' && item.path) {
               gitStage(item.path);
             } else if (item?.kind === 'section-header' && gitStatus) {
               if (item.section === 'unstaged') {
@@ -1284,30 +1318,31 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           case 'u': {
             e.preventDefault();
             const item = items[gitFocusedIndex];
-            if (item?.kind === 'file' && item.path && item.section === 'staged') {
+            if (actions.unstage && item?.path) {
               gitUnstage(item.path);
             }
             break;
           }
           case 'S':
             e.preventDefault();
-            if (gitStatus?.unstaged.length) gitRunAll('stage_all');
+            if (actions.tracked) gitRunAll('stage_all');
             break;
           case 'U':
             e.preventDefault();
-            if (gitStatus?.staged.length) gitRunAll('unstage_all');
+            if (actions.commit) gitRunAll('unstage_all');
             break;
           case 'd': {
             e.preventDefault();
             const item = items[gitFocusedIndex];
-            if (item?.kind === 'file' && item.path && (item.section === 'unstaged' || item.section === 'untracked')) {
+            if (actions.discard && item?.path) {
               setPendingDiscard({ path: item.path, untracked: item.section === 'untracked' });
             }
             break;
           }
           case 'D':
             e.preventDefault();
-            if (gitStatus?.unstaged.length) setPendingDiscard({ paths: gitStatus.unstaged.map((entry) => entry.path) });
+            if (actions.tracked && gitStatus)
+              setPendingDiscard({ paths: gitStatus.unstaged.map((entry) => entry.path) });
             break;
           case 'w':
             e.preventDefault();
@@ -1322,7 +1357,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           case 'Enter': {
             e.preventDefault();
             const item = items[gitFocusedIndex];
-            if (item?.kind === 'file' && item.path) {
+            if (actions.open && item?.path) {
               const line = gitDiff?.path === item.path ? gitDiff.hunks[0]?.new_start : undefined;
               // Status paths are relative to the worktree root.
               const workdir = gitStatus?.workdir;
@@ -1340,7 +1375,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             break;
           case 'c':
             e.preventDefault();
-            if (gitStatus?.staged.length) setCommitModalOpen(true);
+            if (actions.commit) setCommitModalOpen(true);
             else if (gitStatus?.is_repo) useStore.getState().showToast('Nothing staged', 'info');
             break;
           case 'G':
@@ -1495,16 +1530,14 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         }
         case '/':
           e.preventDefault();
+          setFolderError((error) => (error?.retained ? null : error));
           openFileFilter();
           break;
         case 'f':
         case 's':
           e.preventDefault();
+          setFolderError((error) => (error?.retained ? null : error));
           store.getState().setSearchMode(e.key === 's' ? 'content' : 'files');
-          store.getState().setSearchQuery('');
-          store.getState().setSearchResults([]);
-          store.getState().setContentSearchResults([]);
-          store.getState().setFocusedIndex(0);
           break;
         case '.':
           e.preventDefault();
@@ -1607,6 +1640,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     gitStatus,
     gitLog,
     gitDiff,
+    actions,
     gitFocusedIndex,
     gitLogFocusedIndex,
     gitExpandedSections,
@@ -1689,28 +1723,56 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     return hints;
   }
 
+  function gitHints(): Hint[] {
+    if (gitStatus && !gitStatus.is_repo) return GIT_EXIT_HINTS;
+    if (isFilterActive) return GIT_FILTER_HINTS;
+    if (branchChanges) {
+      return [
+        ...(stepRange ? [{ keys: ['B'], label: 'Branch changes' }] : []),
+        { keys: ['s'], label: 'status' },
+        { keys: ['o'], label: 'log' },
+        ...(missingDefault ? [] : [{ keys: ['ctrl+d', 'ctrl+u'], label: 'scroll diff' }, diffContextHint]),
+        ...GIT_EXIT_HINTS,
+      ];
+    }
+    const popups = Object.entries(GIT_POPUP_KEYS).flatMap(([key, kind]) =>
+      gitStatus && kind && popupAvailable(kind, gitStatus) ? [{ keys: [key], label: kind }] : [],
+    );
+    if (gitView === 'log') return [...GIT_LOG_HINTS, diffContextHint, ...popups, ...GIT_EXIT_HINTS];
+    if (!gitStatus) return GIT_EXIT_HINTS;
+
+    const hints: Hint[] = [{ keys: ['B'], label: 'Branch changes' }];
+    const header = gitItem?.kind === 'section-header';
+    if (gitItem) {
+      hints.push({ keys: ['j', 'k'], label: 'navigate' }, { keys: ['g', 'G'], label: 'top/bottom' });
+      if (header) hints.push({ keys: ['tab'], label: 'toggle section' });
+      hints.push(
+        gitExpandedSections.has(gitItem.section) ? { keys: ['h'], label: 'fold' } : { keys: ['l'], label: 'unfold' },
+      );
+      if (!header) hints.push({ keys: ['ctrl+d', 'ctrl+u'], label: 'scroll diff' });
+    }
+    hints.push(
+      MAXIMIZE_HINT,
+      { keys: ['enter'], label: 'open', disabled: !actions.open },
+      { keys: ['s'], label: header ? 'stage section' : 'stage', disabled: !actions.stage },
+      { keys: ['S'], label: 'stage tracked', disabled: !actions.tracked },
+      { keys: ['u'], label: 'unstage', disabled: !actions.unstage },
+      { keys: ['U'], label: 'unstage all', disabled: !actions.commit },
+      { keys: ['d'], label: actions.untracked && actions.discard ? 'delete' : 'discard', disabled: !actions.discard },
+      { keys: ['D'], label: 'discard all', disabled: !actions.tracked },
+      { keys: ['c'], label: 'commit', disabled: !actions.commit },
+    );
+    if (gitItem?.kind === 'file') {
+      hints.push(
+        { keys: ['w'], label: ignoreAllSpace ? 'ignore whitespace: on' : 'ignore whitespace: off' },
+        diffContextHint,
+      );
+    }
+    return [...hints, ...popups, { keys: ['/'], label: 'filter' }, { keys: ['o'], label: 'log' }, ...GIT_EXIT_HINTS];
+  }
+
   const allHints: Hint[] = isGitMode
-    ? gitStatus && !gitStatus.is_repo
-      ? GIT_EXIT_HINTS
-      : isFilterActive
-        ? GIT_FILTER_HINTS
-        : branchChanges
-          ? [
-              ...(stepRange ? [{ keys: ['B'], label: 'Branch changes' }] : []),
-              { keys: ['s'], label: 'status' },
-              { keys: ['o'], label: 'log' },
-              { keys: ['ctrl+d', 'ctrl+u'], label: 'scroll diff' },
-              diffContextHint,
-              ...GIT_EXIT_HINTS,
-            ]
-          : gitView === 'log'
-            ? [...GIT_LOG_HINTS, diffContextHint, ...GIT_LOG_TAIL_HINTS]
-            : [
-                ...GIT_STATUS_HINTS,
-                { keys: ['w'], label: ignoreAllSpace ? 'ignore whitespace: on' : 'ignore whitespace: off' },
-                diffContextHint,
-                ...GIT_STATUS_TAIL_HINTS,
-              ]
+    ? gitHints()
     : searchMode !== 'off' || isFilterActive
       ? queryHints()
       : [
@@ -1729,10 +1791,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             : []),
           ...BROWSE_HINTS.slice(-1),
         ];
-  // Popup keys only work once status confirms a repository.
-  const repoHints = gitStatus?.is_repo ? allHints : allHints.filter((hint) => !GIT_POPUP_HINTS.includes(hint));
   // Narrow screens already fill the screen.
-  const hints = narrow ? repoHints.filter((hint) => hint !== MAXIMIZE_HINT) : repoHints;
+  const hints = narrow ? allHints.filter((hint) => hint !== MAXIMIZE_HINT) : allHints;
   const oneRow = (narrow || short) && !prompting;
   const permanent =
     pendingDelete?.permanent || (pendingDiscard && 'untracked' in pendingDiscard && pendingDiscard.untracked);
@@ -1779,7 +1839,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           </LoadingText>
         )}
         {isFilterActive && !touch && (
-          <Text size="sm" color="secondary">
+          <Text size="sm" color="secondary" className="min-w-0 max-w-[50%] max-h-[20dvh] overflow-auto wrap-anywhere">
             Filter: <Text size="sm">{filterQuery || '…'}</Text>
           </Text>
         )}
@@ -1830,6 +1890,39 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         />
       </HStack>
 
+      {folderError && (
+        <HStack
+          gap={2}
+          vAlign="center"
+          className="btm-sans max-h-[30%] flex-none border-b border-border px-3 py-1"
+          style={DEFAULT_TYPE_SCALE}
+        >
+          <div
+            role="alert"
+            className="min-w-0 flex-1 self-stretch overflow-auto leading-tight [overflow-wrap:anywhere]"
+          >
+            <div className="text-error">
+              Can’t open {folderError.path === '~' ? 'Home' : <FolderPath path={folderError.path} />}.{' '}
+              {folderError.reason}
+            </div>
+            {folderError.retained && (
+              <div>
+                Still showing <FolderPath path={currentPath} />.
+              </div>
+            )}
+          </div>
+          <Button
+            data-folder-retry
+            label="Retry"
+            className="pointer-coarse:min-h-11"
+            size="sm"
+            onClick={() => {
+              rootRef.current?.focus();
+              void navigate(folderError.path, folderError.focusTarget);
+            }}
+          />
+        </HStack>
+      )}
       {touch && selectionTokens && (
         <HStack gap={2} wrap="wrap" className="btm-sans flex-none px-2 py-1" style={DEFAULT_TYPE_SCALE}>
           {selectionTokens}
@@ -1857,16 +1950,21 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           ) : (
             <>
               <VStack className={searchMode === 'off' ? 'min-h-0 flex-1' : 'hidden'}>
-                <FileTree
-                  onActions={touch && !editing ? () => setMoreActions(true) : undefined}
-                  fileSend={fileSend}
-                  onNavigate={browseFolder}
-                  onPreview={narrow ? showPreview : undefined}
-                />
+                {folderError && !folderError.retained ? (
+                  <Placeholder>Choose another folder or retry.</Placeholder>
+                ) : (
+                  <FileTree
+                    onActions={touch && !editing ? () => setMoreActions(true) : undefined}
+                    fileSend={fileSend}
+                    onNavigate={browseFolder}
+                    onPreview={narrow ? showPreview : undefined}
+                  />
+                )}
               </VStack>
               {searchMode !== 'off' && (
                 <FileSearch
                   fileSend={fileSend}
+                  connected={fileConnectionState === 'connected'}
                   currentPath={currentPath}
                   focusedIndex={focusedIndex}
                   onPreview={narrow ? showPreview : undefined}
@@ -1907,6 +2005,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           )}
           {branchChanges ? (
             <BranchChanges
+              onMissingDefault={setMissingDefault}
               step={stepRange}
               key={JSON.stringify([currentPath, stepRange])}
               cwd={currentPath}
@@ -1914,6 +2013,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             />
           ) : isGitMode && gitView === 'log' ? (
             <GitCommitDiffPreview isListShown={listBeside} />
+          ) : !isGitMode && previewError ? (
+            <Placeholder isError>{previewError}</Placeholder>
           ) : (
             <FilePreview fileSend={fileSend} isListShown={listBeside} />
           )}
@@ -1938,9 +2039,15 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           />
         </HStack>
       )}
+      {actions.needsCommit && !prompting && !isFilterActive && (
+        <div role="status" className="btm-sans flex-none px-3 py-1 text-secondary" style={DEFAULT_TYPE_SCALE}>
+          Unstaging one file requires a first commit.
+        </div>
+      )}
       {touch && !prompting ? (
         <TouchActions
           entry={visible[focusedIndex]}
+          missingDefault={missingDefault}
           gitItem={gitItem}
           hasResult={!!queryRows[focusedIndex]}
           canShowSource={!!renderedKind(selectedFile, fileContent)}
@@ -2038,9 +2145,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
               )}
             </>
           ) : (
-            hints.map((hint) => (
-              <KeyHint key={hint.keys.join()} keys={hint.keys} label={hint.label} onPress={pressHint} />
-            ))
+            hints.map((hint) => <KeyHint key={hint.keys.join()} {...hint} onPress={pressHint} />)
           )}
         </HStack>
       )}
@@ -2064,6 +2169,13 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   );
 }
 
+function popupAvailable(kind: GitPopupKind, status: GitStatusResult) {
+  if (!status.is_repo) return false;
+  if (kind === 'pull') return canPull(status);
+  if (kind === 'fetch' || kind === 'push') return status.has_remotes;
+  return true;
+}
+
 const GIT_POPUP_KEYS: Partial<Record<string, GitPopupKind>> = {
   b: 'branch',
   f: 'fetch',
@@ -2084,8 +2196,6 @@ function nextDiffContext(key: string, lines: number): number {
   return DEFAULT_DIFF_CONTEXT;
 }
 
-const GIT_POPUP_HINTS: Hint[] = Object.entries(GIT_POPUP_KEYS).map(([key, kind]) => ({ keys: [key], label: kind }));
-
 const MAXIMIZE_HINT: Hint = { keys: ['m'], label: 'maximize' };
 
 const GIT_EXIT_HINTS: Hint[] = [{ keys: ['esc', 'q'], label: 'exit git' }];
@@ -2103,33 +2213,6 @@ const GIT_LOG_HINTS: Hint[] = [
   MAXIMIZE_HINT,
   { keys: ['/'], label: 'filter' },
   { keys: ['s'], label: 'status' },
-];
-
-const GIT_LOG_TAIL_HINTS: Hint[] = [...GIT_POPUP_HINTS, { keys: ['esc', 'q'], label: 'exit git' }];
-
-const GIT_STATUS_HINTS: Hint[] = [
-  { keys: ['B'], label: 'Branch changes' },
-  { keys: ['j', 'k'], label: 'navigate' },
-  { keys: ['g', 'G'], label: 'top/bottom' },
-  { keys: ['tab'], label: 'toggle section' },
-  { keys: ['h', 'l'], label: 'fold/unfold' },
-  { keys: ['enter'], label: 'open' },
-  { keys: ['ctrl+d', 'ctrl+u'], label: 'scroll diff' },
-  MAXIMIZE_HINT,
-  { keys: ['s'], label: 'stage' },
-  { keys: ['S'], label: 'stage all' },
-  { keys: ['u'], label: 'unstage' },
-  { keys: ['U'], label: 'unstage all' },
-  { keys: ['d'], label: 'discard' },
-  { keys: ['D'], label: 'discard all' },
-];
-
-const GIT_STATUS_TAIL_HINTS: Hint[] = [
-  { keys: ['c'], label: 'commit' },
-  ...GIT_POPUP_HINTS,
-  { keys: ['/'], label: 'filter' },
-  { keys: ['o'], label: 'log' },
-  { keys: ['esc', 'q'], label: 'exit git' },
 ];
 
 const BROWSE_HINTS: Hint[] = [

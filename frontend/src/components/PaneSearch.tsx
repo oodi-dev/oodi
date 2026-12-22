@@ -14,6 +14,7 @@ import type { Theme } from '../state/types';
 const MAX_SEARCH_LENGTH = 1024;
 
 interface Props {
+  belowCorner?: boolean;
   term: PaneTerminal;
   theme: Theme | null;
   onClose: () => void;
@@ -23,7 +24,7 @@ interface Props {
  * Scrollback search for one pane (prefix + /). Enter or the up button jumps to
  * the next older match, Shift+Enter or the down button to a newer one.
  */
-export function PaneSearch({ term, theme, onClose }: Props) {
+export function PaneSearch({ belowCorner, term, theme, onClose }: Props) {
   const c = chromePalette(theme);
   const [query, setQuery] = useState('');
   const [state, setState] = useState<SearchState | null>(null);
@@ -61,13 +62,14 @@ export function PaneSearch({ term, theme, onClose }: Props) {
       data-pane-search
       padding={1}
       elevation="high"
-      className="absolute top-2 right-2 z-5 max-w-[calc(100%-1rem)]"
+      className="absolute right-2 z-5 w-88 max-w-[calc(100%-1rem)]"
+      style={{ top: belowCorner ? '1.5rem' : '0.5rem' }}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === 'Escape') close();
       }}
     >
-      <HStack gap={1} vAlign="center">
+      <HStack gap={1} vAlign="center" wrap="wrap" className="@container">
         <TextInput
           ref={plainTextInput}
           label="Search scrollback"
@@ -81,7 +83,7 @@ export function PaneSearch({ term, theme, onClose }: Props) {
           onKeyDown={(e) => {
             if (e.key === 'Enter') step(e.shiftKey ? 1 : -1);
           }}
-          containerClassName="w-48 min-w-0 shrink"
+          containerClassName="min-w-0 flex-1 @max-[15rem]:basis-full"
         />
         <Text size="sm" color="secondary" textWrap="nowrap" className="min-w-[4.5em] text-end tabular-nums">
           {query && state ? (state.count ? `${state.activeIndex + 1}/${state.count}` : 'no match') : ''}

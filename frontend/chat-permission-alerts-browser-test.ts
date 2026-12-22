@@ -31,11 +31,11 @@ try {
     };
   });
   const errors: string[] = [];
-  const open = async () => {
+  const open = async (session: 'new' | 'authenticated') => {
     const page = await context.newPage();
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(url);
-    if (await page.getByLabel('Access token').count()) {
+    if (session === 'new') {
       await page.getByLabel('Access token').fill(token);
       await page.getByRole('button', { name: 'Connect', exact: true }).click();
     }
@@ -45,7 +45,7 @@ try {
     });
     return page;
   };
-  let page = await open();
+  let page = await open('new');
   const notes = async (pane: string) =>
     ((await page.evaluate(() => (window as any).paneNotes)) as Note[]).filter((note) => note.pane_id === pane);
   const surface = (pane: string) => page.locator(`[data-chat-pane="${pane}"]`);
@@ -135,7 +135,7 @@ try {
 
   await step('reloading while it waits replays no alert', async () => {
     await page.close();
-    page = await open();
+    page = await open('authenticated');
     await surface(codex).getByRole('button', { name: 'Allow once', exact: true }).click();
     await surface(codex).getByRole('button', { name: 'Yes', exact: true }).click();
     await surface(codex).getByText('Removed', { exact: false }).first().waitFor({ timeout: 20_000 });
