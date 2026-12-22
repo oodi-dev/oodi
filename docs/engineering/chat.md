@@ -159,13 +159,43 @@ earlier position and leaves the rest to the spring. It never moves further
 down than the reader was.
 
 A position above the last one `ChatScrollButton` saw (`seenTop`) is a
-reader's scroll whose event is still queued. `HeaderResize` leaves that to
-the browser's own event, so even a 3px scroll up stops following. If that
-position is the bottom, an earlier resize clamped it, and `HeaderResize`
-records that before the commit. A chat under its terminal is still laid
-out and keeps following. One in an inactive session has no height and is
-left alone. Resizes outside these commits, such as a window resize, rely
-on the browser's scroll event.
+reader's scroll whose event is still queued, unless a resize clamped it.
+`HeaderResize` and the earlier entries divider leave a reader's scroll to
+the browser's own event, so even a 3px scroll up stops following. They
+record an earlier clamp before the commit. A chat under its terminal is
+still laid out and keeps following. One in an inactive session has no
+height and is left alone.
+
+Resizes outside these commits, such as a window resize, can also clamp the
+position before text arrives. A chat that widens and narrows again within
+a frame reopens the gap without any text, and no observer reports it.
+Two hidden `LowestHeight` boxes, in the transcript and in the dock, keep
+what the event needs. The browser clamps their scroll positions during the
+same layout, so they remember the lowest bottom since the last scroll
+event. When `ChatScrollButton` gets the event before ChatLayout does:
+
+- A position at that lowest bottom, now with a gap, was clamped while
+  following. It moves to the current bottom and both listeners stay locked.
+- One above it is a reader's scroll and stops following.
+
+`seenTop` can't decide this, as ChatLayout's spring moves on between scroll
+events. Boxes that grow are measured again after that layout, as ChatLayout
+jumps to new text before any scroll event under reduced motion. Nothing
+else is measured outside scroll events, and no token forces a layout. Keep
+`overflow-anchor: none` on the boxes, as Chromium otherwise undoes their
+clamp, and their eightfold scale. Positions are whole pixels, and without
+it rounding was up to 2px off, enough to lose follow.
+
+One box can shrink while the other grows. The bottom may then not move, and
+the chat gets no scroll event. The boxes' own scroll events reset them by
+the next frame, so a later scroll is always the reader's.
+
+Within that frame the estimate is too low by up to the smaller of the two
+changes. Examples are a dock that is taller at the wider size, or narrowing
+across 416px, where the header folds as a draft wraps. A reader's scroll
+smaller than that, queued in the same frame as the resize, then counts as a
+clamp if text opens a gap. So does one queued before the width changes, if
+the clamp overwrites it.
 
 ## Permission alerts
 
