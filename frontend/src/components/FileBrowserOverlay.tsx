@@ -1083,13 +1083,14 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         return;
       }
 
-      // The filter input edits the query itself.
-      if (
-        isFilterActive &&
-        document.activeElement === filterInputRef.current &&
-        (e.key === 'Backspace' || (e.key.length === 1 && !e.metaKey && !e.ctrlKey))
-      )
+      if (isFilterActive && (e.key === 'Backspace' || (e.key.length === 1 && !e.metaKey && !e.ctrlKey))) {
+        if (document.activeElement === filterInputRef.current) return;
+        e.preventDefault();
+        // Several keydowns can arrive before the next render.
+        const query = store.getState().filterQuery;
+        applyFilterQuery(e.key === 'Backspace' ? query.slice(0, -1) : query + e.key);
         return;
+      }
 
       if (
         e.key === 'm' &&
@@ -1136,11 +1137,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             if (e.key === 'Enter') {
               e.preventDefault();
               closeLogFilter();
-              return;
-            }
-            if (e.key === 'Backspace' || (e.key.length === 1 && !e.metaKey && !e.ctrlKey)) {
-              e.preventDefault();
-              applyFilterQuery(e.key === 'Backspace' ? filterQuery.slice(0, -1) : filterQuery + e.key);
               return;
             }
             if (!e.ctrlKey && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -1220,11 +1216,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           if (e.key === 'Enter') {
             e.preventDefault();
             closeStatusFilter();
-            return;
-          }
-          if (e.key === 'Backspace' || (e.key.length === 1 && !e.metaKey && !e.ctrlKey)) {
-            e.preventDefault();
-            applyFilterQuery(e.key === 'Backspace' ? filterQuery.slice(0, -1) : filterQuery + e.key);
             return;
           }
           if (!e.ctrlKey && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -1426,11 +1417,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       }
 
       if (isFilterActive && e.key !== 'Enter') {
-        if (e.key === 'Backspace' || (e.key.length === 1 && !e.metaKey && !e.ctrlKey)) {
-          e.preventDefault();
-          applyFilterQuery(e.key === 'Backspace' ? filterQuery.slice(0, -1) : filterQuery + e.key);
-          return;
-        }
         const down = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n');
         if (down || e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) {
           e.preventDefault();
