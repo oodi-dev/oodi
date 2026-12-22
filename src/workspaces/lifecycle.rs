@@ -207,14 +207,22 @@ async fn set_up(
     // workspace takes it.
     let path = match &ws.worktree {
         Some(path) => PathBuf::from(path),
-        None => {
-            let path = crate::worktree::path_for(state, &root, &label)
-                .await
-                .map_err(|e| e.to_string())?;
-            reserve(&state.read().await.workspaces, ws.id, &path)?;
-            path
-        }
+        None => crate::worktree::path_for(state, &root, &label)
+            .await
+            .map_err(|e| e.to_string())?,
     };
+    {
+        let mgr = state.read().await;
+        if mgr.shutting_down || !wanted(&mgr) {
+            return Ok(());
+        }
+        if !mgr.has_session(session_id) {
+            return Err("The session no longer exists".into());
+        }
+        if ws.worktree.is_none() {
+            reserve(&mgr.workspaces, ws.id, &path)?;
+        }
+    }
     // It was free when reserved, so what's there now this workspace added.
     let (path, label) = if path.symlink_metadata().is_ok() {
         if !(git::is_worktree(&root, &path).await && checked_out(&path, branch.as_deref()).await) {
@@ -227,7 +235,7 @@ async fn set_up(
         (path, label)
     } else {
         let detached = branch.is_none().then_some(base_commit.as_str());
-        crate::worktree::add_for_workspace(state, session_id, &root, &label, detached, registration)
+        crate::worktree::add_for_workspace(&root, path, &label, detached, registration)
             .await
             .map_err(|e| e.to_string())?
     };

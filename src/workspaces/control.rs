@@ -1638,6 +1638,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn shutdown_before_worktree_add_keeps_the_reserved_path() {
+        let (state, repo) = repo().await;
+        // The previous server reserved the path under a different template.
+        let reserved = repo.with_file_name("reserved");
+        let id = state.read().await.workspaces.transact(|saved| {
+            saved.insert(|id| Workspace {
+                worktree: Some(reserved.display().to_string()),
+                ..Workspace::new(id, "reserved".into(), repo.display().to_string(), None)
+            })
+        });
+        set_up_now(&state, id).await.unwrap();
+        let ws = state.read().await.workspaces.get(id).unwrap();
+        assert_eq!(ws.phase, WorkspacePhase::Active);
+        assert_eq!(ws.worktree.as_deref(), reserved.to_str());
+        assert!(reserved.join(".git").is_file());
+        assert!(!repo.with_file_name("proj-ws-1").exists());
+        std::fs::remove_dir_all(repo.parent().unwrap()).unwrap();
+    }
+
+    #[tokio::test]
     async fn setup_goes_on_from_a_worktree_it_added_before_a_restart() {
         let (state, repo) = repo().await;
         let ws = standalone(&state, &repo, |_| {}).await;

@@ -354,17 +354,12 @@ pub async fn create_in(
 /// Keep the repository locked through the blocking add even if its caller
 /// is canceled. Release it before opening the window.
 pub async fn add_for_workspace(
-    state: &AppState,
-    session_id: Uuid,
     dir: &Path,
+    path: PathBuf,
     name: &str,
     detached: Option<&str>,
     registration: tokio::sync::OwnedMutexGuard<()>,
 ) -> Result<(PathBuf, String), Error> {
-    if !state.read().await.has_session(session_id) {
-        return Err(Error::Conflict("The session no longer exists".into()));
-    }
-    let template = state.read().await.worktree_path_template();
     let (dir, name, detached) = (
         dir.to_path_buf(),
         name.to_string(),
@@ -373,9 +368,8 @@ pub async fn add_for_workspace(
     as_actor(move || {
         let _registration = registration;
         let Some(commit) = detached else {
-            return add(&dir, name.trim(), None, &template);
+            return add_at(&dir, checked_branch(&dir, name.trim())?, None, path);
         };
-        let path = planned_path(&dir, &name, &template)?;
         if path.exists() {
             return Err(Error::Conflict(format!(
                 "{} already exists",
@@ -647,12 +641,25 @@ fn add(
     track: Option<&str>,
     template: &str,
 ) -> Result<(PathBuf, String), Error> {
+    let branch = checked_branch(dir, branch)?;
+    let path = planned_path(dir, &branch, template)?;
+    add_at(dir, branch, track, path)
+}
+
+fn checked_branch(dir: &Path, branch: &str) -> Result<String, Error> {
     if branch.is_empty() || branch.starts_with('-') {
         return Err(Error::Invalid(format!("Invalid branch name: {branch:?}")));
     }
-    let branch = git(dir, &[&"check-ref-format", &"--branch", &branch])
-        .map_err(|_| Error::Invalid(format!("Invalid branch name: {branch:?}")))?;
-    let path = planned_path(dir, &branch, template)?;
+    git(dir, &[&"check-ref-format", &"--branch", &branch])
+        .map_err(|_| Error::Invalid(format!("Invalid branch name: {branch:?}")))
+}
+
+fn add_at(
+    dir: &Path,
+    branch: String,
+    track: Option<&str>,
+    path: PathBuf,
+) -> Result<(PathBuf, String), Error> {
     if path.exists() {
         return Err(Error::Conflict(format!(
             "{} already exists",

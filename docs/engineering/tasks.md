@@ -48,8 +48,10 @@ requested checkout or saved root before listing worktrees. A concurrent
 root discovery, branch creation, path planning and registration under the
 same guard. Wait without the manager lock and recheck `Wanted` before
 creating a branch. The blocking actor holds the guard through Git's exit
-even if the caller is canceled. Opening the window and launching an agent
-happen after release. Other repositories proceed independently.
+even if the caller is canceled. Pass the reserved path to Git, including on
+restart. A changed `worktree-path` applies only to new reservations. Opening
+the window and launching an agent happen after release. Other repositories
+proceed independently.
 
 After Git finishes, setup rechecks the owner and shutdown under the manager
 write lock. Keep that lock from opening the window through recording its
