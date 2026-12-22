@@ -836,6 +836,27 @@ try {
         await inTerminal(from);
       }
     }
+    // A failure under a menu's sheet waits for it, then takes focus.
+    let held: WebSocketRoute | undefined;
+    await phone.routeWebSocket(/\/ws\/nvim(\?|$)/, (ws) => {
+      if (held) ws.connectToServer();
+      else held = ws;
+    });
+    await openSurface(phone, SURFACES[0], await activePane(phone));
+    await poll(() => held !== undefined, { message: 'a held start' });
+    await dock.getByRole('button', { name: 'Chat', exact: true }).tap();
+    const sheet = phone.getByRole('dialog', { name: 'Chat' });
+    await sheet.waitFor();
+    held!.send('Held.');
+    await held!.close({ code: 1011 });
+    await status('neovim').getByText('Held.', { exact: true }).waitFor();
+    await settled(phone);
+    await waitForAsync(phone, () => !!document.activeElement?.closest('dialog'));
+    await phone.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'hidden' });
+    await onRetry('neovim');
+    await status('neovim').getByRole('button', { name: 'Close', exact: true }).tap();
+    await button('Editor', false).waitFor();
     // Phones have no Esc key: the dock's reaches the card.
     await openSurface(phone, SURFACES[1], await activePane(phone));
     await onRetry('vscode');

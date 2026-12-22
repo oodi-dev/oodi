@@ -21,10 +21,13 @@ export function focusAfterMenus(focus: () => void): () => void {
         waited = true;
         observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ['aria-expanded'] });
         document.addEventListener('toggle', schedule, true);
+        document.addEventListener('focusin', schedule);
         return;
       }
-      stop();
       const active = document.activeElement;
+      // A closing sheet gives focus back later.
+      if (waited && active?.closest('dialog, [role="menu"]')) return;
+      stop();
       if (!waited || !active || active === document.body || active.matches('[aria-haspopup]')) focus();
     }, 0);
   };
@@ -32,6 +35,7 @@ export function focusAfterMenus(focus: () => void): () => void {
     window.clearTimeout(timer);
     observer.disconnect();
     document.removeEventListener('toggle', schedule, true);
+    document.removeEventListener('focusin', schedule);
   };
   schedule();
   return stop;
