@@ -106,6 +106,14 @@ the host's agent is outside the pane's foreground group. The fake agents
 (`frontend/test-bin/lib/fake-chat.ts`, behind `claude`, `codex`, `agy`, `grok`, `opencode`, `copilot`) run
 `chat-browser-test.ts`.
 
+## Pane identity
+
+In a window, the chat header shows the same layout number as the terminal.
+With pane titles enabled, the title bar above the header carries the number
+instead. `TerminalPane` supplies the live grid dimensions and title details
+to both surfaces. Terminal-only actions stay on the terminal. A chat embedded
+in task details has no window layout and omits the number.
+
 ## Following live replies
 
 When the transcript drops old rows at the 400-row limit, the browser can

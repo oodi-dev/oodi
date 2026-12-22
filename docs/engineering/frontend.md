@@ -262,6 +262,12 @@ and pull request truncate first, and below 16rem the owner and pull request go,
 so Show chat, the LaTeX toggle, and the number stay inside the pane
 (`pane-corner-browser-test.ts`).
 
+Pane search starts below the corner strip or inside the terminal body
+below a title bar. Display panes uses the same zero-based layout order as
+the small tokens and digit shortcuts. Keep the large numbers opaque and
+pointer-transparent. The active number has a double border and reverses
+the theme’s accent text and body colors for contrast in either scheme.
+
 ## Notification toasts
 
 `NotificationToasts` keeps the queue and mounts Astryx `Toast` cards only for

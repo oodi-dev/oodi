@@ -5,7 +5,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { devices, webkit, type Locator, type Page, type WebSocketRoute } from 'playwright';
 import type { ChatServerMessage, SeqEvent } from './src/generated/protocol';
-import { expectActionKeys, expectPageHints, launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
+import {
+  command,
+  expectActionKeys,
+  expectPageHints,
+  launchBrowser,
+  poll,
+  settled,
+  waitForAsync,
+} from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -82,6 +90,9 @@ async function checkSplitHeader(page: Page, pane: string, draft: string) {
     assert(await original.evaluate((el) => el.isConnected && el === document.activeElement), `Message at ${width}px`);
     assert.equal(await input.textContent(), draft);
 
+    const number = header.locator('[aria-label^="Pane "]');
+    const badge = (await number.boundingBox())!;
+    assert(badge.width > 0 && badge.x >= box.x && badge.x + badge.width <= box.x + box.width);
     const compact = await button('Chat settings').isVisible();
     if (compact) {
       assert((await header.boundingBox())!.height <= 70);
@@ -798,6 +809,39 @@ try {
   const args = chatLog('claude')[0].args as string[];
   assert(args.includes('--input-format') && args.includes('--session-id'), args.join(' '));
   assert.equal(args[args.indexOf('--permission-mode') + 1], 'auto', 'auto mode by default');
+
+  // Layout order follows swaps even while the terminal is covered.
+  const chatPane = surface(page, claude);
+  const session_id = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().allSessions[0].id as string;
+  });
+  const chatNumber = async (index: number) => {
+    await settled(page);
+    const number = chatPane.locator(`[aria-label="Pane ${index}"]`);
+    assert.equal(await number.count(), 1);
+    assert(await number.isVisible());
+    return number.evaluate((el) => getComputedStyle(el).color);
+  };
+  const activeColor = await chatNumber(1);
+  await command(page, { type: 'select_pane', session_id, pane_id: first });
+  assert.notEqual(await chatNumber(1), activeColor);
+  await chatPane.locator('[aria-label="Pane 1"]').click();
+  await composer(page, claude).and(page.locator(':focus')).waitFor();
+  assert.equal(await chatNumber(1), activeColor);
+  await command(page, { type: 'swap_pane', session_id, delta: -1 });
+  await chatNumber(0);
+  await command(page, { type: 'swap_pane', session_id, delta: 1 });
+  await command(page, { type: 'zoom_pane', session_id, pane_id: claude });
+  await chatNumber(1);
+  await command(page, { type: 'update_config', update: { show_pane_titles: true } });
+  await chatNumber(1);
+  assert.equal(await chatPane.locator('[data-chat-header] [aria-label="Pane 1"]').count(), 0);
+  await chatPane.getByText(/^\d+×\d+$/).waitFor();
+  await command(page, { type: 'zoom_pane', session_id, pane_id: claude });
+  await chatNumber(1);
+  await command(page, { type: 'update_config', update: { show_pane_titles: false } });
+  await chatNumber(1);
 
   // The context window's use is in the header, and on the chat's tile on Live agents.
   const contextText = (scope: Locator) => scope.locator('[data-chat-context]').first();

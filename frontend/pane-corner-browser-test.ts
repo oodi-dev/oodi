@@ -1,6 +1,6 @@
 /** A pane's corner badges cover no terminal output. Run with `bun browser-test-stack.ts pane-corner-browser-test.ts`. */
 import assert from 'node:assert/strict';
-import { launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
+import { command, launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -151,6 +151,37 @@ try {
     assert.deepEqual([...numbers].sort(), ['Pane 0', 'Pane 1', 'Pane 2', 'Pane 3']);
   });
 
+  await step('search leaves the number clear and keeps keyboard focus', async () => {
+    for (const titles of [false, true]) {
+      await command(page, { type: 'update_config', update: { show_pane_titles: titles } });
+      await page.setViewportSize({ width: 800, height: 700 });
+      await settled(page);
+      await page.keyboard.press('Control+a');
+      await page.keyboard.press('/');
+      const search = page.getByLabel('Search scrollback');
+      await search.fill('000');
+      await settled(page);
+      const bar = page.locator('[data-pane-search]');
+      const number = page.locator('[data-pane-id]').filter({ has: bar }).locator('[aria-label^="Pane "]');
+      const badge = (await number.boundingBox())!;
+      const card = (await bar.boundingBox())!;
+      assert(badge.y + badge.height <= card.y, JSON.stringify({ badge, card }));
+      assert((await search.boundingBox())!.width >= 60);
+      for (const button of await bar.getByRole('button').all()) {
+        const box = (await button.boundingBox())!;
+        assert(box.x >= card.x && box.x + box.width <= card.x + card.width);
+      }
+      console.log({ titles, gap: card.y - badge.y - badge.height, width: card.width });
+      await bar.getByRole('button', { name: 'Older match' }).click();
+      assert(await search.evaluate((el) => el === document.activeElement));
+      await search.press('Escape');
+      await bar.waitFor({ state: 'hidden' });
+    }
+    await command(page, { type: 'update_config', update: { show_pane_titles: false } });
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await settled(page);
+  });
+
   await step('every badge at once fits narrow panes', async () => {
     // Set in the page: no one stack has an owner, a pull request, and a hidden chat together.
     await page.evaluate(async () => {
@@ -197,15 +228,50 @@ try {
   });
 
   await step('display-panes still shows large numbers that select a pane', async () => {
-    await page.keyboard.press('Control+a');
-    await page.keyboard.press('q');
-    await page.waitForFunction(
-      () =>
-        [...document.querySelectorAll('span')].filter(
-          (el) => /^[0-3]$/.test(el.textContent!) && parseFloat(getComputedStyle(el).fontSize) >= 24,
-        ).length === 4,
-    );
-    await page.keyboard.press('0');
+    for (const appearance of ['light', 'dark']) {
+      await command(page, { type: 'update_config', update: { appearance } });
+      await settled(page);
+      await page.keyboard.press('Control+a');
+      await page.keyboard.press('q');
+      await page.locator('[data-display-pane][aria-current=true]').waitFor();
+      const numbers = await page.evaluate(async () => {
+        const { contrastRatio } = await import('/src/lib/astryx-theme.ts' as string);
+        const hex = (rgb: string) =>
+          '#' +
+          rgb
+            .match(/\d+/g)!
+            .map((n) => Number(n).toString(16).padStart(2, '0'))
+            .join('');
+        return [...document.querySelectorAll('[data-display-pane]')].map((el) => {
+          const css = getComputedStyle(el);
+          return {
+            digit: el.textContent,
+            active: el.getAttribute('aria-current') === 'true',
+            border: css.borderStyle,
+            large: parseFloat(css.fontSize) >= 24,
+            opaque: css.opacity === '1' && css.backgroundColor.startsWith('rgb('),
+            contrast: contrastRatio(hex(css.color), hex(css.backgroundColor)),
+            pointer: css.pointerEvents,
+          };
+        });
+      });
+      assert.deepEqual(numbers.map((n) => n.digit).sort(), ['0', '1', '2', '3']);
+      assert.deepEqual(
+        numbers.filter((n) => n.active).map((n) => n.digit),
+        [appearance === 'light' ? '3' : '0'],
+      );
+      for (const n of numbers) {
+        assert(n.large && n.opaque && n.contrast >= 4.5, JSON.stringify(n));
+        assert.equal(n.border, n.active ? 'double' : 'solid');
+        assert.equal(n.pointer, 'none');
+      }
+      console.log(
+        appearance,
+        numbers.map((n) => n.contrast.toFixed(2)),
+      );
+      await page.keyboard.press('0');
+      await settled(page);
+    }
     await waitForAsync(
       page,
       async (first) => {

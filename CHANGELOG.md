@@ -44,6 +44,11 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Chat now shows its pane number and honors pane titles. Search leaves the
+  number visible. **Display panes** highlights the active pane and keeps
+  numbers readable over terminal output
+  ([T327](https://github.com/oodi-dev/oodi/pulls?q=head%3A327-pane-identity)).
+
 - Retry a lost connection without reloading or losing edits. About lets you
   retry failed update checks. **Show error** includes the server config path
   when available and explains how to retry loading it

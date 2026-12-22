@@ -54,6 +54,7 @@ import { Token } from '@astryxdesign/core/Token';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { shapeDot, type StateShape } from '../lib/stateShapes';
+import { PaneNumber } from './PaneTitleBar';
 import { getAnimations } from '../state/configDefaults';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import {
@@ -148,6 +149,8 @@ type RevealRequest = (key: string, from: 'marker' | 'task') => void;
 
 /** An agent shown as a chat over its pane. */
 export function ChatSurface({
+  paneIndex,
+  titleBar,
   paneId,
   chat,
   root,
@@ -163,6 +166,8 @@ export function ChatSurface({
   onOpenFile,
   minimap,
 }: {
+  paneIndex?: number;
+  titleBar?: ReactNode;
   paneId: string;
   chat: PaneChat;
   /** Where `@` mentions search: the pane's worktree or directory. */
@@ -295,7 +300,8 @@ export function ChatSurface({
         className="[container-type:size] absolute inset-0 flex flex-col"
         style={{ paddingTop: rect.top === 0 ? 'var(--toast-space)' : undefined }}
       >
-        <HStack gap={1} vAlign="center" wrap="wrap" className="shrink-0 px-2 py-1" data-chat-header>
+        {titleBar}
+        <HStack gap={1} vAlign="center" wrap="wrap" className="shrink-0 px-2 py-1 @max-[17rem]:px-1" data-chat-header>
           <HStack gap={1} vAlign="center" wrap="wrap" data-chat-info className="min-w-0 flex-1">
             {meta && (
               <Icon icon={meta.logo} size="sm" label={cliLabel(agent)} className="shrink-0 @max-[17rem]:hidden" />
@@ -365,7 +371,8 @@ export function ChatSurface({
               </HStack>
             )}
           </HStack>
-          <HStack gap={1} vAlign="center" hAlign="end" className="ml-auto shrink-0 self-start">
+          <HStack gap={1} vAlign="center" hAlign="end" className="ml-auto shrink-0 self-start @max-[17rem]:gap-0!">
+            {!titleBar && paneIndex !== undefined && <PaneNumber index={paneIndex} isActive={!inactive} />}
             <ToggleButton
               label="Render LaTeX"
               tooltip="Render LaTeX"

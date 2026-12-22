@@ -18,6 +18,10 @@ import { shapeDot } from '../lib/stateShapes';
 import { ForgeBadge } from './ForgeBadge';
 import type { PaneAlert, ForgeStatus } from '../generated/protocol';
 
+export function PaneNumber({ index, isActive }: Pick<Props, 'index' | 'isActive'>) {
+  return <Token size="sm" color={isActive ? 'blue' : 'gray'} aria-label={`Pane ${index}`} label={String(index)} />;
+}
+
 /** Collapse a home-directory prefix to `~` so cwds read like the shell prompt. */
 function shortCwd(cwd: string | null | undefined): string | null {
   if (!cwd) return null;
@@ -84,17 +88,17 @@ export function PaneTitleBar({
         color={isActive ? 'primary' : 'secondary'}
         maxLines={1}
         hasTruncateTooltip={false}
-        className="min-w-0"
+        className="min-w-0 shrink-999"
       >
         {label}
       </Text>
       {dir && (
-        <Text size="sm" color="secondary" maxLines={1} hasTruncateTooltip={false} className="min-w-0">
+        <Text size="sm" color="secondary" maxLines={1} hasTruncateTooltip={false} className="min-w-0 shrink-999">
           {dir}
         </Text>
       )}
-      {/* Only the agent badge shrinks, so the pane number stays visible. */}
-      <HStack gap={2} vAlign="center" className="ml-auto min-w-0 *:flex-none">
+      {/* Truncate the title and directory before the controls. Always reserve the number. */}
+      <HStack gap={2} vAlign="center" className="ml-auto min-w-0 overflow-hidden *:flex-none">
         {onShowChat && <ShowChatButton onClick={onShowChat} />}
         {(latexCount > 0 || latexOpen) && (
           <ToggleButton
@@ -120,8 +124,10 @@ export function PaneTitleBar({
         {owner && <OwnerToken name={owner} />}
         {forge && <ForgeBadge status={forge} size="sm" />}
         <AgentStatusBadge status={agentStatus} className="min-w-0 shrink!" />
-        <Token size="sm" color={isActive ? 'blue' : 'gray'} aria-label={`Pane ${index}`} label={String(index)} />
       </HStack>
+      <div className="flex shrink-0">
+        <PaneNumber index={index} isActive={isActive} />
+      </div>
     </HStack>
   );
 }
@@ -203,7 +209,7 @@ export function PaneCorner({
       <span className="pointer-events-auto flex min-w-0 shrink-999! overflow-hidden empty:hidden">
         <AgentStatusBadge status={status} className="min-w-0" />
       </span>
-      <Token size="sm" color={isActive ? 'blue' : 'gray'} aria-label={`Pane ${index}`} label={String(index)} />
+      <PaneNumber index={index} isActive={isActive} />
     </HStack>
   );
 }
