@@ -988,9 +988,12 @@ fn create_profile(path: &std::path::Path) -> Result<(), String> {
     builder.recursive(true);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder
-        .create(path)
-        .map_err(|e| format!("create {}: {e}", path.display()))
+    builder.create(path).map_err(|e| {
+        format!(
+            "The server couldn't create the folder for the browser's profile.\n{}: {e}",
+            path.display()
+        )
+    })
 }
 
 /// Split NUL-delimited CDP messages into replies and events.
@@ -1584,6 +1587,20 @@ async fn handle_socket(socket: WebSocket, scale: u32, client_mac: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_profile_reads_as_a_sentence() {
+        let file = std::env::temp_dir().join(format!("oodi-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::write(&file, "").unwrap();
+        let error = create_profile(&file.join("browser")).unwrap_err();
+        std::fs::remove_file(&file).unwrap();
+        let (plain, detail) = error.split_once('\n').unwrap();
+        assert_eq!(
+            plain,
+            "The server couldn't create the folder for the browser's profile."
+        );
+        assert!(detail.starts_with(&file.display().to_string()));
+    }
 
     #[test]
     fn first_viewer_sizes_the_page_until_another_sends_input() {

@@ -216,7 +216,10 @@ async fn connect() -> Result<(Stream, PathBuf, watch::Receiver<State>), String> 
         Some(running) => match connect_to(&running.socket()).await {
             Ok(stream) => return Ok((stream, running.socket(), running.state.clone())),
             Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {
-                running.relisten().await?;
+                running
+                    .relisten()
+                    .await
+                    .map_err(|e| format!("The server couldn't reconnect to Neovim.\n{e}"))?;
             }
             Err(_) => {}
         },
@@ -251,14 +254,23 @@ fn early_exit(status: Option<ExitStatus>) -> String {
     )
 }
 
+/// Neovim's private directory with the plugin in it.
+fn prepare(directory: Result<PrivateDir, String>) -> Result<PrivateDir, String> {
+    directory
+        .and_then(|directory| {
+            install_plugin(&directory.0.join("plugin"))?;
+            Ok(directory)
+        })
+        .map_err(|e| format!("The server couldn't create the files Neovim needs.\n{e}"))
+}
+
 fn spawn() -> Result<NvimServer, String> {
     if crate::surfaces::Off::server().neovim {
         return Err(crate::surfaces::TEAM_MODE.into());
     }
-    let directory = PrivateDir::new()?;
+    let directory = prepare(PrivateDir::new())?;
     let path = socket_path(&directory.0);
     let plugin = directory.0.join("plugin");
-    install_plugin(&plugin)?;
     // A JSON string is a valid Lua string literal for any path.
     let plugin = serde_json::to_string(&plugin.to_string_lossy()).unwrap();
     // `--embed` ties Neovim's lifetime to our stdin pipe; `--headless`
@@ -561,6 +573,19 @@ mod tests {
             early_exit(status).starts_with("Neovim closed before it was ready (exit status: 1).")
         );
         assert!(early_exit(None).starts_with("Neovim closed before it was ready."));
+    }
+
+    #[test]
+    fn a_failed_setup_reads_as_a_sentence() {
+        let plain = "The server couldn't create the files Neovim needs.\n";
+        let existing = PrivateDir::new().unwrap();
+        let taken = PrivateDir::create(existing.0.clone());
+        let error = prepare(taken).err().unwrap();
+        assert!(error.starts_with(plain), "{error}");
+        // The plugin's folder is a file.
+        std::fs::write(existing.0.join("plugin"), "").unwrap();
+        let error = prepare(Ok(existing)).err().unwrap();
+        assert!(error.starts_with(plain), "{error}");
     }
 
     #[test]
