@@ -251,7 +251,8 @@ bottom without following. Wait for the bottom within 1px before a wheel up,
 since a spring still closing the last pixels in WebKit overwrites it. After
 a resize a following chat can stop short of the bottom until more output.
 Also change the height of the pane alone. WebKit then clamps differently than
-as the window resizes.
+as the window resizes. Keep streamed text short: without reduced motion it
+shows at 10 characters a frame, and CI can draw as few as 12 frames a second.
 
 ## Workspace restarts
 
