@@ -226,13 +226,14 @@ try {
   await page.keyboard.press('Escape');
   await settled(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await dialog.getByText(/Temporary settings affect all tabs until restart or config reload/).waitFor();
   await dialog.getByRole('tab', { name: 'Config file' }).click();
   const preview = dialog.getByRole('textbox', { name: 'Generated TOML' });
   await waitForAsync(page, () =>
     document.querySelector<HTMLTextAreaElement>('dialog textarea')?.value?.includes('font-weight = 600'),
   );
   assert.match(await preview.inputValue(), /appearance = "dark"/);
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save to config.toml', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   await page.reload();
   await settled(page);
