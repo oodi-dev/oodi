@@ -1037,13 +1037,9 @@ dialog > .btm-toasts {
   padding-block: 0;
   flex-wrap: nowrap;
 }
-/* Between a failed surface's buttons, with room for the card's 8px entrance. */
+/* Beside a failed surface's buttons, with room for the card's 8px entrance. */
 .btm-toasts[data-surface-failure] {
   padding-block: 8px;
-}
-/* The rest of a stack stays until the next render. */
-.btm-toasts[data-surface-failure] [data-toast-id]:not(:last-child) {
-  display: none;
 }
 .btm-toasts[data-surface-failure]:not([data-tight]) [data-btm-toast] {
   max-height: calc(5lh + 4px);

@@ -359,9 +359,10 @@ and **Close** buttons (`data-surface-action`). `freeSpace` starts from the
 usual bottom right corner here and moves up, then tries the center and left.
 It tries five lines at any size, then two, then the bell. Hidden surfaces and
 windows are `inert` and don't count, nor does anything under a page or modal.
-Placement follows the surface's size, position and scrolling. React removes
-the rest of a stack a render later, so CSS hides those cards at once. Without
-a failure in view, the usual stack returns.
+Placement follows the surface's size, position and scrolling. A stack shrinks
+to the card with focus or under the pointer, else the newest. React removes
+the others a render later, so `useToastLayer` hides them at once. Without a
+failure in view, the usual stack returns.
 
 F6 enters the stack. Focus and hover keep incoming cards from displacing
 the current ones. **+N more** cycles through hidden cards and counts hidden

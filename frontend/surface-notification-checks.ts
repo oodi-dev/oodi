@@ -398,6 +398,40 @@ export async function checkSurfaceNotifications(browser: Browser, url: string, t
       await recent(false);
       await clear('recent windows closed');
     });
+    await step('a card being read survives a failure in another pane', async () => {
+      await show('neovim', null);
+      await dismissAll();
+      for (const hold of ['focus', 'hover'] as const) {
+        await command(page, { type: 'select_pane', session_id: session, pane_id: left });
+        await inTerminal(left);
+        await queue();
+        await settled(page);
+        const oldest = toasts.filter({ hasText: 'Error 1' });
+        const count = starts.vscode;
+        // Opening it focuses the active terminal.
+        await show('vscode', corner);
+        await poll(() => starts.vscode === count + 1, { message: 'a start' });
+        await settled(page);
+        await oldest.locator('[data-btm-toast]')[hold]();
+        typed.length = 0;
+        await everyFrame(`a failure during ${hold}`, () => fail('vscode', 'It closed before it was ready.', count));
+        await clear(`a failure during ${hold}`);
+        assert(await oldest.isVisible(), `${hold} keeps its card`);
+        if (hold === 'focus') {
+          await page.keyboard.press('z');
+          assert(await oldest.evaluate((el) => el.contains(document.activeElement)), 'it keeps the keyboard');
+          assert.deepEqual(typed, []);
+        }
+        await show('vscode', null);
+        await settled(page);
+        assert.equal(await toasts.count(), 3, 'the usual stack again');
+        await dismissAll();
+        await page.mouse.move(0, 0);
+      }
+      await command(page, { type: 'select_pane', session_id: session, pane_id: corner });
+      await open('neovim', corner, 'It closed before it was ready.');
+      await queue();
+    });
     await step('failures in several panes and a very short window fall back to the bell', async () => {
       await open('browser', right, 'It closed before it was ready.');
       await open('vscode', left, 'It closed before it was ready.');

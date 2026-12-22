@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useAnnounce, type AnnouncePoliteness } from '@astryxdesign/core/hooks';
 import { Toast } from '@astryxdesign/core/Toast';
@@ -85,7 +85,15 @@ function enqueue(rows: Row[], next: Row, visible: Set<number>, pinned: boolean, 
 
 export function NotificationToasts() {
   const [rows, setRows] = useState<Row[]>([]);
-  const { host, probe, capacity } = useToastLayer(rows);
+  const keepCard = useCallback(
+    (key: number) =>
+      setRows((rows) => {
+        const next = rows.findIndex((row) => row.key === key) + 1;
+        return next === 0 || next === rows.length ? rows : [...rows.slice(next), ...rows.slice(0, next)];
+      }),
+    [],
+  );
+  const { host, probe, capacity } = useToastLayer(rows, keepCard);
   const [review, setReview] = useState(false);
   const back = useRef<HTMLElement | null>(null);
   const focused = useRef<HTMLElement | null>(null);

@@ -78,8 +78,21 @@ function reserveSpace(area: HTMLElement, previous: number, next: number) {
   if (past) details.scrollTop = top + next - previous;
 }
 
-/** Keep one host (and running timers) as the active modal changes. */
-export function useToastLayer(rows: readonly Notification[]) {
+/** The card in use by the keyboard or pointer, else the newest. */
+function currentCard(cards: HTMLElement[]) {
+  const hover = matchMedia('(hover: hover)').matches;
+  return (
+    cards.find((card) => card.contains(document.activeElement)) ??
+    (hover ? cards.find((card) => card.matches(':hover')) : undefined) ??
+    cards[cards.length - 1]
+  );
+}
+
+/**
+ * Keep one host (and running timers) as the active modal changes. `keepCard`
+ * makes a card the last of the queue, before the stack shrinks to one.
+ */
+export function useToastLayer(rows: readonly Notification[], keepCard: (key: number) => void) {
   const [host] = useState(() => {
     const node = document.createElement('div');
     node.className = 'btm-toasts';
@@ -109,8 +122,8 @@ export function useToastLayer(rows: readonly Notification[]) {
     let livePage = false;
     /** Retry and Close on the failed surfaces in view. */
     let failureActions: Element[] = [];
-    /** What they move with: their surface and its card. */
-    let cards: Element[] = [];
+    /** What moves them: their surface's area and the group they are in. */
+    let failures: Element[] = [];
     let protectedControls: Element[] = [];
     let reserved = 0;
     area.style.setProperty('--toast-space', '0px');
@@ -134,6 +147,11 @@ export function useToastLayer(rows: readonly Notification[]) {
         node.toggleAttribute('data-column', column);
         node.toggleAttribute('data-surface-failure', failed);
       }
+      // The rest of a stack goes on the next render. Don't measure or show it until then.
+      const stack = [...host.querySelectorAll<HTMLElement>('[data-toast-id]')];
+      const kept = failed ? currentCard(stack) : undefined;
+      for (const card of stack) card.style.display = kept && card !== kept ? 'none' : '';
+      if (kept && stack.length > 1) keepCard(Number(kept.dataset.toastId));
       // Trying five lines can clamp the reader's position near the end.
       const text = host.hasAttribute('data-tight') ? host.querySelector<HTMLElement>('[data-btm-toast]') : null;
       const offset = text?.scrollTop ?? 0;
@@ -226,15 +244,15 @@ export function useToastLayer(rows: readonly Notification[]) {
           : [];
       controls.push(...nextActions);
       const statuses = new Set(nextActions.map((el) => el.closest('[data-surface-status]')!));
-      const nextCards = [...statuses, ...nextActions.map((el) => el.closest('[role="group"]')!)];
-      const observed = [...nextChats, ...nextCards, ...controls];
-      const targets = [...chats, ...cards, ...protectedControls];
+      const nextFailures = [...statuses, ...new Set(nextActions.map((el) => el.closest('[role="group"]')!))];
+      const observed = [...nextChats, ...nextFailures, ...controls];
+      const targets = [...chats, ...failures, ...protectedControls];
       const changed = observed.length !== targets.length || observed.some((el, i) => targets[i] !== el);
       if (changed) {
         for (const el of targets) resize.unobserve(el);
         for (const el of observed) resize.observe(el);
         protectedControls = controls;
-        cards = nextCards;
+        failures = nextFailures;
         failureActions = nextActions;
         moves.disconnect();
         for (const status of statuses) {
@@ -287,7 +305,7 @@ export function useToastLayer(rows: readonly Notification[]) {
       area.style.removeProperty('--toast-space');
       host.remove();
     };
-  }, [host, probe]);
+  }, [host, probe, keepCard]);
 
   // A new message can change the fit without resizing the bell.
   useLayoutEffect(() => {
