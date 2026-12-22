@@ -164,12 +164,21 @@ try {
 
   // Enroll through a one-time link; the app opens signed in.
   const link = cli('connect-enroll');
-  assert(link.startsWith(`${origin}/connect/enroll#code=`), `unexpected link ${link}`);
+  assert(link.startsWith(`${origin}/connect/enroll#code=`), 'expected an enrollment link');
   await page.goto(link);
   assert(!page.url().includes('code='), 'the code should leave the address bar');
   await page.getByRole('button', { name: 'Create a passkey' }).click();
   await page.waitForURL(`${origin}/`);
   await page.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 15_000 });
+  const spent = await browser.newPage({ viewport: { width: 320, height: 568 } });
+  await spent.goto(`${origin}/connect/enroll`);
+  await spent.getByRole('alert').filter({ hasText: 'Open the original link again' }).waitFor();
+  await spent.goto(link);
+  await spent.getByRole('button', { name: 'Create a passkey' }).click();
+  await spent.getByText(/This enrollment link was used/).waitFor();
+  assert(await spent.locator('#enroll').isHidden(), 'spent enrollment still actionable');
+  assert(!new URL(spent.url()).hash, 'spent code remained in address');
+  await spent.close();
   await page.locator('.wterm').first().click();
   await page.keyboard.type('echo relayed-$((40 + 2))\n');
   await page.waitForFunction(() => document.body.innerText.includes('relayed-42'));
@@ -261,6 +270,12 @@ try {
   );
   assert(reuse === 401, `a used enrollment code answered ${reuse}`);
 
+  // A second enrollment with the same authenticator cannot succeed by retrying.
+  await page.goto(cli('connect-enroll'));
+  await page.getByRole('button', { name: 'Create a passkey' }).click();
+  await page.getByRole('alert').filter({ hasText: 'Sign in with it instead.' }).waitFor();
+  assert(await page.locator('#enroll').isHidden(), 'duplicate enrollment still actionable');
+
   // The sign-in page's own address, signed in: home, not a reload loop.
   await page.goto(`${origin}/connect/login`);
   await page.waitForURL(`${origin}/`);
@@ -272,11 +287,42 @@ try {
   // Booted first: an app still starting when cookies clear reloads itself.
   await page.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 15_000 });
 
+  // A failed session check must leave the sign-in button working.
+  await context.clearCookies();
+  await page.route('**/connect/session', (route) => route.abort(), { times: 1 });
+  await page.goto(`${origin}/connect/login`);
+  await page.getByRole('alert').filter({ hasText: 'Check your connection' }).waitFor();
+  await signIn(page).click();
+  await page.waitForURL(`${origin}/`);
+  await page.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 15_000 });
+
   // Signed out, a deep link shows the sign-in page, then opens what it asked for.
   await context.clearCookies();
   const deep = `${origin}/s/0`;
+  await page.setViewportSize({ width: 320, height: 568 });
+  // Hold the automatic check until a keyboard press starts manual sign-in.
+  const release = Promise.withResolvers<void>();
+  await page.route('**/connect/session', async (route) => {
+    await release.promise;
+    await route.fulfill({ status: 204 });
+  }, { times: 1 });
+  const checking = page.waitForRequest('**/connect/session');
   await page.goto(deep);
-  await signIn(page).click();
+  await checking;
+  await page.getByRole('heading', { name: 'Sign in to oodi on localhost' }).waitFor();
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    assert(background === (colorScheme === 'light' ? 'rgb(244, 244, 245)' : 'rgb(16, 16, 18)'), 'wrong page theme');
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sign-in overflows');
+  }
+  await page.keyboard.press('Tab');
+  assert(await signIn(page).evaluate((button) => button.matches(':focus-visible')), 'sign-in lacks keyboard focus');
+  const start = page.waitForRequest('**/connect/passkeys/login/start');
+  await page.keyboard.press('Enter');
+  await start;
+  release.resolve();
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 15_000 });
   // The app then adds the active window to the address.
   assert(page.url().startsWith(`${deep}/`), `signed in at ${page.url()}, not under ${deep}`);

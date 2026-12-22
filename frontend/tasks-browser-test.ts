@@ -566,7 +566,7 @@ try {
   const railBadge = (await railCount.boundingBox())!;
   const railItem = (await page.locator('a[data-nav-page="needs-you"]').boundingBox())!;
   assert(railBadge.y >= railItem.y - 0.5, `the rail badge pokes ${railItem.y - railBadge.y}px above its item`);
-  // Needs you lists only the tasks waiting on the user, and keeps its nav item selected.
+  // A real reviewer request counts once beside a blocked non-task pane.
   const tasksUrl = page.url();
   await page.locator('a[data-nav-page="needs-you"]').click();
   await page.waitForURL(/\/needs-you$/);
@@ -577,6 +577,66 @@ try {
     ['attention'],
   );
   assert.equal(await page.locator('a[data-nav-page="needs-you"]').getAttribute('aria-current'), 'page');
+  const plain = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().allSessions.find((s: any) => s.name === '0').windows[0].panes[0].id as string;
+  });
+  const statusUrl = `${url}/api/panes/${plain}/agent-status`;
+  const block = await page.request.post(statusUrl, { headers, data: { state: 'blocked', message: 'Allow T1 changes?' } });
+  assert(block.ok());
+  const outside = page.locator(`[data-blocked-agent="${plain}"]`);
+  await outside.getByText('Allow T1 changes?').waitFor();
+  assert.equal(await railCount.innerText(), '2');
+  assert.equal(await page.locator('[data-blocked-agent]').count(), 1);
+  await requestBadge.waitFor();
+  const needsFilter = page.getByRole('searchbox', { name: 'Filter tasks and agents' });
+  await needsFilter.fill('T1');
+  await outside.waitFor({ state: 'detached' });
+  await requestBadge.waitFor();
+  await needsFilter.fill('1');
+  await outside.waitFor();
+  await requestBadge.waitFor();
+  await needsFilter.fill('');
+  await page.locator('[data-task-row="1"] button').first().focus();
+  await pressKey(page, 'ArrowDown');
+  assert(await focusMatches(page, '[data-blocked-agent] button'));
+  await pressKey(page, 'c');
+  assert.equal(await page.getByRole('dialog').count(), 0, 'agent keys cannot cancel a task');
+  await pressKey(page, 'ArrowUp');
+  assert(await focusMatches(page, '[data-task-row="1"] button'));
+  // In the narrow list Tab still has another section before leaving the page.
+  await page.setViewportSize({ width: 500, height: 800 });
+  await page.locator('[data-task-list]').waitFor({ state: 'hidden' });
+  await page.locator('[data-pages-view]').focus();
+  await pressKey(page, 'Escape');
+  await page.waitForURL(/\/needs-you$/);
+  await page.locator('[data-task-row="1"] button:focus').waitFor();
+  await settled(page);
+  await expectPageHints(page, ['tab: next section']);
+  await pressKey(page, 'Tab');
+  assert(await focusMatches(page, '[data-blocked-agent] button'));
+  await expectPageHints(page, ['tab: next page', 'enter: open pane']);
+  await pressKey(page, 'Shift+Tab');
+  assert(await focusMatches(page, '[data-task-row="1"] button'));
+  await page.setViewportSize({ width: 1150, height: 900 });
+  await detail.waitFor();
+  await pressKey(page, 't');
+  const timelineTask = page.locator('[data-timeline-row="1"] [data-timeline-row-button]');
+  await timelineTask.focus();
+  await pressKey(page, 'ArrowDown');
+  assert(await focusMatches(page, '[data-blocked-agent] button'));
+  assert.equal(await page.locator('[data-timeline-row]').count(), 1);
+  await pressKey(page, 'Enter');
+  await page.waitForURL(/\/s\/0\/w\//);
+  await page.locator('a[data-nav-page="needs-you"]').click();
+  await outside.waitFor();
+  await page.getByRole('radio', { name: 'List', exact: true }).click();
+  await page.locator('[data-task-row="1"]').click();
+  assert((await page.request.delete(statusUrl, { headers })).ok());
+  await outside.waitFor({ state: 'detached' });
+  await requestBadge.waitFor();
+  assert.equal(await railCount.innerText(), '1');
+  assert.match(page.url(), /\/needs-you\/1$/);
   // Tasks returns to what it showed.
   await page.locator('a[data-nav-page="tasks"]').click();
   await page.waitForURL(tasksUrl);
@@ -2465,16 +2525,20 @@ try {
     await press('n');
     await confirm.waitFor({ state: 'hidden' });
     assert(await focused('[data-page-section="detail"]'), 'refusing gives focus back to the detail');
-    assert.equal((await heldTask())!.steps[0].attempts.length, 0);
+    const refusedStep = (await heldTask())!.steps[0];
+    assert.equal(refusedStep.attempts.length, 0);
+    assert.equal(refusedStep.pane_id, heldPane);
     await press('R');
     await confirm.getByText('Restart Implement?').waitFor();
     await press('y');
     await confirm.waitFor({ state: 'hidden' });
-    await poll(async () => (await heldTask())!.steps[0].attempts.length === 1, {
-      timeout: 30_000,
-      message: 'y never restarted the step',
-    });
-    const restartedPane = (await heldTask())!.steps[0].pane_id;
+    const restartedPane = await poll(
+      async () => {
+        const step = (await heldTask())?.steps[0];
+        return step?.attempts.length === 1 && step.pane_id !== heldPane ? step.pane_id : null;
+      },
+      { timeout: 30_000, message: 'the restarted step never got a pane' },
+    );
     await heldDetail.locator(`[data-task-agent="${restartedPane}"] [data-pane-terminal]`).waitFor();
     await settled(page);
     assert(await focused('[data-page-section="detail"]'), 'the detail keeps focus after the restart');

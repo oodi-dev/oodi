@@ -148,7 +148,7 @@ try {
     await keys.click();
     await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      useStore.getState().showToast('Check this task', 'attention', { taskId: 1, persistent: true });
+      useStore.getState().showToast('Check this task', 'attention', { id: 'task', taskId: 1, persistent: true });
     });
     const jump = page.getByRole('button', { name: 'View task' });
     await jump.click();
@@ -157,11 +157,20 @@ try {
     assert.equal(page.url(), url);
     assert.equal((await state()).preview, !original.current);
     await jump.click();
+    // The confirmation must not dismiss a replacement in the same row.
+    await alert.waitFor();
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().showToast('Newer update', 'attention', { id: 'task', persistent: true });
+    });
+    const replacement = page.locator('.astryx-toast').filter({ hasText: 'Newer update' });
+    await replacement.waitFor();
     await alert.getByRole('button', { name: 'Discard changes' }).click();
     await page.waitForURL(/\/tasks\/1$/);
     await jump.waitFor({ state: 'hidden' });
     await dialog.waitFor({ state: 'hidden' });
     await settled(page);
+    assert(await replacement.isVisible());
     assert.deepEqual(await state(), original);
   });
 } finally {

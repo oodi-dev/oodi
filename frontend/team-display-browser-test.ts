@@ -432,13 +432,9 @@ try {
       }));
       console.log(name, bounds);
     }
-    // Clear the storage warning before testing the narrower header.
-    await phone.evaluate(async () => {
-      const { dismissAllNotifications } = await import('/src/lib/notifications.ts' as string);
-      dismissAllNotifications();
-    });
-    await phone.locator('.astryx-toast').first().waitFor({ state: 'hidden' });
+    // The notification row must leave Account and Close reachable.
     await phone.setViewportSize({ width: 320, height: 568 });
+    await form.locator('.astryx-toast').filter({ hasText: 'Browser storage unavailable' }).waitFor();
     await form.getByRole('tab', { name: 'Account', exact: true }).tap();
     await form.getByRole('textbox', { name: 'Name', exact: true }).fill('Pending profile');
     await form.getByText('2 pending changes · Unsaved profile').waitFor();

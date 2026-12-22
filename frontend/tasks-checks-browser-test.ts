@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { expectActionKeys, launchBrowser, poll, pressKey, settled, waitForAsync, writeConfig } from './browser-test-utils';
+import { expectActionKeys, expectPageHints, launchBrowser, poll, pressKey, settled, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const backend = process.env.OODI_TEST_BACKEND_URL ?? url;
@@ -45,6 +45,7 @@ mkdirSync(agents, { recursive: true });
 type Task = {
   id: number;
   phase: string;
+  implementer_pane: string | null;
   attention: { reason: string; message: string | null } | null;
   steps: { kind: string; head: string | null; launched: boolean }[];
   check_rounds: { after: number; state: string }[];
@@ -130,7 +131,7 @@ try {
   writeFileSync(path.join(gh, 'pr', 'queue'), '');
   writeFileSync(path.join(gh, 'pr', 'pending'), '');
   await create('Say hello', 'Merge once checks pass');
-  await waitForTask(1, (task) => task.check_rounds[0]?.state === 'running');
+  const checking = await waitForTask(1, (task) => task.check_rounds[0]?.state === 'running');
   await page.locator('[data-task-group="checks"] [data-task-row="1"]').waitFor();
   const detail = page.locator('[data-task-detail="1"]');
   const checks = detail.locator('[data-task-step="checks"]');
@@ -145,6 +146,42 @@ try {
     .locator('[data-task-step="implement"]')
     .getByText(/^Claude Code · fake-opus-1/)
     .waitFor();
+
+  // A follow-up after reporting needs an answer even while checks run without task attention.
+  assert.equal(checking.attention, null);
+  assert(checking.implementer_pane);
+  const status = `${backend}/api/panes/${checking.implementer_pane}/agent-status`;
+  const reportStatus = async (state: string, message?: string) => {
+    const response = await page.request.post(status, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: { state, agent: 'claude', message },
+    });
+    assert(response.ok());
+  };
+  await reportStatus('blocked', 'Which test should I run?');
+  await page.locator('a[data-nav-page="needs-you"][aria-label="Needs you, 1"]').click();
+  const asking = page.locator('[data-task-group="checks"] [data-task-row="1"]');
+  await asking.getByText('Pending request').waitFor();
+  assert.equal(await page.locator('[data-blocked-agent]').count(), 0);
+  await asking.click();
+  await page.waitForURL(/\/needs-you\/1$/);
+  await detail.getByRole('button', { name: 'Go to agent' }).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await detail.getByRole('button', { name: 'Needs you', exact: true }).waitFor();
+  await page.locator('[data-pages-view]').focus();
+  await settled(page);
+  await expectPageHints(page, ['esc: needs you'], ['esc: all tasks']);
+  await pressKey(page, 'Escape');
+  await page.waitForURL(/\/needs-you$/);
+  await asking.click();
+  await page.waitForURL(/\/needs-you\/1$/);
+  await reportStatus('done');
+  await page.waitForURL(/\/needs-you$/);
+  await page.getByRole('heading', { name: 'Nothing needs you' }).waitFor();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator('a[data-nav-page="needs-you"][aria-label="Needs you, 0"]').waitFor();
+  await page.locator('a[data-nav-page="tasks"]').click();
+  await checks.getByText(/^1 of 2 done/).waitFor();
 
   // Failed checks go to the implementer, whose fix passes them. The merge only
   // queues the pull request, so the task waits for GitHub to merge it.

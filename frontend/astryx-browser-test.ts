@@ -724,22 +724,17 @@ try {
     assert.equal(await viewer.getByText('Unknown owner', { exact: true }).count(), 3);
     await viewer.getByText('4', { exact: true }).waitFor();
     for (const label of ['Unknown owner', 'Process unavailable']) {
-      // Click its protocol cell: the feedback toasts stack over the right side.
       await viewer.locator('tr', { hasText: label }).first().locator('td').nth(1).click();
       for (const key of ['x', 'X']) {
-        const toasts = unavailablePage.locator('.astryx-toast', {
+        const feedback = unavailablePage.locator('[data-toast-id]', {
           hasText: 'Cannot signal this socket: process information is unavailable',
         });
-        const shown = await toasts.count();
+        // A modal has room for one card. Each refusal must still surface.
+        const previous = await feedback.evaluateAll((rows) => rows[0]?.getAttribute('data-toast-id'));
         await unavailablePage.keyboard.press(key);
-        await waitForAsync(
-          unavailablePage,
-          (shown) =>
-            [...document.querySelectorAll('.astryx-toast')].filter((toast) =>
-              toast.textContent?.includes('Cannot signal this socket: process information is unavailable'),
-            ).length > shown,
-          shown,
-        );
+        await settled(unavailablePage);
+        await feedback.waitFor();
+        assert.notEqual(await feedback.getAttribute('data-toast-id'), previous);
       }
     }
     assert(
@@ -1298,8 +1293,7 @@ try {
     .filter({ hasText: 'Toast before settings' })
     .getByRole('button', { name: 'Dismiss notification' })
     .click();
-  // A toast dismissed as a dialog opens moves with the toasts into it, which
-  // cancels its collapse; it still goes.
+  // A toast dismissed as a dialog opens still goes.
   const noToastRows = () => waitForAsync(page, async () => document.querySelectorAll('[data-toast-id]').length === 0);
   await noToastRows();
   await page.evaluate(async () => {
