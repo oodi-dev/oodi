@@ -55,6 +55,12 @@ say this (`lib/shutDownVscode.ts`). The action asks only if `/api/editors`
 says VS Code runs; otherwise the server's "VS Code isn't running" error
 stands. The CLI, REST API, and MCP don't ask.
 
+VS Code focuses its editor by itself as it starts. Until it has done so in an
+active pane, `VscodeSurface` gives that focus back if another pane is active or
+a menu is open; a press inside, or Tab, still selects its pane. Don't make the
+frame `inert` instead: the workbench's own `focus()` would do nothing. Calling
+`focus()` on a frame that already has it blurs what is focused inside.
+
 The extension in `extras/vscode` is embedded and installed into the profile's
 extensions on each start, registered in VS Code's `extensions.json` (the
 server ignores `--builtin-extensions-dir`) under a folder named with a hash of

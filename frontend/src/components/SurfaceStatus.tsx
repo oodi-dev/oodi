@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { Text } from '@astryxdesign/core/Text';
+import { focusAfterMenus } from '../lib/openMenus';
 import type { PaneSurface } from '../state/store';
 
 export interface SurfaceFailure {
@@ -24,6 +25,7 @@ export function SurfaceStatus({
   focused,
   paneActive,
   isTyping,
+  retryRef: outerRetryRef,
   onActivate,
   onRetry,
   onClose,
@@ -39,13 +41,15 @@ export function SurfaceStatus({
   paneActive: boolean;
   /** Whether the user is typing elsewhere in the surface, which keeps focus there. */
   isTyping?: () => boolean;
+  retryRef?: RefObject<HTMLButtonElement | null>;
   onActivate: () => void;
   onRetry: () => void;
   /** Hides the surface. */
   onClose: () => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const retryRef = useRef<HTMLButtonElement>(null);
+  const ownRetryRef = useRef<HTMLButtonElement>(null);
+  const retryRef = outerRetryRef ?? ownRetryRef;
   const textRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const messageId = useId();
@@ -55,12 +59,10 @@ export function SurfaceStatus({
 
   useEffect(() => {
     if (!focused) return;
-    // After a closing dialog gives focus back.
-    const id = window.setTimeout(() => {
+    return focusAfterMenus(() => {
       if (!isTypingRef.current?.()) (retryRef.current ?? rootRef.current)?.focus();
-    }, 0);
-    return () => window.clearTimeout(id);
-  }, [focused, kind]);
+    });
+  }, [focused, kind, retryRef]);
 
   // From another pane, the result takes focus here only once this pane is active.
   const act = (action: () => void) => () => {

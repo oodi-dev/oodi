@@ -657,6 +657,8 @@ export function NvimSurface({
         ref={inputRef}
         aria-label="Neovim input"
         data-nvim-input
+        // Unseen under the failure, which has the keyboard.
+        inert={failed}
         autoCapitalize="off"
         autoComplete="off"
         spellCheck={false}

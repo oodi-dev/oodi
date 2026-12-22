@@ -112,15 +112,20 @@ every toggle, the key bar and the prefix key read it. Toggles say **Hide …**
 with `aria-pressed`. A built-in editor's menu button keeps the editor's name,
 since it opens a menu. `hideSurface` hides without shutting anything down.
 Phones have one button for whichever editor or browser covers the pane, so
-showing one never changes the dock's height.
+showing one never changes the dock's height. Use `getShownPaneId`, not
+`getActivePaneId`, for the pane that has the keyboard: the zoomed pane needn't
+be the active one.
 
 Neovim, VS Code, and the browser share `SurfaceStatus.tsx` for starting and
-failing. The title says "didn't start" until the program has answered once,
-then "disconnected". The server's error is a plain sentence on its first line,
+failing. The title says "didn't start" until the program has answered since it
+was opened or retried, then "disconnected". The browser's automatic reconnects
+don't reset that. The server's error is a plain sentence on its first line,
 with the program's output on the lines after it. In a short pane the text
 scrolls (Up and Down do too) and **Retry** and **Close** stay in view.
 
-A failure focuses **Retry** only while its pane is active, nothing modal is
-open, and no address is being typed. Using it from another pane selects its
+A covered terminal is `inert`, as are Neovim's and the browser's unseen inputs
+under a failure, so Tab can't reach the shell. A failure focuses **Retry** only
+while its pane is active, nothing modal is open, and no address is being typed.
+If a menu or popover is open, it waits for that to close (`focusAfterMenus`). Using it from another pane selects its
 pane first. Closing gives focus back to what it covered. Opening a failed
 surface again retries.

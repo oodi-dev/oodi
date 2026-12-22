@@ -1,0 +1,38 @@
+/** Whether a menu or popover is open, which has the keyboard. */
+export const menuOpen = () =>
+  [...document.querySelectorAll('[role="menu"], [aria-haspopup][aria-expanded="true"]')].some((el) =>
+    el.checkVisibility({ visibilityProperty: true }),
+  );
+
+/**
+ * Calls `focus` in the next task, or once open menus have closed, unless
+ * something else took focus meanwhile. Returns a function that cancels it.
+ */
+export function focusAfterMenus(focus: () => void): () => void {
+  let timer = 0;
+  let waited = false;
+  const observer = new MutationObserver(() => schedule());
+  const schedule = () => {
+    window.clearTimeout(timer);
+    // After a closing dialog or menu gives focus back.
+    timer = window.setTimeout(() => {
+      if (menuOpen()) {
+        if (waited) return;
+        waited = true;
+        observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ['aria-expanded'] });
+        document.addEventListener('toggle', schedule, true);
+        return;
+      }
+      stop();
+      const active = document.activeElement;
+      if (!waited || !active || active === document.body || active.matches('[aria-haspopup]')) focus();
+    }, 0);
+  };
+  const stop = () => {
+    window.clearTimeout(timer);
+    observer.disconnect();
+    document.removeEventListener('toggle', schedule, true);
+  };
+  schedule();
+  return stop;
+}

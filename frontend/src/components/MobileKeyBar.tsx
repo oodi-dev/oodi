@@ -58,13 +58,13 @@ export function MobileKeyBar({
 }) {
   const config = useStore((state) => state.config);
   const prefixActive = useStore((state) => state.prefixActive);
-  // What covers the active pane, which a double Esc hides on a keyboard.
-  const surface = useStore((state) => paneSurface(state, state.getActivePaneId(sessionId)));
+  // What covers the shown pane, which a double Esc hides on a keyboard.
+  const surface = useStore((state) => paneSurface(state, state.getShownPaneId(sessionId)));
   const own = useModifiers();
   const [[ctrl, setCtrl], [alt, setAlt]] = modifiers ?? own;
   const prefix = parsePrefix(getPrefix(config)) ?? parsePrefix(CONFIG_DEFAULTS.prefix)!;
 
-  // To the focused terminal or Neovim, else what covers the active pane.
+  // To the focused terminal or Neovim, else what covers the shown pane.
   const pressKey = (key: string, modifiers: KeyModifiers) => {
     const state = useStore.getState();
     const focused = document.activeElement;
@@ -83,7 +83,7 @@ export function MobileKeyBar({
     const term = terminalAt(pane);
     if (term) return term.pressKey(key, modifiers);
     if (state.popupShown) return state.terminals.get(state.popupShown.id)?.pressKey(key, modifiers);
-    const paneId = state.getActivePaneId(sessionId);
+    const paneId = state.getShownPaneId(sessionId);
     if (!paneId) return;
     const surface = paneSurface(state, paneId);
     const status = surface && document.querySelector(`[data-surface-status="${surface}"]`);
@@ -200,7 +200,7 @@ export function MobileKeyBar({
           variant="ghost"
           icon={<PanelBottomClose />}
           onClick={() => {
-            const paneId = useStore.getState().getActivePaneId(sessionId);
+            const paneId = useStore.getState().getShownPaneId(sessionId);
             if (paneId) hideSurface(surface, paneId, send);
           }}
         />

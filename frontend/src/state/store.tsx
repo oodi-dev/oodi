@@ -260,6 +260,8 @@ interface AppStore {
   // Derive a session snapshot by id from allSessions
   getSession: (sessionId: string) => SessionState | null;
   getActivePaneId: (sessionId: string) => string | null;
+  /** The pane with the keyboard: the zoomed one, which needn't be active, else the active one. */
+  getShownPaneId: (sessionId: string) => string | null;
 }
 
 /** Closes whichever surface covers `paneId`: only one can. */
@@ -715,5 +717,9 @@ export const useStore = create<AppStore>((set, get) => ({
     const window = session.windows[session.active_window];
     if (!window) return null;
     return window.panes[window.active_pane]?.id ?? null;
+  },
+  getShownPaneId: (sessionId) => {
+    const session = get().allSessions.find((s) => s.id === sessionId);
+    return session?.windows[session.active_window]?.zoomed_pane ?? get().getActivePaneId(sessionId);
   },
 }));

@@ -24,24 +24,37 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   // Starts wait here while held, for a test to answer.
   const held = new Map<string, WebSocketRoute>();
+  /** Addresses asked of the held browser. */
+  let navigated: string[] = [];
   let hold = false;
   for (const name of ['nvim', 'browser']) {
     await page.routeWebSocket(new RegExp(`/ws/${name}(\\?|$)`), (ws) => {
-      if (hold) held.set(name, ws);
-      else ws.connectToServer();
+      if (!hold) return void ws.connectToServer();
+      navigated = [];
+      ws.onMessage((message) => {
+        const { type, url } = name === 'browser' ? JSON.parse(String(message)) : {};
+        if (type === 'navigate') navigated.push(url);
+      });
+      held.set(name, ws);
     });
   }
   const post = async (route: string, data: unknown) => {
     const response = await page.request.post(`${url}${route}`, { headers: { Authorization: `Bearer ${token}` }, data });
     assert(response.ok(), `${route}: ${response.status()}`);
   };
-  /** What the page typed into terminals under a surface. */
-  const typed: string[] = [];
+  /** What the page typed into each terminal, and by command into any. */
+  const typed: { pane: string; text: string }[] = [];
   page.on('websocket', (ws) =>
     ws.on('framesent', ({ payload }) => {
-      if (String(payload).includes('"write_pane_input"')) typed.push(String(payload));
+      const text = String(payload);
+      const id = /\/ws\/pane\/([^/?]+)/.exec(ws.url())?.[1];
+      if (id) typed.push({ pane: id, text });
+      else if (text.includes('"write_pane_input"')) typed.push({ pane: JSON.parse(text).pane_id, text });
     }),
   );
+  /** Whether typing `key` reached the pane's shell. */
+  const reached = (id: string, key: string) => typed.some(({ pane, text }) => pane === id && text === key);
+  const written = () => typed.filter(({ text }) => text.includes('"write_pane_input"')).map(({ pane }) => pane);
   await page.goto(url);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -326,11 +339,26 @@ try {
       await poll(() => started(surface.program) > before, { message: 'Enter retried' });
       await onRetry(surface.surface);
 
-      // The prefix pressed twice doesn't reach the covered shell.
+      // Nothing pressed on the card or around it reaches the covered shell, or an unseen input.
       await page.keyboard.press('Control+a');
       await page.keyboard.press('Control+a');
+      for (const key of ['Shift+Tab', 'Tab']) {
+        for (let i = 0; i < 6; i++) {
+          await page.keyboard.press(key);
+          const unseen = await page.evaluate(
+            (id) =>
+              document.activeElement?.closest(`[data-pane-id="${id}"], [data-nvim-input], [data-browser-input]`)
+                ?.outerHTML,
+            pane,
+          );
+          assert.equal(unseen, undefined, `${key} ${i + 1}`);
+          await page.keyboard.press('z');
+        }
+        await card.getByRole('button', { name: 'Retry' }).focus();
+      }
       await settled(page);
-      assert.deepEqual(typed, []);
+      assert(!reached(pane, 'z'), 'the covered shell got a key');
+      assert.deepEqual(written(), []);
 
       await page.keyboard.press('Escape');
       await inTerminal(pane);
@@ -442,6 +470,207 @@ try {
     });
   });
 
+  /** Forgets VS Code's frame, as shutting it down does. */
+  const forgetVscode = (id: string) =>
+    page.evaluate(async (id) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().editorShutDown('vscode', id);
+    }, id);
+  const serveVscode = async () => {
+    await page.unroute('**/vscode/?*');
+    // Like the workbench, it focuses its editor as it loads and a little later.
+    await page.route('**/vscode/?*', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><title>VS Code</title><input><script>
+          const input = document.querySelector('input');
+          input.focus();
+          onload = () => { input.focus(); setTimeout(() => { input.focus(); document.title = 'Started'; }, 100); };
+        </script>`,
+      }),
+    );
+  };
+  const workbench = page.frameLocator('iframe[title="VS Code"]');
+  const workbenchStarted = () =>
+    page.waitForFunction(
+      () => document.querySelector<HTMLIFrameElement>('iframe[title="VS Code"]')?.contentDocument?.title === 'Started',
+    );
+  const inVscode = () => waitForAsync(page, () => !!document.activeElement?.matches('iframe[title="VS Code"]'));
+
+  await step('a late VS Code leaves the keyboard in another pane until it is clicked', async () => {
+    await forgetVscode('late');
+    await serveVscode();
+    let answers = 0;
+    let release = () => {};
+    await page.unroute('**/api/vscode');
+    await page.route('**/api/vscode', async (route) => {
+      if (++answers === 1) return route.fulfill({ json: { state: 'error', message: 'Not yet.' } });
+      await new Promise<void>((resolve) => (release = resolve));
+      await route.fulfill({ json: { state: 'ready' } });
+    });
+    await openSurface(page, SURFACES[1], pane);
+    await onRetry('vscode');
+    await page.keyboard.press('Enter');
+    await poll(() => answers === 2, { message: 'Enter retried' });
+    await page.locator(`[data-pane-id="${other}"] [data-pane-terminal]`).click();
+    await inTerminal(other);
+    release();
+    await workbenchStarted();
+    await settled(page);
+    await inTerminal(other);
+    assert.equal(await activePane(page), other);
+    await page.keyboard.type('q');
+    await poll(() => reached(other, 'q'), { message: 'the other shell still gets keys' });
+
+    await workbench.locator('input').click();
+    await poll(async () => (await activePane(page)) === pane, { message: 'a click selects its pane' });
+    await inVscode();
+    await page.keyboard.type('x');
+    await poll(async () => (await workbench.locator('input').inputValue()) === 'x', { message: 'VS Code gets keys' });
+    await forgetVscode('late done');
+    await inTerminal(pane);
+  });
+
+  await step('a late license reply leaves the VS Code opened since alone', async () => {
+    let answers = 0;
+    let release = () => {};
+    await page.unroute('**/api/vscode');
+    await page.route('**/api/vscode', (route) =>
+      route.fulfill({ json: { state: ++answers === 1 ? 'license' : 'ready' } }),
+    );
+    await page.route('**/api/vscode/license', async (route) => {
+      await new Promise<void>((resolve) => (release = resolve));
+      await route.fulfill({ json: { state: 'error', message: 'Too late.' } });
+    });
+    await openSurface(page, SURFACES[1], pane);
+    const posted = page.waitForRequest('**/api/vscode/license');
+    await status('vscode').getByRole('button', { name: 'Accept' }).click();
+    await posted;
+    await waitForAsync(page, () => !!document.activeElement?.matches('[data-surface-status="vscode"]'));
+    await page.keyboard.press('Escape');
+    await inTerminal(pane);
+    await openSurface(page, SURFACES[1], pane);
+    await workbenchStarted();
+    await inVscode();
+    const answered = page.waitForResponse('**/api/vscode/license');
+    release();
+    await (await answered).finished();
+    await settled(page);
+    await inVscode();
+    assert.equal(await status('vscode').count(), 0);
+    await forgetVscode('license done');
+    await inTerminal(pane);
+    await page.unroute('**/api/vscode/license');
+    await page.unroute('**/api/vscode');
+  });
+
+  const heldBrowser = async () => {
+    await poll(() => held.has('browser'), { message: 'a held browser' });
+    return held.get('browser')!;
+  };
+  const say = (ws: WebSocketRoute, message: object) => ws.send(JSON.stringify(message));
+
+  await step('a failure waits for an open menu to close', async () => {
+    await useEditor('neovim');
+    hold = true;
+    held.clear();
+    await openSurface(page, SURFACES[2], pane);
+    const ws = await heldBrowser();
+    await click('Neovim');
+    const menu = page.getByRole('menu', { name: 'Neovim' });
+    await menu.waitFor();
+    await page.keyboard.press('ArrowDown');
+    const inMenu = () => waitForAsync(page, () => !!document.activeElement?.closest('[role="menu"]'));
+    await inMenu();
+    say(ws, { type: 'error', message: 'Held.' });
+    await status('browser').getByText('Held.', { exact: true }).waitFor();
+    await settled(page);
+    await inMenu();
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    await onRetry('browser');
+    await page.keyboard.press('Escape');
+    await inTerminal(pane);
+    await useEditor('native');
+  });
+
+  await step('an address typed on a failure survives until the browser answers', async () => {
+    held.clear();
+    await openSurface(page, SURFACES[2], pane);
+    // The failed socket stays open.
+    say(await heldBrowser(), { type: 'error', message: 'Held.' });
+    await onRetry('browser');
+    const address = page.getByRole('textbox', { name: 'Address' });
+    await address.click();
+    await page.keyboard.type('example.com');
+    await page.keyboard.press('Escape');
+    await onRetry('browser');
+    for (const enter of [true, false]) {
+      held.clear();
+      if (enter) {
+        await address.click();
+        await page.keyboard.type('example.com');
+      }
+      await page.keyboard.press('Enter');
+      const ws = await heldBrowser();
+      await poll(() => navigated.length === 1, { message: 'the new connection gets the address' });
+      assert.match(navigated[0], /^https?:\/\/example\.com/);
+      say(ws, { type: 'error', message: 'Held.' });
+      await onRetry('browser');
+    }
+    // Once answered, it isn't asked for again.
+    held.clear();
+    await page.keyboard.press('Enter');
+    const ws = await heldBrowser();
+    say(ws, { type: 'page', url: 'http://example.com/', title: '', loading: false });
+    await waitForAsync(page, () => !!document.activeElement?.matches('[data-browser-input]'));
+    held.clear();
+    await ws.close({ code: 1011 });
+    const next = await heldBrowser();
+    await settled(page);
+    assert.deepEqual(navigated, []);
+    // It had answered, so it didn't fail to start.
+    say(next, { type: 'error', message: 'Gone.' });
+    await status('browser').getByText('The browser disconnected', { exact: true }).waitFor();
+    await onRetry('browser');
+    // Without an answer since Retry, even a dropped connection is a failed start.
+    held.clear();
+    await page.keyboard.press('Enter');
+    const first = await heldBrowser();
+    held.clear();
+    await first.close({ code: 1011 });
+    say(await heldBrowser(), { type: 'error', message: 'Never.' });
+    await status('browser').getByText('Never.', { exact: true }).waitFor();
+    await status('browser').getByText("The browser didn't start", { exact: true }).waitFor();
+    hold = false;
+    await onRetry('browser');
+    await page.keyboard.press('Escape');
+    await inTerminal(pane);
+  });
+
+  await step('keys go to a zoomed pane, even while another is active', async () => {
+    await command(page, { type: 'select_pane', session_id: await sessionId(), pane_id: other });
+    await inTerminal(other);
+    await command(page, { type: 'zoom_pane', session_id: await sessionId(), pane_id: pane });
+    await inTerminal(pane);
+    assert.equal(await activePane(page), other);
+    await openSurface(page, SURFACES[0], pane);
+    await onRetry('neovim');
+    typed.length = 0;
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Control+a');
+    await settled(page);
+    assert.deepEqual(written(), []);
+    await page.keyboard.press('Escape');
+    await inTerminal(pane);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Control+a');
+    await poll(() => written().includes(pane), { message: 'the zoomed shell gets the prefix' });
+    await command(page, { type: 'zoom_pane', session_id: await sessionId(), pane_id: pane });
+    await command(page, { type: 'select_pane', session_id: await sessionId(), pane_id: pane });
+    await inTerminal(pane);
+  });
+
   await step('a short pane scrolls a long explanation and keeps both actions in reach', async () => {
     hold = true;
     held.clear();
@@ -515,6 +744,16 @@ try {
     await toggle('Chat', false);
     await click('Hide editor');
     await toggle('Editor', false);
+    // In one press from the browser over the chat, too.
+    await click('Chat');
+    await page.getByRole('menuitem', { name: /^Show chat/ }).click();
+    await toggle('Chat', true);
+    await click('Browser');
+    await onRetry('browser');
+    await click('Editor');
+    await toggle('Hide editor', true);
+    await toggle('Chat', false);
+    await waitForAsync(page, (id) => !!document.activeElement?.closest(`[data-editor-pane="${id}"]`), chat);
     await command(page, { type: 'kill_pane', session_id: await sessionId(), pane_id: chat });
   });
 
@@ -602,6 +841,23 @@ try {
     await dock.getByRole('button', { name: 'Keys', exact: true }).tap();
     await dock.getByRole('button', { name: 'Esc', exact: true }).tap();
     await button('Editor', false).waitFor();
+    // Zoomed while another pane is active, it still gets them.
+    const active = await activePane(phone);
+    const zoomed = panes.find((id) => id !== active)!;
+    const zoom = { type: 'zoom_pane', session_id: await sessionId(), pane_id: zoomed };
+    await command(phone, zoom);
+    await inTerminal(zoomed);
+    await openSurface(phone, SURFACES[0], zoomed);
+    await onRetry('neovim');
+    assert.equal(await activePane(phone), active);
+    // The dock's button and the keys' own.
+    await poll(async () => (await dock.getByRole('button', { name: 'Hide Neovim', exact: true }).count()) === 2, {
+      message: 'the keys name what is shown',
+    });
+    await dock.getByRole('button', { name: 'Esc', exact: true }).tap();
+    await inTerminal(zoomed);
+    await command(phone, zoom);
+    await inTerminal(active);
     // The native editor too, in one tap.
     await openEditor(await activePane(phone));
     await dock

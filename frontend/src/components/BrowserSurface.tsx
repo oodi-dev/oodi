@@ -69,6 +69,7 @@ export function BrowserSurface({
   usePaneMotion(rootRef, rect);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const addressRef = useRef<HTMLInputElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
   const socketRef = useRef<WebSocket | null>(null);
   /** The page's size in CSS px, from the latest frame. */
   const pageSize = useRef({ width: 0, height: 0 });
@@ -81,6 +82,8 @@ export function BrowserSurface({
   const [generation, setGeneration] = useState(0);
   const [reconnecting, setReconnecting] = useState(false);
   const reconnects = useRef(0);
+  /** Whether Chromium has answered since the surface opened or was retried. */
+  const answered = useRef(false);
   const addressFocusedForBlank = useRef(false);
   /** Resolves the running copy with the selected text. */
   const pendingCopy = useRef<((text: string) => void) | null>(null);
@@ -88,12 +91,13 @@ export function BrowserSurface({
     (s) => !!s.overlay || s.settingsOpen || s.fileBrowserOpen || s.goToOpen || recentWindowsCover(s),
   );
 
-  /** Typed while the socket connects, which starts Chromium. */
+  /** Typed before Chromium answered; each connection asks for it until one does. */
   const pendingUrl = useRef<string | null>(null);
+  const connected = useRef(false);
   const send = (message: BrowserClientMessage) => {
     const socket = socketRef.current;
+    if (message.type === 'navigate' && !connected.current) pendingUrl.current = message.url;
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
-    else if (message.type === 'navigate') pendingUrl.current = message.url;
   };
   useEffect(() => {
     activeSend = send;
@@ -114,6 +118,7 @@ export function BrowserSurface({
 
   useEffect(() => {
     reconnects.current = 0;
+    answered.current = false;
   }, [visible]);
 
   // Connected only while shown, so a hidden surface costs no frames.
@@ -124,9 +129,20 @@ export function BrowserSurface({
     const socket = new WebSocket(`${WS_URL}?dpr=${window.devicePixelRatio}&mac=${IS_MAC}`);
     socket.binaryType = 'arraybuffer';
     socketRef.current = socket;
+    connected.current = false;
     let disposed = false;
     let failed = false;
     let opened = false;
+    const fail = (message: string) => {
+      failed = true;
+      connected.current = false;
+      setReconnecting(false);
+      setFailure({ title: answered.current ? 'The browser disconnected' : "The browser didn't start", message });
+    };
+    const onAnswer = () => {
+      answered.current = connected.current = true;
+      pendingUrl.current = null;
+    };
     let raf = 0;
     let next: { bitmap: ImageBitmap; width: number; height: number } | null = null;
     const draw = () => {
@@ -151,24 +167,23 @@ export function BrowserSurface({
       opened = true;
       reportSize();
       if (pendingUrl.current) send({ type: 'navigate', url: pendingUrl.current });
-      pendingUrl.current = null;
     };
     socket.onmessage = (event) => {
+      if (disposed) return;
       if (typeof event.data === 'string') {
         const message = JSON.parse(event.data) as BrowserServerMessage;
+        if (message.type === 'error') return fail(message.message);
+        onAnswer();
         if (message.type === 'page') setPage(message);
         else if (message.type === 'cursor') {
           if (canvasRef.current) canvasRef.current.style.cursor = message.cursor;
-        } else if (message.type === 'clipboard') {
+        } else {
           pendingCopy.current?.(message.text);
           pendingCopy.current = null;
-        } else {
-          failed = true;
-          setReconnecting(false);
-          setFailure({ title: "The browser didn't start", message: message.message });
         }
         return;
       }
+      onAnswer();
       const data = event.data as ArrayBuffer;
       const header = new DataView(data);
       const width = header.getUint16(0);
@@ -188,6 +203,7 @@ export function BrowserSurface({
     };
     socket.onclose = (event) => {
       if (disposed || failed) return;
+      connected.current = false;
       pendingCopy.current?.('');
       pendingCopy.current = null;
       // An upgrade or a crash: the server reopens the page.
@@ -195,11 +211,7 @@ export function BrowserSurface({
         setReconnecting(true);
         retry = window.setTimeout(() => setGeneration((g) => g + 1), RECONNECT_MS);
       } else {
-        setReconnecting(false);
-        setFailure({
-          title: 'The browser disconnected',
-          message: event.reason || (opened ? 'The browser keeps closing the connection.' : SERVER_UNREACHABLE),
-        });
+        fail(event.reason || (opened ? 'The browser keeps closing the connection.' : SERVER_UNREACHABLE));
       }
     };
     return () => {
@@ -368,9 +380,10 @@ export function BrowserSurface({
     addressRef.current?.focus();
     addressRef.current?.select();
   };
-  const focusPage = () => inputRef.current?.focus();
+  const focusPage = () => (failed ? retryRef : inputRef).current?.focus();
   const retry = () => {
     reconnects.current = 0;
+    answered.current = false;
     setFailure(null);
     setGeneration((g) => g + 1);
   };
@@ -556,6 +569,8 @@ export function BrowserSurface({
           ref={inputRef}
           aria-label="Browser input"
           data-browser-input
+          // Unseen under the failure, which has the keyboard.
+          inert={failed}
           autoCapitalize="off"
           autoComplete="off"
           spellCheck={false}
@@ -587,6 +602,7 @@ export function BrowserSurface({
             failure={failure}
             focused={focused && visible && !modalOpen}
             paneActive={focused}
+            retryRef={retryRef}
             isTyping={() => address !== null && document.activeElement === addressRef.current}
             onActivate={onActivate}
             onRetry={retry}
