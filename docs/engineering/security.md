@@ -29,7 +29,10 @@ a random code (single use, valid 2 min, at most 16 pending). `GET
 scanners can't use it up; its Sign in button posts it to `POST /pair` (Origin
 required), which `protect` exchanges for the auth cookie and a redirect to
 `/`, same-site since the post is. These are
-the only unauthenticated routes; the
+the only unauthenticated routes. An unavailable pairing link returns a
+script-free 401 page with the same no-store and framing policies as a live link.
+The pairing and passkey pages inline `src/connect/entry.css` so they need
+no app assets before sign-in. The
 token itself never enters the URL. The desktop picker can start a kept-running desktop
 server with `--tailscale`, on a saved port (`tailnet-port`, chosen below the
 ephemeral port ranges); its card polls the status while shown.
@@ -113,7 +116,10 @@ a passkey enrolled on the machine (`connect/passkeys.rs`, webauthn-rs, user
 verification required): the hidden `oodi connect-enroll` asks the server
 (`POST /api/connect/enrollments`) for a one-time link (5 min, code in the URL
 fragment), and the server's own pages (`/connect/login`, `/connect/enroll`,
-`connect/signin.js`, strict CSP) run the ceremonies. Passkeys live in
+`connect/signin.js`, strict CSP) run the ceremonies. Reopening an enrollment,
+invite or setup link in the same tab can change only the fragment. The page
+reloads in that case to discard the previous ceremony and clear the new
+fragment as on first load. Passkeys live in
 `state.passkeys`, bound to the registration's hostname. A sign-in sets
 `__Host-oodi_session`, HMAC-signed under `state.session-key`
 (`connect/session.rs`, 7 days), valid only while its passkey is enrolled;
@@ -161,7 +167,13 @@ team mode.
 Members sign in with discoverable passkeys at the team URL. Its host is
 the RP ID. `/connect/login` serves the page and `signin.js` reads the
 endpoints from `data-*` on `<main>`. Ceremonies under `/team/` have a
-per-client start rate limit. `seal_for` binds each ceremony to its
+per-client start rate limit. The join page clears the fragment and keeps
+the form hidden while posting the code with an empty profile to the existing
+`/team/join/start`. This counts as one start. Keep the checks in order.
+A missing or spent invite returns 401 before the profile check. A pending
+invite reaches the empty-name rejection (400), without starting a ceremony.
+Submission checks the invite again and only successful completion spends it.
+No separate invite lookup route is public. `seal_for` binds each ceremony to its
 purpose. The `__Host-oodi_member` cookie is signed with `state.session-key`
 under the label `team:<host>`. It names a random session ID that the
 [member store](sessions.md#sqlite) maps to an enabled member whose passkey
