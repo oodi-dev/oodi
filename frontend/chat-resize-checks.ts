@@ -53,8 +53,8 @@ const wide: Size = [1400, 900];
 const stacked: Size = [800, 600];
 const short: Size = [1400, 640];
 const TRIALS: Trial[] = [
-  // The first wide layout is taller than the last, as the header wraps a layout later.
-  { name: 'widened, short lines', up: 230, sizes: [stacked, wide], text: SHORT, fits: true, back: 'pill' },
+  // The first wide layout is taller than the last, as the header wraps a layout later. Fonts decide if the line fits.
+  { name: 'widened, short lines', up: 230, sizes: [stacked, wide], text: SHORT, back: 'pill' },
   { name: 'widened, wrapping', up: 1500, sizes: [stacked, wide], text: WRAPS, fits: true, back: 'wheel' },
   { name: 'narrowed, wrapping', up: 1500, sizes: [wide, stacked], text: WRAPS, fits: true, back: 'pill' },
   {
