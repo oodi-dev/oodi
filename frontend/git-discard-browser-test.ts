@@ -154,6 +154,27 @@ try {
   await row('new.txt').locator('[aria-label="1 untracked"]').waitFor();
   assert.equal(await row('t.txt').locator('[aria-label]').count(), 0);
   await page.getByText('No changes in src/', { exact: true }).waitFor();
+
+  // A new listing scans folders again. Filtering keeps their status, even as the row leaves and returns.
+  write('src/extra.txt', 'extra\n');
+  await page.keyboard.press('l');
+  await row('extra.txt').waitFor();
+  await page.keyboard.press('h');
+  await row('src').locator('[aria-label="1 untracked"]').waitFor();
+  await page.keyboard.press('/');
+  const badges = await page.evaluate(async () => {
+    const seen: boolean[] = [];
+    // One task, so no reply can bring a cleared status back.
+    for (const key of ['s', 'Backspace', 'n', 'Backspace']) {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      const folder = document.querySelector('[data-index] [title="src"]')?.closest('[data-index]');
+      seen.push(!!folder?.querySelector('[aria-label="1 untracked"]'));
+    }
+    return seen;
+  });
+  assert.deepEqual(badges, [true, true, false, true]);
+  rmSync(path.join(repo, 'src/extra.txt'));
   await openGit(path.join(repo, 'src'), 0);
   await page.getByText('No changes in src/', { exact: true }).waitFor();
   assert(await hint('S: stage tracked').isDisabled());
@@ -179,15 +200,8 @@ try {
   await page.keyboard.press('D');
   await page.keyboard.press('y');
   await prompt.waitFor({ state: 'detached' });
-  // Git replaces each file, so one can be missing for a moment.
-  const restored = () => {
-    try {
-      return read('a.txt') === 'one\n' && read('b.txt') === 'staged\n';
-    } catch {
-      return false;
-    }
-  };
-  await poll(restored);
+  await discardLeaves('a.txt', 'one\n');
+  await discardLeaves('b.txt', 'staged\n');
   assert.equal(read('a.txt'), 'one\n');
   assert.equal(read('b.txt'), 'staged\n', 'staged changes are kept');
   assert.equal(git('status', '--porcelain'), 'M  b.txt\n?? new.txt\n');
