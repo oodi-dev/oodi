@@ -16,6 +16,15 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- **Tasks** replaces the dots with started and unfinished counts, such as
+  `3/12`, in the sidebar and phone drawer. When the sidebar is collapsed,
+  the counts appear under the icon. The tooltip breaks down started tasks
+  by stage and shows how many are blocked
+  ([#580](https://github.com/oodi-dev/oodi/pull/580)).
+- Settings shows pending edits, separates browser choices from temporary
+  server changes and file writes, and asks before discarding edits or
+  resetting overrides. Notifications shows when the browser blocks alerts
+  ([#567](https://github.com/oodi-dev/oodi/pull/567)).
 - **Go to**, Recent and breadcrumbs use the same workspace titles and omit
   repeated pane names. Go to keeps distinct window endings and pane numbers
   visible during searches ([#587](https://github.com/oodi-dev/oodi/pull/587)).
@@ -61,6 +70,10 @@ actions, saved state, and API types can change in any release.
 - Switching to the terminal hides the chat’s scroll button immediately.
   Returning to chat keeps your place and the **New messages** indicator
   ([#570](https://github.com/oodi-dev/oodi/pull/570)).
+- Chat now shows its pane number and honors pane titles. Search leaves the
+  number visible. **Display panes** highlights the active pane and keeps
+  numbers readable over terminal output
+  ([#577](https://github.com/oodi-dev/oodi/pull/577)).
 - Retry a lost connection without reloading or losing edits. About lets you
   retry failed update checks. **Show error** includes the server config path
   when available and explains how to retry loading it

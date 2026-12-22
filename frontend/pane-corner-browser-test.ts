@@ -1,6 +1,6 @@
 /** A pane's corner badges cover no terminal output. Run with `bun browser-test-stack.ts pane-corner-browser-test.ts`. */
 import assert from 'node:assert/strict';
-import { launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
+import { command, launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -151,6 +151,37 @@ try {
     assert.deepEqual([...numbers].sort(), ['Pane 0', 'Pane 1', 'Pane 2', 'Pane 3']);
   });
 
+  await step('search leaves the number clear and keeps keyboard focus', async () => {
+    for (const titles of [false, true]) {
+      await command(page, { type: 'update_config', update: { show_pane_titles: titles } });
+      await page.setViewportSize({ width: 800, height: 700 });
+      await settled(page);
+      await page.keyboard.press('Control+a');
+      await page.keyboard.press('/');
+      const search = page.getByLabel('Search scrollback');
+      await search.fill('000');
+      await settled(page);
+      const bar = page.locator('[data-pane-search]');
+      const number = page.locator('[data-pane-id]').filter({ has: bar }).locator('[aria-label^="Pane "]');
+      const badge = (await number.boundingBox())!;
+      const card = (await bar.boundingBox())!;
+      assert(badge.y + badge.height <= card.y, JSON.stringify({ badge, card }));
+      assert((await search.boundingBox())!.width >= 60);
+      for (const button of await bar.getByRole('button').all()) {
+        const box = (await button.boundingBox())!;
+        assert(box.x >= card.x && box.x + box.width <= card.x + card.width);
+      }
+      console.log({ titles, gap: card.y - badge.y - badge.height, width: card.width });
+      await bar.getByRole('button', { name: 'Older match' }).click();
+      assert(await search.evaluate((el) => el === document.activeElement));
+      await search.press('Escape');
+      await bar.waitFor({ state: 'hidden' });
+    }
+    await command(page, { type: 'update_config', update: { show_pane_titles: false } });
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await settled(page);
+  });
+
   await step('every badge at once fits narrow panes', async () => {
     // Set in the page: no one stack has an owner, a pull request, and a hidden chat together.
     await page.evaluate(async () => {
@@ -176,7 +207,7 @@ try {
           ...session,
           windows: session.windows.map((window: any) => ({
             ...window,
-            panes: window.panes.map((pane: any) => ({ ...pane, git, chat, agent_status, owner: 'ada' })),
+            panes: window.panes.map((pane: any) => ({ ...pane, git, chat, agent_status, owner: 'ada', title: 'vim notes.md', cwd: '/home/ada' })),
           })),
         })),
       });
@@ -196,16 +227,119 @@ try {
     assert.deepEqual(await shownPanes(4), panes);
   });
 
+  await step('title, number and keyboard focus survive crowded title bars', async () => {
+    await command(page, { type: 'update_config', update: { show_pane_titles: true } });
+    const pane = page.locator(`[data-pane-id="${first}"]`);
+    const show = pane.getByRole('button', { name: 'Show chat', exact: true });
+    for (const width of [1200, 800]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      await page.keyboard.press('Tab');
+      await show.focus();
+      const focus = await show.evaluate(el => {
+        const style = getComputedStyle(el);
+        return el.matches(':focus-visible') && parseFloat(style.outlineWidth) >= 2 &&
+          parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth) <= 0;
+      });
+      assert(focus, 'Show chat has an inset keyboard focus outline');
+      const title = (await pane.getByText('vim notes.md', { exact: true }).boundingBox())!;
+      const dir = (await pane.getByText('~', { exact: true }).boundingBox())!;
+      const badge = (await pane.locator('[aria-label="Pane 0"]').boundingBox())!;
+      const box = (await pane.boundingBox())!;
+      assert(title.width >= 24 && dir.width > 0 && badge.width > 0 && badge.x + badge.width <= box.x + box.width,
+        JSON.stringify({ title, dir, badge, box }));
+      const link = pane.locator('[data-pane-title-bar] a');
+      const pr = (await link.boundingBox())!;
+      assert(pr.width >= 40 && pr.x + pr.width <= badge.x, JSON.stringify({ pr, badge }));
+      assert(await link.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }));
+      console.log({ width: box.width, title: title.width, cwd: dir.width, pr: pr.width });
+      const narrow = page.locator('[data-pane-id] [data-pane-title-bar]').filter({
+        has: page.locator('[aria-label="Pane 3"]'),
+      });
+      const bar = (await narrow.boundingBox())!;
+      for (const target of [
+        narrow.getByRole('button', { name: 'Show chat' }),
+        narrow.getByRole('button', { name: /∑/ }),
+        narrow.locator('[aria-label="Pane 3"]'),
+      ]) {
+        const bounds = (await target.boundingBox())!;
+        assert(bounds.x >= bar.x && bounds.x + bounds.width <= bar.x + bar.width, JSON.stringify({ bounds, bar }));
+      }
+    }
+    const titleBar = pane.locator('[data-pane-title-bar]');
+    await show.focus();
+    const original = await show.elementHandle();
+    await titleBar.evaluate(el => { el.style.width = '287px'; });
+    await settled(page);
+    const keptFocus = await original.evaluate(el => el === document.activeElement);
+    assert(await show.locator('svg').isVisible());
+    await titleBar.evaluate(el => { el.style.width = ''; });
+    assert(keptFocus, 'Show chat retains keyboard focus across the icon breakpoint');
+    await page.keyboard.press('Enter');
+    const chat = page.locator(`[data-chat-pane="${first}"]`);
+    const chatLink = chat.locator('[data-pane-title-bar]').getByRole('link');
+    await chatLink.waitFor();
+    await chatLink.focus();
+    const terminalLink = titleBar.locator('a');
+    await terminalLink.evaluate(el => el.focus());
+    assert(await chatLink.evaluate(el => el === document.activeElement), 'covered link took focus');
+    await chat.getByRole('button', { name: 'Show the terminal' }).press('Enter');
+    await show.waitFor();
+    await terminalLink.focus();
+    assert(await terminalLink.evaluate(el => el === document.activeElement), 'terminal link stayed inert');
+    await command(page, { type: 'update_config', update: { show_pane_titles: false } });
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await settled(page);
+  });
+
   await step('display-panes still shows large numbers that select a pane', async () => {
-    await page.keyboard.press('Control+a');
-    await page.keyboard.press('q');
-    await page.waitForFunction(
-      () =>
-        [...document.querySelectorAll('span')].filter(
-          (el) => /^[0-3]$/.test(el.textContent!) && parseFloat(getComputedStyle(el).fontSize) >= 24,
-        ).length === 4,
-    );
-    await page.keyboard.press('0');
+    for (const appearance of ['light', 'dark']) {
+      await command(page, { type: 'update_config', update: { appearance } });
+      await settled(page);
+      await page.keyboard.press('Control+a');
+      await page.keyboard.press('q');
+      await page.locator('[data-display-pane][aria-current=true]').waitFor();
+      const numbers = await page.evaluate(async () => {
+        const { contrastRatio } = await import('/src/lib/astryx-theme.ts' as string);
+        const hex = (rgb: string) =>
+          '#' +
+          rgb
+            .match(/\d+/g)!
+            .map((n) => Number(n).toString(16).padStart(2, '0'))
+            .join('');
+        return [...document.querySelectorAll('[data-display-pane]')].map((el) => {
+          const css = getComputedStyle(el);
+          return {
+            digit: el.textContent,
+            active: el.getAttribute('aria-current') === 'true',
+            border: css.borderStyle,
+            large: parseFloat(css.fontSize) >= 24,
+            opaque: css.opacity === '1' && css.backgroundColor.startsWith('rgb('),
+            contrast: contrastRatio(hex(css.color), hex(css.backgroundColor)),
+            pointer: css.pointerEvents,
+          };
+        });
+      });
+      assert.deepEqual(numbers.map((n) => n.digit).sort(), ['0', '1', '2', '3']);
+      assert.deepEqual(
+        numbers.filter((n) => n.active).map((n) => n.digit),
+        [appearance === 'light' ? '3' : '0'],
+      );
+      for (const n of numbers) {
+        assert(n.large && n.opaque && n.contrast >= 4.5, JSON.stringify(n));
+        assert.equal(n.border, n.active ? 'double' : 'solid');
+        assert.equal(n.pointer, 'none');
+      }
+      console.log(
+        appearance,
+        numbers.map((n) => n.contrast.toFixed(2)),
+      );
+      await page.keyboard.press('0');
+      await settled(page);
+    }
     await waitForAsync(
       page,
       async (first) => {

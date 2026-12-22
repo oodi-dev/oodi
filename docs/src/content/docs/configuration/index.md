@@ -39,19 +39,32 @@ and closes the banner once it loads.
 ## Settings
 
 Press `<prefix> + :` and choose `config: open settings` for live previews.
-**Apply** changes the running server until it restarts or reloads
-`config.toml`. **Save** edits the file and preserves comments and other
-settings. The **Config file** tab shows the file Save would write, to copy
-when the file is read-only; a failed Save opens it. Switch it to **Home
-Manager** for the same settings as Nix, to replace your
+Settings keeps pending changes as you switch tabs or search. Press
+Escape to clear a search. If you close Settings with pending changes,
+**Keep editing** returns to your draft. **Discard changes** ends the
+previews and closes Settings. Opening a task from a notification asks
+the same question. In team mode, save your name and email separately
+on **Account**.
+
+**Apply** changes the running server for all tabs until it restarts or
+reloads `config.toml`. **Save to config.toml** writes pending server
+changes and all temporary overrides to the file, preserving comments and
+other settings. If Save fails, **Config file** opens with a preview you can
+copy. Switch to **Home Manager** for the same settings as Nix, to replace your
 [`programs.oodi.settings`](../start/installation.mdx#nix).
-To find a setting, type its name: the search field above the tabs lists
-matches from every tab.
+Type a name in the search field to find settings across tabs.
 
 ![The Settings dialog on its General tab](../../../assets/screenshots/settings-dark.png)
 ![The Settings dialog on its General tab](../../../assets/screenshots/settings-light.png)
 
-The command palette's color and font pickers work like Apply.
+Outside team mode, the sidebar’s appearance and animation controls and the
+command palette’s color and font pickers work like Apply. To remove all
+temporary overrides, open **Config file** and confirm **Reset temporary
+settings**. This keeps pending edits and leaves the file unchanged.
+
+In **Notifications**, the OS notification preference and minimum level
+apply to the server. Each browser also needs permission. If delivery is
+blocked, allow notifications in the browser’s site settings.
 
 ### Team display preferences
 

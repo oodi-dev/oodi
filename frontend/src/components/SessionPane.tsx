@@ -337,28 +337,32 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
             const coveredLocally = pane.id === nvimPaneId || pane.id === vscodePaneId || pane.id === browserPaneId;
             // A chat covers its pane unless this tab shows its terminal.
             const chatShown = !!pane.chat && !chatHidden.has(pane.id) && !coveredLocally;
-            const chat = pane.chat && (
-              <ChatSurface
-                key={`chat-${pane.id}`}
-                paneId={pane.id}
-                chat={pane.chat}
-                root={workspaceFolder(pane)}
-                rect={paneRect}
-                visible={visible && chatShown}
-                // A popup has the keyboard; its closing refocuses the input.
-                focused={isActive && !popupOpen}
-                inactive={!isActive}
-                zoomed={isZoomed}
-                config={config}
-                send={send}
-                onActivate={() => send({ type: 'select_pane', session_id: sessionId, pane_id: pane.id })}
-                minimap={
-                  minimap && minimapInChat && pane.id === focusedPane?.id ? (
-                    <PaneMinimap {...minimap} placement="composer" />
-                  ) : undefined
-                }
-              />
-            );
+            const paneIndex = paneNumberById.get(pane.id) ?? 0;
+            const renderChat = (titleBar: React.ReactNode) =>
+              pane.chat && (
+                <ChatSurface
+                  key={`chat-${pane.id}`}
+                  paneId={pane.id}
+                  chat={pane.chat}
+                  paneIndex={paneIndex}
+                  titleBar={titleBar}
+                  root={workspaceFolder(pane)}
+                  rect={paneRect}
+                  visible={visible && chatShown}
+                  // A popup has the keyboard; its closing refocuses the input.
+                  focused={isActive && !popupOpen}
+                  inactive={!isActive}
+                  zoomed={isZoomed}
+                  config={config}
+                  send={send}
+                  onActivate={() => send({ type: 'select_pane', session_id: sessionId, pane_id: pane.id })}
+                  minimap={
+                    minimap && minimapInChat && pane.id === focusedPane?.id ? (
+                      <PaneMinimap {...minimap} placement="composer" />
+                    ) : undefined
+                  }
+                />
+              );
             // An epic's page showing it holds the tab's one editor of the pane.
             const editor = (pane.editor.shown || pane.editor.files.length > 0) && pane.id !== pageEditorPaneId && (
               <NativeEditor
@@ -389,7 +393,8 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                 onShowChat={
                   pane.chat && chatHidden.has(pane.id) ? () => useStore.getState().toggleChat(pane.id, true) : undefined
                 }
-                paneIndex={paneNumberById.get(pane.id) ?? 0}
+                paneIndex={paneIndex}
+                renderChat={pane.chat ? renderChat : undefined}
                 visible={visible}
                 isZoomed={isZoomed}
                 onePane={onePane}
@@ -398,7 +403,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                 send={send}
               />,
               editor,
-              chat,
             ];
           }),
         )}
@@ -486,8 +490,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
         numberRects.map((rect) => {
           const n = paneNumberById.get(rect.paneId);
           if (n === undefined) return null;
-          const accent = config?.theme?.yellow ?? STARTUP_THEME.yellow;
-          const bg = config?.theme?.background ?? STARTUP_THEME.background;
+          const active = rect.paneId === (zoomedPaneId ?? activePaneId);
           return (
             <div
               key={`num-${rect.paneId}`}
@@ -503,10 +506,12 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
               }}
             >
               <span
+                data-display-pane={rect.paneId}
+                aria-current={active}
                 style={{
-                  color: accent,
-                  background: bg,
-                  border: `2px solid ${accent}`,
+                  color: active ? 'var(--color-background-body)' : 'var(--color-text-primary)',
+                  background: active ? 'var(--color-text-accent)' : 'var(--color-background-body)',
+                  border: active ? '4px double currentColor' : '2px solid currentColor',
                   borderRadius: 'var(--radius-element)',
                   padding: '0.1em 0.4em',
                   fontFamily: 'var(--oodi-font)',
@@ -514,7 +519,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                   // Scale the digit with the pane, clamped so tiny panes stay legible.
                   fontSize: 'clamp(1.5rem, 8vmin, 6rem)',
                   lineHeight: 1,
-                  opacity: 0.92,
                 }}
               >
                 {n}

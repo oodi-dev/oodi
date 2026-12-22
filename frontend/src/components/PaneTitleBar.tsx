@@ -9,7 +9,7 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { Button } from '@astryxdesign/core/Button';
 import { clsx } from 'clsx';
-import { User } from 'lucide-react';
+import { MessageSquare, User } from 'lucide-react';
 import { useStore } from '../state/store';
 import { getAnimations } from '../state/configDefaults';
 import { AGENTS } from './AgentIcon';
@@ -17,6 +17,10 @@ import { AGENT_SHAPE, agentGroup } from '../lib/agentGroups';
 import { shapeDot } from '../lib/stateShapes';
 import { ForgeBadge } from './ForgeBadge';
 import type { PaneAlert, ForgeStatus } from '../generated/protocol';
+
+export function PaneNumber({ index, isActive }: Pick<Props, 'index' | 'isActive'>) {
+  return <Token size="sm" color={isActive ? 'blue' : 'gray'} aria-label={`Pane ${index}`} label={String(index)} />;
+}
 
 /** Collapse a home-directory prefix to `~` so cwds read like the shell prompt. */
 function shortCwd(cwd: string | null | undefined): string | null {
@@ -71,57 +75,73 @@ export function PaneTitleBar({
   const dir = shortCwd(cwd);
   return (
     <HStack
+      data-pane-title-bar
       gap={2}
       vAlign="center"
       className={clsx(
-        'btm-mono flex-none overflow-hidden border-b px-2 py-1',
+        'btm-mono @container flex-none overflow-hidden border-b px-2 py-1 [&_button:focus-visible]:-outline-offset-2!',
         isActive ? 'border-b-border-strong border-l-2 border-l-accent bg-accent-muted' : 'border-b-border bg-surface',
       )}
     >
-      <Text
-        size="sm"
-        weight={isActive ? 'semibold' : 'normal'}
-        color={isActive ? 'primary' : 'secondary'}
-        maxLines={1}
-        hasTruncateTooltip={false}
-        className="min-w-0"
-      >
-        {label}
-      </Text>
-      {dir && (
-        <Text size="sm" color="secondary" maxLines={1} hasTruncateTooltip={false} className="min-w-0">
-          {dir}
+      <HStack gap={1} vAlign="center" className="min-w-[4ch] flex-auto">
+        <Text
+          size="sm"
+          weight={isActive ? 'semibold' : 'normal'}
+          color={isActive ? 'primary' : 'secondary'}
+          maxLines={1}
+          hasTruncateTooltip={false}
+          data-pane-title
+          className="min-w-[4ch]"
+        >
+          {label}
         </Text>
-      )}
-      {/* Only the agent badge shrinks, so the pane number stays visible. */}
-      <HStack gap={2} vAlign="center" className="ml-auto min-w-0 *:flex-none">
-        {onShowChat && <ShowChatButton onClick={onShowChat} />}
-        {(latexCount > 0 || latexOpen) && (
-          <ToggleButton
-            size="sm"
-            label={`∑ ${latexCount}`}
-            tooltip="Toggle LaTeX overlay"
-            isPressed={latexOpen}
-            onPressedChange={() => onToggleLatex?.()}
-            onMouseDown={(e) => e.preventDefault()}
-          />
-        )}
-        {notification && (
-          <StatusDot
-            variant={dotVariant(notification.level, notification.neutral && agentStatus?.state !== 'blocked', true)}
-            label={`${notification.level} notification`}
-          />
-        )}
-        {cols && rows ? (
-          <Text size="sm" color="secondary" hasTabularNumbers>
-            {cols}×{rows}
+        {dir && (
+          <Text size="sm" color="secondary" maxLines={1} hasTruncateTooltip={false} className="min-w-[1ch]">
+            {dir}
           </Text>
-        ) : null}
-        {owner && <OwnerToken name={owner} />}
-        {forge && <ForgeBadge status={forge} size="sm" />}
-        <AgentStatusBadge status={agentStatus} className="min-w-0 shrink!" />
-        <Token size="sm" color={isActive ? 'blue' : 'gray'} aria-label={`Pane ${index}`} label={String(index)} />
+        )}
       </HStack>
+      {onShowChat && <ShowChatButton onClick={onShowChat} />}
+      {(latexCount > 0 || latexOpen) && (
+        <ToggleButton
+          size="sm"
+          label={`∑ ${latexCount}`}
+          tooltip="Toggle LaTeX overlay"
+          isPressed={latexOpen}
+          onPressedChange={() => onToggleLatex?.()}
+          onMouseDown={(e) => e.preventDefault()}
+        />
+      )}
+      {notification && (
+        <StatusDot
+          variant={dotVariant(notification.level, notification.neutral && agentStatus?.state !== 'blocked', true)}
+          label={`${notification.level} notification`}
+        />
+      )}
+      {cols && rows ? (
+        <Text
+          size="sm"
+          color="secondary"
+          hasTabularNumbers
+          className={clsx('shrink-0', (onShowChat || latexCount > 0 || latexOpen) && '@max-[24rem]:hidden')}
+        >
+          {cols}×{rows}
+        </Text>
+      ) : null}
+      {owner && (
+        <span className="flex min-w-0 shrink-999 @max-[24rem]:hidden">
+          <OwnerToken name={owner} />
+        </span>
+      )}
+      {forge && (
+        <span className="flex min-w-12 shrink-999 @max-3xs:hidden">
+          <ForgeBadge status={forge} size="sm" />
+        </span>
+      )}
+      <AgentStatusBadge status={agentStatus} className="min-w-8 shrink-999! @max-3xs:hidden" />
+      <div className="flex shrink-0">
+        <PaneNumber index={index} isActive={isActive} />
+      </div>
     </HStack>
   );
 }
@@ -140,9 +160,17 @@ function ShowChatButton({ onClick, isCompact }: { onClick: () => void; isCompact
         variant="secondary"
         label="Show chat"
         onClick={onClick}
-        className={isCompact ? 'h-5! min-w-0' : undefined}
+        className={isCompact ? 'h-5! min-w-0' : '@max-[21rem]:w-7! @max-[21rem]:px-0!'}
+        tooltip={isCompact ? undefined : 'Show chat'}
         onMouseDown={(e) => e.preventDefault()}
-      />
+      >
+        {isCompact ? null : (
+          <>
+            <MessageSquare aria-hidden size={16} className="@[21rem]:hidden" />
+            <span className="@max-[21rem]:hidden">Show chat</span>
+          </>
+        )}
+      </Button>
     </span>
   );
 }
@@ -203,7 +231,7 @@ export function PaneCorner({
       <span className="pointer-events-auto flex min-w-0 shrink-999! overflow-hidden empty:hidden">
         <AgentStatusBadge status={status} className="min-w-0" />
       </span>
-      <Token size="sm" color={isActive ? 'blue' : 'gray'} aria-label={`Pane ${index}`} label={String(index)} />
+      <PaneNumber index={index} isActive={isActive} />
     </HStack>
   );
 }

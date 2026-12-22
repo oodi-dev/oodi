@@ -184,17 +184,21 @@ A page takes the whole height, but for the location bar on top and a bar at
 its bottom listing the page's keys; clicking or tapping one presses it. On a
 phone or narrow screen, the **Menu** button at the top left of a page opens
 the nav, and the keys bar is one row you can scroll sideways. Collapsed, the
-nav shows the same items as icons, with **Needs you**'s count on its icon
-and the others' in each item's tooltip. Open **Recent** under **Commands**
+nav shows the same items as icons. **Needs you** keeps its badge and
+**Tasks** keeps its count. Hover over an icon to see its page name and count.
+Open **Recent** under **Commands**
 to see the same list of places. Use the arrow keys and Enter to go to a
 place, or Escape to return to the button.
 
-Dots on **Tasks**, under its icon on the collapsed nav and before its count
-when it's expanded, show your running tasks at a glance: one dot per started
-task that hasn't finished. The dots read left to right in stage order
-(planning, implementation, reviews, then the pull request), in rows of four,
-up to 16, with tasks blocked on another last. Each takes its task's state
-shape, as tasks, epics, and agents do everywhere in oodi:
+The count beside **Tasks** shows started tasks first and all unfinished
+tasks second. On the collapsed sidebar, look under the Tasks icon.
+For example, `3/12` means three tasks have started and nine are drafts.
+Tasks waiting for dependencies count as started. The tooltip and screen
+reader label break down the started tasks by stage and list blocked tasks
+separately. **Needs you** has its own count.
+
+On the Tasks page, shapes show the state of each task. Epics and agents
+use the same shapes.
 
 | Shape       | State                                                              |
 | ----------- | ------------------------------------------------------------------ |
@@ -206,8 +210,7 @@ shape, as tasks, epics, and agents do everywhere in oodi:
 
 Shapes are gray, so amber stands out for what needs you, and errors are red.
 Only what needs you pulses; the rest holds still, also when a task is ready to
-merge. The item's tooltip and screen reader label count the tasks per stage
-and the blocked ones.
+merge.
 
 Each page but Usage has a count of what it holds that's still open:
 
@@ -215,7 +218,7 @@ Each page but Usage has a count of what it holds that's still open:
 | -------------------------- | -------------------------------------------------------- | --------------------------- |
 | **Needs you**              | Tasks awaiting a decision and blocked agents outside tasks | One per task or separate agent |
 | [Epics](epics.md)          | Groups of tasks with shared docs                         | Open epics                  |
-| [Tasks](tasks.md)          | Every task, with its steps and agents                    | Unfinished tasks            |
+| [Tasks](tasks.md)          | Every task, with its steps and agents                    | Started / unfinished        |
 | [Workspaces](workspaces.md) | Worktrees oodi set up for tasks, planners, and you     | Active workspaces           |
 | [Sessions](#sessions)      | Every session, with live thumbnails of its windows       | Sessions                    |
 | [Live agents](#live-agents) | Every agent, with live tiles of the ones you pick       | Agents                      |

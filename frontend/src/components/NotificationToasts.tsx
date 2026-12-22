@@ -278,9 +278,10 @@ function NotificationCard({ row, dismiss, onNavigate }: { row: Row; dismiss: () 
               label="View task"
               variant="ghost"
               onClick={() => {
-                onNavigate();
-                dismiss();
-                useStore.getState().navigateToTask(taskId);
+                useStore.getState().navigateToTask(taskId, () => {
+                  onNavigate();
+                  dismiss();
+                });
               }}
             />
           ) : paneId ? (
