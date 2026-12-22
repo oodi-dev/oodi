@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PaneTerminal } from '../lib/paneTerminal';
 import { useStore } from '../state/store';
 import { terminalTransparency, useTerminalOptions } from './TerminalPane';
@@ -10,6 +10,7 @@ import { onWake, PING, watchSocket } from '../lib/liveness';
 
 interface Props {
   paneId: string;
+  tileOrder?: string;
   /** Optional draft config used by the settings-page preview. */
   config?: ClientConfig | null;
   /**
@@ -33,7 +34,7 @@ interface Props {
  * the live shell and clear its scrollback. DOM text re-renders at the scaled size,
  * so TUIs stay faithful.
  */
-export function MirrorPane({ paneId, config: configOverride, visible, onNaturalSize }: Props) {
+export function MirrorPane({ paneId, tileOrder, config: configOverride, visible, onNaturalSize }: Props) {
   const cellRef = useRef<HTMLDivElement>(null);
   const scalerRef = useRef<HTMLDivElement>(null);
   const [term, setTerm] = useState<PaneTerminal | null>(null);
@@ -41,6 +42,11 @@ export function MirrorPane({ paneId, config: configOverride, visible, onNaturalS
   const revealRef = useRef<(() => void) | null>(null);
   const revealRafRef = useRef(0);
   const [initialReplayRendered, setInitialReplayRendered] = useState(false);
+
+  // Moving a keyed tile can reset native scrollback, even if its index stays the same.
+  useLayoutEffect(() => {
+    if (tileOrder && visible && initialReplayRendered) term?.scrollToBottom();
+  }, [tileOrder, visible, initialReplayRendered, term]);
 
   const storeConfig = useStore((s) => s.config);
   const config = configOverride ?? storeConfig;

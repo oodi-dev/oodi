@@ -52,11 +52,11 @@ try {
     });
     assert.equal(link.status, 200);
     const { url: setupUrl } = (await link.json()) as { url: string };
-    assert(setupUrl.startsWith(`${url}/connect/login#setup=`), setupUrl);
+    assert(setupUrl.startsWith(`${url}/connect/login#setup=`), 'expected a setup link');
     await admin.goto(setupUrl);
     await form.getByLabel('Your name').waitFor();
     assert(!(await form.getByLabel('Access token').isVisible()), 'the token is still asked for');
-    assert.equal(new URL(admin.url()).hash, '', 'the code stayed in the address');
+    assert(!new URL(admin.url()).hash, 'the code stayed in the address');
 
     // A failed finish is retried from the start, without editing the form.
     let starts = 0;
@@ -67,13 +67,14 @@ try {
     await admin.route('**/team/bootstrap/finish', (route) => {
       finishes++;
       return finishes === 1
-        ? route.fulfill({ status: 503, contentType: 'text/plain', body: 'Try again later.' })
+        ? route.fulfill({ status: 503, contentType: 'text/plain', body: 'Internal backend details' })
         : route.continue();
     });
     await form.getByLabel('Your name').fill('Root');
     await form.getByLabel('Email (optional)').fill('root@example.com');
     await form.getByRole('button', { name: "Create the admin's passkey" }).click();
-    await admin.getByText('Try again later.').waitFor();
+    await admin.getByText('Could not complete sign-in. Check your connection and try again.').waitFor();
+    assert.equal(await admin.getByText('Internal backend details').count(), 0);
     await form.getByRole('button', { name: "Create the admin's passkey" }).click();
     await admin.waitForURL(`${url}/`);
     await terminal(admin);
