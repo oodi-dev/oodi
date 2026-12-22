@@ -16,9 +16,12 @@ const shots = process.env.LOCATION_SHOTS;
 const agents = process.env.OODI_TEST_AGENTS;
 assert(agents, 'run through browser-test-stack.ts');
 
+const epicTitle = 'Revamp navigation across sessions, windows and workspaces';
+const taskTitle = 'Unified navigation frame for desktop and mobile';
+
 // A repository for a workspace and draft tasks.
 const parent = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-location-test-')));
-const repo = path.join(parent, 'proj');
+const repo = path.join(parent, 'acme-api');
 mkdirSync(repo);
 const git = (...args: string[]) =>
   execFileSync('git', ['-C', repo, ...args], {
@@ -106,8 +109,17 @@ const layout = (page: Page) =>
     const items = [...nav.querySelectorAll('ol > li')].map((li) => li.getBoundingClientRect());
     const endEl = bar.querySelector('[role="toolbar"], [data-location-actions]')!;
     const end = endEl.getBoundingClientRect();
-    const parts = [...endEl.children].map((child) => child.getBoundingClientRect()).filter((part) => part.width > 0);
+    // Astryx mounts open menus and tooltips here too, outside the row.
+    const parts = [...endEl.children]
+      .filter((child) => !child.hasAttribute('popover'))
+      .map((child) => child.getBoundingClientRect())
+      .filter((part) => part.width > 0);
     return {
+      gap: Math.round(end.left - (items.at(-1)?.right ?? box.right)),
+      widths: [...nav.querySelectorAll('[data-crumb-title]')].map((el) => {
+        const rect = el.getBoundingClientRect();
+        return rect.height > 1 ? Math.round(rect.width) : 0;
+      }),
       height: bar.getBoundingClientRect().height,
       header: bar.parentElement!.getBoundingClientRect().height,
       oneLine: items.every((item) => Math.abs(item.top + item.height / 2 - (box.top + box.height / 2)) < 2),
@@ -122,7 +134,7 @@ const layout = (page: Page) =>
     };
   });
 const expectFits = async (page: Page, where: string) => {
-  let last: unknown;
+  let last!: Awaited<ReturnType<typeof layout>>;
   await poll(
     async () => {
       const at = (last = await layout(page));
@@ -131,6 +143,7 @@ const expectFits = async (page: Page, where: string) => {
     },
     { message: () => `the bar doesn't fit ${where}: ${JSON.stringify(last)}` },
   );
+  return last;
 };
 
 async function checkFocusRing(control: Locator, name: string) {
@@ -361,7 +374,7 @@ try {
   });
 
   const taskId = await step('pages: the page, then its item; actions in the bar', async () => {
-    const epic = (await rest('POST', '/api/epics', { title: 'Revamp navigation' })) as { id: number };
+    const epic = (await rest('POST', '/api/epics', { title: epicTitle })) as { id: number };
     const draft = async (title: string, epicId: number | null) =>
       (await rest('POST', '/api/tasks', {
         title,
@@ -371,7 +384,7 @@ try {
         draft: true,
         ...(epicId != null ? { epic: epicId } : {}),
       })) as { id: number };
-    const frame = await draft('Unified navigation frame', epic.id);
+    const frame = await draft(taskTitle, epic.id);
     await draft('Location bar', epic.id);
     await waitForAsync(page, async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
@@ -394,10 +407,10 @@ try {
     };
     await checkHeader();
     const detail = page.locator(`[data-epic-page="${epic.id}"]`);
-    await detail.getByText(`E${epic.id} Revamp navigation`, { exact: true }).waitFor();
+    await detail.getByText(`E${epic.id} ${epicTitle}`, { exact: true }).waitFor();
     await detail.getByRole('group', { name: 'Epic actions' }).waitFor();
     await page.goto(`${url}/epics/${epic.id}`);
-    await expectCrumbs(page, ['Epics', `E${epic.id}Revamp navigation`]);
+    await expectCrumbs(page, ['Epics', `E${epic.id}${epicTitle}`]);
     await checkHeader();
     await shot(page, 'epic');
     // A missing epic keeps New epic.
@@ -405,7 +418,7 @@ try {
     await page.locator('[data-epic-missing]').waitFor();
     await checkHeader();
     await page.goto(`${url}/tasks/${frame.id}`);
-    await expectCrumbs(page, ['Tasks', `E${epic.id}Revamp navigation`, `T${frame.id}Unified navigation frame`]);
+    await expectCrumbs(page, ['Tasks', `E${epic.id}${epicTitle}`, `T${frame.id}${taskTitle}`]);
     await bar(page).getByRole('button', { name: 'New task' }).waitFor();
     await shot(page, 'task');
     const tasks = trail(page).getByRole('link', { name: 'Tasks' });
@@ -433,7 +446,7 @@ try {
     await shot(page, 'task-menu');
     assert.deepEqual(
       (await menu.getByRole('menuitemradio').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')),
-      [`T${frame.id} Unified navigation frame Draft`, `T${frame.id + 1} Location bar Draft`],
+      [`T${frame.id} ${taskTitle} Draft`, `T${frame.id + 1} Location bar Draft`],
     );
     await menu.getByRole('menuitemradio', { name: /Location bar/ }).click();
     await page.waitForURL(new RegExp(`/tasks/${frame.id + 1}$`));
@@ -568,6 +581,210 @@ try {
     return pathToWindow;
   });
 
+  await step('task titles recover after resizing and toggling the sidebar', async () => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await page.evaluate(() => localStorage.setItem('oodi-nav-collapsed', 'false'));
+    await page.goto(`${url}${taskWindow}`);
+    const nav = page.locator('nav.btm-side-nav');
+    const collapse = nav.getByRole('button', { name: 'Collapse sidebar' });
+    await collapse.waitFor();
+    const task = trail(page).getByRole('button', { name: new RegExp(taskTitle) });
+    await task.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    await settled(page);
+    const pane = page.locator('[data-pane-id]:visible').first();
+    const terminal = await pane.locator('[data-pane-terminal]').elementHandle();
+    assert(terminal);
+    const top = (await pane.boundingBox())!.y;
+    const initial = await layout(page);
+    await collapse.click();
+    const expand = nav.getByRole('button', { name: 'Expand sidebar' });
+    await expand.waitFor();
+    await settled(page);
+    assert((await layout(page)).widths[1] > initial.widths[1]);
+    await expand.click();
+    await collapse.waitFor();
+    await settled(page);
+    assert.deepEqual(await layout(page), initial);
+    await checkFocusRing(task, 'task-window-focus');
+    const sizes = new Map([[1280, initial]]);
+    for (const width of [1440, 1280, 1024, 940, 768, 940, 1024, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 600 });
+      await settled(page);
+      const at = await expectFits(page, `resizing task window to ${width}px`);
+      assert(await task.evaluate((el) => el === document.activeElement));
+      assert(await terminal.evaluate((el) => el.isConnected));
+      assert.equal((await pane.boundingBox())!.y, top);
+      assert(at.widths[1] >= 64, JSON.stringify({ width, at }));
+      if (sizes.has(width)) assert.deepEqual(at, sizes.get(width));
+      sizes.set(width, at);
+    }
+  });
+
+  const taskWorkspace = (await store<Workspace[]>(page, 'workspaces')).find(
+    ({ owner }) => owner && 'task' in owner && owner.task === taskId,
+  )!;
+  const resize = async (width: number) => {
+    await page.setViewportSize({ width, height: 600 });
+    await settled(page);
+    return expectFits(page, `at ${width}px`);
+  };
+  await step('focus follows Tasks controls between the bar and the page', async () => {
+    await page.goto(`${url}/tasks/${taskId}`);
+    const create = bar(page).getByRole('button', { name: 'New task', exact: true });
+    const filter = page.locator('[data-page-filter] input:visible');
+    const list = page.getByRole('radiogroup', { name: 'Tasks layout' }).getByRole('radio', { name: 'List' });
+    await filter.waitFor();
+    await settled(page);
+    for (const control of [create, filter, list]) {
+      await control.focus();
+      if (control === filter) {
+        await filter.fill('Unified');
+        await filter.evaluate((input: HTMLInputElement) => input.setSelectionRange(1, 4, 'backward'));
+      }
+      for (const width of [1024, 768, 1440]) {
+        await resize(width);
+        assert(await control.evaluate((el) => el === document.activeElement), `lost ${control} at ${width}px`);
+        if (control === filter) {
+          assert.deepEqual(await filter.evaluate((input: HTMLInputElement) => [
+            !!input.closest('[data-location-actions]'), input.value, input.selectionStart, input.selectionEnd,
+            input.selectionDirection,
+          ]), [width !== 768, 'Unified', 1, 4, 'backward']);
+        }
+      }
+    }
+  });
+
+  await step('compact Timeline detail keeps filter and layout focus across resizes', async () => {
+    await page.evaluate(() => sessionStorage.setItem('oodi.tasks.layout', 'timeline'));
+    await page.setViewportSize({ width: 768, height: 800 });
+    await page.goto(`${url}/tasks/${taskId}`);
+    await page.locator('[data-page-section="detail"] [data-page-filter] input').waitFor();
+    await page.locator('[data-page-action="tasks-back"]').getByText('Timeline').waitFor();
+    await page.locator('[data-pages-view]').focus();
+    await page.keyboard.press('/');
+    const field = page.locator('[data-page-section="detail"] [data-page-filter] input:focus');
+    await field.waitFor();
+    await settled(page);
+    await expectPageHints(page, ['tab: next control'], ['tab: results']);
+    await field.fill('zzz');
+    await field.evaluate((input: HTMLInputElement) => input.setSelectionRange(0, 2, 'backward'));
+    for (const target of [1440, 768]) {
+      await page.setViewportSize({ width: target, height: 800 });
+      await settled(page);
+      const active = page.locator('[data-page-filter] input:focus');
+      assert.deepEqual(await active.evaluate((input: HTMLInputElement) => [
+        !!input.closest('[data-location-actions]'), input.value, input.selectionStart, input.selectionEnd,
+        input.selectionDirection,
+      ]), [target === 1440, 'zzz', 0, 2, 'backward']);
+    }
+    await expectPageHints(page, ['tab: next control'], ['tab: results']);
+    await page.keyboard.press('Escape');
+    const timeline = page.getByRole('radio', { name: 'Timeline', exact: true });
+    await timeline.focus();
+    for (const target of [1440, 768]) {
+      await page.setViewportSize({ width: target, height: 800 });
+      await settled(page);
+      assert(await timeline.evaluate((el) => el === document.activeElement));
+    }
+    await page.getByRole('radio', { name: 'List', exact: true }).click();
+    await page.locator('[data-task-list]').waitFor();
+    await settled(page);
+    assert(await focusMatches(page, '[data-pages-view]'));
+    await page.keyboard.press('/');
+    await page.locator('[data-task-list] [data-page-filter] input:focus').waitFor();
+    await page.keyboard.press('Escape');
+    await resize(1440);
+  });
+
+  await step('compact actions before dropping the last ancestor title', async () => {
+    const session = (await sessions(page)).find((s) => s.id === ws.session_id)!;
+    const win = session.windows.find((w) => w.id === ws.window_id)!;
+    await page.goto(`${url}/s/${session.name}/w/${win.name}`);
+    await trail(page).locator('[data-crumb-title="workspace"]').waitFor();
+    for (const width of [900, 848, 832, 816, 800, 784, 768]) {
+      const at = await resize(width);
+      assert(at.widths[0] >= 64, `lost workspace at ${width}px: ${JSON.stringify(at)}`);
+    }
+    await page.goto(`${url}/workspaces/${taskWorkspace.id}`);
+    await trail(page).locator('[data-crumb-title="task"]').waitFor();
+    for (const width of [920, 888, 864, 840, 816, 768]) {
+      const at = await resize(width);
+      assert(at.widths[1] >= 64, `lost task on detail at ${width}px: ${JSON.stringify(at)}`);
+    }
+  });
+
+  const tools = bar(page).getByRole('button', { name: 'Tools', exact: true });
+  await step('Tools keeps focus and its menu through pane titles and small resizes', async () => {
+    await page.goto(`${url}${taskWindow}`);
+    const shell = taskWorkspace.shell_pane!;
+    await page.locator(`[data-pane-id="${shell}"] [data-pane-terminal]`).click();
+    const setTitle = async (title: string) => {
+      await rest('POST', `/api/panes/${shell}/input`, { text: `printf '\\033]2;${title}\\007'`, keys: ['Enter'] });
+      await trail(page).locator('[data-crumb-title="pane"]').filter({ hasText: title }).waitFor();
+      await settled(page);
+    };
+    await resize(900);
+    await page.mouse.move(0, 0);
+    await tools.focus();
+    const button = await tools.elementHandle();
+    assert(button);
+    await setTitle('a-long-running-command-with-progress');
+    const focused = () => button.evaluate((el) => el === document.activeElement);
+    assert(await focused(), 'title change dropped Tools focus');
+    await resize(904);
+    assert(await focused(), 'resize dropped Tools focus');
+    await tools.press('Enter');
+    const menu = page.locator('[role="menu"]:focus-within');
+    await menu.waitFor();
+    await setTitle('another-long-title-with-progress');
+    assert.equal(await menu.count(), 1, 'title change closed Tools');
+    await resize(900);
+    assert.equal(await menu.count(), 1, 'resize closed Tools');
+    await escapeMenu(page.getByRole('menu'));
+    await poll(focused, { message: 'Escape did not return to the same Tools button' });
+    for (const width of [1024, 840, 800, 768]) {
+      const at = await resize(width);
+      assert(at.widths[1] >= 64 && at.widths[3] >= 96, JSON.stringify({ width, at }));
+    }
+    await setTitle('acme-api-task-1');
+  });
+
+  await step('clearing a tab dot or zoom mark restores the full tools', async () => {
+    await resize(1440);
+    await page.goto(`${url}/s/alpha/w/dev`);
+    await windowTabs(page).waitFor();
+    const session_id = alpha.id;
+    await command(page, { type: 'rename_window', session_id, name: 'developer-console-with-long-output' });
+    await page.evaluate(() => document.fonts.ready);
+    const spare = await trail(page).evaluate((el) =>
+      el.getBoundingClientRect().width - el.querySelector('ol')!.getBoundingClientRect().width,
+    );
+    // Give the full toolbar two spare pixels, regardless of the platform font.
+    const edge = Math.ceil(1440 - spare) + 2;
+    await resize(edge);
+    const pane_id = alpha.windows[0].panes[0].id;
+    const status = `/api/panes/${alpha.windows[1].panes[0].id}/agent-status`;
+    assert.equal(await tools.count(), 0);
+    const files = bar(page).getByRole('button', { name: 'File browser', exact: true });
+    await files.focus();
+    await rest('POST', status, { agent: 'claude', state: 'blocked' });
+    await windowTabs(page).getByRole('img', { name: 'Agent blocked' }).waitFor();
+    await settled(page);
+    assert.equal(await tools.count(), 1);
+    assert(await tools.evaluate((el) => el === document.activeElement), 'focus missed Tools');
+    await rest('DELETE', status);
+    await windowTabs(page).getByRole('img', { name: 'Agent blocked' }).waitFor({ state: 'hidden' });
+    await settled(page);
+    assert.equal(await tools.count(), 0, 'Tools stayed compact after the dot cleared');
+    assert(await files.evaluate((el) => el === document.activeElement), 'focus missed File browser');
+    for (const zoomed of [true, false]) {
+      await command(page, { type: 'zoom_pane', session_id, pane_id });
+      assert.equal(await tools.count(), zoomed ? 1 : 0, `wrong fit with zoom ${zoomed}`);
+    }
+    await command(page, { type: 'rename_window', session_id, name: 'dev' });
+  });
+
   await step('the bar keeps one line: many tabs, long names, either nav, and the prefix', async () => {
     for (let i = 0; i < 6; i++) {
       await command(page, { type: 'create_window', session_id: alpha.id });
@@ -580,63 +797,40 @@ try {
       await command(page, { type: 'update_config', update: { appearance: expanded ? 'light' : 'dark' } });
       await page.evaluate((expanded) => localStorage.setItem('oodi-nav-collapsed', String(!expanded)), expanded);
       for (const path of paths) {
-        const timelineDetail = path === `/tasks/${taskId}` && expanded;
-        if (timelineDetail) await page.evaluate(() => sessionStorage.setItem('oodi.tasks.layout', 'timeline'));
         await page.goto(`${url}${path}`);
         await bar(page).waitFor();
         await page.locator(expanded ? 'nav.btm-side-nav:not(.btm-side-nav-collapsed)' : 'nav.btm-side-nav-collapsed').waitFor();
-        for (const width of [768, 800, 1024, 1440]) {
+        for (const width of [768, 800, 1024, 1280, 1440]) {
           const where = `on ${path} at ${width}px, nav ${expanded ? 'expanded' : 'collapsed'}`;
           await page.setViewportSize({ width, height: 800 });
           await settled(page);
-          await expectFits(page, where);
           if (path === '/tasks' && (width === 1440 || width === 768)) {
             await checkTaskControls(page, width === 768 && expanded);
             await page.locator('[data-pages-view]').focus();
-          }
-          if (timelineDetail && width === 768) {
-            await page.locator('[data-page-action="tasks-back"]').getByText('Timeline').waitFor();
-            await page.locator('[data-pages-view]').focus();
-            await page.keyboard.press('/');
-            const field = page.locator('[data-page-section="detail"] [data-page-filter] input:focus');
-            await field.waitFor();
-            await settled(page);
-            await expectPageHints(page, ['tab: next control'], ['tab: results']);
-            await field.fill('zzz');
-            await field.evaluate((input: HTMLInputElement) => input.setSelectionRange(0, 2, 'backward'));
-            for (const target of [1440, 768]) {
-              await page.setViewportSize({ width: target, height: 800 });
-              await settled(page);
-              const active = page.locator('[data-page-filter] input:focus');
-              assert.deepEqual(await active.evaluate((input: HTMLInputElement) => [
-                !!input.closest('[data-location-actions]'), input.value, input.selectionStart, input.selectionEnd,
-                input.selectionDirection,
-              ]), [target === 1440, 'zzz', 0, 2, 'backward']);
-            }
-            await expectPageHints(page, ['tab: next control'], ['tab: results']);
-            await page.keyboard.press('Escape');
-            const timeline = page.getByRole('radio', { name: 'Timeline', exact: true });
-            await timeline.focus();
-            for (const target of [1440, 768]) {
-              await page.setViewportSize({ width: target, height: 800 });
-              await settled(page);
-              assert(await timeline.evaluate((el) => el === document.activeElement));
-            }
-            await page.getByRole('radio', { name: 'List', exact: true }).click();
-            await page.locator('[data-task-list]').waitFor();
-            await settled(page);
-            assert(await focusMatches(page, '[data-pages-view]'));
-            await page.keyboard.press('/');
-            await page.locator('[data-task-list] [data-page-filter] input:focus').waitFor();
-            await page.keyboard.press('Escape');
             await settled(page);
           }
-          const before = await layout(page);
+          const before = await expectFits(page, where);
+          if (path === taskWindow) {
+            const [epic, task, workspace, pane] = before.widths;
+            assert(pane >= 96 && task >= 64, where);
+            if (width >= 1280) assert(epic > 0 && task >= 96 && workspace > 0, where);
+            if (expanded || !epic || !workspace) assert(before.gap < 120, where);
+            assert(!epic || workspace, where);
+            await trail(page).getByRole('button', { name: new RegExp(epicTitle) }).waitFor();
+            await trail(page).getByRole('button', { name: new RegExp(taskTitle) }).waitFor();
+          } else if (path === `/tasks/${taskId}` && expanded) {
+            const filter = page.locator('[data-page-filter] input:visible');
+            await filter.waitFor();
+            assert.equal(await filter.evaluate((el) => !!el.closest('[data-location-actions]')), width >= 1024, where);
+            if (width === 1280) assert(before.widths[0] >= 64, where);
+          } else if (path === '/s/alpha/w/dev') {
+            assert.equal(await windowTabs(page).getByRole('button', { name: /a-window-with-a-long-name/ }).count(), 6);
+            assert(before.gap < 80, where);
+          }
           await page.keyboard.press('Control+a');
           await poll(() => store<boolean>(page, 'prefixActive'), { message: `no prefix ${where}` });
-          const during = await layout(page);
-          assert.equal(during.height, before.height, `the prefix resized the bar ${where}`);
-          await expectFits(page, `with the prefix ${where}`);
+          const during = await expectFits(page, `with the prefix ${where}`);
+          assert.deepEqual(during, before, `the prefix resized the bar ${where}`);
           await page.keyboard.press('Escape');
           await poll(async () => !(await store<boolean>(page, 'prefixActive')), { message: `prefix stuck ${where}` });
         }
@@ -647,8 +841,46 @@ try {
     await page.setViewportSize({ width: 800, height: 800 });
     await page.goto(`${url}/tasks/${taskId}`);
     const epicCrumb = trail(page).locator('[data-location-crumb^="epic:"] button');
-    assert.match((await epicCrumb.textContent()) ?? '', /Revamp navigation/);
+    assert((await epicCrumb.textContent())?.includes(epicTitle));
     await shot(page, 'tight');
+  });
+
+  await step('a long session and pane share the space beside scrolling tabs', async () => {
+    const name = 'customer-onboarding-dashboard-experiments';
+    await command(page, { type: 'rename_session', session_id: alpha.id, name });
+    await page.evaluate(() => localStorage.setItem('oodi-nav-collapsed', 'false'));
+    await page.setViewportSize({ width: 768, height: 900 });
+    const win = (await named(page, name))!.windows.at(-1)!;
+    await page.goto(`${url}/s/${name}/w/${win.name}`);
+    await page.getByRole('button', { name: 'Collapse sidebar' }).waitFor();
+    const setTitle = async (title: string) => {
+      await rest('POST', `/api/panes/${win.panes[0].id}/input`, { text: `printf '\\033]2;${title}\\007'`, keys: ['Enter'] });
+      await trail(page).getByRole('button', { name: new RegExp(title) }).waitFor();
+      await settled(page);
+    };
+    const checkTab = async (selector: string) => {
+      const visible = await windowTabs(page).locator(selector).evaluate((tab) => {
+        const rect = tab.getBoundingClientRect();
+        // The tab's number must be clear of both scroll arrows.
+        return tab.contains(document.elementFromPoint(rect.left + 20, rect.top + rect.height / 2));
+      });
+      assert(visible, `window tab hidden after fitting: ${selector}`);
+    };
+    await setTitle('a-very-long-title-for-a-busy-session');
+    const at = await expectFits(page, 'with long session, tabs and pane');
+    assert(at.widths[0] >= 64 && at.widths[1] >= 96 && at.gap >= 48, JSON.stringify(at));
+    await checkTab('[aria-current="true"]');
+    await windowTabs(page).locator('[aria-current="true"]').focus();
+    await page.keyboard.press('ArrowLeft');
+    await setTitle('another-long-title-for-a-busy-session');
+    await checkTab('button:focus');
+    for (const width of [1280, 768]) {
+      await resize(width);
+      await checkTab('button:focus');
+    }
+    await page.keyboard.press('Enter');
+    await page.waitForURL(/long-name-4$/);
+    await expectFits(page, 'after selecting a tab by keyboard');
   });
 
   assert.deepEqual(errors, []);
