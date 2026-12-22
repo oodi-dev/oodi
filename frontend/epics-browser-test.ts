@@ -1,7 +1,7 @@
 /** Run with `bun browser-test-stack.ts epics-browser-test.ts`. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
@@ -14,14 +14,6 @@ const agents = process.env.OODI_TEST_AGENTS;
 assert(token, 'OODI_AUTH_TOKEN is required');
 assert(agents, 'OODI_TEST_AGENTS is required (run through browser-test-stack.ts)');
 const headers = { Authorization: `Bearer ${token}` };
-
-// Keep test docs out of the user's Trash. On macOS, Finder can block on an automation prompt.
-function setAsideDocs(epic: EpicView) {
-  if (process.platform !== 'darwin' || !epic.dir) return;
-  const stack = path.dirname(agents!);
-  assert(realpathSync(epic.dir).startsWith(realpathSync(stack) + path.sep));
-  renameSync(epic.dir, path.join(stack, `deleted-epic-${epic.id}`));
-}
 
 // A repository with no remote, so tasks open no pull request.
 const parent = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-epic-test-')));
@@ -1221,7 +1213,14 @@ try {
     const actions = page.getByRole('group', { name: 'Epic actions' });
     assert.equal(await actions.getByRole('button', { name: 'New task' }).count(), 0);
     await actions.getByRole('button', { name: 'Planner' }).click();
-    await page1.locator('[data-epic-planner]:focus').waitFor();
+    const info = page1.getByRole('button', { name: 'About the planner' });
+    assert(await info.evaluate((button) => button === document.activeElement));
+    await pressKey(page, 'Tab');
+    assert(await focusMatches(page, '[data-epic-page="1"] [role="tab"]'));
+    await pressKey(page, 'Shift+Tab');
+    assert(await info.evaluate((button) => button === document.activeElement));
+    await pressKey(page, 'Shift+Tab');
+    assert(await focusMatches(page, '[data-epic-actions] [data-page-action="epic-delete"]'));
     // Selecting an open epic collapses it again, and keys skip its epics.
     await open.locator('[data-epic-row="2"]').getByText('Search').click();
     await page.waitForURL(/\/epics\/2$/);
@@ -1230,6 +1229,10 @@ try {
     await settled(page);
     assert.match(page.url(), /\/epics\/2$/);
     await page.locator('[data-epic-page="2"]').waitFor();
+    // A click on plain planner text leaves Tab at the start of the detail controls.
+    await page.locator('[data-epic-planner]').getByText('Planner', { exact: true }).click();
+    await pressKey(page, 'Tab');
+    assert(await focusMatches(page, '[data-epic-actions] [data-page-action="epic-section-docs"]'));
     await actions.getByRole('button', { name: 'New task' }).click();
     const form = page.getByRole('dialog', { name: 'New task' });
     await form.getByRole('combobox', { name: 'Epic' }).getByText('E2 Search').waitFor();
@@ -1475,7 +1478,6 @@ try {
     await page.waitForURL(/\/epics\/3$/);
     await press('d');
     await confirm.getByText('Delete E3?').waitFor();
-    setAsideDocs((await epic3())!);
     await press('y');
     await poll(async () => !(await epic3()), { message: 'never deleted' });
     await page.waitForURL(/\/epics\/2$/);
@@ -1724,7 +1726,6 @@ try {
     await press('3');
     await press('d');
     await confirm.getByText(`Delete E${id}?`).waitFor();
-    setAsideDocs((await thisEpic())!);
     await press('y');
     await poll(async () => !(await thisEpic()), { message: 'never deleted' });
     await shown.waitFor({ state: 'detached' });

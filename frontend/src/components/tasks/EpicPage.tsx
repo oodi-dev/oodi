@@ -166,7 +166,7 @@ export function EpicPage({
     const control = section?.querySelector<HTMLElement>(
       'input:not(:disabled), button[data-page-action]:not(:disabled)',
     );
-    (control ?? section)?.focus();
+    (control ?? section?.querySelector<HTMLButtonElement>('button:not(:disabled)'))?.focus();
   };
   const { groups, tab } = page;
   const progress = epicProgress(mine);
@@ -508,7 +508,7 @@ function PlannerSection({
   }
   const problem = ws?.phase === 'error' ? ws.error : state === 'stopped' ? ws?.agent?.error : null;
   return (
-    <VStack gap={2} data-epic-planner={state} tabIndex={-1}>
+    <VStack gap={2} data-epic-planner={state}>
       <HStack gap={2} vAlign="center" wrap="wrap">
         <Text type="label">Planner</Text>
         <InfoTip label="About the planner" content={PLANNER_TIP} />

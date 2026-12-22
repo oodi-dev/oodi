@@ -381,7 +381,6 @@ export function PagesView({ route, send, request }: Props) {
   // The nav is a drawer here, and the view has no status bar to open it from.
   const navDrawer = useMediaQuery(PHONE_QUERY) || isNarrow;
   const barCompact = useStore((s) => s.locationFit >= FIT.compact);
-
   // Tight, the Tasks page filters and switches its layout above the list, as on narrow screens.
   const toolbarInPage = useStore((s) => s.locationFit >= FIT.toolbar);
   const now = useNow(open);
