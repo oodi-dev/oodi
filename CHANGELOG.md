@@ -55,6 +55,9 @@ actions, saved state, and API types can change in any release.
   show Recent beside the page links. Opening the drawer no longer triggers
   footer tooltips, and page hints work after dismissing the drawer
   ([#573](https://github.com/oodi-dev/oodi/pull/573)).
+- Switching to the terminal hides the chat’s scroll button immediately.
+  Returning to chat keeps your place and the **New messages** indicator
+  ([#570](https://github.com/oodi-dev/oodi/pull/570)).
 - Retry a lost connection without reloading or losing edits. About lets you
   retry failed update checks. **Show error** includes the server config path
   when available and explains how to retry loading it

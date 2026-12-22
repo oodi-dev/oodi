@@ -109,6 +109,13 @@
 [data-chat-scroller] .astryx-chat-layout-scroll-button:not([inert]) {
   pointer-events: auto;
 }
+/* Astryx explicitly shows the pill and fades it out. Hide it with the pane
+   immediately, keeping the dock height and unread tracking intact. */
+[data-chat-pane][inert] .astryx-chat-layout-scroll-button {
+  visibility: hidden;
+  transition: none;
+  pointer-events: none;
+}
 [data-chat-has-requests] [data-chat-dock] {
   display: flex;
   flex-direction: column;
