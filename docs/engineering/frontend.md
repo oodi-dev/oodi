@@ -800,6 +800,9 @@ view. Reveal the title if a selected tile exceeds its viewport.
 
 Live agents uses `useSelectedRowInView` on the desktop sidebar or the
 narrow list above the mirrors. The session selector scrolls with the rows.
+It sets `placement="below"` so its open menu follows the trigger when a
+notification's row changes. Astryx's default overlay measures its position
+on opening and doesn't track the trigger.
 Showing a mirror or shrinking the list keeps a visible selection in view.
 Scrolling away by hand lasts through unrelated updates. `select` gets a
 constant index because other agents changing state reorder the list; a new
