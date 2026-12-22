@@ -758,6 +758,17 @@ try {
     keys = await hintsOn(page);
     assert(keys.includes('enter: go there'), `${keys}`);
     await expectTip(page, paneChip, paneNames('working'));
+    // Its row moving to another group closes the tooltip and focuses the row, which Enter then opens.
+    for (const [state, group] of [['blocked', 'attention'], ['working', 'running']] as const) {
+      await setAgent(state);
+      await page1.locator(`[data-task-group="${group}"] [data-task-row="${running.id}"]`).waitFor();
+      await settled(page);
+      await expectNoTip(page);
+      assert(await focusMatches(page, own), `${state}: focus left the row`);
+      assert((await hintsOn(page)).includes('enter: open task'), `${await hintsOn(page)}`);
+      for (let i = 0; i < 5 && !(await hasFocus(paneChip)); i++) await pressOn(page, 'ArrowRight');
+      await expectTip(page, paneChip, paneNames(state));
+    }
     // Selects that pane in its window, though the split is active.
     assert.equal(await activePane(where.window), splitPane);
     await pressOn(page, 'Enter');
@@ -822,6 +833,18 @@ try {
       const contrast = await numberContrast(row);
       assert(contrast.length === 3 && contrast.every((c) => c >= 4.5), `${scheme}: pane number contrast ${contrast}`);
     }
+    // Wrapped, a pane's tooltip covers the button below it but doesn't block the pointer's way there.
+    const wrappedChips = row.locator('[data-epic-panes] [data-epic-chip]');
+    await wrappedChips.first().hover();
+    await expectTip(page, wrappedChips.first(), 'Switch to pane 0 — Shell');
+    const [tipBox, below] = [await page.locator('[role="tooltip"]:popover-open').boundingBox(), await wrappedChips.nth(1).boundingBox()];
+    assert(tipBox && below, 'missing the tooltip or the next button');
+    const at = { x: below.x + 20, y: below.y + below.height / 2 };
+    assert(at.x > tipBox.x && at.x < tipBox.x + tipBox.width && at.y > tipBox.y && at.y < tipBox.y + tipBox.height, 'not covered');
+    await page.mouse.move(at.x, at.y);
+    await expectTip(page, wrappedChips.nth(1), (await wrappedChips.nth(1).getAttribute('aria-label'))!);
+    await page.mouse.move(0, 0);
+    await expectNoTip(page);
     // Cut short, its focus shows one tooltip with its full name.
     const longTip = `Switch to pane ${await longPane.locator('[data-epic-chip-number]').textContent()} — ${longTitle}`;
     assert(await longPane.locator('.truncate').evaluate((name) => name.scrollWidth > name.clientWidth), 'the long name fits');
@@ -833,8 +856,6 @@ try {
     await page.setViewportSize({ width: 1400, height: 900 });
     await post(`/api/sessions/${where.session}/rename`, { name: where.sessionName });
     await post(`/api/windows/${where.window}/rename`, { name: where.windowName });
-
-    await setColorScheme(page, 'dark');
 
     // After the expanded layouts: folding, a live reorder, and first taps.
     const stuckWindow = await windowOf(stuckId, 'shell_pane');

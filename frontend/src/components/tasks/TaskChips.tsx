@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Button } from '@astryxdesign/core/Button';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
@@ -63,22 +63,18 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
           hAlign="end"
           className="max-w-full min-w-0 max-md:items-start @max-2xl:items-start"
         >
-          <Button
+          <Chip
             label={workspaceChipLabel(step)}
-            tooltip={workspaceChipLabel(step)}
-            size="sm"
-            variant="secondary"
+            tooltipPlacement="above"
             href={step.route}
             as={RouterLink}
-            className="max-w-full"
             data-epic-chip={step.label}
-            data-page-action="epic-task-chip"
           >
             <span className="btm-mono">
               {step.label}
               {step.windowName && ` ${step.windowName}`}
             </span>
-          </Button>
+          </Chip>
           {panes.length > 0 && (
             <HStack
               gap={1}
@@ -98,39 +94,63 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
   );
 }
 
-function PaneButton({ pane, onGoToPane }: { pane: PaneChip; onGoToPane: (paneId: string) => void }) {
-  const label = paneChipLabel(pane);
-  // Below, since the workspace's button is above. It repeats the name, so it doesn't describe the button too.
-  const tooltip = useTooltip({ placement: 'below' });
+/** A row's button, whose name is its tooltip too. */
+function Chip({
+  label,
+  tooltipPlacement,
+  children,
+  ...button
+}: Omit<ComponentProps<typeof Button>, 'children' | 'tooltip'> & {
+  tooltipPlacement: 'above' | 'below';
+  children: ReactNode;
+  [key: `data-${string}`]: string | undefined;
+}) {
+  // It repeats the name, so it doesn't describe the button too.
+  const tooltip = useTooltip({ placement: tooltipPlacement });
   return (
     <>
       <Button
+        {...button}
         ref={tooltip.ref}
         label={label}
         size="sm"
         variant="secondary"
         className="max-w-full"
-        data-epic-chip={pane.step.label}
-        data-epic-chip-agent={pane.agent ?? undefined}
         data-page-action="epic-task-chip"
-        onClick={() => onGoToPane(pane.step.place.id as string)}
       >
-        {/* Only the name truncates. Hidden, it gets no second tooltip from Button on focus when it does. */}
-        <span className="flex min-w-0 items-center gap-1.5" aria-hidden>
-          <span className="flex shrink-0" data-epic-chip-number>
-            <PaneNumber index={pane.index} isActive={false} />
-          </span>
-          <span className="min-w-0 truncate">{pane.name}</span>
-          {pane.agent && (
-            <span className="flex shrink-0 items-center gap-1" data-epic-chip-state>
-              {/* Gray shapes; amber only while it needs you. */}
-              <StatusDot {...shapeDot(AGENT_SHAPE[pane.agent])} label={AGENT_GROUP_LABELS[pane.agent]} />
-              {AGENT_GROUP_LABELS[pane.agent].toLowerCase()}
-            </span>
-          )}
-        </span>
+        {/* Hidden, it gets no second tooltip from Button on focus when cut short. */}
+        <span aria-hidden>{children}</span>
       </Button>
-      {tooltip.renderTooltip(label)}
+      {/* It can cover the next button, so the pointer goes through it (index.css). */}
+      {tooltip.renderTooltip(<span data-epic-chip-tip>{label}</span>)}
     </>
+  );
+}
+
+function PaneButton({ pane, onGoToPane }: { pane: PaneChip; onGoToPane: (paneId: string) => void }) {
+  return (
+    <Chip
+      label={paneChipLabel(pane)}
+      // The workspace's button is above.
+      tooltipPlacement="below"
+      data-epic-chip={pane.step.label}
+      data-epic-chip-agent={pane.agent ?? undefined}
+      onClick={() => onGoToPane(pane.step.place.id as string)}
+    >
+      {/* Only the name truncates. */}
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="flex shrink-0" data-epic-chip-number>
+          <PaneNumber index={pane.index} isActive={false} />
+        </span>
+        <span className="min-w-0 truncate">{pane.name}</span>
+        {pane.agent && (
+          <span className="flex shrink-0 items-center gap-1" data-epic-chip-state>
+            {/* Gray shapes; amber only while it needs you. */}
+            <StatusDot {...shapeDot(AGENT_SHAPE[pane.agent])} label={AGENT_GROUP_LABELS[pane.agent]} />
+            {AGENT_GROUP_LABELS[pane.agent].toLowerCase()}
+          </span>
+        )}
+      </span>
+    </Chip>
   );
 }
