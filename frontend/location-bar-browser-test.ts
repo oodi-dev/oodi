@@ -781,14 +781,33 @@ try {
     const win = (await named(page, name))!.windows.at(-1)!;
     await page.goto(`${url}/s/${name}/w/${win.name}`);
     await page.getByRole('button', { name: 'Collapse sidebar' }).waitFor();
-    const title = 'a-very-long-title-for-a-busy-session';
-    await rest('POST', `/api/panes/${win.panes[0].id}/input`, { text: `printf '\\033]2;${title}\\007'`, keys: ['Enter'] });
-    await trail(page).getByRole('button', { name: new RegExp(title) }).waitFor();
-    await settled(page);
+    const setTitle = async (title: string) => {
+      await rest('POST', `/api/panes/${win.panes[0].id}/input`, { text: `printf '\\033]2;${title}\\007'`, keys: ['Enter'] });
+      await trail(page).getByRole('button', { name: new RegExp(title) }).waitFor();
+      await settled(page);
+    };
+    const checkTab = async (selector: string) => {
+      const visible = await windowTabs(page).locator(selector).evaluate((tab) => {
+        const rect = tab.getBoundingClientRect();
+        // The tab's number must be clear of both scroll arrows.
+        return tab.contains(document.elementFromPoint(rect.left + 20, rect.top + rect.height / 2));
+      });
+      assert(visible, `window tab hidden after fitting: ${selector}`);
+    };
+    await setTitle('a-very-long-title-for-a-busy-session');
     const at = await expectFits(page, 'with long session, tabs and pane');
     assert(at.widths[0] >= 64 && at.widths[1] >= 96 && at.gap >= 48, JSON.stringify(at));
-    await windowTabs(page).getByRole('button', { name: /long-name-0/ }).press('Enter');
-    await page.waitForURL(/long-name-0$/);
+    await checkTab('[aria-current="true"]');
+    await windowTabs(page).locator('[aria-current="true"]').focus();
+    await page.keyboard.press('ArrowLeft');
+    await setTitle('another-long-title-for-a-busy-session');
+    await checkTab('button:focus');
+    for (const width of [1280, 768]) {
+      await resize(width);
+      await checkTab('button:focus');
+    }
+    await page.keyboard.press('Enter');
+    await page.waitForURL(/long-name-4$/);
     await expectFits(page, 'after selecting a tab by keyboard');
   });
 

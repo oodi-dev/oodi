@@ -619,8 +619,10 @@ of each wider row so a title change or resize that still needs compact
 tools preserves focus and an open Tools menu. Page actions follow the
 store's `locationFit`, so measure each `FIT` level once they show it.
 Include tab dots and zoom marks when checking for changes to the trail.
-Plain windows scroll their tabs first, then shorten the
-session name down to 64px before shortening the pane title. The prefix
+Plain windows scroll their tabs first, leaving 112px for a long strip
+so the window number clears both arrows. After refitting, reveal the
+focused tab or, without tab focus, the selected one. Shorten the session
+name down to 64px before shortening the pane title. The prefix
 key cap keeps its room while hidden, so pressing the prefix never resizes
 the bar. Shared actions `parent` (`prefix
 Backspace`, not Up, which is `navigate-up`) and `location-menu` (`prefix >`,

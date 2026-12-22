@@ -254,6 +254,19 @@ function useFit(key: string, controls: string, lone: boolean) {
     };
   }, [lone]);
   useLayoutEffect(() => {
+    if (fit.tabs == null) return;
+    const tabs = navRef.current?.querySelector('[data-location-tabs] [aria-label="Windows"]');
+    if (!tabs) return;
+    // Measuring at natural width resets scrolling even if the same cap returns.
+    // After TabList reveals the selection, give keyboard focus priority.
+    const observer = new ResizeObserver(() => {
+      const target = tabs.querySelector('button:focus') ?? tabs.querySelector('[aria-current="true"]');
+      target?.scrollIntoView({ inline: 'start', block: 'nearest', behavior: 'instant' });
+    });
+    observer.observe(tabs);
+    return () => observer.disconnect();
+  }, [fit.tabs]);
+  useLayoutEffect(() => {
     const nav = navRef.current;
     if (!nav) return;
     // Portaled page actions follow the store one render later.
@@ -301,7 +314,8 @@ function useFit(key: string, controls: string, lone: boolean) {
     }
     const tabs = nav.querySelector('[data-location-tabs] [aria-label="Windows"]');
     if (tabs && fit.tabs == null) {
-      setState({ ...fit, tabs: Math.max(64, Math.floor(tabs.getBoundingClientRect().width - over - 1)) });
+      // Leave room for the window number between two 28px scroll arrows.
+      setState({ ...fit, tabs: Math.max(112, Math.floor(tabs.getBoundingClientRect().width - over - 1)) });
       return;
     }
     // Once tabs are at minimum width, shorten the session without losing its only label.
