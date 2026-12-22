@@ -365,6 +365,8 @@ request then goes to the dialog underneath or to the browser's history.
   their own below it. The guard renews every open modal, in order, so each
   Back asks only the topmost, however fast Backs follow each other. Don't
   suppress later `cancel` events on a timer instead: queued input runs first.
+- This needs Chromium 133, from February 2025. In 124 to 132, setting `open`
+  didn't renew the request, so a repeated Back still closes the dialog.
 - `openModals()` is the page's modal dialogs in layer order, which
   `useToastLayer` uses too.
 
