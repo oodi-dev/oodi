@@ -1903,6 +1903,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
               {searchMode !== 'off' && (
                 <FileSearch
                   fileSend={fileSend}
+                  connected={fileConnectionState === 'connected'}
                   currentPath={currentPath}
                   focusedIndex={focusedIndex}
                   onPreview={narrow ? showPreview : undefined}

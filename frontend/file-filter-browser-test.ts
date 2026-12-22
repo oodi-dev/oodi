@@ -244,7 +244,27 @@ try {
     await list.getByText('beta.txt').waitFor();
   });
 
-  await step('usable matches survive a read error and a failed query clears them', async () => {
+  await step('a deeper preview keeps readable siblings of an inaccessible folder', async () => {
+    const blocked = join(locked, 'blocked-child');
+    const readable = join(locked, 'readable-child');
+    mkdirSync(blocked);
+    mkdirSync(readable);
+    writeFileSync(join(readable, 'nested.txt'), 'nested');
+    chmodSync(blocked, 0);
+    try {
+      await focus('zz-locked');
+      await page.keyboard.press('Control+n');
+      await previewShows('nested.txt', ['Permission denied']);
+      await previewShows('blocked-child');
+      await previewShows('unlocked.txt');
+      await page.keyboard.press('Control+p');
+      await previewShows('blocked-child', ['nested.txt']);
+    } finally {
+      chmodSync(blocked, 0o700);
+    }
+  });
+
+  await step('partial matches, partial misses and invalid patterns stay distinct', async () => {
     chmodSync(locked, 0);
     await page.keyboard.press('s');
     await content.fill('gamma body');
@@ -253,17 +273,19 @@ try {
     await previewShows('gamma body');
     await expectHints(...navigation, 'enter: open at line', insert, ...contentSearch);
     await content.fill('absent');
+    await matches.getByText('No matches for “absent” in the files that could be read.').waitFor();
+    await warning.waitFor();
+    await neutral();
+    assert.doesNotMatch(await matches.innerText(), /Content search failed|No file contains|gamma/);
+    await expectHints(...contentSearch);
+    await content.fill('[');
     const failed = matches.getByText(/Content search failed/);
     await failed.waitFor();
-    await neutral();
-    assert.doesNotMatch(await matches.innerText(), /No file contains|ripgrep|exit status|gamma/);
     assert.equal(await warning.count(), 0);
-    await expectHints(...contentSearch);
+    assert.doesNotMatch(await matches.innerText(), /No matches|ripgrep|exit status|gamma/);
     chmodSync(locked, 0o700);
     await content.fill('');
     await matches.getByText('Type to search').waitFor();
-    await content.fill('[');
-    await failed.waitFor();
     await content.fill('alpha body');
     await previewShows('alpha body');
     assert.equal(await warning.count(), 0);
@@ -385,11 +407,21 @@ try {
     });
     let release: (() => void) | undefined;
     let partial = false;
+    let attempts = 0;
+    const install = 'File search needs fd (`winget install sharkdp.fd`)';
     await touch.routeWebSocket(/\/ws\/files$/, (socket) => {
       const server = socket.connectToServer();
       let heldId: string | undefined;
       socket.onMessage((message) => {
         const { id, type, payload } = JSON.parse(message.toString());
+        if (type === 'search_files' && payload.query === 'missing-fd') {
+          socket.send(JSON.stringify({ type: 'error', id, payload: { message: install } }));
+          return;
+        }
+        if (type === 'search_content' && payload.query === 'alpha body' && ++attempts === 1) {
+          void socket.close();
+          return;
+        }
         if (type === 'search_content' && payload.query === 'gamma body') heldId = id;
         server.send(message);
       });
@@ -436,6 +468,8 @@ try {
     const results = touch.getByRole('group', { name: 'Search results' });
     await results.getByText(`No files match “${longQuery}”.`).waitFor();
     assert(await results.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await input.fill('missing-fd');
+    await results.getByText(install).waitFor();
     await input.fill('');
     await input.press('Tab');
     const search = touch.getByPlaceholder('Search content…');
@@ -453,6 +487,15 @@ try {
     await results.getByText('beta body').tap();
     await touch.locator('.file-preview-content').getByText('beta body').waitFor();
     await button('Back to list').tap();
+
+    await search.fill('alpha body');
+    const disconnected = touch.getByRole('status').filter({ hasText: 'Connection lost.' });
+    await disconnected.waitFor();
+    assert.equal(await search.inputValue(), 'alpha body');
+    assert.doesNotMatch(await results.innerText(), /Content search failed|beta body/);
+    await results.getByText('alpha body').waitFor();
+    assert.equal(attempts, 2);
+    assert.equal(await disconnected.count(), 0);
     await button('Exit search').tap();
     await files.getByText('beta.txt').waitFor();
     await touch.close();

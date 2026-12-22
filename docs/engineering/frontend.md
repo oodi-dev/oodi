@@ -728,8 +728,10 @@ initial failure there is no listing to label or filter. Send Home as the
 requested path `~` so the server resolves it. Ignore late listing and preview
 replies. Clear search rows when the query, mode or root changes, including
 targets for Enter and the preview. A partial content search keeps the same
-row actions as a complete one. Keep the warning above the scroll area.
-Center misses and wrap long queries inside the column.
+row actions as a complete one. Keep the warning above the scroll area
+even when there are no matches in readable files. Center misses and wrap
+long queries inside the column. After a file socket disconnect, keep the
+query and rerun the current search on reconnect.
 
 Video and raster image previews shrink to fit the panel in split and maximized
 views while keeping their aspect ratio. Their wrappers need `min-h-0 min-w-0`

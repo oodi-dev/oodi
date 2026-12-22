@@ -385,7 +385,13 @@ async fn build_tree_node(
                 remaining_depth - 1,
                 max_items,
             ))
-            .await?;
+            .await
+            .unwrap_or(TreeNode {
+                name: entry_name,
+                is_dir: true,
+                children: None,
+                truncated: true,
+            });
             children.push(child);
         } else {
             children.push(TreeNode {

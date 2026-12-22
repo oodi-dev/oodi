@@ -8,6 +8,7 @@ import { Placeholder } from './Placeholder';
 import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
 import { clsx } from 'clsx';
 import { useFileStore } from '@/state/fileStore';
+import { FileConnectionError } from '@/hooks/useFileSocket';
 import { plainTextInput } from '@/lib/touch';
 import {
   searchFiles,
@@ -18,7 +19,16 @@ import {
   type ServerFileMessage,
 } from '@/protocol/file-messages';
 
+const toolGuidance = new Set([
+  'File search needs fd (`winget install sharkdp.fd`)',
+  'File search needs fd or find. Install fd on the server.',
+  'Content search needs ripgrep (rg) or grep. Install one on the server.',
+]);
+
+type SearchStatus = 'idle' | 'loading' | 'complete' | 'partial' | 'disconnected' | { error: string };
+
 interface FileSearchProps {
+  connected: boolean;
   fileSend: (type: string, payload: Record<string, unknown>) => Promise<ServerFileMessage>;
   currentPath: string;
   focusedIndex: number;
@@ -26,7 +36,7 @@ interface FileSearchProps {
   onPreview?: () => void;
 }
 
-export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: FileSearchProps) {
+export function FileSearch({ connected, fileSend, currentPath, focusedIndex, onPreview }: FileSearchProps) {
   const searchMode = useFileStore((s) => s.searchMode);
   const searchQuery = useFileStore((s) => s.searchQuery);
   const searchResults = useFileStore((s) => s.searchResults);
@@ -34,7 +44,7 @@ export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: F
   const store = useFileStore;
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const [status, setStatus] = useState<'idle' | 'loading' | 'complete' | 'partial' | 'failed'>('idle');
+  const [status, setStatus] = useState<SearchStatus>('idle');
 
   useEffect(() => {
     const timer = setTimeout(() => inputRef.current?.focus(), 0);
@@ -44,6 +54,10 @@ export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: F
   useLayoutEffect(() => {
     setStatus('idle');
     if (!searchQuery.trim()) return;
+    if (!connected) {
+      setStatus('disconnected');
+      return;
+    }
 
     let cancelled = false;
     const timer = setTimeout(async () => {
@@ -69,15 +83,27 @@ export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: F
           store.setState({ contentSearchResults: payload.results });
           setStatus(payload.partial ? 'partial' : 'complete');
         }
-      } catch {
-        if (!cancelled) setStatus('failed');
+      } catch (error) {
+        if (cancelled) return;
+        if (error instanceof FileConnectionError) {
+          setStatus('disconnected');
+        } else if (error instanceof Error && toolGuidance.has(error.message)) {
+          setStatus({ error: error.message });
+        } else {
+          setStatus({
+            error:
+              searchMode === 'content'
+                ? 'Content search failed. Check the search pattern or try another folder.'
+                : 'File search failed. Try another folder.',
+          });
+        }
       }
     }, 300);
     return () => {
       clearTimeout(timer);
       cancelled = true;
     };
-  }, [searchQuery, searchMode, currentPath, fileSend, store]);
+  }, [connected, searchQuery, searchMode, currentPath, fileSend, store]);
 
   const resultCount = searchMode === 'files' ? searchResults.length : contentSearchResults.length;
 
@@ -132,7 +158,12 @@ export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: F
           Partial results. Some files or folders couldn’t be read.
         </div>
       )}
-      {status === 'failed' && resultCount > 0 && (
+      {status === 'disconnected' && (
+        <div role="status" className="btm-sans flex-none px-2 py-1 text-yellow-vivid">
+          Connection lost. Search will retry after reconnecting.
+        </div>
+      )}
+      {typeof status === 'object' && resultCount > 0 && (
         <div role="status" className="btm-sans flex-none px-2 py-1 text-yellow-vivid">
           Couldn’t refresh. Showing earlier matches for this search.
         </div>
@@ -167,12 +198,9 @@ export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: F
                 focused={i === focusedIndex}
               />
             ))}
-          {status === 'failed' && !resultCount && (
-            <Placeholder isError>
-              {searchMode === 'content'
-                ? 'Content search failed. Check the search pattern or try another folder.'
-                : 'File search failed. Try another folder.'}
-            </Placeholder>
+          {typeof status === 'object' && !resultCount && <Placeholder isError>{status.error}</Placeholder>}
+          {status === 'partial' && !resultCount && (
+            <Placeholder>No matches for “{searchQuery.trim()}” in the files that could be read.</Placeholder>
           )}
           {status === 'complete' && !resultCount && (
             <Placeholder>

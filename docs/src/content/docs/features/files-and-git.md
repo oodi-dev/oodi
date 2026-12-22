@@ -57,8 +57,12 @@ and filters here, as elsewhere in oodi, ignore case unless the query has an
 uppercase letter.
 
 **Partial results** means content search couldn’t read everything. You can
-open the matches it found. If the search fails, check the search pattern
-or try a folder you can read.
+open the matches it found. If there are no matches, the message applies
+only to files that oodi could read. Check permissions before ruling out
+a match in the other files.
+
+If the connection drops, Files runs your current search again when it
+reconnects. If a search tool is missing, install it on the oodi server.
 
 ## Git mode
 

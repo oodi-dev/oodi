@@ -239,7 +239,7 @@ async fn dispatch(request: &ClientMessage, state: &FilesState) -> ServerMessage 
                         "done": true,
                     }),
                 },
-                Err(_) => error_response(id, "Search failed"),
+                Err(error) => error_response(id, error.message()),
             }
         }
         "search_content" => {
@@ -267,7 +267,7 @@ async fn dispatch(request: &ClientMessage, state: &FilesState) -> ServerMessage 
                         "done": true,
                     }),
                 },
-                Err(_) => error_response(id, "Search failed"),
+                Err(error) => error_response(id, error.message()),
             }
         }
         "git_status" => {
