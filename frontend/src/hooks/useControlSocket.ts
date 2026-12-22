@@ -14,7 +14,7 @@ import { atLeast, dismissNotification } from '../lib/notifications';
 import { DISPLAY_PREFIX } from '../state/displayPreferences';
 import { SYSTEM_LIGHT_QUERY, systemColorMode } from '../state/startupTheme';
 import { onWake, PING, resuming, watchSocket } from '../lib/liveness';
-import { outageLost, type ControlOutage } from '../lib/connectionState';
+import { outageLost, type ControlOutage, UNANSWERED } from '../lib/connectionState';
 
 let nextRequestId = 0;
 // Callers awaiting a command's result, by request id.
@@ -413,7 +413,7 @@ export function useControlSocket() {
         // A socket the suspension closed (iOS closes them while the page is
         // hidden) reconnects at once; its `close` can come after the wake.
         const resumed = established && resuming();
-        for (const { resolve } of pendingRequests.values()) resolve(resumed ? 'Reconnecting…' : 'Connection lost');
+        for (const { resolve } of pendingRequests.values()) resolve(resumed ? UNANSWERED.resumed : UNANSWERED.lost);
         pendingRequests.clear();
         if (!disposed) {
           if (established) {

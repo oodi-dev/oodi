@@ -806,6 +806,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         ctx.showDetail &&
         ctx.actions.plannerStartable &&
         ctx.actions.planner.state !== 'failed' &&
+        !ctx.actions.deleting &&
         !ctx.actions.isBusy('start_planner'),
       run: startPlanner,
     },
@@ -817,6 +818,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         ctx.showDetail &&
         ctx.actions.plannerStartable &&
         ctx.actions.planner.state === 'failed' &&
+        !ctx.actions.deleting &&
         !ctx.actions.isBusy('start_planner'),
       run: startPlanner,
     },

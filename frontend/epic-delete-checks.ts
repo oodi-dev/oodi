@@ -237,7 +237,13 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
   await row(page, a).getByText('Deleting…').waitFor();
   assert(await focusedRow(page, a), 'focus stays on the row');
   const hints = await pageHints(page);
-  assert(!hints.includes('d: delete') && !hints.includes('x: close'), `${hints}`);
+  assert(!hints.some((hint) => /^[dxp]:/.test(hint)), `${hints}`);
+  // Queued behind Delete, a planner would start in an epic that may be gone.
+  await detail(page, a).locator('[data-epic-planner] input').first().fill('/tmp');
+  assert(await detail(page, a).getByRole('button', { name: 'Start planner' }).isDisabled());
+  await row(page, a).locator('button').first().focus();
+  await pressKey(page, 'p');
+  assert(await focusedRow(page, a));
   await pressKey(page, 'd');
   await button(page, a).click({ force: true });
   await settled(page);
@@ -285,6 +291,20 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
   await expectIdle(page, a);
   assert.equal(await banners(page).count(), 0);
 
+  // In the docs editor the banner has no place, so it's a toast.
+  await button(page, a).click();
+  await prompt(page, a).getByRole('button', { name: 'Delete' }).click();
+  const editing = await take(a);
+  await detail(page, a).locator('[data-epic-actions]').getByRole('button', { name: 'Docs' }).click();
+  await detail(page, a).locator('[data-epic-doc="index.md"] [data-page-action="epic-doc-open"]').click();
+  await page.locator('[data-epic-editor]').waitFor();
+  editing.refuse(REFUSAL);
+  await expectToast(page, a);
+  await page.locator('[data-epic-editor-close]').click();
+  await expectIdle(page, a);
+  assert.equal(await banners(page).count(), 0);
+  await clearToasts(page);
+
   // A lost connection leaves the outcome open.
   await button(page, a).click();
   await prompt(page, a).getByRole('button', { name: 'Delete' }).click();
@@ -324,7 +344,7 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
   await page.waitForURL(new RegExp(`/epics/${c}$`));
   await settled(page);
   await poll(() => focusedRow(page, c), { message: 'focus goes to the neighbor' });
-  assert.deepEqual(requests, [a, a, a, a, b, b]);
+  assert.deepEqual(requests, [a, a, a, a, a, b, b]);
 
   // Phones show it in the detail and, back in the list, on the row.
   const phone = await browser.newPage({
@@ -395,7 +415,7 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
   } else console.log('SKIP pending Delete held at Trash (requires simulated macOS Trash)');
   await deleteByKey(d);
   await row(page, d).waitFor({ state: 'detached' });
-  assert.deepEqual(requests.slice(6), trash ? [d, d] : [d]);
+  assert.deepEqual(requests.slice(7), trash ? [d, d] : [d]);
   assert.deepEqual(errors, []);
   await page.close();
 }

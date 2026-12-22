@@ -3,6 +3,7 @@ import type { EpicAction, EpicView, PaneSnapshot, TaskView as Task } from '../..
 import type { ControlRequest } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import { epicStatus, epicTasks, plannerState, plannerWorkspace } from '../../lib/epics';
+import { isUnanswered } from '../../lib/connectionState';
 import { dismissNotification } from '../../lib/notifications';
 import { unfinished } from '../../lib/tasks';
 import type { ConfirmSpec } from '../../lib/pageKeys';
@@ -30,7 +31,7 @@ function refusal(id: number, action: EpicAction, message: string, failure: strin
     return { title, description: closeError(message) };
   }
   // The socket closed after Delete was sent; the server may still finish it.
-  if (action.type === 'delete' && (message === 'Connection lost' || message === 'Reconnecting…')) {
+  if (action.type === 'delete' && isUnanswered(message)) {
     return {
       title: 'No answer about deleting the epic',
       description: 'The connection was lost before the server answered. The epic may still be deleted.',
@@ -254,7 +255,7 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
     plannerStartable,
     needsRepo,
     /** Startable as it is, with a repository when it needs one. */
-    canStartPlanner: plannerStartable && !isBusy('start_planner') && (!needsRepo || !!repo.trim()),
+    canStartPlanner: plannerStartable && !deleting && !isBusy('start_planner') && (!needsRepo || !!repo.trim()),
     repo,
     setRepo: (value: string) => setForm((f) => ({ ...f, repo: value })),
     starts,

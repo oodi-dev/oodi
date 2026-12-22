@@ -684,8 +684,8 @@ A retry dismisses that toast.
 `epicActionsPending` in the store holds the epic actions awaiting a reply, so
 they stay pending while the Epics page is closed. A pending Delete shows on the
 epic's row and in its Delete button. The button uses `aria-disabled` rather than
-`isDisabled` so it keeps focus. Delete, Close, Reopen and their shortcuts wait
-for the reply. The epic goes away only when the server's list drops it. If the
+`isDisabled` so it keeps focus. Delete, Close, Reopen, starting the planner and
+their shortcuts wait for the reply. The epic goes away only when the server's list drops it. If the
 connection closes first, say the epic may still be deleted.
 
 Picking a page from a menu sends no `switch_window`. `openPlace` switches
