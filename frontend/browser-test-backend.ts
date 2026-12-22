@@ -59,6 +59,8 @@ export const INPUTS = [
   'skills/oodi/SKILL.md',
   'docs/public/openapi.json',
 ];
+/** Cargo and rustup read these even if Git ignores them. */
+const TOOL_CONFIG = ['.cargo/config', '.cargo/config.toml', 'rust-toolchain', 'rust-toolchain.toml'];
 const PLACEHOLDER = {
   path: 'frontend/dist/index.html',
   data: Buffer.from('<!doctype html><title>oodi browser tests</title>Vite serves the UI of browser tests.\n'),
@@ -255,7 +257,7 @@ async function readInputs(context: Context, env: NodeJS.ProcessEnv): Promise<Inp
     env,
   );
   const inputs: Inputs = new Map();
-  for (const name of [...new Set(listed.split('\0'))].filter(Boolean).sort()) {
+  for (const name of [...new Set([...listed.split('\0'), ...TOOL_CONFIG])].filter(Boolean).sort()) {
     const file = path.join(context.root, name);
     let stat;
     try {
@@ -453,6 +455,7 @@ async function withLock<T>(context: Context, file: string, what: string, action:
         if ((error as { code?: string }).code !== 'SQLITE_BUSY') throw error;
       }
       if (!waiting) context.log(`Backend: waiting for another build of ${what}`);
+      // SQLite's own wait would hold up signals.
       await Bun.sleep(100);
     }
     // Keeps `prune` off a lock in use.

@@ -130,6 +130,7 @@ echo "{\\"reason\\":\\"compiler-artifact\\",\\"target\\":{\\"name\\":\\"oodi\\"}
 
 const says = (backend: Backend) => spawnSync(backend.binary, ['--version'], { encoding: 'utf8' }).stdout.trim();
 async function until(condition: () => boolean) {
+  // Polls files the fake Cargo writes.
   for (const deadline = Date.now() + 10_000; !condition(); await Bun.sleep(20))
     if (Date.now() > deadline) throw new Error('timed out');
 }
@@ -186,6 +187,12 @@ unixTest('every backend input and build setting gets its own build', async () =>
     f.write(name, '# changed');
     await misses(name);
   }
+  // Git ignores this one, Cargo doesn't.
+  f.write('.gitignore', '.cargo/\ntarget/\n');
+  f.git(f.root, 'rm', '-q', '--cached', '--ignore-unmatch', '.cargo/config.toml');
+  f.write('.cargo/config.toml', '# ignored');
+  await misses('an ignored Cargo config');
+  expect(readFileSync(path.join(f.root, 'target/oodi-browser-test/src/.cargo/config.toml'), 'utf8')).toBe('# ignored');
   writeFileSync(path.join(f.dir, 'rustc-version'), 'rustc 2\n');
   await misses('the toolchain');
   await misses('flags', { RUSTFLAGS: '-C debuginfo=0' });
