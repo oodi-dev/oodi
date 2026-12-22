@@ -104,7 +104,9 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const bodyRef = useCallback((el: HTMLDivElement | null) => setScroller(el?.parentElement ?? null), []);
   useEffect(() => {
     if (!scroller) return;
-    const link = pageName && scroller.querySelector(`[data-nav-page="${pageName}"]`);
+    const pageLink = pageName ? scroller.querySelector(`[data-nav-page="${pageName}"]`) : null;
+    // A focused Recent link can move to another column on rotation.
+    const target = () => scroller.querySelector('[data-recent-item]:focus') ?? pageLink;
     // Reflow can clamp scrollTop before ResizeObserver runs. Only compare observed
     // sizes. Content below the link can change scrollHeight without a callback.
     const topHeight = () => topEl?.offsetHeight ?? 0;
@@ -114,7 +116,9 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
     let lastLayout = layout();
     let lastTop = scroller.scrollTop;
     const onScroll = () => {
-      if (!link || scroller.scrollTop === lastTop) return;
+      if (scroller.scrollTop === lastTop) return;
+      const link = target();
+      if (!link) return;
       lastTop = scroller.scrollTop;
       if (lastLayout !== layout()) {
         lastLayout = layout();
@@ -133,7 +137,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
       const pin = room >= MIN_NAV_LIST_HEIGHT + (pinTop ? 0 : PIN_HYSTERESIS);
       setPinTop(pin);
       // Wait for the account to settle. The scroller's scroll padding clears both fades.
-      if (pin === pinTop && link && followPage.current) link.scrollIntoView({ block: 'nearest' });
+      if (pin === pinTop && followPage.current) target()?.scrollIntoView({ block: 'nearest' });
       lastTop = scroller.scrollTop;
       lastLayout = layout();
     };
@@ -145,10 +149,8 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
     observer.observe(scroller);
     if (topEl) observer.observe(topEl);
     if (list) observer.observe(list);
-    if (link) {
-      scroller.addEventListener('scroll', onScroll);
-      window.addEventListener('resize', onResize);
-    }
+    scroller.addEventListener('scroll', onScroll);
+    window.addEventListener('resize', onResize);
     return () => {
       observer.disconnect();
       scroller.removeEventListener('scroll', onScroll);

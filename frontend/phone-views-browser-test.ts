@@ -511,10 +511,12 @@ try {
     await rows.last().focus();
     await settled(phone);
     assert(await hit(rows.last()), 'focused Recent link');
-    await phone.setViewportSize(PHONES[0]);
-    await settled(phone);
-    assert(await rows.last().evaluate((el) => el === document.activeElement));
-    await phone.setViewportSize(landscape);
+    for (const size of [PHONES[0], { width: 844, height: 280 }, { width: 599, height: 390 }, landscape]) {
+      await phone.setViewportSize(size);
+      await settled(phone);
+      assert(await rows.last().evaluate((el) => el === document.activeElement));
+      assert(await hit(rows.last()), `focused Recent link at ${size.width}×${size.height}`);
+    }
     await drawer.locator('[data-nav-page="tasks"]').tap();
     await phone.waitForURL(/\/tasks$/);
     await lastHint('d: delete', /Delete draft/);

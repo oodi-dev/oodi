@@ -633,7 +633,9 @@ remount the focused one; if Members goes while focused, the first item takes
 over.
 
 In `AppFrame`, changing the page, resizing the window or toggling the
-sidebar reveals the selected link. Keep following it as the account and the
+sidebar reveals the selected link. Give a focused Recent link priority
+during resize so it stays visible across drawer column changes.
+Keep following the selected link as the account and the
 status move in or out of the scroller. Scroll padding clears both fades. Scrolling
 away suspends tracking through background changes (including extra rows
 of task dots on the rail's Tasks item). Scrolling the link fully back into view resumes it.
