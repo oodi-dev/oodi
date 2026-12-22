@@ -406,6 +406,64 @@ try {
       await press('Escape');
       assert.equal(await filter.inputValue(), 'a');
     });
+
+    if (kind === 'epic') await step('epic folds survive a miss, route changes and a fully folded Tasks list', async () => {
+      for (const epic of [alpha, beta]) {
+        const response = await fetch(`${url}/api/tasks`, {
+          method: 'POST', headers,
+          body: JSON.stringify({ title: 'Plan', repo, implementer: { cli: 'claude' }, draft: true, epic }),
+        });
+        assert(response.ok, `create draft: ${response.status}`);
+      }
+      await page.setViewportSize(desktop);
+      await page.goto(`${url}/tasks`);
+      const toggle = page.locator('[data-task-group-toggle="draft"]');
+      await toggle.click();
+      await settled(page);
+      assert.equal(await page.locator('[data-task-list] [data-task-row]').count(), 0);
+      await page.goto(`${url}/epics`);
+      const row = detail.locator('[data-task-row]');
+      await row.waitFor();
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+      await toggle.click();
+      await page.locator(`[data-epic-row="${beta}"] button`).first().click();
+      await expectSelected(beta, 'Beta');
+      await row.waitFor();
+      await page.locator(`[data-epic-row="${alpha}"] button`).first().click();
+      await expectSelected(alpha, 'Alpha');
+      await settled(page);
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+      await toggle.click();
+      await row.waitFor();
+      const listColumn = page.locator('[data-page-section="list"]');
+      const width = (await listColumn.boundingBox())!.width;
+      await filter.fill('missing');
+      await page.getByRole('heading', { name: 'No epics match the filter.' }).waitFor();
+      await expectPageHints(page, [], results);
+      await toggle.click();
+      await settled(page);
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+      assert(await toggle.isVisible());
+      assert.equal(await row.count(), 0);
+      await expectSelected(alpha, 'Alpha');
+      assert.equal((await listColumn.boundingBox())!.width, width);
+      assert(await resetFilter.isVisible());
+      await page.reload();
+      await toggle.waitFor();
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+      await page.evaluate(() => Object.defineProperty(window, 'sessionStorage', {
+        get() { throw new Error('Storage unavailable'); },
+      }));
+      await toggle.click();
+      await row.waitFor();
+      await toggle.click();
+      await row.waitFor({ state: 'hidden' });
+      await page.goto(`${url}/tasks`);
+      await toggle.waitFor();
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+      await page.goto(`${url}/epics`);
+      await settled(page);
+    });
   }
 } finally {
   await browser.close();
