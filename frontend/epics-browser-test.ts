@@ -492,9 +492,20 @@ try {
     await page.getByRole('group', { name: 'Epic actions' }).getByRole('button', { name: 'New task' }).click();
     form = page.getByRole('dialog', { name: 'New task' });
     await form.waitFor();
-    // A new opening starts over, in the page's epic.
+    // The unfinished task had no epic: the page's is a choice, which keeps the title.
+    const conflict = form.locator('[data-preset-conflict]');
+    await conflict.getByRole('button', { name: 'Keep no epic' }).waitFor();
+    assert.equal(await form.getByRole('textbox', { name: 'Title' }).inputValue(), 'Left behind');
+    assert(await form.getByRole('button', { name: 'Create task' }).isDisabled());
+    await conflict.getByRole('button', { name: 'Move to E1' }).click();
     await form.getByRole('combobox', { name: 'Epic' }).getByText('E1 Storage').waitFor();
+    assert.equal(await form.getByRole('textbox', { name: 'Title' }).inputValue(), 'Left behind');
+    // Discarded, it starts over in the page's epic.
+    await form.getByRole('button', { name: 'Discard', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click();
+    await page.getByRole('alertdialog').waitFor({ state: 'hidden' });
     assert.equal(await form.getByRole('textbox', { name: 'Title' }).inputValue(), '');
+    await form.getByRole('combobox', { name: 'Epic' }).getByText('E1 Storage').waitFor();
     await page.keyboard.press('Escape');
     await form.waitFor({ state: 'hidden' });
   });

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { Layout, LayoutContent, LayoutFooter, HStack, VStack } from '@astryxdesign/core/Layout';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { TextArea } from '@astryxdesign/core/TextArea';
@@ -7,11 +7,12 @@ import { Banner } from '@astryxdesign/core/Banner';
 import type { AgentSpec, EpicView, NewEpic } from '../../generated/protocol';
 import { useStore } from '../../state/store';
 import { TASK_AGENTS } from '../../lib/agents';
+import { repoRules } from '../../lib/keptForm';
 import { defaultAgent } from '../../lib/tasks';
 import { CheckboxField } from '../FormFields';
 import { AgentFields, RepoField, useAgentModels } from './NewTaskDialog';
 import { PLANNER_STARTS_TIP, PLANNER_TIP } from './EpicPage';
-import { SubmitHint, submitKey, type NewFormProps } from './newForm';
+import { RepoConflict, SubmitHint, submitKey, useKeptForm, type NewFormProps } from './newForm';
 
 interface Props extends NewFormProps {
   /** The primary repository to start from, such as the active pane's. */
@@ -37,46 +38,50 @@ function listed(id: number): Promise<void> {
   });
 }
 
+interface Values {
+  title: string;
+  body: string;
+  repo: string;
+  planner: boolean;
+  /** The planner's agent, once chosen. */
+  selection: AgentSpec | null;
+  plannerStarts: boolean;
+}
+
+const RULES = repoRules<Values>();
+
 /** An epic: a goal, which becomes its index.md, an optional primary repository, and its planner there. */
-export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBusyChange, onCreated }: Props) {
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
-  const [repo, setRepo] = useState('');
-  const [planner, setPlanner] = useState(false);
+export function NewEpicForm({ repo: initialRepo, onBusyChange, onCreated, ...opened }: Props) {
+  const { isOpen, isActive, onDiscard } = opened;
+  const { values, baseline, pending, unfinished, rootRef, focusFirst, update, choose, discard, done } = useKeptForm({
+    ...opened,
+    preset: initialRepo || null,
+    defaults: (): Values => ({
+      title: '',
+      body: '',
+      repo: initialRepo,
+      planner: false,
+      selection: null,
+      plannerStarts: false,
+    }),
+    rules: RULES,
+  });
+  const { title, body, repo, planner, selection, plannerStarts } = values;
   const defaultCli = useStore((s) => s.config?.epics_agent ?? s.config?.chat_default_agent);
-  const [selection, setSelection] = useState<AgentSpec | null>(null);
   const preferred = TASK_AGENTS.find((agent) => agent.value === defaultCli);
   const agent = selection ?? defaultAgent(preferred?.value);
   const withPlanner = planner && repo.trim() !== '';
   const models = useAgentModels(isOpen && isActive && withPlanner, [agent.cli]);
-  const [plannerStarts, setPlannerStarts] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const titleRef = useRef<HTMLDivElement>(null);
-
-  const wasOpen = useRef(false);
-  // Before paint, so the dialog never shows the last form's values.
-  useLayoutEffect(() => {
-    if (isOpen && !wasOpen.current) {
-      setTitle('');
-      setBody('');
-      setRepo(initialRepo);
-      setPlanner(false);
-      setSelection(null);
-      setPlannerStarts(false);
-      setError(null);
-      if (isActive) requestAnimationFrame(() => titleRef.current?.querySelector('input')?.focus());
-    }
-    wasOpen.current = isOpen;
-  }, [isOpen, isActive, initialRepo]);
+  // The form started over.
+  useLayoutEffect(() => setError(null), [baseline]);
   useEffect(() => onBusyChange?.(submitting), [submitting, onBusyChange]);
 
-  const canSubmit = !submitting && title.trim() !== '';
-  const close = () => {
-    if (!submitting) onClose();
-  };
+  const canSubmit = !submitting && pending === null && title.trim() !== '';
 
   const submit = async () => {
+    if (pending !== null) focusFirst();
     if (!canSubmit) return;
     const epic: NewEpic = {
       title: title.trim(),
@@ -111,6 +116,7 @@ export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBu
       const { showToast } = useStore.getState();
       if (refused) showToast(refused, 'error', { persistent: true });
       else showToast(`Epic E${created} created: ${title.trim()}`, 'success');
+      done(values);
       onCreated(created);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -120,18 +126,19 @@ export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBu
   };
 
   return (
-    <VStack className="h-full min-h-0" onKeyDownCapture={submitKey(submit)}>
+    <VStack ref={rootRef} className="h-full min-h-0" onKeyDownCapture={submitKey(submit)}>
       <Layout
         content={
           <LayoutContent padding={4}>
             <VStack gap={4}>
-              <VStack ref={titleRef}>
+              {pending !== null && <RepoConflict kind="epic" current={repo} wanted={pending} onChoose={choose} />}
+              <VStack data-first-field>
                 <TextInput
                   label="Title"
                   isRequired
                   labelTooltip="A short name for the outcome its tasks work toward."
                   value={title}
-                  onChange={setTitle}
+                  onChange={(title) => update({ title })}
                   placeholder="Workspaces"
                 />
               </VStack>
@@ -140,12 +147,12 @@ export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBu
                 isOptional
                 labelTooltip="Becomes index.md, the first doc of the epic's shared context, which every prompt of its tasks' agents quotes. Link other docs from it."
                 value={body}
-                onChange={setBody}
+                onChange={(body) => update({ body })}
                 rows={8}
               />
               <RepoField
                 value={repo}
-                onChange={setRepo}
+                onChange={(repo) => update({ repo })}
                 label="Primary repository"
                 tooltip="Optional. Where the epic's planner will work. Its tasks may be in any repository."
                 isRequired={false}
@@ -156,19 +163,24 @@ export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBu
                   labelTooltip={`${PLANNER_TIP} Needs a primary repository.`}
                   value={withPlanner}
                   isDisabled={!repo.trim()}
-                  onChange={setPlanner}
+                  onChange={(planner) => update({ planner })}
                 />
                 {withPlanner && (
                   <CheckboxField
                     label="Planner may start tasks"
                     labelTooltip={PLANNER_STARTS_TIP}
                     value={plannerStarts}
-                    onChange={setPlannerStarts}
+                    onChange={(plannerStarts) => update({ plannerStarts })}
                   />
                 )}
               </HStack>
               {withPlanner && (
-                <AgentFields label="Planner" agent={agent} models={models[agent.cli]} onChange={setSelection} />
+                <AgentFields
+                  label="Planner"
+                  agent={agent}
+                  models={models[agent.cli]}
+                  onChange={(selection) => update({ selection })}
+                />
               )}
               {error && <Banner status="error" title="Can't create the epic" description={error} />}
             </VStack>
@@ -179,7 +191,12 @@ export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBu
             <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap" data-form-footer>
               <SubmitHint label="create epic" />
               <HStack gap={2} className="ml-auto">
-                <Button label="Cancel" variant="secondary" isDisabled={submitting} onClick={close} />
+                <Button
+                  label="Discard"
+                  variant="ghost"
+                  isDisabled={submitting || !unfinished}
+                  onClick={() => onDiscard?.(discard)}
+                />
                 <Button
                   label="Create epic"
                   variant="primary"

@@ -1,13 +1,15 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Layout, LayoutHeader, VStack } from '@astryxdesign/core/Layout';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
-import { dialogSize } from '../../lib/dialogSize';
+import { dialogSize, useAlertWidth } from '../../lib/dialogSize';
 import { layerTakesEscape } from '../../lib/layerEscape';
 import { NARROW_QUERY } from '../../lib/touch';
 import { NEW_KINDS, NEW_LABELS, type NewKind, type NewRequest } from '../../lib/newItem';
 import type { ClientMessage } from '../../protocol/messages';
+import { useStore } from '../../state/store';
 import { NewTaskForm } from './NewTaskDialog';
 import { NewEpicForm } from './NewEpicForm';
 import { NewWorkspaceForm } from './NewWorkspaceForm';
@@ -25,11 +27,29 @@ interface Props {
   onWorkspaceCreated: (id: number) => void;
 }
 
+/** Counts changes of the member this page is signed in as, which a reconnect can bring without a reload. */
+function useAccountChanges(): number {
+  const me = useStore((s) => s.teamMe);
+  const id = me && (me.id ?? 'token');
+  const [known, setKnown] = useState(id);
+  const [changes, setChanges] = useState(0);
+  if (id && id !== known) {
+    setKnown(id);
+    if (known) setChanges((n) => n + 1);
+  }
+  return changes;
+}
+
 /**
  * The one way to create tasks, epics, and workspaces: a form for each, behind
- * a switch. The forms stay mounted while it's open, so switching keeps what was typed.
+ * a switch. The forms stay mounted, open or not, so each keeps unfinished
+ * input through switching, dismissal, and navigation. Another account starts over.
  */
-export function NewDialog({ opened, onClose, request, onTaskCreated, onEpicCreated, onWorkspaceCreated }: Props) {
+export function NewDialog(props: Props) {
+  return <NewForms key={useAccountChanges()} {...props} />;
+}
+
+function NewForms({ opened, onClose, request, onTaskCreated, onEpicCreated, onWorkspaceCreated }: Props) {
   const isOpen = opened !== null;
   const [shown, setShown] = useState<NewKind>('task');
   // What it opened with, kept while it closes.
@@ -49,6 +69,9 @@ export function NewDialog({ opened, onClose, request, onTaskCreated, onEpicCreat
   const live = useRef<number | null>(null);
   useLayoutEffect(() => {
     live.current = isOpen ? session : null;
+    return () => {
+      live.current = null;
+    };
   }, [isOpen, session]);
   const narrow = useMediaQuery(NARROW_QUERY);
 
@@ -65,7 +88,12 @@ export function NewDialog({ opened, onClose, request, onTaskCreated, onEpicCreat
       });
     return { task: change('task'), epic: change('epic'), workspace: change('workspace') };
   }, []);
-  // Dismissal: Cancel, the close button, Escape.
+  // Resets a form once confirmed, in the opening that asked.
+  const [discarding, setDiscarding] = useState<{ form: NewKind; session: number; run: () => void } | null>(null);
+  const askDiscard = (form: NewKind) => (run: () => void) => setDiscarding({ form, session, run });
+  const confirming = isOpen && discarding?.session === session ? discarding : null;
+  const alertWidth = useAlertWidth();
+  // Dismissal: the close button, Escape, a click outside. The forms keep their input.
   const close = () => {
     if (busy.size === 0) onClose();
   };
@@ -98,13 +126,22 @@ export function NewDialog({ opened, onClose, request, onTaskCreated, onEpicCreat
     </VStack>
   );
 
-  return (
+  const formProps = (form: NewKind) => ({
+    isOpen,
+    opening: session,
+    isActive: shown === form,
+    isRequested: start.kind === form,
+    onBusyChange: onBusy[form],
+    onDiscard: askDiscard(form),
+  });
+
+  const dialog = (
     <Dialog
       isOpen={isOpen}
       onOpenChange={(value) => {
         if (!value) close();
       }}
-      purpose="form"
+      purpose="info"
       // A fixed height, so switching forms doesn't resize it.
       {...dialogSize('L', { fixed: true, fullscreen: narrow })}
       data-new-dialog={shown}
@@ -145,35 +182,19 @@ export function NewDialog({ opened, onClose, request, onTaskCreated, onEpicCreat
                 {panel(
                   'task',
                   <NewTaskForm
-                    isOpen={isOpen}
-                    isActive={shown === 'task'}
-                    onClose={close}
-                    onBusyChange={onBusy.task}
+                    {...formProps('task')}
                     request={request}
                     epic={start.epic ?? null}
                     fromReport={start.fromReport}
                     onDone={created.task}
                   />,
                 )}
-                {panel(
-                  'epic',
-                  <NewEpicForm
-                    isOpen={isOpen}
-                    isActive={shown === 'epic'}
-                    repo={start.repo ?? ''}
-                    onClose={close}
-                    onBusyChange={onBusy.epic}
-                    onCreated={created.epic}
-                  />,
-                )}
+                {panel('epic', <NewEpicForm {...formProps('epic')} repo={start.repo ?? ''} onCreated={created.epic} />)}
                 {panel(
                   'workspace',
                   <NewWorkspaceForm
-                    isOpen={isOpen}
-                    isActive={shown === 'workspace'}
+                    {...formProps('workspace')}
                     repo={start.repo ?? ''}
-                    onClose={close}
-                    onBusyChange={onBusy.workspace}
                     onCreated={created.workspace}
                   />,
                 )}
@@ -183,5 +204,32 @@ export function NewDialog({ opened, onClose, request, onTaskCreated, onEpicCreat
         }
       />
     </Dialog>
+  );
+  return (
+    <>
+      {dialog}
+      <AlertDialog
+        isOpen={confirming !== null}
+        onOpenChange={(open) => !open && setDiscarding(null)}
+        width={alertWidth}
+        title={`Discard this ${confirming?.form ?? shown}?`}
+        description={`What you entered in the ${TAB_LABELS[confirming?.form ?? shown]} form will be lost. The other forms stay as they are.`}
+        cancelLabel="Keep editing"
+        actionLabel="Discard"
+        onAction={() => {
+          setDiscarding(null);
+          confirming?.run();
+        }}
+        onKeyDown={(e: React.KeyboardEvent) => {
+          if (layerTakesEscape(e)) return;
+          // The pages' handler is an ancestor.
+          e.stopPropagation();
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            setDiscarding(null);
+          }
+        }}
+      />
+    </>
   );
 }
