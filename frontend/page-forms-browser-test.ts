@@ -606,6 +606,16 @@ try {
     };
     const epicPage = small.locator(`[data-epic-page="${id}"]`);
     const docs = epicPage.locator('[data-epic-doc]');
+    const dismissForm = async (kind: 'epic' | 'task') => {
+      const form = small.locator(`[data-new-form="${kind}"]`);
+      await form.waitFor();
+      // A tooltip on Close or Save as draft would take Escape.
+      await small.mouse.move(0, 0);
+      await small.locator('[role="tooltip"]:popover-open').waitFor({ state: 'detached' });
+      await pressKey(small, 'Escape');
+      await form.waitFor({ state: 'hidden' });
+      await small.locator('[data-new-dialog]').waitFor({ state: 'hidden' });
+    };
     for (const [width, side] of [
       [390, 'below'],
       [320, 'below'],
@@ -613,19 +623,13 @@ try {
     ] as const) {
       await small.setViewportSize({ width, height: 800 });
       // A fresh load, as crossing 768px moves the page in steps.
-      // Avoid tooltips on Close and Save as draft consuming Escape in the next form.
-      const dismissForm = async () => {
-        await pressKey(small, 'Escape');
-        await small.mouse.move(0, 0);
-      };
       const newEpic = small.getByRole('button', { name: 'New epic', exact: true });
       if (width === 320) {
         await small.goto(`${url}/epics`);
         const row = small.locator(`[data-epic-row="${id}"]`);
         await row.waitFor();
         await newEpic.click();
-        await small.locator('[data-new-form="epic"]').waitFor();
-        await dismissForm();
+        await dismissForm('epic');
         await row.click();
       } else {
         await small.goto(`${url}/epics/${id}`);
@@ -654,8 +658,7 @@ try {
       );
       if (width === 320) assert(new Set(bounds.map((b) => b.top)).size > 1);
       await newEpic.click();
-      await small.locator('[data-new-form="epic"]').waitFor();
-      await dismissForm();
+      await dismissForm('epic');
       await expectRepoField(epicPage.locator('[data-epic-planner]'), side, `the epic page at ${width}px`);
       for (const [binding, form] of [
         ['T', 'task'],
@@ -675,7 +678,7 @@ try {
       await epicPage.getByRole('tab', { name: /Docs/, selected: true }).waitFor();
       await create.click();
       await small.getByRole('combobox', { name: 'Epic' }).getByText(`E${id} Narrow`).waitFor();
-      await dismissForm();
+      await dismissForm('task');
       await epicPage.locator(`[data-epic-doc="${long}"]`).waitFor();
       await settled(small);
       const rows = await docs.evaluateAll((all) =>
