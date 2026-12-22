@@ -110,6 +110,7 @@ function instrument() {
         .filter((d) => d.matches(':modal'))
         .map(name)
         .sort(),
+      toast: name(document.querySelector('.astryx-toast')?.closest('dialog:modal')) ?? null,
       stranded: stranded().map(name),
       /** The dialog on top at the middle of the window. */
       top: name(document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('dialog')) ?? null,
@@ -473,7 +474,12 @@ try {
       await openNew(page);
       await field(page, 'Title').fill('Through an outage');
       await outage(cdp, '/ws/control');
+      await cdp.eval(`import('/src/lib/notifications.ts').then(({showNotification}) =>
+        showNotification({message:'Over both dialogs', level:'info'}))`);
+      await cdp.until("look().toast === 'Connection lost' && still()");
       await cdp.stays(page, ['Connection lost', 'New task'], 'Connection lost', 4);
+      await cdp.until("!document.querySelector('.astryx-toast')");
+      assert.equal((await cdp.look()).focus, 'Connection lost');
       await reconnect(page, cdp);
       const { modal, top, focus } = await cdp.look();
       assert.deepEqual({ modal, top, focus }, { modal: ['New task'], top: 'New task', focus: 'New task' });

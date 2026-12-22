@@ -693,6 +693,50 @@ try {
     return { surface, chatPane };
   };
 
+  await step('a focused bell survives small width changes and gives focus to a fitting card', async () => {
+    const page = await open();
+    const { surface } = await openChat(page, 'ask permission');
+    await surface.getByRole('button', { name: 'Allow once' }).waitFor();
+    await page.setViewportSize({ width: 1100, height: 240 });
+    await settled(page);
+    await page.evaluate(async () => {
+      const { showNotification } = await import('/src/lib/notifications.ts' as string);
+      showNotification({ message: 'Check permission', level: 'error', body: 'Check the build log and try again.' });
+    });
+    const bell = page.locator('[data-toast-summary]');
+    await bell.waitFor({ timeout: 3000 });
+    await settled(page);
+    await page.keyboard.press('F6');
+    const frames = await bell.evaluateHandle((button) => {
+      const area = document.querySelector<HTMLElement>('[data-toast-area]')!;
+      const space = () => area.style.getPropertyValue('--toast-space');
+      const initial = space();
+      const changes: string[] = [];
+      let frame = 0;
+      const check = () => {
+        if (!button.isConnected) changes.push('remounted');
+        if (document.activeElement !== button) changes.push('lost focus');
+        if (document.querySelector('[data-toast-id]')) changes.push('showed card');
+        if (space() !== initial) changes.push('changed reserved space');
+        frame = requestAnimationFrame(check);
+      };
+      check();
+      return () => {
+        cancelAnimationFrame(frame);
+        return [...new Set(changes)];
+      };
+    });
+    for (let width = 1095; width >= 1060; width -= 5) {
+      await page.setViewportSize({ width, height: 240 });
+      await settled(page);
+    }
+    assert.deepEqual(await frames.evaluate((stop) => stop()), []);
+    await page.setViewportSize({ width: 1060, height: 800 });
+    await page.locator('[data-toast-id] :focus').waitFor({ timeout: 3000 });
+    await checkChatLayout(surface, ['Allow once', 'Always allow', 'Deny']);
+    await page.close();
+  });
+
   for (const phone of [false, true]) {
     await step(`bursts clear Settings, chat and page actions on ${phone ? 'phone' : 'desktop'}`, async () => {
       const page = await open(phone);

@@ -173,11 +173,24 @@ try {
       useStore.getState().showToast('Over the dialog', 'error', { persistent: true });
     });
     const toast = page.locator('[data-toast-id]').filter({ hasText: 'Over the dialog' });
-    await toast.getByRole('button', { name: 'Dismiss notification' }).click();
+    const dismissToast = toast.getByRole('button', { name: 'Dismiss notification' });
+    await dismissToast.waitFor();
+    await settled(page);
+    const point = await dismissToast.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const x = box.left + box.width / 2,
+        y = box.top + box.height / 2;
+      return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    });
+    assert(point);
+    await page.mouse.click(point.x, point.y);
     await toast.waitFor({ state: 'detached' });
     assert(await form('task').isVisible(), 'a press on a notification');
+    assert(await dialogOf().evaluate((el) => el.matches(':modal') && el.contains(document.activeElement)));
+    assert.equal(await title.inputValue(), 'Selected by dragging');
     await page.mouse.click(20, 500);
     await hidden();
+    await focused(newTask, 'New task');
     await newTask.click();
     assert.equal(await title.inputValue(), 'Selected by dragging');
     await discard('task');
