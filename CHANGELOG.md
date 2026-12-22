@@ -26,7 +26,7 @@ actions, saved state, and API types can change in any release.
 - Find in the native editor selects the first match and shows the current
   match and total or **No matches**. The editor status and file preview
   keep the filename visible on narrow screens
-  ([T340](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A340-editor-search-filenames)).
+  ([#619](https://github.com/oodi-dev/oodi/pull/619)).
 
 - The editor and browser buttons show what covers the pane and hide it, even
   if another editor is configured. If Neovim, VS Code, or the browser doesn't

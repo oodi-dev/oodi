@@ -978,6 +978,12 @@ try {
 
   const deep = path.join(binaries, 'a-folder', 'nested', 'directory', 'path');
   mkdirSync(deep, { recursive: true });
+  const wide = 'important資料検索画面設定表';
+  writeFileSync(path.join(deep, wide), 'wide name');
+  await openBrowser(page, 'files', deep);
+  await page.locator('[data-index]').filter({ hasText: wide }).click();
+  await page.locator('.file-preview-content').getByText('wide name').waitFor();
+  await checkFilename(page.locator('.file-preview-content'), wide);
   const binary = LONG.replace('.txt', '.bin');
   writeFileSync(path.join(deep, binary), Buffer.from([0, 1]));
   writeFileSync(path.join(deep, 'huge.dat'), Buffer.alloc(11 * 1024 * 1024));
