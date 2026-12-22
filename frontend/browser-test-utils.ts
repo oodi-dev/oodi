@@ -488,9 +488,26 @@ export function trustStack(): LaunchOptions {
   return { args: [`--ignore-certificate-errors-spki-list=${pin}`] };
 }
 
+/**
+ * WebKit drops some of Vite's thousand module requests over HTTPS, so
+ * Playwright makes those; the app's own requests stay the browser's.
+ */
+export async function fetchModules(context: BrowserContext) {
+  await context.route(/^https:[/][/][^/]+[/](src|node_modules|@[^/]+)[/]/, async (route) => {
+    // Once more: on a busy machine, some of so many at once fail.
+    const response = await route
+      .fetch()
+      .catch(() => route.fetch())
+      .catch(() => undefined);
+    // The page may be gone by now.
+    await (response ? route.fulfill({ response }) : route.abort()).catch(() => {});
+  });
+}
+
 /** A new page signed in as `member` with their passkey, showing the app at `url`. */
 export async function signInAs(browser: Browser, url: string, member: TeamMember): Promise<Page> {
-  const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+  const ignoreHTTPSErrors = !!process.env.OODI_TEST_TLS;
+  const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, ignoreHTTPSErrors });
   const page = await context.newPage();
   await addAuthenticator(page, member);
   await page.goto(url);

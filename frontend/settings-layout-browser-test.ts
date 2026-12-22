@@ -1,10 +1,12 @@
-// browser-test-stack: team
+// browser-test-stack: team sso
+// For its HTTPS: WebKit on Linux keeps no `Secure` session cookie over HTTP.
 import assert from 'node:assert/strict';
 import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
-import { devices, webkit, type Locator, type Page } from 'playwright';
+import { chromium, devices, webkit, type Locator, type Page } from 'playwright';
 import {
   command,
+  fetchModules,
   hasFocus,
   launchBrowser,
   openSettingsSection,
@@ -14,6 +16,7 @@ import {
   signInAs,
   step,
   teamMembers,
+  trustStack,
 } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL!;
@@ -85,7 +88,7 @@ async function expectReachable(target: Locator, what: string) {
   await expectPressable(target, what);
 }
 
-const browser = await launchBrowser();
+const browser = await launchBrowser(chromium, trustStack());
 const touch = await launchBrowser(webkit);
 try {
   const page = await signInAs(browser, url, Ada);
@@ -297,12 +300,17 @@ try {
     ...devices['iPhone 15'],
     viewport: { width: 390, height: 844 },
     storageState: await page.context().storageState(),
+    ignoreHTTPSErrors: true,
   });
+  await fetchModules(context);
   const phone = await context.newPage();
   phone.setDefaultTimeout(10_000);
-  await phone.goto(url);
-  await phone.getByLabel('Terminal').first().waitFor({ state: 'attached' });
-  await settled(phone);
+  const load = async () => {
+    await phone.goto(url, { timeout: 30_000 });
+    await phone.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 30_000 });
+    await settled(phone);
+  };
+  await load();
   const form = settingsOf(phone);
   const phoneAlert = phone.getByRole('alertdialog');
   const tapSection = async (name: string) => {
@@ -469,9 +477,7 @@ try {
 
   await step('a short touch window keeps the shown section in view', async () => {
     await resize(1024, 560);
-    await phone.reload();
-    await phone.getByLabel('Terminal').first().waitFor({ state: 'attached' });
-    await settled(phone);
+    await load();
     const inView = async (name: string, when: string) => {
       const row = settingsSection(form, name, true);
       await row.waitFor();
