@@ -960,8 +960,8 @@ try {
   await page.waitForTimeout(5_000);
   assert.equal(await limitResumed.count(), 1, 'a canceled pause resumed');
   assert.equal(await agentState(page, claude), 'waiting');
-  // Resume now sends the prompt at once.
-  await say(page, claude, 'hit the limit');
+  // Keep the pause through all sizes so only Resume now can send the prompt.
+  await say(page, claude, 'hit the limit for manual resume');
   await pauseBanner.waitFor();
   await checkChatSizes(surface(page, claude), ['Resume now', "Don't resume"]);
   await pauseBanner.getByRole('button', { name: 'Resume now', exact: true }).click();
