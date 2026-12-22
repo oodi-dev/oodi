@@ -1798,27 +1798,32 @@ function NewButton({
   onClick: (request: NewRequest) => void;
 }) {
   const label = NEW_LABELS[kind];
-  return iconOnly ? (
-    <IconButton
+  return (
+    <Button
       label={label}
-      tooltip={label}
+      isIconOnly={iconOnly}
+      tooltip={iconOnly ? label : undefined}
       icon={<Plus />}
       variant="primary"
       size="sm"
       onClick={() => onClick({ kind })}
     />
-  ) : (
-    <Button label={label} icon={<Plus />} variant="primary" size="sm" onClick={() => onClick({ kind })} />
   );
 }
 
 /** The Sessions page's primary button: the new-session prompt. */
 function NewSessionButton({ iconOnly }: { iconOnly: boolean }) {
   const label = 'New session';
-  return iconOnly ? (
-    <IconButton label={label} tooltip={label} icon={<Plus />} variant="primary" size="sm" onClick={newSession} />
-  ) : (
-    <Button label={label} icon={<Plus />} variant="primary" size="sm" onClick={newSession} />
+  return (
+    <Button
+      label={label}
+      isIconOnly={iconOnly}
+      tooltip={iconOnly ? label : undefined}
+      icon={<Plus />}
+      variant="primary"
+      size="sm"
+      onClick={newSession}
+    />
   );
 }
 

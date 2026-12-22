@@ -226,6 +226,52 @@ function refit({ key, controls, wider }: Fit): Fit {
   return { key, controls, wider };
 }
 
+/** Follow a focused control only when changing rows removes it. */
+function useFitFocus(level: number, applied: number) {
+  const lastTool = useRef<string | null>(null);
+  const restore = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    if (applied !== level) return;
+    const focus = restore.current;
+    restore.current = null;
+    if (document.activeElement === document.body) focus?.();
+  });
+  return (actions: Element, next: number) => {
+    const active = document.activeElement;
+    if (!active) return;
+    if (actions.matches('[role="toolbar"]') && actions.contains(active)) {
+      if (next === FIT.compact) lastTool.current = active.getAttribute('aria-label');
+      restore.current = () => {
+        const label = next === FIT.compact ? 'Tools' : lastTool.current;
+        const buttons = [...actions.querySelectorAll<HTMLButtonElement>(':scope > button')];
+        (buttons.find((button) => button.getAttribute('aria-label') === label) ?? buttons[0])?.focus();
+      };
+    } else if ((level === FIT.toolbar) !== (next === FIT.toolbar)) {
+      const destination = next === FIT.toolbar ? '[data-pages-view]' : '[data-location-actions]';
+      if (active.closest('[data-page-filter]')) {
+        const input = active instanceof HTMLInputElement ? active : null;
+        const start = input?.selectionStart;
+        const end = input?.selectionEnd;
+        const direction = input?.selectionDirection;
+        restore.current = () => {
+          const filter = document.querySelector(`${destination} [data-page-filter]`);
+          const target = filter?.querySelector<HTMLElement>(input ? 'input' : 'button');
+          target?.focus();
+          if (target instanceof HTMLInputElement && start != null && end != null)
+            target.setSelectionRange(start, end, direction ?? undefined);
+        };
+      } else if (active.closest('[data-page-action="tasks-layout"]')) {
+        const value = active.getAttribute('data-value');
+        restore.current = () => {
+          document
+            .querySelector<HTMLElement>(`${destination} [data-page-action="tasks-layout"] [data-value="${value}"]`)
+            ?.focus();
+        };
+      }
+    }
+  };
+}
+
 /** Measure the uncapped trail without replacing the current controls. */
 function useFit(key: string, controls: string, lone: boolean) {
   const navRef = useRef<HTMLElement>(null);
@@ -237,6 +283,7 @@ function useFit(key: string, controls: string, lone: boolean) {
   const level = fit.wider.length;
   const applied = useStore((s) => s.locationFit);
   const setApplied = useStore((s) => s.setLocationFit);
+  const rememberFocus = useFitFocus(level, applied);
   useLayoutEffect(() => () => setApplied(0), [setApplied]);
   useLayoutEffect(() => {
     const nav = navRef.current;
@@ -289,6 +336,7 @@ function useFit(key: string, controls: string, lone: boolean) {
       // Try wider rows from their measured widths. A trial mount would close Tools.
       const wider = fit.wider.findIndex((size, i) => over + size - actionWidth <= (i === 0 ? withTitle : tagsOnly));
       if (wider !== -1) {
+        rememberFocus(actions, wider);
         setState({ key, controls, wider: fit.wider.slice(0, wider) });
         return;
       }
@@ -296,6 +344,7 @@ function useFit(key: string, controls: string, lone: boolean) {
         (level === 0 && over > withTitle) ||
         (level === FIT.compact && over > tagsOnly && actions.querySelector('[data-page-filter]'))
       ) {
+        rememberFocus(actions, level + 1);
         setState({ key, controls, wider: [...fit.wider, actionWidth] });
         return;
       }

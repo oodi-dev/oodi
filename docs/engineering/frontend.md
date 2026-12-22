@@ -619,6 +619,11 @@ of each wider row so a title change or resize that still needs compact
 tools preserves focus and an open Tools menu. Page actions follow the
 store's `locationFit`, so measure each `FIT` level once they show it.
 Include tab dots and zoom marks when checking for changes to the trail.
+When the tools do fold, move focus from the active tool to Tools and
+return it on expansion. Keep each New button mounted in both sizes.
+Follow the focused layout option or filter when the Tasks controls move,
+including the filter's text selection.
+
 Plain windows scroll their tabs first, leaving 112px for a long strip
 so the window number clears both arrows. After refitting, reveal the
 focused tab or, without tab focus, the selected one. Shorten the session

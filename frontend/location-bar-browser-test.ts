@@ -629,6 +629,32 @@ try {
     await settled(page);
     return expectFits(page, `at ${width}px`);
   };
+  await step('focus follows Tasks controls between the bar and the page', async () => {
+    await page.goto(`${url}/tasks/${taskId}`);
+    const create = bar(page).getByRole('button', { name: 'New task', exact: true });
+    const filter = page.locator('[data-page-filter] input:visible');
+    const list = page.getByRole('radiogroup', { name: 'Tasks layout' }).getByRole('radio', { name: 'List' });
+    await filter.waitFor();
+    await settled(page);
+    for (const control of [create, filter, list]) {
+      await control.focus();
+      if (control === filter) {
+        await filter.fill('Unified');
+        await filter.evaluate((input: HTMLInputElement) => input.setSelectionRange(1, 4, 'backward'));
+      }
+      for (const width of [1024, 768, 1440]) {
+        await resize(width);
+        assert(await control.evaluate((el) => el === document.activeElement), `lost ${control} at ${width}px`);
+        if (control === filter) {
+          assert.deepEqual(await filter.evaluate((input: HTMLInputElement) => [
+            !!input.closest('[data-location-actions]'), input.value, input.selectionStart, input.selectionEnd,
+            input.selectionDirection,
+          ]), [width !== 768, 'Unified', 1, 4, 'backward']);
+        }
+      }
+    }
+  });
+
   await step('compact actions before dropping the last ancestor title', async () => {
     const session = (await sessions(page)).find((s) => s.id === ws.session_id)!;
     const win = session.windows.find((w) => w.id === ws.window_id)!;
@@ -698,14 +724,18 @@ try {
     const pane_id = alpha.windows[0].panes[0].id;
     const status = `/api/panes/${alpha.windows[1].panes[0].id}/agent-status`;
     assert.equal(await tools.count(), 0);
+    const files = bar(page).getByRole('button', { name: 'File browser', exact: true });
+    await files.focus();
     await rest('POST', status, { agent: 'claude', state: 'blocked' });
     await windowTabs(page).getByRole('img', { name: 'Agent blocked' }).waitFor();
     await settled(page);
     assert.equal(await tools.count(), 1);
+    assert(await tools.evaluate((el) => el === document.activeElement), 'focus missed Tools');
     await rest('DELETE', status);
     await windowTabs(page).getByRole('img', { name: 'Agent blocked' }).waitFor({ state: 'hidden' });
     await settled(page);
     assert.equal(await tools.count(), 0, 'Tools stayed compact after the dot cleared');
+    assert(await files.evaluate((el) => el === document.activeElement), 'focus missed File browser');
     for (const zoomed of [true, false]) {
       await command(page, { type: 'zoom_pane', session_id, pane_id });
       assert.equal(await tools.count(), zoomed ? 1 : 0, `wrong fit with zoom ${zoomed}`);
