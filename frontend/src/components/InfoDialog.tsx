@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ServerInfo, UpdateStatus } from '../generated/protocol';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { dialogSize } from '../lib/dialogSize';
@@ -18,6 +19,33 @@ import { LoadingText } from './LoadingText';
 import { SystemInfoPanel } from './SystemInfoPanel';
 import { cycleTabs, enterTabPanel } from '../lib/tabKeys';
 
+type UpdateResult = UpdateStatus | { state: 'unreachable' };
+
+function isUpdateStatus(value: unknown): value is UpdateStatus {
+  if (!value || typeof value !== 'object' || !('state' in value)) return false;
+  switch (value.state) {
+    case 'disabled':
+      return true;
+    case 'error':
+      return 'message' in value && typeof value.message === 'string';
+    case 'current':
+    case 'available':
+      return (
+        'latest' in value &&
+        typeof value.latest === 'string' &&
+        value.latest.length > 0 &&
+        (value.state === 'current' ||
+          ('url' in value && typeof value.url === 'string' && value.url.startsWith('https://')))
+      );
+    default:
+      return false;
+  }
+}
+
+function checkFailed(update: UpdateResult | null) {
+  return update?.state === 'error' || update?.state === 'unreachable';
+}
+
 const INFO_TABS = ['about', 'system', 'health'] as const;
 type InfoTab = (typeof INFO_TABS)[number];
 
@@ -25,22 +53,38 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
   const [tab, setTab] = useState<InfoTab>(initialTab);
   const [info, setInfo] = useState<ServerInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [fetched, setFetched] = useState<UpdateStatus | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [checking, setChecking] = useState(true);
+  const updateLine = useRef<HTMLDivElement>(null);
   const pushed = useStore((state) => state.updateStatus);
-  // The server pushes what it last fetched; About asks again for a fresh one.
-  const update = fetched ?? pushed;
+  const [update, setUpdate] = useState<UpdateResult | null>(pushed);
   const desktopVersion = useDesktopVersion();
+
+  const showUpdate = useCallback((result: UpdateResult) => {
+    const line = updateLine.current;
+    if (
+      (!checkFailed(result) && line?.querySelector('button:focus')) ||
+      (result.state !== 'available' && line?.querySelector('a:focus'))
+    ) {
+      line.focus({ preventScroll: true });
+    }
+    setUpdate(result);
+  }, []);
+
+  // A later check in another tab can resolve a failed check here.
+  useEffect(() => {
+    if (pushed) showUpdate(pushed);
+  }, [pushed, showUpdate]);
 
   useEffect(() => {
     const controller = new AbortController();
     fetch('/api/info', { signal: controller.signal, cache: 'no-store' })
       .then(async (response) => {
-        if (!response.ok) throw new Error(`Could not load server information (${response.status}).`);
+        if (!response.ok) throw new Error();
         setInfo(await response.json());
       })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted)
-          setError(error instanceof Error ? error.message : 'Could not load server information.');
+      .catch(() => {
+        if (!controller.signal.aborted) setError('Could not load server information. Reopen About to try again.');
       });
     return () => controller.abort();
   }, []);
@@ -49,15 +93,44 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
     const controller = new AbortController();
     fetch('/api/update', { signal: controller.signal, cache: 'no-store' })
       .then(async (response) => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        setFetched(await response.json());
+        if (!response.ok) throw new Error();
+        const result: unknown = await response.json();
+        if (!isUpdateStatus(result)) throw new Error();
+        return result;
       })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted)
-          setFetched({ state: 'error', message: error instanceof Error ? error.message : String(error) });
+      .catch((): UpdateResult => ({ state: 'unreachable' }))
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        showUpdate(result);
+        setChecking(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [attempt, showUpdate]);
+
+  const updateFeedback = (
+    <div ref={updateLine} tabIndex={-1} className="wrap-anywhere">
+      <div role="status">
+        {checking && attempt > 0 ? (
+          <LoadingText isStatus={false}>Checking for updates…</LoadingText>
+        ) : update?.state === 'disabled' && attempt > 0 ? (
+          <Text>Update checks are disabled.</Text>
+        ) : (
+          <UpdateLine update={update} />
+        )}
+      </div>
+      {checkFailed(update) && (
+        <Button
+          size="sm"
+          label="Retry update check"
+          isLoading={checking}
+          onClick={() => {
+            setChecking(true);
+            setAttempt((value) => value + 1);
+          }}
+        />
+      )}
+    </div>
+  );
 
   const rows: [string, string | null][] = info
     ? [
@@ -121,7 +194,10 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
                 ) : (
                   <VStack id="info-about" role="tabpanel" aria-label="About">
                     {error ? (
-                      <Banner status="error" title={error} />
+                      <>
+                        <Banner status="error" title={error} />
+                        {updateFeedback}
+                      </>
                     ) : !info ? (
                       <LoadingText size="base">Loading server information…</LoadingText>
                     ) : (
@@ -141,7 +217,7 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
                               </Text>
                               {label === 'Version' && <VersionIcon update={update} />}
                             </HStack>
-                            {label === 'Version' && <UpdateLine update={update} />}
+                            {label === 'Version' && updateFeedback}
                           </VStack>
                         ))}
                       </VStack>
@@ -157,7 +233,7 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
   );
 }
 
-function VersionIcon({ update }: { update: UpdateStatus | null }) {
+function VersionIcon({ update }: { update: UpdateResult | null }) {
   // Decorative: the line below says the same.
   if (update?.state === 'current')
     return <Icon icon={CircleCheck} size="sm" color="success" data-update-state="current" />;
@@ -166,8 +242,13 @@ function VersionIcon({ update }: { update: UpdateStatus | null }) {
   return null;
 }
 
-function UpdateLine({ update }: { update: UpdateStatus | null }) {
-  if (!update) return <LoadingText size="base">Checking for updates…</LoadingText>;
+function UpdateLine({ update }: { update: UpdateResult | null }) {
+  if (!update)
+    return (
+      <LoadingText isStatus={false} size="base">
+        Checking for updates…
+      </LoadingText>
+    );
   switch (update.state) {
     case 'disabled':
       return null;
@@ -182,7 +263,15 @@ function UpdateLine({ update }: { update: UpdateStatus | null }) {
           </Link>
         </Text>
       );
+    case 'unreachable':
+      return (
+        <Text color="secondary">
+          oodi did not return an update status. Check your connection to the server and try again.
+        </Text>
+      );
     case 'error':
-      return <Text color="secondary">Could not check for updates: {update.message}</Text>;
+      return (
+        <Text color="secondary">oodi could not check GitHub for updates. Try again later or check the server log.</Text>
+      );
   }
 }
