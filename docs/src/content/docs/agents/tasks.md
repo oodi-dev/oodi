@@ -31,8 +31,8 @@ The list groups tasks by what they wait for:
 | Finished          | Accepted, merged, cleaned up, or canceled                                        |
 
 A task in an [epic](epics.md) shows a badge with the epic's number, such as
-`E3`, which opens the epic on the Epics page. The filter in the page's
-header matches titles, task numbers (`T12` or `12`), epics (`E3`), repositories, and
+`E3`, which opens the epic on the Epics page. The filter above the list or
+timeline matches titles, task numbers (`T12` or `12`), epics (`E3`), repositories, and
 branches.
 
 On **Needs you**, **Blocked agents outside tasks** appears below the list
@@ -615,7 +615,7 @@ first: `y` confirms, and `n`, `Esc`, or `Enter` goes back.
 | `Up`/`Down`, `j`/`k` | Select a task (on a narrow screen, move through the list without opening one); in the timeline, move between its rows. `Down` past the last finished task shown shows more |
 | `Enter` | Open the focused or selected task, moving to its details |
 | `Left`/`Right` | In the list, move between the task and its epic; `Enter` follows it |
-| `Esc` | Clear the filter; else, with a task open from the timeline or on a narrow screen, go back |
+| `Esc` | Clear the visible filter or go back from a timeline or phone detail |
 | `/` | Filter the list |
 | `Down`, `Enter`, `Tab` in the filter | Go to the results, keeping the filter |
 | `n` | New task |
@@ -658,7 +658,7 @@ allows:
 | --- | --- |
 | `i` | Focus the agent's terminal or chat, to type to it |
 | `Esc` `Esc` | Back from the agent to the details, when pressed quickly; the first `Esc` still reaches the agent |
-| `Esc` | Clear the filter; else back to the task's row in the list, or to the timeline |
+| `Esc` | Clear the visible filter or return to the list or timeline |
 | `R` | Restart the step (asks first) |
 | `f` | Mark the step done |
 | `p` | Remind the agent to report |

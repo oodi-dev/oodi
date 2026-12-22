@@ -248,19 +248,7 @@ function useFitFocus(level: number, applied: number) {
       };
     } else if ((level === FIT.toolbar) !== (next === FIT.toolbar)) {
       const destination = next === FIT.toolbar ? '[data-pages-view]' : '[data-location-actions]';
-      if (active.closest('[data-page-filter]')) {
-        const input = active instanceof HTMLInputElement ? active : null;
-        const start = input?.selectionStart;
-        const end = input?.selectionEnd;
-        const direction = input?.selectionDirection;
-        restore.current = () => {
-          const filter = document.querySelector(`${destination} [data-page-filter]`);
-          const target = filter?.querySelector<HTMLElement>(input ? 'input' : 'button');
-          target?.focus();
-          if (target instanceof HTMLInputElement && start != null && end != null)
-            target.setSelectionRange(start, end, direction ?? undefined);
-        };
-      } else if (active.closest('[data-page-action="tasks-layout"]')) {
+      if (active.closest('[data-page-action="tasks-layout"]')) {
         const value = active.getAttribute('data-value');
         restore.current = () => {
           document
@@ -342,7 +330,7 @@ function useFit(key: string, controls: string, lone: boolean) {
       }
       if (
         (level === 0 && over > withTitle) ||
-        (level === FIT.compact && over > tagsOnly && actions.querySelector('[data-page-filter]'))
+        (level === FIT.compact && over > tagsOnly && actions.querySelector('[data-page-action="tasks-layout"]'))
       ) {
         rememberFocus(actions, level + 1);
         setState({ key, controls, wider: [...fit.wider, actionWidth] });

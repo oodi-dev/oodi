@@ -163,12 +163,13 @@ async function checkFocusRing(control: Locator, name: string) {
   assert(ring.width > 0 && ring.extent <= Math.min(ring.above, ring.below), `${name}: ${JSON.stringify(ring)}`);
 }
 
-async function checkTaskControls(page: Page, compact: boolean) {
+async function checkTaskControls(page: Page) {
   const actions = bar(page).locator('[data-location-actions]');
-  const filter = actions.locator('[data-page-filter]');
+  const filter = page.locator('[data-page-filter]');
+  assert.equal(await actions.locator('[data-page-filter]').count(), 0);
   const layout = actions.getByRole('radiogroup', { name: 'Tasks layout' });
   const create = actions.getByRole('button', { name: 'New task', exact: true });
-  for (const control of [filter, layout, create]) {
+  for (const control of [layout, create]) {
     const box = await control.evaluate((el) => {
       const bar = el.closest('[data-location-bar]')!.getBoundingClientRect();
       const rect = el.getBoundingClientRect();
@@ -176,8 +177,8 @@ async function checkTaskControls(page: Page, compact: boolean) {
     });
     assert.deepEqual(box, [4, 28, 4], String(control));
   }
-  assert.equal((await filter.boundingBox())!.width, compact ? 176 : 256);
-  assert.equal((await create.boundingBox())!.width === 28, compact);
+
+  assert((await create.boundingBox())!.width > 28);
   await filter.locator('input').fill('Unified');
   for (const name of ['Timeline', 'List']) {
     const radio = layout.getByRole('radio', { name, exact: true });
@@ -186,7 +187,7 @@ async function checkTaskControls(page: Page, compact: boolean) {
     assert(await radio.isChecked());
     assert.equal(await filter.locator('input').inputValue(), 'Unified');
   }
-  await checkFocusRing(create, compact ? 'compact-actions' : 'full-actions');
+  await checkFocusRing(create, 'full-actions');
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'New task' });
   await dialog.waitFor();
@@ -441,7 +442,7 @@ try {
     assert.equal(await tasks.getAttribute('aria-haspopup'), null);
     await checkFocusRing(tasks, 'page-link-focus');
     await checkFocusRing(trail(page).locator(`[data-location-crumb="task:${frame.id}"] button`), 'task-focus');
-    const filter = bar(page).locator('[data-page-filter] input');
+    const filter = page.locator('[data-page-filter] input');
     await filter.fill('Unified');
     await tasks.press('Enter');
     await page.waitForURL(/\/tasks$/);
@@ -518,11 +519,11 @@ try {
     assert.equal(made!.epic, epic.id);
   });
 
-  await step("Escape in the bar's Tasks filter goes to the page", async () => {
+  await step("Escape in the Tasks filter goes to the page", async () => {
     const [task] = await store<{ id: number }[]>(page, 'tasks');
     for (const path of [`/tasks/${task.id}`, '/needs-you']) {
       await page.goto(`${url}${path}`);
-      const filter = bar(page).locator('[data-page-filter] input');
+      const filter = page.locator('[data-page-filter] input');
       await filter.waitFor();
       const inFilter = () => filter.evaluate((el) => el === document.activeElement);
       await page.locator('[data-pages-view]').focus();
@@ -660,11 +661,15 @@ try {
       for (const width of [1024, 768, 1440]) {
         await resize(width);
         assert(await control.evaluate((el) => el === document.activeElement), `lost ${control} at ${width}px`);
+        if (control === create && width === 768) {
+          assert.equal((await create.boundingBox())!.width, 28);
+          await checkFocusRing(create, 'compact-actions');
+        }
         if (control === filter) {
           assert.deepEqual(await filter.evaluate((input: HTMLInputElement) => [
             !!input.closest('[data-location-actions]'), input.value, input.selectionStart, input.selectionEnd,
             input.selectionDirection,
-          ]), [width !== 768, 'Unified', 1, 4, 'backward']);
+          ]), [false, 'Unified', 1, 4, 'backward']);
         }
       }
     }
@@ -691,7 +696,7 @@ try {
       assert.deepEqual(await active.evaluate((input: HTMLInputElement) => [
         !!input.closest('[data-location-actions]'), input.value, input.selectionStart, input.selectionEnd,
         input.selectionDirection,
-      ]), [target === 1440, 'zzz', 0, 2, 'backward']);
+      ]), [false, 'zzz', 0, 2, 'backward']);
     }
     await expectPageHints(page, ['tab: next control'], ['tab: results']);
     await page.keyboard.press('Escape');
@@ -701,6 +706,7 @@ try {
       await page.setViewportSize({ width: target, height: 800 });
       await settled(page);
       assert(await timeline.evaluate((el) => el === document.activeElement));
+      assert.equal(await timeline.evaluate((el) => !!el.closest('[data-location-actions]')), target === 1440);
     }
     await page.getByRole('radio', { name: 'List', exact: true }).click();
     await page.locator('[data-task-list]').waitFor();
@@ -820,7 +826,7 @@ try {
           await page.setViewportSize({ width, height: 800 });
           await settled(page);
           if (path === '/tasks' && (width === 1440 || width === 768)) {
-            await checkTaskControls(page, width === 768 && expanded);
+            await checkTaskControls(page);
             await page.locator('[data-pages-view]').focus();
             await settled(page);
           }
@@ -836,7 +842,7 @@ try {
           } else if (path === `/tasks/${taskId}` && expanded) {
             const filter = page.locator('[data-page-filter] input:visible');
             await filter.waitFor();
-            assert.equal(await filter.evaluate((el) => !!el.closest('[data-location-actions]')), width >= 1024, where);
+            assert.equal(await filter.evaluate((el) => !!el.closest('[data-task-list]')), true, where);
             if (width === 1280) assert(before.widths[0] >= 64, where);
           } else if (path === `/s/${proj.name}/w/${win.name}`) {
             await trail(page).getByRole('button', { name: workspaceTitle }).waitFor();

@@ -2261,8 +2261,7 @@ try {
   });
   assert(draft.ok, await draft.text());
   const pagesView = page.locator('[data-pages-view]');
-  // Wide, the filter sits in the location bar.
-  const filterInput = page.locator(':is([data-pages-view], [data-location-actions]) [data-page-filter] input');
+  const filterInput = pagesView.locator('[data-page-filter] input');
   // Focus matches `selector`; else, where it is.
   const focusOn = (selector: string, step: string) =>
     waitForAsync(page, (selector) => !!document.activeElement?.matches(selector), selector, 5000).catch(async () => {

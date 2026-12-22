@@ -26,6 +26,14 @@ const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: narrow });
 const press = (key: string) => pressKey(page, key);
 const filter = page.locator('[data-page-filter] input');
+const checkColumn = async () => {
+  assert.equal(await filter.count(), 1);
+  assert.deepEqual(await page.locator('[data-page-filter]').evaluate((el) => {
+    const field = el.getBoundingClientRect();
+    const column = el.closest('[data-page-section="list"]')!.getBoundingClientRect();
+    return [column.width, field.left - column.left, field.top - column.top, field.width, field.height];
+  }), [320, 16, 16, 287, 28]);
+};
 const resetFilter = page.getByRole('button', { name: 'Clear filter', exact: true });
 const clearMiss = async (message: string) => {
   await page.getByRole('heading', { name: message }).waitFor();
@@ -93,10 +101,10 @@ try {
     assert(await focusMatches(page, '[data-pages-view]'));
   };
 
-  await step('Escape works when resizing removes the focused empty detail', async () => {
+  await step('Escape works after resizing the focused empty list', async () => {
     await page.setViewportSize(desktop);
     await filter.fill('zzzz');
-    await detail.focus();
+    await page.locator('[data-task-list]').focus();
     await page.setViewportSize(phone);
     await settled(page);
     await escapeEmptyFilter();
@@ -218,6 +226,31 @@ try {
     await settled(page);
   });
 
+  await step('desktop Tasks keeps the filter column through a miss and recovery', async () => {
+    await page.setViewportSize(desktop);
+    await detail.waitFor();
+    await settled(page);
+    await checkColumn();
+    await filter.fill('Other');
+    await settled(page);
+    await checkColumn();
+    await filter.fill('missing');
+    await detail.getByRole('button', { name: 'Clear filter', exact: true }).waitFor();
+    await checkColumn();
+    await clearMiss('No tasks match the filter.');
+    await checkColumn();
+    await page.getByRole('radio', { name: 'Timeline', exact: true }).click();
+    await page.locator('[data-task-timeline-all]').waitFor();
+    await settled(page);
+    assert.deepEqual(await page.locator('[data-page-filter]').evaluate((el) => {
+      const section = el.closest('[data-page-section="timeline"]')!;
+      const timeline = section.querySelector('[data-task-timeline-all]')!.getBoundingClientRect();
+      const field = el.getBoundingClientRect();
+      return [timeline.top - field.bottom, timeline.left - field.left, timeline.right - field.right];
+    }), [12, 0, 0]);
+    await page.getByRole('radio', { name: 'List', exact: true }).click();
+  });
+
   await step('folding every group keeps the desktop Tasks column', async () => {
     await page.setViewportSize(desktop);
     await detail.waitFor();
@@ -248,8 +281,12 @@ try {
     await nav.click();
     const agent = page.locator('[data-blocked-agent] button');
     await agent.waitFor();
+    await settled(page);
+    const field = page.locator('[data-task-list] [data-page-filter]');
+    const width = (await field.boundingBox())!.width;
     await filter.fill('absent');
     await resetFilter.waitFor();
+    assert.equal((await field.boundingBox())!.width, width);
     assert.equal(await nav.getAttribute('aria-label'), 'Needs you, 1');
     await clearMiss('No tasks or agents match the filter.');
     await filter.fill('approve');
@@ -358,6 +395,7 @@ try {
       await settled(page);
       // The input itself makes room for its clear button when the query is nonempty.
       const field = page.locator('[data-page-filter]');
+      await checkColumn();
       const width = (await field.boundingBox())!.width;
       await filter.fill('a');
       await settled(page);
