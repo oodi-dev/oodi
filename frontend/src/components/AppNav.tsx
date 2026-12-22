@@ -1,16 +1,25 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, type MouseEvent, type Ref } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { SideNavItem, SideNavSection, useSideNavCollapse } from '@astryxdesign/core/SideNav';
+import { IconButton } from '@astryxdesign/core/IconButton';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Badge } from '@astryxdesign/core/Badge';
-import { Text } from '@astryxdesign/core/Text';
+import { Text, useTruncation } from '@astryxdesign/core/Text';
+import {
+  DropdownMenu,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  type DropdownMenuItemProps,
+} from '@astryxdesign/core/DropdownMenu';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import {
   ChartColumn,
+  Check,
   CircleAlert,
   Command,
   FolderGit2,
+  History,
   Layers,
   ListTodo,
   MonitorPlay,
@@ -21,7 +30,15 @@ import {
 import { useStore } from '../state/store';
 import { needsYouItems } from '../lib/needsYou';
 import { unfinished } from '../lib/epics';
-import { currentPlaces, navPlaces, recentPlaces, recentRows, useRecentItems, type RecentRow } from '../lib/recent';
+import {
+  currentPlaces,
+  navPlaces,
+  recentPlaces,
+  recentRows,
+  recentWindowName,
+  useRecentItems,
+  type RecentRow,
+} from '../lib/recent';
 import { ladderOf, samePlace } from '../lib/ladder';
 import { openPlace } from '../lib/openPlace';
 import { PAGE_TITLES, pageNavPath, type PageRoute, type PageName } from '../lib/views';
@@ -143,43 +160,63 @@ export function AppNav({
   );
 }
 
-/** The label column's width in `ch`, the font being mono; longer labels are cut, their rows' names whole. */
-const LABEL_MIN = 4;
-const LABEL_MAX = 9;
-/** Characters a rail tag fits. */
-const RAIL_TAG = 5;
-
-/**
- * A label cut to `max` characters, keeping a pane's number (`:task-….1`) so a window's panes
- * stay apart; on the rail a pane too long for a tag is its number alone (`.1`), as the location
- * bar shows it.
- */
-function shortLabel(row: RecentRow, max: number, rail: boolean) {
-  const label = row.label ?? '';
-  if (label.length <= max) return label;
-  if (row.place.kind !== 'pane') return `${label.slice(0, max - 1)}…`;
-  const number = label.slice(label.lastIndexOf('.'));
-  return rail ? number : `${label.slice(0, Math.max(1, max - number.length - 1))}…${number}`;
+/** Give the pane number its own space outside the truncating window name. */
+function WindowLabel({ row, nameRef, inline }: { row: RecentRow; nameRef?: Ref<HTMLSpanElement>; inline?: boolean }) {
+  const name = recentWindowName(row);
+  const prefix = row.sharedPrefix ?? name;
+  const label = (
+    <span className={`btm-mono flex min-w-0 text-primary ${inline ? 'max-w-[65%] shrink-0' : ''}`} data-recent-tag>
+      <span className="flex min-w-0">
+        <span ref={nameRef} className="truncate">
+          {prefix}
+        </span>
+        {row.sharedPrefix && (
+          <span className="max-w-[calc(100%-5ch)] shrink-0 truncate" data-recent-distinct>
+            {name.slice(prefix.length)}
+          </span>
+        )}
+      </span>
+      {row.place.kind === 'pane' && (
+        <span className="shrink-0" data-recent-pane>
+          {row.title.slice(name.length)}
+        </span>
+      )}
+    </span>
+  );
+  return inline ? (
+    <Tooltip content={row.title} placement="end" hasHoverIndication={false}>
+      {label}
+    </Tooltip>
+  ) : (
+    label
+  );
 }
 
-/** A row's label, whole on hover where it's cut (the rail's tooltip names the row already). */
-function RecentTag({ label, shown, rail }: { label: string; shown: string; rail: boolean }) {
-  const tag = <span data-recent-tag>{shown}</span>;
-  return shown === label || rail ? (
-    tag
-  ) : (
-    <Tooltip content={label} placement="end" hasHoverIndication={false}>
-      {tag}
+function WindowMenuItem({ row, ...props }: { row: RecentRow } & Omit<DropdownMenuItemProps, 'label'>) {
+  const name = useTruncation({ maxLines: 1 });
+  const context = useTruncation({ maxLines: 1 });
+  return (
+    <Tooltip
+      content={`${row.title} — ${row.context}`}
+      placement="end"
+      isEnabled={name.isTruncated || context.isTruncated}
+      touchTrigger="none"
+      hasHoverIndication={false}
+    >
+      <DropdownMenuItem
+        {...props}
+        label={<WindowLabel row={row} nameRef={name.ref} />}
+        description={
+          <span ref={context.ref} className="btm-mono block truncate">
+            {row.context}
+          </span>
+        }
+      />
     </Tooltip>
   );
 }
 
-/**
- * The places this browser visited last, at every level, without those that are gone: the current
- * one included and selected. Rows are a mono kind label and title, without a state dot (their
- * names end with the state); on the rail, the labels alone, as small tags under the page icons,
- * named on hover.
- */
+/** The inline list and rail menu share the same places, with the current one selected. */
 function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: () => void }) {
   const items = useRecentItems();
   const epics = useStore((s) => s.epics);
@@ -196,50 +233,120 @@ function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: 
     const data = { epics, tasks, workspaces, sessions: allSessions, agentPanes, memberNames };
     return { rows: recentRows(nav.places, ladder, data), selected: nav.selected };
   }, [items, ladder, pathname, epics, tasks, workspaces, allSessions, agentPanes, memberNames]);
+  // Removing a focused place can strand the keyboard on the document body.
+  const menuFocus = useRef<{ menu: HTMLElement; item: HTMLElement; index: number } | null>(null);
+  useLayoutEffect(() => {
+    const focus = menuFocus.current;
+    if (!focus || document.activeElement !== document.body || !focus.menu.checkVisibility()) return;
+    const items = focus.menu.querySelectorAll<HTMLElement>('[data-recent-item]');
+    const next = focus.item.isConnected ? focus.item : items[Math.min(focus.index, items.length - 1)];
+    next?.focus();
+  }, [rows]);
   if (rows.length === 0) return null;
-  const column = Math.min(LABEL_MAX, Math.max(LABEL_MIN, ...rows.map((row) => row.label?.length ?? 0)));
-  return (
-    <SideNavSection title="Recent">
-      {rows.map((row) => (
-        <SideNavItem
+  // Align the short IDs independently of window names.
+  const column = Math.min(9, Math.max(4, ...rows.map((row) => row.label?.length ?? 0)));
+  const links = rows.map((row) => {
+    const current = !!selected && samePlace(selected, row.place);
+    const link = {
+      'aria-label': row.name,
+      'data-recent-item': row.key,
+      href: row.route,
+      onClick: (e: MouseEvent) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        closeSurfaces();
+        e.preventDefault();
+        const send = useStore.getState().controlSendFn;
+        if (send) openPlace(ladder, row, send, navigate);
+        else navigate(row.route);
+      },
+    };
+    const menuItem = {
+      ...link,
+      'aria-current': current ? ('page' as const) : undefined,
+      endContent: current && <Icon icon={Check} size="sm" />,
+    };
+    if (rail && row.context) return <WindowMenuItem key={row.key} row={row} {...menuItem} />;
+    const tag = row.context ? (
+      <WindowLabel row={row} inline />
+    ) : (
+      <Text
+        type="supporting"
+        color="secondary"
+        maxLines={1}
+        className="btm-mono shrink-0"
+        style={{ width: `${column}ch` }}
+        data-recent-column
+      >
+        {row.label ?? <Icon icon={Terminal} size="sm" color="secondary" />}
+      </Text>
+    );
+    const session = row.place.kind === 'session' && (
+      <Text type="supporting" color="secondary" className="btm-sans shrink-0">
+        session
+      </Text>
+    );
+    if (rail) {
+      return (
+        <DropdownMenuItem
           key={row.key}
-          // The rail's tooltip names it.
-          label={rail ? [row.label, row.title].filter(Boolean).join(' ') : row.title}
-          aria-label={row.name}
-          data-recent-item={row.key}
-          className={row.mono && !rail ? 'btm-mono' : undefined}
-          icon={
-            // Mono, so on the nav one column as wide as the longest label lines titles up.
-            <Text
-              type="supporting"
-              size={rail ? 'xsm' : undefined}
-              color={rail ? 'inherit' : 'secondary'}
-              maxLines={1}
-              hasTruncateTooltip={false}
-              className="btm-mono max-w-full shrink-0"
-              style={rail ? undefined : { width: `${column}ch` }}
-              data-recent-column
-            >
-              {row.label ? (
-                <RecentTag label={row.label} shown={shortLabel(row, rail ? RAIL_TAG : column, rail)} rail={rail} />
-              ) : (
-                <Icon icon={Terminal} size="sm" color={rail ? 'inherit' : 'secondary'} />
-              )}
-            </Text>
+          {...menuItem}
+          label={
+            <HStack gap={2} vAlign="center" className="min-w-0">
+              {tag}
+              <Text type="inherit" maxLines={1} className={row.mono ? 'btm-mono' : undefined}>
+                {row.title}
+              </Text>
+              {session}
+            </HStack>
           }
-          href={row.route}
-          as={RouterLink}
-          isSelected={!!selected && samePlace(selected, row.place)}
-          onClick={(e) => {
-            closeSurfaces();
-            const send = useStore.getState().controlSendFn;
-            if (!send || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-            // A window's URL doesn't switch a shown session's window, nor select a pane.
-            e.preventDefault();
-            openPlace(ladder, row, send, navigate);
-          }}
         />
-      ))}
+      );
+    }
+    return (
+      <SideNavItem
+        key={row.key}
+        {...link}
+        as={RouterLink}
+        isSelected={current}
+        icon={tag}
+        label={row.context ?? row.title}
+        className={row.context ? 'btm-mono text-secondary' : row.mono ? 'btm-mono' : undefined}
+        endContent={session}
+      />
+    );
+  });
+  return (
+    <SideNavSection title="Recent" isHeaderHidden={rail}>
+      {rail ? (
+        <DropdownMenu
+          placement="end"
+          alignment="center"
+          onFocus={(event) => {
+            const index = rows.findIndex((row) => row.key === event.target.dataset.recentItem);
+            menuFocus.current = index < 0 ? null : { menu: event.currentTarget, item: event.target, index };
+          }}
+          onOpenChange={(open) => {
+            if (!open) menuFocus.current = null;
+          }}
+          menuWidth={320}
+          menuMaxHeight={480}
+          className="w-80"
+          renderTrigger={(props) => (
+            <IconButton
+              {...props}
+              variant="ghost"
+              label="Recent"
+              tooltip={props['aria-expanded'] ? undefined : 'Recent'}
+              icon={<History />}
+              data-nav-recent
+            />
+          )}
+        >
+          <DropdownMenuGroup title="Recent">{links}</DropdownMenuGroup>
+        </DropdownMenu>
+      ) : (
+        links
+      )}
     </SideNavSection>
   );
 }

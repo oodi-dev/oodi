@@ -4,8 +4,14 @@ sidebar:
   order: 1
 ---
 
-Browse files or manage Git from the active pane's directory. The dialog
+Browse files or manage Git from the active pane's directory. The desktop
 footer lists the available keys.
+
+On touch screens, tap **Filter** to narrow the list. In Files, **Search**
+finds names or contents below the current directory. Tap a file to preview
+it and use the actions at the bottom. Tap **More** for additional actions,
+including **Copy path** and **Insert path**. Tap the three dots beside a
+folder to act on it without opening it.
 
 <oodi-demo name="files" label="Demo: the file browser's filter, file search, and content search, then Git mode"></oodi-demo>
 

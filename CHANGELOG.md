@@ -16,10 +16,19 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- On touch screens, **Files** and **Git** have larger rows and show actions
+  for the selected item. Tap **Filter** to narrow the list or **Search** in
+  Files to find names and contents. Keyboard navigation resumes when you
+  finish or cancel a rename
+  ([#559](https://github.com/oodi-dev/oodi/pull/559)).
 - Page titles are now headings. On a detail page, click the page name to
   return to the filtered list. Only the last step's menu shows the shortcut
   for **Up a level**. Desktop page controls have more room above and below
   ([#553](https://github.com/oodi-dev/oodi/pull/553)).
+- Open **Recent** on the collapsed sidebar to see the same seven places
+  as in the expanded sidebar and phone drawer. Window names come first,
+  pane numbers stay visible, and whole sessions are labeled
+  ([#555](https://github.com/oodi-dev/oodi/pull/555)).
 - **Sessions** cards keep names and live previews aligned even with many
   windows. Click **+N** or press `+` to choose from the remaining windows.
   Arrow keys bring the selected window into the row. After you kill a
@@ -32,9 +41,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
-- Hover a draft image or focus its Remove button to read the filename
-  beside the previews without covering chat permission buttons
-  ([#563](https://github.com/oodi-dev/oodi/pull/563)).
+- Sign-in and pairing pages fit narrow screens and explain how to replace unusable
+  links. Spent team invites are caught before you enter your name and email
+  ([#560](https://github.com/oodi-dev/oodi/pull/560)).
 - Notifications and **Dismiss all** stay clear of dialog controls, page
   actions, the chat composer and the phone dock. Use **+N more** to review
   waiting notifications, including errors, without dismissing any
@@ -45,6 +54,9 @@ actions, saved state, and API types can change in any release.
   The message controls stay on the right and leave more room for the
   transcript and **Resume**
   ([#556](https://github.com/oodi-dev/oodi/pull/556)).
+- Hover a draft image or focus its Remove button to read the filename
+  beside the previews without covering chat permission buttons
+  ([#563](https://github.com/oodi-dev/oodi/pull/563)).
 - Tasks show pending agent requests alongside report readiness. **Go to agent**
   takes you to the request, and **Accept** asks before closing it unanswered
   ([#552](https://github.com/oodi-dev/oodi/pull/552)).
