@@ -39,8 +39,10 @@ export interface Step {
   place: Place;
   /** Monochrome kind tag: `E38`, `T264`, `W280`, `:dev`, `:dev.1`; a session's name. */
   label: string;
-  /** Its title; `oodi:task-264` for a workspace's window, the session for a window or pane; empty for a session. */
+  /** The display title, empty for sessions and panes without a distinct title. */
   title: string;
+  /** A workspace's live session and window. */
+  windowName?: string;
   /** Whether the title is an identifier, shown in mono. */
   mono: boolean;
   route: string;
@@ -49,6 +51,9 @@ export interface Step {
   /** A pane running a coding agent. */
   agent?: boolean;
 }
+
+/** Workspace context omitted when already used as its title. */
+export const windowContext = (step: Step) => (step.windowName !== step.title ? step.windowName : undefined);
 
 /** The list page a first step goes up to. */
 export type ListPage = 'epics' | 'tasks' | 'workspaces' | 'sessions';
@@ -190,11 +195,14 @@ export function createLadder({ epics, tasks, workspaces, allSessions, agentPanes
   });
   const wsStep = (ws: Workspace): Step => {
     const at = wsWindow(ws);
+    const windowName = at && `${at.session.name}:${at.win.name}`;
+    const named = !!ws.title.trim();
     return {
       place: { kind: 'workspace', id: ws.id },
       label: `W${ws.id}`,
-      title: at ? `${at.session.name}:${at.win.name}` : ws.title,
-      mono: !!at,
+      title: named ? ws.title : windowName || ws.branch || ws.repo_name || 'Workspace',
+      windowName,
+      mono: !named && !!(windowName || ws.branch || ws.repo_name),
       route: at ? windowRoute(at.session, at.win) : workspacePath(ws.id),
     };
   };
@@ -217,14 +225,17 @@ export function createLadder({ epics, tasks, workspaces, allSessions, agentPanes
     mono: true,
     route: windowRoute(session, win),
   });
-  const paneStep = ({ session, win, pane, index }: PaneAt): Step => ({
-    place: { kind: 'pane', id: pane.id },
-    label: `:${win.name}.${index}`,
-    title: pane.title || (pane.cwd ? basename(pane.cwd) : ''),
-    mono: true,
-    route: windowRoute(session, win),
-    agent: agentPanes.has(pane.id),
-  });
+  const paneStep = ({ session, win, pane, index }: PaneAt): Step => {
+    const title = pane.title || (pane.cwd ? basename(pane.cwd) : '');
+    return {
+      place: { kind: 'pane', id: pane.id },
+      label: `:${win.name}.${index}`,
+      title: title === session.name || title === win.name ? '' : title,
+      mono: true,
+      route: windowRoute(session, win),
+      agent: agentPanes.has(pane.id),
+    };
+  };
   const panesOf = (at: WindowAt) =>
     (panesByWindow.get(at.win.id) ?? []).map((pane, index) => paneStep({ ...at, pane, index }));
 

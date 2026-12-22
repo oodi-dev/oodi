@@ -4,7 +4,7 @@ import { cliLabel } from './agents';
 import { EPIC_SHAPE, EPIC_STATUS_LABELS, epicStatus, epicTasks, sortEpics, unfinished } from './epics';
 import { groupTasks, TASK_GROUP_LABELS, taskState, waitsOnUser } from './tasks';
 import type { StateShape } from './stateShapes';
-import { LIST_PAGE_TITLES, samePlace, type Ladder, type Place, type Step } from './ladder';
+import { LIST_PAGE_TITLES, samePlace, windowContext, type Ladder, type Place, type Step } from './ladder';
 import { matchesCase } from './smartCase';
 import { windowWorktrees, worktreeLabel } from './gitIdentity';
 import { windowOwners } from './paneOwners';
@@ -77,6 +77,8 @@ export interface GoToResult {
   titleHits: number[];
   /** Matched positions in the kind label. */
   labelHits: number[];
+  /** Matched positions in a workspace's session and window on the path. */
+  pathHits: number[];
 }
 
 export const entryId = (place: Place) => `${place.kind}:${place.id}`;
@@ -141,9 +143,9 @@ export function entryBuilder(ladder: Ladder, data: GoToData) {
         const ws = wsById.get(at.id)!;
         return {
           ...base,
-          path: path(up.length ? null : 'workspace', ws.branch),
+          path: path(up.length ? null : 'workspace', windowContext(step), ws.branch !== step.title ? ws.branch : null),
           state: null,
-          extra: [ws.title, ws.branch, ws.repo_name].filter((s): s is string => !!s),
+          extra: [ws.branch, ws.repo_name].filter((s): s is string => !!s),
         };
       }
       case 'session': {
@@ -309,23 +311,32 @@ export const RESULT_LIMIT = 50;
 
 /** Entries matching `text`, best first; all of them, in order, without text. */
 export function rank(entries: GoToEntry[], text: string): GoToResult[] {
-  if (!text) return entries.map((entry) => ({ entry, titleHits: [], labelHits: [] }));
+  if (!text) return entries.map((entry) => ({ entry, titleHits: [], labelHits: [], pathHits: [] }));
   const scored: { result: GoToResult; score: number; order: number }[] = [];
   entries.forEach((entry, order) => {
     const title = fuzzyMatch(text, entry.title);
     const label = entry.kindLabel ? fuzzyMatch(text, entry.kindLabel) : null;
+    const context = windowContext(entry.step);
+    const window = context ? fuzzyMatch(text, context) : null;
     const extra = Math.max(-Infinity, ...entry.extra.map((key) => fuzzyMatch(text, key)?.score ?? -Infinity));
-    const shown = Math.max(title?.score ?? -Infinity, label?.score ?? -Infinity);
+    const shown = Math.max(title?.score ?? -Infinity, label?.score ?? -Infinity, window?.score ?? -Infinity);
     // What a row shows ranks first: a match only on a branch or repo comes after.
     const hidden = extra - HIDDEN_PENALTY;
     const score = Math.max(shown, hidden);
     if (score === -Infinity) return;
-    const highlight = shown >= hidden;
+    const titleWins = title?.score === score;
+    const labelWins = !titleWins && label?.score === score;
+    let pathHits: number[] = [];
+    if (!titleWins && !labelWins && context && window?.score === score) {
+      const offset = [...entry.path.slice(0, entry.path.indexOf(context))].length;
+      pathHits = window.hits.map((i) => offset + i);
+    }
     scored.push({
       result: {
         entry,
-        titleHits: highlight && title && title.score >= (label?.score ?? -Infinity) ? title.hits : [],
-        labelHits: highlight && label && label.score > (title?.score ?? -Infinity) ? label.hits : [],
+        titleHits: titleWins ? title.hits : [],
+        labelHits: labelWins ? label.hits : [],
+        pathHits,
       },
       score,
       order,

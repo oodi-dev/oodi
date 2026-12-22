@@ -22,8 +22,7 @@ export interface TaskChips {
 export function taskChips(state: LadderState, task: Task, withPanes: boolean): TaskChips {
   const ladder = ladderOf(state);
   const workspaces = ladder.children({ kind: 'task', id: task.id }).map((step) => {
-    // Only a workspace with a window has panes; its step is then mono (`oodi:task-264`).
-    if (!withPanes || !step.mono) return { step, panes: [] };
+    if (!withPanes || !step.windowName) return { step, panes: [] };
     const ws = state.workspaces.find((w) => w.id === step.place.id) ?? null;
     const panes = state.allSessions.flatMap((s) => s.windows).find((w) => w.id === ws?.window_id)?.panes ?? [];
     const chips = ladder.children(step.place).map((pane, index): PaneChip => {

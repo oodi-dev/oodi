@@ -1,4 +1,4 @@
-import { LIST_PAGE_TITLES, type Ladder, type Place, type PlaceKind, type Step } from './ladder';
+import { LIST_PAGE_TITLES, windowContext, type Ladder, type Place, type PlaceKind, type Step } from './ladder';
 import { PAGE_TITLES, pagePath, needsYouPath, workspacePath, type PageRoute, type PageName } from './views';
 
 /**
@@ -13,6 +13,7 @@ export type Crumb =
       step: Step;
       /** Mono kind tag: `E38`, `.0` for a pane; empty for a session, whose name is its title. */
       tag: string;
+      context?: string;
       title: string;
       /** A plain window, shown as its session's window tabs. */
       tabs: boolean;
@@ -31,6 +32,7 @@ export function stepCrumb(step: Step): StepCrumb {
     step,
     tag: kind === 'session' ? '' : kind === 'pane' ? step.label.slice(step.label.lastIndexOf('.')) : step.label,
     title: kind === 'session' ? step.label : step.title,
+    context: windowContext(step),
     tabs: kind === 'window',
   };
 }

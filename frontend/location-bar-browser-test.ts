@@ -290,7 +290,7 @@ try {
     const proj = (await sessions(page)).find((s) => s.windows.some((w) => w.id === ws.window_id))!;
     const win = proj.windows.find((w) => w.id === ws.window_id)!;
     await page.goto(`${url}/s/${proj.name}/w/${win.name}`);
-    await expectCrumbs(page, [`W${ws.id}${proj.name}:${win.name}`, '.0']);
+    await expectCrumbs(page, [`W${ws.id}Research ${proj.name}:${win.name}`, '.0']);
     await shot(page, 'workspace');
   });
 
@@ -317,7 +317,12 @@ try {
       [ws2, ws],
     ]) {
       const menu = await openMenu(page, `workspace:${from.id}`);
-      await menu.getByRole('menuitemradio').filter({ hasText: `W${to.id}` }).click();
+      const item = menu.getByRole('menuitemradio').filter({ hasText: `W${to.id}` });
+      const session = await proj();
+      const target = session.windows.find((w) => w.id === to.window_id)!;
+      await item.getByText(to.title, { exact: true }).waitFor();
+      await item.getByText(`${session.name}:${target.name}`, { exact: true }).waitFor();
+      await item.click();
       await page.waitForURL(new RegExp(`/workspaces/${to.id}$`));
       await settled(page);
       assert.equal(await activeId(), before, `browsing W${to.id}'s page switched windows`);
@@ -329,6 +334,15 @@ try {
     const menu = await openMenu(page, `workspace:${ws.id}`);
     await menu.getByRole('menuitemradio').filter({ hasText: `W${ws2.id}` }).click();
     await poll(async () => (await activeId()) === ws2.window_id, { message: "W2's window never opened" });
+    await page.waitForFunction((id) => document.activeElement?.closest('[data-pane-id]')?.getAttribute('data-pane-id') === id, ws2.shell_pane);
+    await prefix(page, 's');
+    const dialog = page.getByRole('dialog', { name: 'Go to', exact: true });
+    await dialog.getByRole('combobox').fill('w Research');
+    await dialog.locator(`[data-go-to-row="workspace:${ws.id}"] [data-go-to-hit]`).waitFor();
+    await page.keyboard.press('Enter');
+    await page.waitForURL(`${url}/s/${session.name}/w/${win.name}`);
+    await page.waitForFunction((id) => document.activeElement?.closest('[data-pane-id]')?.getAttribute('data-pane-id') === id, ws.shell_pane);
+    assert.equal(await activeId(), ws.window_id);
   });
 
   await step('picking from the bar closes Recent windows on the window picked; sessions count all windows', async () => {
@@ -588,6 +602,10 @@ try {
           await page.setViewportSize({ width, height: 800 });
           await settled(page);
           await expectFits(page, where);
+          if (path === `/s/${proj.name}/w/${win.name}`) {
+            await trail(page).getByRole('button', { name: /Research/ }).waitFor();
+            await trail(page).getByRole('button', { name: /\.0/ }).waitFor();
+          }
           if (path === '/tasks' && (width === 1440 || width === 768)) {
             await checkTaskControls(page, width === 768 && expanded);
             await page.locator('[data-pages-view]').focus();

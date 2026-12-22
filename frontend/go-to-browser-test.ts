@@ -214,9 +214,26 @@ try {
     assert.equal(await dialog.locator('[data-go-to-title]').textContent(), 'bravo:logs');
     await page.keyboard.press('Enter');
     await dialog.waitFor({ state: 'detached' });
-    await terminalShows('/s/bravo/w/logs');
-    const shown = await session('bravo');
-    assert.equal(shown.windows[shown.active_window].name, 'logs');
+    const expectWindow = async (target: typeof logs) => {
+      await terminalShows(`/s/bravo/w/${target.name}`);
+      const pane = target.panes[target.active_pane].id;
+      await page.waitForFunction(
+        (id) => document.activeElement?.closest('[data-pane-id]')?.getAttribute('data-pane-id') === id,
+        pane,
+      );
+      const current = await session('bravo');
+      const active = current.windows[current.active_window];
+      assert.equal(active.id, target.id);
+      assert.equal(active.panes[active.active_pane].id, pane);
+    };
+    await expectWindow(logs);
+    // Opening another window of the same session must also switch the terminal.
+    const build = (await session('bravo')).windows.find((w) => w.name === 'build')!;
+    await openGoTo();
+    await type('s bravo:build');
+    await expectSelected(`window:${build.id}`);
+    await page.keyboard.press('Enter');
+    await expectWindow(build);
   });
 
   await step('a kind prefix narrows to one kind, named at the input’s end', async () => {

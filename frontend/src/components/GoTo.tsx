@@ -367,10 +367,32 @@ function StateDot({ state, narrow }: { state: GoToState; narrow: boolean }) {
   );
 }
 
+/** Keep the final layout number outside the truncating window name. */
+function PaneLabel({ text, hits }: { text: string; hits: number[] }) {
+  const dot = text.lastIndexOf('.');
+  const name = text.slice(0, dot);
+  const offset = [...name].length;
+  return (
+    <span className="flex min-w-0">
+      <span className="truncate">
+        <Highlighted text={name} hits={hits} />
+      </span>
+      <span className="shrink-0" data-go-to-pane>
+        <Highlighted text={text.slice(dot)} hits={hits.map((i) => i - offset)} />
+      </span>
+    </span>
+  );
+}
+
 function ResultRow({ result, narrow, kindWidth }: { result: GoToResult; narrow: boolean; kindWidth: number }) {
   const { entry, titleHits, labelHits } = result;
   // On one line, a long title gives way first: the path keeps its width, up to 70%.
-  const title = (
+  const pane = entry.step.place.kind === 'pane';
+  const title = pane ? (
+    <span className="btm-mono min-w-0" data-go-to-title>
+      <PaneLabel text={entry.title} hits={titleHits} />
+    </span>
+  ) : (
     <Text
       maxLines={1}
       hasTruncateTooltip={false}
@@ -389,7 +411,7 @@ function ResultRow({ result, narrow, kindWidth }: { result: GoToResult; narrow: 
       className={narrow ? 'min-w-0' : 'max-w-[70%] shrink-0'}
       data-go-to-path
     >
-      {entry.path}
+      <Highlighted text={entry.path} hits={result.pathHits} />
     </Text>
   );
   return (
@@ -397,7 +419,11 @@ function ResultRow({ result, narrow, kindWidth }: { result: GoToResult; narrow: 
       <span className="btm-mono shrink-0 truncate" style={{ width: `${kindWidth}ch` }} data-go-to-kind>
         {entry.kindLabel ? (
           <Text size="sm" color="secondary">
-            <Highlighted text={entry.kindLabel} hits={labelHits} />
+            {pane ? (
+              <PaneLabel text={entry.kindLabel} hits={labelHits} />
+            ) : (
+              <Highlighted text={entry.kindLabel} hits={labelHits} />
+            )}
           </Text>
         ) : (
           <Icon icon={Terminal} size="sm" color="secondary" label="Session" />

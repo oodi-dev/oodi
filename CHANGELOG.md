@@ -16,6 +16,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- **Go to**, Recent and breadcrumbs use the same workspace titles and omit
+  repeated pane names. Go to keeps pane numbers visible during searches
+  ([T315](https://github.com/oodi-dev/oodi/pulls?q=head%3A315-navigation-labels)).
+
 - **New epic** stays in the Epics header. Find **Docs**, **Planner**, and
   **New task** under the selected epic's title on every tab
   ([#564](https://github.com/oodi-dev/oodi/pull/564)).

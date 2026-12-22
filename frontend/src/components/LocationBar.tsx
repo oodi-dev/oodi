@@ -283,6 +283,7 @@ function CrumbLabel({
           data-crumb-title={last || undefined}
         >
           {crumb.title}
+          {crumb.context && <span className="sr-only"> {crumb.context}</span>}
         </Text>
       )}
     </HStack>
@@ -310,9 +311,18 @@ function ItemLabel({ crumb }: { crumb: StepCrumb }) {
           {crumb.tag}
         </Text>
       )}
-      <Text type="inherit" maxLines={1} className={crumb.step.mono ? 'btm-mono' : undefined}>
-        {crumb.title || crumb.tag}
-      </Text>
+      {crumb.title && (
+        <span className="flex min-w-0 flex-col">
+          <Text type="inherit" maxLines={1} className={crumb.step.mono ? 'btm-mono' : undefined}>
+            {crumb.title}
+          </Text>
+          {crumb.context && (
+            <Text type="supporting" color="secondary" maxLines={1} className="btm-mono">
+              {crumb.context}
+            </Text>
+          )}
+        </span>
+      )}
     </HStack>
   );
 }

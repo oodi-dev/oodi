@@ -282,6 +282,16 @@ try {
       return id ? document.getElementById(id)?.querySelector<HTMLElement>('[data-go-to-row]')?.dataset.goToRow : null;
     });
     assert.equal(highlighted, `workspace:${ws}`);
+    const named = dialog.locator(`[data-go-to-row="workspace:${ws}"]`);
+    const proj = await session('proj');
+    const target = proj.windows[proj.active_window];
+    assert.equal(await named.locator('[data-go-to-title]').textContent(), 'Research');
+    assert((await named.locator('[data-go-to-path]').textContent())?.includes(`proj:${target.name}`));
+    await input.fill('w Research');
+    await named.locator('[data-go-to-hit]').waitFor();
+    await input.fill(`w proj:${target.name}`);
+    await named.locator('[data-go-to-path] [data-go-to-hit]').waitFor();
+    assert.equal(await named.locator('[data-go-to-title]').textContent(), 'Research');
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
   });
@@ -393,7 +403,7 @@ try {
   });
 
   const win = (await session('alpha')).windows.find((w) => w.name === 'unseen')!;
-  const long = 'storybook-and-visual-regression-for-the-customer-onboarding-dashboard';
+  const long = 'storybook.v2-and-visual-regression-for-the-customer-onboarding-dashboard';
   const reports = long.replace('dashboard', 'reports');
   await api(`windows/${dev.id}/rename`, { name: reports });
   await api(`windows/${win.id}/rename`, { name: long });
@@ -417,6 +427,27 @@ try {
   await page.goto(`${url}/tasks/${task}`);
   await expanded(true);
   await expectRows(want, want[0]);
+  await step('Go to keeps pane numbers through truncation and matching', async () => {
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('s');
+    const dialog = page.getByRole('dialog', { name: 'Go to', exact: true });
+    const input = dialog.getByRole('combobox', { name: 'Go to' });
+    const item = dialog.locator(`[data-go-to-row="${want[1]}"]`);
+    for (const query of ['', 'p dashboard.1', 'p :storybook.v2']) {
+      await input.fill(query);
+      await settled(page);
+      assert.equal(await item.locator('[data-go-to-kind]').textContent(), `:${long}.1`);
+      const visible = await item.locator('[data-go-to-pane]').evaluateAll((numbers) => numbers.map((number) => {
+        const box = number.getBoundingClientRect();
+        const parent = number.parentElement!.getBoundingClientRect();
+        return number.textContent === '.1' && box.width > 0 && box.left >= parent.left && box.right <= parent.right + 1;
+      }));
+      assert.deepEqual(visible, [true, true]);
+      if (query === 'p dashboard.1') assert.equal(await item.locator('[data-go-to-pane] [data-go-to-hit]').textContent(), '.1');
+    }
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+  });
   const checkList = async (view: Page) => {
     const links = view.locator('a[data-recent-item]');
     await links.last().waitFor();
@@ -534,6 +565,18 @@ try {
     await terminalShows(`/s/alpha/w/${long}`);
     await page.waitForFunction((id) => document.activeElement?.closest('[data-pane-id]')?.getAttribute('data-pane-id') === id, split.panes[1].id);
     await page.setViewportSize({ width: 1440, height: 900 });
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('s');
+    const dialog = page.getByRole('dialog', { name: 'Go to', exact: true });
+    await dialog.getByRole('combobox').fill('p reports.1');
+    await dialog.locator(`[data-go-to-row="${want[3]}"] [data-go-to-pane] [data-go-to-hit]`).waitFor();
+    await page.keyboard.press('Enter');
+    await terminalShows(`/s/alpha/w/${reports}`);
+    await page.waitForFunction((id) => document.activeElement?.closest('[data-pane-id]')?.getAttribute('data-pane-id') === id, dev.panes[1].id);
+    const current = await session('alpha');
+    const active = current.windows[current.active_window];
+    assert.equal(active.id, dev.id);
+    assert.equal(active.panes[active.active_pane].id, dev.panes[1].id);
     await recent.click();
     await menu.waitFor();
     await row(`task:${task}`).click();
