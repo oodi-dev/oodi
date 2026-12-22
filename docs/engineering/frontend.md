@@ -291,7 +291,7 @@ upstream in the same repository even with no remotes.
 
 File rows share one lightweight status scan of the listed directory. Use the
 status prefix to identify direct children by name. Match directory names
-literally for status and line counts. Keep the displayed path intact when
+literally for status, line counts and single-file Unstage. Keep the displayed path intact when
 it includes a symlink. A single file can carry both
 staged and unstaged markers. Keep folder scans separate for nested repositories.
 Name the folder when a scoped result has no changes.

@@ -1430,30 +1430,38 @@ fn git_stage_file_sync(root: &Path, path: &str) -> Result<(), String> {
 fn git_unstage_file_sync(root: &Path, path: &str) -> Result<(), String> {
     let repo = open_repo(root)?;
 
-    let head = repo
+    let tree = repo
         .head()
-        .and_then(|r| r.peel_to_commit())
+        .and_then(|r| r.peel_to_tree())
         .map_err(|e| format!("Failed to get HEAD: {}", e))?;
 
-    // A staged rename spans two paths; reset both so the pair stays consistent.
-    let mut paths = vec![path.to_string()];
-    if let Ok(diff) = staged_diff(&repo, &mut DiffOptions::new()) {
-        paths.extend(diff.deltas().find_map(|d| {
-            let new = d.new_file().path()?.to_string_lossy();
-            (d.status() == git2::Delta::Renamed && new == path)
-                .then(|| {
-                    d.old_file()
-                        .path()
-                        .map(|p| p.to_string_lossy().into_owned())
-                })
-                .flatten()
-        }));
-    }
-
-    repo.reset_default(Some(head.as_object()), paths)
-        .map_err(|e| format!("Failed to unstage file: {}", e))?;
-
-    Ok(())
+    // reset_default treats a filename like [id]/page as a glob.
+    let diff = staged_diff(&repo, &mut DiffOptions::new())?;
+    let delta = diff
+        .deltas()
+        .find(|d| d.new_file().path_bytes() == Some(path.as_bytes()))
+        .ok_or("The file is no longer staged")?;
+    let restore = || -> Result<(), git2::Error> {
+        let mut index = repo.index()?;
+        if matches!(delta.status(), git2::Delta::Added | git2::Delta::Renamed) {
+            index.remove_path(Path::new(path))?;
+        }
+        // A rename also needs the original path back.
+        if delta.status() != git2::Delta::Added {
+            let old = delta
+                .old_file()
+                .path()
+                .ok_or_else(|| git2::Error::from_str("Missing original path"))?;
+            let mut base = git2::Index::new()?;
+            base.read_tree(&tree)?;
+            let entry = base
+                .get_path(old, 0)
+                .ok_or_else(|| git2::Error::from_str("Missing HEAD entry"))?;
+            index.add(&entry)?;
+        }
+        index.write()
+    };
+    restore().map_err(|e| format!("Failed to unstage file: {e}"))
 }
 
 /// The index paths to restore for the unstaged entries in `paths`, the ones status
@@ -1656,6 +1664,31 @@ mod tests {
         git_delete_untracked_file_sync(&nested, "nested/untracked.txt").unwrap();
         assert!(!untracked.exists());
 
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn unstage_only_the_literal_path() {
+        let root = discard_repo(&["[id]/page", "i/page", "gone"]);
+        for path in ["[id]/page", "i/page", "new"] {
+            fs::write(root.join(path), "staged\n").unwrap();
+            git_stage_file_sync(&root, path).unwrap();
+            fs::write(root.join(path), "working\n").unwrap();
+        }
+        fs::remove_file(root.join("gone")).unwrap();
+        git_stage_file_sync(&root, "gone").unwrap();
+
+        for path in ["[id]/page", "new", "gone"] {
+            git_unstage_file_sync(&root, path).unwrap();
+        }
+        let status = git_status_sync(&root, false).unwrap();
+        assert_eq!(status.staged.len(), 1);
+        assert_eq!(status.staged[0].path, "i/page");
+        assert_eq!(status.untracked, ["new"]);
+        assert!(!root.join("gone").exists());
+        for path in ["[id]/page", "i/page", "new"] {
+            assert_eq!(fs::read(root.join(path)).unwrap(), b"working\n");
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

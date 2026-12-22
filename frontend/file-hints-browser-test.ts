@@ -471,6 +471,19 @@ try {
     await page.getByText('edited', { exact: true }).first().waitFor();
   });
 
+  await step('Unstage keeps changes in a sibling that matches the filename as a glob', async () => {
+    const dir = path.join(unborn, '[id]');
+    mkdirSync(path.join(unborn, 'i'));
+    writeFileSync(path.join(unborn, 'i/page.txt'), 'sibling\n');
+    git('-C', unborn, '--literal-pathspecs', 'add', '--', '[id]/page.txt', 'i/page.txt');
+    await openBrowser(page, 'git', dir, 0);
+    await page.keyboard.press('j');
+    await page.getByRole('button', { name: 'u: unstage', exact: true }).click();
+    await page.getByText('UNSTAGED CHANGES', { exact: true }).waitFor();
+    assert.equal(git('-C', unborn, 'diff', '--cached', '--name-only'), 'i/page.txt\n');
+    assert.equal(readFileSync(path.join(dir, 'page.txt'), 'utf8'), 'edited\n');
+  });
+
   for (const viewport of [
     { width: 390, height: 844 },
     { width: 844, height: 390 },
