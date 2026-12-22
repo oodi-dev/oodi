@@ -235,7 +235,7 @@ tools or the page's actions on its right:
 - In a plain session's window: the session, its window tabs (only its own
   windows, not task windows), then the pane.
 - On a page: the page, then the item it shows, such as `Tasks › E38 › T264`.
-  An epic's page holds **Docs**, **Planner**, and **New task** on the right.
+  On Epics, **New epic** stays on the right even when you open an epic.
   Select **Tasks** to return to the list with your filter intact. At the
   list or on a page such as Usage, the page name is a heading. Use the
   sidebar to switch pages.

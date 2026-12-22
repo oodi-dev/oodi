@@ -220,7 +220,9 @@ async fn dispatch(request: &ClientMessage, state: &FilesState) -> ServerMessage 
                 .get("boost")
                 .and_then(|b| serde_json::from_value(b.clone()).ok())
                 .unwrap_or_default();
-            let search_root = fs_ops::validate_path(&root, path).unwrap_or_else(|_| root.clone());
+            let Ok(search_root) = fs_ops::validate_path(&root, path) else {
+                return error_response(id, "Search folder unavailable");
+            };
 
             match state
                 .file_index
@@ -237,7 +239,7 @@ async fn dispatch(request: &ClientMessage, state: &FilesState) -> ServerMessage 
                         "done": true,
                     }),
                 },
-                Err(e) => error_response(id, &e),
+                Err(error) => error_response(id, error.message()),
             }
         }
         "search_content" => {
@@ -251,18 +253,21 @@ async fn dispatch(request: &ClientMessage, state: &FilesState) -> ServerMessage 
                 .get("path")
                 .and_then(|p| p.as_str())
                 .unwrap_or(".");
-            let search_root = fs_ops::validate_path(&root, path).unwrap_or_else(|_| root.clone());
+            let Ok(search_root) = fs_ops::validate_path(&root, path) else {
+                return error_response(id, "Search folder unavailable");
+            };
 
             match file_search::content_search(query, &search_root).await {
-                Ok(results) => ServerMessage {
+                Ok(search) => ServerMessage {
                     id,
                     msg_type: "search_content_result".to_string(),
                     payload: serde_json::json!({
-                        "results": results,
+                        "results": search.results,
+                        "partial": search.partial,
                         "done": true,
                     }),
                 },
-                Err(e) => error_response(id, &e),
+                Err(error) => error_response(id, error.message()),
             }
         }
         "git_status" => {

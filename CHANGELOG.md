@@ -21,6 +21,9 @@ actions, saved state, and API types can change in any release.
   the counts appear under the icon. The tooltip breaks down started tasks
   by stage and shows how many are blocked
   ([#580](https://github.com/oodi-dev/oodi/pull/580)).
+- **New epic** stays in the Epics header. Find **Docs**, **Planner**, and
+  **New task** under the selected epic's title on every tab
+  ([#564](https://github.com/oodi-dev/oodi/pull/564)).
 - **Workspaces** shows task progress and live agent requests. **Live agents**
   names owners and keeps tiles in list order as agents change state
   ([#565](https://github.com/oodi-dev/oodi/pull/565)).
@@ -49,10 +52,17 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- **Files** explains why a folder won’t open, identifies the directory still
+  on screen and offers **Retry**. Content searches keep matches with a warning
+  when some files are unreadable. Long queries wrap in empty results
+  ([#575](https://github.com/oodi-dev/oodi/pull/575)).
 - Short sidebars leave more room for **Recent**. Landscape phone drawers
   show Recent beside the page links. Opening the drawer no longer triggers
   footer tooltips, and page hints work after dismissing the drawer
   ([#573](https://github.com/oodi-dev/oodi/pull/573)).
+- Switching to the terminal hides the chat’s scroll button immediately.
+  Returning to chat keeps your place and the **New messages** indicator
+  ([#570](https://github.com/oodi-dev/oodi/pull/570)).
 - Retry a lost connection without reloading or losing edits. About lets you
   retry failed update checks. **Show error** includes the server config path
   when available and explains how to retry loading it
@@ -60,6 +70,9 @@ actions, saved state, and API types can change in any release.
 - Sign-in and pairing pages fit narrow screens and explain how to replace unusable
   links. Spent team invites are caught before you enter your name and email
   ([#560](https://github.com/oodi-dev/oodi/pull/560)).
+- Rotating a phone with **Keys** open brings back the pane minimap whenever
+  the full dock fits
+  ([#566](https://github.com/oodi-dev/oodi/pull/566)).
 - Notifications and **Dismiss all** stay clear of dialog controls, page
   actions, the chat composer and the phone dock. Use **+N more** to review
   waiting notifications, including errors, without dismissing any
@@ -76,6 +89,10 @@ actions, saved state, and API types can change in any release.
 - Tasks show pending agent requests alongside report readiness. **Go to agent**
   takes you to the request, and **Accept** asks before closing it unanswered
   ([#552](https://github.com/oodi-dev/oodi/pull/552)).
+- **Go to** and `oodi pick` mark the keyboard selection even when the pointer
+  rests on another row. **Recent windows** separates each shortcut from its
+  `session:window` label
+  ([#562](https://github.com/oodi-dev/oodi/pull/562)).
 
 ## [0.0.261] - 2026-12-21
 
