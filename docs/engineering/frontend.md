@@ -340,6 +340,44 @@ includes the queue. Announce arrivals once, assertively for errors. Use
 Astryx's page announcer outside dialogs and a live region inside the active
 modal, where the page is inert.
 
+## Repeated Back in dialogs
+
+Android's Back, or an Escape the page didn't handle, reaches a dialog as a
+native `cancel` event. Chromium lets a page prevent one until there is other
+input, WebKit and Firefox two. The next closes the dialog natively although
+React still has it open: no backdrop or focus containment is left, and keys
+reach the terminal underneath.
+
+`guardModals` (`lib/modalGuard.ts`, called in `main.tsx`) covers every modal
+dialog, so none needs its own repair. On a `cancel` it can't prevent, it
+removes and sets the dialog's `open` attribute, which gives the dialog a new
+close watcher and leaves the old request nothing to close. The dialog never
+stops being modal. Focus, layer order, animations and an info tip over it stay
+as they are, and no `close` event fires. Don't replace this with `close()` and
+`showModal()`, which move focus to the terminal for a moment, replay the
+entrance and cover open tips. `closedby="none"` doesn't work either: the
+request then goes to the dialog underneath or to the browser's history.
+
+- Astryx's own `cancel` handler then answers as it does the first request, so
+  each dialog keeps its policy. A busy or required one stays, Settings goes
+  up a level, and others close once.
+- One request goes on from the top dialog to those opened without input of
+  their own below it. The guard renews every open modal, in order, so each
+  Back asks only the topmost, however fast Backs follow each other. Don't
+  suppress later `cancel` events on a timer instead: queued input runs first.
+- This needs Chromium 133, from February 2025. In 128 and 131, setting `open`
+  doesn't renew the request, so a repeated Back still closes the dialog.
+- `openModals()` is the page's modal dialogs in layer order, which
+  `useToastLayer` uses too.
+
+`native-back-browser-test.ts` presses Back three or more times on each kind of
+dialog. To add one, hide Escape's keydown from the page so that the key makes
+the browser's request, and read the page only through CDP with
+`userGesture: false`. Playwright's `evaluate` and locators count as input,
+which makes the next request preventable. A synthetic `cancel` event always
+is. `Cdp.backs` queues several without a frame between them. Check `:modal`:
+`checkVisibility()` stays true for a dialog closed natively.
+
 ## Files and Git filters
 
 Read filter activation, query and selection from the file store on each

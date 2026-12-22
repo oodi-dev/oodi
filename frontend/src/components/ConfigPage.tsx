@@ -2,7 +2,6 @@ import {
   Fragment,
   useCallback,
   useEffect,
-  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -934,26 +933,6 @@ export function ConfigPage({ config, send, request }: Props) {
     else if (inSection) setBrowsing(true);
     else goBack();
   };
-  const answerClose = useEffectEvent(dismiss);
-  // Chromium closes the dialog itself, past `preventDefault`, when Back repeats
-  // without other input. Reopen it first, so a discard prompt goes on top.
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const reopen = (e: Event) => {
-      if (e.target !== dialog || e.cancelable) return;
-      e.stopPropagation();
-      const focused = document.activeElement as HTMLElement | null;
-      const closed = () => {
-        dialog.showModal();
-        focused?.focus();
-        answerClose();
-      };
-      dialog.addEventListener('close', closed, { once: true });
-    };
-    dialog.addEventListener('cancel', reopen, true);
-    return () => dialog.removeEventListener('cancel', reopen, true);
-  }, []);
   const exit: SettingsExit = {
     requestClose,
     warning: hasPending ? ' Pending changes in Settings will be lost.' : '',

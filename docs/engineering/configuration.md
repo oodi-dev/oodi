@@ -198,9 +198,8 @@ the nav, search field and section at the same place in the tree, so resizing
 and zooming preserve the focused field. When a layout change removes the
 focused control, focus moves to the section's row or title. Escape and the
 browser's close request (Android's back gesture) share `dismiss`: search
-first, then the section, then Settings. Chromium's second Back without other
-input can't be prevented and closes the dialog natively, so `ConfigPage`
-reopens it before answering. The header's Close skips to the
+first, then the section, then Settings. [Repeated Back](frontend.md#repeated-back-in-dialogs)
+moves between Settings and its discard prompt. The header's Close skips to the
 discard check. Settings opens on the list on small screens unless
 `settingsTab` names a section.
 

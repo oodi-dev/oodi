@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from 'react';
+import { openModals } from '../lib/modalGuard';
 import { MAX_VISIBLE_TOASTS } from '../lib/notifications';
 
 // A toast must not change a live terminal's grid or break a chat's scroll anchoring.
@@ -33,7 +34,7 @@ export function useToastLayer() {
 
   useLayoutEffect(() => {
     const area = document.querySelector<HTMLElement>('[data-toast-area]')!;
-    let modals: HTMLDialogElement[] = [];
+    let modals: readonly HTMLDialogElement[] = [];
     let popup: HTMLElement | null = null;
     let compact = false;
     let live = false;
@@ -81,16 +82,8 @@ export function useToastLayer() {
     const resize = new ResizeObserver(layout);
     resize.observe(area);
     resize.observe(host);
-    const sync = (records: MutationRecord[] = []) => {
-      const open = [...document.querySelectorAll<HTMLDialogElement>('dialog:modal')];
-      modals = modals.filter((dialog) => open.includes(dialog));
-      for (const { attributeName, target } of records) {
-        if (attributeName === 'open' && target instanceof HTMLDialogElement && open.includes(target)) {
-          modals = modals.filter((dialog) => dialog !== target);
-          modals.push(target);
-        }
-      }
-      for (const dialog of open) if (!modals.includes(dialog)) modals.push(dialog);
+    const sync = () => {
+      modals = openModals();
       const modal = modals[modals.length - 1];
       const body = modal?.querySelector<HTMLElement>('[data-popup-body]') ?? null;
       if (popup !== body) {
