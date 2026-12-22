@@ -108,9 +108,10 @@ try {
   await rapidKeys(page, 'Backspace', 'a', '.', 't', 'ArrowDown', 'Enter', 'd');
   await page.getByText('Discard changes to a.txt?', { exact: true }).waitFor();
   await page.keyboard.press('Escape');
+  await checkFilterCommits(page, 'a.t', 'n');
+  // The rapid filter starts on the last file, which it must filter out.
   await page.keyboard.press('G');
   await hint('d: delete').waitFor();
-  await checkFilterCommits(page, 'a.t', 'n');
   await page.keyboard.press('/');
   await checkRapidFilter(page, 'a.t', 'changes');
   const selected = page.locator('[data-git-index].bg-accent-bg');

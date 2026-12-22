@@ -79,7 +79,7 @@ actions, saved state, and API types can change in any release.
 - Typing quickly in a Files, Git changes or Git history filter no longer
   causes an internal error. The Git status of folders stays visible while
   you filter Files
-  ([pull request](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A378-files-filter-update-depth)).
+  ([#601](https://github.com/oodi-dev/oodi/pull/601)).
 - System details in **About oodi** put labels above their values on phones,
   so words no longer break in the middle
   ([#592](https://github.com/oodi-dev/oodi/pull/592)).
