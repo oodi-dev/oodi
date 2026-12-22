@@ -82,6 +82,21 @@ keys too. Confirmations name their action in the title and the button
 ("Kill pane?", "Kill pane"), with the consequences in the description.
 Confirming acts on the ID of what the dialog named, not on what is active by
 then.
+
+After authentication, show recovery even when the first control connection
+fails before the session list arrives. **Retry now** skips the delay or
+replaces a socket still waiting for its first state after five seconds.
+Keep Retry busy during those five seconds or until failure. Only the state
+snapshot ends the outage. Browser offline status is advisory. Keep the
+automatic wake and liveness paths active and leave Settings mounted.
+
+About retries only `GET /api/update` and keeps transport errors out of
+the UI. Validate the response before rendering it. A later status from
+the control socket can clear a failure while About is open. Move focus
+to the status only when the focused action disappears. The config error
+dialog uses `serverConfig` for the diagnostic and loads the optional file
+path from authenticated `GET /api/info`.
+
 Loading and reconnecting show a small spinner beside still text, as
 `LoadingText` draws it: the text is the `status` and the spinner is hidden from
 screen readers, so it is announced once. An error in its place has no spinner
@@ -107,6 +122,17 @@ and without readings. `useSysStats` keeps one socket and the last minute of
 network samples for all its readers outside React, so the history survives the
 nav's remounts. With no reader, as while the mobile drawer is closed, the socket
 closes and the history pauses.
+
+At 480–759px high, the expanded sidebar keeps CPU, memory, disk and
+network readings in one row with the same accessible details and tooltips.
+The page links use Astryx's small size. Recent keeps its 32px rows.
+At 600px high, five full rows fit above the fade. With the team account
+pinned, shorten the fade to 8px to keep four full rows visible. Below
+480px the full meters scroll with the list. In drawers at least 600px wide
+and at most 500px high, pages and Recent share a scroller in two columns.
+The drawer enables footer and meter tooltips on a pointer press, pointer
+movement or keypress. Opening under a stationary pointer leaves them
+closed. A first tap on a meter still reveals its details.
 
 Icon buttons take a `tooltip`, with the key if one does the same (`Close (Esc)`),
 except the phone controls. A button shows `isLoading` while its own request runs,
@@ -492,11 +518,13 @@ mounted behind a `TabList` while it's open, start over on each opening, and
 a submitting form keeps the dialog on it and open. Only windows have the app footer
 (status bar on narrow screens, key bar on touch screens, `PhoneDock`); on narrow
 screens a page's header has its title, actions, and a Menu button for the nav
-drawer, which hands the keyboard to the page picked in it. Wider, the location
-bar shows them. Pages have their own footer of the page's key hints
+drawer, which hands the keyboard to the page picked in it. On wider screens, the
+location bar shows the title and actions. Pages have their own footer of the page's key hints
 (`data-page-hints`), which wrap, or scroll in one row wherever the nav is
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
-first, so its handler gets the key.
+first, so its handler gets the key. After drawer dismissal, move focus from
+Menu to the page before sending the key. Preserve focus within an active
+page section for section shortcuts.
 
 `lib/ladder.ts` models the navigation ladder, Epic › Task › Workspace ›
 Window › Pane, as pure functions over the store's epics, tasks, workspaces,
@@ -627,12 +655,33 @@ remount the focused one; if Members goes while focused, the first item takes
 over.
 
 In `AppFrame`, changing the page, resizing the window or toggling the
-sidebar reveals the selected link. Keep following it as the account and the
+sidebar reveals the selected link. Give a focused Recent link priority
+during resize so it stays visible across drawer column changes.
+Keep following the selected link as the account and the
 status move in or out of the scroller. Scroll padding clears both fades. Scrolling
 away suspends tracking through background changes (including extra rows
 of task dots on the rail's Tasks item). Scrolling the link fully back into view resumes it.
 Compare only the observed sizes to distinguish reflow from manual scrolling.
 A reconnect indicator below the link can change the scroll height alone.
+
+Needs you, Workspaces and Live agents use `paneOwner` on visible snapshots.
+Task ownership follows `ownsAgentPane` through merged cleanup. Only the
+planner pane gets the epic label in an adopted workspace. A sibling shell
+keeps its workspace number. Show task status independently of pane requests.
+Use the shared pane navigation to uncover a blocked chat or terminal.
+Workspace rows and details read agent status without mounting extra mirrors.
+A workspace can launch its agent in the original shell pane. Check agent
+and task roles before falling back to Shell. Derive the panel heading and
+activity summary from the same role through promotion and release.
+When resolving a request removes the focused Open button, restore focus
+to the detail section.
+
+Live agents filters the urgency-ordered list by shown pane IDs before packing
+tiles. Keep mirrors keyed by pane through reorders. DOM moves can reset
+native scrollback, so restore the live bottom in a layout effect when the
+shown order changes. After regrouping, restore the same control (eye or
+open pane) even on an unselected row. Fall back to the selection, then the
+view. Reveal the title if a selected tile exceeds its viewport.
 
 Live agents uses `useSelectedRowInView` on the desktop sidebar or the
 narrow list above the mirrors. The session selector scrolls with the rows.

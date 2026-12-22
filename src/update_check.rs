@@ -144,7 +144,12 @@ pub async fn api_status(State(state): State<AppState>) -> Json<UpdateStatus> {
     Json(match latest(&state, fetch_latest()).await {
         Ok(Some(tag)) => status_of(&tag),
         Ok(None) => UpdateStatus::Disabled,
-        Err(message) => UpdateStatus::Error { message },
+        Err(error) => {
+            tracing::warn!("update check failed: {error}");
+            UpdateStatus::Error {
+                message: "Could not check for updates".into(),
+            }
+        }
     })
 }
 

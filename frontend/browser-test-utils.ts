@@ -630,3 +630,18 @@ export async function checkPickerSelection(current: Locator, hovered: Locator) {
   await page.emulateMedia({ forcedColors: 'none' });
   await settled(page);
 }
+
+/** Count full inline Recent rows clear of both scroll fades. */
+export async function fullRecentRows(page: Page) {
+  return page.locator('nav.btm-side-nav [data-recent-item]').evaluateAll((links) => {
+    const body = document.querySelector('.btm-nav-body')!.parentElement!;
+    const view = body.getBoundingClientRect();
+    const fade = parseFloat(getComputedStyle(body).scrollPaddingBottom) || 0;
+    const top = view.top + Math.min(body.scrollTop, fade);
+    const bottom = view.bottom - Math.min(body.scrollHeight - body.clientHeight - body.scrollTop, fade);
+    return links.filter((link) => {
+      const box = link.getBoundingClientRect();
+      return box.top >= top && box.bottom <= bottom && box.height >= 32;
+    }).length;
+  });
+}

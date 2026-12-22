@@ -5,7 +5,7 @@ import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page, WebSocketRoute } from 'playwright';
-import { command, expectActionKeys, launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
+import { command, expectActionKeys, fullRecentRows, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const backend = process.env.OODI_TEST_BACKEND_URL ?? url;
@@ -189,7 +189,7 @@ const replaysShown = (page: Page, count: number) =>
     count,
   );
 
-// One by one, as the tiles follow their sessions' order, and the layout depends on it.
+// Start in order to break ties in the urgency groups.
 // In this order, the nine tiles of the kill check are narrow.
 const agentD = await startAgent('agent-d', 160, 45);
 const agentC = await startAgent('agent-c', 90, 24);
@@ -395,6 +395,7 @@ try {
     page.$$eval(selector, (els, attribute) => els.map((el) => el.getAttribute(attribute)!), attribute);
   const rowIds = await ids('[data-agent-row]', 'data-agent-row');
   const tileIds = await ids('[data-agent-tile]', 'data-agent-tile');
+  assert.deepEqual(tileIds, rowIds);
   const selectedTile = () =>
     page.evaluate(
       () => document.querySelector('[data-agent-tile]:has(input:checked)')?.getAttribute('data-agent-tile') ?? null,
@@ -770,7 +771,7 @@ try {
   const resized = await stopWatching(page);
   assert.equal(resized.length, 2, `live resize: ${JSON.stringify(resized)}`);
   // The resized tile grows; its neighbors make room, so the narrowest needn't.
-  const widened = tileIds.indexOf(agents[2].id);
+  const widened = (await ids('[data-agent-tile]', 'data-agent-tile')).indexOf(agents[2].id);
   assert(resized[1][widened].w > resized[0][widened].w, JSON.stringify(resized));
 
   // A new agent is listed, hidden; shown, it joins in one layout change, without a placeholder size.
@@ -1122,7 +1123,9 @@ try {
   await page.getByRole('button', { name: 'Hide all', exact: true }).click();
   await tilesAre(0);
   const mixed = [];
-  for (const [i, rows] of [12, 24, 48, 48].entries()) mixed.push(await startAgent(`agent-mixed-${i}`, 100, rows));
+  // Keep scrollback after startAgent clears the replay bursts.
+  for (const [i, rows] of [12, 24, 48, 48].entries())
+    mixed.push(await startAgent(`agent-mixed-${i}`, 100, rows, undefined, 'seq 1 500; sleep 99999'));
   agents.push(...mixed);
   for (const agent of mixed) {
     await eye(agent.id).waitFor({ timeout: 5000 });
@@ -1272,6 +1275,50 @@ try {
   assert.equal(await nav.locator('a[href^="/s/"]:not([data-recent-item])').count(), 0, 'the nav lists sessions');
   const recentShown = await nav.locator('[data-recent-item]').count();
   assert(recentShown > 0 && recentShown <= 7, `Recent lists ${recentShown}`);
+  await step('a short sidebar leaves five full Recent links above the meters', async () => {
+    const saved = await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const saved = localStorage.getItem('oodi-recent');
+      const places = useStore.getState().allSessions.flatMap((s: any) =>
+        s.windows.map((w: any) => ({ kind: 'window', id: w.id })),
+      );
+      localStorage.setItem('oodi-recent', JSON.stringify(places.slice(0, 7)));
+      window.dispatchEvent(new Event('oodi-recent'));
+      return saved;
+    });
+    const links = nav.locator('[data-recent-item]');
+    await links.nth(6).waitFor();
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await nav.getByRole('img', { name: /^Network:/ }).waitFor();
+    await settled(page);
+    const stats = nav.locator('[data-sys-stats]');
+    assert(await stats.evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientHeight <= 34));
+    await stats.getByRole('meter', { name: 'Memory' }).hover();
+    await page.getByRole('tooltip').filter({ hasText: /^Memory: / }).waitFor();
+    await page.mouse.move(500, 300);
+    assert(await fullRecentRows(page) >= 5, 'five full Recent links at 600px');
+    for (const height of [699, 700, 720, 759]) {
+      await page.setViewportSize({ width: 1280, height });
+      await settled(page);
+      assert.equal(await fullRecentRows(page), 7, `all seven Recent links at ${height}px`);
+    }
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await settled(page);
+    await links.last().focus();
+    await waitForAsync(page, () => {
+      const link = document.querySelector('[data-recent-item]:focus');
+      if (!link) return false;
+      const { x, y, width, height } = link.getBoundingClientRect();
+      return link.contains(document.elementFromPoint(x + width / 2, y + height - 1));
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await nav.locator('[data-dot-plot="network"]:visible').waitFor();
+    await page.evaluate((saved) => {
+      if (saved === null) localStorage.removeItem('oodi-recent');
+      else localStorage.setItem('oodi-recent', saved);
+      window.dispatchEvent(new Event('oodi-recent'));
+    }, saved);
+  });
   // A blocked plain pane appears without any tasks. Opening it selects the agent's session.
   const blocked = agents.at(-1)!.id;
   const hook = await fetch(`${url}/api/panes/${blocked}/notify`, {
@@ -1310,11 +1357,80 @@ try {
   assert(temporary.ok());
   const sessionUrl = `${url}/api/sessions/${(await temporary.json()).id}`;
   const temporaryPane = (await (await page.request.get(sessionUrl, { headers })).json()).windows[0].panes[0].id;
+  await burst(temporaryPane, 100, 24, 0);
   const status = `${url}/api/panes/${temporaryPane}/agent-status`;
   assert((await page.request.post(status, { headers, data: { state: 'blocked' } })).ok());
   await page.locator('[data-blocked-agent]').getByText('Waiting for input').waitFor();
   await badge.waitFor();
+  await nav.locator('[data-nav-page="live"]').click();
+  const tempRow = page.locator(`[data-agent-row="${temporaryPane}"]`);
+  await tempRow.waitFor();
+  await tempRow.locator('[data-agent-eye]').click();
+  await tempRow.locator('button:not([aria-pressed])').focus();
+  await tempRow.locator('[data-agent-eye][aria-pressed="true"]').waitFor();
+  await page.locator(`[data-agent-tile="${temporaryPane}"] [data-agent-mirror]`).waitFor();
+  await replaysShown(page, 5);
+  const expectLiveOutput = async () => {
+    await settled(page);
+    const offsets = await page.locator('[data-agent-mirror] .btm-wterm').evaluateAll((terms) =>
+      terms.map((el) => ({ top: el.scrollTop, bottom: el.scrollHeight - el.clientHeight })),
+    );
+    assert.equal(offsets.length, 5);
+    for (const { top, bottom } of offsets) assert(bottom > 0 && Math.abs(top - bottom) <= 1, JSON.stringify(offsets));
+  };
+  await expectLiveOutput();
+  const beforeReorder = await mirrorCount();
+  const longMessage = 'Describe the next step ' + 'a'.repeat(160);
+  assert((await page.request.post(status, { headers, data: { state: 'waiting', message: longMessage } })).ok());
+  await tempRow.getByText(longMessage).waitFor();
+  await waitForAsync(page, () => !!document.activeElement?.closest('[data-agent-row][data-selected]'));
+  assert.equal(await selectedTile(), temporaryPane);
+  await expectLiveOutput();
+  // Tab can focus a different pane from the selected one. Regroup that pane in both directions.
+  const beforeMove = await ids('[data-agent-tile]', 'data-agent-tile');
+  assert.equal(beforeMove[4], temporaryPane);
+  await page.locator('[data-pages-view]').focus();
+  await pressAndExpect('ArrowLeft', beforeMove[3]);
+  for (const control of ['button:not([aria-pressed])', '[data-agent-eye]']) {
+    await tempRow.locator(control).focus();
+    for (const state of ['blocked', 'waiting']) {
+      const message = `Now ${state}: ${longMessage}`;
+      assert((await page.request.post(status, { headers, data: { state, message } })).ok());
+      await tempRow.getByText(message).waitFor();
+      await tempRow.locator(`${control}:focus`).waitFor();
+      assert.equal(await selectedTile(), beforeMove[3]);
+      const tiles = await ids('[data-agent-tile]', 'data-agent-tile');
+      assert.equal(tiles[0], state === 'blocked' ? temporaryPane : beforeMove[0]);
+      await expectLiveOutput();
+    }
+  }
+  assert.equal(await mirrorCount(), beforeReorder);
+  await page.locator('[data-pages-view]').focus();
+  await pressAndExpect('ArrowRight', temporaryPane);
+  assert.deepEqual(
+    await ids('[data-agent-tile]', 'data-agent-tile'),
+    await ids('[data-agent-row][data-shown]', 'data-agent-row'),
+  );
+  const original = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 280 });
+  await settled(page);
+  assert(
+    await tempRow.evaluate((el) => {
+      const bounds = el.closest('[data-agent-list]')!.getBoundingClientRect();
+      const eye = el.querySelector('[data-agent-eye]')!.getBoundingClientRect();
+      return (
+        el.getBoundingClientRect().height > bounds.height &&
+        eye.top >= bounds.top - 1 &&
+        eye.bottom <= bounds.bottom + 1
+      );
+    }),
+  );
+  await tempRow.locator('button:not([aria-pressed])').focus();
   assert((await page.request.delete(sessionUrl, { headers })).ok());
+  await tempRow.waitFor({ state: 'detached' });
+  await waitForAsync(page, () => !!document.activeElement?.closest('[data-agent-row][data-selected]'));
+  await page.setViewportSize(original);
+  await needs.click();
   await page.getByRole('heading', { name: 'Nothing needs you' }).waitFor();
   assert.equal(await badge.count(), 0);
   // A window is a place in the frame: no page is selected there, only its Recent row.
