@@ -12,15 +12,20 @@ The `justfile` is the source of truth. Run `just` to list recipes.
 - Run `just setup` to install dependencies and `just dev` to start both servers.
   Develop against **http://localhost:5173**. Vite proxies to the backend on
   port 8044. Keep the dev profile separate from production on port 8004.
-- Run `just check` (Rust and TypeScript) before claiming a change compiles.
-  Run `just lint` for Clippy and browser test checks. Warnings are errors.
-- Use `just test` for Rust, `just test-frontend` for frontend units, and
-  `just test-browser` for browser regressions. Read the testing guide for
-  specialized suites. Browser tests wait on conditions and use isolated stacks.
-- Before pushing or reporting a task step with changes, run `just check`,
-  `just lint`, `just test`, and `just test-browser-files <files...>` for the
-  affected flows. Batch fixes into one push. On tasks, let oodi push after
-  your report.
+- Before claiming a change compiles, pushing or reporting a step with changes,
+  run `just verify main` for a task targeting `main`. Substitute the actual
+  base branch on `origin`. Check the current PR target on review fixes and
+  after retargeting. After resolving conflicts, verify the committed merge.
+  Use `just verify` (full) if the target or its fetched ref is uncertain.
+- Verification checks the whole branch and local edits. Only ordinary UI or
+  test changes with optional guides and changelog skip Rust checks and tests.
+  Mixed, build, generated and Rust-consumed inputs get full checks. Keep
+  warnings as errors. See [Testing](docs/engineering/testing.md).
+- Also run `just test-browser-files <files...>` for the affected flows on
+  either path. Browser tests wait on conditions and use isolated stacks.
+  Batch fixes into one push. On tasks, let oodi push after your report.
+- `just check`, `just lint` and `just test` always run their full checks.
+  Use `just check-frontend` and `just test-frontend` for quick iteration.
 - **Always run `just fmt` before committing.**
 
 ## Shared rules

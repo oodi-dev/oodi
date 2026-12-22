@@ -118,6 +118,17 @@ desktop-check: _desktop-sidecar-debug
 test-desktop-launcher:
     cd frontend && bun desktop-launcher-test.ts
 
+# Check the whole task against origin/<base>. Omit the base for full verification.
+verify base="":
+    bun scripts/verify.ts local {{quote(base)}}
+
+# Build the production frontend
+build-frontend:
+    cd frontend && bun run build
+
+check-format-frontend:
+    cd frontend && bunx prettier --check "src/**/*.{ts,tsx}"
+
 # Type-check the frontend without emitting
 check-frontend:
     cd frontend && bunx tsc --noEmit
@@ -138,8 +149,12 @@ fmt:
 format: fmt
 
 # Run clippy on the backend, and check browser tests for uncommented sleeps
-lint:
+lint: lint-backend lint-frontend
+
+lint-backend:
     cargo clippy --all-targets -- -D warnings
+
+lint-frontend:
     cd frontend && bun scripts/lint-browser-tests.ts
 
 # Install all dependencies
@@ -334,6 +349,10 @@ docs-demos-fetch:
 # Run backend regression tests
 test:
     cargo test
+
+# Test local and PR check selection
+test-verification:
+    bun test ./scripts/verify.test.ts
 
 # Frontend unit tests
 test-frontend:

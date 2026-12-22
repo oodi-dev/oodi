@@ -1,9 +1,71 @@
 # Testing
 
+## Verifying a change
+
+After `just setup`, use the task's base branch name. For phone navigation
+changes targeting `main`, a typical verification includes both browser files.
+
+```sh
+just fmt
+just verify main
+just test-browser-files --jobs 1 phone-views-browser-test.ts mobile-browser-test.ts
+```
+
+Run the affected isolated browser files together on **both** paths. The
+harness may still compile a debug backend. Run any specialized suites that
+apply. Batch fixes before reporting a task step.
+
+Use the current PR target for review or CI fixes, even if only the last
+commit touches the UI. For a PR retargeted to `release`, fetch that branch
+and use `just verify release`. For conflicts, finish the merge of the
+fetched target, then verify the merged branch. The recipe only reads local
+Git data. If the target or the freshness of `origin/<branch>` is uncertain,
+refresh it with `git fetch origin` or run `just verify` for full checks.
+Never substitute the task's own tracking branch or the previous commit.
+
+The recipe prints the selected commands.
+
+| Selection | Checks before browser tests |
+| --- | --- |
+| Frontend | `just check-frontend lint-frontend check-format-frontend test-frontend build-frontend` |
+| Full | `just check lint test test-verification check-format-frontend test-frontend build-frontend` |
+
+Both check TypeScript, lint browser tests, check Prettier formatting, verify
+shader metadata, run Bun unit tests and build production assets. Full adds
+Cargo check, Clippy, Rust tests and verification policy tests. Keep running `just fmt` before commits.
+The original full commands are unconditional.
+
+`scripts/verify.ts` compares the unique merge base with the task head, then
+checks staged, unstaged and nonignored untracked files separately. Moves count
+as a deletion and an addition. Missing history, unresolved merges, ambiguous
+bases, empty changes and unknown paths select full checks.
+
+Only ordinary TypeScript, TSX and CSS under `frontend/src`, frontend unit
+tests, browser tests and selected helpers qualify. They may include
+`CHANGELOG.md` and ordinary Markdown guides under `docs/engineering` and
+`docs/src/content/docs`. Keep tooling, dependencies, build settings, generated
+references and contracts on the full path. When adding Rust inputs, update
+the selector and its tests. Rust reads the following files directly.
+
+- `src/config.rs` reads `state/startupTheme.ts`, `hooks/useKeybindings.ts`
+  and `lib/nativeEditor/registry.ts` under `frontend/src`.
+- `src/protocol.rs` checks `frontend/src/generated/protocol.ts`. The API
+  and server use `docs/public/openapi.json`.
+- `tests/upgrade.rs` reads `docs/src/content/docs/start/installation.mdx`.
+
+PR CI checks the event's base and head and the proposed merge against
+its first parent. A mismatch selects full checks. Selection happens inside
+the Rust job so oodi sees all checks from the start. That job always builds
+the frontend and lints browser tests. Frontend, Nix and all browser shards
+still run. Main pushes and manual runs keep the full platform matrix.
+
+## Test suites
+
 `just test` runs the Rust regression suite. `just protocol` regenerates the frontend
-wire types and the REST API's OpenAPI document (`docs/public/openapi.json`); the
-tests reject stale generated files. `just check` and `just lint`
-remain required compilation/lint checks. `just test-browser` runs
+wire types and the REST API's OpenAPI document (`docs/public/openapi.json`).
+The tests reject stale generated files.
+
+`just test-browser` runs
 `frontend/reliability-test.ts`, which exercises authentication, origin rejection,
 reconnect/replay, config updates, correlated command errors, and multiple viewers,
 followed by upgrade, Astryx interaction, theme, Git, and mobile (WebKit) checks
