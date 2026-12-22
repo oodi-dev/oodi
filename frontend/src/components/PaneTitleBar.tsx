@@ -101,22 +101,7 @@ export function PaneTitleBar({
           </Text>
         )}
       </HStack>
-      {onShowChat && (
-        <>
-          <ShowChatButton onClick={onShowChat} />
-          <Button
-            size="sm"
-            variant="secondary"
-            label="Show chat"
-            icon={<MessageSquare />}
-            isIconOnly
-            tooltip="Show chat"
-            onClick={onShowChat}
-            className="@[21rem]:hidden!"
-            onMouseDown={(e) => e.preventDefault()}
-          />
-        </>
-      )}
+      {onShowChat && <ShowChatButton onClick={onShowChat} />}
       {(latexCount > 0 || latexOpen) && (
         <ToggleButton
           size="sm"
@@ -167,7 +152,7 @@ function ShowChatButton({ onClick, isCompact }: { onClick: () => void; isCompact
     <span
       className={clsx(
         'pointer-events-auto inline-flex rounded-[var(--_button-radius,var(--radius-element))] bg-[var(--color-background-body)]',
-        isCompact ? 'min-w-0 shrink!' : '@max-[21rem]:hidden',
+        isCompact && 'min-w-0 shrink!',
       )}
     >
       <Button
@@ -175,9 +160,17 @@ function ShowChatButton({ onClick, isCompact }: { onClick: () => void; isCompact
         variant="secondary"
         label="Show chat"
         onClick={onClick}
-        className={isCompact ? 'h-5! min-w-0' : undefined}
+        className={isCompact ? 'h-5! min-w-0' : '@max-[21rem]:w-7! @max-[21rem]:px-0!'}
+        tooltip={isCompact ? undefined : 'Show chat'}
         onMouseDown={(e) => e.preventDefault()}
-      />
+      >
+        {isCompact ? null : (
+          <>
+            <MessageSquare aria-hidden size={16} className="@[21rem]:hidden" />
+            <span className="@max-[21rem]:hidden">Show chat</span>
+          </>
+        )}
+      </Button>
     </span>
   );
 }

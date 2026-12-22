@@ -269,6 +269,15 @@ try {
         assert(bounds.x >= bar.x && bounds.x + bounds.width <= bar.x + bar.width, JSON.stringify({ bounds, bar }));
       }
     }
+    const titleBar = pane.locator('[data-pane-title-bar]');
+    await show.focus();
+    const original = await show.elementHandle();
+    await titleBar.evaluate(el => { el.style.width = '287px'; });
+    await settled(page);
+    const keptFocus = await original.evaluate(el => el === document.activeElement);
+    assert(await show.locator('svg').isVisible());
+    await titleBar.evaluate(el => { el.style.width = ''; });
+    assert(keptFocus, 'Show chat retains keyboard focus across the icon breakpoint');
     await command(page, { type: 'update_config', update: { show_pane_titles: false } });
     await page.setViewportSize({ width: 1400, height: 900 });
     await settled(page);
