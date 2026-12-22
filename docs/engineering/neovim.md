@@ -126,6 +126,7 @@ scrolls (Up and Down do too) and **Retry** and **Close** stay in view.
 A covered terminal is `inert`, as are Neovim's and the browser's unseen inputs
 under a failure, so Tab can't reach the shell. A failure focuses **Retry** only
 while its pane is active, nothing modal is open, and no address is being typed.
-If a menu or popover is open, it waits for that to close (`focusAfterMenus`). Using it from another pane selects its
-pane first. Closing gives focus back to what it covered. Opening a failed
-surface again retries.
+If a menu or popover is open, it waits for that to close (`focusAfterMenus`).
+**Retry** or **Close** used from another pane selects its pane first. Closing
+gives focus back to what the surface covered. Opening a failed surface again
+retries, except that a crash of a hidden Neovim shows first.

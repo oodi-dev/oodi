@@ -553,12 +553,15 @@ export function NvimSurface({
     }
   }, [visible]);
 
-  // Opening it again after a failure retries.
-  const failedRef = useRef(failed);
-  failedRef.current = failed;
+  // Opening it again after a failure retries, but a crash while hidden shows first.
+  const failureSeen = useRef(false);
   useEffect(() => {
-    if (open && failedRef.current) setGeneration((g) => g + 1);
+    if (open && failureSeen.current) setGeneration((g) => g + 1);
   }, [open]);
+  useEffect(() => {
+    if (!failed) failureSeen.current = false;
+    else if (visible) failureSeen.current = true;
+  }, [failed, visible]);
 
   useEffect(() => {
     if (open) changeDirRef.current();

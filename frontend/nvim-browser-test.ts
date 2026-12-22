@@ -1305,6 +1305,23 @@ try {
   await attached();
   assert.deepEqual((await api('/api/editors')).running, ['neovim'], 'Retry started Neovim');
   console.log('PASS Retry after a crash starts Neovim and focuses it');
+
+  // A crash while hidden shows once it's opened, and only then does opening retry.
+  const toggle = (open: boolean) =>
+    page.evaluate((open) => (window as any).nvimStore.getState().setNvimOpen(open), open);
+  await page.keyboard.type(':lua vim.defer_fn(function() vim.uv.kill(vim.uv.os_getpid(), "sigkill") end, 300)');
+  await page.keyboard.press('Enter');
+  await toggle(false);
+  await poll(async () => !(await api('/api/editors')).running.length, { message: 'Neovim crashed while hidden' });
+  await crashed.waitFor({ state: 'attached' });
+  await toggle(true);
+  await crashed.getByText('Neovim disconnected', { exact: true }).waitFor();
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Retry');
+  assert.deepEqual((await api('/api/editors')).running, [], 'opening shows the crash first');
+  await page.keyboard.press('Escape');
+  await toggle(true);
+  await attached();
+  console.log('PASS a crash while Neovim is hidden shows when it opens');
 } finally {
   if (rpc && scratch !== null) {
     await rpc('nvim_input', ['<Esc>']).catch(() => {});
