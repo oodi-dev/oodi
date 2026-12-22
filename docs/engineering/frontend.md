@@ -101,6 +101,14 @@ network samples for all its readers outside React, so the history survives the
 nav's remounts. With no reader, as while the mobile drawer is closed, the socket
 closes and the history pauses.
 
+At 480–699px high, the expanded sidebar keeps CPU, memory, disk and
+network readings in one row with the same accessible details and tooltips.
+The page links use Astryx's small size. Recent keeps its 32px rows. Below
+480px the full meters scroll with the list. In drawers at least 600px wide
+and at most 500px high, pages and Recent share a scroller in two columns.
+The drawer enables the Appearance tooltip after pointer movement or a
+keypress so opening under a stationary pointer leaves it closed.
+
 Icon buttons take a `tooltip`, with the key if one does the same (`Close (Esc)`),
 except the phone controls. A button shows `isLoading` while its own request runs,
 which keeps its width and focus and ignores presses. `isDisabled` is for other
@@ -485,11 +493,13 @@ mounted behind a `TabList` while it's open, start over on each opening, and
 a submitting form keeps the dialog on it and open. Only windows have the app footer
 (status bar on narrow screens, key bar on touch screens, `PhoneDock`); on narrow
 screens a page's header has its title, actions, and a Menu button for the nav
-drawer, which hands the keyboard to the page picked in it. Wider, the location
-bar shows them. Pages have their own footer of the page's key hints
+drawer, which hands the keyboard to the page picked in it. On wider screens, the
+location bar shows the title and actions. Pages have their own footer of the page's key hints
 (`data-page-hints`), which wrap, or scroll in one row wherever the nav is
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
-first, so its handler gets the key.
+first, so its handler gets the key. After drawer dismissal, move focus from
+Menu to the page before sending the key. Preserve focus within an active
+page section for section shortcuts.
 
 `lib/ladder.ts` models the navigation ladder, Epic › Task › Workspace ›
 Window › Pane, as pure functions over the store's epics, tasks, workspaces,

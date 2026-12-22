@@ -27,6 +27,8 @@ interface Props {
   c: ChromePalette;
   /** The rail: each stat's icon over a small meter. */
   collapsed: boolean;
+  /** One row of readings in a short sidebar. */
+  compact?: boolean;
 }
 
 // base03 (fgMuted) is a comment color and too faint for live values.
@@ -127,7 +129,7 @@ function Stat({ collapsed, children }: { collapsed: boolean; children: ReactNode
   );
 }
 
-interface UsageMeterProps {
+interface UsageMeterProps extends Props {
   icon: LucideIcon;
   label: string;
   used: number;
@@ -135,11 +137,9 @@ interface UsageMeterProps {
   /** Spoken and shown on hover, e.g. "3.1G of 16.0G used". */
   detail: string;
   live: boolean;
-  c: ChromePalette;
-  collapsed: boolean;
 }
 
-function UsageMeter({ icon, label, used, total, detail, live, c, collapsed }: UsageMeterProps) {
+function UsageMeter({ icon, label, used, total, detail, live, c, collapsed, compact }: UsageMeterProps) {
   const fraction = total ? Math.min(1, used / total) : 0;
   const percent = fmtPct(used, total);
   const text = live ? `${percent}, ${detail}` : STALE;
@@ -159,7 +159,7 @@ function UsageMeter({ icon, label, used, total, detail, live, c, collapsed }: Us
             <DotPlot name="meter" dots={railDots([fraction], 0.5)} cols={RAIL_COLS} rows={1} live={live} />
           ) : (
             <>
-              <DotPlot name="meter" dots={meterDots(fraction)} cols={COLS} rows={ROWS} live={live} />
+              {!compact && <DotPlot name="meter" dots={meterDots(fraction)} cols={COLS} rows={ROWS} live={live} />}
               <Value>{live ? percent : NO_VALUE}</Value>
             </>
           )}
@@ -170,7 +170,7 @@ function UsageMeter({ icon, label, used, total, detail, live, c, collapsed }: Us
 }
 
 /** The server's CPU, memory, disk, and network, in the side nav above its footer icons. */
-export function SysStatBar({ c, collapsed }: Props) {
+export function SysStatBar({ c, collapsed, compact }: Props) {
   const { stats, state, live, network } = useSysStats();
   // The frame then shows its own spinner or dialog.
   const { reconnecting } = useControlReconnect();
@@ -205,7 +205,15 @@ export function SysStatBar({ c, collapsed }: Props) {
     <div
       data-sys-stats
       className="btm-mono"
-      style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', lineHeight: '15px' }}
+      style={{
+        display: 'flex',
+        ...(compact
+          ? { flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' }
+          : { flexDirection: 'column' }),
+        gap: '6px',
+        fontSize: '12px',
+        lineHeight: '15px',
+      }}
     >
       <Tooltip content={cpuDetail} placement="end">
         <div role="img" aria-label={cpuDetail}>
@@ -215,7 +223,7 @@ export function SysStatBar({ c, collapsed }: Props) {
               <DotPlot name="cpu" dots={railDots([cpuMean / 100], 0.5)} cols={RAIL_COLS} rows={1} live={live} />
             ) : (
               <>
-                <DotPlot name="cpu" dots={cpuDots(stats.cpu)} cols={COLS} rows={ROWS} live={live} />
+                {!compact && <DotPlot name="cpu" dots={cpuDots(stats.cpu)} cols={COLS} rows={ROWS} live={live} />}
                 <Value>{live ? `${cpuAverage}%` : NO_VALUE}</Value>
               </>
             )}
@@ -230,6 +238,7 @@ export function SysStatBar({ c, collapsed }: Props) {
         detail={`${fmtBytes(stats.mem_used)} of ${fmtBytes(stats.mem_total)} used`}
         live={live}
         c={c}
+        compact={compact}
         collapsed={collapsed}
       />
       {stats.disk && (
@@ -241,6 +250,7 @@ export function SysStatBar({ c, collapsed }: Props) {
           detail={`${fmtBytes(stats.disk.available)} free of ${fmtBytes(stats.disk.total)}`}
           live={live}
           c={c}
+          compact={compact}
           collapsed={collapsed}
         />
       )}
@@ -258,7 +268,9 @@ export function SysStatBar({ c, collapsed }: Props) {
               />
             ) : (
               <>
-                <DotPlot name="network" dots={networkDots(network)} cols={COLS} rows={NETWORK_ROWS} live={live} />
+                {!compact && (
+                  <DotPlot name="network" dots={networkDots(network)} cols={COLS} rows={NETWORK_ROWS} live={live} />
+                )}
                 {/* Each line centered on its half; padded, so the arrows stay still. */}
                 <span style={{ display: 'flex', flexDirection: 'column', flex: 1, gap: '3px' }}>
                   <Value>↑ {(live ? up : NO_VALUE).padStart(4)}</Value>

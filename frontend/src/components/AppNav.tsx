@@ -79,24 +79,27 @@ function usePageCounts(): Partial<Record<PageName, number>> {
  */
 export function AppNav({
   route,
+  compact,
   closeSurfaces,
   onGoTo,
   onCommands,
 }: {
   route: PageRoute | null;
+  compact: boolean;
   closeSurfaces: () => void;
   onGoTo: () => void;
   onCommands: () => void;
 }) {
   // The rail, not the saved setting: the mobile drawer is expanded either way.
   const { isCollapsed: rail } = useSideNavCollapse();
+  const size = compact ? 'sm' : 'md';
   const counts = usePageCounts();
   const { dots, summary } = useTaskDots();
   const tab = route?.page;
   return (
     <>
       <SideNavSection title="Go to" isHeaderHidden>
-        <SideNavItem label="Go to" icon={Search} onClick={onGoTo} />
+        <SideNavItem size={size} label="Go to" icon={Search} onClick={onGoTo} />
         {(Object.keys(PAGE_TITLES) as PageName[]).map((page) => {
           const title = PAGE_TITLES[page];
           const count = counts[page];
@@ -114,6 +117,7 @@ export function AppNav({
           const details = [count, taskDots ? summary : ''].filter((detail) => detail !== undefined && detail !== '');
           return (
             <SideNavItem
+              size={size}
               key={page}
               // The rail's tooltip shows the label, so it carries the count.
               label={rail && details.length ? [title, ...details].join(' · ') : title}
@@ -121,7 +125,11 @@ export function AppNav({
               data-nav-page={page}
               // Rows of dots grow the item rather than overflow it. On the rail, the icon
               // keeps its place, so the dots stay clear of the item above.
-              className={taskDots ? `h-auto min-h-(--size-element-md) ${rail ? 'pt-2 pb-1' : 'py-1'}` : undefined}
+              className={
+                taskDots
+                  ? `h-auto ${compact ? 'min-h-(--size-element-sm)' : 'min-h-(--size-element-md)'} ${rail ? 'pt-2 pb-1' : 'py-1'}`
+                  : undefined
+              }
               icon={
                 rail && taskDots ? (
                   <VStack hAlign="center" gap={0.5} className="shrink-0">
@@ -153,7 +161,7 @@ export function AppNav({
             />
           );
         })}
-        <SideNavItem label="Commands" icon={Command} onClick={onCommands} />
+        <SideNavItem size={size} label="Commands" icon={Command} onClick={onCommands} />
       </SideNavSection>
       <RecentSection rail={rail} closeSurfaces={closeSurfaces} />
     </>

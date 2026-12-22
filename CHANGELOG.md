@@ -41,6 +41,11 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Short sidebars leave more room for **Recent**. Landscape phone drawers
+  show Recent beside the page links. Opening the drawer no longer triggers
+  the Appearance tooltip, and page hints work after dismissing the drawer
+  ([T313](https://github.com/oodi-dev/oodi/pulls?q=head%3A313-short-sidebar)).
+
 - Notifications and **Dismiss all** stay clear of dialog controls, page
   actions, the chat composer and the phone dock. Use **+N more** to review
   waiting notifications, including errors, without dismissing any

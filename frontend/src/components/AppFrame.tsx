@@ -81,7 +81,16 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const [topEl, setTopEl] = useState<HTMLElement | null>(null);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   // The drawer is expanded whatever the saved setting.
-  const statusScrolls = collapsed && !drawer ? shortRail : shortNav;
+  const rail = collapsed && !drawer;
+  const statusScrolls = rail ? shortRail : shortNav;
+  const compact = !rail && shortRail && !shortNav;
+  // Opening under a stationary pointer fires mouseenter on the footer.
+  const [drawerInteracted, setDrawerInteracted] = useState(false);
+  useEffect(() => {
+    if (!mobileNavOpen) setDrawerInteracted(false);
+  }, [mobileNavOpen]);
+  const enableTooltips = drawer && !drawerInteracted ? () => setDrawerInteracted(true) : undefined;
+  const appearanceLabel = `Appearance: ${appearance.label}${scope}`;
   // Keep tracking across the account's moves, even when background task dots change the pin.
   const followPage = useRef(true);
   useEffect(() => {
@@ -176,6 +185,8 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
       sideNav={
         <SideNav
           aria-label="Navigation"
+          onPointerMoveCapture={enableTooltips}
+          onKeyDownCapture={enableTooltips}
           className={`btm-side-nav btm-toolbar-glass${collapsed ? ' btm-side-nav-collapsed' : ''}`}
           collapsible={{
             isCollapsed: collapsed,
@@ -187,12 +198,12 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
             },
           }}
           header={accountPinned ? account : undefined}
-          footer={statusScrolls ? undefined : <FrameStatus />}
+          footer={statusScrolls ? undefined : <FrameStatus compact={compact} />}
           footerIcons={
             <>
               <IconButton
-                label={`Appearance: ${appearance.label}${scope}`}
-                tooltip={`Appearance: ${appearance.label}${scope}`}
+                label={appearanceLabel}
+                tooltip={enableTooltips ? undefined : appearanceLabel}
                 variant="ghost"
                 icon={<appearance.icon />}
                 onClick={() => updateDisplay({ appearance: nextAppearance.value }, send)}
@@ -258,6 +269,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
           <div ref={bodyRef} className="btm-nav-body contents">
             <AppNav
               route={shownPage}
+              compact={compact && !drawer}
               closeSurfaces={closeSurfaces}
               onGoTo={() => {
                 closeSurfaces();
@@ -279,13 +291,13 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
 }
 
 /** Global status above the footer icons: a reconnect in progress and the server's stats. */
-function FrameStatus({ className }: { className?: string }) {
+function FrameStatus({ className, compact }: { className?: string; compact?: boolean }) {
   const { isCollapsed: rail } = useSideNavCollapse();
   const config = useStore((state) => state.config);
   return (
     <VStack gap={2} hAlign={rail ? 'center' : 'stretch'} paddingBlock={1} className={className} data-frame-status>
       <ReconnectingIndicator compact={rail} />
-      <SysStatBar c={chromePalette(config?.theme ?? null)} collapsed={rail} />
+      <SysStatBar c={chromePalette(config?.theme ?? null)} collapsed={rail} compact={compact} />
     </VStack>
   );
 }

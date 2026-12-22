@@ -5,7 +5,7 @@ import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page, WebSocketRoute } from 'playwright';
-import { command, expectActionKeys, launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
+import { command, expectActionKeys, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const backend = process.env.OODI_TEST_BACKEND_URL ?? url;
@@ -1272,6 +1272,52 @@ try {
   assert.equal(await nav.locator('a[href^="/s/"]:not([data-recent-item])').count(), 0, 'the nav lists sessions');
   const recentShown = await nav.locator('[data-recent-item]').count();
   assert(recentShown > 0 && recentShown <= 7, `Recent lists ${recentShown}`);
+  await step('a short sidebar leaves five full Recent links above the meters', async () => {
+    const saved = await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const saved = localStorage.getItem('oodi-recent');
+      const places = useStore.getState().allSessions.flatMap((s: any) =>
+        s.windows.map((w: any) => ({ kind: 'window', id: w.id })),
+      );
+      localStorage.setItem('oodi-recent', JSON.stringify(places.slice(0, 7)));
+      window.dispatchEvent(new Event('oodi-recent'));
+      return saved;
+    });
+    const links = nav.locator('[data-recent-item]');
+    await links.nth(6).waitFor();
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await nav.getByRole('img', { name: /^Network:/ }).waitFor();
+    await settled(page);
+    const stats = nav.locator('[data-sys-stats]');
+    assert(await stats.evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientHeight <= 34));
+    await stats.getByRole('meter', { name: 'Memory' }).hover();
+    await page.getByRole('tooltip').filter({ hasText: /^Memory: / }).waitFor();
+    await page.mouse.move(500, 300);
+    const visible = await links.evaluateAll((links) => {
+      const body = document.querySelector('.btm-nav-body')!.parentElement!;
+      const view = body.getBoundingClientRect();
+      const bottom = view.bottom - (parseFloat(getComputedStyle(body).scrollPaddingBottom) || 0);
+      return links.filter((link) => {
+        const box = link.getBoundingClientRect();
+        return box.top >= view.top && box.bottom <= bottom && box.height >= 32;
+      }).length;
+    });
+    assert(visible >= 5, `only ${visible} Recent links fully visible`);
+    await links.last().focus();
+    await waitForAsync(page, () => {
+      const link = document.querySelector('[data-recent-item]:focus');
+      if (!link) return false;
+      const { x, y, width, height } = link.getBoundingClientRect();
+      return link.contains(document.elementFromPoint(x + width / 2, y + height - 1));
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await nav.locator('[data-dot-plot="network"]:visible').waitFor();
+    await page.evaluate((saved) => {
+      if (saved === null) localStorage.removeItem('oodi-recent');
+      else localStorage.setItem('oodi-recent', saved);
+      window.dispatchEvent(new Event('oodi-recent'));
+    }, saved);
+  });
   // A blocked plain pane appears without any tasks. Opening it selects the agent's session.
   const blocked = agents.at(-1)!.id;
   const hook = await fetch(`${url}/api/panes/${blocked}/notify`, {
