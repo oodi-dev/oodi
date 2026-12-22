@@ -32,6 +32,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Switching to the terminal hides the chat’s scroll button immediately.
+  Returning to chat keeps your place and the **New messages** indicator
+  ([T325](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A325-chat-scroll-controls)).
 - Notifications and **Dismiss all** stay clear of dialog controls, page
   actions, the chat composer and the phone dock. Use **+N more** to review
   waiting notifications, including errors, without dismissing any

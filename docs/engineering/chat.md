@@ -108,6 +108,11 @@ the host's agent is outside the pane's foreground group. The fake agents
 
 ## Following live replies
 
+Keep `ChatScrollButton` mounted when switching to the terminal. Its wrapper
+reserves space in the dock and its observer tracks new messages while away.
+Astryx sets `visibility: visible` on the pill and transitions visibility.
+The inert chat rule in `index.css` hides it immediately in both button states.
+
 When the transcript drops old rows at the 400-row limit, the browser can
 clamp `scrollTop` to a smaller bottom. A line of text can appear before
 the queued scroll event runs. Both Astryx and `ChatScrollButton` would
