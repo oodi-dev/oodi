@@ -53,7 +53,7 @@ import {
   getWallpaperResolution,
   getWallpaperSpeed,
 } from './state/configDefaults';
-import { ClientMessage } from './protocol/messages';
+import { ClientMessage, ControlRequest } from './protocol/messages';
 import { useFontLoader } from './hooks/useFontLoader';
 import { useModalBackdrop } from './hooks/useModalBackdrop';
 import { setPageBackground } from './lib/desktopTransparency';
@@ -69,13 +69,7 @@ import { PhoneDock } from './components/PhoneDock';
 import { NARROW_QUERY, PHONE_QUERY, TOUCH_QUERY } from './lib/touch';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 
-function AppInner({
-  send,
-  request,
-}: {
-  send: (msg: ClientMessage) => void;
-  request: (msg: ClientMessage) => Promise<string | null>;
-}) {
+function AppInner({ send, request }: { send: (msg: ClientMessage) => void; request: ControlRequest }) {
   const touch = useMediaQuery(TOUCH_QUERY);
   // Phones use PhoneDock instead of the key bar and status bar.
   const phone = useMediaQuery(PHONE_QUERY);

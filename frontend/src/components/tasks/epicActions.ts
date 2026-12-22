@@ -1,9 +1,15 @@
 import { useMemo, useRef, useState } from 'react';
 import type { EpicAction, EpicView, PaneSnapshot, TaskView as Task } from '../../generated/protocol';
-import type { ClientMessage } from '../../protocol/messages';
+import type { ControlRequest } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import { epicStatus, epicTasks, plannerState, plannerWorkspace, unfinished } from '../../lib/epics';
 import type { ConfirmSpec } from '../../lib/pageKeys';
+
+function closeError(message: string) {
+  if (message.includes('--cancel-tasks'))
+    return 'Review the unfinished tasks. Finish them or select the cancellation option when closing the epic.';
+  return message.replace(/Clean it up anyway with --force[^.]*\./, 'Resolve the workspace issue before trying again.');
+}
 
 /** Every pane by id. */
 function usePanes(): Map<string, PaneSnapshot> {
@@ -52,11 +58,7 @@ export type Planner = ReturnType<typeof usePlanner>;
  * delete, the planner), shared by its page's buttons and the Epics list's
  * keys: what applies, what runs, and the confirmations.
  */
-export function useEpicActions(
-  epic: EpicView | undefined,
-  tasks: Task[],
-  request: (msg: ClientMessage) => Promise<string | null>,
-) {
+export function useEpicActions(epic: EpicView | undefined, tasks: Task[], request: ControlRequest) {
   const id = epic?.id;
   const mine = useMemo(() => (id === undefined ? [] : epicTasks(id, tasks)), [tasks, id]);
   const status = epic ? epicStatus(epic, mine) : 'open';
@@ -78,9 +80,10 @@ export function useEpicActions(
     sent.current.add(key);
     setBusy(new Set(sent.current));
     try {
-      const refused = await request({ type: 'epic_action', id, action });
+      const closing = action.type === 'close';
+      const refused = await request({ type: 'epic_action', id, action }, { inlineError: closing });
       if (refused) {
-        setError({ epic: id, title: failure, description: refused });
+        setError({ epic: id, title: failure, description: closing ? closeError(refused) : refused });
         return false;
       }
       setError((shown) => (shown?.epic === id ? null : shown));
@@ -118,21 +121,38 @@ export function useEpicActions(
     actionLabel: 'Cancel all',
     subject: `${id}`,
   });
+  const draftCount = `${drafts.length} ${drafts.length === 1 ? 'draft' : 'drafts'}`;
+  const taskCount = `${open.length} unfinished ${tasksWord(open.length)}`;
+  const deleteReason = started.length
+    ? `To delete this epic, finish or cancel its ${taskCount}${drafts.length ? `, including ${draftCount}` : ''}.`
+    : drafts.length
+      ? `To delete this epic, cancel or delete its ${draftCount} first.`
+      : planner.ws
+        ? `To delete this epic, close it first to clean up planner workspace W${planner.ws.id}.`
+        : null;
   const confirmClose = (): ConfirmSpec => ({
     title: `Close E${id}?`,
-    description: started.length
-      ? `It has ${started.length} unfinished ${tasksWord(started.length)}, so it can't close unless they're canceled. Its docs stay, and you can reopen it.`
-      : drafts.length
-        ? `Its ${drafts.length} ${drafts.length === 1 ? 'draft stays a draft' : 'drafts stay drafts'}, which can't start until you reopen it. No task can join it meanwhile. Its docs stay.`
-        : 'No task can join it until you reopen it. Its docs stay.',
+    description: [
+      started.length
+        ? `Closing requires canceling ${taskCount} (${started.length} started${drafts.length ? `, ${draftCount}` : ''}). Running agents stop. Task worktrees, branches and pull requests stay.`
+        : drafts.length
+          ? `Unless canceled, ${draftCount} ${drafts.length === 1 ? 'stays' : 'stay'} in the epic and can’t start until you reopen it.`
+          : '',
+      planner.ws ? `Closing stops the planner and cleans up W${planner.ws.id}.` : '',
+      'Docs stay. No task can join until you reopen the epic.',
+    ]
+      .filter(Boolean)
+      .join(' '),
     actionLabel: 'Close epic',
     option: open.length
       ? {
-          label: 'Cancel its unfinished tasks',
-          tip: 'Cancels them first, drafts included, as Cancel all does, then closes the epic.',
+          label: `Cancel ${started.length ? taskCount : draftCount}`,
+          required: started.length > 0,
+          tip: 'Cancels unfinished tasks one at a time, including drafts, before closing the epic.',
         }
       : undefined,
-    subject: `${id}`,
+    // Consent covers these tasks and this planner workspace only.
+    subject: JSON.stringify([id, planner.ws?.id, started.map((t) => t.id), drafts.map((t) => t.id)]),
   });
   const confirmDelete = (): ConfirmSpec => {
     const session = useStore.getState().allSessions.find((s) => s.owner?.type === 'epic' && s.owner.id === id);
@@ -165,9 +185,8 @@ export function useEpicActions(
     canCancelAll: !!epic && !closed && open.length > 0 && !isBusy('cancel_all'),
     canClose: !!epic && !closed && !isBusy('close'),
     canReopen: !!epic && closed && !isBusy('reopen'),
-    /** Shown once it isn't open; usable without unfinished tasks. */
-    deleteShown: !!epic && status !== 'open',
-    canDelete: !!epic && status !== 'open' && open.length === 0 && !isBusy('delete'),
+    deleteReason,
+    canDelete: !!epic && !deleteReason && !isBusy('delete'),
     plannerStartable,
     needsRepo,
     /** Startable as it is, with a repository when it needs one. */

@@ -68,8 +68,11 @@ Select an epic to show its page (`/epics/3`):
   warning badge past `[epics] context-warn-tokens` and a red one past twice
   it, since every agent of every task pays for them. **Start
   all**, **Cancel all**, **Close**, **Reopen**, and **Delete** act on the
-  group. Close asks whether to cancel its unfinished tasks first; without,
-  it's refused while a started task is unfinished, and drafts stay drafts.
+  group. If a started task is unfinished, **Close** requires you to agree
+  to cancel all unfinished tasks, including drafts. With only drafts left,
+  you can keep them. If the affected tasks change, open **Close** again
+  to review the new counts. The action group explains what still needs
+  to happen before you can delete the epic.
 - Above the tabs, **Docs** opens this epic's docs and **Planner** goes to
   its pane, window, or setup section. On an open epic, **New task** opens
   the form with this epic chosen from any tab.

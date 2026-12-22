@@ -244,16 +244,15 @@ export function EpicPage({
           onClick={() => run('epic-reopen')}
         />
       )}
-      {epicActions.deleteShown && (
+      {epicActions.deleteReason ? (
+        <Text type="supporting" color="secondary">
+          {epicActions.deleteReason}
+        </Text>
+      ) : (
         <Button
           label="Delete"
           size="sm"
           variant="ghost"
-          tooltip={
-            epicActions.open.length
-              ? `Cancel or delete its ${epicActions.open.length === 1 ? 'draft' : `${epicActions.open.length} drafts`} first: deleting the epic would let ${epicActions.open.length === 1 ? 'it' : 'them'} start outside it.`
-              : undefined
-          }
           isDisabled={!epicActions.canDelete}
           data-page-action="epic-delete"
           onClick={() => run('epic-delete')}

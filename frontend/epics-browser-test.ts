@@ -80,12 +80,14 @@ const context = await browser.newContext({ viewport: { width: 1400, height: 900 
 const page = await context.newPage();
 try {
   const errors: string[] = [];
+  const closes: boolean[] = [];
   const deletes: number[] = [];
   page.on('websocket', (socket) => {
     if (new URL(socket.url()).pathname !== '/ws/control') return;
     socket.on('framesent', ({ payload }) => {
       if (typeof payload !== 'string' || !payload.includes('epic_action')) return;
       const msg = JSON.parse(payload);
+      if (msg.type === 'epic_action' && msg.action.type === 'close') closes.push(msg.action.cancel_tasks);
       if (msg.type === 'epic_action' && msg.action.type === 'delete') deletes.push(msg.id);
     });
   });
@@ -1140,7 +1142,46 @@ try {
     assert.deepEqual(groups, ['draft', 'running']);
     assert.deepEqual(await epicGroup('draft'), { ids: drafts, count: 2 });
     assert.deepEqual(await epicGroup('running'), { ids: [running.id], count: 1 });
-    // Closing below expects only the running task.
+    const phone = await browser.newPage({
+      hasTouch: true, viewport: { width: 320, height: 568 }, colorScheme: 'dark',
+      storageState: await context.storageState(),
+    });
+    await phone.goto(`${url}/epics/1`);
+    for (const width of [320, 390]) {
+      await phone.setViewportSize({ width, height: 568 });
+      await phone.emulateMedia({ colorScheme: width === 320 ? 'dark' : 'light' });
+      const group = phone.locator('[data-epic-actions]');
+      await group.getByText(/including 2 drafts/).waitFor();
+      await group.getByRole('button', { name: 'Close', exact: true }).tap();
+      const prompt = phone.getByRole('alertdialog', { name: 'Close E1?' });
+      const agree = prompt.getByRole('checkbox', { name: 'Cancel 3 unfinished tasks' });
+      await agree.tap();
+      await settled(phone);
+      const submit = prompt.getByRole('button', { name: 'Close epic' });
+      assert(await submit.isEnabled());
+      const box = await submit.boundingBox();
+      assert(box && box.x >= 0 && box.x + box.width <= width && box.y + box.height <= 568, JSON.stringify(box));
+      console.log('Close epic', width, box);
+      await prompt.getByRole('button', { name: 'Back' }).tap();
+      await prompt.waitFor({ state: 'hidden' });
+    }
+    await phone.close();
+
+    const actions = page1.locator('[data-epic-actions]');
+    await actions.getByText(/To delete this epic, finish or cancel its 3 unfinished tasks, including 2 drafts/).waitFor();
+    const close = actions.getByRole('button', { name: 'Close', exact: true });
+    await close.click();
+    const dialog = page.getByRole('alertdialog', { name: 'Close E1?' });
+    await dialog.getByText(/3 unfinished tasks .1 started, 2 drafts/).waitFor();
+    const submit = dialog.getByRole('button', { name: 'Close epic' });
+    assert(await submit.isDisabled());
+    await pressKey(page, 'y');
+    assert(await dialog.isVisible());
+    assert.deepEqual(closes, []);
+    await dialog.getByRole('checkbox', { name: 'Cancel 3 unfinished tasks' }).click();
+    assert(await submit.isEnabled());
+    await page.mouse.move(0, 0);
+    // Removing drafts invalidates the consent.
     for (const id of drafts) {
       const response = await fetch(`${url}/api/tasks/${id}/action`, {
         method: 'POST',
@@ -1150,27 +1191,74 @@ try {
       assert(response.ok, await response.text());
     }
     await page1.locator('[data-epic-tasks] [data-task-group="draft"]').waitFor({ state: 'detached' });
+    await dialog.waitFor({ state: 'hidden' });
+    await settled(page);
+    assert(await close.evaluate((el) => el === document.activeElement));
+    assert.deepEqual(closes, []);
   });
 
-  await step('closing with unfinished tasks is refused, and cancels them when asked', async () => {
+  await step('Close checks consent on the keyboard and reports a stale snapshot once', async () => {
     const actions = page1.locator('[data-epic-actions]');
-    await actions.getByRole('button', { name: 'Close', exact: true }).click();
-    let confirm = page.getByRole('alertdialog', { name: 'Close E1?' });
-    await confirm.getByRole('button', { name: 'Close epic' }).click();
-    await page1
-      .locator('[data-epic-error]')
-      .getByText(/unfinished tasks/)
-      .waitFor();
+    const dialog = page.getByRole('alertdialog', { name: 'Close E1?' });
+    const submit = dialog.getByRole('button', { name: 'Close epic' });
+    const cancel = dialog.getByRole('checkbox', { name: 'Cancel 1 unfinished task' });
+    await pressKey(page, 'x');
+    await dialog.waitFor();
+    assert(await dialog.getByRole('button', { name: 'Back' }).evaluate((el) => el === document.activeElement));
+    assert(!(await cancel.isChecked()));
+    await cancel.focus();
+    await pressKey(page, 'Space');
+    assert(await submit.isEnabled());
+    await pressKey(page, 'Space');
+    await pressKey(page, 'y');
+    assert(await submit.isDisabled());
+    await pressKey(page, 'Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert.deepEqual(closes, []);
+
+    // Simulate a client that hasn't seen the running task. The server still has it.
+    const tasks = await store<TaskView[]>(page, 'tasks');
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const { dismissAllNotifications } = await import('/src/lib/notifications.ts' as string);
+      dismissAllNotifications();
+      const state = useStore.getState();
+      for (let i = 0; i < 7; i++) state.showToast('Queued ' + i, 'info', { persistent: true });
+      state.setTasks(state.tasks.filter((t: TaskView) => t.epic !== 1));
+    });
+    await actions.getByRole('button', { name: 'Delete' }).waitFor();
+    await settled(page);
+    const more = page.locator('[data-more-toasts]');
+    const queued = await more.innerText();
+    await pressKey(page, 'x');
+    await submit.waitFor();
+    assert.equal(await dialog.getByRole('checkbox').count(), 0);
+    await pressKey(page, 'y');
+    const banner = page1.locator('[data-epic-error]');
+    await banner.getByText(/Review the unfinished tasks/).waitFor();
+    assert.doesNotMatch(await banner.innerText(), /--/);
+    assert.equal(await more.innerText(), queued);
+    assert.equal(await page.locator('.astryx-toast').filter({ hasNotText: 'Queued' }).count(), 0);
     assert.equal((await epic(page))!.state, 'open');
-    // Its toast would cover the list's controls until it hides.
-    const refusal = page.locator('.astryx-toast').filter({ hasText: /unfinished tasks/ });
-    await refusal.getByRole('button', { name: 'Dismiss notification' }).click();
-    await refusal.waitFor({ state: 'detached' });
+    assert.deepEqual(closes, [false]);
+
+    // The same snapshot makes Delete look available until tasks catch up.
+    await pressKey(page, 'd');
+    const deleting = page.getByRole('alertdialog', { name: 'Delete E1?' });
+    await deleting.waitFor();
+    await page.evaluate(async (tasks) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().setTasks(tasks);
+    }, tasks);
+    await deleting.waitFor({ state: 'hidden' });
+    assert.deepEqual(deletes, []);
+    await actions.getByText(/finish or cancel its 1 unfinished task/).waitFor();
     await actions.getByRole('button', { name: 'Close', exact: true }).click();
-    confirm = page.getByRole('alertdialog', { name: 'Close E1?' });
-    await confirm.getByRole('checkbox', { name: 'Cancel its unfinished tasks' }).click();
-    await confirm.getByRole('button', { name: 'Close epic' }).click();
+    await cancel.click();
+    await submit.click();
     await poll(async () => (await epic(page))!.state === 'closed', { message: 'never closed' });
+    await banner.waitFor({ state: 'hidden' });
+    assert.deepEqual(closes, [false, true]);
     await page1.locator('[data-epic-progress]').getByText('Closed · 1 canceled').waitFor();
     await page1.locator('[data-epic-status="closed"] [data-state-shape="done"]').waitFor();
     // The canceled task moves to Finished, keeping its workspace's chip till that's cleaned up.
@@ -1394,6 +1482,21 @@ try {
     await press('Shift+Tab');
     assert(await focused('[data-epic-row="3"] button'), 'Shift+Tab from the first control goes to the row');
 
+    await page3.getByText(/To delete this epic, cancel or delete its 2 drafts first/).waitFor();
+    await press('x');
+    const optional = confirm.getByRole('checkbox', { name: 'Cancel 2 drafts' });
+    assert(!(await optional.isChecked()));
+    assert(await confirm.getByRole('button', { name: 'Close epic' }).isEnabled());
+    await press('y');
+    await page3.getByRole('button', { name: 'Reopen' }).waitFor();
+    assert.deepEqual((await epic3Tasks()).map((task) => task.phase), ['draft', 'draft']);
+    assert(!(await hinted()).includes('d: delete'));
+    assert(await focused('[data-epic-row="3"] button'), 'focus follows the closed epic');
+    await press('x');
+    await page3.locator('[data-page-action="epic-close"]').waitFor();
+    await settled(page);
+
+    assert(await focused('[data-epic-row="3"] button'), 'focus follows the reopened epic');
     // s starts every draft.
     await press('s');
     await poll(async () => (await epic3Tasks()).every((t) => t.phase !== 'draft'), {
