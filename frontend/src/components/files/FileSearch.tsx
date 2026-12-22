@@ -228,7 +228,7 @@ function FileResultRow({
     <div
       data-index={index}
       className={clsx(
-        'flex items-start gap-2 px-2 leading-tight cursor-pointer select-none',
+        'flex items-start gap-2 px-2 leading-tight cursor-pointer select-none pointer-coarse:min-h-11 pointer-coarse:items-center',
         focused ? 'bg-accent-bg text-on-accent' : 'hover:bg-overlay-hover',
       )}
     >
@@ -263,7 +263,7 @@ function ContentResultRow({
     <div
       data-index={index}
       className={clsx(
-        'flex flex-col px-2 py-0.5 cursor-pointer select-none',
+        'flex flex-col px-2 py-0.5 cursor-pointer select-none pointer-coarse:min-h-11 pointer-coarse:justify-center',
         focused ? 'bg-accent-bg text-on-accent' : 'hover:bg-overlay-hover',
       )}
     >
