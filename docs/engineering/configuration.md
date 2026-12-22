@@ -198,7 +198,9 @@ show the config footer for config sections or matching search results.
 The profile has its own Save. Close and Escape ask before discarding either
 draft, after open layers and search have handled Escape. Task notifications
 use the same close guard through `navigateToTask`. Defer navigation and
-toast dismissal until the user confirms. Apply and Save wait for the
+toast dismissal until the user confirms. Account sign-out and Connect
+reauthentication use the same guard. Actions that already ask before
+leaving include the draft warning in their existing prompt. Apply and Save wait for the
 command result. A failed Save opens Config file with both browser
 and server edits intact. Only Config file offers server reset, enabled by
 `has_overrides`. Confirm before clearing the temporary layer and keep drafts

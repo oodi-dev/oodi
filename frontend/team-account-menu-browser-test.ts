@@ -402,6 +402,30 @@ try {
     await ada.getByRole('button', { name: 'Sign in with a passkey' }).waitFor();
     assert.equal(await ada.evaluate(() => fetch('/api/sessions').then((r) => r.status)), 401);
   });
+
+  await step('Account warns before signing out with a profile and settings draft', async () => {
+    await bob.setViewportSize({ width: 1200, height: 800 });
+    await bob.getByRole('button', { name: 'Settings', exact: true }).click();
+    const settings = bob.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('switch', { name: 'VS Code keys' }).click();
+    await settings.getByRole('tab', { name: 'Account', exact: true }).click();
+    const name = settings.getByRole('textbox', { name: 'Name', exact: true });
+    await name.fill('Pending name');
+    const alert = bob.getByRole('alertdialog');
+    await settings.getByRole('button', { name: 'Sign out everywhere' }).click();
+    await alert.getByText(/Pending changes in Settings will be lost/).waitFor();
+    await bob.keyboard.press('Escape');
+    await alert.waitFor({ state: 'hidden' });
+    const signOut = settings.getByRole('button', { name: 'Sign out', exact: true });
+    await signOut.click();
+    await alert.getByRole('button', { name: 'Keep editing' }).click();
+    await alert.waitFor({ state: 'hidden' });
+    await settings.getByText('1 pending change · Unsaved profile').waitFor();
+    assert.equal(await name.inputValue(), 'Pending name');
+    await signOut.click();
+    await alert.getByRole('button', { name: 'Discard and sign out' }).click();
+    await bob.getByRole('button', { name: 'Sign in with a passkey' }).waitFor();
+  });
 } finally {
   await browser.close();
 }

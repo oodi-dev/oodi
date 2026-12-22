@@ -92,6 +92,12 @@ interface Props {
   request: (message: ClientMessage) => Promise<string | null>;
 }
 
+/** Actions that leave Settings can reuse the prompt or warn in their own confirmation. */
+export interface SettingsExit {
+  requestClose: (proceed: () => void, label: string) => void;
+  warning: string;
+}
+
 type Draft = {
   prefix: string;
   shell: string;
@@ -642,7 +648,7 @@ export function ConfigPage({ config, send, request }: Props) {
   const me = useTeamMe();
   const account = useAccountForm();
   const alertWidth = useAlertWidth();
-  const [confirm, setConfirm] = useState<{ discard: () => void } | 'reset' | null>(null);
+  const [confirm, setConfirm] = useState<{ discard: () => void; label: string } | 'reset' | null>(null);
   const setConfigPreview = useStore((state) => state.setConfigPreview);
   const setSettingsOpen = useStore((state) => state.setSettingsOpen);
   const team = !!config.team_url;
@@ -879,9 +885,9 @@ export function ConfigPage({ config, send, request }: Props) {
     .join(' · ');
   const hasPending = !!pending;
   const requestClose = useCallback(
-    (proceed: () => void) => {
+    (proceed: () => void, label = 'Discard changes') => {
       if (saving || confirm) return;
-      if (hasPending) setConfirm({ discard: proceed });
+      if (hasPending) setConfirm({ discard: proceed, label });
       else proceed();
     },
     [saving, confirm, hasPending],
@@ -891,6 +897,10 @@ export function ConfigPage({ config, send, request }: Props) {
     return () => useStore.setState({ requestSettingsClose: null });
   }, [requestClose]);
   const goBack = () => requestClose(() => setSettingsOpen(false));
+  const exit: SettingsExit = {
+    requestClose,
+    warning: hasPending ? ' Pending changes in Settings will be lost.' : '',
+  };
 
   const toggle = (
     key: { [K in DraftKey]: Draft[K] extends boolean ? K : never }[DraftKey],
@@ -1380,7 +1390,7 @@ export function ConfigPage({ config, send, request }: Props) {
       plainEntry(
         'connect',
         'Connect remote access relay passkeys sign in invite',
-        connect ? <ConnectSettings key="connect" status={connect} /> : <ConnectSetup key="connect" />,
+        connect ? <ConnectSettings key="connect" status={connect} exit={exit} /> : <ConnectSetup key="connect" />,
       ),
     ],
     account: me?.id
@@ -1388,7 +1398,7 @@ export function ConfigPage({ config, send, request }: Props) {
           plainEntry(
             'account',
             'Account name email passkeys sign out everywhere',
-            <AccountSettings key="account" form={account} />,
+            <AccountSettings key="account" form={account} exit={exit} />,
           ),
         ]
       : [],
@@ -1688,8 +1698,12 @@ export function ConfigPage({ config, send, request }: Props) {
             : 'Your pending settings will be lost and previews will end.'
         }
         cancelLabel="Keep editing"
-        actionLabel="Discard changes"
-        onAction={() => confirm && confirm !== 'reset' && confirm.discard()}
+        actionLabel={confirm && confirm !== 'reset' ? confirm.label : 'Discard changes'}
+        onAction={() => {
+          if (!confirm || confirm === 'reset') return;
+          setConfirm(null);
+          confirm.discard();
+        }}
       />
       <AlertDialog
         isOpen={confirm === 'reset'}

@@ -37,6 +37,7 @@ import { createPasskey } from '../lib/passkeys';
 import { signInPath, signOut } from '../lib/signIn';
 import { call, Failed, message } from '../lib/teamApi';
 import { AccessTokens } from './AccessTokens';
+import type { SettingsExit } from './ConfigPage';
 import { SegmentedField } from './FormFields';
 import { MemberAvatar } from './MemberAvatar';
 import { QrCode } from './QrCode';
@@ -592,7 +593,7 @@ export function useAccountForm() {
 }
 
 /** Settings → Account (members): name, email, home, passkeys, access tokens, and signing out. */
-export function AccountSettings({ form }: { form: ReturnType<typeof useAccountForm> }) {
+export function AccountSettings({ form, exit }: { form: ReturnType<typeof useAccountForm>; exit: SettingsExit }) {
   const { busy, error, run, account, setAccount, name, email, edit, changed, save } = form;
   const me = useTeamMe();
   const alertWidth = useAlertWidth();
@@ -739,7 +740,7 @@ export function AccountSettings({ form }: { form: ReturnType<typeof useAccountFo
       <VStack gap={3}>
         <Heading level={3}>Sessions</Heading>
         <HStack gap={2} wrap="wrap">
-          <Button label="Sign out" onClick={() => void signOut()} />
+          <Button label="Sign out" onClick={() => exit.requestClose(signOut, 'Discard and sign out')} />
           <Button
             label="Sign out everywhere"
             variant="destructive"
@@ -754,7 +755,7 @@ export function AccountSettings({ form }: { form: ReturnType<typeof useAccountFo
         onOpenChange={(open) => !open && setRemoving(null)}
         width={alertWidth}
         title="Remove this passkey?"
-        description={`${removing?.label ?? 'It'} can no longer sign in, and browsers signed in with it are signed out.${removing?.current ? ' This browser too.' : ''}`}
+        description={`${removing?.label ?? 'It'} can no longer sign in, and browsers signed in with it are signed out.${removing?.current ? ' This browser too.' + exit.warning : ''}`}
         actionLabel="Remove passkey"
         isActionLoading={busy === 'remove'}
         onAction={() => removing && void remove(removing).then(() => setRemoving(null))}
@@ -764,7 +765,7 @@ export function AccountSettings({ form }: { form: ReturnType<typeof useAccountFo
         onOpenChange={setLinking}
         width={alertWidth}
         title={`Link your ${account.sso} account?`}
-        description={`You go to ${account.sso} to sign in. From then on, it sets your role here: if your account there isn’t an admin’s, you become a member and lose your passkeys. A link can’t be undone.`}
+        description={`You go to ${account.sso} to sign in. From then on, it sets your role here: if your account there isn’t an admin’s, you become a member and lose your passkeys. A link can’t be undone.${exit.warning}`}
         actionLabel="Continue"
         actionVariant="primary"
         isActionLoading={busy === 'link'}
@@ -775,7 +776,7 @@ export function AccountSettings({ form }: { form: ReturnType<typeof useAccountFo
         onOpenChange={setSigningOut}
         width={alertWidth}
         title="Sign out everywhere?"
-        description={`Every browser you signed in with is signed out, this one too, and their terminals close.${account.passkeys.length ? ' Your passkeys stay.' : ''}${account.sso ? ` Your access tokens aren’t revoked, but if ${account.sso} gave oodi no way to check on you, they stop working until you sign in again.` : ' Your access tokens keep working.'}`}
+        description={`Every browser you signed in with is signed out, this one too, and their terminals close.${account.passkeys.length ? ' Your passkeys stay.' : ''}${account.sso ? ` Your access tokens aren’t revoked, but if ${account.sso} gave oodi no way to check on you, they stop working until you sign in again.` : ' Your access tokens keep working.'}${exit.warning}`}
         actionLabel="Sign out everywhere"
         isActionLoading={busy === 'sign-out'}
         onAction={() => void signOutEverywhere()}
