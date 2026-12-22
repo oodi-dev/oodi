@@ -60,6 +60,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { installEpicTrash } from './browser-epic-trash';
 import { baseEnv, claimed, claimPort, makeXdg, probePort } from './browser-stack-env';
 import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
@@ -276,6 +277,7 @@ async function withStack(
   restarts: boolean,
   team: Team,
   surfaceStubs: boolean,
+  epicTrash: string | undefined,
   preferredPort: number,
 ) {
   const ports: number[] = [];
@@ -295,6 +297,7 @@ async function withStack(
       releasesPort,
       team,
       surfaceStubs,
+      epicTrash,
     );
   } finally {
     for (const port of ports) claimed.delete(port);
@@ -312,6 +315,7 @@ async function withPorts(
   releasesPort: number,
   team: Team,
   surfaceStubs: boolean,
+  epicTrash: string | undefined,
 ) {
   const token = randomBytes(18).toString('base64url');
   const sso = team?.startsWith('sso');
@@ -359,6 +363,11 @@ async function withPorts(
       chmodSync(stub, 0o755);
     }
     serverPath = `${stubs}${path.delimiter}${serverPath}`;
+  }
+  if (epicTrash) {
+    serverPath = `${epicTrash}${path.delimiter}${serverPath}`;
+    if (Bun.which('osascript', { PATH: serverPath }) !== path.join(epicTrash, 'osascript'))
+      throw new Error('Missing stack-local osascript');
   }
   mkdirSync(path.join(xdg.XDG_CONFIG_HOME, 'oodi'));
   // Members' homes under the stack, made from a skeleton with one file.
@@ -594,6 +603,10 @@ async function runFile(index: number, entry: Run, retry = false): Promise<void> 
   let code: number;
   let error = '';
   try {
+    const epicTrash =
+      process.platform === 'darwin' && name === 'epics-browser-test' && process.env.OODI_TEST_NATIVE_EPIC_TRASH !== '1'
+        ? installEpicTrash(dir)
+        : undefined;
     code = await withStack(
       dir,
       async (url, backendUrl, token, configHome, teamJson, sso) => {
@@ -604,6 +617,7 @@ async function runFile(index: number, entry: Run, retry = false): Promise<void> 
           env: {
             ...process.env,
             OODI_TEST_URL: url,
+            OODI_TEST_EPIC_TRASH: epicTrash,
             OODI_TEST_BACKEND_URL: backendUrl,
             OODI_AUTH_TOKEN: token,
             OODI_TEST_CONFIG_HOME: configHome,
@@ -659,6 +673,7 @@ async function runFile(index: number, entry: Run, retry = false): Promise<void> 
       path.basename(test) === 'chat-browser-test.ts' || /^\/\/ browser-test-stack: restarts$/m.test(source),
       team,
       /^\/\/ browser-test-stack: surface-stubs$/m.test(source),
+      epicTrash,
       retry ? 0 : Number(process.env.OODI_TEST_VITE_PORT ?? 0),
     );
   } catch (caught) {

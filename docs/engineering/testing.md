@@ -61,6 +61,38 @@ Use `waitForAsync` (`browser-test-utils.ts`) for async page predicates.
 `just test-browser-surface`, also on demand, covers the browser surface and needs Chrome or Chromium.
 `just test-frontend` runs the frontend unit tests (`bun test`, the LaTeX detector and theme mapping).
 
+## Epic deletion on macOS
+
+Run `just test-browser-files epics-browser-test.ts` for the keyboard paths.
+The stack puts a private `osascript` first on this backend's `PATH`.
+`frontend/browser-epic-trash.ts` accepts only the single Finder delete
+command emitted by `trash` for a canonical numbered epic in this stack's
+`state/oodi/epics`. It checks the original directories, the XDG state path
+and the fixture, then renames the whole folder into a fresh directory under
+`epic-trash/moved-*`. It refuses anything else. Failed stacks retain the
+moves alongside their logs. The normal stack teardown removes successful
+fixtures. Run `cd frontend && bun test browser-epic-trash.test.ts` for the
+command and path checks.
+
+The E5 test holds a Delete at that boundary until the test releases it
+(up to ten seconds). While the epic is claimed, independent reads and a
+browser ping must work. A task cannot join. The initiating socket can send
+heartbeats, but its queued pings must receive their numbered replies after
+the Delete error. The test checks that the folder, tasks and owned session
+survive and retries from History. The E3 list deletion checks neighbor focus.
+
+To check native Trash explicitly on disposable fixtures, run on macOS:
+
+```sh
+OODI_TEST_NATIVE_EPIC_TRASH=1 just test-browser-files --jobs 1 epics-browser-test.ts
+```
+
+This runs both keyboard deletions without the substitute or injected
+refusal. It contacts the logged-in Finder and can leave the two fixture
+folders in the user's Trash. An Apple event can outlast the test's normal
+deadline. Report native results separately and leave Automation permissions
+unchanged.
+
 ## Terminal benchmark
 
 After `just setup`, run the opt-in benchmark alone on an idle host.
