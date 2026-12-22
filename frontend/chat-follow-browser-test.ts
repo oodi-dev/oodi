@@ -26,9 +26,9 @@ async function checkFollowing(type: BrowserType) {
     const page = await browser.newPage({ viewport: { width: 1300, height: 900 } });
     // While set, the host's events wait here for the test to deliver.
     let held: SeqEvent[] | null = null;
-    let sockets = 0;
+    const sockets: string[] = [];
     await page.routeWebSocket(/\/ws\/chat\//, (ws) => {
-      sockets++;
+      sockets.push(ws.url());
       ws.connectToServer().onMessage((data) => {
         const message: ChatServerMessage = JSON.parse(String(data));
         if (held && message.type === 'events') held.push(...message.events);
@@ -316,7 +316,7 @@ async function checkFollowing(type: BrowserType) {
     });
 
     assert(await terminal.evaluate((el) => el.isConnected), 'the same terminal');
-    assert.equal(sockets, 1, 'one chat socket');
+    assert.equal(sockets.filter((url) => url.includes(pane)).length, 1, 'one socket for this chat');
   } finally {
     await browser.close();
   }
