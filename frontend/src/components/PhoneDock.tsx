@@ -41,6 +41,7 @@ const GAP = 4;
 const MENU_WIDTH = BUTTON * 2 + GAP;
 const MENU_TEXT_WIDTH = 66;
 const MENU_MAX = 200;
+const DOCK_PADDING = 10;
 const TOOLBAR_FRAME = 10;
 const MAP_GAP = 10;
 const MAP_MIN = 64;
@@ -60,7 +61,7 @@ function fitToolbar(width: number, count: number, hasMinimap: boolean) {
   const spare = remaining - (hasMinimap ? MAP_MAX - MAP_MIN : 0);
   const limit = rows === 1 ? Math.max(MENU_TEXT_WIDTH, Math.min(MENU_MAX, spare)) : MENU_WIDTH;
   const menu = Math.min(remaining, limit);
-  return { width: others + menu + TOOLBAR_FRAME, gap, menu };
+  return { width: others + menu + TOOLBAR_FRAME, rows, gap, menu };
 }
 
 /** A card floating in the dock, over the wallpaper. */
@@ -116,13 +117,12 @@ function PhoneDock({
   const recentWindowsOpen = useStore((state) => state.recentWindowsOpen);
   const win = session?.windows[session.active_window];
   const dockRef = useRef<HTMLDivElement>(null);
-  const rowRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<ReturnType<typeof fitToolbar>>();
   const hasMinimap = !!win && win.panes.length > 1;
   const [compact, setCompact] = useState(false);
-  // Keep the compact row mounted when toggling between two known short-screen layouts.
-  const fullHeights = useRef<{
+  // Remember the height with one toolbar row. Actions can come and go even while compact.
+  const baseHeights = useRef<{
     width: number;
     hasMinimap: boolean;
     open?: number;
@@ -131,35 +131,35 @@ function PhoneDock({
   useLayoutEffect(() => {
     const dock = dockRef.current;
     const shell = dock?.closest('.astryx-app-shell');
-    if (!dock || !shell) return;
-    const row = rowRef.current;
     const toolbar = toolbarRef.current;
+    if (!dock || !shell || !toolbar) return;
     const keys = keysOpen ? 'open' : 'closed';
     const measure = () => {
-      const width = dock.offsetWidth;
+      const width = dock.clientWidth - 2 * DOCK_PADDING;
       const available = shell.clientHeight / 2;
-      if (!width || !available) return;
+      if (width <= 0 || !available) return;
       // Rotation can change the width after the height has already forced one row.
-      if (fullHeights.current?.width !== width || fullHeights.current.hasMinimap !== hasMinimap) {
-        fullHeights.current = { width, hasMinimap };
+      if (baseHeights.current?.width !== width || baseHeights.current.hasMinimap !== hasMinimap) {
+        baseHeights.current = { width, hasMinimap };
       }
+      // Skip empty popover nodes and the compact row's inline key panel.
+      const items = [...toolbar.children].filter((child) => (child as HTMLElement).offsetWidth > 0);
+      const count = items.length - (compact && keysOpen ? 1 : 0);
+      if (count <= 0) return;
+      const next = fitToolbar(width, count, hasMinimap);
+      const extraRows = (next.rows - 1) * (BUTTON + GAP);
       if (compact) {
-        const height = fullHeights.current[keys];
-        if (height === undefined || height <= available) setCompact(false);
+        const base = baseHeights.current[keys];
+        if (base === undefined || base + extraRows <= available) setCompact(false);
         return;
       }
-      if (!row || !toolbar) return;
-      // Popovers leave empty nodes beside their buttons.
-      const count = [...toolbar.children].filter((child) => (child as HTMLElement).offsetWidth > 0).length;
-      if (!count) return;
-      const next = fitToolbar(row.clientWidth, count, hasMinimap);
       // Measure only after the new wrapping has committed.
       if (fit?.width !== next.width || fit.gap !== next.gap || fit.menu !== next.menu) {
         setFit(next);
         return;
       }
       const fullHeight = dock.offsetHeight;
-      fullHeights.current[keys] = fullHeight;
+      baseHeights.current[keys] = fullHeight - extraRows;
       if (fullHeight > available) setCompact(true);
     };
     measure();
@@ -168,7 +168,7 @@ function PhoneDock({
     observer.observe(dock);
     // Tailnet and sandbox buttons come and go.
     const mutations = new MutationObserver(measure);
-    if (toolbar) mutations.observe(toolbar, { childList: true });
+    mutations.observe(toolbar, { childList: true });
     return () => {
       observer.disconnect();
       mutations.disconnect();
@@ -342,6 +342,7 @@ function PhoneDock({
       >
         {reconnecting}
         <div
+          ref={toolbarRef}
           role="toolbar"
           aria-label="Quick actions"
           // 40px keys: a little smaller, still easy to tap. Not in menu sheets or popovers rendered here.
@@ -362,7 +363,7 @@ function PhoneDock({
     <div
       ref={dockRef}
       data-phone-dock
-      style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 8, padding: 10 }}
+      style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 8, padding: DOCK_PADDING }}
       // Keep the keyboard open: a tap here mustn't take focus from the terminal.
       // Not on pointerdown, which cancels a tap's click in WebKit.
       onMouseDown={(event) => event.preventDefault()}
@@ -373,7 +374,7 @@ function PhoneDock({
           {keyPanel}
         </div>
       )}
-      <div ref={rowRef} style={{ display: 'flex', alignItems: 'flex-end', gap: MAP_GAP }}>
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: MAP_GAP }}>
         <div
           ref={toolbarRef}
           role="toolbar"

@@ -554,19 +554,22 @@ try {
     };
     const toolbar = dock.getByRole('toolbar', { name: 'Quick actions' });
     await menu.waitFor();
+    const setActions = async (count: number) => {
+      await phone.evaluate(async (count) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.setState({
+          config: { ...useStore.getState().config, chat_agents: count >= 12 ? ['claude'] : [], multipass: count >= 13 },
+          tailscale: count === 14 ? { state: 'serving', url: location.origin } : null,
+        });
+      }, count);
+    };
     for (const split of [false, true]) {
       if (split) {
         await post(`/api/panes/${pane_id}/split`, { direction: 'right' });
         await map.waitFor();
       }
       const checkDock = async (count: number, width: number, height: number) => {
-        await phone.evaluate(async (count) => {
-          const { useStore } = await import('/src/state/store.tsx' as string);
-          useStore.setState({
-            config: { ...useStore.getState().config, chat_agents: count >= 12 ? ['claude'] : [], multipass: count >= 13 },
-            tailscale: count === 14 ? { state: 'serving', url: location.origin } : null,
-          });
-        }, count);
+        await setActions(count);
         const size = { width, height: width === 844 ? 390 : 844 };
         await phone.setViewportSize(size);
         await phone.waitForFunction(({ width, height }) => {
@@ -605,7 +608,34 @@ try {
     await drawer.getByRole('button', { name: 'Close navigation' }).tap();
     await drawer.waitFor({ state: 'hidden' });
     await phone.emulateMedia({ colorScheme: 'light' });
-    await dock.getByRole('button', { name: 'Keys', exact: true }).tap();
+    // At this keyboard height 12 actions fit in two rows. A thirteenth needs three.
+    await phone.setViewportSize({ width: 390, height: 300 });
+    await map.waitFor({ state: 'detached' });
+    await setActions(12);
+    await map.waitFor();
+    await location('acme-api', 'dev');
+    assert.equal((await dock.boundingBox())!.height, 122);
+    // A Tailnet update changes the count without reloading config and refocusing the terminal.
+    const tailnet = async (available: boolean) => {
+      await phone.evaluate(async (available) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setTailscale(available ? { state: 'serving', url: location.origin } : null);
+      }, available);
+    };
+    await tailnet(true);
+    await map.waitFor({ state: 'detached' });
+    const keys = dock.getByRole('button', { name: 'Keys', exact: true });
+    await keys.tap();
+    await location('acme-api', 'dev');
+    const compactKeys = await keys.elementHandle();
+    await compactKeys.focus();
+    await tailnet(false);
+    await location('acme-api', 'dev');
+    assert(await compactKeys.evaluate((button) => button.isConnected && document.activeElement === button));
+    await phone.setViewportSize({ width: 390, height: 464 });
+    await map.waitFor();
+    await location('acme-api', 'dev');
+    assert.equal((await dock.boundingBox())!.height, 232);
     await phone.setViewportSize({ width: 390, height: 300 });
     await map.waitFor({ state: 'detached' });
     await location('acme-api', 'dev');
