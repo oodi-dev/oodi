@@ -241,7 +241,14 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
 
   const { viewportRef, select, reveal } = useSelectedRowInView(ROW_IN_VIEW);
   // Every render can replace or move the row. Unchanged, it stays put unless it was in view.
-  useLayoutEffect(() => select(gitFocusedIndex));
+  useLayoutEffect(() => {
+    // A discard, commit or index refresh can remove the last selected row.
+    if (gitStatus && gitFocusedIndex >= items.length && gitFocusedIndex > 0) {
+      useFileStore.getState().setGitFocusedIndex(Math.max(0, items.length - 1));
+      return;
+    }
+    select(gitFocusedIndex);
+  });
   useEffect(() => {
     if (rowReveal) reveal();
   }, [rowReveal, reveal]);

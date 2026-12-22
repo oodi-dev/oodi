@@ -209,6 +209,15 @@ try {
   await page.locator('[data-git-index="1"].bg-accent-bg').waitFor();
   assert(await hint('enter: open').isDisabled());
   assert(await hint('u: unstage').isEnabled());
+  await page.keyboard.press('G');
+  await page.keyboard.press('d');
+  await hint('y: confirm').click();
+  await page.locator('[data-git-index="3"]').waitFor({ state: 'detached' });
+  await page.locator('[data-git-index="1"].bg-accent-bg').waitFor();
+  assert.equal(read('src/c.txt'), 'staged again\n');
+  assert(await hint('enter: open').isEnabled());
+  assert(await hint('d: discard').isDisabled());
+  assert(await hint('j: navigate').isEnabled());
   assert.deepEqual(errors, []);
   console.log('PASS discards keep staged, untracked, and out-of-scope changes; chords stay with the browser');
 } finally {
