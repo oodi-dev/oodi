@@ -1623,7 +1623,10 @@ try {
     JSON.parse(cli(['profile', 'list']).stdout).map((p: { name: string }) => p.name),
     ['Quick'],
   );
-  await form.getByRole('button', { name: 'Cancel' }).click();
+  await form.getByRole('button', { name: 'Discard', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click();
+  await page.getByRole('alertdialog').waitFor({ state: 'hidden' });
+  await form.getByRole('button', { name: 'Close' }).click();
   await form.waitFor({ state: 'hidden' });
   const mixed = cli(['create', 'Mixed', '--profile', 'Quick', '--review=codex']);
   assert.notEqual(mixed.status, 0, 'a profile replaces the settings flags');

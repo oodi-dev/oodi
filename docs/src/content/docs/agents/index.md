@@ -259,9 +259,23 @@ the navigation drawer.
 ### Creating tasks, epics, and workspaces
 
 Tasks, epics, and workspaces are created in one **New** dialog, with
-**Task**, **Epic**, and **Workspace** tabs above the form for each. What you
-type in one form stays while you switch to another, until the dialog closes.
-While something is being created, the dialog stays on its form and open.
+**Task**, **Epic**, and **Workspace** tabs above the form for each. While
+something is being created, the dialog stays on its form and open.
+
+Close the dialog whenever you need to look something up: press `Esc`, choose
+**Close**, click outside it, or go to another page or window. Each form keeps
+what you entered, and opening **New** again brings it back. A form starts over
+once you create its task, epic, or workspace, or save the task as a draft. To
+start over yourself, choose **Discard**, which asks first and leaves the other
+two forms alone.
+
+If you open **New** from a different epic, report, or repository than your
+unfinished form has, oodi asks which to use before you can create anything.
+Either answer keeps the rest of what you entered.
+
+Unfinished forms belong to this browser tab and to you. Other tabs have their
+own, nothing is saved on the server, and reloading the page or signing out
+clears them. To keep a task for later, choose **Save as draft**.
 
 The **New task**, **New epic**, and **New workspace** buttons in the page
 headers, `n` on those pages, and `<prefix> + T`, `E`, and `W` (`new-task`,

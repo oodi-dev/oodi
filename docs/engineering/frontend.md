@@ -570,8 +570,9 @@ a shown session's window. Pages keep their own key table
 Tasks, epics, and workspaces are created in one dialog (`tasks/NewDialog.tsx`):
 the pages' New buttons and the `new-*` actions set `newRequested`
 (`lib/newItem.ts`), which `PagesView` opens once shown. Its three forms stay
-mounted behind a `TabList` while it's open, start over on each opening, and
-a submitting form keeps the dialog on it and open. Only windows have the app footer
+mounted behind a `TabList`, also while it's closed, and a submitting form
+keeps the dialog on it and open. See [Unfinished New forms](#unfinished-new-forms).
+Only windows have the app footer
 (status bar on narrow screens, key bar on touch screens, `PhoneDock`); on narrow
 screens a page's header has its title, actions, and a Menu button for the nav
 drawer, which hands the keyboard to the page picked in it. On wider screens, the
@@ -962,3 +963,32 @@ text colors on `bg-body` while selected. The graph has its own `bg-surface`
 so the lane colors and HEAD ring stay visible across the selection.
 `git-contrast-browser-test.ts` checks the text against each label's composited
 background as the selection moves off HEAD and back.
+
+## Unfinished New forms
+
+Each form of the New dialog holds its values in one object through
+`useKeptForm` (`tasks/newForm.tsx`), over the pure rules in `lib/keptForm.ts`
+(`kept-form.test.ts`). A new field belongs in that object, not in a state of
+its own, or it won't be restored or discarded.
+
+- **Unfinished** means the values differ from the defaults the form started
+  from. Each opening has a number. On a new one, an untouched form starts over
+  with the opening's defaults and an unfinished one stays.
+- Escape, Close, a click outside, and leaving the pages all keep the values.
+  Discard asks, then resets one form to the current opening's defaults.
+- An entry point's epic, report, or repository is a preset for the form it
+  opens. If an unfinished form doesn't match a preset it hasn't seen, it shows
+  `PresetConflict` and can't be submitted until the user chooses. It applies to
+  the requested form only.
+- Success resets the form only if its values are still the submitted ones, so a
+  late reply never clears newer edits. It closes and navigates only within the
+  opening it was submitted in.
+- The values live in React state only. `sessionStorage` would be copied to
+  duplicated tabs and outlive a sign-out. `NewDialog` remounts the forms when
+  `teamMe` becomes another member, as a reconnect can sign the page in as
+  someone else without a reload.
+
+`NewTaskDialog`, which edits saved drafts and promotes workspaces, shares the
+task form without `onDiscard`, so it starts from its task or workspace on each
+opening and has **Cancel**. `new-dialog-browser-test.ts` covers all of this,
+and `team-browser-test.ts` the change of member.

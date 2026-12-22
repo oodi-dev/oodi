@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { Page, WebSocketRoute } from 'playwright';
+import type { Locator, Page, WebSocketRoute } from 'playwright';
 import { command, expectActionKeys, fullRecentRows, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -1760,11 +1760,19 @@ try {
   assert.equal(await taskForm.getByRole('textbox', { name: 'Title' }).inputValue(), 'A task');
   await page.keyboard.press('Escape');
   await taskForm.waitFor({ state: 'hidden' });
-  // Each opening starts over.
+  // Each keeps what it holds until it's discarded, on its own.
+  const discardForm = async (form: Locator) => {
+    await form.getByRole('button', { name: 'Discard', exact: true }).click();
+    const alert = page.getByRole('alertdialog');
+    await alert.getByRole('button', { name: 'Discard' }).click();
+    await alert.waitFor({ state: 'hidden' });
+  };
   await barActions.getByRole('button', { name: 'New epic', exact: true }).first().click();
+  assert.equal(await newDialog.getByRole('textbox', { name: 'Title' }).inputValue(), 'An epic');
+  await discardForm(newDialog);
   assert.equal(await newDialog.getByRole('textbox', { name: 'Title' }).inputValue(), '');
   await newDialog.getByRole('tab', { name: 'Task' }).click();
-  assert.equal(await taskForm.getByRole('textbox', { name: 'Title' }).inputValue(), '');
+  assert.equal(await taskForm.getByRole('textbox', { name: 'Title' }).inputValue(), 'A task');
   // While an epic is created, the dialog stays on its form and open.
   await taskForm.getByRole('tab', { name: 'Epic' }).click();
   await newDialog.getByRole('textbox', { name: 'Title' }).fill('Held');
@@ -1786,8 +1794,10 @@ try {
   release();
   await newDialog.getByText('held, then refused').waitFor();
   await page.unroute('**/api/epics');
+  await discardForm(newDialog);
   await newDialog.getByRole('tab', { name: 'Task' }).click();
-  await taskForm.getByRole('button', { name: 'Cancel' }).click();
+  await discardForm(taskForm);
+  await taskForm.getByRole('button', { name: 'Close' }).click();
   await taskForm.waitFor({ state: 'hidden' });
   // Collapsed, the rail has the same items as icons, and the stats are a column of icons
   // over small bars, each with its full numbers.

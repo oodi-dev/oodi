@@ -8,7 +8,7 @@
 import { checkPasskeyReadiness } from './passkey-readiness-checks';
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
-import { addAuthenticator, launchBrowser, signInAs, step, teamMembers } from './browser-test-utils';
+import { addAuthenticator, launchBrowser, poll, signInAs, step, teamMembers } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -203,6 +203,55 @@ try {
     await ada.waitForURL((u) => !u.pathname.startsWith('/connect/'));
     await terminal(ada);
     assert.equal((await me(ada)).name, 'Ada');
+  });
+
+  await step('a New form’s input stays with its member, even without a reload', async () => {
+    const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    const cookieOf = async (page: Page) => (await page.context().cookies()).find((c) => c.name === '__Host-oodi_member')!;
+    // Ada's session, in a page of its own.
+    await context.addCookies([await cookieOf(ada)]);
+    const page = await context.newPage();
+    await page.goto(`${url}/tasks`);
+    const signedInAs = (name: string) =>
+      poll(() =>
+        page.evaluate(async (name) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          return useStore.getState().teamMe?.name === name;
+        }, name),
+      );
+    await signedInAs('Ada');
+    const title = page.locator('[data-new-form="task"]').getByRole('textbox', { name: 'Title' });
+    const open = async () => {
+      await page.getByRole('button', { name: 'New task', exact: true }).first().click();
+      await title.waitFor();
+    };
+    await open();
+    await title.fill('For Ada only');
+    await page.keyboard.press('Escape');
+    await title.waitFor({ state: 'hidden' });
+    await open();
+    assert.equal(await title.inputValue(), 'For Ada only');
+    await page.keyboard.press('Escape');
+    await title.waitFor({ state: 'hidden' });
+    // Bob signs in with this browser and Ada's session ends: the page reconnects as him.
+    const adas = await cookieOf(page);
+    await page.evaluate(() => ((window as unknown as { sameDocument: boolean }).sameDocument = true));
+    await context.addCookies([await cookieOf(bob)]);
+    const ended = await fetch(`${url}/team/logout`, {
+      method: 'POST',
+      headers: { Cookie: `${adas.name}=${adas.value}`, Origin: new URL(url).origin },
+    });
+    assert(ended.ok, String(ended.status));
+    await signedInAs('Bob');
+    assert(await page.evaluate(() => (window as unknown as { sameDocument?: boolean }).sameDocument));
+    await open();
+    assert.equal(await title.inputValue(), '');
+    await context.close();
+    // Ada signs in again.
+    await signInButton(ada).waitFor();
+    await signInButton(ada).click();
+    await ada.waitForURL((u) => !u.pathname.startsWith('/connect/'));
+    await terminal(ada);
   });
 
   await step('team mode turns off oodi connect’s owner passkeys', async () => {

@@ -27,6 +27,11 @@ actions, saved state, and API types can change in any release.
   epic's **needs you** count opens **Needs you** with its tasks and planner
   request. Browser Back returns to the same filter and row
   ([T323](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A323-linked-references)).
+- The **New** dialog keeps unfinished Task, Epic and Workspace forms when you
+  close it or go elsewhere in the same browser tab. **Discard** clears the
+  form shown. If you reopen it from another epic, report or repository, you
+  choose which to use. Clicking outside now closes the dialog
+  ([#600](https://github.com/oodi-dev/oodi/pull/600)).
 - **Tasks** replaces the dots with started and unfinished counts, such as
   `3/12`, in the sidebar and phone drawer. When the sidebar is collapsed,
   the counts appear under the icon. The tooltip breaks down started tasks

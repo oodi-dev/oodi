@@ -844,6 +844,10 @@ it's still open. Write a title and description. The report is already a
 dependency, so each agent gets the command to read it. If you start the
 task before accepting the report, it waits for acceptance.
 
+If you already have an [unfinished task](index.md#creating-tasks-epics-and-workspaces),
+choose whether to use the report for it, or **Discard** it to start from the
+report.
+
 ```sh
 id=$(oodi task create 'Compare startup times' 'Measure cold and warm starts.' --report --review codex)
 oodi task wait "$id" --timeout 3600

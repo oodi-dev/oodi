@@ -1,18 +1,163 @@
-import type { KeyboardEvent } from 'react';
-import { HStack } from '@astryxdesign/core/Layout';
+import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { KeyHint } from '../KeyHint';
 import { isSubmitChord } from '../../lib/submitChord';
+import {
+  choosePreset,
+  editForm,
+  isUnfinished,
+  reopenForm,
+  startForm,
+  submittedForm,
+  type FormRules,
+} from '../../lib/keptForm';
 
 /** What the New dialog gives each of its forms. */
 export interface NewFormProps {
-  /** The dialog is open; the form starts over each time it opens. */
   isOpen: boolean;
+  /** Numbers the dialog's openings: on each, an untouched form starts over and an unfinished one stays. */
+  opening?: number;
   /** The form is shown, so it takes focus as the dialog opens. */
   isActive: boolean;
-  /** Cancel: the dialog closes unless a form is submitting. Success has callbacks of its own. */
-  onClose: () => void;
+  /** The dialog opened for this form, so its preset counts even if the form is unfinished. */
+  isRequested?: boolean;
+  /** Asks before running `discard`, which resets the form. Without it, the form keeps nothing between openings. */
+  onDiscard?: (discard: () => void) => void;
   /** A submission is under way, which keeps the dialog open. */
   onBusyChange?: (busy: boolean) => void;
+}
+
+/**
+ * A form's values, kept in memory while unfinished: private to this browser
+ * tab, and gone on a reload or sign-out. `rootRef` goes on the form, whose
+ * first field is marked `data-first-field`.
+ */
+export function useKeptForm<V, P>({
+  isOpen,
+  opening = 0,
+  isActive,
+  isRequested = true,
+  onDiscard,
+  preset,
+  defaults,
+  rules,
+}: Omit<NewFormProps, 'onBusyChange'> & {
+  /** What the entry point sets, if anything. */
+  preset: P | null;
+  /** The values it starts from, with the preset. */
+  defaults: () => V;
+  /** Constant. */
+  rules: FormRules<V, P>;
+}) {
+  const [form, setForm] = useState(() => startForm(defaults(), preset));
+  const rootRef = useRef<HTMLDivElement>(null);
+  const fresh = useRef(() => startForm(defaults(), preset));
+  const shown = useRef<number | null>(null);
+  const focusFirst = useCallback(() => {
+    requestAnimationFrame(() => {
+      const root = rootRef.current;
+      const first =
+        root?.querySelector<HTMLElement>('[data-preset-conflict] button') ??
+        root?.querySelector<HTMLElement>('[data-first-field] input');
+      first?.focus();
+    });
+  }, []);
+  // Before paint, so the dialog never shows values it's about to replace.
+  useLayoutEffect(() => {
+    fresh.current = () => startForm(defaults(), preset);
+    const next = isOpen ? opening : null;
+    if (next === shown.current) return;
+    shown.current = next;
+    if (next === null) return;
+    const started = fresh.current();
+    setForm((prev) => (onDiscard ? reopenForm(prev, started, isRequested ? preset : null, rules) : started));
+    if (isActive) focusFirst();
+  });
+  const edit = useCallback((change: (values: V) => V) => setForm((prev) => editForm(prev, change, rules)), [rules]);
+  return {
+    values: form.values,
+    /** Changes identity only when the form starts over. */
+    baseline: form.baseline,
+    /** The preset its values came from. */
+    source: form.source,
+    /** The preset the user has to decide about before submitting. */
+    pending: form.pending,
+    unfinished: isUnfinished(form, rules),
+    rootRef,
+    focusFirst,
+    edit,
+    update: useCallback((change: Partial<V>) => edit((values) => ({ ...values, ...change })), [edit]),
+    choose: (use: boolean) => {
+      setForm((prev) => choosePreset(prev, use, rules));
+      focusFirst();
+    },
+    discard: () => {
+      setForm(fresh.current());
+      focusFirst();
+    },
+    /** `submitted` was created or saved; edits made since stay. */
+    done: (submitted: V) => {
+      const started = fresh.current();
+      setForm((prev) => submittedForm(prev, submitted, started, rules));
+    },
+  };
+}
+
+/** Asks which destination an unfinished form is for, when it reopens where a new one would get another. */
+export function PresetConflict({
+  title,
+  description,
+  keep,
+  use,
+  onChoose,
+}: {
+  title: string;
+  description: string;
+  keep: string;
+  use: string;
+  onChoose: (use: boolean) => void;
+}) {
+  return (
+    <VStack role="group" aria-label={`${title} ${description}`} data-preset-conflict>
+      <Banner
+        status="warning"
+        title={title}
+        description={<span className="[overflow-wrap:anywhere]">{description}</span>}
+        endContent={
+          <HStack gap={2} wrap="wrap">
+            <Button label={keep} variant="secondary" size="sm" onClick={() => onChoose(false)} />
+            <Button label={use} variant="secondary" size="sm" onClick={() => onChoose(true)} />
+          </HStack>
+        }
+      />
+    </VStack>
+  );
+}
+
+/** An epic's or workspace's `PresetConflict`, over its repository. */
+export function RepoConflict({
+  kind,
+  current,
+  wanted,
+  onChoose,
+}: {
+  kind: 'epic' | 'workspace';
+  current: string;
+  wanted: string;
+  onChoose: (use: boolean) => void;
+}) {
+  const uses = current.trim() ? `uses ${current.trim()}` : 'has no repository';
+  return (
+    <PresetConflict
+      title={`Which repository is this ${kind} for?`}
+      description={`You opened New ${kind} from ${wanted}. Your unfinished ${kind} ${uses}. Everything else you entered stays.`}
+      keep={current.trim() ? 'Keep repository' : 'Keep it empty'}
+      use="Switch repository"
+      onChoose={onChoose}
+    />
+  );
 }
 
 /** The key `submitKey` takes, as hints write it. */

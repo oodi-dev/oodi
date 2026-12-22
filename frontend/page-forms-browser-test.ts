@@ -269,19 +269,48 @@ try {
     assert.equal(task.interface, 'tui');
   });
 
-  await step('Esc closes the form; a reopened form starts over', async () => {
-    await press('Control+a');
-    await press('T');
-    await dialog.waitFor();
+  await step('Esc keeps the form; Discard starts it over, by keyboard', async () => {
+    const title = taskForm.getByRole('textbox', { name: 'Title' });
+    const discard = taskForm.getByRole('button', { name: 'Discard', exact: true });
+    const alert = page.getByRole('alertdialog');
+    const open = async () => {
+      await press('Control+a');
+      await press('T');
+      await dialog.waitFor();
+      await expectFocus(title, 'the title');
+    };
+    await open();
+    assert(await discard.isDisabled(), 'an untouched form has nothing to discard');
     await type('Never created');
     await press('Escape');
     await dialog.waitFor({ state: 'hidden' });
-    await press('Control+a');
-    await press('T');
-    await dialog.waitFor();
-    assert.equal(await taskForm.getByRole('textbox', { name: 'Title' }).inputValue(), '');
+    await open();
+    assert.equal(await title.inputValue(), 'Never created');
+    await tabTo(discard, 'Discard', { max: 60 });
+    await press('Enter');
+    await alert.waitFor();
+    await expectFocus(alert.getByRole('button', { name: 'Keep editing' }), 'Keep editing');
+    // Esc answers the question, not the dialog under it.
+    await press('Escape');
+    await alert.waitFor({ state: 'hidden' });
+    assert(await dialog.isVisible());
+    await expectFocus(discard, 'Discard');
+    assert.equal(await title.inputValue(), 'Never created');
+    await press('Enter');
+    await alert.waitFor();
+    await tabTo(alert.getByRole('button', { name: 'Discard' }), "the question's Discard", { max: 3 });
+    await press('Enter');
+    await alert.waitFor({ state: 'hidden' });
+    await expectFocus(title, 'the title');
+    assert.equal(await title.inputValue(), '');
+    assert(await discard.isDisabled());
     await press('Escape');
     await dialog.waitFor({ state: 'hidden' });
+    await open();
+    assert.equal(await title.inputValue(), '');
+    await press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert(!(await store('tasks')).some((t) => t.title === 'Never created'));
   });
 
   await step('an epic: the dialog’s tabs switch by keyboard', async () => {
@@ -409,7 +438,7 @@ try {
           const shown = small.locator(`[data-new-form="${form}"]`);
           await shown.waitFor();
           await settled(small);
-          await expectFooterFits(shown, ['Cancel', submit], key, `${form} at ${size.width}px with ${key}`);
+          await expectFooterFits(shown, ['Discard', submit], key, `${form} at ${size.width}px with ${key}`);
           await pressKey(small, 'Escape');
           await small.locator('[data-new-dialog]').waitFor({ state: 'hidden' });
         }
@@ -677,8 +706,26 @@ try {
       await group.getByRole('button', { name: 'Docs' }).click();
       await epicPage.getByRole('tab', { name: /Docs/, selected: true }).waitFor();
       await create.click();
-      await small.getByRole('combobox', { name: 'Epic' }).getByText(`E${id} Narrow`).waitFor();
+      const presetEpic = small.getByRole('combobox', { name: 'Epic' }).getByText(`E${id} Narrow`);
+      await presetEpic.waitFor();
+      const kept = small.locator('[data-new-form="task"]');
+      const keptTitle = kept.getByRole('textbox', { name: 'Title' });
+      await keptTitle.fill('Never created');
       await dismissForm('task');
+      await pressKey(small, 'Control+a');
+      await pressKey(small, 'T');
+      await kept.waitFor();
+      assert.equal(await keptTitle.inputValue(), 'Never created');
+      // The epic it opened with again: nothing to ask.
+      assert.equal(await kept.locator('[data-preset-conflict]').count(), 0);
+      await kept.getByRole('button', { name: 'Discard', exact: true }).click();
+      const alert = small.getByRole('alertdialog');
+      await alert.getByRole('button', { name: 'Discard' }).click();
+      await alert.waitFor({ state: 'hidden' });
+      assert.equal(await keptTitle.inputValue(), '');
+      await presetEpic.waitFor();
+      await dismissForm('task');
+      await epicPage.getByRole('tab', { name: /Docs/, selected: true }).waitFor();
       await epicPage.locator(`[data-epic-doc="${long}"]`).waitFor();
       await settled(small);
       const rows = await docs.evaluateAll((all) =>
