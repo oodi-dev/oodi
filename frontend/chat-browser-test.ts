@@ -93,6 +93,8 @@ async function checkSplitHeader(page: Page, pane: string, draft: string) {
     const number = header.locator('[aria-label^="Pane "]');
     const badge = (await number.boundingBox())!;
     assert(badge.width > 0 && badge.x >= box.x && badge.x + badge.width <= box.x + box.width);
+    const actionsBox = (await button('Chat actions').boundingBox())!;
+    assert(badge.x >= actionsBox.x + actionsBox.width, 'pane number follows Chat actions');
     const compact = await button('Chat settings').isVisible();
     if (compact) {
       assert((await header.boundingBox())!.height <= 70);
@@ -541,13 +543,27 @@ async function checkRequestFocus(page: Page) {
         if (answer === 'Allow once') {
           await paste(extra);
           await chat.getByAltText('c.png').waitFor();
-          for (const [width, height] of compact) {
-            await atChatSize(chat, width, height, async () => {
-              await checkChatLayout(chat, buttons, 12);
-              assert.equal((await chat.locator('.astryx-chat-composer-drawer').boundingBox())!.height, 36);
-              await checkImages(filename, deny);
-            });
+          for (const titles of [false, true]) {
+            if (titles) await command(page, { type: 'update_config', update: { show_pane_titles: true } });
+            for (const [width, height] of compact) {
+              await atChatSize(chat, width, height, async () => {
+                await checkChatLayout(chat, buttons, titles ? (width === 243 ? 75 : 4) : 12);
+                if (titles) {
+                  const title = chat.locator('[data-pane-title]');
+                  assert((await title.boundingBox())!.width >= 24);
+                  assert(await chat.locator('[aria-label="Pane 0"]').isVisible());
+                  assert.equal(await chat.locator('[data-pane-title-bar]').getByText('blocked', { exact: true }).count(), 0);
+                  for (const button of await chat.locator('[data-chat-header] button:visible:enabled').all()) {
+                    await hit(button);
+                  }
+                }
+                assert.equal((await chat.locator('.astryx-chat-composer-drawer').boundingBox())!.height, 36);
+                await checkImages(filename, deny);
+              });
+            }
           }
+          await command(page, { type: 'update_config', update: { show_pane_titles: false } });
+          await settled(page);
         }
       }
       if (answer !== 'Deny') {
@@ -1143,6 +1159,10 @@ try {
   await page.mouse.move(0, 0);
   await page.locator('[data-btm-toast]').filter({ hasText: 'Upgrading oodi' }).waitFor({ state: 'detached' });
   const idle = await checkChatSizes(layoutChat, ['Send']);
+  await atChatSize(layoutChat, 200, 335, async () => {
+    await checkChatLayout(layoutChat, ['Send'], 160);
+    assert.equal((await layoutChat.locator('[data-chat-header]').boundingBox())!.height, 36);
+  });
   await say(page, claude, 'slow job');
   await layoutChat.getByRole('button', { name: 'Stop', exact: true }).waitFor();
   const working = await checkChatSizes(layoutChat, ['Stop']);

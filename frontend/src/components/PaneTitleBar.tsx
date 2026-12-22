@@ -9,7 +9,7 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { Button } from '@astryxdesign/core/Button';
 import { clsx } from 'clsx';
-import { User } from 'lucide-react';
+import { MessageSquare, User } from 'lucide-react';
 import { useStore } from '../state/store';
 import { getAnimations } from '../state/configDefaults';
 import { AGENTS } from './AgentIcon';
@@ -75,56 +75,85 @@ export function PaneTitleBar({
   const dir = shortCwd(cwd);
   return (
     <HStack
+      data-pane-title-bar
       gap={2}
       vAlign="center"
       className={clsx(
-        'btm-mono flex-none overflow-hidden border-b px-2 py-1',
+        'btm-mono @container flex-none overflow-hidden border-b px-2 py-1 [&_button:focus-visible]:-outline-offset-2!',
         isActive ? 'border-b-border-strong border-l-2 border-l-accent bg-accent-muted' : 'border-b-border bg-surface',
       )}
     >
-      <Text
-        size="sm"
-        weight={isActive ? 'semibold' : 'normal'}
-        color={isActive ? 'primary' : 'secondary'}
-        maxLines={1}
-        hasTruncateTooltip={false}
-        className="min-w-0 shrink-999"
-      >
-        {label}
-      </Text>
-      {dir && (
-        <Text size="sm" color="secondary" maxLines={1} hasTruncateTooltip={false} className="min-w-0 shrink-999">
-          {dir}
+      <HStack gap={1} vAlign="center" className="min-w-[4ch] flex-auto">
+        <Text
+          size="sm"
+          weight={isActive ? 'semibold' : 'normal'}
+          color={isActive ? 'primary' : 'secondary'}
+          maxLines={1}
+          hasTruncateTooltip={false}
+          data-pane-title
+          className="min-w-[4ch]"
+        >
+          {label}
         </Text>
-      )}
-      {/* Truncate the title and directory before the controls. Always reserve the number. */}
-      <HStack gap={2} vAlign="center" className="ml-auto min-w-0 overflow-hidden *:flex-none">
-        {onShowChat && <ShowChatButton onClick={onShowChat} />}
-        {(latexCount > 0 || latexOpen) && (
-          <ToggleButton
+        {dir && (
+          <Text size="sm" color="secondary" maxLines={1} hasTruncateTooltip={false} className="min-w-[1ch]">
+            {dir}
+          </Text>
+        )}
+      </HStack>
+      {onShowChat && (
+        <>
+          <ShowChatButton onClick={onShowChat} />
+          <Button
             size="sm"
-            label={`∑ ${latexCount}`}
-            tooltip="Toggle LaTeX overlay"
-            isPressed={latexOpen}
-            onPressedChange={() => onToggleLatex?.()}
+            variant="secondary"
+            label="Show chat"
+            icon={<MessageSquare />}
+            isIconOnly
+            tooltip="Show chat"
+            onClick={onShowChat}
+            className="@[21rem]:hidden!"
             onMouseDown={(e) => e.preventDefault()}
           />
-        )}
-        {notification && (
-          <StatusDot
-            variant={dotVariant(notification.level, notification.neutral && agentStatus?.state !== 'blocked', true)}
-            label={`${notification.level} notification`}
-          />
-        )}
-        {cols && rows ? (
-          <Text size="sm" color="secondary" hasTabularNumbers>
-            {cols}×{rows}
-          </Text>
-        ) : null}
-        {owner && <OwnerToken name={owner} />}
-        {forge && <ForgeBadge status={forge} size="sm" />}
-        <AgentStatusBadge status={agentStatus} className="min-w-0 shrink!" />
-      </HStack>
+        </>
+      )}
+      {(latexCount > 0 || latexOpen) && (
+        <ToggleButton
+          size="sm"
+          label={`∑ ${latexCount}`}
+          tooltip="Toggle LaTeX overlay"
+          isPressed={latexOpen}
+          onPressedChange={() => onToggleLatex?.()}
+          onMouseDown={(e) => e.preventDefault()}
+        />
+      )}
+      {notification && (
+        <StatusDot
+          variant={dotVariant(notification.level, notification.neutral && agentStatus?.state !== 'blocked', true)}
+          label={`${notification.level} notification`}
+        />
+      )}
+      {cols && rows ? (
+        <Text
+          size="sm"
+          color="secondary"
+          hasTabularNumbers
+          className={clsx('shrink-0', (onShowChat || latexCount > 0 || latexOpen) && '@max-[24rem]:hidden')}
+        >
+          {cols}×{rows}
+        </Text>
+      ) : null}
+      {owner && (
+        <span className="flex min-w-0 shrink-999 @max-[24rem]:hidden">
+          <OwnerToken name={owner} />
+        </span>
+      )}
+      {forge && (
+        <span className="flex min-w-12 shrink-999 @max-3xs:hidden">
+          <ForgeBadge status={forge} size="sm" />
+        </span>
+      )}
+      <AgentStatusBadge status={agentStatus} className="min-w-8 shrink-999! @max-3xs:hidden" />
       <div className="flex shrink-0">
         <PaneNumber index={index} isActive={isActive} />
       </div>
@@ -138,7 +167,7 @@ function ShowChatButton({ onClick, isCompact }: { onClick: () => void; isCompact
     <span
       className={clsx(
         'pointer-events-auto inline-flex rounded-[var(--_button-radius,var(--radius-element))] bg-[var(--color-background-body)]',
-        isCompact && 'min-w-0 shrink!',
+        isCompact ? 'min-w-0 shrink!' : '@max-[21rem]:hidden',
       )}
     >
       <Button

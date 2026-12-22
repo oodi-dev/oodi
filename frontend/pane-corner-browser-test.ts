@@ -207,7 +207,7 @@ try {
           ...session,
           windows: session.windows.map((window: any) => ({
             ...window,
-            panes: window.panes.map((pane: any) => ({ ...pane, git, chat, agent_status, owner: 'ada' })),
+            panes: window.panes.map((pane: any) => ({ ...pane, git, chat, agent_status, owner: 'ada', title: 'vim notes.md', cwd: '/home/ada' })),
           })),
         })),
       });
@@ -225,6 +225,53 @@ try {
     await page.setViewportSize({ width: 1400, height: 900 });
     await settled(page);
     assert.deepEqual(await shownPanes(4), panes);
+  });
+
+  await step('title, number and keyboard focus survive crowded title bars', async () => {
+    await command(page, { type: 'update_config', update: { show_pane_titles: true } });
+    const pane = page.locator(`[data-pane-id="${first}"]`);
+    const show = pane.getByRole('button', { name: 'Show chat', exact: true });
+    for (const width of [1200, 800]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      await page.keyboard.press('Tab');
+      await show.focus();
+      const focus = await show.evaluate(el => {
+        const style = getComputedStyle(el);
+        return el.matches(':focus-visible') && parseFloat(style.outlineWidth) >= 2 &&
+          parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth) <= 0;
+      });
+      assert(focus, 'Show chat has an inset keyboard focus outline');
+      const title = (await pane.getByText('vim notes.md', { exact: true }).boundingBox())!;
+      const dir = (await pane.getByText('~', { exact: true }).boundingBox())!;
+      const badge = (await pane.locator('[aria-label="Pane 0"]').boundingBox())!;
+      const box = (await pane.boundingBox())!;
+      assert(title.width >= 24 && dir.width > 0 && badge.width > 0 && badge.x + badge.width <= box.x + box.width,
+        JSON.stringify({ title, dir, badge, box }));
+      const link = pane.locator('[data-pane-title-bar] a');
+      const pr = (await link.boundingBox())!;
+      assert(pr.width >= 40 && pr.x + pr.width <= badge.x, JSON.stringify({ pr, badge }));
+      assert(await link.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }));
+      console.log({ width: box.width, title: title.width, cwd: dir.width, pr: pr.width });
+      const narrow = page.locator('[data-pane-id] [data-pane-title-bar]').filter({
+        has: page.locator('[aria-label="Pane 3"]'),
+      });
+      const bar = (await narrow.boundingBox())!;
+      for (const target of [
+        narrow.getByRole('button', { name: 'Show chat' }),
+        narrow.getByRole('button', { name: /∑/ }),
+        narrow.locator('[aria-label="Pane 3"]'),
+      ]) {
+        const bounds = (await target.boundingBox())!;
+        assert(bounds.x >= bar.x && bounds.x + bounds.width <= bar.x + bar.width, JSON.stringify({ bounds, bar }));
+      }
+    }
+    await command(page, { type: 'update_config', update: { show_pane_titles: false } });
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await settled(page);
   });
 
   await step('display-panes still shows large numbers that select a pane', async () => {

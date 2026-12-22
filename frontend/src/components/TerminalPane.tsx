@@ -367,7 +367,6 @@ export function TerminalPane({
     index: paneIndex ?? 0,
     title,
     cwd,
-    agentStatus,
     forge,
     cols: dims?.cols ?? null,
     rows: dims?.rows ?? null,
@@ -409,6 +408,7 @@ export function TerminalPane({
       {showTitle && (
         <PaneTitleBar
           {...titleProps}
+          agentStatus={agentStatus}
           latexCount={latexMatches.length}
           latexOpen={latexOpen}
           onToggleLatex={toggleLatex}

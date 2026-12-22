@@ -355,7 +355,7 @@ export function ChatSurface({
                 />
               )}
             </HStack>
-            <div className="min-w-0 max-w-full [&>*]:max-w-full">
+            <div className="min-w-0 max-w-full @max-[17rem]:flex-[1_1_3rem] [&>*]:max-w-full">
               <StateToken view={view} connected={connected} />
             </div>
             {/* Apart from each other, as each has its own " · ". */}
@@ -372,7 +372,6 @@ export function ChatSurface({
             )}
           </HStack>
           <HStack gap={1} vAlign="center" hAlign="end" className="ml-auto shrink-0 self-start @max-[17rem]:gap-0!">
-            {!titleBar && paneIndex !== undefined && <PaneNumber index={paneIndex} isActive={!inactive} />}
             <ToggleButton
               label="Render LaTeX"
               tooltip="Render LaTeX"
@@ -421,6 +420,7 @@ export function ChatSurface({
                 },
               ]}
             />
+            {!titleBar && paneIndex !== undefined && <PaneNumber index={paneIndex} isActive={!inactive} />}
           </HStack>
         </HStack>
         {view?.plan && <PlanCard entries={view.plan} />}
