@@ -70,6 +70,9 @@ Select an epic to show its page (`/epics/3`):
   all**, **Cancel all**, **Close**, **Reopen**, and **Delete** act on the
   group. Close asks whether to cancel its unfinished tasks first; without,
   it's refused while a started task is unfinished, and drafts stay drafts.
+- Above the tabs, **Docs** opens this epic's docs and **Planner** goes to
+  its pane, window, or setup section. On an open epic, **New task** opens
+  the form with this epic chosen from any tab.
 - **Planner**: where the planner works, with links to its workspace and
   pane, whether its agent is running, and whether it may start tasks.
   Without one, **Start planner** starts it in the epic's primary
@@ -84,7 +87,6 @@ Select an epic to show its page (`/epics/3`):
 - **Tasks**: the epic's tasks, in the Tasks page's [groups](tasks.md)
   (Needs you, Drafts, Running, …, Finished), oldest first within each, the
   order a planner creates them in; click one to open it on the Tasks page.
-  **New task** opens the form with the epic chosen.
 - **Docs**: the docs in the order prompts quote them, those included in full
   apart from those by reference, each with its tokens and an **Included**
   switch. **New doc** creates one and commits it, refused for a path Git

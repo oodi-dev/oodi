@@ -44,11 +44,15 @@ pub fn client_path(path: &Path) -> String {
 }
 
 pub fn validate_path(root: &Path, requested: &str) -> Result<PathBuf, String> {
+    resolve_path(root, requested).map_err(|e| format!("Cannot resolve path: {e}"))
+}
+
+fn resolve_path(root: &Path, requested: &str) -> std::io::Result<PathBuf> {
     let candidate = if requested == "~" {
-        dirs::home_dir().ok_or_else(|| "Cannot determine home directory".to_string())?
+        dirs::home_dir().ok_or(std::io::ErrorKind::NotFound)?
     } else if let Some(rest) = requested.strip_prefix("~/") {
         dirs::home_dir()
-            .ok_or_else(|| "Cannot determine home directory".to_string())?
+            .ok_or(std::io::ErrorKind::NotFound)?
             .join(rest)
     } else if requested.starts_with('/') || Path::new(requested).is_absolute() {
         PathBuf::from(requested)
@@ -56,42 +60,68 @@ pub fn validate_path(root: &Path, requested: &str) -> Result<PathBuf, String> {
         root.join(requested)
     };
     #[cfg(unix)]
-    let canonical = candidate.canonicalize();
+    {
+        candidate.canonicalize()
+    }
     // Without the `\\?\` prefix where possible.
     #[cfg(windows)]
-    let canonical = dunce::canonicalize(&candidate);
-    let canonical = canonical.map_err(|e| format!("Cannot resolve path: {}", e))?;
+    {
+        dunce::canonicalize(&candidate)
+    }
+}
 
-    Ok(canonical)
+fn directory_error(error: std::io::Error) -> String {
+    use std::io::ErrorKind;
+    match error.kind() {
+        ErrorKind::PermissionDenied => "Permission denied",
+        ErrorKind::NotFound | ErrorKind::NotADirectory => "Folder not found",
+        _ => "Folder unavailable",
+    }
+    .into()
+}
+
+fn directory_path(root: &Path, path: &str) -> Result<PathBuf, String> {
+    if path.is_empty() || path == "." {
+        Ok(root.to_path_buf())
+    } else {
+        resolve_path(root, path).map_err(directory_error)
+    }
+}
+
+// A folder may allow reading names but deny access to every entry.
+async fn read_entries<T>(
+    path: &Path,
+    map: impl Fn(tokio::fs::DirEntry, std::fs::Metadata) -> T,
+) -> Result<Vec<T>, String> {
+    let mut dir = tokio::fs::read_dir(path).await.map_err(directory_error)?;
+    let mut entries = Vec::new();
+    let mut failure = None;
+    while let Some(entry) = dir.next_entry().await.map_err(directory_error)? {
+        match entry.metadata().await {
+            Ok(metadata) => entries.push(map(entry, metadata)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => failure = Some(error),
+        }
+    }
+    if entries.is_empty() {
+        if let Some(error) = failure {
+            return Err(directory_error(error));
+        }
+    }
+    Ok(entries)
 }
 
 pub async fn list_dir(root: &Path, path: &str) -> Result<(Vec<FileEntry>, String), String> {
-    let dir_path = if path.is_empty() || path == "." {
-        root.to_path_buf()
-    } else {
-        validate_path(root, path)?
-    };
-
+    let dir_path = directory_path(root, path)?;
     let resolved_path = client_path(&dir_path);
-
-    let mut entries = Vec::new();
-    let mut read_dir = tokio::fs::read_dir(&dir_path)
-        .await
-        .map_err(|e| format!("Cannot read directory: {}", e))?;
-
-    while let Some(entry) = read_dir.next_entry().await.map_err(|e| e.to_string())? {
-        let metadata = match entry.metadata().await {
-            Ok(m) => m,
-            Err(_) => continue,
-        };
-
+    let mut entries = read_entries(&dir_path, |entry, metadata| {
         let name = entry.file_name().to_string_lossy().to_string();
         let extension = entry
             .path()
             .extension()
             .map(|e| e.to_string_lossy().to_string());
 
-        entries.push(FileEntry {
+        FileEntry {
             name,
             is_dir: metadata.is_dir(),
             size: metadata.len(),
@@ -101,8 +131,9 @@ pub async fn list_dir(root: &Path, path: &str) -> Result<(Vec<FileEntry>, String
                 .and_then(|t| time_to_string(t).ok()),
             extension,
             is_ignored: false,
-        });
-    }
+        }
+    })
+    .await?;
 
     entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
         (true, false) => std::cmp::Ordering::Less,
@@ -307,11 +338,7 @@ pub async fn list_tree(
     max_depth: usize,
     max_items: usize,
 ) -> Result<TreeNode, String> {
-    let dir_path = if path.is_empty() || path == "." {
-        root.to_path_buf()
-    } else {
-        validate_path(root, path)?
-    };
+    let dir_path = directory_path(root, path)?;
 
     let name = dir_path
         .file_name()
@@ -336,22 +363,15 @@ async fn build_tree_node(
         });
     }
 
-    let mut read_dir = tokio::fs::read_dir(path)
-        .await
-        .map_err(|e| format!("Cannot read directory: {}", e))?;
-
-    let mut entries: Vec<(String, bool)> = Vec::new();
-    while let Some(entry) = read_dir.next_entry().await.map_err(|e| e.to_string())? {
-        let meta = match entry.metadata().await {
-            Ok(m) => m,
-            Err(_) => continue,
-        };
-        let entry_name = entry.file_name().to_string_lossy().to_string();
-        if entry_name.starts_with('.') {
-            continue;
-        }
-        entries.push((entry_name, meta.is_dir()));
-    }
+    let mut entries = read_entries(path, |entry, metadata| {
+        (
+            entry.file_name().to_string_lossy().into_owned(),
+            metadata.is_dir(),
+        )
+    })
+    .await?;
+    let total = entries.len();
+    entries.retain(|(name, _)| !name.starts_with('.'));
 
     entries.sort_by(|a, b| match (a.1, b.1) {
         (true, false) => std::cmp::Ordering::Less,
@@ -359,8 +379,8 @@ async fn build_tree_node(
         _ => a.0.to_lowercase().cmp(&b.0.to_lowercase()),
     });
 
-    let truncated = entries.len() > max_items;
-    let entries: Vec<_> = entries.into_iter().take(max_items).collect();
+    entries.truncate(max_items);
+    let truncated = entries.len() < total;
 
     let mut children = Vec::new();
     for (entry_name, is_dir) in entries {
@@ -372,7 +392,13 @@ async fn build_tree_node(
                 remaining_depth - 1,
                 max_items,
             ))
-            .await?;
+            .await
+            .unwrap_or(TreeNode {
+                name: entry_name,
+                is_dir: true,
+                children: None,
+                truncated: true,
+            });
             children.push(child);
         } else {
             children.push(TreeNode {
@@ -692,6 +718,33 @@ mod create_entry_tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[tokio::test]
+    async fn directory_errors_omit_paths_and_system_details() {
+        let dir = TempDir::new();
+        let missing = dir.0.join("private");
+        assert_eq!(
+            list_dir(&missing, ".").await.unwrap_err(),
+            "Folder not found"
+        );
+        assert_eq!(
+            list_tree(&dir.0, "private", 1, 20).await.unwrap_err(),
+            "Folder not found"
+        );
+        let error = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "private");
+        assert_eq!(directory_error(error), "Permission denied");
+    }
+
+    #[tokio::test]
+    async fn preview_distinguishes_hidden_entries_from_an_empty_folder() {
+        let dir = TempDir::new();
+        let empty = list_tree(&dir.0, ".", 1, 20).await.unwrap();
+        assert!(!empty.truncated);
+        std::fs::write(dir.0.join(".hidden"), "").unwrap();
+        let hidden = list_tree(&dir.0, ".", 1, 20).await.unwrap();
+        assert!(hidden.truncated);
+        assert!(hidden.children.unwrap().is_empty());
     }
 
     #[tokio::test]

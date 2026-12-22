@@ -53,7 +53,9 @@ export function DirectoryPreview({ tree, path, fileSend }: DirectoryPreviewProps
           {tree.children?.length ? (
             tree.children.map((child) => <TreeNodeRow key={child.name} node={child} depth={0} />)
           ) : (
-            <span className="text-secondary">Empty directory</span>
+            <span className="text-secondary">
+              {tree.truncated ? 'No visible entries. Open the folder to check for dotfiles.' : 'Empty directory'}
+            </span>
           )}
         </div>
       </ScrollableArea>

@@ -43,19 +43,30 @@ folder to act on it without opening it.
 | `m`, `w`                    | Preview fills the dialog, wrap lines                   |
 | `q`, `Esc`                  | Close                                                  |
 
+In Files, `+` marks staged changes, `~` marks changes since staging and
+`?` marks an untracked file. A file can show both `+` and `~`. Folder
+markers summarize the changes inside that folder.
+
 Previews cover code with syntax highlighting, Markdown, JSON, CSV, images (`v` shows an SVG's source),
 PDF, video, audio, and HTML (rendered without scripts; `v` shows the source).
 A directory previews as a tree. Binary files open with the server machine's
 default app instead of the editor.
+
+If a folder won’t open, Files tells you which directory is still on screen.
+Check the path and permissions, then choose **Retry** or open another folder.
 
 Name search uses `fd` and content search uses `rg` when they are installed,
 falling back to `find` and `grep`. Both show at most 100 results. Searches
 and filters here, as elsewhere in oodi, ignore case unless the query has an
 uppercase letter.
 
-In Files, `+` marks staged changes, `~` marks changes since staging and
-`?` marks an untracked file. A file can show both `+` and `~`. Folder
-markers summarize the changes inside that folder.
+**Partial results** means content search couldn’t read everything. You can
+open the matches it found. If there are no matches, the message applies
+only to files that oodi could read. Check permissions before ruling out
+a match in the other files.
+
+If the connection drops, Files runs your current search again when it
+reconnects. If a search tool is missing, install it on the oodi server.
 
 ## Git mode
 

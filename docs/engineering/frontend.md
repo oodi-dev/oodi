@@ -230,6 +230,12 @@ the footer: large buttons (the key bar's keys in a panel, `layout="panel"`),
 and the minimap, below the panes so they cover no output. When the full dock
 would leave the panes less than half the height (the keyboard is up), it
 compacts to one scrolling row (`layout="row"`), Hide keyboard first.
+Measure the full dock after fitting the toolbar rows. Cache the open and closed
+Keys heights at the current dock width and minimap visibility. When both layouts
+need the compact row, keep it mounted so Keys retains focus and scroll. Rotation
+can shrink the shell before it widens the dock. The opposite order can pass
+through the tablet key bar, so `TouchControls` keeps Keys and armed modifiers
+across both layouts. `mobile-browser-test.ts` exercises both orders in WebKit.
 `useVisualViewport` sizes `#root` to the visual
 viewport, since iOS doesn't resize the layout for the keyboard. Swipes in
 alternate-screen or mouse-tracking programs become wheel events. Below 768px,
@@ -575,12 +581,18 @@ filters in the mounted view. The sidebar still uses `pageNavPath` to restore
 the last detail. Pages portal their header's actions (filter, layout, New
 button) into the bar's end through `LocationActions`
 (`locationActionsSlot` in the store); `PagesView`'s key handler and the New
-dialog's focus return treat them as the page's. An epic the URL names puts
-Docs, Planner (its pane or window, else its section), and New task there
-instead of New epic, and drops its own title. Picking a page from a menu
-sends no `switch_window`: `openPlace` switches only for `/s/` routes, and
-closes Recent windows on the window it opens. Up a level (`upOf`): on a page, the crumb before; in a
-window, the nearest step above that isn't this window (a task, an epic, a
+dialog's focus return treat them as the page's. The Epics header always offers
+New epic, matching the page-level `n` hint. Inside Tasks or Docs, `n` follows
+the focused section's hint. Both the list preview and a direct epic route
+keep the epic title and one wrapping action group above the tabs. Docs
+selects that epic's Docs tab. Planner opens its pane or window, falling
+back to the planner section. New task presets the open epic from any tab.
+The docs editor replaces the detail controls with its own toolbar.
+
+Picking a page from a menu sends no `switch_window`. `openPlace` switches
+only for `/s/` routes and closes Recent windows on the window it opens.
+Up a level (`upOf`) goes to the previous crumb on a page. In a window it
+goes to the nearest step above that isn't this window (a task, an epic, a
 windowless workspace), else the first step's list page with it selected
 (`ladder.parent`). The bar is 28px in windows and 36px on pages, with 4px
 above and below the 28px controls. The page trail and actions use a 2px
@@ -791,6 +803,19 @@ With a match, Escape keeps it selected in the full list. An empty filter
 result leaves only Escape in the footer. Empty file and content searches
 also show Tab to switch modes. Show navigation when rows return and
 row actions when a row has focus.
+
+Keep the last successful listing and its preview on a failed folder change.
+Name the attempted folder and the retained path beside **Retry**. Keep
+both path endings visible on short screens. Return focus to the list for
+shortcuts that remove **Retry**. On an initial failure there is no
+listing to label or filter. Send Home as the requested path `~` so the
+server resolves it. Ignore late listing and preview replies.
+Clear search rows when the query, mode or root changes, including
+targets for Enter and the preview. A partial content search keeps the same
+row actions as a complete one. Keep the warning above the scroll area
+even when there are no matches in readable files. Center misses and wrap
+long queries inside the column. After a file socket disconnect, keep the
+query and rerun the current search on reconnect.
 
 Video and raster image previews shrink to fit the panel in split and maximized
 views while keeping their aspect ratio. Their wrappers need `min-h-0 min-w-0`
