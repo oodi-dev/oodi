@@ -505,7 +505,7 @@ try {
   await Promise.all(browser.contexts().flatMap((context) => context.pages().map((page) => page.close())));
   await step('the phone drawer and its footer stay reachable during a burst and rotation', async () => {
     const page = await open(true);
-    await page.locator('[data-phone-dock]').getByRole('button', { name: 'Menu', exact: true }).tap();
+    await page.locator('[data-phone-dock]').getByRole('button', { name: /^Menu, session / }).tap();
     await page.getByRole('button', { name: 'Close navigation' }).waitFor();
     await notifyAll(4, 'Drawer', page);
     await checkLayout(page, 'drawer');

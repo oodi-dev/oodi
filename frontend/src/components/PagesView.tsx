@@ -27,7 +27,7 @@ import { Selector, SelectorOption, type SelectorOptionData } from '@astryxdesign
 import { Bot, Ellipsis, Eye, EyeOff, Menu, MessagesSquare, Plus, RotateCcw, X, type LucideIcon } from 'lucide-react';
 import { forgeKey, useStore } from '../state/store';
 import { AGENT_CLIS } from '../generated/protocol';
-import { ClientMessage } from '../protocol/messages';
+import { ClientMessage, ControlRequest } from '../protocol/messages';
 import { paneOwner } from '../lib/needsYou';
 import { PANE_HAIRLINE, paneIdsInOrder } from '../state/layout';
 import type { AgentStatus, PaneGit } from '../state/types';
@@ -79,7 +79,7 @@ interface Props {
   /** What the URL shows; null while a window is shown, which keeps this mounted but hidden. */
   route: PageRoute | null;
   send: (msg: ClientMessage) => void;
-  request: (msg: ClientMessage) => Promise<string | null>;
+  request: ControlRequest;
 }
 
 /** Keys a focused tab handles itself; the rest still reach the grid. */

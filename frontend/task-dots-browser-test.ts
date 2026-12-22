@@ -15,8 +15,8 @@ const agents = process.env.OODI_TEST_AGENTS;
 assert(token, 'OODI_AUTH_TOKEN is required');
 assert(backend && agents, 'run through browser-test-stack.ts');
 
-const parent = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-task-dots-')));
-const repo = path.join(parent, 'dots-repo');
+const parent = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-task-counts-')));
+const repo = path.join(parent, 'counts-repo');
 mkdirSync(repo);
 mkdirSync(agents, { recursive: true });
 const git = (...args: string[]) =>
@@ -27,7 +27,7 @@ const git = (...args: string[]) =>
 git('init', '-q', '-b', 'main');
 git('config', 'user.name', 'Test');
 git('config', 'user.email', 'test@example.com');
-writeFileSync(path.join(repo, 'README.md'), '# Dots\n');
+writeFileSync(path.join(repo, 'README.md'), '# Counts\n');
 git('add', '.');
 git('commit', '-qm', 'Initial');
 // The planner works until this goes, and the reviewer then asks the user.
@@ -45,7 +45,7 @@ const claude = { cli: 'claude', model: null, effort: null };
 const createTask = (title: string, options: { plan?: boolean; dependencies?: number[] } = {}) =>
   api('/api/tasks', {
     title,
-    body: 'Dots.',
+    body: 'Counts.',
     repo,
     plan: options.plan ? { planner: claude, review: null } : null,
     implementer: claude,
@@ -55,54 +55,53 @@ const createTask = (title: string, options: { plan?: boolean; dependencies?: num
     dependencies: (options.dependencies ?? []).map((task) => ({ task, on_cancel: 'cancel' })),
   }) as Promise<{ id: number }>;
 
-const PULSE = 'btm-task-dot-pulse';
+const link = 'a[data-nav-page="tasks"]';
+const count = '[data-page-count="tasks"]';
 
-type Dot = {
-  id: number;
-  stage: string;
-  shape: string;
-  color: string;
-  ring: string;
-  border: string;
-  animations: string[];
-};
-const dots = (page: Page) =>
-  page.locator('[data-task-dots]').evaluateAll((grids) =>
-    grids.flatMap((grid) =>
-      [...grid.querySelectorAll<HTMLElement>('[data-task-dot]')].map((dot) => ({
-        id: Number(dot.dataset.taskDot),
-        stage: dot.dataset.taskStage!,
-        shape: dot.dataset.taskShape!,
-        color: getComputedStyle(dot).backgroundColor,
-        ring: getComputedStyle(dot).boxShadow,
-        border: `${getComputedStyle(dot).borderTopStyle} ${getComputedStyle(dot).borderTopColor}`,
-        animations: dot.getAnimations().map((a) => (a as CSSAnimation).animationName),
-      })),
-    ),
-  ) as Promise<Dot[]>;
-/** The gray of the dots' shapes and the amber of those that need the user, resolved like a dot's. */
-const dotColors = (page: Page) =>
-  page.evaluate(() => {
-    const probe = document.createElement('span');
-    document.body.append(probe);
-    const colors = Object.fromEntries(
-      ['secondary', 'warning'].map((role) => {
-        probe.style.background = `var(--color-icon-${role})`;
-        return [role, getComputedStyle(probe).backgroundColor];
-      }),
-    );
-    probe.remove();
-    return colors as { secondary: string; warning: string };
-  });
+async function expectCount(page: Page, pair: string, breakdown = '') {
+  const [started, total] = pair.split('/');
+  const name = `Tasks, ${started} started, ${total} unfinished${breakdown ? ', ' + breakdown : ''}`;
+  const item = page.getByRole('link', { name, exact: true });
+  await item.waitFor({ timeout: 60_000 });
+  assert.equal(await item.locator(count).textContent(), pair);
+}
+
+async function checkLayout(page: Page, rail: boolean) {
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  const layout = await page.locator(link).evaluate((item, selector) => {
+    const label = item.querySelector<HTMLElement>(selector)!;
+    const pair = label.getBoundingClientRect();
+    const epics = document.querySelector('[data-page-count="epics"]');
+    const row = item.getBoundingClientRect();
+    const icon = item.querySelector('svg')!.getBoundingClientRect();
+    const hit = (x: number) => item.contains(document.elementFromPoint(x, pair.y + pair.height / 2));
+    return {
+      fontSize: getComputedStyle(label).fontSize,
+      epicsFontSize: epics && getComputedStyle(epics).fontSize,
+      width: pair.width,
+      height: pair.height,
+      lineHeight: parseFloat(getComputedStyle(label).lineHeight),
+      row: row.width,
+      inside: pair.left >= row.left && pair.right <= row.right && pair.top >= row.top && pair.bottom <= row.bottom,
+      clear: hit(pair.left + 1) && hit(pair.right - 1),
+      scrollWidth: label.scrollWidth,
+      clientWidth: label.clientWidth,
+      below: pair.top >= icon.bottom && Math.abs(pair.left + pair.width / 2 - icon.left - icon.width / 2) < 1,
+      beside: pair.left > icon.right && pair.top < icon.bottom && pair.bottom > icon.top,
+    };
+  }, count);
+  if (!rail) assert.equal(layout.fontSize, layout.epicsFontSize, 'Tasks and Epics use the same count size');
+  assert(layout.scrollWidth <= layout.clientWidth, JSON.stringify(layout));
+  assert(layout.inside && layout.clear && (rail ? layout.below : layout.beside), JSON.stringify(layout));
+  assert(layout.height <= layout.lineHeight, 'double digits fit on one line');
+}
+
 const setAnimations = (on: boolean) =>
   page.evaluate(async (animations) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.setState({ config: { ...useStore.getState().config, animations } });
     await new Promise(requestAnimationFrame);
   }, on);
-/** The Tasks item's name: its count, then its dots' summary. */
-const tasksLabel = async (page: Page) =>
-  ((await page.locator('a[data-nav-page="tasks"]').getAttribute('aria-label')) ?? '').replace(/^Tasks, \d+; /, 'Tasks; ');
 const needsYou = '[data-page-count="needs-you"]';
 
 const browser = await launchBrowser();
@@ -118,137 +117,48 @@ try {
     const { useStore } = await import('/src/state/store.tsx' as string);
     return useStore.getState().allSessions.length > 0;
   });
-  assert.equal(await page.locator('[data-task-dot]').count(), 0, 'no tasks, no dots');
+  await expectCount(page, '0/0');
+  for (let i = 0; i < 9; i++)
+    await api('/api/tasks', { title: `Draft ${i}`, body: '', repo, implementer: claude, draft: true });
+  await expectCount(page, '0/9');
 
-  // A planning task, then 16 blocked on it: 4 that plan first, 12 that implement first.
   const first = await createTask('Lead', { plan: true });
   const blocked: number[] = [];
-  for (let i = 0; i < 16; i++)
+  for (let i = 0; i < 16; i++) {
     blocked.push((await createTask(`Follow ${i}`, { plan: i % 4 === 3, dependencies: [first.id] })).id);
-  // A draft gets no dot.
-  await api('/api/tasks', { title: 'Draft', body: '', repo, implementer: claude, draft: true });
-
-  const colors = await dotColors(page);
-  const planners = [first.id, ...blocked.filter((_, i) => i % 4 === 3)];
-  await waitForAsync(
-    page,
-    async (id) => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      const task = useStore.getState().tasks.find((task: { id: number }) => task.id === id);
-      return !task?.attention && task?.steps.at(-1)?.launched && document.querySelector(`[data-task-dot="${id}"]`) != null;
-    },
-    first.id,
-    60_000,
-  );
-  let shown = await dots(page);
-  // The running task, then the blocked ones in pipeline order, capped at 16:
-  // the planners, then the first implementers by number.
-  assert.deepEqual(
-    shown.map((dot) => dot.id),
-    [...planners, ...blocked.filter((_, i) => i % 4 !== 3)].slice(0, 16),
-  );
-  for (const dot of shown) {
-    assert.equal(dot.stage, planners.includes(dot.id) ? 'plan' : 'implement', `T${dot.id}'s stage`);
-    if (dot.id !== first.id) {
-      // A hollow dotted ring, in gray whatever stage it starts in.
-      assert.equal(dot.shape, 'pending', `T${dot.id}'s shape`);
-      assert.equal(dot.color, 'rgba(0, 0, 0, 0)', `T${dot.id} is hollow`);
-      assert.equal(dot.border, `dotted ${colors.secondary}`, `T${dot.id}'s ring`);
-    } else {
-      assert.equal(dot.shape, 'working', `T${dot.id}'s shape`);
-      assert.equal(dot.color, colors.secondary, `T${dot.id}'s color`);
-      assert.equal(dot.ring, 'none', `T${dot.id} has no ring`);
-    }
-    // Nothing needs the user: the working planner and the blocked tasks are steady.
-    assert(!dot.animations.includes(PULSE), `T${dot.id} pulses`);
+    if (i === 1) await expectCount(page, '3/12', '1 planning, 2 blocked');
   }
-  // At 4px, a blocked dot's ring still shows against the nav.
-  await page.evaluate(
-    (id) =>
-      Promise.all(
-        document
-          .querySelector(`[data-task-dot="${id}"]`)!
-          .getAnimations()
-          .map((a) => a.finished),
-      ),
-    blocked[0],
-  );
-  const ringContrast = await page.evaluate(async (png) => {
-    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
-    const canvas = new OffscreenCanvas(image.width, image.height);
-    const context = canvas.getContext('2d')!;
-    context.drawImage(image, 0, 0);
-    const { data } = context.getImageData(0, 0, image.width, image.height);
-    // The corner is the nav behind it; the ring is the pixel furthest from it.
-    let most = 0;
-    for (let i = 0; i < data.length; i += 4)
-      most = Math.max(most, Math.abs(data[i] - data[0]) + Math.abs(data[i + 1] - data[1]) + Math.abs(data[i + 2] - data[2]));
-    return most;
-  }, (await page.locator(`[data-task-dot="${blocked[0]}"]`).screenshot()).toString('base64'));
-  assert(ringContrast > 60, `a blocked dot's ring barely shows (${ringContrast})`);
-  // Rows of four, below the rail's icon.
-  // Layout sizes: the entrance scales dots.
-  const [grid, dot] = await page.evaluate(() =>
-    ['[data-task-dots]', '[data-task-dot]'].map((selector) => {
-      const element = document.querySelector<HTMLElement>(selector)!;
-      return { width: element.offsetWidth, height: element.offsetHeight };
-    }),
-  );
-  assert.deepEqual(dot, { width: 4, height: 4 }, 'dots are 4px');
-  assert(grid.height > dot.height * 3.5 && grid.width < dot.width * 6, 'a 4×4 grid');
-  assert.equal(await tasksLabel(page), 'Tasks; 17 tasks: 1 planning, 16 blocked');
-
-  // With one blocked task fewer, all 16 show.
+  await expectCount(page, '17/26', '1 planning, 16 blocked');
+  await checkLayout(page, true);
+  await page.locator(link).hover();
+  await page.getByRole('tooltip').filter({ hasText: '17 started, 26 unfinished, 1 planning, 16 blocked' }).waitFor();
+  await page.mouse.move(500, 500);
   await api(`/api/tasks/${blocked[0]}/action`, { type: 'cancel' });
-  await waitForAsync(page, (id) => !document.querySelector(`[data-task-dot="${id}"]`), blocked[0]);
-
-  // The planner reports; the reviewer then asks the user: amber, pulsing, and it needs you.
+  await expectCount(page, '16/25', '1 planning, 15 blocked');
   rmSync(path.join(agents, 'hold-plan'));
-  await waitForAsync(
-    page,
-    (id) => document.querySelector(`[data-task-dot="${id}"]`)?.getAttribute('data-task-stage') === 'review',
-    first.id,
-    60_000,
-  );
-  await waitForAsync(
-    page,
-    (id) => document.querySelector(`[data-task-dot="${id}"]`)?.getAttribute('data-task-shape') === 'attention',
-    first.id,
-    60_000,
-  );
-  shown = await dots(page);
-  const lead = shown.find((d) => d.id === first.id)!;
-  assert.equal(lead.color, colors.warning);
-  assert.deepEqual(
-    shown.filter((d) => d.animations.includes(PULSE)).map((d) => d.id),
-    [first.id],
-    'only the task waiting on the user pulses',
-  );
-  // With reduced motion, it holds still.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  for (const d of await dots(page)) assert.deepEqual(d.animations, [], `T${d.id} animates with reduced motion`);
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  // Running, it still comes before the blocked tasks.
-  assert.equal(shown.length, 16);
-  assert.equal(shown[0].id, first.id);
-  await waitForAsync(page, (selector) => document.querySelector(selector) != null, needsYou);
+  const review = '1 in review, 15 blocked';
+  await expectCount(page, '16/25', review);
+  await page.locator(needsYou).waitFor();
   // The rail's badge, on Needs you's icon, isn't squeezed to its icon's width.
   assert.equal(await page.locator(needsYou).innerText(), '1');
   assert((await page.locator(`${needsYou} > *`).boundingBox())!.width > 0, 'the badge shows its count');
-  assert.equal(await tasksLabel(page), 'Tasks; 16 tasks: 1 in review, 15 blocked');
   assert.equal(await page.locator('a[data-nav-page="needs-you"]').getAttribute('aria-label'), 'Needs you, 1');
   // The rail's badge stays within the item, clear of Go to above.
   const badge = (await page.locator(needsYou).boundingBox())!;
   const needsYouItem = (await page.locator('a[data-nav-page="needs-you"]').boundingBox())!;
   assert(badge.y >= needsYouItem.y - 0.5, `the badge pokes ${needsYouItem.y - badge.y}px above the item`);
 
-  // The task list's Needs you header pulses with it, and no other group's.
+  // Only the task list's Needs you header pulses.
   const navigate = (to: string) =>
     page.evaluate(async (to) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       useStore.getState().navigateFn(to);
     }, to);
-  await navigate('/tasks');
+  await page.locator('a[data-nav-page="epics"]').focus();
+  await page.keyboard.press('Tab');
+  assert(await page.locator(link).evaluate((item) => item === document.activeElement));
+  await page.keyboard.press('Enter');
+  await page.waitForURL('**/tasks');
   await page.locator('[data-task-group="blocked"]').waitFor();
   const pulsingGroups = () =>
     page
@@ -261,7 +171,6 @@ try {
   assert.deepEqual(await pulsingGroups(), ['attention']);
   await setAnimations(false);
   assert.deepEqual(await pulsingGroups(), [], 'no group pulses without animations');
-  for (const d of await dots(page)) assert.deepEqual(d.animations, [], `T${d.id} still animates`);
   await setAnimations(true);
   await navigate('/s/0');
 
@@ -276,57 +185,43 @@ try {
   const box = (await double.boundingBox())!;
   assert.equal(box.height, badge.height);
   assert(await double.locator('> span').evaluate((label) => label.scrollWidth <= label.clientWidth), 'both digits fit');
-  assert(box.y + box.height < (await page.locator('[data-task-dots]').boundingBox())!.y, 'the count clears the dots');
-  // The dots sit below Tasks' icon, within its item.
-  const tasksItem = (await page.locator('a[data-nav-page="tasks"]').boundingBox())!;
-  const railGrid = (await page.locator('[data-task-dots]').boundingBox())!;
-  assert(railGrid.y >= tasksItem.y && railGrid.y + railGrid.height <= tasksItem.y + tasksItem.height, 'Tasks holds its dots');
+  await expectCount(page, '10/10', '10 in review');
+  assert(box.y + box.height < (await page.locator(count).boundingBox())!.y);
+  await checkLayout(page, true);
 
-  // Expanded, the dots sit inline before Tasks' count.
   await page.evaluate(() => localStorage.setItem('oodi-nav-collapsed', 'false'));
   await page.reload();
-  await page.locator('[data-task-dots] + [data-page-count="tasks"]').waitFor();
-  assert.equal((await dots(page)).length, 16);
+  await expectCount(page, '16/25', review);
+  await checkLayout(page, false);
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await checkLayout(page, false);
+  await page.locator(count).hover();
+  await page.getByRole('tooltip').filter({ hasText: review }).waitFor();
 
-  // A phone's drawer shows them inline too, within the item.
-  const phoneContext = await browser.newContext({ ...devices['iPhone 15'], defaultBrowserType: undefined });
+  const phoneContext = await browser.newContext({ ...devices['iPhone 15'], colorScheme: 'light', defaultBrowserType: undefined });
   await phoneContext.addCookies(await context.cookies());
   const phone = await phoneContext.newPage();
   await phone.goto(`${url}/s/0`);
   await waitForAsync(phone, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.getState().setMobileNavOpen(true);
-    return document.querySelectorAll('[data-task-dot]').length === 16;
+    return document.querySelector('[data-page-count="tasks"]') != null;
   });
-  const item = await phone.locator('a[data-nav-page="tasks"]').boundingBox();
-  const phoneGrid = await phone.locator('[data-task-dots]').boundingBox();
-  assert(
-    item && phoneGrid && phoneGrid.y >= item.y && phoneGrid.y + phoneGrid.height <= item.y + item.height,
-    'the drawer item holds its dots',
-  );
+  await expectCount(phone, '16/25', review);
+  // Wait for the drawer to finish sliding in before hit-testing both edges.
+  await phone.locator(count).tap({ trial: true });
+  await checkLayout(phone, false);
+  await phone.locator(count).tap();
+  await phone.waitForURL('**/tasks');
   await phoneContext.close();
 
-  // Answered, the review's fix ends the steps: with no remote, it waits on the user to clean up, a steady ring.
   rmSync(path.join(agents, 'ask'));
-  await waitForAsync(
-    page,
-    (id) => document.querySelector(`[data-task-dot="${id}"]`)?.getAttribute('data-task-stage') === 'merge',
-    first.id,
-    60_000,
-  );
-  const cleanup = (await dots(page)).find((d) => d.id === first.id)!;
-  assert.equal(cleanup.shape, 'done');
-  assert.equal(cleanup.color, 'rgba(0, 0, 0, 0)');
-  assert(cleanup.ring.startsWith(colors.secondary) && cleanup.ring.endsWith('0px 0px 0px 1px inset'), 'a ring');
-  assert(!cleanup.animations.includes(PULSE), 'a task past its steps is steady');
+  await expectCount(page, '16/25', '1 at the pull request, 15 blocked');
   await page.locator(needsYou).waitFor({ state: 'detached' });
-  assert.equal(await tasksLabel(page), 'Tasks; 16 tasks: 1 at the pull request, 15 blocked');
-
-  // Canceling the lead cancels those blocked on it: no dots.
   await api(`/api/tasks/${first.id}/action`, { type: 'cancel' });
-  await page.locator('[data-task-dot]').first().waitFor({ state: 'detached', timeout: 30_000 });
+  await expectCount(page, '0/9');
   assert.deepEqual(errors, []);
-  console.log('Task dots browser test passed');
+  console.log('Task counts browser test passed');
 } finally {
   await browser.close();
   rmSync(parent, { recursive: true, force: true });
