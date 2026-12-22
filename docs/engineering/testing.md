@@ -271,6 +271,12 @@ heartbeats, but its queued pings must receive their numbered replies after
 the Delete error. The test checks that the folder, tasks and owned session
 survive and retries from History. The E3 list deletion checks neighbor focus.
 
+`checkPendingDelete` covers the page's pending feedback on fresh epics. It
+holds only the Delete frame between the page and the server, so `settled`
+still works, and runs on Linux too. On macOS it also holds one Delete at the
+simulated Trash. Don't call `settled` on that page until the hold is released.
+It skips the native Trash run.
+
 To check native Trash explicitly on disposable fixtures, run on macOS:
 
 ```sh

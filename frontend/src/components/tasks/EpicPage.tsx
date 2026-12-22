@@ -17,6 +17,8 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Link } from '@astryxdesign/core/Link';
+import { Spinner } from '@astryxdesign/core/Spinner';
+import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { FileText, ListTodo, Plus } from 'lucide-react';
 import type { Doc, EpicView, TaskView as Task } from '../../generated/protocol';
 import type { GitCommitDiffResult, GitLogCommit, GitLogResult } from '../../protocol/file-messages';
@@ -244,19 +246,27 @@ export function EpicPage({
           onClick={() => run('epic-reopen')}
         />
       )}
-      {epicActions.deleteReason ? (
+      {epicActions.deleteReason && !epicActions.deleting ? (
         <Text type="supporting" color="secondary">
           {epicActions.deleteReason}
         </Text>
       ) : (
+        // Pending, it keeps its label and focus, for a retry after a refusal; `run` ignores it.
         <Button
-          label="Delete"
+          label={epicActions.deleting ? `Deleting E${epic.id}…` : 'Delete'}
+          icon={epicActions.deleting ? <Spinner size="sm" aria-hidden /> : undefined}
           size="sm"
           variant="ghost"
-          isDisabled={!epicActions.canDelete}
+          aria-busy={epicActions.deleting || undefined}
+          aria-disabled={epicActions.deleting || undefined}
           data-page-action="epic-delete"
           onClick={() => run('epic-delete')}
         />
+      )}
+      {epicActions.deleting && (
+        <VisuallyHidden>
+          <span role="status">{`Deleting E${epic.id}…`}</span>
+        </VisuallyHidden>
       )}
     </HStack>
   );

@@ -23,6 +23,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- An epic shows **Deleting…** on its page and in the list until the server
+  answers, even if you open another epic or page meanwhile. A refusal shows
+  once and keeps the epic
+  ([T348](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A348-pending-epic-delete)).
 - Under an epic's tasks, each pane button shows its number in a badge, so
   **0 Shell** no longer reads as a count. Hover or focus a workspace or pane
   button to see where it goes. Task ages line up at the right edge

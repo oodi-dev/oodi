@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { Page } from 'playwright';
 import { pageHints, expectActionKeys, expectPageHints, expectEpicScrollClear, expectSectionRing, focusMatches, focusName, hasFocus, launchBrowser, poll, pressKey, setColorScheme, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import { checkFoldAndReorder, checkTaps, expectNoTip, expectTip, numberContrast, rowLayout } from './epic-chip-checks';
-import { checkTrashRefusal, deletionFixture, expectMoved } from './epic-delete-checks';
+import { checkPendingDelete, checkTrashRefusal, deletionFixture, expectMoved } from './epic-delete-checks';
 import type { EpicView, SessionSnapshot, TaskView } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -1313,6 +1313,10 @@ try {
     await page1.locator(toggle('running')).click();
     assert.equal(await page1.locator('[data-task-row]').count(), 0);
     assert(!(await pageHints(page)).includes('d: delete'));
+    await press('d');
+    assert.equal(await page.getByRole('alertdialog').count(), 0, 'folded tasks still block Delete');
+    assert.equal(await page.locator('[data-epic-actions], [data-epic-row]').getByText('Deleting').count(), 0);
+    assert.deepEqual(deletes, []);
     const phone = await browser.newPage({
       hasTouch: true, viewport: { width: 320, height: 568 }, colorScheme: 'dark',
       storageState: await context.storageState(),
@@ -2231,6 +2235,8 @@ try {
         );
     });
   });
+
+  await step('a pending Delete shows on its epic until the server answers', () => checkPendingDelete(browser, context));
 
   assert.deepEqual(errors, []);
   console.log('PASS epics');

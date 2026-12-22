@@ -6,6 +6,7 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { shapeDot } from '../../lib/stateShapes';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { FilterMiss } from './FilterMiss';
+import { LoadingText } from '../LoadingText';
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
 import { Badge } from '@astryxdesign/core/Badge';
@@ -1140,6 +1141,7 @@ function EpicRow({
 }) {
   const status = epicStatus(epic, tasks);
   const planner = usePlannerState(epic).state;
+  const deleting = useStore((s) => s.epicActionsPending.has(`${epic.id}:delete`));
   return (
     <ListItem
       data-epic-row={epic.id}
@@ -1161,12 +1163,18 @@ function EpicRow({
             {epic.compaction?.phase === 'review' && (
               <Badge label="Compaction ready to review" variant="warning" data-epic-row-compaction />
             )}
-            <HStack gap={1.5} vAlign="center" className="min-w-0" data-epic-row-status={status}>
-              <StatusDot {...shapeDot(EPIC_SHAPE[status])} label={EPIC_STATUS_LABELS[status]} aria-hidden />
-              <Text type="supporting" maxLines={1} data-epic-row-progress>
-                {EPIC_STATUS_LABELS[status]} · {progressText(epicProgress(tasks))}
-              </Text>
-            </HStack>
+            {deleting ? (
+              <span data-epic-row-deleting>
+                <LoadingText isStatus={false}>Deleting…</LoadingText>
+              </span>
+            ) : (
+              <HStack gap={1.5} vAlign="center" className="min-w-0" data-epic-row-status={status}>
+                <StatusDot {...shapeDot(EPIC_SHAPE[status])} label={EPIC_STATUS_LABELS[status]} aria-hidden />
+                <Text type="supporting" maxLines={1} data-epic-row-progress>
+                  {EPIC_STATUS_LABELS[status]} · {progressText(epicProgress(tasks))}
+                </Text>
+              </HStack>
+            )}
           </HStack>
           {planner !== 'none' && (
             <HStack gap={1.5} vAlign="center" data-epic-row-planner={planner}>
