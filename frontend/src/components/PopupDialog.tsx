@@ -126,7 +126,7 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
             onClick={() => send({ type: 'close_popup', id: popup.id })}
           />
         </HStack>
-        <div className="relative min-h-0 flex-1" style={{ background }}>
+        <div data-popup-body className="relative min-h-0 flex-1" style={{ background }}>
           <div
             ref={containerRef}
             className="absolute inset-3"

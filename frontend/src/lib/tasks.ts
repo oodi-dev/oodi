@@ -205,13 +205,11 @@ export function capFinished(
   };
 }
 
-/** Whether the task waits on the user, as Needs you lists it: it needs them, or it's ready for them to merge. */
+/** Whether the task's state needs the user, independent of live agent requests. */
 export function waitsOnUser(task: Task): boolean {
   const group = taskGroup(task);
   return group === 'attention' || group === 'ready' || group === 'accept';
 }
-
-export const needsYouCount = (tasks: Task[]) => tasks.filter(waitsOnUser).length;
 
 /** Effort levels each CLI accepts; empty means its default. */
 export const EFFORTS: Record<AgentCli, string[]> = {
@@ -884,14 +882,15 @@ export function waitingSummary(task: Task, tasks: Task[]): string | null {
 export const dependencyCandidates = (tasks: Task[], self: number | null) =>
   tasks.filter((t) => t.id !== self && t.phase !== 'done' && t.phase !== 'canceled').sort((a, b) => b.id - a.id);
 
-/** Whether an unfinished task's agent runs in the pane, which stays a chat until the task ends. */
+/** The chat restriction ends at merge, matching Tasks::agent_pane. */
 export function taskAgentPane(tasks: Task[], paneId: string): boolean {
-  return tasks.some((task) => ownsAgentPane(task, paneId));
+  return tasks.some((task) => task.phase !== 'merged' && ownsAgentPane(task, paneId));
 }
 
-function ownsAgentPane(task: Task, paneId: string): boolean {
+/** A merged task still owns its agents until cleanup. */
+export function ownsAgentPane(task: Task, paneId: string): boolean {
   return (
-    (task.phase === 'setup' || task.phase === 'running' || task.phase === 'ready') &&
+    (task.phase === 'setup' || task.phase === 'running' || task.phase === 'ready' || task.phase === 'merged') &&
     (task.steps.some((step) => step.pane_id === paneId) ||
       task.planner_pane === paneId ||
       task.implementer_pane === paneId)

@@ -217,13 +217,23 @@ tools are one menu, and the file browser
 and process viewer are fullscreen, showing a list or, after a tap, the
 preview or details. Footer key hints everywhere type their key when tapped
 (`usePressHint`); on touch screens, filters type into an input and a tap on a
-Go to result opens it. The file browser's
-(`data-file-hints`) and process viewer's (`data-process-hints`) hints wrap,
-but on touch, below 768px wide, or at most 500px tall (`SHORT_QUERY`), they
-scroll in one row so the list keeps its height; confirmations and rename
-still wrap, breaking long names anywhere (`file-hints-browser-test.ts`,
-`astryx-browser-test.ts`).
-`mobile-browser-test.ts` covers these in WebKit with iPhone emulation.
+Go to result opens it. The process viewer's hints and the file browser's
+desktop hints wrap. Below 768px wide or at most 500px tall (`SHORT_QUERY`)
+they scroll in one row. The process viewer also scrolls its hints on touch.
+
+On touch, Files and Git use 44px rows and a short action bar
+(`TouchActions`). Filter and file search stay in the header. More expands
+vertically. Keep actions synchronized with the focused entry, Git section
+and selection. Use `usePressHint` to run the same keyboard commands during
+the tap so text fields can open the iOS keyboard. Enter and Space activate
+focused buttons. Inline prompts restore focus to the overlay when they close.
+Closing the browser clears queries and selections but retains copied or cut
+paths. On touch the counts sit below the path. Destructive actions name the target
+and require confirmation. A successful removal or discard returns a phone
+preview to the list. Browse clears the file filter and enters a directory
+in Files. Enter on a directory changes the shell's working directory.
+See `file-hints-browser-test.ts` for Chromium
+in both orientations and `mobile-browser-test.ts` for WebKit on iPhone.
 
 Headers on narrow screens cut nothing down to 320px (`phone-views-browser-test.ts`
 measures them). The process viewer's leaves out the sort, which the column
@@ -244,15 +254,37 @@ so Show chat, the LaTeX toggle, and the number stay inside the pane
 
 ## Notification toasts
 
-`ToastLayer` and `NotificationToasts` share the five-row limit. Astryx pauses
-timers on blur and starts a fresh timer when a queued row mounts. Dismiss
-overflow only when the unread alert matches the notification or the task is
-in Needs you. A pane can retain an earlier, more severe alert, and a task
-ID alone can also point to a completed merge. Errors,
-persistent toasts and actions always keep their place. Toasts sit at the
-bottom right under the location bar, and at the top right over a footer or
-while a modal dialog is open, clear of its Save and Close (`useToastPosition`,
-fed by `ToastLayer`'s modal tracking).
+`NotificationToasts` keeps the queue and mounts Astryx `Toast` cards only for
+the visible slice. Astryx pauses timers on blur, hover and focus. Queued
+cards start their timers when shown. A repeat restarts its own timer and
+keeps focus on the same card. Keep errors, persistent messages, actions
+and one-off notifications until dismissed or acknowledged. Only an alert
+also recorded by a matching unread dot or in Needs you can leave the queue
+when pushed past the newest five. A pane can retain an earlier, more severe
+alert, and a task ID alone can point to a completed merge.
+
+`useToastLayer` moves a stable host into the top modal. Dialogs, including
+the phone drawer, lay out a row above their controls. Gaps in that row
+absorb presses so they can't dismiss the dialog. A terminal popup instead
+overlays the card inside `data-popup-body`, below the header and above the
+key bar, so the program keeps its grid.
+
+Outside a modal the frame's content box excludes the bars and phone dock.
+On pages and in chats show one compact card. Look for a clear strip between
+controls if a chat, task agent or page editor is visible. Resizing these on
+each notification can break chat scroll anchoring or change a PTY's grid.
+Reserve a row on other pages. If a chat has no room for a card, show a bell
+with the counts and let the user review the queue in a dialog. Measure for
+the full card again when space returns. Terminal windows allow up to five
+cards (two on narrow screens), depending on height. Long messages scroll
+separately from their actions.
+
+F6 enters the stack. Focus and hover keep incoming cards from displacing
+the current ones. **+N more** cycles through hidden cards and counts hidden
+errors. Dismissing a browsed card reveals the next older one. **Dismiss all**
+includes the queue. Announce arrivals once, assertively for errors. Use
+Astryx's page announcer outside dialogs and a live region inside the active
+modal, where the page is inert.
 
 ## Branch changes
 
@@ -409,9 +441,11 @@ header, `footer` (`FrameStatus`: `TailscaleButton`, `ReconnectingIndicator`,
 Go to (`setGoToOpen`), each page with its
 count (Needs you's amber, Tasks' with a dot per started task, `TaskDots`),
 Commands, and Recent. The rail shows the same items as icons, with Needs
-you's count in a badge on its icon, and Recent's labels as small mono tags
-under them (a pane too long for one is `.1`), named in the rail's tooltip. A
-window selects no page; sessions are on the Sessions page, not in the nav.
+you's count in a badge on its icon. When there are recent places, the rail's
+Recent button opens a `DropdownMenu` beside it. The expanded sidebar and
+touch drawer list the same links inline. If a focused place disappears from
+the menu, focus moves to the row in its slot or the last remaining row.
+A window selects no page. Sessions are on the Sessions page.
 
 Recent (`lib/recent.ts`, `hooks/useRecordVisits.ts`) is per browser: ladder
 places by stable ID (`{ kind, id }`; window and pane IDs, not names) in
@@ -434,11 +468,15 @@ workspace was known. `withCurrent` adds the current place (`currentPlaces`:
 the URL's place, its window's active pane, and its window's session,
 whichever is most recent, else the URL's place, listed first until
 recorded); the nav lists 7 of that (`navPlaces`) with the current one
-selected, and Go to's empty query all of it, opening on the same one. A row
-is the step's mono label in a column as wide as the longest (4–9ch, labels
-cut past it, a pane's keeping its `.N`, whole in a `Tooltip`; a session gets
-lucide `Terminal`), then its title: a workspace's title, a window's session,
-a pane's session and title, mono for sessions, windows, and panes. Rows have
+selected, and Go to's empty query all of it, opening on the same one. Windows and
+panes lead with the mono window name. The pane's `.N` stays visible when
+the name truncates. When window names share a long prefix, Recent truncates
+that part first so the differing text stays visible. Inline, the window
+label takes up to 65% of the row
+and its `Tooltip` shows the full label. The session context beside it can
+also truncate. In the rail menu, the context sits below the label. If either
+line truncates, one `Tooltip` shows both in full. Session rows say “session”.
+Epics, tasks, and workspaces keep their aligned IDs and titles. Rows have
 no state dot; names end with the state (Go to's `entryBuilder`). A row opens
 through `lib/openPlace.ts`, as Go to does: a window's URL alone doesn't switch
 a shown session's window. Pages keep their own key table
@@ -633,9 +671,22 @@ Escape and the clear button collapse the empty toolbar immediately. If a
 resize or layout switch removes the focused section, the page takes focus
 so page keys still work. Timeline always keeps the layout switch.
 
-Needs you is the Tasks page filtered
-to `attention` and `ready` (`waitsOnUser`, `isTasksPage`), counting only
-tasks; a selected task that leaves it hands the selection to its neighbor
+Needs you and its badge use `needsYouItems` for the same unfiltered set.
+Count a task once if `waitsOnUser` matches or any of its agents is blocked.
+Keep its usual group even when a previous step asks during review or checks.
+`ownsAgentPane` includes merged tasks through cleanup. The chat restriction
+in `taskAgentPane` ends at merge, matching the server.
+Count each remaining blocked pane once.
+The separate group below the task list or timeline uses the visible
+session snapshot, including shared team panes. Resolve a workspace by
+window and an epic planner by its agent pane. A `T` number filters out
+agent rows. Bare numbers can match session names and questions.
+Agents have their own focus section and open the pane directly. Uncover
+the chat or terminal in this tab. Hide the shared native editor only for
+a terminal request, since the chat already appears over it.
+Keep task actions inactive while an agent row has focus.
+
+A selected task that leaves Needs you hands the selection to its neighbor
 (`TasksView`), or, while its agent had focus or for a link to one that doesn't
 need you, moves its route to Tasks. On short windows the shared status
 scrolls with the nav body instead of staying above the footer icons. `useKeybindings` runs in `App.tsx` for this tab's last session. Keys

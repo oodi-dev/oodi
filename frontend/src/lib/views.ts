@@ -2,7 +2,7 @@ import { flushSync } from 'react-dom';
 import type { SessionState } from '../state/types';
 import { getSessionMruOrder } from '../state/sessionMru';
 
-/** The pages (`PagesView`), in nav order, each at `/<page>`; Tasks is the default. Needs you is the Tasks page, filtered. */
+/** The pages (`PagesView`), in nav order, each at `/<page>`; Tasks is the default. */
 export const PAGES = ['needs-you', 'epics', 'tasks', 'workspaces', 'sessions', 'live', 'usage'] as const;
 export type PageName = (typeof PAGES)[number];
 
@@ -86,7 +86,7 @@ export function rememberPageRoute(pathname: string, route: PageRoute) {
   }
 }
 
-/** Whether the page lists tasks: Tasks, and Needs you, its filtered copy. */
+/** Whether the page lists tasks: Tasks, and Needs you. */
 export const isTasksPage = (page: PageName | undefined) => page === 'tasks' || page === 'needs-you';
 
 /** The page path this browser tab showed last, else the page this browser showed last, else Tasks. */

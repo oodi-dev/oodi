@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
-import { Folder, File, ChevronRight } from 'lucide-react';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { Folder, File, ChevronRight, Ellipsis } from 'lucide-react';
 import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
 import { clsx } from 'clsx';
 import { joinPath } from '@/lib/utils';
@@ -25,9 +26,10 @@ interface FileTreeProps {
   onNavigate: (path: string) => void;
   /** A file was tapped or clicked. */
   onPreview?: () => void;
+  onActions?: () => void;
 }
 
-export function FileTree({ fileSend, onNavigate, onPreview }: FileTreeProps) {
+export function FileTree({ fileSend, onNavigate, onPreview, onActions }: FileTreeProps) {
   const entries = useFileStore((s) => s.entries);
   const currentPath = useFileStore((s) => s.currentPath);
   const focusedIndex = useFileStore((s) => s.focusedIndex);
@@ -122,6 +124,7 @@ export function FileTree({ fileSend, onNavigate, onPreview }: FileTreeProps) {
               gitStatus={gitStatuses.get(fullPath)}
               onNavigate={onNavigate}
               onPreview={onPreview}
+              onActions={onActions}
             />
           );
         })}
@@ -168,6 +171,7 @@ function FileRow({
   gitStatus,
   onNavigate,
   onPreview,
+  onActions,
 }: {
   entry: FileEntry;
   index: number;
@@ -178,6 +182,7 @@ function FileRow({
   gitStatus: GitStatusResult | undefined;
   onNavigate: (path: string) => void;
   onPreview?: () => void;
+  onActions?: () => void;
 }) {
   const fullPath = joinPath(currentPath, entry.name);
 
@@ -185,7 +190,7 @@ function FileRow({
     <div
       data-index={index}
       className={clsx(
-        'flex items-center gap-2 px-2 cursor-pointer leading-tight',
+        'flex items-center gap-2 px-2 cursor-pointer leading-tight pointer-coarse:min-h-11',
         focused ? 'bg-accent-bg text-on-accent' : 'hover:bg-overlay-hover',
         isCut && 'opacity-40',
       )}
@@ -218,7 +223,19 @@ function FileRow({
         {entry.name}
       </span>
       {gitStatus && <GitStatusIndicators status={gitStatus} focused={focused} />}
-      {entry.is_dir ? (
+      {entry.is_dir && onActions ? (
+        <IconButton
+          label={`Actions for ${entry.name}`}
+          icon={<Ellipsis />}
+          variant="ghost"
+          className="min-h-11 min-w-11 text-inherit!"
+          onClick={(event) => {
+            event.stopPropagation();
+            useFileStore.getState().setFocusedIndex(index);
+            onActions();
+          }}
+        />
+      ) : entry.is_dir ? (
         <ChevronRight className={clsx('size-3 shrink-0', focused ? 'text-on-accent' : 'text-secondary')} />
       ) : (
         <span
