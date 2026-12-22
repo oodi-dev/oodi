@@ -133,7 +133,7 @@ async function usageLayout(page: Page) {
     usage.getByText(/^Running total over/).elementHandle(),
     usage.getByRole('radiogroup', { name: 'Token type', exact: true }).elementHandle(),
   ]);
-  // Plan limits loading or a toast expiring between Playwright calls moves all three.
+  // A toast expiring between Playwright calls moves all three.
   return page.evaluate(
     ({ section, ...parts }) => {
       const measure = (element: Element) => {
@@ -174,6 +174,56 @@ function expectUsageLayout(layout: Awaited<ReturnType<typeof usageLayout>>, at: 
   // Two lines of the smaller description fit within that height.
   assert.equal(layout.descriptionLines, 1, `the description takes several lines ${measured}`);
   assert(controls.y >= description.bottom, `the controls are beside the heading ${measured}`);
+}
+
+async function usagePress(page: Page, touch: boolean, reply: () => Promise<void>) {
+  const tokens = page.getByRole('radiogroup', { name: 'Token type' });
+  const range = page.getByRole('radiogroup', { name: 'Usage time range' });
+  const input = tokens.getByRole('radio', { name: 'Input', exact: true });
+  const total = tokens.getByRole('radio', { name: 'Total', exact: true });
+  const originalRange = range.getByRole('radio', { name: '8 hours', exact: true });
+  const bounds = () => Promise.all([tokens.boundingBox(), range.boundingBox()]);
+  const before = await bounds();
+  assert(await originalRange.isChecked());
+  const box = await input.boundingBox();
+  assert(box);
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const hitsInput = () => input.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), point);
+  const session = touch ? await page.context().newCDPSession(page) : null;
+  const down = async () => {
+    if (session) await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    else {
+      await page.mouse.move(point.x, point.y);
+      await page.mouse.down();
+    }
+  };
+  assert(await hitsInput());
+  await down();
+  assert(await total.isChecked());
+  await reply();
+  const hit = await hitsInput();
+  const after = await bounds();
+  assert(await total.isChecked());
+  if (session) await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  else await page.mouse.up();
+  await settled(page);
+  assert(hit, 'original press point must still hit Input before release');
+  assert.deepEqual(after, before);
+  assert(await input.isChecked());
+  assert(await originalRange.isChecked());
+
+  await input.focus();
+  await page.keyboard.press('ArrowLeft');
+  assert(await total.isChecked());
+  await down();
+  if (session) await session.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  else {
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+  }
+  await settled(page);
+  assert(await total.isChecked());
+  assert(await originalRange.isChecked());
 }
 
 const browser = await launchBrowser();
@@ -322,46 +372,76 @@ try {
     });
   }
 
-  for (const phone of PHONES) {
-    const at = `on a first visit at ${phone.width}px`;
-    await step(`Usage is readable before and after plan limits load ${at}`, async () => {
-      // Each page starts without the limits an earlier visit cached.
-      const fresh = await browser.newPage({ viewport: phone, storageState: await context.storageState() });
+  async function firstVisit(phone: typeof DESKTOP, touch: boolean, populated: boolean) {
+    const at = `on a first visit at ${phone.width}px, ${touch ? 'touch' : 'mouse'}, ${populated ? 'populated' : 'empty'}`;
+    await step(`Usage stays usable while plan limits load ${at}`, async () => {
+      const fresh = await browser.newPage({
+        viewport: phone,
+        storageState: await context.storageState(),
+        hasTouch: touch,
+        colorScheme: touch ? 'dark' : 'light',
+      });
       fresh.on('pageerror', (error) => errors.push(error.message));
       const reply = Promise.withResolvers<void>();
+      const requested = fresh.waitForRequest('**/api/agent-limits');
       await fresh.route('**/api/agent-limits', async (route) => {
         await reply.promise;
-        await route.fulfill({ json: [] });
+        await route.fulfill({
+          json: populated
+            ? [
+                {
+                  agent: 'Codex',
+                  plan: 'pro',
+                  updated_at: Math.floor(Date.now() / 1000),
+                  limits: [{ label: 'Weekly', percent: 20, resets_at: null, severity: 'normal' }],
+                },
+              ]
+            : [],
+        });
       });
       const loading = fresh.locator('[data-agent-limits-loading]');
       await fresh.goto(`${url}/usage`);
+      await requested;
       await fresh.locator('[data-agent-chart]').first().waitFor();
       await loading.waitFor();
       await settled(fresh);
       const pending = await usageLayout(fresh);
       assert(pending.limitsLoading, 'plan limits are still loading');
-      expectUsageLayout(pending, `${at}, limits loading`);
-      reply.resolve();
-      await loading.waitFor({ state: 'detached' });
-      await settled(fresh);
-      const empty = await usageLayout(fresh);
-      assert(!empty.limitsLoading, 'plan limits have loaded');
-      expectUsageLayout(empty, `${at}, no limits`);
+      if (phone !== DESKTOP) expectUsageLayout(pending, `${at}, limits loading`);
+      await usagePress(fresh, touch, async () => {
+        reply.resolve();
+        await loading.waitFor({ state: 'detached' });
+        await settled(fresh);
+        const loaded = await usageLayout(fresh);
+        assert(!loaded.limitsLoading, 'plan limits have loaded');
+        if (phone !== DESKTOP) expectUsageLayout(loaded, `${at}, loaded`);
+        if (populated) assert.match(await fresh.locator('[data-agent-limit="Weekly"]').innerText(), /20% used/);
+        else assert.equal(await fresh.locator('[data-agent-limits]').count(), 0);
+      });
 
-      const description = fresh.getByText(/^Running total over/);
-      const rejects = async (style: string, message: RegExp) => {
-        await description.evaluate((element, style) => element.setAttribute('style', style), style);
-        const broken = await usageLayout(fresh);
-        assert.throws(() => expectUsageLayout(broken, at), message);
-        await description.evaluate((element) => element.removeAttribute('style'));
-      };
-      await rejects('max-width: 80px', /the description wraps/);
-      await rejects('max-width: 200px', /the description takes several lines/);
-      await rejects('position: relative; top: 20px', /the controls are beside the heading/);
-      await rejects('visibility: hidden', /the description is not visible/);
-      expectUsageLayout(await usageLayout(fresh), `${at}, restored`);
+      if (!touch && !populated && phone !== DESKTOP) {
+        const description = fresh.getByText(/^Running total over/);
+        const rejects = async (style: string, message: RegExp) => {
+          await description.evaluate((element, style) => element.setAttribute('style', style), style);
+          const broken = await usageLayout(fresh);
+          assert.throws(() => expectUsageLayout(broken, at), message);
+          await description.evaluate((element) => element.removeAttribute('style'));
+        };
+        await rejects('max-width: 80px', /the description wraps/);
+        await rejects('max-width: 200px', /the description takes several lines/);
+        await rejects('position: relative; top: 20px', /the controls are beside the heading/);
+        await rejects('visibility: hidden', /the description is not visible/);
+        expectUsageLayout(await usageLayout(fresh), `${at}, restored`);
+      }
       await fresh.close();
     });
+  }
+
+  for (const viewport of [...PHONES, DESKTOP]) {
+    for (const touch of [false, true]) {
+      await firstVisit(viewport, touch, false);
+      await firstVisit(viewport, touch, true);
+    }
   }
 
   /** Every chart's labels are 11px on screen, inside the chart, and apart. */

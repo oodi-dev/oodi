@@ -549,9 +549,9 @@ try {
     }
     assert(!stops.some((stop) => stop.endsWith('(no focus ring)')), `focus must show: ${stops.join('\n')}`);
     const expected = [
-      /^button About plan limits$/,
       /^radio Total$/,
       /^radio 24 hours$/,
+      /^button About plan limits$/,
       /^img Tokens, running total$/,
       /^img Completed requests, running total$/,
       /^img Tool calls, running total$/,
@@ -591,11 +591,11 @@ try {
 
     // Clearing a filter from its focused button keeps focus on the page, and keys keep working.
     await press('ArrowDown');
-    assert.equal(await focusName(), 'button About plan limits');
+    assert.equal(await focusName(), 'radio Total');
     await press('m');
     keys = await hinted();
     assert(keys.includes('esc: show all') && !keys.includes('esc: leave controls'), `${keys}`);
-    await press('Tab');
+    await press('Shift+Tab');
     assert.equal(await focusName(), 'button All models');
     await press('Enter');
     assert.equal(await heading(), 'All agents');
@@ -628,7 +628,11 @@ try {
     await press('[');
     assert.equal(await focusName(), 'radio 1 hour');
     await press('Tab');
+    assert.equal(await focusName(), 'button About plan limits');
+    await press('Tab');
     assert.equal(await focusName(), 'img Tokens, running total');
+    await press('Shift+Tab');
+    assert.equal(await focusName(), 'button About plan limits');
     await press('Shift+Tab');
     assert.equal(await focusName(), 'radio 1 hour');
     await press('Shift+Tab');

@@ -519,6 +519,7 @@ export function AgentUsageView() {
   ];
   const { run } = usePageKeys(table, ctx, { register: true });
 
+  const planLimits = <AgentLimitsPanel agents={limits} now={now} />;
   const body =
     panes.length === 0 ? (
       <VStack hAlign="center" vAlign="center" className="flex-1">
@@ -584,6 +585,7 @@ export function AgentUsageView() {
             ))}
           </SegmentedControl>
         </HStack>
+        {planLimits}
         <Grid columns={{ minWidth: 160, max: 4 }} gap={4}>
           {[
             ['Tokens', formatTokens(total.input_tokens + total.output_tokens)],
@@ -749,7 +751,7 @@ export function AgentUsageView() {
       data-page-section="usage"
       data-page-section-tabs
     >
-      <AgentLimitsPanel agents={limits} now={now} />
+      {panes.length === 0 && planLimits}
       {body}
     </VStack>
   );
