@@ -390,6 +390,13 @@ try {
     git('-C', dir, 'add', LONG);
     writeFileSync(file, 'working version');
     await touch.setViewportSize({ width: 390, height: 844 });
+    await openBrowser(touch, 'git', path.join(dir, clean), 0);
+    const message = touch.getByText(`No changes in ${clean}/`, { exact: true });
+    await message.waitFor();
+    assert(await message.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return box.x >= 0 && box.right <= innerWidth && box.height > 0;
+    }), 'the full clean folder name wraps inside the phone');
     const reason = 'Unstaging one file requires a first commit.';
     for (const client of [page, touch]) {
       await openBrowser(client, 'git', dir, 1);

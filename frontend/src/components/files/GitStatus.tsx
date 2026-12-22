@@ -265,7 +265,9 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
     <div className="flex flex-1 min-h-0 flex-col">
       {items.length === 0 ? (
         <Placeholder>
-          {all.length ? `No changes match “${filterQuery}”.` : cleanStatus(gitStatus, currentPath)}
+          <span className="[overflow-wrap:anywhere]">
+            {all.length ? `No changes match “${filterQuery}”.` : cleanStatus(gitStatus, currentPath)}
+          </span>
         </Placeholder>
       ) : (
         <ScrollableArea
