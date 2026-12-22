@@ -16,6 +16,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- **New epic** stays in the Epics header. Find **Docs**, **Planner**, and
+  **New task** under the selected epic's title on every tab
+  ([#564](https://github.com/oodi-dev/oodi/pull/564)).
 - **Workspaces** shows task progress and live agent requests. **Live agents**
   names owners and keeps tiles in list order as agents change state
   ([#565](https://github.com/oodi-dev/oodi/pull/565)).

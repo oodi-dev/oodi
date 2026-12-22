@@ -224,6 +224,8 @@ try {
     assert.equal(docs.panes.length, 1);
     assert.equal(docs.panes[0].cwd, await dir());
     assert.equal(await page1.locator('[data-page-editor]').getAttribute('data-page-editor'), docs.panes[0].id);
+    await page.locator('[data-location-actions]').getByRole('button', { name: 'New epic' }).waitFor();
+    assert.equal(await page1.locator('[data-epic-actions]').count(), 0);
     // The tab's one editor of the pane is the page's.
     assert.equal(await page.locator('[data-native-editor][data-pane-id]').count(), 1);
     // The editor has the keyboard once it opens.
@@ -485,8 +487,7 @@ try {
     // The Epics nav item returns to the epic it showed last.
     await page.locator('a[data-nav-page="epics"]').click();
     await page.waitForURL(/\/epics\/1$/);
-    // Wide, the epic's New task is in the location bar.
-    await page.locator('[data-location-actions]').getByRole('button', { name: 'New task' }).click();
+    await page.getByRole('group', { name: 'Epic actions' }).getByRole('button', { name: 'New task' }).click();
     form = page.getByRole('dialog', { name: 'New task' });
     await form.waitFor();
     // A new opening starts over, in the page's epic.
@@ -497,7 +498,7 @@ try {
   });
 
   await step('a task in the epic quotes the edited doc', async () => {
-    await page.locator('[data-location-actions]').getByRole('button', { name: 'New task' }).click();
+    await page.getByRole('group', { name: 'Epic actions' }).getByRole('button', { name: 'New task' }).click();
     const form = page.getByRole('dialog', { name: 'New task' });
     await form.waitFor();
     await form.getByRole('combobox', { name: 'Epic' }).getByText('E1 Storage').waitFor();
@@ -1250,6 +1251,17 @@ try {
     assert.match(page.url(), /\/epics\/1$/);
     await page1.waitFor();
     assert.equal(await closed.locator('[data-epic-row="1"]').isVisible(), true);
+    const actions = page.getByRole('group', { name: 'Epic actions' });
+    assert.equal(await actions.getByRole('button', { name: 'New task' }).count(), 0);
+    await actions.getByRole('button', { name: 'Planner' }).click();
+    const info = page1.getByRole('button', { name: 'About the planner' });
+    assert(await info.evaluate((button) => button === document.activeElement));
+    await pressKey(page, 'Tab');
+    assert(await focusMatches(page, '[data-epic-page="1"] [role="tab"]'));
+    await pressKey(page, 'Shift+Tab');
+    assert(await info.evaluate((button) => button === document.activeElement));
+    await pressKey(page, 'Shift+Tab');
+    assert(await focusMatches(page, '[data-epic-actions] [data-page-action="epic-delete"]'));
     // Selecting an open epic collapses it again, and keys skip its epics.
     await open.locator('[data-epic-row="2"]').getByText('Search').click();
     await page.waitForURL(/\/epics\/2$/);
@@ -1258,6 +1270,14 @@ try {
     await settled(page);
     assert.match(page.url(), /\/epics\/2$/);
     await page.locator('[data-epic-page="2"]').waitFor();
+    // A click on plain planner text leaves Tab at the start of the detail controls.
+    await page.locator('[data-epic-planner]').getByText('Planner', { exact: true }).click();
+    await pressKey(page, 'Tab');
+    assert(await focusMatches(page, '[data-epic-actions] [data-page-action="epic-section-docs"]'));
+    await actions.getByRole('button', { name: 'New task' }).click();
+    const form = page.getByRole('dialog', { name: 'New task' });
+    await form.getByRole('combobox', { name: 'Epic' }).getByText('E2 Search').waitFor();
+    await pressKey(page, 'Escape');
     // Expanded again, keys walk open epics, then closed ones.
     await toggle.click();
     await closed.locator('[data-epic-row="1"]').waitFor();
@@ -1336,11 +1356,12 @@ try {
     ])
       assert(keys.includes(key), `${key} in ${keys}`);
     assert(!keys.some((key) => key?.startsWith('d:')), `no delete with drafts: ${keys}`);
-    // New task is in the location bar, outside the page.
     assert.deepEqual((await expectActionKeys(page)).sort(), [
       'epic-cancel-all',
       'epic-close',
+      'epic-new-task',
       'epic-open',
+      'epic-planner-pane',
       'epic-section-docs',
       'epic-section-history',
       'epic-section-tasks',
@@ -1486,6 +1507,7 @@ try {
     await page.waitForURL(/\/epics\/2$/);
 
     // n opens the New dialog on an epic.
+    assert((await hinted()).includes('n: new epic'));
     await press('n');
     const form = page.getByRole('dialog', { name: 'New epic' });
     await form.waitFor();
@@ -1608,11 +1630,12 @@ try {
       assert(keys.includes(key), `${key} in ${keys}`);
     assert(!keys.includes('up: select epic') && !keys.includes('n: new epic'), `${keys}`);
     assert(!keys.includes('4: sections'), `no compaction: ${keys}`);
-    // New task is in the location bar, outside the page.
     assert.deepEqual((await expectActionKeys(page)).sort(), [
       'epic-cancel-all',
       'epic-close',
+      'epic-new-task',
       'epic-open',
+      'epic-planner-pane',
       'epic-section-docs',
       'epic-section-history',
       'epic-section-tasks',
@@ -1643,8 +1666,8 @@ try {
     await press('j');
     assert(await focused(row(ids[1])), 'j still selects tasks');
     await press('k');
-    // Enter on New task, in the location bar, presses it rather than opening the selected task.
-    await page.locator('[data-location-actions]').getByRole('button', { name: 'New task' }).focus();
+    // Enter on New task presses it rather than opening the selected task.
+    await page.getByRole('group', { name: 'Epic actions' }).getByRole('button', { name: 'New task' }).focus();
     await press('Enter');
     await form.waitFor();
     await press('Escape');
@@ -1728,6 +1751,8 @@ try {
     await poll(async () => (await thisEpic())?.state === 'closed', { message: 'never closed' });
     await settled(page);
     keys = await hinted();
+    assert.equal(await shown.getByRole('button', { name: 'New task' }).count(), 0);
+    await page.locator('[data-location-actions]').getByRole('button', { name: 'New epic' }).waitFor();
     assert(keys.includes('x: reopen') && keys.includes('d: delete') && !keys.includes('n: new task'), `${keys}`);
     await expectActionKeys(page);
     await press('x');
@@ -1820,6 +1845,10 @@ try {
     await press('g');
     await page.waitForURL(/\/s\//);
     await activePane(plannerPane);
+    await open();
+    await page4.locator('[data-epic-actions]').getByRole('button', { name: 'Planner' }).click();
+    await page.waitForURL(/\/s\//);
+    await activePane(plannerPane);
 
     // The docs editor's toolbar, reached from the editor by keys, has its own Esc and g, beside the list and a planner.
     await open();
@@ -1860,6 +1889,10 @@ try {
     assert((await hinted()).includes("g: planner's window"));
     assert((await expectActionKeys(page)).includes('epic-planner-pane'));
     await press('g');
+    await page.waitForURL(/\/s\//);
+    await activePane(left);
+    await open();
+    await page4.locator('[data-epic-actions]').getByRole('button', { name: 'Planner' }).click();
     await page.waitForURL(/\/s\//);
     await activePane(left);
   });
