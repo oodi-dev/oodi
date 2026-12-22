@@ -27,7 +27,7 @@ actions, saved state, and API types can change in any release.
 - Settings lists its sections beside the settings and counts search matches
   in each. On phones and in small windows, the list opens each section and
   Back returns to it
-  ([pull request](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A334-compact-settings-navigation)).
+  ([#592](https://github.com/oodi-dev/oodi/pull/592)).
 - Settings shows pending edits, separates browser choices from temporary
   server changes and file writes, and asks before discarding edits or
   resetting overrides. Notifications shows when the browser blocks alerts
@@ -68,7 +68,7 @@ actions, saved state, and API types can change in any release.
 
 - System details in **About oodi** put labels above their values on phones,
   so words no longer break in the middle
-  ([pull request](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A334-compact-settings-navigation)).
+  ([#592](https://github.com/oodi-dev/oodi/pull/592)).
 - Tasks, Needs you, Epics and Workspaces now offer **Clear filter** when
   a search has no matches and distinguish that from an empty page. Tasks
   and Needs you keep filter focus and selection when the toolbar moves
