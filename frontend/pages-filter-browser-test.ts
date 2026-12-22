@@ -186,11 +186,31 @@ try {
     for (const layout of ['List', 'Timeline']) {
       await page.getByRole('radio', { name: layout, exact: true }).click();
       await filter.fill('missing');
+      await settled(page);
+      await expectPageHints(page, ['tab: next control'], results);
       await clearMiss('No tasks match the filter.');
       assert.equal(await page.locator('[data-task-row], [data-timeline-row]').count(), 1);
     }
     await page.getByRole('radio', { name: 'List', exact: true }).click();
     await settled(page);
+  });
+
+  await step('folding every group keeps the desktop Tasks column', async () => {
+    await page.setViewportSize(desktop);
+    await detail.waitFor();
+    const list = page.locator('[data-task-list]');
+    const row = list.locator('[data-task-row] button').first();
+    await row.focus();
+    await settled(page);
+    const width = (await list.boundingBox())!.width;
+    assert.equal(width, 320);
+    await press('Space');
+    await row.waitFor({ state: 'hidden' });
+    assert.equal((await list.boundingBox())!.width, width);
+    assert(await detail.isVisible());
+    await press('U');
+    await row.waitFor();
+    assert.equal((await list.boundingBox())!.width, width);
   });
 
   await step('the last blocked agent resolves while filtered', async () => {
@@ -312,8 +332,18 @@ try {
     await step(`desktop ${kind} filter hands focus to the selected result`, async () => {
       await page.setViewportSize(desktop);
       await detail.waitFor();
+      await settled(page);
+      // The input itself makes room for its clear button when the query is nonempty.
+      const field = page.locator('[data-page-filter]');
+      const width = (await field.boundingBox())!.width;
+      await filter.fill('a');
+      await settled(page);
+      assert.equal((await field.boundingBox())!.width, width);
       await filter.fill('missing');
+      await detail.getByRole('button', { name: 'Clear filter', exact: true }).waitFor();
+      assert.equal((await field.boundingBox())!.width, width);
       await clearMiss(`No ${kind}s match the filter.`);
+      assert.equal((await field.boundingBox())!.width, width);
       await press('Escape');
       await filterList();
       await press('ArrowDown');

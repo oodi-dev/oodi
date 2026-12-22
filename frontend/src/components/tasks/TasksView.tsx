@@ -515,7 +515,7 @@ export function TasksView({
   const showList = !timeline && (!nothing || keepToolbar) && (!narrow || !selected);
   // The timeline keeps its toolbar with no tasks: narrow screens switch the layout back there.
   const showTimeline = timeline && !selected;
-  const showDetail = timeline ? !!selected : !showList || (!narrow && !!selected);
+  const showDetail = timeline ? !!selected : !showList || (!narrow && (!!selected || (!needsYou && shown.length > 0)));
   const nav = showTimeline && shown.length > 0 ? timelineNav : null;
   // Narrow screens show the list without a selection: a cursor marks the row keys act on.
   const [cursorId, setCursorId] = useState<number | null>(null);
@@ -930,9 +930,9 @@ export function TasksView({
       action: 'next-section',
       keys: ['tab'],
       label: (ctx) =>
-        ctx.inFilter
+        ctx.inFilter && hasResults()
           ? 'results'
-          : ctx.section === 'detail' || ctx.section === 'timeline'
+          : ctx.inFilter || ctx.section === 'detail' || ctx.section === 'timeline'
             ? 'next control'
             : ctx.showDetail || (ctx.section === 'list' && agents.length > 0)
               ? 'next section'
@@ -1526,7 +1526,14 @@ export function TasksView({
               onDismiss={nothing && !timeline && !toolbarInPage ? host?.focusView : undefined}
             />
           </div>
-          <TasksLayoutSwitch layout={layout} onChange={onLayoutChange} />
+          <TasksLayoutSwitch
+            layout={layout}
+            onChange={(next) => {
+              onLayoutChange(next);
+              // The compact toolbar can unmount while its detail stays open.
+              host?.focusView();
+            }}
+          />
         </HStack>
       </VStack>
     ) : null;

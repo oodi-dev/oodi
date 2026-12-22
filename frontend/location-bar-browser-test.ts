@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { command, isPagePath, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, expectPageHints, focusMatches, isPagePath, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import type { SessionSnapshot, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -598,11 +598,21 @@ try {
             await page.locator('[data-page-action="tasks-back"]').getByText('Timeline').waitFor();
             await page.locator('[data-pages-view]').focus();
             await page.keyboard.press('/');
-            await page.locator('[data-page-filter] input:focus').waitFor();
+            const field = page.locator('[data-page-section="detail"] [data-page-filter] input:focus');
+            await field.waitFor();
+            await settled(page);
+            await expectPageHints(page, ['tab: next control'], ['tab: results']);
+            await field.fill('zzz');
+            await settled(page);
+            await expectPageHints(page, ['tab: next control'], ['tab: results']);
             await page.keyboard.press('Escape');
             await page.getByRole('radio', { name: 'List', exact: true }).click();
             await page.locator('[data-task-list]').waitFor();
-            await page.locator('[data-pages-view]').focus();
+            await settled(page);
+            assert(await focusMatches(page, '[data-pages-view]'));
+            await page.keyboard.press('/');
+            await page.locator('[data-task-list] [data-page-filter] input:focus').waitFor();
+            await page.keyboard.press('Escape');
             await settled(page);
           }
           const before = await layout(page);

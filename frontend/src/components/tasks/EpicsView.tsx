@@ -118,7 +118,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
   const selected = selectedEpic ?? (narrow || missing ? undefined : ordered[0]);
   const nothing = epics.length === 0;
   const showList = !nothing && (!narrow || (!selected && !missing));
-  const showDetail = !!selected || nothing || missing || (!narrow && matching.length > 0);
+  const showDetail = !!selected || nothing || missing || !narrow;
 
   const actions = useEpicActions(selected, tasks, request);
   const epicPage = useEpicPage(selected, actions, request);
@@ -885,6 +885,15 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     />
   );
 
+  const noMatch = !nothing && matching.length === 0 && (
+    <FilterMiss
+      title="No epics match the filter."
+      onClear={() => {
+        setFilter('');
+        filterRef.current?.querySelector('input')?.focus();
+      }}
+    />
+  );
   const list = (
     <>
       <div ref={filterRef} data-page-filter>
@@ -911,15 +920,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
           }}
         />
       </div>
-      {matching.length === 0 && (
-        <FilterMiss
-          title="No epics match the filter."
-          onClear={() => {
-            setFilter('');
-            filterRef.current?.querySelector('input')?.focus();
-          }}
-        />
-      )}
+      {(narrow || selected || missing) && noMatch}
       {openEpics.length > 0 && (
         <List density="compact" data-epic-list="open" header={<SectionHeader label="Open" count={openEpics.length} />}>
           {openEpics.map(row)}
@@ -966,9 +967,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       {showList && (
         <VStack
           className={
-            narrow || !showDetail
-              ? 'min-w-0 flex-1 overflow-auto p-4'
-              : 'w-80 shrink-0 overflow-auto border-e border-border p-4'
+            narrow ? 'min-w-0 flex-1 overflow-auto p-4' : 'w-80 shrink-0 overflow-auto border-e border-border p-4'
           }
           gap={3}
           tabIndex={-1}
@@ -1034,7 +1033,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
             </VStack>
           ) : (
             <VStack className="min-h-0 flex-1 overflow-auto p-4" gap={4}>
-              {nothing && empty}
+              {nothing ? empty : noMatch}
             </VStack>
           )}
         </div>

@@ -197,7 +197,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   const selected = workspaces.find((ws) => ws.id === selectedId) ?? (narrow ? undefined : ordered[0]);
   const nothing = workspaces.length === 0;
   const showList = !nothing && (!narrow || !selected);
-  const showDetail = !!selected || nothing || (!narrow && shown.length > 0);
+  const showDetail = !!selected || nothing || !narrow;
   const epicState = (ws: Workspace | undefined) => {
     const epic = ws && ownerEpic(ws);
     return epic == null ? undefined : epics.find((e) => e.id === epic)?.state;
@@ -773,6 +773,15 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     </VStack>
   );
 
+  const noMatch = !nothing && shown.length === 0 && (
+    <FilterMiss
+      title="No workspaces match the filter."
+      onClear={() => {
+        setFilter('');
+        filterRef.current?.querySelector('input')?.focus();
+      }}
+    />
+  );
   const list = (
     <>
       <div ref={filterRef} data-page-filter>
@@ -799,15 +808,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
           }}
         />
       </div>
-      {shown.length === 0 && (
-        <FilterMiss
-          title="No workspaces match the filter."
-          onClear={() => {
-            setFilter('');
-            filterRef.current?.querySelector('input')?.focus();
-          }}
-        />
-      )}
+      {(narrow || selected) && noMatch}
       {groups.map(([group, members]) => (
         <div key={group} data-workspace-group={group}>
           <List
@@ -883,9 +884,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       {showList && (
         <VStack
           className={
-            narrow || !showDetail
-              ? 'min-w-0 flex-1 overflow-auto p-4'
-              : 'w-80 shrink-0 overflow-auto border-e border-border p-4'
+            narrow ? 'min-w-0 flex-1 overflow-auto p-4' : 'w-80 shrink-0 overflow-auto border-e border-border p-4'
           }
           gap={3}
           tabIndex={-1}
@@ -936,7 +935,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
             />
           ) : (
             <VStack className="min-h-0 flex-1 overflow-auto p-4" gap={4}>
-              {nothing && empty}
+              {nothing ? empty : noMatch}
             </VStack>
           )}
         </div>

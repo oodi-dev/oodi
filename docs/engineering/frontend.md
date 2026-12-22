@@ -717,8 +717,11 @@ controls, portaled menus, dialogs and chats alone.
 Tasks, Needs you, Epics and Workspaces show a centered empty state when
 the underlying collection is empty. When a nonempty collection has no
 matches, `FilterMiss` offers **Clear filter** and returns focus to the field.
-Keep an explicit detail route beside the results. Without a detail, use the
-full width. For Needs you, count both tasks and standalone agents before
+Keep explicit details beside the results. On desktop, keep the Epics and
+Workspaces filter column fixed and use the available detail pane for a miss.
+Folding all Tasks groups keeps the list width. Switching layouts from the
+compact toolbar returns focus to the page. Only advertise Tab to results
+when it can focus a row. For Needs you, count both tasks and standalone agents before
 filtering and check both result lists afterward.
 
 Tasks and Needs you share a text filter across layouts. On narrow screens
