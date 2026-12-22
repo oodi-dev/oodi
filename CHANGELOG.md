@@ -62,6 +62,10 @@ actions, saved state, and API types can change in any release.
 - Switching to the terminal hides the chat’s scroll button immediately.
   Returning to chat keeps your place and the **New messages** indicator
   ([#570](https://github.com/oodi-dev/oodi/pull/570)).
+- Chat now shows its pane number and honors pane titles. Search leaves the
+  number visible. **Display panes** highlights the active pane and keeps
+  numbers readable over terminal output
+  ([#577](https://github.com/oodi-dev/oodi/pull/577)).
 - Retry a lost connection without reloading or losing edits. About lets you
   retry failed update checks. **Show error** includes the server config path
   when available and explains how to retry loading it
