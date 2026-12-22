@@ -256,11 +256,19 @@ function useFocusInView(ref: RefObject<HTMLElement | null>) {
     const box = ref.current;
     const detail = box?.closest<HTMLElement>('[data-agent-split]');
     if (!box || !detail) return;
+    let space = getComputedStyle(detail).getPropertyValue('--toast-space');
     const observer = new ResizeObserver(() => {
+      const previous = space;
+      space = getComputedStyle(detail).getPropertyValue('--toast-space');
       // Split, the agent is in no scroller.
       const details = detailsScroller(box);
       if (!details || !box.contains(document.activeElement)) return;
       const view = details.getBoundingClientRect();
+      // Reserving a notification row must not pull a scrolled-away agent back into view.
+      if (space !== previous) {
+        const agent = box.getBoundingClientRect();
+        if (agent.bottom <= view.top || agent.top >= view.bottom) return;
+      }
       // A chat's composer, else the box: a terminal's input follows its cursor.
       const focused = document.activeElement;
       const target = focused instanceof HTMLElement && !focused.closest('[data-pane-terminal]') ? focused : box;

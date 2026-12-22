@@ -96,7 +96,7 @@ actions, saved state, and API types can change in any release.
 - Desktop notifications can appear over the planner beside a full task list
   without moving the page. The bell still opens the queue when a chat has
   too little room for a card
-  ([T374](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A374-desktop-toasts)).
+  ([#612](https://github.com/oodi-dev/oodi/pull/612)).
 - Pressing Back repeatedly on Android no longer breaks a dialog that has to
   stay open, such as **Connection lost**, a popup or a form being saved. What
   you type no longer reaches the terminal behind it. Settings and its discard

@@ -1,11 +1,12 @@
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { openModals } from '../lib/modalGuard';
-import { MAX_VISIBLE_TOASTS } from '../lib/notifications';
+import { MAX_VISIBLE_TOASTS, type Notification } from '../lib/notifications';
 
 // Look over the agent first. A full column of task buttons beside it is no obstacle.
 function freeSpace(frame: DOMRect, controls: Element[], width: number, reserved: number) {
   const boxes = controls
-    .filter((el) => el.checkVisibility({ visibilityProperty: true }))
+    // Pages keeps the hints' space while focus is in an agent or editor.
+    .filter((el) => el.hasAttribute('data-page-hints') || el.checkVisibility({ visibilityProperty: true }))
     .map((el) => el.getBoundingClientRect())
     .filter((box) => box.height && box.width && box.bottom > frame.top && box.top < frame.bottom)
     .sort((a, b) => a.top - b.top);
@@ -43,7 +44,7 @@ function visibleChat(chat: Element, frame: DOMRect) {
 }
 
 /** Keep one host (and running timers) as the active modal changes. */
-export function useToastLayer() {
+export function useToastLayer(rows: readonly Notification[]) {
   const [host] = useState(() => {
     const node = document.createElement('div');
     node.className = 'btm-toasts';
@@ -51,6 +52,17 @@ export function useToastLayer() {
     node.setAttribute('aria-label', 'Notifications');
     return node;
   });
+  // Render the next card off-document while the bell owns the visible host.
+  const [probe] = useState(() => {
+    const node = document.createElement('div');
+    node.className = 'btm-toasts';
+    node.inert = true;
+    node.setAttribute('data-tight', '');
+    node.style.visibility = 'hidden';
+    node.setAttribute('data-compact', '');
+    return node;
+  });
+  const measure = useRef<(() => void) | null>(null);
   const [capacity, setCapacity] = useState(1);
 
   useLayoutEffect(() => {
@@ -60,8 +72,6 @@ export function useToastLayer() {
     let page: Element | null = null;
     let chats: Element[] = [];
     let livePage = false;
-    let cardHeight = 0;
-    let cardWidth = 0;
     let protectedControls: Element[] = [];
     let reserved = 0;
     const layout = () => {
@@ -74,24 +84,33 @@ export function useToastLayer() {
       const compact = !!(modal || page || hasChat);
       host.toggleAttribute('data-compact', compact);
       host.toggleAttribute('data-live-page', livePage);
-      const { width, height } = host.getBoundingClientRect();
-      // Reserving a card above a short chat can push Send behind the key panel.
-      // Keep its measured height so the smaller summary doesn't immediately
-      // make the card look like it would fit again.
+      host.removeAttribute('data-tight');
+      const { width, height: fullHeight } = host.getBoundingClientRect();
+      let height = fullHeight;
       const fit =
         height && (popup || livePage || hasChat)
           ? freeSpace(frame, protectedControls, livePage ? width : frame.width, reserved)
           : null;
-      const position = fit?.(height);
       const summary = hasChat && !!host.querySelector('[data-toast-summary]');
       const single = hasChat && !!host.querySelector('[data-toast-id]:only-child');
-      if (single) {
-        cardHeight = height;
-        cardWidth = width;
+      let position = fit?.(height);
+      // Try the scrolling two-line body before giving up an overlay.
+      if (livePage && fit && !summary && !position) {
+        host.setAttribute('data-tight', '');
+        height = host.getBoundingClientRect().height;
+        position = fit(height);
       }
-      const collapse = summary ? width === cardWidth && !fit?.(cardHeight) : single && !position;
+      // Reserving a card above a short chat can push Send behind the key panel.
+      // Measure the current queue at the current width without removing the bell.
+      let collapse = single && !position;
+      if (summary && fit) {
+        probe.toggleAttribute('data-live-page', livePage);
+        area.appendChild(probe);
+        collapse = !fit(probe.getBoundingClientRect().height);
+        probe.remove();
+      }
       host.style.top = position ? position.top + 'px' : '';
-      host.style.left = position && livePage ? position.left + 'px' : '';
+      host.style.left = livePage ? (position?.left ?? (frame.width - width) / 2) + 'px' : '';
       // Reserve a row for pages and when controls leave no clear strip.
       reserved = compact && !modal && !position && (!collapse || summary) ? height : 0;
       area.style.setProperty('--toast-space', reserved + 'px');
@@ -116,7 +135,7 @@ export function useToastLayer() {
     const resize = new ResizeObserver(layout);
     resize.observe(area);
     resize.observe(host);
-    const sync = () => {
+    const sync = (remeasure = false) => {
       modals = openModals();
       const modal = modals[modals.length - 1];
       const body = modal?.querySelector<HTMLElement>('[data-popup-body]') ?? null;
@@ -136,6 +155,7 @@ export function useToastLayer() {
           ? [
               ...scope.querySelectorAll(
                 '[data-chat-pane]:not([inert]) :is([data-chat-header], [data-chat-plan], [data-chat-pause], [data-chat-ended], [data-chat-dock]), ' +
+                  '[data-page-section="detail"] :is(button, a[href]):not([data-task-agent] *, [data-page-editor] *), ' +
                   '[data-page-filter], [data-page-title], [data-page-action], [data-page-actions], [data-page-hints]',
               ),
             ]
@@ -149,6 +169,7 @@ export function useToastLayer() {
         protectedControls = controls;
       }
       if (
+        remeasure ||
         changed ||
         page !== nextPage ||
         livePage !== nextLivePage ||
@@ -161,8 +182,9 @@ export function useToastLayer() {
       }
     };
 
+    measure.current = () => sync(true);
     sync();
-    const observer = new MutationObserver(sync);
+    const observer = new MutationObserver(() => sync());
     observer.observe(document.body, {
       childList: true,
       subtree: true,
@@ -180,12 +202,18 @@ export function useToastLayer() {
     };
     area.addEventListener('scroll', scroll, true);
     return () => {
+      measure.current = null;
       area.removeEventListener('scroll', scroll, true);
       resize.disconnect();
       observer.disconnect();
       area.style.removeProperty('--toast-space');
       host.remove();
     };
-  }, [host]);
-  return { host, capacity };
+  }, [host, probe]);
+
+  // A new message can change the fit without resizing the bell.
+  useLayoutEffect(() => {
+    if (rows.length) measure.current?.();
+  }, [rows, capacity]);
+  return { host, probe, capacity };
 }

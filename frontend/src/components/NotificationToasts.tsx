@@ -85,18 +85,15 @@ function enqueue(rows: Row[], next: Row, visible: Set<number>, pinned: boolean, 
 
 export function NotificationToasts() {
   const [rows, setRows] = useState<Row[]>([]);
-  const { host, capacity } = useToastLayer();
+  const { host, probe, capacity } = useToastLayer(rows);
   const [review, setReview] = useState(false);
-  const split = Math.max(0, rows.length - capacity);
-  const visible = rows.slice(split);
-  const hidden = rows.slice(0, split);
-  const errors = hidden.filter((row) => row.level === 'error').length;
   const back = useRef<HTMLElement | null>(null);
   const focused = useRef<HTMLElement | null>(null);
   const serial = useRef(0);
   const announce = useAnnounce();
 
   const show = useEffectEvent((next: Row) => {
+    const visible = capacity ? rows.slice(-capacity) : [];
     const mounted = new Set(visible.map((row) => row.key));
     const attended = windowAttended();
     const pinned =
@@ -151,8 +148,14 @@ export function NotificationToasts() {
   // A dismissal, repeat or smaller viewport can remove a focused control.
   useLayoutEffect(() => {
     if (!focused.current || focused.current.isConnected) return;
-    // Never transfer a pending Enter press to another card's Dismiss.
-    if (document.activeElement === document.body) back.current?.focus({ preventScroll: true });
+    if (document.activeElement === document.body) {
+      // Keep keyboard review in the stack on expansion. Never transfer a
+      // pending Enter on Dismiss to another card's Dismiss.
+      const target = focused.current.hasAttribute('data-toast-summary')
+        ? host.querySelector<HTMLElement>('[data-btm-toast]')
+        : null;
+      (target ?? back.current)?.focus({ preventScroll: true });
+    }
     if (!host.contains(document.activeElement)) focused.current = null;
   });
 
@@ -162,7 +165,6 @@ export function NotificationToasts() {
 
   if (!rows.length) return null;
   const buttonStyle = 'pointer-events-auto border border-border bg-popover';
-  const errorCount = errors ? ` · ${errors} error${errors === 1 ? '' : 's'}` : '';
   const changeReview = (open: boolean) => {
     setReview(open);
     // The opener remounts only after the stack leaves the dialog.
@@ -171,69 +173,76 @@ export function NotificationToasts() {
         if (document.activeElement === document.body) host.querySelector<HTMLElement>('[data-toast-summary]')?.focus();
       });
   };
-  const stack = createPortal(
-    <>
-      {capacity === 0 ? (
-        <Button
-          data-toast-summary
-          icon={<Bell />}
-          size="sm"
-          className={buttonStyle}
-          label={`${rows.length}${errorCount}`}
-          aria-label={`Review notifications (${rows.length})${errorCount}`}
-          aria-haspopup="dialog"
-          onClick={() => setReview(true)}
-        />
-      ) : (
-        <div className="btm-toast-cards">
-          {visible.map((row) => (
-            <NotificationCard
-              key={row.key}
-              row={row}
-              dismiss={() => setRows((rows) => rows.filter((item) => item !== row))}
-              onNavigate={() => {
-                // A different pane or page owns focus after navigation.
-                setReview(false);
-                if (
-                  row.taskId != null ||
-                  !row.paneId ||
-                  back.current?.closest<HTMLElement>('[data-pane-id]')?.dataset.paneId !== row.paneId
-                )
-                  focused.current = null;
-              }}
-            />
-          ))}
-        </div>
-      )}
-      {rows.length > 1 && (
-        <HStack data-toast-controls gap={2} wrap="wrap" hAlign="center" className="max-w-full shrink-0">
-          {capacity > 0 && hidden.length > 0 && (
-            <Button
-              data-more-toasts
-              label={`+${hidden.length} more${errorCount}`}
-              size="sm"
-              className={buttonStyle}
-              elevation="med"
-              onClick={() => setRows((rows) => [...rows.slice(-capacity), ...rows.slice(0, -capacity)])}
-            />
-          )}
-          <span data-btm-dismiss-all>
-            <Button
-              label={`Dismiss all (${rows.length})`}
-              className={buttonStyle}
-              size="sm"
-              elevation="med"
-              onClick={dismissAllNotifications}
-            />
-          </span>
-        </HStack>
-      )}
-    </>,
-    host,
-  );
+  const stack = (count: number) => {
+    const split = Math.max(0, rows.length - count);
+    const hidden = rows.slice(0, split);
+    const errors = hidden.filter((row) => row.level === 'error').length;
+    const errorCount = errors ? ` · ${errors} error${errors === 1 ? '' : 's'}` : '';
+    return (
+      <>
+        {count === 0 ? (
+          <Button
+            data-toast-summary
+            icon={<Bell />}
+            size="sm"
+            className={buttonStyle}
+            label={`${rows.length}${errorCount}`}
+            aria-label={`Review notifications (${rows.length})${errorCount}`}
+            aria-haspopup="dialog"
+            onClick={() => setReview(true)}
+          />
+        ) : (
+          <div className="btm-toast-cards">
+            {rows.slice(split).map((row) => (
+              <NotificationCard
+                key={row.key}
+                row={row}
+                measuring={capacity === 0}
+                dismiss={() => setRows((rows) => rows.filter((item) => item !== row))}
+                onNavigate={() => {
+                  // A different pane or page owns focus after navigation.
+                  setReview(false);
+                  if (
+                    row.taskId != null ||
+                    !row.paneId ||
+                    back.current?.closest<HTMLElement>('[data-pane-id]')?.dataset.paneId !== row.paneId
+                  )
+                    focused.current = null;
+                }}
+              />
+            ))}
+          </div>
+        )}
+        {rows.length > 1 && (
+          <HStack data-toast-controls gap={2} wrap="wrap" hAlign="center" className="max-w-full shrink-0">
+            {count > 0 && hidden.length > 0 && (
+              <Button
+                data-more-toasts
+                label={`+${hidden.length} more${errorCount}`}
+                size="sm"
+                className={buttonStyle}
+                elevation="med"
+                onClick={() => setRows((rows) => [...rows.slice(-capacity), ...rows.slice(0, -capacity)])}
+              />
+            )}
+            <span data-btm-dismiss-all>
+              <Button
+                label={`Dismiss all (${rows.length})`}
+                className={buttonStyle}
+                size="sm"
+                elevation="med"
+                onClick={dismissAllNotifications}
+              />
+            </span>
+          </HStack>
+        )}
+      </>
+    );
+  };
   return (
     <>
-      {stack}
+      {createPortal(stack(capacity), host)}
+      {capacity === 0 && createPortal(stack(1), probe)}
       {review && (
         <Dialog isOpen onOpenChange={changeReview} className="btm-toast-dialog" padding={2} {...dialogSize('S')}>
           <DialogHeader title="Notifications" onOpenChange={changeReview} />
@@ -243,7 +252,17 @@ export function NotificationToasts() {
   );
 }
 
-function NotificationCard({ row, dismiss, onNavigate }: { row: Row; dismiss: () => void; onNavigate: () => void }) {
+function NotificationCard({
+  row,
+  measuring,
+  dismiss,
+  onNavigate,
+}: {
+  row: Row;
+  measuring: boolean;
+  dismiss: () => void;
+  onNavigate: () => void;
+}) {
   const { key, level, persistent, message, neutral, body, literalBody, paneId, taskId, action } = row;
   // Re-arm Astryx's timer on replacement without remounting the focused card.
   const [timedRow, setTimedRow] = useState(row);
@@ -252,7 +271,7 @@ function NotificationCard({ row, dismiss, onNavigate }: { row: Row; dismiss: () 
     <div data-toast-id={key}>
       <Toast
         type={level === 'error' ? 'error' : 'info'}
-        isAutoHide={timedRow === row && level !== 'error' && !persistent}
+        isAutoHide={!measuring && timedRow === row && level !== 'error' && !persistent}
         autoHideDuration={5000}
         onDismiss={dismiss}
         body={

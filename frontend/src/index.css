@@ -993,7 +993,7 @@ dialog > .btm-toasts {
   width: min(100%, 416px);
 }
 @media (min-width: 768px) and (min-height: 501px) {
-  .btm-toasts[data-live-page] [data-btm-toast] {
+  .btm-toasts[data-live-page]:not([data-tight]) [data-btm-toast] {
     max-height: calc(5lh + 4px);
   }
 }

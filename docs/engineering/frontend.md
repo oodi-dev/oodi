@@ -335,9 +335,15 @@ a PTY's grid. Other pages reserve a row.
 If a visible chat has no room for a card, show a bell with the counts and
 let the user review the queue in a dialog. Ignore inert and hidden chats
 and stacked agents scrolled out of their detail viewport. Observe their
-sizes and recheck on scroll and navigation. Remember the full card height
-at its measured width so switching to the smaller bell cannot itself make
-the card fit. Terminal windows allow up to five cards (two on narrow
+sizes and recheck on scroll and navigation. Protect detail links and buttons
+and leave room for the footer hints even while focus hides them. A change to
+the reserved row leaves a fully scrolled-away agent out of view.
+
+On desktop live pages try five lines, then two with scrolling. Keep the bell
+mounted while measuring the newest card and queue controls at the current
+width in a hidden, inert portal with expiry disabled. When the card fits,
+move keyboard focus from the bell to its scrollable text. Center the stack
+when reserving a row. Terminal windows allow up to five cards (two on narrow
 screens), depending on height. Long messages scroll separately from their
 actions.
 

@@ -952,6 +952,96 @@ try {
       const input = document.querySelector('[data-chat-pane] [data-chat-input]');
       return input?.textContent?.trim() === 'c';
     });
+
+    // With a stacked planner, the hidden page hints still own the footer.
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await settled(page);
+    await input.focus();
+    await page.locator('[data-page-hints-hidden]').waitFor({ state: 'attached' });
+    const epic = page.locator('[data-epic-page]');
+    await epic.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await settled(page);
+    assert((await box(panel)).y + (await box(panel)).height < 0);
+    await notify('Hidden hints');
+    await settled(page);
+    const position = () => card.evaluate((el) => {
+      const area = document.querySelector<HTMLElement>('[data-toast-area]')!;
+      return {
+        area: area.getBoundingClientRect().toJSON(),
+        space: area.style.getPropertyValue('--toast-space'),
+        card: el.getBoundingClientRect().toJSON(),
+        page: document.querySelector('[data-pages-view]')!.getBoundingClientRect().toJSON(),
+      };
+    });
+    assert(await card.isVisible());
+    assert((await box(panel)).y + (await box(panel)).height < 0);
+    const hidden = await position();
+    assert.notEqual(hidden.space, '0px');
+    assert(Math.abs(hidden.card.x + hidden.card.width / 2 - (hidden.area.x + hidden.area.width / 2)) < 1);
+    await page.locator('[data-pages-view]').focus();
+    await page.locator('[data-page-hints-hidden]').waitFor({ state: 'detached' });
+    await settled(page);
+    assert.deepEqual(await position(), hidden);
+
+    // Neither the info button nor the workspace link is a data-page-action.
+    await page.setViewportSize({ width: 800, height: 600 });
+    await settled(page);
+    await page.locator('[data-epic-planner]').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await settled(page);
+    assert(await card.isVisible());
+    for (const control of [page.getByRole('button', { name: 'About the planner' }), page.locator('[data-epic-planner-workspace]')]) {
+      assert(await control.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }));
+    }
+    await card.getByRole('button', { name: 'Dismiss notification' }).click();
+    await page.mouse.move(0, 0);
+    await page.setViewportSize({ width: 1400, height: 640 });
+    await settled(page);
+    await input.fill('ask permission');
+    await input.press('Enter');
+    await panel.getByRole('button', { name: 'Allow once' }).waitFor();
+    await input.fill('draft\n'.repeat(11) + 'end');
+    await details.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await settled(page);
+    const header = await box(panel.locator('[data-chat-header]'));
+    const dock = await box(panel.locator('[data-chat-dock]'));
+    const gap = dock.y - header.y - header.height;
+    assert(gap >= 86 && gap < 138, String(gap));
+    await notify('Failed '.repeat(40));
+    await settled(page);
+    assert(await card.isVisible());
+    const compact = await position();
+    assert.equal(compact.space, '0px');
+    assert(compact.card.y >= header.y + header.height && compact.card.bottom <= dock.y);
+    assert(await card.locator('[data-btm-toast]').evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      return el.clientHeight >= 40 && el.scrollTop > 0;
+    }));
+    // With a queue, a two-line card needs 110px. A one-line replacement fits.
+    // Shift the dock without triggering its compact layout breakpoint.
+    await panel.locator('[data-chat-dock]').evaluate((el, offset) => {
+      (el as HTMLElement).style.translate = `0 ${offset}px`;
+    }, 96 - gap);
+    await settled(page);
+    const replace = (message: string) => page.evaluate(async (message) => {
+      const { showNotification } = await import('/src/lib/notifications.ts' as string);
+      showNotification({ message, level: 'error', id: 'updated' });
+    }, message);
+    await replace('Another long error. '.repeat(20));
+    await page.locator('[data-toast-summary]').waitFor({ timeout: 3000 });
+    await settled(page);
+    await replace('Short alert');
+    await card.getByText('Short alert').waitFor({ timeout: 3000 });
+    await settled(page);
+    const short = await position();
+    assert.equal(short.space, '0px');
+    assert(short.card.y >= header.y + header.height);
+    const queue = page.locator('[data-toast-controls]');
+    const controls = await box(queue);
+    assert(controls.y + controls.height <= (await box(panel.locator('[data-chat-dock]'))).y);
+    await queue.getByRole('button', { name: /1 more.*1 error/ }).waitFor();
   });
 
   assert.deepEqual(errors, []);
