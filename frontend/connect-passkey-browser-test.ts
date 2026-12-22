@@ -2,6 +2,7 @@
 // virtual authenticator. Starts its own backend and a fake sign-up service,
 // which registers `localhost` (no relay; the hidden --connect-listen listener
 // stands in for the tunnel).
+import { checkPasskeyReadiness } from './passkey-readiness-checks';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -279,6 +280,7 @@ try {
   // Booted first: an app still starting when cookies clear reloads itself.
   await page.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 15_000 });
 
+  await checkPasskeyReadiness(browser, origin, 'connect');
   // A failed session check must leave the sign-in button working.
   await context.clearCookies();
   await page.route('**/connect/session', (route) => route.abort(), { times: 1 });

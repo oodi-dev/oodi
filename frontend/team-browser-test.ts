@@ -5,6 +5,7 @@
  * with passkeys, and
  * what the token and members may no longer do.
  */
+import { checkPasskeyReadiness } from './passkey-readiness-checks';
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
 import { addAuthenticator, launchBrowser, signInAs, step, teamMembers } from './browser-test-utils';
@@ -104,6 +105,7 @@ try {
       body: JSON.stringify({ token, name: 'Mallory' }),
     });
     assert.equal(response.status, 409);
+    await checkPasskeyReadiness(browser, url, 'team');
     const fresh = await browser.newPage();
     await fresh.goto(url);
     await signInButton(fresh).waitFor();

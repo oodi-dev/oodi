@@ -32,8 +32,11 @@ required), which `protect` exchanges for the auth cookie and a redirect to
 the only unauthenticated routes. An unavailable pairing link returns a
 script-free 401 page with the same no-store and framing policies as a live link.
 The pairing and passkey pages inline `src/connect/entry.css` so they need
-no app assets before sign-in. The
-token itself never enters the URL. The desktop picker can start a kept-running desktop
+no app assets before sign-in. Connect and team pages serve the passkey
+sign-in button disabled, including the alternative to SSO. `signin.js`
+enables it after attaching the click handler and before checking the
+session. Once manual sign-in starts, late session results are ignored.
+The token itself never enters the URL. The desktop picker can start a kept-running desktop
 server with `--tailscale`, on a saved port (`tailnet-port`, chosen below the
 ephemeral port ranges); its card polls the status while shown.
 Never print credentials, put them in URLs, or bypass this middleware for new APIs.

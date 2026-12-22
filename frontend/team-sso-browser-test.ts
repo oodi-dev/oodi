@@ -4,6 +4,7 @@
  * fake Entra tenant on another site, roles, refusals, photos, and members from
  * before it, who link their account with a passkey.
  */
+import { checkPasskeyReadiness } from './passkey-readiness-checks';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -245,6 +246,7 @@ for (const type of [chromium, webkit]) {
 const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-team-sso-')));
 const browser = await launchBrowser(chromium, trustStack());
 try {
+  await checkPasskeyReadiness(browser, url, 'sso');
   const { Ada, Bob } = teamMembers();
   const page = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
 
