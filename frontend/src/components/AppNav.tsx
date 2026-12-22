@@ -94,20 +94,6 @@ export function AppNav({
   const counts = usePageCounts();
   const tasks = useStore((s) => s.tasks);
   const { started, total, summary } = useMemo(() => taskCounts(tasks), [tasks]);
-  // Keep double digits on one line in the 32px rail. Longer pairs can break after the slash.
-  const pair = (
-    <span
-      data-page-count="tasks"
-      className={
-        rail
-          ? 'w-8 text-center text-[11px] leading-3 font-medium tracking-tight tabular-nums text-primary whitespace-normal'
-          : 'text-secondary tabular-nums'
-      }
-    >
-      {started}/<wbr />
-      {total}
-    </span>
-  );
   const tab = route?.page;
   return (
     <>
@@ -140,7 +126,13 @@ export function AppNav({
                 rail && isTasks ? (
                   <VStack hAlign="center" gap={0.5} className="shrink-0">
                     {icon}
-                    {pair}
+                    <span
+                      data-page-count="tasks"
+                      className="w-8 text-center text-[11px] leading-3 font-medium tracking-tight tabular-nums text-primary whitespace-normal"
+                    >
+                      {started}/<wbr />
+                      {total}
+                    </span>
                   </VStack>
                 ) : (
                   icon
@@ -149,7 +141,9 @@ export function AppNav({
               endContent={
                 rail ? undefined : isTasks ? (
                   <Tooltip content={summary} touchTrigger="none" placement="end" hasHoverIndication={false}>
-                    {pair}
+                    <Text type="supporting" color="secondary" hasTabularNumbers data-page-count="tasks">
+                      {started}/{total}
+                    </Text>
                   </Tooltip>
                 ) : count === undefined ? undefined : warning ? (
                   count > 0 ? (

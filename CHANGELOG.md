@@ -16,10 +16,11 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
-- **Tasks** shows started and unfinished counts together in the sidebar and
-  phone drawer. For example, `3/12` means three started tasks and nine drafts
-  ([T341](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A341-task-counts)).
-
+- **Tasks** replaces the dots with started and unfinished counts, such as
+  `3/12`, in the sidebar and phone drawer. When the sidebar is collapsed,
+  the counts appear under the icon. The tooltip breaks down started tasks
+  by stage and shows how many are blocked
+  ([#580](https://github.com/oodi-dev/oodi/pull/580)).
 - **Workspaces** shows task progress and live agent requests. **Live agents**
   names owners and keeps tiles in list order as agents change state
   ([#565](https://github.com/oodi-dev/oodi/pull/565)).

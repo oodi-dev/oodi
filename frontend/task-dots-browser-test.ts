@@ -71,20 +71,27 @@ async function checkLayout(page: Page, rail: boolean) {
   const layout = await page.locator(link).evaluate((item, selector) => {
     const label = item.querySelector<HTMLElement>(selector)!;
     const pair = label.getBoundingClientRect();
+    const epics = document.querySelector('[data-page-count="epics"]');
     const row = item.getBoundingClientRect();
     const icon = item.querySelector('svg')!.getBoundingClientRect();
     const hit = (x: number) => item.contains(document.elementFromPoint(x, pair.y + pair.height / 2));
     return {
+      fontSize: getComputedStyle(label).fontSize,
+      epicsFontSize: epics && getComputedStyle(epics).fontSize,
       width: pair.width,
       height: pair.height,
       lineHeight: parseFloat(getComputedStyle(label).lineHeight),
       row: row.width,
       inside: pair.left >= row.left && pair.right <= row.right && pair.top >= row.top && pair.bottom <= row.bottom,
-      clear: hit(pair.left + 1) && hit(pair.right - 1) && label.scrollWidth <= label.clientWidth,
+      clear: hit(pair.left + 1) && hit(pair.right - 1),
+      scrollWidth: label.scrollWidth,
+      clientWidth: label.clientWidth,
       below: pair.top >= icon.bottom && Math.abs(pair.left + pair.width / 2 - icon.left - icon.width / 2) < 1,
       beside: pair.left > icon.right && pair.top < icon.bottom && pair.bottom > icon.top,
     };
   }, count);
+  if (!rail) assert.equal(layout.fontSize, layout.epicsFontSize, 'Tasks and Epics use the same count size');
+  assert(layout.scrollWidth <= layout.clientWidth, JSON.stringify(layout));
   assert(layout.inside && layout.clear && (rail ? layout.below : layout.beside), JSON.stringify(layout));
   assert(layout.height <= layout.lineHeight, 'double digits fit on one line');
 }
@@ -186,6 +193,8 @@ try {
   await page.reload();
   await expectCount(page, '16/25', review);
   await checkLayout(page, false);
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await checkLayout(page, false);
   await page.locator(count).hover();
   await page.getByRole('tooltip').filter({ hasText: review }).waitFor();
 
@@ -199,6 +208,8 @@ try {
     return document.querySelector('[data-page-count="tasks"]') != null;
   });
   await expectCount(phone, '16/25', review);
+  // Wait for the drawer to finish sliding in before hit-testing both edges.
+  await phone.locator(count).tap({ trial: true });
   await checkLayout(phone, false);
   await phone.locator(count).tap();
   await phone.waitForURL('**/tasks');
