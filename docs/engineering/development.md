@@ -8,8 +8,9 @@ The `justfile` is the source of truth (`just` lists all recipes). Common ones:
 - `just dev-tailscale` — `just dev`, also served at `https://<machine>.<tailnet>.ts.net:5173` through Tailscale Serve, for testing on phones (`frontend/dev-tailscale.ts`). It uses a random token and prints a one-time pairing link and its QR code (Enter prints another). It reuses only a tailnet-only route to Vite, refuses any other use of the port or Funnel, and removes only the route it made, if unchanged.
 - `just dev-backend` / `just dev-frontend` — run one side only.
 - `just setup` — install frontend dependencies and fetch Rust dependencies.
-- `just check` — `cargo check` + `tsc --noEmit` (fast, run this before claiming a change compiles).
-- `just lint` — `cargo clippy --all-targets -- -D warnings` (warnings are errors, tests included).
+- [`just verify main`](testing.md#verifying-a-change) — select checks for a branch targeting `origin/main`. Use the actual target branch or omit the argument for full verification.
+- `just check` — `cargo check` + `tsc --noEmit`.
+- `just lint` — `cargo clippy --all-targets -- -D warnings` (warnings are errors, tests included) and browser test lint.
 - `just build` — production build: frontend → `frontend/dist`, then `cargo build --release`.
 - `just run` — release binary serving the built frontend.
 - `just install` — production build + `cargo install --path .`
