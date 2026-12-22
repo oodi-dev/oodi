@@ -222,8 +222,7 @@ async function cachedBackend(context: Context): Promise<Backend & { key: string 
           context.log(`Backend ${short(key)}: discarding the cached copy (${state})`);
           remove(path.join(cache, 'entries'), key);
         }
-        const built = await buildSnapshot(context, key, inputs, settings, context.fresh || state !== 'missing');
-        await publish(cache, key, built, settings.toolchain);
+        await buildSnapshot(context, cache, key, inputs, settings, context.fresh || state !== 'missing');
         const taken = await reuse(context, entry, key, binary);
         if (taken !== 'ok') throw new Error(`the new entry is unusable (${taken})`);
         prune(cache, key);
@@ -368,14 +367,15 @@ function checkPackages(lock: Buffer) {
   if (local) throw new Unsupported(`${local.name} is a local crate`);
 }
 
-/** Compile `inputs`, returning the executable Cargo made. */
+/** Compile `inputs` and add the result to the cache. */
 async function buildSnapshot(
   context: Context,
+  cache: string,
   key: string,
   inputs: Inputs,
   settings: Settings,
   recompile: boolean,
-): Promise<string> {
+) {
   checkPackages(inputs.get('Cargo.lock')!);
   const metadata = JSON.parse(
     await need(context, 'cargo', ['metadata', '--no-deps', '--locked', '--format-version', '1'], context.root),
@@ -387,7 +387,7 @@ async function buildSnapshot(
   const buildDir = realpathSync(metadata.build_directory);
   const stage = path.join(buildDir, 'oodi-browser-test');
   mkdirSync(stage, { recursive: true });
-  return withLock(context, path.join(stage, 'lock'), 'this target directory', async () => {
+  await withLock(context, path.join(stage, 'lock'), 'this target directory', async () => {
     const source = path.join(stage, 'src');
     const marker = path.join(stage, 'built');
     const files: Inputs = new Map([...inputs, [PLACEHOLDER.path, PLACEHOLDER.data]]);
@@ -415,7 +415,8 @@ async function buildSnapshot(
       throw new Unsupported('the build settings changed during the build');
     if (!(await runs(context, binary))) throw new Unsupported("the new backend doesn't run");
     writeFileSync(marker, key);
-    return binary;
+    // Before another key's build here can replace the binary.
+    await publish(cache, key, binary, settings.toolchain);
   });
 }
 

@@ -335,6 +335,24 @@ unixTest('simultaneous runs build once and other keys go ahead', async () => {
   expect(f.builds()).toHaveLength(2);
 });
 
+unixTest('builds of different sources in one target directory keep to their own', async () => {
+  const f = fixture();
+  const trees = ['a', 'b'].map((name) => f.worktree(name));
+  for (const tree of trees) f.write('src/main.rs', path.basename(tree), tree);
+  const shared = { CARGO_TARGET_DIR: path.join(f.dir, 'shared') };
+  writeFileSync(path.join(f.dir, 'hold'), '');
+  const pending = trees.map((tree) => f.acquire(tree, shared));
+  await until(() => f.builds().length > 0 && f.logs.some((line) => line.includes('waiting for another build of this target directory')));
+  expect(f.builds()).toHaveLength(1);
+  rmSync(path.join(f.dir, 'hold'));
+  expect((await Promise.all(pending)).map(says)).toEqual(['oodi a a', 'oodi b a']);
+  for (const [index, tree] of trees.entries()) {
+    const cached = await f.acquire(tree, shared);
+    expect([cached.source, says(cached)]).toEqual(['hit', ['oodi a a', 'oodi b a'][index]]);
+  }
+  expect(f.builds()).toHaveLength(2);
+});
+
 unixTest('a killed build leaves nothing to reuse and blocks nobody', async () => {
   const f = fixture();
   writeFileSync(path.join(f.dir, 'hold'), '');
