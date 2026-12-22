@@ -88,7 +88,12 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
       .then((result) => {
         if (controller.signal.aborted) return;
         const line = updateLine.current;
-        if (!checkFailed(result) && line?.contains(document.activeElement)) line.focus({ preventScroll: true });
+        if (
+          (!checkFailed(result) && line?.querySelector('button:focus')) ||
+          (result.state !== 'available' && line?.querySelector('a:focus'))
+        ) {
+          line.focus({ preventScroll: true });
+        }
         setFetched(result);
         setChecking(false);
       });
