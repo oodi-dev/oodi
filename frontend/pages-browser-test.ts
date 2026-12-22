@@ -1347,16 +1347,18 @@ try {
   assert.equal(beforeMove[4], temporaryPane);
   await page.locator('[data-pages-view]').focus();
   await pressAndExpect('ArrowLeft', beforeMove[3]);
-  const focusedButton = tempRow.locator('button:not([aria-pressed])');
-  await focusedButton.focus();
-  for (const state of ['blocked', 'waiting']) {
-    const message = `Now ${state}: ${longMessage}`;
-    assert((await page.request.post(status, { headers, data: { state, message } })).ok());
-    await tempRow.getByText(message).waitFor();
-    await tempRow.locator('button:focus').waitFor();
-    assert.equal(await selectedTile(), beforeMove[3]);
-    assert.equal((await ids('[data-agent-tile]', 'data-agent-tile'))[0], state === 'blocked' ? temporaryPane : beforeMove[0]);
-    await expectLiveOutput();
+  for (const control of ['button:not([aria-pressed])', '[data-agent-eye]']) {
+    await tempRow.locator(control).focus();
+    for (const state of ['blocked', 'waiting']) {
+      const message = `Now ${state}: ${longMessage}`;
+      assert((await page.request.post(status, { headers, data: { state, message } })).ok());
+      await tempRow.getByText(message).waitFor();
+      await tempRow.locator(`${control}:focus`).waitFor();
+      assert.equal(await selectedTile(), beforeMove[3]);
+      const tiles = await ids('[data-agent-tile]', 'data-agent-tile');
+      assert.equal(tiles[0], state === 'blocked' ? temporaryPane : beforeMove[0]);
+      await expectLiveOutput();
+    }
   }
   assert.equal(await mirrorCount(), beforeReorder);
   await page.locator('[data-pages-view]').focus();

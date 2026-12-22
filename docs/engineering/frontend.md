@@ -602,8 +602,8 @@ the focused Open button, restore focus to the detail section.
 Live agents filters the urgency-ordered list by shown pane IDs before packing
 tiles. Keep mirrors keyed by pane through reorders. DOM moves can reset
 native scrollback, so restore the live bottom in a layout effect when the
-shown order changes. After regrouping, recover the keyboard-focused pane
-even when another pane is selected. Fall back to the selection, then the
+shown order changes. After regrouping, restore the same control (eye or
+open pane) even on an unselected row. Fall back to the selection, then the
 view. Reveal the title if a selected tile exceeds its viewport.
 
 Live agents uses `useSelectedRowInView` on the desktop sidebar or the

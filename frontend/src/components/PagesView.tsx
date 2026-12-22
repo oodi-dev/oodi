@@ -687,7 +687,7 @@ export function PagesView({ route, send, request }: Props) {
       setSelectedId(selected.paneId);
   }, [open, view, selected, selectedId, allEntries]);
 
-  const rowFocus = useRef<HTMLElement | null>(null);
+  const rowFocus = useRef<{ row: HTMLElement; eye: boolean } | null>(null);
   const list = useSelectedRowInView({ row: selectedAgentRow, header: null });
   useLayoutEffect(() => {
     // Other agents changing state shift the index; only a new row is a new selection.
@@ -725,17 +725,17 @@ export function PagesView({ route, send, request }: Props) {
     previousPane.current = selectedPane;
     if (!open || view !== 'live') return;
     const previous = rowFocus.current;
-    const lost = previous && !previous.isConnected && document.activeElement === document.body;
+    const lost = previous && !previous.row.isConnected && document.activeElement === document.body;
     const focused = document.activeElement?.closest('[data-agent-row]');
     if (!(changed && focused) && !lost) return;
     const root = dialogRef.current;
-    const restored = lost && root?.querySelector<HTMLElement>(`[data-agent-row="${previous.dataset.agentRow}"]`);
+    const restored = lost && root?.querySelector<HTMLElement>(`[data-agent-row="${previous.row.dataset.agentRow}"]`);
     const row = restored || root?.querySelector<HTMLElement>(selectedAgentRow());
     if (!row) root?.focus();
-    else if (focused !== row)
-      row
-        .querySelector<HTMLElement>('button:not([aria-pressed])')
-        ?.focus({ preventScroll: !restored || row.hasAttribute('data-selected') });
+    else if (focused !== row) {
+      const control = restored && previous.eye ? '[data-agent-eye]' : 'button:not([aria-pressed])';
+      row.querySelector<HTMLElement>(control)?.focus({ preventScroll: !restored || row.hasAttribute('data-selected') });
+    }
   }, [open, view, selectedPane, ordered, isNarrow]);
 
   const select = (entry: AgentPaneEntry | undefined) => {
@@ -1089,7 +1089,8 @@ export function PagesView({ route, send, request }: Props) {
     <VStack
       gap={3}
       onFocusCapture={(e) => {
-        rowFocus.current = e.target.closest('[data-agent-row]');
+        const row = e.target.closest<HTMLElement>('[data-agent-row]');
+        rowFocus.current = row ? { row, eye: !!e.target.closest('[data-agent-eye]') } : null;
       }}
       onBlurCapture={() => {
         rowFocus.current = null;
