@@ -158,6 +158,11 @@ try {
     assert(await find.evaluate((el) => el === document.activeElement), `${key} left Find`);
     assert.deepEqual(await selected(), selection, key);
   };
+  /** No step: the count and selection are as before. */
+  const stayed = async (value: string, selection: { line: number; ch: number; text: string }) => {
+    assert.deepEqual(await selected(), selection);
+    await count(value);
+  };
   await findStep('F3', '2 of 4', { line: 2, ch: 0, text: '' });
   await findStep('F3', '3 of 4', { line: 3, ch: 0, text: '' });
   await findStep('F3', '4 of 4', { line: 4, ch: 0, text: '' });
@@ -176,7 +181,7 @@ try {
   });
   for (const key of ['F4', 'Control+F3', 'Alt+F3', 'Meta+F3']) await page.keyboard.press(key);
   assert.deepEqual((await reached.jsonValue()).filter((key) => /^F\d/.test(key)), []);
-  await count('3 of 3');
+  await stayed('3 of 3', { line: 3, ch: 4, text: 'e' });
   if (process.env.OODI_TEST_CONFIG_HOME) {
     const keysConfig = async (toml: string, prefix: string, bound: boolean) => {
       writeConfig(toml);
@@ -199,7 +204,7 @@ try {
     await page.keyboard.press('Control+a');
     await page.keyboard.press('F3');
     assert.equal(await armed(), false);
-    await count('3 of 3');
+    await stayed('3 of 3', { line: 3, ch: 4, text: 'e' });
     await keysConfig('[keys]\ncommand-palette = "F3"\n', 'C-a', true);
     await findStep('F3', '1 of 3', { line: 1, ch: 2, text: 'e' });
     await page.keyboard.press('Control+a');
@@ -208,7 +213,7 @@ try {
     await palette.waitFor();
     // The palette owns F3 while open.
     await page.keyboard.press('F3');
-    await count('1 of 3');
+    await stayed('1 of 3', { line: 1, ch: 2, text: 'e' });
     await page.keyboard.press('Escape');
     await palette.waitFor({ state: 'detached' });
     await find.focus();
@@ -218,7 +223,7 @@ try {
     assert.equal(await armed(), true);
     await page.keyboard.press('Escape');
     assert.equal(await armed(), false);
-    await count('1 of 3');
+    await stayed('1 of 3', { line: 1, ch: 2, text: 'e' });
     await keysConfig('', 'C-a', false);
     // Root keys leave text fields alone, so Find keeps F3.
     writeConfig('[root-keys]\ncommand-palette = "F3"\n');
@@ -237,8 +242,15 @@ try {
     writeConfig('');
     await rootBinds(0);
   }
+  // A pattern that was invalid while typing still steps once it's valid.
+  await find.fill('[');
+  await editorPane.locator('input[name=search][aria-invalid="true"]').waitFor();
+  await page.keyboard.press('F3');
+  assert.equal(await find.inputValue(), '[');
   await find.fill('^');
   await count('1 of 4');
+  await findStep('F3', '2 of 4', { line: 2, ch: 0, text: '' });
+  await findStep('Shift+F3', '1 of 4', { line: 1, ch: 0, text: '' });
   await input.focus();
   await page.keyboard.press('F3');
   await count('2 of 4');
