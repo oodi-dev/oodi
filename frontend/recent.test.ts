@@ -7,6 +7,7 @@ import {
   openedSessionShows,
   recentPlaces,
   recentRows,
+  recentWindowName,
   visitedPlace,
   visitRecorder,
   withCurrent,
@@ -273,7 +274,20 @@ describe('recorder', () => {
 });
 
 describe('rows', () => {
-  test('a mono kind label and title per kind; sessions, windows, and panes in mono', () => {
+  test('shared prefixes compare window names without pane numbers', () => {
+    const sessions = [session('s', 'project', [
+      win('w1', 'project.1-dashboard', [pane('p1')]),
+      win('w2', 'project.1-reports', [pane('p2')]),
+    ])];
+    const ladder = createLadder({ ...state, allSessions: sessions });
+    const places: Place[] = [{ kind: 'window', id: 'w1' }, { kind: 'pane', id: 'p1' }, { kind: 'pane', id: 'p2' }];
+    const rows = recentRows(places, ladder, { ...data, sessions });
+    expect(rows.map(recentWindowName)).toEqual([':project.1-dashboard', ':project.1-dashboard', ':project.1-reports']);
+    expect(rows.map((row) => row.sharedPrefix)).toEqual(Array(3).fill(':project.1-'));
+    expect(recentRows(places.slice(0, 2), ladder, { ...data, sessions }).every((row) => !row.sharedPrefix)).toBe(true);
+  });
+
+  test('window and pane names lead their session context', () => {
     const rows = recentRows(
       [
         { kind: 'epic', id: 38 },
@@ -292,13 +306,15 @@ describe('rows', () => {
       ['T264', 'Unified navigation frame', false],
       ['W280', 'epic-38-planner', false],
       [null, 'acme-api', true],
-      [':dev', 'acme-api', true],
-      [':dev.1', 'acme-api · claude', true],
-      [':task-264.0', 'oodi · claude', true],
+      [null, ':dev', true],
+      [null, ':dev.1', true],
+      [null, ':task-264.0', true],
     ]);
     // Names end with the state, if any: amber's needs you included, though no dot shows it.
     expect(rows[0].name).toBe('E38 Revamp UI navigation, Needs you');
     expect(rows[1].name).toMatch(/^T264 Unified navigation frame, \S/);
+    expect(rows[3].name).toBe('acme-api session');
+    expect(rows.slice(4).map((row) => row.context)).toEqual(['acme-api', 'acme-api · claude', 'oodi · claude']);
     expect(rows[4].name).toBe(':dev acme-api');
     expect(rows[6].state?.shape).toBe('working');
     expect(recentRows([{ kind: 'task', id: 266 }], ladder, data)[0].name).toBe('T266 Go to, Needs you');

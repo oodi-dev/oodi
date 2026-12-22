@@ -2534,10 +2534,10 @@ try {
     await confirm.waitFor({ state: 'hidden' });
     const restartedPane = await poll(
       async () => {
-        const step = (await heldTask())!.steps[0];
-        return step.attempts.length === 1 && step.pane_id !== heldPane ? step.pane_id : null;
+        const step = (await heldTask())?.steps[0];
+        return step?.attempts.length === 1 && step.pane_id !== heldPane ? step.pane_id : null;
       },
-      { timeout: 30_000, message: 'y never restarted the step' },
+      { timeout: 30_000, message: 'the restarted step never got a pane' },
     );
     await heldDetail.locator(`[data-task-agent="${restartedPane}"] [data-pane-terminal]`).waitFor();
     await settled(page);
