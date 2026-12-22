@@ -108,8 +108,9 @@ At 600px high, five full rows fit above the fade. With the team account
 pinned, shorten the fade to 8px to keep four full rows visible. Below
 480px the full meters scroll with the list. In drawers at least 600px wide
 and at most 500px high, pages and Recent share a scroller in two columns.
-The drawer enables footer and meter tooltips after pointer movement or
-a keypress so opening under a stationary pointer leaves them closed.
+The drawer enables footer and meter tooltips on a pointer press, pointer
+movement or keypress. Opening under a stationary pointer leaves them
+closed. A first tap on a meter still reveals its details.
 
 Icon buttons take a `tooltip`, with the key if one does the same (`Close (Esc)`),
 except the phone controls. A button shows `isLoading` while its own request runs,

@@ -462,6 +462,13 @@ try {
     const appearance = drawer.getByRole('button', { name: /^Appearance:/ });
     const tooltip = phone.getByRole('tooltip').filter({ hasText: 'Appearance' });
     assert.equal(await tooltip.count(), 0);
+    // A tap with no prior pointer movement must still reveal the reading.
+    const cpu = drawer.getByRole('img', { name: /^CPU:/ });
+    const reading = phone.getByRole('tooltip').filter({ hasText: /^CPU:/ });
+    await cpu.tap();
+    await reading.waitFor();
+    await cpu.tap();
+    await reading.waitFor({ state: 'hidden' });
     const box = (await appearance.boundingBox())!;
     await drawer.getByRole('button', { name: 'Close navigation' }).tap();
     await drawer.waitFor({ state: 'hidden' });

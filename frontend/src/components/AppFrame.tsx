@@ -189,6 +189,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
       sideNav={
         <SideNav
           aria-label="Navigation"
+          onPointerDownCapture={enableTooltips}
           onPointerMoveCapture={enableTooltips}
           onKeyDownCapture={enableTooltips}
           className={`btm-side-nav btm-toolbar-glass${collapsed ? ' btm-side-nav-collapsed' : ''}`}
