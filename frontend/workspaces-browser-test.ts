@@ -127,6 +127,17 @@ try {
     await detail.locator('[data-workspace-prompt]').getByText('hello there').waitFor();
     const agent = page.locator(`[data-task-agent-panel="${ws.agent!.pane_id}"]`);
     await agent.getByText('You said: hello there').waitFor({ timeout: 20_000 });
+    const branch = detail.locator('[data-workspace-fact="Branch"]');
+    assert.deepEqual(await branch.locator('.btm-mono').allTextContents(), ['ws-1', 'main']);
+    assert(
+      await branch.evaluate((el) => {
+        const value = el.lastElementChild!;
+        return (
+          getComputedStyle(value).wordBreak !== 'break-all' &&
+          getComputedStyle(value).fontFamily !== getComputedStyle(value.querySelector('.btm-mono')!).fontFamily
+        );
+      }),
+    );
     // The row shows its agent's status.
     await page.locator('[data-workspace-row="1"] [data-workspace-agent]:not([data-workspace-agent="closed"])').waitFor();
   });
@@ -631,6 +642,47 @@ try {
     });
     assert((await rest('GET', `/api/workspaces/${id}`)).body.window_id, 'no window');
     rmSync(hook);
+  });
+
+  await step('ordinary cleanup protects a chat with an outstanding question', async () => {
+    const title = 'Long workspace ' + 'x'.repeat(90);
+    const created = await rest('POST', '/api/workspaces', {
+      repo,
+      title,
+      prompt: 'a question',
+      interface: 'chat',
+      agent: 'claude',
+    });
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    const id = created.body.id;
+    await page.goto(`${url}/workspaces/${id}`);
+    await untilWorkspace(page, id, (ws) => !!ws.agent?.chat_id, 'chat never started');
+    const ws = (await workspace(page, id))!;
+    const detail = page.locator(`[data-workspace-detail="${id}"]`);
+    const row = page.locator(`[data-workspace-row="${id}"]`);
+    const question = '[data-workspace-pane]';
+    for (const area of [row, detail]) await area.locator(question).filter({ hasText: 'Which color?' }).waitFor();
+    const blue = detail.getByRole('button', { name: 'Blue', exact: true });
+    await blue.waitFor();
+    assert(existsSync(path.join(ws.worktree!, 'README.md')));
+    await detail.locator('[data-page-action="workspace-clean-up"]').click();
+    await detail
+      .locator('[data-workspace-reason="programs"]')
+      .filter({ hasText: /claude.*still running/i })
+      .waitFor();
+    assert(existsSync(path.join(ws.worktree!, 'README.md')));
+    assert.equal((await rest('GET', `/api/workspaces/${id}`)).body.phase, 'active');
+    await blue.waitFor();
+    await detail.getByRole('button', { name: 'Keep it', exact: true }).click();
+    await page.setViewportSize({ width: 375, height: 720 });
+    await detail.locator(question).filter({ hasText: 'Which color?' }).waitFor();
+    assert(await detail.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await blue.click();
+    await detail.locator('[data-workspace-agent="blocked"]').waitFor({ state: 'detached' });
+    await page.goto(`${url}/workspaces`);
+    await row.filter({ hasText: title }).waitFor();
+    assert.equal(await row.locator('[data-workspace-agent="blocked"]').count(), 0);
+    assert(await row.evaluate((el) => el.scrollWidth <= el.clientWidth));
   });
 
   assert.deepEqual(errors, []);

@@ -16,6 +16,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- **Workspaces** shows task progress and live agent requests. **Live agents**
+  names owners and keeps tiles in list order as agents change state
+  ([T322](https://github.com/oodi-dev/oodi/pulls?q=head%3A322-workspace-agent-state)).
+
 - Page titles are now headings. On a detail page, click the page name to
   return to the filtered list. Only the last step's menu shows the shortcut
   for **Up a level**. Desktop page controls have more room above and below

@@ -8,7 +8,7 @@ import type {
 } from '../generated/protocol';
 import { paneIdsInOrder } from '../state/layout';
 import { cliLabel } from './agents';
-import { ownsAgentPane, waitsOnUser } from './tasks';
+import { ownsAgentPane, paneRole, waitsOnUser } from './tasks';
 import { ownerEpic } from './workspaces';
 
 interface BlockedPane {
@@ -33,6 +33,21 @@ export function needsYouItems(tasks: TaskView[], sessions: SessionSnapshot[]) {
   return { tasks: listed, agents, count: listed.length + agents.length };
 }
 
+export function paneOwner(pane: PaneSnapshot, ws: Workspace | undefined, epics: EpicView[], tasks: TaskView[]) {
+  const task = tasks.find((t) => ownsAgentPane(t, pane.id));
+  const planner = epics.find((e) => e.planner_pane === pane.id);
+  const epic = planner?.id ?? (ws?.agent?.pane_id === pane.id ? ownerEpic(ws) : null);
+  const owner = task ? `T${task.id}` : epic != null ? `E${epic} planner` : ws ? `W${ws.id}` : null;
+  const role = task
+    ? paneRole(task, ws ?? null, pane.id).role
+    : epic != null
+      ? 'Planner'
+      : pane.id === ws?.shell_pane
+        ? 'Shell'
+        : 'Agent';
+  return { owner, epic, role, title: task?.title ?? planner?.title ?? ws?.title };
+}
+
 /** The planner can run in a split beside the workspace shell. */
 export function blockedAgentRows(
   agents: BlockedPane[],
@@ -44,10 +59,7 @@ export function blockedAgentRows(
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
   return agents.flatMap(({ session, window, pane }) => {
     const ws = workspaces.find((w) => w.phase !== 'cleaned_up' && w.window_id === window.id);
-    const planner = epics.find((e) => e.planner_pane === pane.id);
-    const epic = planner?.id ?? (ws?.agent?.pane_id === pane.id ? ownerEpic(ws) : null);
-    const owner = epic != null ? `E${epic} planner` : ws ? `W${ws.id}` : null;
-    const title = planner?.title ?? ws?.title;
+    const { owner, epic, title } = paneOwner(pane, ws, epics, []);
     const location = `${session.name}:${window.name}.${paneIdsInOrder(window.layout).indexOf(pane.id)}`;
     const { agent, message } = pane.agent_status;
     const context = [agent && cliLabel(agent), pane.owner && names.get(pane.owner)].filter(Boolean).join(' · ');

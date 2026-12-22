@@ -1,4 +1,5 @@
-import { taskRef } from '../../lib/tasks';
+import { paneOwner } from '../../lib/needsYou';
+import { taskRef, taskStatus } from '../../lib/tasks';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
@@ -14,7 +15,7 @@ import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { ArrowLeft, FolderGit2, Plus } from 'lucide-react';
 import { NARROW_QUERY } from '../../lib/touch';
-import type { AgentStatus, CleanupReason, PaneSnapshot, Workspace, WorkspaceAction } from '../../generated/protocol';
+import type { CleanupReason, Workspace, WorkspaceAction } from '../../generated/protocol';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import { formatSince } from '../../lib/agentGroups';
@@ -161,6 +162,9 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   const workspaces = useStore((s) => s.workspaces);
   const allSessions = useStore((s) => s.allSessions);
   const epics = useStore((s) => s.epics);
+  const tasks = useStore((s) => s.tasks);
+  const names = useStore((s) => s.memberNames);
+  const agentPanes = useStore((s) => s.agentPanes);
   const cleaningUpStale = useStore((s) => s.cleaningUpStale);
   const staleDays = useStore((s) => s.config?.workspace_stale_after_days ?? 3);
   const now = useNow((now) => nextStale(workspaces, staleDays, now));
@@ -197,13 +201,84 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     return epic == null ? undefined : epics.find((e) => e.id === epic)?.state;
   };
 
-  const findPane = (paneId: string | null | undefined) =>
-    paneId
-      ? allSessions
-          .flatMap((s) => s.windows)
-          .flatMap((w) => w.panes)
-          .find((p) => p.id === paneId)
-      : undefined;
+  const windows = allSessions.flatMap((s) => s.windows);
+  const panes = new Map(windows.flatMap((w) => w.panes.map((p) => [p.id, p] as const)));
+  const findPane = (id: string | null | undefined) => (id ? panes.get(id) : undefined);
+  const activity = (ws: Workspace, detail = false) => {
+    const task = tasks.find((t) => t.id === ownerTask(ws));
+    const live = ws.phase !== 'cleaned_up';
+    const primary = live && ws.agent?.pane_id;
+    const agents = live
+      ? (windows.find((w) => w.id === ws.window_id)?.panes ?? [])
+          .filter((p) => p.id === primary || agentPanes.has(p.id) || p.agent_status.state === 'blocked')
+          .sort((a, b) => Number(b.agent_status.state === 'blocked') - Number(a.agent_status.state === 'blocked'))
+      : [];
+    const status = workspaceStatus(ws);
+    const message = task?.attention?.message;
+    return (
+      <>
+        <HStack gap={1.5} wrap="wrap" vAlign="center">
+          <OwnerBadge ws={ws} />
+          {task && (
+            <Text type="supporting" className="min-w-0 [overflow-wrap:anywhere]">
+              {taskStatus(task)}
+            </Text>
+          )}
+          {primary && !panes.has(primary) && (
+            <span data-workspace-agent="closed">
+              <Badge label="Agent closed" variant="neutral" />
+            </span>
+          )}
+          {((!task && !agents.length) || status !== 'Active') && (
+            <Text type="supporting" data-workspace-status>
+              {status}
+            </Text>
+          )}
+        </HStack>
+        {task && task.title !== ws.title && (
+          <Text type="supporting" maxLines={detail ? undefined : 1} className="[overflow-wrap:anywhere]">
+            {task.title}
+          </Text>
+        )}
+        {message && !agents.some((p) => p.agent_status.message === message) && (
+          <Text type="supporting" maxLines={detail ? undefined : 2} className="[overflow-wrap:anywhere]">
+            {message}
+          </Text>
+        )}
+        {agents.map((pane) => {
+          const status = pane.agent_status;
+          const { role } = paneOwner(pane, ws, epics, tasks);
+          const label = [role, pane.owner && names.get(pane.owner)].filter(Boolean).join(' · ');
+          const text = status.message?.trim() || (status.state === 'blocked' ? 'Waiting for input' : status.background);
+          return (
+            <VStack gap={0.5} key={pane.id} data-workspace-pane={pane.id}>
+              <HStack gap={1} vAlign="center" wrap="wrap">
+                <span data-workspace-agent={status.state} className="flex min-w-0">
+                  <AgentStatusBadge status={status} className="min-w-0" />
+                </span>
+                <Text type="supporting" maxLines={detail ? undefined : 1} className="min-w-0 [overflow-wrap:anywhere]">
+                  {label}
+                </Text>
+                {detail && status.state === 'blocked' && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    label={`Open ${role.toLowerCase()}`}
+                    onClick={() => onGoToPane(pane.id)}
+                  />
+                )}
+              </HStack>
+              {text && (
+                <Text type="supporting" maxLines={detail ? undefined : 2} className="[overflow-wrap:anywhere]">
+                  {text}
+                </Text>
+              )}
+            </VStack>
+          );
+        })}
+      </>
+    );
+  };
   const paneExists = (paneId: string | null | undefined) => !!findPane(paneId);
 
   // Actions awaiting their result, so a second click doesn't send another.
@@ -765,7 +840,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
                   ws={ws}
                   now={now}
                   stale={group === 'stale'}
-                  agent={agentOf(ws, findPane)}
+                  activity={activity(ws)}
                   isSelected={ws === selected}
                   onSelect={() => onSelect(ws.id)}
                 />
@@ -817,6 +892,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
             <WorkspaceDetail
               key={selected.id}
               ws={selected}
+              activity={activity(selected, true)}
               now={now}
               stale={isStale(selected, staleDays, now)}
               can={ctx.can}
@@ -856,32 +932,6 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
 }
 
 /** Its first agent's live status, or that its pane closed. */
-type RowAgent = { status: AgentStatus } | 'closed' | null;
-
-function agentOf(ws: Workspace, findPane: (id: string | null | undefined) => PaneSnapshot | undefined): RowAgent {
-  const paneId = ws.agent?.pane_id;
-  if (!paneId || ws.phase === 'cleaned_up') return null;
-  const pane = findPane(paneId);
-  return pane ? { status: pane.agent_status } : 'closed';
-}
-
-function RowAgentStatus({ agent }: { agent: RowAgent }) {
-  if (!agent) return null;
-  if (agent === 'closed') {
-    return (
-      <span data-workspace-agent="closed">
-        <Badge label="Agent closed" variant="neutral" />
-      </span>
-    );
-  }
-  const state = agent.status?.state ?? 'unknown';
-  return (
-    <span data-workspace-agent={state} className="flex">
-      {state === 'unknown' ? <Badge label="Agent" variant="neutral" /> : <AgentStatusBadge status={agent.status} />}
-    </span>
-  );
-}
-
 /** What it belongs to: a task, or an epic as its planner's. */
 function OwnerBadge({ ws }: { ws: Workspace }) {
   const task = ownerTask(ws);
@@ -895,14 +945,14 @@ function WorkspaceRow({
   ws,
   now,
   stale,
-  agent,
+  activity,
   isSelected,
   onSelect,
 }: {
   ws: Workspace;
   now: number;
   stale: boolean;
-  agent: RowAgent;
+  activity: React.ReactNode;
   isSelected: boolean;
   onSelect: () => void;
 }) {
@@ -924,14 +974,8 @@ function WorkspaceRow({
       }
       description={
         <VStack gap={0.5}>
-          <HStack gap={1.5} vAlign="center">
-            <RowAgentStatus agent={agent} />
-            {stale && <Badge label="Stale" variant="neutral" />}
-            <OwnerBadge ws={ws} />
-            <Text type="supporting" maxLines={1} data-workspace-status>
-              {workspaceStatus(ws)}
-            </Text>
-          </HStack>
+          {stale && <Badge label="Stale" variant="neutral" />}
+          {activity}
           <Text type="supporting" maxLines={1} className="btm-mono">
             {ws.repo_name ?? ws.repo}
             {ref && (
@@ -954,6 +998,7 @@ function WorkspaceRow({
 }
 
 interface DetailProps {
+  activity: React.ReactNode;
   ws: Workspace;
   now: number;
   stale: boolean;
@@ -973,6 +1018,7 @@ interface DetailProps {
 }
 
 function WorkspaceDetail({
+  activity,
   ws,
   now,
   stale,
@@ -1002,14 +1048,28 @@ function WorkspaceDetail({
     : ws.own_branch
       ? 'created for it, deleted on cleanup'
       : 'an existing branch, kept on cleanup';
+  const mono = (value: string | null) => <span className="btm-mono">{value}</span>;
   const facts: [string, React.ReactNode][] = [
-    ['Repository', ws.repo_root ?? ws.repo],
+    ['Repository', mono(ws.repo_root ?? ws.repo)],
     [
       'Branch',
-      !ws.detached && ref && `${ref}${ws.base ? ` from ${ws.base}` : ''}${branchNote ? ` (${branchNote})` : ''}`,
+      !ws.detached && ref && (
+        <>
+          {mono(ref)}
+          {ws.base && <> from {mono(ws.base)}</>}
+          {branchNote && ` (${branchNote})`}
+        </>
+      ),
     ],
-    ['Checked out', ws.detached && `${ws.base} at ${ws.base_commit?.slice(0, 12) ?? '…'}, no branch`],
-    ['Worktree', !cleanedUp && ws.worktree],
+    [
+      'Checked out',
+      ws.detached && (
+        <>
+          {mono(ws.base)} at {mono(ws.base_commit?.slice(0, 12) ?? '…')}, no branch
+        </>
+      ),
+    ],
+    ['Worktree', !cleanedUp && ws.worktree && mono(ws.worktree)],
     ['Agent', workspaceAgentLabel(ws)],
     [
       'Git',
@@ -1041,7 +1101,7 @@ function WorkspaceDetail({
         agentPane && (
           <TaskAgent
             key={agentPane}
-            role="Agent"
+            role={epicId != null ? 'Planner' : 'Agent'}
             agent={workspaceAgentLabel(ws)}
             paneId={agentPane}
             send={send}
@@ -1062,10 +1122,10 @@ function WorkspaceDetail({
             W{ws.id} {ws.title}
           </Text>
           {stale && <Badge label="Stale" variant="neutral" />}
-          <OwnerBadge ws={ws} />
         </HStack>
+        {activity}
         <Text type="supporting" color="secondary" data-workspace-detail-status>
-          {workspaceStatus(ws)} · created {formatSince(ws.created_at, now)} ago
+          Created {formatSince(ws.created_at, now)} ago
           {ws.cleaned_up_at != null && ` · cleaned up ${formatSince(ws.cleaned_up_at, now)} ago`}
         </Text>
       </VStack>
@@ -1213,11 +1273,11 @@ function WorkspaceDetail({
         {facts.map(
           ([label, value]) =>
             value && (
-              <HStack key={label} gap={2} vAlign="start">
+              <HStack key={label} data-workspace-fact={label} gap={2} vAlign="start">
                 <Text type="supporting" color="secondary" className="w-28 shrink-0">
                   {label}
                 </Text>
-                {typeof value === 'string' ? <Text className="btm-mono min-w-0 break-all">{value}</Text> : value}
+                <Text className="min-w-0 [overflow-wrap:anywhere]">{value}</Text>
               </HStack>
             ),
         )}

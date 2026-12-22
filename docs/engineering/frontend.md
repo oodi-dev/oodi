@@ -589,6 +589,18 @@ of task dots on the rail's Tasks item). Scrolling the link fully back into view 
 Compare only the observed sizes to distinguish reflow from manual scrolling.
 A reconnect indicator below the link can change the scroll height alone.
 
+Needs you, Workspaces and Live agents use `paneOwner` on visible snapshots.
+Task ownership follows `ownsAgentPane` through merged cleanup. Only the
+planner pane gets the epic label in an adopted workspace. A sibling shell
+keeps its workspace number. Show task status independently of pane requests.
+Use the shared pane navigation to uncover a blocked chat or terminal.
+Workspace rows and details read agent status without mounting extra mirrors.
+
+Live agents filters the urgency-ordered list by shown pane IDs before packing
+tiles. Keep mirrors keyed by pane through reorders. Recover lost row focus
+on the selected pane or the first remaining agent. Reveal the title if a
+selected tile exceeds its viewport.
+
 Live agents uses `useSelectedRowInView` on the desktop sidebar or the
 narrow list above the mirrors. The session selector scrolls with the rows.
 Showing a mirror or shrinking the list keeps a visible selection in view.

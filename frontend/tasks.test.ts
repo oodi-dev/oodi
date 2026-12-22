@@ -44,7 +44,7 @@ import {
   waitingCount,
   waitingSummary,
 } from './src/lib/tasks';
-import { blockedAgentRows, needsYouItems } from './src/lib/needsYou';
+import { blockedAgentRows, needsYouItems, paneOwner } from './src/lib/needsYou';
 import { recentRows } from './src/lib/recent';
 import { createLadder } from './src/lib/ladder';
 import type { EpicView } from './src/generated/protocol';
@@ -247,6 +247,10 @@ test('Needs you counts a merged task once through cleanup without extending chat
   const sessions = [{ windows: [{ panes: [pane] }] }] as SessionSnapshot[];
   expect(needsYouItems([merged], sessions)).toEqual({ tasks: [merged], agents: [], count: 1 });
   expect(pendingTaskAgents(merged, sessions)).toEqual([pane]);
+  const agent = sessions[0].windows[0].panes[0];
+  const ws = workspace({ owner: { task: 1 } });
+  expect(paneOwner(agent, ws, [], [merged]).owner).toBe('T1');
+  expect(paneOwner(agent, ws, [], [{ ...merged, phase: 'done' }]).owner).toBe('W1');
   expect(taskAgentPane([merged], pane.id)).toBe(false);
   expect(taskAgentPane([{ ...merged, phase: 'ready' }], pane.id)).toBe(true);
 });

@@ -206,6 +206,34 @@ try {
     const row = page.locator('[data-workspace-row="1"]');
     await page.goto(`${url}/workspaces/1`);
     await row.getByText('T1', { exact: true }).waitFor();
+    await page.getByText('Task workspaces', { exact: true }).waitFor();
+    const standalone = await rest('POST', '/api/workspaces', { repo, interface: 'none', title: 'Other work' });
+    assert.equal(standalone.status, 200, JSON.stringify(standalone.body));
+    const shell = await until(
+      async () => (await workspace(page, standalone.body.id))?.shell_pane ?? undefined,
+      'no shell',
+    );
+    await page.getByText('Standalone workspaces', { exact: true }).waitFor();
+    const { taskStatus } = await import('./src/lib/tasks');
+    const status = taskStatus((await task(page, 1))!);
+    for (const place of [row, page.locator('[data-workspace-detail="1"]')])
+      await place.getByText(status, { exact: true }).waitFor();
+    const path = `/api/panes/${shell}/agent-status`;
+    assert.equal((await rest('POST', path, { state: 'blocked', message: 'Other question' })).status, 204);
+    await page.locator(`[data-workspace-row="${standalone.body.id}"]`).getByText('Other question').waitFor();
+    await page.goto(`${url}/live`);
+    await page
+      .locator(`[data-agent-row="${shell}"]`)
+      .filter({ hasText: `W${standalone.body.id} ·` })
+      .waitFor();
+    const agent = page.locator(`[data-agent-row="${ws.agent!.pane_id}"]`);
+    await agent.filter({ hasText: 'T1 ·' }).waitFor();
+    await agent.locator('[data-agent-eye]').click();
+    await page
+      .locator(`[data-agent-tile="${ws.agent!.pane_id}"] [data-agent-title]`)
+      .filter({ hasText: 'T1' })
+      .waitFor();
+    assert.equal((await rest('DELETE', path)).status, 204);
     await page.goto(`${url}/tasks/1`);
     await settled(page);
     const detail = page.locator('[data-task-detail="1"]');

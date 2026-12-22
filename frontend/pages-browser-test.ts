@@ -189,7 +189,7 @@ const replaysShown = (page: Page, count: number) =>
     count,
   );
 
-// One by one, as the tiles follow their sessions' order, and the layout depends on it.
+// Start in order to break ties in the urgency groups.
 // In this order, the nine tiles of the kill check are narrow.
 const agentD = await startAgent('agent-d', 160, 45);
 const agentC = await startAgent('agent-c', 90, 24);
@@ -395,6 +395,7 @@ try {
     page.$$eval(selector, (els, attribute) => els.map((el) => el.getAttribute(attribute)!), attribute);
   const rowIds = await ids('[data-agent-row]', 'data-agent-row');
   const tileIds = await ids('[data-agent-tile]', 'data-agent-tile');
+  assert.deepEqual(tileIds, rowIds);
   const selectedTile = () =>
     page.evaluate(
       () => document.querySelector('[data-agent-tile]:has(input:checked)')?.getAttribute('data-agent-tile') ?? null,
@@ -770,7 +771,7 @@ try {
   const resized = await stopWatching(page);
   assert.equal(resized.length, 2, `live resize: ${JSON.stringify(resized)}`);
   // The resized tile grows; its neighbors make room, so the narrowest needn't.
-  const widened = tileIds.indexOf(agents[2].id);
+  const widened = (await ids('[data-agent-tile]', 'data-agent-tile')).indexOf(agents[2].id);
   assert(resized[1][widened].w > resized[0][widened].w, JSON.stringify(resized));
 
   // A new agent is listed, hidden; shown, it joins in one layout change, without a placeholder size.
@@ -1314,7 +1315,48 @@ try {
   assert((await page.request.post(status, { headers, data: { state: 'blocked' } })).ok());
   await page.locator('[data-blocked-agent]').getByText('Waiting for input').waitFor();
   await badge.waitFor();
+  await nav.locator('[data-nav-page="live"]').click();
+  const tempRow = page.locator(`[data-agent-row="${temporaryPane}"]`);
+  await tempRow.waitFor();
+  await tempRow.locator('[data-agent-eye]').click();
+  await tempRow.locator('button:not([aria-pressed])').focus();
+  const mirrorCount = () =>
+    page.evaluate(
+      () => ((window as any).__sockets as WebSocket[]).filter((socket) => socket.url.includes('mirror=1')).length,
+    );
+  await tempRow.locator('[data-agent-eye][aria-pressed="true"]').waitFor();
+  await page.locator(`[data-agent-tile="${temporaryPane}"] [data-agent-mirror]`).waitFor();
+  const beforeReorder = await mirrorCount();
+  const longMessage = 'Describe the next step ' + 'a'.repeat(160);
+  assert((await page.request.post(status, { headers, data: { state: 'waiting', message: longMessage } })).ok());
+  await tempRow.getByText(longMessage).waitFor();
+  await waitForAsync(page, () => !!document.activeElement?.closest('[data-agent-row][data-selected]'));
+  assert.equal(await selectedTile(), temporaryPane);
+  assert.equal(await mirrorCount(), beforeReorder);
+  assert.deepEqual(
+    await ids('[data-agent-tile]', 'data-agent-tile'),
+    await ids('[data-agent-row][data-shown]', 'data-agent-row'),
+  );
+  const original = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 280 });
+  await settled(page);
+  assert(
+    await tempRow.evaluate((el) => {
+      const bounds = el.closest('[data-agent-list]')!.getBoundingClientRect();
+      const eye = el.querySelector('[data-agent-eye]')!.getBoundingClientRect();
+      return (
+        el.getBoundingClientRect().height > bounds.height &&
+        eye.top >= bounds.top - 1 &&
+        eye.bottom <= bounds.bottom + 1
+      );
+    }),
+  );
+  await tempRow.locator('button:not([aria-pressed])').focus();
   assert((await page.request.delete(sessionUrl, { headers })).ok());
+  await tempRow.waitFor({ state: 'detached' });
+  await waitForAsync(page, () => !!document.activeElement?.closest('[data-agent-row][data-selected]'));
+  await page.setViewportSize(original);
+  await needs.click();
   await page.getByRole('heading', { name: 'Nothing needs you' }).waitFor();
   assert.equal(await badge.count(), 0);
   // A window is a place in the frame: no page is selected there, only its Recent row.
