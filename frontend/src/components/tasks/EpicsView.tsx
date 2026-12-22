@@ -180,7 +180,8 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     const { groups, task } = ctx.page;
     const current = ctx.header ?? (task && taskGroup(task));
     const at = groups.findIndex(([group]) => group === current);
-    const next = groups[at + (ctx.header ? by : 0)] ?? groups[at];
+    // A focused empty panel may have gained only folded groups.
+    const next = at < 0 ? groups[0] : (groups[at + (ctx.header ? by : 0)] ?? groups[at]);
     if (next) sectionNamed('tasks')?.querySelector<HTMLElement>(`[data-task-group-toggle="${next[0]}"]`)?.focus();
   };
   const stepTask = (by: 1 | -1) => (ctx: EpicsCtx) => {

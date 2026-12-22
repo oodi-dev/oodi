@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import type { TaskView } from './src/generated/protocol';
 import {
   pageHints,
   expectPageHints,
@@ -461,6 +462,30 @@ try {
       await page.goto(`${url}/tasks`);
       await toggle.waitFor();
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    });
+
+    if (kind === 'epic') await step('live task changes keep epic keyboard targets reachable', async () => {
+      await page.goto(`${url}/epics/${alpha}`);
+      const toggle = detail.locator('[data-task-group-toggle="draft"]');
+      await toggle.waitFor();
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+      // An empty, focused panel receives a group that was previously folded.
+      const tasks = await page.evaluate(async (alpha) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const state = useStore.getState();
+        state.setTasks(state.tasks.filter((t: TaskView) => t.epic !== alpha));
+        return state.tasks as TaskView[];
+      }, alpha);
+      await detail.getByText('No tasks yet', { exact: true }).waitFor();
+      await press('1');
+      assert(await focusMatches(page, '[data-page-section="tasks"]'));
+      await page.evaluate(async (tasks) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setTasks(tasks);
+      }, tasks);
+      await toggle.waitFor();
+      await press('Shift+ArrowDown');
+      assert(await focusMatches(page, '[data-task-group-toggle="draft"]'), 'reach the returning folded group');
       await page.goto(`${url}/epics`);
       await settled(page);
     });
