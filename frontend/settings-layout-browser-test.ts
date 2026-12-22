@@ -17,6 +17,7 @@ import {
   step,
   teamMembers,
   trustStack,
+  waitForAsync,
 } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL!;
@@ -39,6 +40,12 @@ const { Ada } = teamMembers();
 const settingsOf = (page: Page) => page.getByRole('dialog', { name: 'Settings', exact: true });
 const button = (scope: Locator | Page, name: string) => scope.getByRole('button', { name, exact: true });
 const searchOf = (page: Page) => settingsOf(page).getByRole('textbox', { name: 'Search settings' });
+/** Settings lists Account and Members only once the member is known, which can be after the terminal attaches. */
+const memberKnown = (page: Page) =>
+  waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return !!useStore.getState().teamMe;
+  });
 const openSettings = async (page: Page, tab?: 'account') => {
   await page.evaluate(async (tab) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -61,8 +68,9 @@ const expectFocus = (page: Page, want: string) =>
   poll(async () => (await focused(page)) === want, { timeout: 3000, message: `focus never reached ${want}` });
 
 /** Its center takes a press, all of it is on screen, and none of its text is cut. */
-async function expectPressable(target: Locator, what: string) {
-  const problem = await target.evaluate((el) => {
+async function expectPressable(target: Locator, what: string, scroll = false) {
+  const problem = await target.evaluate((el, scroll) => {
+    if (scroll) el.scrollIntoView({ block: 'nearest' });
     const box = el.getBoundingClientRect();
     if (box.left < 0 || box.top < 0 || box.right > innerWidth + 0.5 || box.bottom > innerHeight + 0.5)
       return `off screen at ${JSON.stringify(box)}`;
@@ -79,20 +87,21 @@ async function expectPressable(target: Locator, what: string) {
     const line = el.getClientRects()[0];
     const hit = document.elementFromPoint(line.left + line.width / 2, line.top + line.height / 2);
     return el.contains(hit) ? '' : `covered by ${hit?.outerHTML.slice(0, 120)}`;
-  });
+  }, scroll);
   assert.equal(problem, '', `${what}: ${problem}`);
 }
-/** The same after scrolling to it, for what a short screen can't fit. */
-async function expectReachable(target: Locator, what: string) {
-  await target.evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
-  await expectPressable(target, what);
-}
+/**
+ * The same after scrolling to it, for what a short screen can't fit. In one
+ * call, as Astryx enlarges a touch control's hit area once it is on screen.
+ */
+const expectReachable = (target: Locator, what: string) => expectPressable(target, what, true);
 
 const browser = await launchBrowser(chromium, trustStack());
 const touch = await launchBrowser(webkit);
 try {
   const page = await signInAs(browser, url, Ada);
   page.setDefaultTimeout(10_000);
+  await memberKnown(page);
   const settings = settingsOf(page);
   const search = searchOf(page);
   const alert = page.getByRole('alertdialog');
@@ -308,6 +317,7 @@ try {
   const load = async () => {
     await phone.goto(url, { timeout: 30_000 });
     await phone.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 30_000 });
+    await memberKnown(phone);
     await settled(phone);
   };
   await load();
