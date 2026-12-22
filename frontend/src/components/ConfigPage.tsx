@@ -696,8 +696,8 @@ export function ConfigPage({ config, send, request }: Props) {
   const { copy, isCopied } = useClipboard({ announce: 'Copied' });
   const [query, setQuery] = useState('');
   const searching = query.trim() !== '';
-  const showFile = tab === 'file' && !searching;
   const place = !compact ? 'wide' : searching ? 'search' : browsing ? 'list' : 'section';
+  const showFile = tab === 'file' && !searching && place !== 'list';
   const inSection = place === 'section';
   const openSection = (view: SettingsView) => {
     setQuery('');
@@ -1517,7 +1517,20 @@ export function ConfigPage({ config, send, request }: Props) {
     if (place === 'section') dialogRef.current?.querySelector<HTMLElement>('h2')?.focus();
     else if (place === 'search') searchRef.current?.focus();
     else focusSection();
-  }, [place, tab, focusSection]);
+  }, [place, searching, tab, focusSection]);
+  // Keep the shown section's row in view as it or the list's room changes. Focus may be elsewhere.
+  const navRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const panel = navRef.current;
+    const list = sections.listRef.current;
+    if (place !== 'wide' || searching || !panel || !list) return;
+    const observer = new ResizeObserver(() =>
+      list.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }),
+    );
+    observer.observe(panel);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [place, searching, tab, sections.listRef]);
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const results = SETTINGS_TABS.map((value) => ({
     tab: value,
@@ -1542,7 +1555,14 @@ export function ConfigPage({ config, send, request }: Props) {
     </Text>
   );
   const filePanel = (
-    <VStack gap={4} id="settings-file" role="group" data-tab-panel aria-label={VIEW_LABELS.file} className="h-full">
+    <VStack
+      gap={4}
+      id="settings-file"
+      role="group"
+      data-tab-panel
+      aria-label={VIEW_LABELS.file}
+      className="h-full min-h-fit"
+    >
       <SegmentedControl
         label="Config format"
         size="sm"
@@ -1588,6 +1608,7 @@ export function ConfigPage({ config, send, request }: Props) {
   const matches = new Map((searching ? results : []).map(({ tab, found }) => [tab as SettingsView, found.length]));
   const nav = (
     <LayoutPanel
+      ref={navRef}
       padding={2}
       width={compact ? '100%' : 200}
       hasDivider={!compact}
@@ -1616,7 +1637,7 @@ export function ConfigPage({ config, send, request }: Props) {
               data-tab-value={value}
               tabIndex={compact || value === tab ? 0 : -1}
               size={roomy || compact ? 'md' : 'sm'}
-              className={touch ? 'h-11' : undefined}
+              className={touch ? 'h-11 scroll-my-2' : 'scroll-my-2'}
               isSelected={!searching && value === tab}
               onClick={() => openSection(value)}
               endContent={
@@ -1667,6 +1688,11 @@ export function ConfigPage({ config, send, request }: Props) {
           if (e.key === 'ArrowDown' && (e.target as Element).matches('h2, dialog')) {
             e.preventDefault();
             focusSection();
+          }
+          const row = (e.target as Element).closest<HTMLElement>('[data-tab-value]');
+          if (row && e.key === 'ArrowRight' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+            e.preventDefault();
+            openSection(row.dataset.tabValue as SettingsView);
           }
         } else if (inSection || !cycleTabs(e, shownViews, tab, setTab))
           enterTabPanel(e, (e.target as Element).closest(TABLIST) ? 'ArrowRight' : 'ArrowDown');

@@ -72,7 +72,9 @@ async function expectPressable(target: Locator, what: string) {
       (part) => getComputedStyle(part).overflowX !== 'visible' && part.scrollWidth > part.clientWidth + 1,
     );
     if (cut) return `cuts "${cut.textContent}"`;
-    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    // The first line, as the center of wrapped text can fall between two.
+    const line = el.getClientRects()[0];
+    const hit = document.elementFromPoint(line.left + line.width / 2, line.top + line.height / 2);
     return el.contains(hit) ? '' : `covered by ${hit?.outerHTML.slice(0, 120)}`;
   });
   assert.equal(problem, '', `${what}: ${problem}`);
@@ -149,6 +151,15 @@ try {
     await button(settings, 'Reset shared settings').waitFor();
     assert.equal(await search.inputValue(), '');
     assert.equal(await shown(), 'Config file');
+    // From the config file itself, focus still lands on its row.
+    await search.fill('home manager');
+    await button(settings, 'Open Config file').waitFor();
+    await page.keyboard.press('ArrowDown');
+    await expectFocus(page, 'BUTTON:Open Config file');
+    await page.keyboard.press('Enter');
+    await expectFocus(page, 'BUTTON:Config file');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await shown(), 'Members');
     // Sections stay reachable from the results.
     await search.fill('toolbar');
     await settingsSection(settings, 'Members').click();
@@ -199,6 +210,16 @@ try {
     await expectFocus(page, 'H2:Notifications');
     await page.keyboard.press('Escape');
     await expectFocus(page, 'BUTTON:Notifications');
+    // Right opens the focused row, not the last one shown.
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowRight');
+    await expectFocus(page, 'H2:Key binds');
+    await page.keyboard.press('Escape');
+    await expectFocus(page, 'BUTTON:Key binds');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Space');
+    await expectFocus(page, 'H2:Notifications');
+    await page.keyboard.press('Escape');
     // Typing in a section searches.
     await page.keyboard.press('Enter');
     await expectFocus(page, 'H2:Notifications');
@@ -294,6 +315,22 @@ try {
     await phoneAlert.waitFor({ state: 'hidden' });
   });
 
+  await step('reopening Config file retries a failed preview', async () => {
+    await button(form, 'All settings').tap();
+    let failed = 0;
+    await phone.route('**/api/config/preview', (route) => (failed++, route.fulfill({ status: 500, body: 'No preview' })), {
+      times: 1,
+    });
+    await tapSection('Config file');
+    const failure = form.getByRole('group', { name: 'Config file', exact: true }).getByText('No preview');
+    await failure.waitFor();
+    assert.equal(failed, 1);
+    await button(form, 'All settings').tap();
+    await settingsSection(form, 'Config file').tap();
+    await failure.waitFor({ state: 'hidden' });
+    await button(form, 'Copy TOML').and(form.locator(':enabled')).waitFor();
+  });
+
   await step('a failed mixed save keeps focus and both drafts', async () => {
     await tapSection('General');
     const draft = await preview(phone);
@@ -337,6 +374,15 @@ try {
       await tapSection('Config file');
       await expectReachable(button(form, 'Reset shared settings'), 'Reset' + at);
       await expectReachable(button(form, 'Save to browser and config.toml'), 'Save' + at);
+      const note = form.getByText(/Save writes/);
+      const generated = await form.getByRole('textbox', { name: 'Generated TOML' }).boundingBox();
+      assert(generated!.height >= 100, `the preview is ${generated!.height}px tall` + at);
+      // On short screens the note scrolls with the preview.
+      if (height <= 500) {
+        const gap = (await note.boundingBox())!.y - generated!.y - generated!.height;
+        assert(gap >= 0, `the note overlaps the preview by ${-gap}px` + at);
+      }
+      await expectReachable(note, 'the note' + at);
       await tapSection('Account');
       await expectReachable(button(form, 'Save'), 'the profile’s Save' + at);
       await button(form, 'Close').tap();
@@ -368,6 +414,45 @@ try {
     console.log('Focus after closing on touch', await focused(phone), await phone.evaluate(() => (window as any).focusLog));
     assert.equal(await preview(phone), undefined);
     await command(page, { type: 'reset_config' });
+  });
+
+  await step('a short touch window keeps the shown section in view', async () => {
+    await resize(1024, 560);
+    await phone.reload();
+    await phone.getByLabel('Terminal').first().waitFor({ state: 'attached' });
+    await settled(phone);
+    const inView = async (name: string, when: string) => {
+      const row = settingsSection(form, name, true);
+      await row.waitFor();
+      await settled(phone);
+      await expectPressable(row, `${name} ${when}`);
+    };
+    await openSettings(phone, 'account');
+    await inView('Account', 'on opening');
+    await button(form, 'Close').tap();
+    await form.waitFor({ state: 'hidden' });
+    await openSettings(phone);
+    await expectFocus(phone, 'H2:Settings');
+    await phone.keyboard.press('Shift+Tab');
+    await inView('Config file', 'after Shift+Tab');
+    await expectFocus(phone, 'H2:Settings');
+    await phone.keyboard.press('Tab');
+    await inView('General', 'after Tab');
+    await form.getByRole('switch', { name: 'VS Code keys' }).tap();
+    const save = button(form, 'Save to config.toml');
+    chmodSync(configFile, 0o444);
+    try {
+      await save.focus();
+      await phone.keyboard.press('Enter');
+      await form.locator('.astryx-toast').first().waitFor();
+      await inView('Config file', 'after a failed save and its notification');
+      assert(await hasFocus(save));
+    } finally {
+      chmodSync(configFile, 0o644);
+    }
+    await button(form, 'Close').first().tap();
+    await button(phoneAlert, 'Discard changes').tap();
+    await form.waitFor({ state: 'hidden' });
   });
 
   await step('system details stack on phones without breaking words', async () => {
