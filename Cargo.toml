@@ -4,6 +4,10 @@ version = "0.0.261"
 edition = "2021"
 publish = false
 
+[features]
+# Only for frontend/browser-test-backend.ts: embed assets in debug builds, too.
+browser-test = ["rust-embed/debug-embed"]
+
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
 shlex = "2.0"

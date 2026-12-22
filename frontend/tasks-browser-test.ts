@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { pageHints, command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, launchBrowser, poll, pressKey, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { pageHints, command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, launchBrowser, poll, pressKey, settled, step, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -768,7 +768,7 @@ try {
   pty.ws.close();
 
   const cli = (args: string[], input?: string) =>
-    spawnSync(path.join(import.meta.dir, '..', 'target', 'debug', 'oodi'), ['task', ...args], {
+    spawnSync(testBinary(), ['task', ...args], {
       cwd: parent,
       env: { ...process.env, OODI_API_URL: process.env.OODI_TEST_BACKEND_URL },
       encoding: 'utf8',

@@ -26,7 +26,7 @@ mkdirSync(out, { recursive: true });
 const only = (process.env.DOCS_SHOTS ?? '').split(',').filter(Boolean);
 
 const { repo, router, site } = createPlayground();
-const oodi = stackCli(root, configHome, token);
+const oodi = stackCli(configHome, token);
 
 // rust-analyzer needs the standard library's sources, which a toolchain
 // without `rust-src` lacks: point RUST_SRC_PATH at them.

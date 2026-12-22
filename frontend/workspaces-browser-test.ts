@@ -6,7 +6,7 @@ import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, rea
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, hasFocus, launchBrowser, poll, pressKey, settled, step, tabToIn, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, hasFocus, launchBrowser, poll, pressKey, settled, step, tabToIn, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
 import type { ServerInfo, SessionSnapshot, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL;
@@ -74,8 +74,7 @@ async function stackInfo() {
   assert.equal(realpathSync(info.config_file!), realpathSync(path.join(stack, 'config/oodi/config.toml')));
   assert.equal(realpathSync(path.dirname(info.state_file!)), realpathSync(path.join(stack, 'state/oodi')));
   assert.equal(path.basename(info.state_file!), 'state.json');
-  const target = path.resolve(import.meta.dir, '..', process.env.CARGO_TARGET_DIR ?? 'target');
-  assert.equal(realpathSync(info.executable!), realpathSync(path.join(target, 'debug/oodi')));
+  assert.equal(realpathSync(info.executable!), realpathSync(testBinary()));
   assert.equal((await rest('GET', '/api/info')).body.instance, info.instance);
   return info;
 }

@@ -2009,6 +2009,20 @@ mod pane_notification_tests {
         assert_eq!(event["pane_id"], pane.to_string());
     }
 
+    #[test]
+    fn test_assets_stay_in_their_folder() {
+        let root = std::env::temp_dir().join(format!("oodi-assets-{}", Uuid::new_v4()));
+        let dir = root.join("ui");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("index.html"), "ui").unwrap();
+        std::fs::write(root.join("secret"), "no").unwrap();
+        assert_eq!(&*asset_in(&dir, "index.html").unwrap().data, b"ui");
+        for path in ["", "missing", "../secret", "/etc/hosts"] {
+            assert!(asset_in(&dir, path).is_none(), "{path}");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[tokio::test]
     async fn assets_are_cached_and_compressed() {
         use axum::http::Request;
@@ -3752,11 +3766,31 @@ fn asset_compression() -> tower_http::compression::CompressionLayer<
 /// Vite content-hashes everything under `assets/`. Behind auth, so `private`.
 const IMMUTABLE: &str = "private, max-age=31536000, immutable";
 
+/// An embedded frontend file. Browser tests share backends without a frontend,
+/// where `OODI_TEST_ASSETS` names a folder to serve instead.
+fn asset(path: &str) -> Option<rust_embed::EmbeddedFile> {
+    #[cfg(feature = "browser-test")]
+    if let Some(dir) = std::env::var_os("OODI_TEST_ASSETS") {
+        return asset_in(dir.as_ref(), path);
+    }
+    Assets::get(path)
+}
+
+#[cfg(any(test, feature = "browser-test"))]
+fn asset_in(dir: &std::path::Path, path: &str) -> Option<rust_embed::EmbeddedFile> {
+    let dir = dir.canonicalize().ok()?;
+    let file = dir.join(path).canonicalize().ok()?;
+    if !file.starts_with(&dir) {
+        return None;
+    }
+    rust_embed::utils::read_file_from_fs(&file).ok()
+}
+
 fn serve(path: &str, headers: &HeaderMap) -> Response {
-    let (path, file) = match Assets::get(path) {
+    let (path, file) = match asset(path) {
         Some(file) => (path, file),
         // Fall back to index.html for client-side routing
-        None => match Assets::get("index.html") {
+        None => match asset("index.html") {
             Some(file) => ("index.html", file),
             None => return StatusCode::NOT_FOUND.into_response(),
         },

@@ -12,8 +12,9 @@ just test-browser-files --jobs 1 phone-views-browser-test.ts mobile-browser-test
 ```
 
 Run the affected isolated browser files together on **both** paths. The
-harness may still compile a debug backend. Run any specialized suites that
-apply. Batch fixes before reporting a task step.
+harness compiles a debug backend only if it has none to
+[reuse](#shared-backend). Run any specialized suites that apply. Batch fixes
+before reporting a task step.
 
 Use the current PR target for review or CI fixes, even if only the last
 commit touches the UI. For a PR retargeted to `release`, fetch that branch
@@ -85,7 +86,7 @@ reconnect/replay, config updates, correlated command errors, and multiple viewer
 followed by upgrade, Astryx interaction, theme, Git, and mobile (WebKit) checks
 (`just test-nvim-browser` covers the Neovim surface, `just test-fish-browser` the fish integration; `just test-shader-browser`,
 run on demand, the shader wallpapers). `frontend/browser-test-stack.ts`
-gives each file a fresh stack (debug backend and Vite on free ports, a random token,
+gives each file a fresh stack (a [shared debug backend build](#shared-backend) and Vite on free ports, a random token,
 `/bin/sh`, temporary XDG and Git config), so a running `just dev`, user config, and
 repo state don't affect it; failures keep the stack logs (CI uploads them).
 The harness checks ports on both IPv4 and IPv6 loopback when available.
@@ -141,6 +142,68 @@ Use `waitForAsync` (`browser-test-utils.ts`) for async page predicates.
 `page.waitForFunction` treats a returned Promise as truthy and doesn't wait.
 `just test-browser-surface`, also on demand, covers the browser surface and needs Chrome or Chromium.
 `just test-frontend` runs the frontend unit tests (`bun test`, the LaTeX detector and theme mapping).
+
+## Shared backend
+
+`frontend/browser-test-backend.ts` builds the stacks' debug backend once per
+set of backend inputs and shares it between the repository's worktrees.
+Frontend, browser test and docs edits reuse it without running Cargo. Each
+stack still has its own server process, state, ports and Vite, which serves
+the current worktree. The run's first line says what happened:
+
+```
+Backend 106f370f6cd4: reused, no Cargo build (1.3s)
+Backend 106f370f6cd4: built and cached (35.9s)
+Backend cache: RUSTC_WRAPPER is set. Building in this worktree instead.
+```
+
+To rebuild and replace the cached backend, pass `--fresh-backend` or set
+`OODI_TEST_FRESH_BACKEND=1` for recipes without arguments:
+
+```sh
+just test-browser-files --fresh-backend tasks-browser-test.ts
+```
+
+It recompiles the `oodi` crate. Run `cargo clean` first to recompile its
+dependencies too.
+
+- **Key.** The contents of `INPUTS` (tracked and untracked files, not ignored
+  ones), rustc, Cargo, C compiler and SDK versions, target, features, the
+  user's Cargo config and the environment variables that can change a build.
+  Variables the harness doesn't know never reach that build. The worktree,
+  branch, commit, target directory and job count don't matter. The build runs
+  on a snapshot of those files, so an `include_str!` of anything else fails
+  there and falls back. Add new inputs to `INPUTS`. `browser-test-backend.test.ts`
+  compares the list with the `include` macros and embedded folders in `src`.
+- **Assets.** A normal debug build reads embedded folders from its worktree at
+  run time. The snapshot build enables the `browser-test` Cargo feature, so the
+  binary embeds them and needs no worktree. It has a placeholder instead of
+  `frontend/dist`. A
+  test that loads the UI from a backend rather than Vite needs a
+  `// browser-test-stack: built-ui` line. The harness then runs `vite build`
+  for this worktree, and the test passes `OODI_TEST_ASSETS` to the server it
+  starts. Only `browser-test` builds read that variable.
+- **Binary.** Tests run the CLI with `testBinary()` (`browser-test-utils.ts`),
+  never `target/debug/oodi`, which may be missing or stale. Each run copies the
+  entry to its own directory and checks size and SHA-256, so evicting or
+  replacing an entry can't affect a running stack.
+- **Cache.** Entries are in `oodi-browser-test` in the repository's common Git
+  directory (`git rev-parse --git-common-dir`), private to the user and about
+  200 MB each. An entry appears by rename once its binary and manifest are
+  complete and it has run once. Damaged ones and any that no longer run are
+  replaced. The last eight used within two weeks stay. Deleting the folder is safe.
+- **Builds.** A miss compiles in `oodi-browser-test` under the worktree's Cargo
+  build directory. It reuses the dependencies compiled there. The feature
+  keeps `oodi` itself apart, so ordinary Cargo commands stay up to date and
+  `target/debug/oodi` is left alone. Runs that need the same backend wait for one
+  build, others go ahead unless they share a target directory. The locks end
+  with their process. If inputs change during a build, the harness checks
+  again before testing.
+- **Fallback.** CI, a compiler wrapper, a `.cargo/config.toml` in or above the
+  worktree, user Cargo config with `[patch]`, `[source]` or other settings that
+  reach files outside the key, local crates in `Cargo.lock`, and a failed
+  snapshot build get a plain `cargo build` in the worktree, honoring its Cargo
+  target directory. CI jobs never share backends.
 
 ## Workspace restarts
 

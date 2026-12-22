@@ -13,6 +13,12 @@ import {
 } from 'playwright';
 import type { ProviderChange } from './test-sso-provider';
 
+/** The backend under test, for running its CLI or another server. */
+export function testBinary() {
+  assert(process.env.OODI_TEST_BINARY, 'OODI_TEST_BINARY is required (run through browser-test-stack.ts)');
+  return process.env.OODI_TEST_BINARY;
+}
+
 /** Open an MCP session and read JSON results, with auth per request. */
 export async function mcpClient(url: string, auth: Record<string, string>) {
   let session: string | null = null;

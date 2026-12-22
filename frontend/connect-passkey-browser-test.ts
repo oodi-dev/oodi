@@ -2,6 +2,7 @@
 // virtual authenticator. Starts its own backend and a fake sign-up service,
 // which registers `localhost` (no relay; the hidden --connect-listen listener
 // stands in for the tunnel).
+// browser-test-stack: built-ui
 import { checkPasskeyReadiness } from './passkey-readiness-checks';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -10,10 +11,10 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { CDPSession, Page } from 'playwright';
-import { launchBrowser, poll } from './browser-test-utils';
+import { launchBrowser, poll, testBinary } from './browser-test-utils';
 
-const root = path.dirname(import.meta.dir);
-const binary = path.resolve(root, process.env.CARGO_TARGET_DIR ?? 'target', 'debug', 'oodi');
+const binary = testBinary();
+const assets = process.env.OODI_TEST_ASSETS;
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -86,6 +87,7 @@ try {
       env: {
         ...env,
         OODI_AUTH_TOKEN: token,
+        ...(assets ? { OODI_TEST_ASSETS: assets } : {}),
         OODI_CONNECT_SERVICE: `http://127.0.0.1:${service.port}`,
         OODI_CONNECT_ACME: 'none',
       },

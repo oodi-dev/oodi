@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { testBinary } from './browser-test-utils';
 
 export function createPlayground() {
   const temp = process.platform === 'win32' ? tmpdir() : '/tmp';
@@ -193,9 +194,9 @@ where $\epsilon \sim U(0, 0.25)$. The expected total wait is
 }
 
 /** The oodi CLI against the stack's server, found through its state directory. */
-export function stackCli(root: string, configHome: string, token: string) {
+export function stackCli(configHome: string, token: string) {
   return (...args: string[]) =>
-    execFileSync(path.join(root, 'target', 'debug', 'oodi'), args, {
+    execFileSync(testBinary(), args, {
       encoding: 'utf8',
       env: {
         // Not this terminal's own server, if it runs in an oodi pane.

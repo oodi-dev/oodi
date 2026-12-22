@@ -36,6 +36,9 @@ See [persistence](sessions.md#sqlite) for imports and schema changes.
 `server.rs` uses `rust_embed` to compile `frontend/dist` into the binary at
 build time. The binary serves the frontend from memory, so it works from any
 working directory — no runtime dependency on the `frontend/dist` folder.
+Debug builds read the folder of the worktree that built them at run time
+instead. Browser tests [share backends](testing.md#shared-backend) that embed
+everything but the UI.
 Vite's content-hashed `assets/` are served `immutable`; other files `no-cache`
 with an ETag. Only these routes are compressed (gzip, Brotli; not woff2), since
 compressing streamed responses would hold them back.

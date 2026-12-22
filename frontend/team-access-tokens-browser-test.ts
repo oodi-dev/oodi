@@ -10,13 +10,13 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { command, launchBrowser, poll, signInAs, step, teamMembers } from './browser-test-utils';
+import { command, launchBrowser, poll, signInAs, step, teamMembers, testBinary } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const server = process.env.OODI_TEST_BACKEND_URL;
 assert(server, 'OODI_TEST_BACKEND_URL is required');
 const { Ada, Bob } = teamMembers();
-const oodi = path.resolve(import.meta.dirname, '../target/debug/oodi');
+const oodi = testBinary();
 // "Their own machine": another home and directory, and a local oodi's pane.
 const laptop = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-laptop-')));
 mkdirSync(path.join(laptop, 'src'));

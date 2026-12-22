@@ -10,7 +10,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { launchBrowser, mcpClient, poll, signInAs, step, teamMembers } from './browser-test-utils';
+import { launchBrowser, mcpClient, poll, signInAs, step, teamMembers, testBinary } from './browser-test-utils';
 import type { AgentLimits } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -105,7 +105,7 @@ try {
 
   await step('the CLI distinguishes no readings from failed authentication', () => {
     const cli = (token: string) =>
-      spawnSync(path.resolve(import.meta.dir, '..', process.env.CARGO_TARGET_DIR ?? 'target', 'debug', 'oodi'), ['agent-limits'], {
+      spawnSync(testBinary(), ['agent-limits'], {
         // Not as the pane running the tests.
         env: {
           ...process.env,
