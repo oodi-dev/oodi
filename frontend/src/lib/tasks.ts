@@ -1086,9 +1086,9 @@ export function matchesTaskFilter(task: Task, workspace: Workspace | null, query
   return words.every((word) => {
     const number = /^t?(\d+)$/.exec(word);
     if (number && task.id === Number(number[1])) return true;
-    // E3: its epic.
+    // E3: only its epic, not an "e3" in the text, so an epic's Needs you count matches the list it opens.
     const epic = /^e(\d+)$/.exec(word);
-    if (epic && task.epic === Number(epic[1])) return true;
+    if (epic) return task.epic === Number(epic[1]);
     return text.includes(word);
   });
 }

@@ -657,8 +657,7 @@ try {
     const agentState = (await paneChip.getAttribute('data-epic-chip-agent'))!;
     const shapes = { blocked: 'attention', working: 'working', waiting: 'pending', done: 'done', idle: 'done' };
     await paneChip.locator(`[data-state-shape="${shapes[agentState as keyof typeof shapes]}"]`).waitFor();
-    // One that has none says so.
-    await page1.locator(`[data-task-row="${draftId}"] [data-epic-chips="none"]`).getByText('no workspace yet').waitFor();
+    assert.equal(await page1.locator(`[data-task-row="${draftId}"] [data-epic-chips]`).count(), 0);
 
     // The selected task's panes show whether or not its section has focus, so one click on a chip below lands.
     await page.locator('[data-pages-view]').focus();

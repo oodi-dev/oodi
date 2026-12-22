@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import {
   Layout,
   LayoutContent,
@@ -50,6 +50,7 @@ import { useSelectedRowInView } from '../hooks/useSelectedRowInView';
 import { PageKeysContext, usePageKeys, type PageKeysHost, type ShownPageKeys } from '../hooks/usePageKeys';
 import clsx from 'clsx';
 import { focusSection, sectionOf, type PageHint, type PageKeyTable } from '../lib/pageKeys';
+import { findFocusTarget, type FocusTarget, type PageReturn, type TaskQuery } from '../lib/pageReturn';
 import { layerTakesEscape } from '../lib/layerEscape';
 import { AgentBroadcastDialog, type BroadcastTarget } from './AgentBroadcastDialog';
 import { NewDialog } from './tasks/NewDialog';
@@ -575,8 +576,32 @@ export function PagesView({ route, send, request }: Props) {
   }, [focusDialog]);
   const pressHint = usePressHint(dialogRef, beforePress);
   // The header shows these on the Tasks and Needs you pages.
-  const [tasksLayout, setTasksLayout] = useTasksLayout();
-  const [taskFilter, setTaskFilter] = useState('');
+  const [storedLayout, setStoredLayout] = useTasksLayout();
+  const [taskQuery, setTaskQuery] = useState<TaskQuery>({ text: '', linkFolds: null });
+  // A link's list (`/needs-you?filter=E3`) shows every match, whatever the timeline's day or the folds hide.
+  const linkFolds = view === 'needs-you' ? taskQuery.linkFolds : null;
+  const tasksLayout = linkFolds ? 'list' : storedLayout;
+  const { key: locationKey, pathname, search } = useLocation();
+  const linkedFilter = open ? new URLSearchParams(search).get('filter') : null;
+  // Pages left through a reference, by history entry; Back restores them.
+  const returns = useRef(new Map<string, { query: TaskQuery; state: PageReturn; focus: FocusTarget }>());
+  const wentBack = useNavigationType() === 'POP';
+  const restored = open && wentBack ? returns.current.get(locationKey) : undefined;
+  const leaving = useRef({ key: locationKey, query: taskQuery, state: {} as PageReturn, restored });
+  leaving.current = { ...leaving.current, key: locationKey, query: taskQuery, restored };
+  useLayoutEffect(() => {
+    if (restored) setTaskQuery(restored.query);
+    else if (linkedFilter !== null) setTaskQuery({ text: linkedFilter, linkFolds: new Set() });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, locationKey]);
+  /** Once the filter or layout is the user's, the address no longer names it. */
+  const setOwnQuery = (text: string) => {
+    setTaskQuery({ text, linkFolds: null });
+    if (linkedFilter !== null) navigate(pathname, { replace: true });
+  };
+  const setTaskFilter = (text: string) => {
+    if (text !== taskQuery.text) setOwnQuery(text);
+  };
   // The shown page's key table (`usePageKeys`), while it has one.
   const [pageKeys, setPageKeys] = useState<ShownPageKeys | null>(null);
   // The New dialog, while it's open; leaving the view closes it.
@@ -665,6 +690,20 @@ export function PagesView({ route, send, request }: Props) {
     const id = requestAnimationFrame(refocus);
     return () => cancelAnimationFrame(id);
   }, [open, view, taskId, epicId, workspaceId]);
+
+  // Back to a page left through a reference returns to that link, or its row.
+  useEffect(() => {
+    if (!restored) return;
+    // The restored query's rows render first.
+    const id = requestAnimationFrame(() => {
+      returns.current.delete(locationKey);
+      const target = dialogRef.current && findFocusTarget(dialogRef.current, restored.focus);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locationKey]);
 
   // Swapping inline actions and the compact menu can remove the focused control without a React blur.
   const tileFocus = useRef<Element | null>(null);
@@ -827,7 +866,8 @@ export function PagesView({ route, send, request }: Props) {
   );
 
   const changeTasksLayout = (layout: TasksLayout) => {
-    setTasksLayout(layout);
+    setStoredLayout(layout);
+    if (linkFolds) setOwnQuery(taskQuery.text);
     // The timeline shows all tasks until one is chosen.
     if (layout === 'timeline') selectTask(null);
   };
@@ -1030,6 +1070,14 @@ export function PagesView({ route, send, request }: Props) {
         navigate(pageNavPath(next));
       },
       focusView: () => dialogRef.current?.focus(),
+      remember: (focus, state) => {
+        const { key, query, state: kept } = leaving.current;
+        returns.current.set(key, { query, state: state ?? kept, focus });
+      },
+      keep: (state) => {
+        leaving.current.state = state;
+      },
+      restored: () => leaving.current.restored?.state,
     }),
     [view, navigate],
   );
@@ -1564,7 +1612,7 @@ export function PagesView({ route, send, request }: Props) {
         <>
           <TasksFilter
             needsYou={view === 'needs-you'}
-            filter={taskFilter}
+            filter={taskQuery.text}
             onChange={setTaskFilter}
             className={navDrawer ? 'max-w-md min-w-0 flex-1' : barCompact ? 'w-44 flex-none' : 'w-64 flex-none'}
           />
@@ -1716,8 +1764,10 @@ export function PagesView({ route, send, request }: Props) {
                     layout={tasksLayout}
                     onLayoutChange={changeTasksLayout}
                     onNew={create}
-                    filter={taskFilter}
+                    filter={taskQuery.text}
                     onFilterChange={setTaskFilter}
+                    linkFolds={linkFolds}
+                    onLinkFoldsChange={(folds) => setTaskQuery((query) => ({ ...query, linkFolds: folds }))}
                     needsYou={view === 'needs-you'}
                   />
                 </VStack>

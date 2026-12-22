@@ -60,7 +60,9 @@ task in any open epic; it starts with the epic whose page you opened it
 from.
 
 The Tasks page lists tasks with an `E3` badge for their epic, which opens the
-epic on the Epics page, and its filter matches `E3` too.
+epic on the Epics page, and its filter matches `E3` too. When an epic in the
+list needs you, its count opens **Needs you** with just its tasks and its
+planner's request. Your browser's Back returns to the list as you left it.
 
 Select an epic to show its page (`/epics/3`):
 
@@ -131,6 +133,7 @@ In the list:
 | --- | --- |
 | `Up`/`Down`, `j`/`k` | Select an epic |
 | `Enter` | Open the selected epic |
+| `Left`/`Right` | Move between the epic and its **needs you** count; `Enter` follows it |
 | `n` | New epic |
 | `/` | Filter the list |
 | `Down`, `Enter`, `Tab` in the filter | Go to the matching epics, keeping the filter |

@@ -23,6 +23,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Open a task from its workspace's row, and an epic from its planner's. An
+  epic's **needs you** count opens **Needs you** with its tasks and planner
+  request. Browser Back returns to the same filter and row
+  ([T323](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A323-linked-references)).
 - **Tasks** replaces the dots with started and unfinished counts, such as
   `3/12`, in the sidebar and phone drawer. When the sidebar is collapsed,
   the counts appear under the icon. The tooltip breaks down started tasks

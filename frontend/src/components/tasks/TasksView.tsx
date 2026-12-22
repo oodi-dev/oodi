@@ -108,7 +108,15 @@ import { DependencyList, DependencyPicker } from './DependencyPicker';
 import { STAGE_ICONS } from './stageIcons';
 import { TaskTimeline, TaskTimelineRow, useTimeMode, type TimelineKeys, type TimelineNav } from './TaskTimeline';
 import { usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
-import { controlStep, focusSection, sectionStep, type PageKeyTable } from '../../lib/pageKeys';
+import {
+  controlStep,
+  focusedRow,
+  focusSection,
+  REFERENCE,
+  referenceKeys,
+  sectionStep,
+  type PageKeyTable,
+} from '../../lib/pageKeys';
 import {
   additionalRequests,
   attentionDescription,
@@ -130,7 +138,7 @@ import { taskSegments, type Segment, type TimeMode } from '../../lib/taskTimelin
 import { FORGES, changeRef } from '../ForgeBadge';
 import { TaskAgent } from './TaskAgent';
 import { AgentSplit } from './AgentSplit';
-import { EpicBadge } from './EpicBadge';
+import { EpicBadge, useRemember } from './References';
 import { blockedAgentRows, needsYouItems } from '../../lib/needsYou';
 import { BlockedAgents } from './BlockedAgents';
 import { TaskGroups, useFoldedGroups } from './TaskGroups';
@@ -169,6 +177,9 @@ interface Props {
   /** The text filter; wider screens edit it in the location bar or the page's header (`TasksFilter`). */
   filter: string;
   onFilterChange: (filter: string) => void;
+  /** The folds of a list a link opened, in place of the remembered ones. */
+  linkFolds?: ReadonlySet<TaskGroup> | null;
+  onLinkFoldsChange: (folds: ReadonlySet<TaskGroup>) => void;
   /** Include tasks needing attention and blocked agents outside tasks. */
   needsYou?: boolean;
 }
@@ -329,6 +340,8 @@ interface TasksCtx {
   section: string | null;
   /** The detail's agent (terminal or chat) has focus: its keys and their hints stay out, keeping the footer's size. */
   inAgent: boolean;
+  /** A link in a row has focus. */
+  inReference: boolean;
   /** The filter field has focus. */
   inFilter: boolean;
   filtering: boolean;
@@ -404,8 +417,11 @@ export function TasksView({
   onNew,
   filter,
   onFilterChange: setFilter,
+  linkFolds,
+  onLinkFoldsChange,
   needsYou = false,
 }: Props) {
+  const host = usePageKeysHost();
   const stored = useStore((s) => s.tasks);
   const profiles = useStore((s) => s.taskProfiles);
   // Drafts with their profiles' settings, as they would start.
@@ -426,7 +442,9 @@ export function TasksView({
   const [timelineNav, setTimelineNav] = useState<TimelineNav | null>(null);
   const [timeMode, setTimeMode] = useTimeMode('all', 'active');
   const timeline = layout === 'timeline';
-  const [folded, setFolded] = useFoldedGroups('oodi.tasks.folded');
+  const [storedFolds, setStoredFolds] = useFoldedGroups('oodi.tasks.folded');
+  const folded = linkFolds ?? storedFolds;
+  const setFolded = linkFolds ? onLinkFoldsChange : setStoredFolds;
   const memberNames = useStore((s) => s.memberNames);
   const inbox = useMemo(() => (needsYou ? needsYouItems(tasks, allSessions) : null), [needsYou, tasks, allSessions]);
   const listed = inbox?.tasks ?? tasks;
@@ -505,7 +523,8 @@ export function TasksView({
   const showDetail = timeline ? !!selected : !showList || (!narrow && (!!selected || (!needsYou && shown.length > 0)));
   const nav = showTimeline && shown.length > 0 ? timelineNav : null;
   // Narrow screens show the list without a selection: a cursor marks the row keys act on.
-  const [cursorId, setCursorId] = useState<number | null>(null);
+  const [cursorId, setCursorId] = useState<number | null>(() => host?.restored()?.cursor ?? null);
+  useEffect(() => host?.keep({ cursor: cursorId }));
   const cursor = narrow && showList && !selected ? visible.find((task) => task.id === cursorId) : undefined;
   // What the page's keys act on.
   const current = selected ?? cursor;
@@ -513,9 +532,9 @@ export function TasksView({
   const selectedGroup = current ? groupOf.get(current.id) : undefined;
   const foldedSelection = selectedGroup && folded.has(selectedGroup) ? selectedGroup : null;
 
-  const host = usePageKeysHost();
   const rootRef = useRef<HTMLDivElement>(null);
   const [inAgent, setInAgent] = useState(false);
+  const [inReference, setInReference] = useState(false);
   // The task whose list or timeline row has focus, and the group whose header has it.
   const [rowAt, setRowAt] = useState<number | null>(null);
   const [headerAt, setHeaderAt] = useState<TaskGroup | null>(null);
@@ -534,6 +553,7 @@ export function TasksView({
       if (el?.closest('dialog, [role="dialog"], [role="alertdialog"]')) return;
       setSection(inside ? (el.closest('[data-page-section]')?.getAttribute('data-page-section') ?? null) : null);
       setInAgent(inside && !!el.closest('[data-task-agent]'));
+      setInReference(inside && !!el.closest(REFERENCE));
       setInFilter(!!el?.closest(PAGE_FILTERS));
       blockedFocus.current = inside
         ? (el.closest<HTMLElement>('[data-blocked-agent]')?.dataset.blockedAgent ?? null)
@@ -552,6 +572,7 @@ export function TasksView({
       setSection(null);
       setInFilter(false);
       setInAgent(false);
+      setInReference(false);
       setRowAt(null);
       setHeaderAt(null);
       // Left for nothing, rather than removed.
@@ -670,7 +691,9 @@ export function TasksView({
     canShowMore && !!task && task === finishedShown[finishedShown.length - 1];
   const step = (by: 1 | -1) => () => {
     const rows = rowButtons();
-    const at = rows.indexOf(document.activeElement as HTMLElement);
+    const active = document.activeElement;
+    const timelineRow = active?.closest('[data-timeline-row]')?.querySelector('[data-timeline-row-button]');
+    const at = rows.indexOf((timelineRow ?? active) as HTMLElement);
     if (showTimeline || at >= 0) {
       if (!showTimeline && at === 0 && by < 0) return moveTo(visible[visible.length - 1]);
       const next = at < 0 ? rows[by > 0 ? 0 : rows.length - 1] : rows[at + by];
@@ -678,7 +701,8 @@ export function TasksView({
       next?.scrollIntoView({ block: 'nearest' });
       return;
     }
-    const index = current ? ordered.indexOf(current) : -1;
+    const from = ordered.find((task) => task.id === focusedRow('data-task-row')) ?? current;
+    const index = from ? ordered.indexOf(from) : -1;
     let next: Task | undefined;
     if (index < 0) next = visible[by > 0 ? 0 : visible.length - 1];
     else
@@ -886,6 +910,7 @@ export function TasksView({
     section,
     inFilter,
     inAgent,
+    inReference,
     filtering,
     narrow,
     timeline,
@@ -1017,14 +1042,22 @@ export function TasksView({
         if (blockedFocus.current) onGoToPane(blockedFocus.current);
       },
     },
+    ...referenceKeys<TasksCtx>((ctx) => {
+      const id = ctx.section === 'list' && !ctx.headerAt ? (ctx.rowAt ?? current?.id) : undefined;
+      return id === undefined ? null : (sectionNamed('list')?.querySelector(`[data-task-row="${id}"]`) ?? null);
+    }),
     {
       action: 'task-open',
       keys: ['enter'],
       label: 'open',
       // A focused row opens its own task; in the detail, a focused control activates itself.
       when: (ctx) =>
-        ctx.rowAt !== null ||
-        (ctx.showList && !!ctx.selected && (ctx.section === 'list' || ctx.section === null) && ctx.headerAt === null),
+        !ctx.inReference &&
+        (ctx.rowAt !== null ||
+          (ctx.showList &&
+            !!ctx.selected &&
+            (ctx.section === 'list' || ctx.section === null) &&
+            ctx.headerAt === null)),
       run: (ctx, e) => {
         const target = (e?.target as Element | undefined) ?? document.activeElement;
         const row = target?.closest('[data-task-row], [data-timeline-row]');
@@ -1840,6 +1873,7 @@ export function TaskListRow({
   onSelect,
   pageEpic,
   chips,
+  windowNames,
   ...data
 }: {
   task: Task;
@@ -1851,11 +1885,15 @@ export function TaskListRow({
   pageEpic?: number;
   /** What runs under it (the epic page's chips), beside the name; on a line of its own below 768px or in a narrow row. */
   chips?: ReactNode;
+  /** The windows its chips name. */
+  windowNames?: (string | undefined)[];
   /** Attributes for the row, such as its key table action. */
   [key: `data-${string}`]: string | boolean | undefined;
 }) {
   const animate = useAnimate(task);
   const workspace = useTaskWorkspace(task);
+  const repo = workspace?.repo_name ?? task.repo_name ?? task.repo;
+  const inChip = !!workspace?.branch && windowNames?.includes(`${repo}:${workspace.branch}`);
   const stage = currentStage(task);
   const waiting = waitingSummary(task, tasks);
   const blocks = dependents(task, tasks);
@@ -1909,15 +1947,17 @@ export function TaskListRow({
               Blocks {taskRefs(blocks.map((t) => t.id))}
             </Text>
           )}
-          <Text type="supporting" maxLines={1} className="btm-mono">
-            {workspace?.repo_name ?? task.repo_name ?? task.repo}
-            {workspace?.branch && (
-              <Text type="inherit" color="secondary">
-                {' '}
-                {workspace.branch}
-              </Text>
-            )}
-          </Text>
+          {!inChip && (
+            <Text type="supporting" maxLines={1} className="btm-mono">
+              {repo}
+              {workspace?.branch && (
+                <Text type="inherit" color="secondary">
+                  {' '}
+                  {workspace.branch}
+                </Text>
+              )}
+            </Text>
+          )}
         </VStack>
       }
       // A container: below 768px, or in a row narrower than 42rem, the chips take a line of their own.
@@ -2529,13 +2569,14 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
   const profile = task.request && 'profile' in task.request ? task.request.profile.trim() : null;
   const branch = workspace?.branch;
   const base = workspace?.base ?? task.requested_base;
+  const remember = useRemember();
   const facts: [string, React.ReactNode][] = [
     ['Profile', profile],
     [
       'Epic',
       task.epic != null && (
         <HStack key="epic" gap={2} vAlign="center" wrap="wrap" data-task-epic="">
-          <Link href={epicPath(task.epic)} as={RouterLink} data-task-epic-link>
+          <Link href={epicPath(task.epic)} as={RouterLink} onClick={remember} data-task-epic-link>
             E{task.epic}
             {epic && ` ${epic.title}`}
           </Link>

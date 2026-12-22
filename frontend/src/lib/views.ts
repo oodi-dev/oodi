@@ -47,6 +47,8 @@ export function parsePagePath(pathname: string): PageRoute | null {
 export const pagePath = (page: PageName) => `/${page}`;
 export const taskPath = (id: number) => `/tasks/${id}`;
 export const needsYouPath = (id: number) => `/needs-you/${id}`;
+/** What needs you in an epic: Needs you with its filter set. */
+export const needsYouEpicPath = (epic: number) => `${pagePath('needs-you')}?filter=E${epic}`;
 export const workspacePath = (id: number) => `/workspaces/${id}`;
 export const epicPath = (id: number) => `/epics/${id}`;
 export const sessionsPagePath = (name: string) => `/sessions/${encodeURIComponent(name)}`;
