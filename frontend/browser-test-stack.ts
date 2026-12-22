@@ -556,6 +556,8 @@ const temp = mkdtempSync(path.join(tmpdir(), 'oodi-browser-test-'));
 const optimizeLog = path.join(temp, 'vite-optimize.log');
 const optimize = start('bunx', ['vite', 'optimize'], { cwd: frontend, env: baseEnv(), log: optimizeLog });
 const backendDir = path.join(temp, 'backend');
+// Failed and interrupted runs keep their logs, not a backend.
+process.on('exit', () => rmSync(path.join(backendDir, 'oodi'), { force: true }));
 const [acquired, optimized] = await Promise.all([
   acquireBackend({
     root,
@@ -777,8 +779,6 @@ await Promise.all(
   }),
 );
 
-// Failed stacks keep their logs, not a backend.
-if (backendSource !== 'worktree') rmSync(path.join(backendDir, 'oodi'), { force: true });
 const failed = results.filter((result) => !result.ok);
 if (repeat > 1) {
   console.log('\nRuns per file:');
