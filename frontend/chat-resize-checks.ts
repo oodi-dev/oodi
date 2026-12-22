@@ -371,22 +371,97 @@ export async function checkVisibleResize(
     await chat.getByRole('button', { name: 'Scroll to bottom', exact: true }).click();
     await following('the button', 1);
   });
+  /** Keeps the browser's own events from the chat, not those it sends itself. */
+  const hold = (...types: string[]) =>
+    scroller.evaluateHandle((el, types) => {
+      const stop = (event: Event) => event.target === el && event.isTrusted && event.stopImmediatePropagation();
+      for (const type of types) el.addEventListener(type, stop, true);
+      return () => types.forEach((type) => el.removeEventListener(type, stop, true));
+    }, types);
+  const at = () =>
+    scroller.evaluate((el) => ({
+      top: el.scrollTop,
+      gap: el.scrollHeight - el.clientHeight - el.scrollTop,
+      follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+    }));
+  /** Later output leaves the reader where they are, until New messages. */
+  const staysAway = async (top: number) => {
+    await reply('Output while away.');
+    const now = await at();
+    assert(!now.follow && now.top === top, JSON.stringify({ top, now }));
+    await pill.click();
+    await following('New messages');
+  };
   await step(`${engine}: visible planner resized before a return’s scrollend${motion}`, async () => {
+    await resize(wide);
     await wheel(-400);
     assert(!(await follows()));
-    const release = await scroller.evaluateHandle((el) => {
-      const hold = (event: Event) => event.target === el && event.isTrusted && event.stopImmediatePropagation();
-      el.addEventListener('scrollend', hold, true);
-      return () => el.removeEventListener('scrollend', hold, true);
-    });
+    const release = await hold('scrollend');
     await wheel(5000);
     // ChatLayout still waits for it.
     assert(!(await follows()));
     // Shorter, so the bottom moves away from the reader.
-    await resize([1400, 640]);
+    await resize(short);
     await release.evaluate((stop) => stop());
     await reply('After the return.');
     await following('the return');
+  });
+  await step(`${engine}: visible planner resized as a reader leaves a return${motion}`, async () => {
+    await resize(wide);
+    await reply('At the bottom.');
+    await following('before the return', 1);
+    await wheel(-400);
+    const scrollend = await hold('scrollend');
+    await wheel(5000);
+    assert(!(await follows()));
+    const scroll = await hold('scroll');
+    const top = await scroller.evaluate((el) => (el.scrollTop -= 100));
+    await resize(short);
+    const now = await at();
+    for (const release of [scroll, scrollend]) await release.evaluate((stop) => stop());
+    assert(now.top === top && !now.follow, JSON.stringify({ top, now }));
+    // The held one.
+    await scroller.evaluate((el) => el.dispatchEvent(new Event('scroll')));
+    await staysAway(top);
+  });
+  await step(`${engine}: visible planner reply that ends shorter leaves a reader away${motion}`, async () => {
+    await resize(wide);
+    const id = await reply(
+      lines(60, (i) => `Draft ${i}.`),
+      'assistant_delta',
+    );
+    await following('the draft', 1);
+    await wheel(-60);
+    const before = await at();
+    assert(!before.follow);
+    await reply('```\nFinal.\n```', 'assistant_message', id);
+    const now = await at();
+    // WebKit can move the reader before the shorter text is in, a little above the bottom.
+    assert(now.top < before.top && now.gap < before.gap && !now.follow, JSON.stringify({ before, now }));
+    await staysAway(now.top);
+  });
+  // WebKit has no box for most of a run of collapsed spaces.
+  await step(`${engine}: visible planner keeps lines among runs of spaces${motion}`, async () => {
+    await input.evaluate((el) => (el as HTMLElement).focus());
+    await resize(stacked);
+    await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await reply(
+      Array.from({ length: 150 }, (_, i) => `Sentence ${i} ends here.   And it goes on for a bit.`).join(' '),
+    );
+    await following('the paragraph', 1);
+    await wheel(-300);
+    const moves: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      await wheel(-110);
+      const line = await track();
+      const before = await line.evaluate((t) => t.read());
+      await resize(wide);
+      const now = await line.evaluate((t) => t.read());
+      if (Math.abs(now.line - before.line) > 1) moves.push(`${show(before)} → ${show(now)}`);
+      await line.evaluate((t) => t.stop());
+      await resize(stacked);
+    }
+    assert.deepEqual(moves, []);
   });
   // The same scroller throughout.
   assert(await scroller.evaluate((el, original) => el === original, original));

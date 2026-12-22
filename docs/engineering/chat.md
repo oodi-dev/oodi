@@ -240,16 +240,23 @@ a following chat:
   scrollend events don't lock either listener, even at the bottom. Any move
   down by the reader clears it, so reaching the bottom or **New messages**
   follows again. Moving up from there stays away.
+- A streamed reply that ends shorter also moves the reader up onto the
+  bottom, with its text replaced. That sets `held` too. Chromium keeps its
+  scroll anchor from before such a move and would scroll back towards it with
+  more output, so `stay` clears the anchor by scrolling a pixel and back.
 - Output at an unchanged size leaves the reader where they are and makes that
   their place. Later layouts don't move them back to the earlier offset.
 - A return that Astryx hasn't seen end yet, by **New messages** or a scroll
   still short of its scrollend, is finished at the new bottom.
 
 At an unchanged width the browser only moves up, onto a smaller bottom, so
-any other move is a reader's queued scroll and is left to its event. A
+any other move is a reader's queued scroll and is left to its event, which
+also cancels a return that has yet to end. A
 width change moves text as well. A reader's scroll queued in that same
 frame is then lost, and scrolling again works. Lines are read only after a
 scroll or a layout, and only for an away reader. No token forces a layout.
+WebKit gives most of a run of collapsed spaces no client rect, so the search
+for the line's first character skips to the next one that has a rect.
 
 ## Permission alerts
 

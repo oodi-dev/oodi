@@ -120,6 +120,13 @@ export function ChatScrollButton({
       forget();
       gap = bottom - follow.seenTop;
     };
+    // Chromium still anchors to where the text was before a smaller bottom moved the reader, and more output would take
+    // them back towards it. A scroll makes it anchor anew.
+    const stay = () => {
+      const top = el.scrollTop;
+      el.scrollTop = top - 1;
+      el.scrollTop = top;
+    };
     // Reaches the bottom for ChatLayout too, which otherwise waits for a scrollend.
     const finishReturn = () => {
       held = false;
@@ -137,10 +144,11 @@ export function ChatScrollButton({
       const { seenTop } = follow;
       const top = el.scrollTop;
       if (following()) return true;
+      // At the same width the browser only moves up, onto a smaller bottom. Leave a reader's queued scroll to its event.
+      if (!rewrapped && top < seenTop && !atBottom() && !follow.clamped()) return true;
       // Headed for the bottom, or there with its scrollend to come.
       if (chasing || (locked && gap <= LOCK_THRESHOLD)) finishReturn();
-      // At the same width the browser only moves up, onto a smaller bottom. Any other move is a reader's queued scroll.
-      else if (away() && (rewrapped || top === seenTop || (top < seenTop && (atBottom() || follow.clamped())))) {
+      else if (away() && (rewrapped || top <= seenTop)) {
         const shift = place && readingShift(el, place);
         // Out of reach, the browser stops at the bottom. The place keeps the line's offset for the next layout.
         if (shift && Math.abs(shift) >= 0.5) el.scrollTop = top + shift;
@@ -237,17 +245,19 @@ export function ChatScrollButton({
       setScrolledUp(dist() > BUTTON_THRESHOLD);
       const { seenTop } = follow;
       const up = el.scrollTop < seenTop;
+      // Only the browser moves a reader up and closer to the bottom, as the transcript or the dock shrinks.
+      const lowered = up && (atBottom() || (gap > LOCK_THRESHOLD && dist() <= LOCK_THRESHOLD));
       settle();
       // Already dealt with.
       if (held && el.scrollTop === seenTop) return;
-      // Only the browser moves a reader up onto the bottom, as the transcript or the dock shrinks.
-      held = away() && !following() && up && (held || (atBottom() && !!place?.node.isConnected));
+      held = away() && !following() && up && (held || lowered);
+      if (held && lowered) stay();
       if (up && !atBottom()) {
         locked = false;
         chasing = false;
       } else if (!up && dist() <= LOCK_THRESHOLD) lock();
-      // Keep the line a smaller bottom moved.
-      if (!held || !atBottom()) place = away() ? readingPlace(el) : undefined;
+      // Keep the line a smaller bottom moved, unless it was rendered again.
+      if (!held || !atBottom() || !place?.node.isConnected) place = away() ? readingPlace(el) : undefined;
     };
     const onScrollEnd = (event: Event) => {
       if (!el.clientHeight) return event.stopImmediatePropagation();
