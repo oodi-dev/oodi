@@ -11,6 +11,18 @@ test('step durations keep steps matched by name', () => {
   expect(failedStep('a.ts', '')).toBe('before the first PASS');
 });
 
+test('names every step left open when they nest or overlap', () => {
+  const nested = `STEP counts\nSTEP touch\n`;
+  expect(failedStep('a.ts', nested)).toBe('at step "counts", "touch"');
+  expect(failedStep('a.ts', nested + passLine('touch', 2000))).toBe('at step "counts"');
+  expect(failedStep('a.ts', nested + passLine('counts', 2000))).toBe('at step "touch"');
+  expect(failedStep('a.ts', `${nested}${passLine('counts', 1)}\n${passLine('touch', 1)}`)).toBe(
+    'in the step after "touch"',
+  );
+  // Of two with one name, one is still open.
+  expect(failedStep('a.ts', `STEP touch\nSTEP touch\n${passLine('touch', 1)}`)).toBe('at step "touch"');
+});
+
 test('step durations are no file timings', () => {
   expect(parseTimings(`${passLine('opens a.ts', 9000)}\nok a.ts (12s)`)).toEqual({ 'a.ts': 12 });
 });

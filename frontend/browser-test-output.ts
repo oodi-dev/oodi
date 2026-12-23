@@ -13,19 +13,21 @@ export function failedStep(test: string, output: string) {
 }
 
 function whereStep(output: string) {
-  let current: string | undefined;
+  // Steps can nest or overlap.
+  const open: string[] = [];
   let passed: string | undefined;
   for (const line of output.split('\n')) {
     const match = /^(STEP|PASS) (.+)$/.exec(line.trimEnd());
     if (!match) continue;
-    if (match[1] === 'STEP') current = match[2];
+    if (match[1] === 'STEP') open.push(match[2]);
     else {
       // Without the duration `passLine` adds.
       passed = match[2].replace(/ \(\d+\.\ds\)$/, '');
-      if (current === passed) current = undefined;
+      const at = open.lastIndexOf(passed);
+      if (at >= 0) open.splice(at, 1);
     }
   }
-  if (current) return `at step "${current}"`;
+  if (open.length) return `at step ${open.map((name) => `"${name}"`).join(', ')}`;
   if (passed) return `in the step after "${passed}"`;
   return 'before the first PASS';
 }
