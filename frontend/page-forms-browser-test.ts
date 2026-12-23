@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator } from 'playwright';
-import { command, expectActionKeys, expectSegmentsFit, launchBrowser, pickIn, poll, pressKey, settled, step, tabToIn } from './browser-test-utils';
+import { command, expectActionKeys, expectSegmentsFit, hasFocus, launchBrowser, pickIn, poll, pressKey, settled, step, tabToIn, waitForAsync } from './browser-test-utils';
 import type { EpicView, TaskView, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -577,14 +577,14 @@ try {
     const long = 'notes/an-unusually-long-document-name-for-phones.md';
     const { id } = (await post('epics', { title: 'Narrow', body: `See [notes](${long}).` })) as EpicView;
     // A draft adds Start all and Cancel all, so the actions wrap on a phone.
-    await post('tasks', {
+    const drafted = (await post('tasks', {
       title: 'Drafted',
       body: '',
       repo,
       implementer: { cli: 'claude', model: null, effort: null },
       draft: true,
       epic: id,
-    });
+    })) as { id: number };
     const dir = await poll(async () => (await store('epics')).find((e) => e.id === id)?.dir);
     mkdirSync(path.join(dir, 'notes'), { recursive: true });
     // About 123k tokens, for a wide count.
@@ -800,6 +800,24 @@ try {
         );
       }
     }
+
+    // A focused action that goes away leaves focus on the epic, and Tab goes on to the first one left.
+    const actions = epicPage.getByRole('group', { name: 'Epic actions' });
+    const names = async () => (await actions.getByRole('button').allInnerTexts()).map((name) => name.trim());
+    assert.deepEqual(await names(), ['New task', 'Start all', 'Cancel all', 'Close']);
+    const startAll = actions.getByRole('button', { name: 'Start all', exact: true });
+    await startAll.focus();
+    const deleted = await fetch(`${url}/api/tasks/${drafted.id}/action`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ type: 'delete' }),
+    });
+    assert(deleted.ok, await deleted.text());
+    await startAll.waitFor({ state: 'detached' });
+    await waitForAsync(small, () => !!document.activeElement?.matches('[data-page-section="detail"]'));
+    assert.deepEqual(await names(), ['New task', 'Close', 'Delete']);
+    await pressKey(small, 'Tab');
+    assert(await hasFocus(actions.getByRole('button', { name: 'New task', exact: true })));
     await small.close();
   });
 

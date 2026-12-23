@@ -2193,6 +2193,7 @@ try {
 
     // The docs and the planner's pane are reachable by pointer, touch, and keyboard at each width.
     const reach = await browser.newPage({ hasTouch: true, storageState: await context.storageState() });
+    reach.on('pageerror', (error) => errors.push(error.message));
     const reached = reach.locator('[data-epic-page="4"]');
     const docsTab = reached.getByRole('tab', { name: /^Docs/ });
     const goToPane = reached.locator('[data-epic-planner]').getByRole('button', { name: 'Go to pane' });

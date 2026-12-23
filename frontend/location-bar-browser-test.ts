@@ -489,6 +489,9 @@ try {
     await detail.getByRole('tab', { name: /^Docs/ }).click();
     const docs = detail.getByRole('tab', { name: /^Docs/, selected: true });
     await docs.waitFor();
+    // Tab from the strip enters the section.
+    await page.keyboard.press('Tab');
+    await waitForAsync(page, () => !!document.activeElement?.closest('[data-page-section="docs"]'));
     // Docs owns the section shortcut, but the header still creates an epic.
     await bar(page).getByRole('button', { name: 'New epic', exact: true }).click();
     const newEpic = page.getByRole('dialog', { name: 'New epic' });
@@ -586,7 +589,7 @@ try {
     await page.goto(`${url}${pathToWindow}`);
     await trail(page).locator('[data-location-crumb^="pane:"]').waitFor();
     await settled(page);
-    // A loaded terminal takes focus, which would leave a menu opened before that.
+    // The terminal takes focus once loaded, even from an open menu.
     await page.locator('[data-pane-id] textarea[aria-label="Terminal"]:focus').waitFor();
     const task = await openMenu(page, `task:${taskId}`);
     await task.getByRole('menuitem', { name: /Open the epic/ }).waitFor();

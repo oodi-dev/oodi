@@ -746,10 +746,11 @@ button) into the bar's end through `LocationActions`
 dialog's focus return treat them as the page's. The Epics header always offers
 New epic, matching the page-level `n` hint. Inside Tasks or Docs, `n` follows
 the focused section's hint. Both the list preview and a direct epic route
-keep the epic title and one wrapping action group above the tabs. Keep navigation out of that group: the tabs reach the docs,
-and the Planner section's own button goes to its pane or window. New task
-presets the open epic from any tab.
-The docs editor replaces the detail controls with its own toolbar.
+keep the epic title and one wrapping action group above the tabs. Keep
+navigation out of that group: the tabs reach the docs, and the Planner
+section's own button goes to its pane or window. New task presets the open
+epic from any tab. The docs editor replaces the detail controls with its own
+toolbar.
 
 Epic Close includes the started and draft task IDs and planner workspace
 in the confirmation subject. A change dismisses the dialog and returns

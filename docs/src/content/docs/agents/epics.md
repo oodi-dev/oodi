@@ -88,8 +88,9 @@ Select an epic to show its page (`/epics/3`):
   repository, asking for one if the epic has none. **Go to pane** shows the
   planner in its window, or **Go to window** its workspace's window once its
   pane is gone. When its agent is gone, **Start new agent** starts another
-  in its workspace. A refused start shows why. A closed epic starts none. While the planner runs, its chat or
-  terminal shows under this section, to answer or steer it there, as a
+  in its workspace. A refused start shows why. A closed epic starts none.
+  While the planner runs, its chat or terminal shows under this section, to
+  answer or steer it there, as a
   [task's agent](tasks.md#when-a-task-needs-you) does: beside the details,
   at the view's full height, when they are at least 50rem wide. While it
   has focus, keys go to the planner; `<prefix> + <prefix>` sends the prefix
