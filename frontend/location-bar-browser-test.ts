@@ -242,6 +242,24 @@ try {
     await windowTabs(page).getByRole('button', { name: /logs/ }).click();
     await page.waitForURL(/\/s\/alpha\/w\/logs$/);
     await expectCrumbs(page, ['alpha', '[tabs]', '.0']);
+    // Both windows' underlines clear the active pane's line, which stays along the pane's top.
+    for (const name of [/dev/, /logs/]) {
+      const tab = windowTabs(page).getByRole('button', { name });
+      await tab.click();
+      await poll(async () => (await tab.getAttribute('aria-current')) === 'true');
+      await settled(page);
+      const underline = (await tab.locator('.astryx-tab-indicator').boundingBox())!;
+      const button = (await tab.boundingBox())!;
+      const line = (await page.locator('[data-pane-line]:visible').boundingBox())!;
+      const pane = (await page.locator('[data-pane-id]:visible').boundingBox())!;
+      const at = JSON.stringify({ underline, button, line, pane });
+      assert.deepEqual([line.y, line.width, line.height], [pane.y, pane.width, 2], at);
+      assert.equal(underline.height, 2, at);
+      // 3px above Astryx's place, 1px below the tab.
+      assert.equal(underline.y + underline.height, button.y + button.height - 2, at);
+      assert(line.y - underline.y - underline.height >= 3, `the underline meets the pane's line: ${at}`);
+    }
+    await shot(page, 'tab-underline');
   });
 
   await step('the session menu lists sessions, with All sessions', async () => {
@@ -568,6 +586,9 @@ try {
     await bar(page).waitFor({ state: 'detached' });
     await page.getByRole('toolbar', { name: 'Terminal controls' }).getByRole('button', { name: /dev/ }).waitFor();
     assert.equal(await page.locator('.astryx-layout-footer').count(), 1);
+    // Only the location bar raises the underline.
+    const indicator = page.locator('.astryx-layout-footer [aria-current="true"] .astryx-tab-indicator');
+    assert.equal(await indicator.evaluate((el) => getComputedStyle(el).translate), 'none');
     await shot(page, 'narrow');
     await page.locator('[data-pane-id]:visible').first().click();
     const focused = await page.evaluateHandle(() => document.activeElement);
