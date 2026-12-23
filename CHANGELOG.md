@@ -38,7 +38,7 @@ actions, saved state, and API types can change in any release.
   dialog, up to three at once with the newest on top. They cover what is there
   and never move it. The bell is gone. A failed epic action shows
   a notification instead of a banner on the epic's page
-  ([T425](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A425-fixed-toast-stack)).
+  ([#638](https://github.com/oodi-dev/oodi/pull/638)).
 
 ## [0.0.262] - 2026-12-23
 

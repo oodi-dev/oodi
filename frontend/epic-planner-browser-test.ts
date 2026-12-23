@@ -186,7 +186,7 @@ try {
     await phone.close();
   });
 
-  await step('a late planner refusal reaches the epic banner or a toast after Escape', async () => {
+  await step('a late planner refusal shows one toast naming its epic after Escape', async () => {
     const client = await context.newPage();
     let release: (() => void) | undefined;
     await client.routeWebSocket(/\/ws\/control/, (socket) => {
@@ -214,6 +214,8 @@ try {
         await client.locator('[data-epic-row="2"]').getByText('Ship it').click();
         await client.locator('[data-epic-page="2"]').waitFor();
       }
+      // The retry dismissed the first refusal, so the next toast is this one's.
+      await toast.waitFor({ state: 'detached' });
       send();
       await toast.waitFor();
       assert.match(await toast.innerText(), /E1/);
