@@ -66,16 +66,20 @@ export function taskState(task: Task): { shape: StateShape; label: string } {
   return { shape: GROUP_SHAPE[group], label: group === 'draft' ? 'Draft' : TASK_GROUP_LABELS[group] };
 }
 
+/**
+ * By need for attention: waiting for the user (`waitsOnUser`), going on by themselves (closest to done first),
+ * blocked, then what can wait.
+ */
 const GROUP_ORDER: TaskGroup[] = [
   'attention',
-  'draft',
-  'blocked',
-  'running',
-  'checks',
-  'merging',
   'ready',
   'accept',
+  'merging',
+  'checks',
+  'running',
+  'blocked',
   'cleanup',
+  'draft',
   'finished',
 ];
 

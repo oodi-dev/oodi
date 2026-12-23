@@ -17,6 +17,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- The Tasks page, an epic's tasks, and Go to list tasks waiting for you first,
+  then active ones, closest to done first. **Drafts** moves down to just above
+  **Finished**
+  ([T421](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A421-task-group-order)).
 - An epic's action row no longer repeats **Docs** and **Planner**. Use the
   Docs tab, and **Go to pane** or **Go to window** in the Planner section
   ([T418](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A418-remove-epic-docs-planner-buttons)).

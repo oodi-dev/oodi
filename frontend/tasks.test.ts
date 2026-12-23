@@ -157,6 +157,29 @@ test('tasks needing the user come first, newest first in each group', () => {
   expect(needsYouItems([task(1, { attention }), task(2), task(3, { phase: 'done', attention })], []).count).toBe(1);
 });
 
+test('groups follow their need for attention, with drafts just above finished', () => {
+  const tasks = [
+    task(1, { phase: 'done' }),
+    task(2, { phase: 'draft' }),
+    task(3, { phase: 'ready', readiness: 'no_pr' }),
+    task(4, { phase: 'blocked' }),
+    task(5),
+    task(6, { phase: 'ready', readiness: 'checks_running' }),
+    task(7, { phase: 'ready', readiness: 'merging' }),
+    task(8, {
+      phase: 'ready',
+      readiness: 'report',
+      outcome: { type: 'report' },
+      steps: [{ ...step('implement'), report: { kind: 'done', summary: 'Report', by_user: false, findings: null } }],
+    }),
+    task(9, { phase: 'ready', readiness: 'mergeable' }),
+    task(10, { attention }),
+  ];
+  const order = ['attention', 'ready', 'accept', 'merging', 'checks', 'running', 'blocked', 'cleanup', 'draft', 'finished'];
+  expect(groupTasks(tasks).map(([group]) => group)).toEqual(order);
+  expect(groupTasks(tasks, { order: 'oldest' }).map(([group]) => group)).toEqual(order);
+});
+
 test('caps the finished group, keeping the selected task', () => {
   const groups = groupTasks([
     task(1),

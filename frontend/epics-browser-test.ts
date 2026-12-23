@@ -1298,13 +1298,15 @@ try {
     const groups = await page1
       .locator('[data-epic-tasks] [data-task-group]')
       .evaluateAll((lists) => lists.map((list) => list.getAttribute('data-task-group')));
-    assert.deepEqual(groups, ['draft', 'running']);
+    assert.deepEqual(groups, ['running', 'draft']);
     assert.deepEqual(await epicGroup('draft'), { ids: drafts, count: 2 });
     assert.deepEqual(await epicGroup('running'), { ids: [running.id], count: 1 });
     const toggle = (group: string) => `[data-task-group-toggle="${group}"]`;
     const press = (key: string) => pressKey(page, key);
     await press('1');
     await press('Shift+ArrowUp');
+    assert(await focusMatches(page, toggle('running') + ':focus-visible'));
+    await press('Shift+ArrowDown');
     assert(await focusMatches(page, toggle('draft') + ':focus-visible'));
     await press('Enter');
     assert.deepEqual(await epicGroup('draft'), { ids: [], count: 2 });
@@ -1317,10 +1319,12 @@ try {
     assert(await focusMatches(page, toggle('running')));
     await press('2');
     await press('1');
-    assert(await focusMatches(page, toggle('draft')));
+    assert(await focusMatches(page, toggle('running')));
     assert.equal(await page1.locator('[data-task-row]').count(), 0);
     assert(!(await pageHints(page)).some((hint) => /select task|open task|window and panes|go there/.test(hint)));
     await press('Shift+ArrowDown');
+    assert(await focusMatches(page, toggle('draft')));
+    await press('Shift+ArrowUp');
     assert(await focusMatches(page, toggle('running')));
     await press('Space');
     assert.deepEqual(await epicGroup('running'), { ids: [running.id], count: 1 });
@@ -1340,8 +1344,10 @@ try {
     assert(await focusIn(page, 'tasks', `[data-task-row="${running.id}"] button`));
     await replace(original.map((t) => t.id === running.id || t.id === drafts[0] ? { ...t, phase: 'blocked' } : t));
     assert.deepEqual(await epicGroup('blocked'), { ids: [], count: 2 });
-    assert(await focusMatches(page, toggle('draft')));
+    assert(await focusMatches(page, toggle('blocked')));
     await press('Shift+ArrowDown');
+    assert(await focusMatches(page, toggle('draft')));
+    await press('Shift+ArrowUp');
     assert(await focusMatches(page, toggle('blocked')));
     await replace(original);
     assert(await focusIn(page, 'tasks', `[data-task-row="${running.id}"] button`));

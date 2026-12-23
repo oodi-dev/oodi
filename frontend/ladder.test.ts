@@ -208,6 +208,17 @@ describe('ladder siblings', () => {
     expect(labels(ladder.siblings({ kind: 'workspace', id: 290 }).steps)).toEqual(['W290']);
   });
 
+  test("tasks outside epics follow the Tasks page's groups", () => {
+    const tasks = [
+      task(1, 'Finished', null, null, 'done'),
+      task(2, 'Running', null, null),
+      task(3, 'Blocked', null, null, 'blocked'),
+      task(4, 'Draft', null, null, 'draft'),
+    ];
+    const loose = createLadder({ ...state, tasks });
+    expect(labels(loose.siblings({ kind: 'task', id: 4 }).steps)).toEqual(['T2', 'T3', 'T4', 'T1']);
+  });
+
   test("a session's window siblings are its plain windows only", () => {
     expect(labels(ladder.siblings({ kind: 'window', id: 'w-scratch' }).steps)).toEqual([':scratch']);
     expect(labels(ladder.plainWindows('s-oodi'))).toEqual([':scratch']);
