@@ -102,6 +102,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Double-clicking **Retry** after VS Code doesn't start no longer starts it
+  twice, which could double the wait
+  ([#622](https://github.com/oodi-dev/oodi/pull/622)).
 - `F3` and `Shift+F3` step through matches from the native editor's Find
   field, not only from the text
   ([#621](https://github.com/oodi-dev/oodi/pull/621)).
