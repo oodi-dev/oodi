@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.262] - 2026-12-23
+
 ### Added
 
 - Collapse task groups in an epic’s Tasks tab and keep their live counts.
