@@ -1304,6 +1304,8 @@ try {
     const toggle = (group: string) => `[data-task-group-toggle="${group}"]`;
     const press = (key: string) => pressKey(page, key);
     await press('1');
+    await press('Shift+ArrowUp');
+    assert(await focusMatches(page, toggle('running') + ':focus-visible'));
     await press('Shift+ArrowDown');
     assert(await focusMatches(page, toggle('draft') + ':focus-visible'));
     await press('Enter');
