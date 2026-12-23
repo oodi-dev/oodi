@@ -242,6 +242,21 @@ check unread replies, then reach the bottom and check follow after more
 output. At the 400-row limit, evict the partially visible row and
 compare the offset of the next one by element identity.
 
+`chat-resize-checks.ts` resizes the window around a real idle epic planner in
+the same run. Keep its header idle, as a synthetic `turn_started` hides the
+layout in which the header wraps. Find a line by hit testing and compare
+that character's offset, the true scroll range and follow after every size.
+An offset fits if the range reaches it, else the reader must be at the
+bottom without following. Wait for the bottom within 1px before a wheel up,
+since a spring still closing the last pixels in WebKit overwrites it. After
+a resize a following chat can stop short of the bottom until more output.
+Also change the height of the pane alone. WebKit then clamps differently than
+as the window resizes. Keep streamed text short: without reduced motion it
+shows at 10 characters a frame, and CI can draw as few as 12 frames a second.
+Wait for its last line too. With slow frames `settled` can return between two
+fades, before all the text shows. After a wheel, wait for the position it
+should reach: WebKit on Linux animates there over several frames.
+
 ## Workspace restarts
 
 `workspaces::shutdown_tests` pauses create and Retry after checkout or

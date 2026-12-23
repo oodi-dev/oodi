@@ -221,6 +221,51 @@ smaller than that, queued in the same frame as the resize, then counts as a
 clamp if text opens a gap. So does one queued before the width changes, if
 the clamp overwrites it.
 
+### Reading older messages through a resize
+
+A smaller scroll range moves a reader up onto the bottom, and WebKit can
+misplace them as a planner crosses the split breakpoint. Neither is a
+return to live replies. `ChatScrollButton` treats an away reader apart from
+a following chat:
+
+- After each of the reader's scrolls it saves a character of the first fully
+  visible line and the line's offset (`lib/chat/readingPlace.ts`). A row is
+  no use here, as one reply can be many screens tall and rewraps inside.
+- A `ResizeObserver` on the scroller and the transcript runs after layout
+  and before paint. A new scroller size moves the saved line back to its
+  offset. If that is past the bottom, the browser stops there. The saved
+  offset stays, so the next layout, such as the header wrapping a layout
+  later, can still reach it.
+- `held` marks a position that the browser or a resize chose. Its scroll and
+  scrollend events don't lock either listener, even at the bottom. Any move
+  down by the reader clears it, so reaching the bottom or **New messages**
+  follows again. Moving up from there stays away.
+- A streamed reply that ends shorter also moves the reader up onto the
+  bottom, with its text replaced. That sets `held` too.
+- Chromium keeps its scroll anchor from before the browser moved the reader
+  and would scroll back towards it with more output. `stay` clears the anchor
+  by scrolling a pixel and back, here and after a resize.
+- Chromium also scrolls down with the text when something above it grows. The
+  text then keeps its offset (`anchored`), so that isn't a reader's scroll
+  and `held` stays.
+- Output at an unchanged size leaves the reader where they are and makes that
+  their place. Later layouts don't move them back to the earlier offset.
+- A return that Astryx hasn't seen end yet, by **New messages** or a scroll
+  still short of its scrollend, is finished at the new bottom. So is one
+  whose scrollend comes after more output opened a gap.
+
+At an unchanged width the browser only moves up, onto a smaller bottom, so
+any other move is a reader's queued scroll and is left to its event, which
+also cancels a return that has yet to end. WebKit is an exception as the chat
+gets taller: it can clamp to a layout whose header and dock are still
+shorter, which leaves the reader above the final bottom. A move up by a
+reader that close to the bottom (`UNSETTLED`) counts as WebKit's. A width
+change moves text as well. A reader's scroll queued in the same frame as
+either is lost, and scrolling again works. Lines are read only after a scroll
+or a layout, and only for an away reader. No token forces a layout.
+WebKit gives most of a run of collapsed spaces no client rect, so the search
+for the line's first character skips to the next one that has a rect.
+
 ## Permission alerts
 
 Codex runs its `PermissionRequest` hook before deciding, so the hook also

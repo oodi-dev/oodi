@@ -105,6 +105,11 @@ actions, saved state, and API types can change in any release.
 - `F3` and `Shift+F3` step through matches from the native editor's Find
   field, not only from the text
   ([#621](https://github.com/oodi-dev/oodi/pull/621)).
+- Resizing the window or the sidebar keeps the line you're reading in chat
+  where it was and no longer jumps back to live replies. If the line can't
+  stay there, chat keeps it as close as it can and offers **New messages**
+  when more arrives
+  ([#620](https://github.com/oodi-dev/oodi/pull/620)).
 - Notifications no longer cover **Retry** and **Close** when Neovim, VS Code
   or the browser doesn't start, even in a small pane or on a phone
   ([#618](https://github.com/oodi-dev/oodi/pull/618)).

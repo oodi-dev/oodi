@@ -1,10 +1,11 @@
-/** Chat keeps following live replies through header and width changes and keeps a reader’s place across sessions. */
+/** Chat keeps following live replies through header and width changes and keeps a reader’s place across sessions and resizes. */
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, webkit, type BrowserType } from 'playwright';
 import type { ChatServerMessage, SeqEvent } from './src/generated/protocol';
 import { command, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
+import { checkVisibleResize, startPlanner } from './chat-resize-checks';
 import { checkSessionTrips, type SessionTrial } from './chat-session-checks';
 import { atChatSize } from './chat-browser-utils';
 
@@ -866,4 +867,17 @@ for (const type of [chromium, webkit]) {
     for (const scenario of ['wheel', 'quiet', 'output'] as const) await checkFollowing(type, { reduced, scenario });
   }
   await checkFollowing(type);
+}
+
+const planner = await startPlanner(url, token);
+for (const type of [chromium, webkit]) {
+  const browser = await launchBrowser(type);
+  try {
+    // Two pages of the same chat, whose synthetic text stays in each.
+    await Promise.all(
+      [false, true].map((reduced) => checkVisibleResize(browser, type.name(), url, token, planner, reduced)),
+    );
+  } finally {
+    await browser.close();
+  }
 }
