@@ -351,7 +351,11 @@ export function VscodeSurface({
           focused={focused && visible && !modalOpen}
           paneActive={focused}
           onActivate={onActivate}
-          onRetry={() => setAttempt((a) => a + 1)}
+          onRetry={() => {
+            // Before the effect, or a double-click's second press would hit Retry too.
+            setStatus(null);
+            setAttempt((a) => a + 1);
+          }}
           onClose={close}
         >
           {status?.state === 'license' && (

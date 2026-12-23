@@ -446,6 +446,62 @@ try {
     });
   }
 
+  await step('a double-click on VS Code Retry starts it once, and the next failure can be retried', async () => {
+    let requests = 0;
+    let answer = true;
+    const waiting: (() => void)[] = [];
+    const release = () => waiting.splice(0).forEach((resolve) => resolve());
+    await page.route('**/api/vscode', async (route) => {
+      requests++;
+      if (!answer) await new Promise<void>((resolve) => waiting.push(resolve));
+      await route.fulfill({ json: { state: 'error', message: 'Held.' } });
+    });
+    await page.route('**/retry-sentinel', (route) => route.fulfill({ body: '' }));
+    /** Requests sent so far. One sent after them has arrived too. */
+    const sent = async () => {
+      await settled(page);
+      await page.evaluate(() => fetch('/retry-sentinel').then((response) => response.text()));
+      return requests;
+    };
+    try {
+      await openSurface(page, SURFACES[1], pane);
+      await onRetry('vscode');
+      await dismissNotifications(page);
+      const retry = status('vscode').getByRole('button', { name: 'Retry' });
+      await pressable(retry, 'Retry');
+      const { x, y, width, height } = (await retry.boundingBox())!;
+      const center = [x + width / 2, y + height / 2] as const;
+      const opened = await sent();
+      answer = false;
+      const presses = await page.evaluateHandle(() => {
+        const seen: number[] = [];
+        document.addEventListener('mouseup', ({ detail }) => seen.push(detail), { capture: true });
+        return seen;
+      });
+      await page.mouse.dblclick(...center);
+      await poll(async () => (await presses.jsonValue()).length === 2, { message: 'both clicks' });
+      assert.deepEqual(await presses.jsonValue(), [1, 2], 'a double-click');
+      assert.equal((await sent()) - opened, 1, 'one pending attempt');
+      assert.equal(await retry.count(), 0);
+
+      release();
+      await onRetry('vscode');
+      assert.equal((await sent()) - opened, 1, 'the failure started nothing');
+      await page.mouse.click(...center);
+      assert.equal((await sent()) - opened, 2, 'a deliberate retry');
+      release();
+      await onRetry('vscode');
+      assert.equal((await sent()) - opened, 2);
+      await page.keyboard.press('Escape');
+      await inTerminal(pane);
+    } finally {
+      answer = true;
+      release();
+      await page.unroute('**/api/vscode');
+      await page.unroute('**/retry-sentinel');
+    }
+  });
+
   await step('a starting VS Code closes with Esc, and Retry hands it the keyboard', async () => {
     let answers = 0;
     await page.route('**/api/vscode', (route) =>

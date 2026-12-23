@@ -13,7 +13,9 @@ is opt-in. A program only the pane shell's `PATH` has is found as plan limits
 find agent CLIs (at startup too, so the editor list shows it), and the server
 then runs with that `PATH`: `code` sets `VSCODE_CLI`, so VS Code doesn't
 resolve the shell environment itself. The surface first calls `GET /api/vscode`, which starts the server
-and reports `ready`, `license`, or an error. The desktop `code` CLI doesn't
+and reports `ready`, `license`, or an error. **Retry** clears the failure in
+the click itself, before the effect that sends the request, so a double-click
+starts VS Code once. The next failure can be retried at once. The desktop `code` CLI doesn't
 enforce the VS Code Server license, so oodi asks once per profile
 (`POST /api/vscode/license` writes `<state dir>/vscode/license-accepted`) and
 then always passes `--accept-server-license-terms`. The server runs in its own
