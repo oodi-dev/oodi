@@ -22,12 +22,28 @@ const components = Object.fromEntries(
   Object.entries(examples).map(([path, component]) => [path.slice(2, -'.gallery.tsx'.length), component]),
 );
 const scales = { Colors, Type, Spacing, Radius };
-const initialScheme = DEFAULT_COLOR_SCHEMES.dark;
+
+function initialSelection() {
+  const params = new URLSearchParams(location.search);
+  const entry = params.get('entry') ?? '';
+  const scheme = params.get('scheme') ?? '';
+  return {
+    entry: Object.keys(scales).includes(entry) || Object.keys(components).includes(entry) ? entry : 'Colors',
+    scheme: Object.keys(schemes).includes(scheme) ? scheme : DEFAULT_COLOR_SCHEMES.dark,
+    phone: params.get('phone') === '1',
+  };
+}
 
 function Shell() {
-  const [scheme, setScheme] = useState(initialScheme);
-  const [entry, setEntry] = useState('Colors');
-  const [phone, setPhone] = useState(false);
+  const [selection, setSelection] = useState(initialSelection);
+  const { scheme, entry, phone } = selection;
+  function update(change: Partial<typeof selection>) {
+    const next = { ...selection, ...change };
+    const params = new URLSearchParams({ entry: next.entry, scheme: next.scheme });
+    if (next.phone) params.set('phone', '1');
+    history.replaceState(null, '', '?' + params);
+    setSelection(next);
+  }
 
   const select = 'focus-ring min-w-0 h-control-lg rounded-md bg-body border border-border-strong px-2';
 
@@ -38,7 +54,7 @@ function Shell() {
         <h1 className="mr-auto type-large">Component gallery</h1>
         <label className="flex min-w-0 items-center gap-2 type-label">
           Entry
-          <select className={select} value={entry} onChange={(event) => setEntry(event.target.value)}>
+          <select className={select} value={entry} onChange={(event) => update({ entry: event.target.value })}>
             <optgroup label="Tokens">
               {Object.keys(scales).map((name) => (
                 <option key={name}>{name}</option>
@@ -55,7 +71,7 @@ function Shell() {
         </label>
         <label className="flex min-w-0 items-center gap-2 type-label">
           Scheme
-          <select className={select} value={scheme} onChange={(event) => setScheme(event.target.value)}>
+          <select className={select} value={scheme} onChange={(event) => update({ scheme: event.target.value })}>
             {Object.keys(schemes).map((name) => (
               <option key={name}>{name}</option>
             ))}
@@ -64,7 +80,7 @@ function Shell() {
         <button
           type="button"
           aria-pressed={phone}
-          onClick={() => setPhone(!phone)}
+          onClick={() => update({ phone: !phone })}
           className="focus-ring h-control-lg rounded-md border border-border-strong px-3 type-label hover:veil-hover active:veil-pressed aria-pressed:bg-accent-bg aria-pressed:text-on-accent"
         >
           Phone width

@@ -48,6 +48,9 @@ contrast. Expand it for the ratios on each fill. **Scheme** switches between
 the bundled palettes. **Phone width** limits the preview iframe to 24rem
 (384px by default) and applies the touch type scale. Media queries, dialogs
 and portals see that viewport. The pointer still belongs to the actual device.
+Copy the URL to share a preview or reload it with the same entry, scheme
+and width. For example, [States on a phone](http://localhost:5173/gallery.html?entry=States&scheme=oodi-default-light&phone=1)
+opens the native field in the light scheme.
 
 To add a component, default-export its examples from
 `src/ui/gallery/Name.gallery.tsx`. Its filename supplies the menu entry.
@@ -68,14 +71,16 @@ export default function Buttons() {
 ```
 
 `States` defaults to those five plus `loading` and `invalid`. Repeat it for
-each variant. The gallery pins Tailwind's `hover:`, `focus:`, `focus-visible:`
+each variant. Use React's `useId` for each field and its descriptions.
+The gallery pins Tailwind's `hover:`, `focus:`, `focus-visible:`, `focus-within:`
 and `active:` utilities, including `focus-ring`. Supply disabled, loading,
 invalid and component-specific states through the component's own props.
 See `States.gallery.tsx` for a native field. Exercise behavior such as opening
 a menu in the live example.
 
 `just test-browser-files gallery-browser-test.ts` visits each entry in dark
-and light, checks control names and measures text against its rendered fill.
+and light. It checks names and measures text and placeholder contrast
+throughout the preview, including popups portaled to the body.
 Add assertions for the component's specific roles and names as needed.
 
 ## Tokens

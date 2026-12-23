@@ -8,10 +8,11 @@
   @media (hover: hover) {
     &:hover { @slot; }
   }
-  &:where([data-preview="hover"] *, [data-preview="pressed"] *) { @slot; }
+  &:is([data-preview="hover"] *, [data-preview="pressed"] *) { @slot; }
 }
 @custom-variant active (&:is(:active, :where([data-preview="pressed"] *)));
 @custom-variant focus (&:is(:focus, :where([data-preview="focus"] *)));
+@custom-variant focus-within (&:is(:focus-within, :where([data-preview="focus"] *)));
 @custom-variant focus-visible (&:is(:focus-visible, :where([data-preview="focus"] *)));
 
 @layer base {

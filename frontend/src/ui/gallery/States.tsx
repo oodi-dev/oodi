@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 const all = ['rest', 'hover', 'focus', 'pressed', 'disabled', 'loading', 'invalid'] as const;
-type State = (typeof all)[number];
+export type State = (typeof all)[number];
 
 /** One row per state. The example supplies the component's own props and accessible name. */
 export function States({
