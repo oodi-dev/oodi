@@ -19,7 +19,7 @@ Windows bundles an installer under `nsis/`. On Windows, `just setup` and the
 desktop recipes use Windows PowerShell. The app installs to
 `%LOCALAPPDATA%\oodi Desktop`, separate from the server's state directory.
 
-The icons are rendered from `extras/brand/app-icon.svg` by `just icons`.
+The icons are rendered from `extras/brand/app-icon-light.svg` by `just icons`.
 
 ## Server discovery
 

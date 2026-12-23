@@ -17,6 +17,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- The app icon is now a dark outline on a warm off-white background, on the
+  desktop, the iOS home screen, and as an installed web app
+  ([T424](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A424-light-app-icon)).
 - The Tasks page, an epic's tasks, and Go to list tasks waiting for you first,
   then active ones, closest to done first. **Drafts** moves down to just above
   **Finished**
