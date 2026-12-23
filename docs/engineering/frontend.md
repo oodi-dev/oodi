@@ -152,8 +152,8 @@ the task groups' headers, take `.btm-focus-ring`.
 The mark's SVG masters are in `extras/brand` (`favicon.svg`,
 `app-icon-light.svg`, `app-icon-dark.svg`, `mark.svg` in `currentColor`);
 `just icons` renders the favicons, web app icons, and desktop icons from them.
-The light app icon is the default; the dark one is only rendered as a PNG for
-uploads.
+The light app icon is the default. The dark one is only for uploads: it renders
+to `app-icon-dark.png` and, without its background, `mark-white.png`.
 
 States of tasks, epics, and agents are gray shapes, not hues
 (`lib/stateShapes.tsx`): filled while working, half filled when ready to merge
