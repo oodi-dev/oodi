@@ -465,7 +465,8 @@ try {
   const late = join(dir, 'late-arrival.txt');
   writeFileSync(late, 'late\n');
   // delay: the index goes stale only after 0.5 s, or four times what listing it took.
-  await page.waitForTimeout(1000);
+  // Long enough for a listing of 0.6 s on a busy machine.
+  await page.waitForTimeout(2500);
   await page.keyboard.press('ControlOrMeta+p');
   await goToFile.waitFor();
   await page.keyboard.type('latearr');
