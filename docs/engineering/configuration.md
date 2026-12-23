@@ -206,7 +206,7 @@ discard check. Settings opens on the list on small screens unless
 In the list, Up, Down, Home and End move between sections and Right enters
 the shown one (the focused one on small screens). Tab cycles sections as in
 other dialogs, also from the title, so the wide list scrolls the shown row
-into view itself, as it does when a notification takes room. During a search the
+into view itself, as it does when the list gets shorter. During a search the
 wide list counts matches. The generated config file has no settings to match,
 so a search for it offers **Open Config file** without the config footer.
 The settings scroll above the pinned actions. If fewer than 6rem would remain,

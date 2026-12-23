@@ -215,19 +215,14 @@ try {
         await client.locator('[data-epic-page="2"]').waitFor();
       }
       send();
-      if (leave) {
-        await toast.waitFor();
-        assert.match(await toast.innerText(), /E1/);
-        assert.equal(await client.locator('[data-epic-error]').count(), 0);
-      } else {
-        await client.locator('[data-epic-error]').getByText(error).waitFor();
-        assert.equal(await toast.count(), 0);
-      }
+      await toast.waitFor();
+      assert.match(await toast.innerText(), /E1/);
+      assert.equal(await toast.count(), 1);
     }
     await client.close();
   });
 
-  await step('a late close refusal follows the user without leaving a hidden banner', async () => {
+  await step('a late close refusal follows the user in a toast', async () => {
     const client = await context.newPage();
     let reopens = 0;
     let reply: ((error: string) => void) | undefined;
@@ -279,10 +274,9 @@ try {
       if (route === 'editor') await client.locator('[data-epic-editor-close]').click();
       else await navigate('/epics/2');
       await actions.waitFor();
-      assert.equal(await client.locator('[data-epic-error]').count(), 0);
     }
 
-    // A pending Close survives leaving Epics, and its refusal finds the page opened since.
+    // A pending Close survives leaving Epics, and its refusal shows on the page opened since.
     const pending = await holdClose();
     await navigate('/tasks');
     await client.locator('[data-pages-view="tasks"]').waitFor();
@@ -291,12 +285,13 @@ try {
     await closing.waitFor();
     assert(await closing.isDisabled());
     pending('E2 is busy');
-    await client.locator('[data-epic-error]').getByText('E2 is busy').waitFor();
+    const busy = client.locator('.astryx-toast').filter({ hasText: 'E2 is busy' });
+    await busy.waitFor();
     assert(await closing.isEnabled());
-    assert.equal(await client.locator('.astryx-toast').filter({ hasText: 'E2 is busy' }).count(), 0);
 
     // Closing commits before planner cleanup finishes. Simulate a failure after that commit.
     const release = await holdClose();
+    await busy.waitFor({ state: 'detached' });
     await client.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       const state = useStore.getState();
@@ -312,7 +307,9 @@ try {
     release("E2 is closed, but its planner's workspace wasn't cleaned up: busy. Close the epic again to retry.");
     await actions.getByText(/reopen it and close it again to retry cleanup/).waitFor();
     assert(await reopen.isEnabled());
-    await client.locator('[data-epic-error]').getByText(/Reopen the epic, then close it again/).waitFor();
+    const cleanup = client.locator('.astryx-toast').filter({ hasText: /Reopen the epic, then close it again/ });
+    await cleanup.waitFor();
+    assert.match(await cleanup.innerText(), /E2/);
     assert.equal(await actions.getByRole('button', { name: 'Delete' }).count(), 0);
     await pressKey(client, 'x');
     assert.equal(reopens, 1, 'x reopens after cleanup fails');
@@ -355,15 +352,16 @@ try {
       await settled(page);
     };
     await close();
-    const banner = page.locator('[data-epic-error]');
-    await banner.getByText(/1 file has uncommitted changes/).waitFor();
-    assert.doesNotMatch(await banner.innerText(), /--/);
-    assert.equal(await page.locator('.astryx-toast').filter({ hasText: /uncommitted changes|--force/ }).count(), 0);
+    const refusal = page.locator('.astryx-toast').filter({ hasText: /1 file has uncommitted changes/ });
+    await refusal.waitFor();
+    assert.equal(await refusal.count(), 1);
+    assert.match(await refusal.innerText(), /E2/);
+    assert.doesNotMatch(await refusal.innerText(), /--/);
     assert(await actions.getByRole('button', { name: 'Close', exact: true }).isEnabled());
     assert.equal(readFileSync(file, 'utf8'), 'Keep this change');
     rmSync(file);
     await close();
-    await banner.waitFor({ state: 'hidden' });
+    await refusal.waitFor({ state: 'detached' });
     await actions.getByRole('button', { name: 'Reopen' }).waitFor();
     await actions.getByRole('button', { name: 'Delete' }).waitFor();
     await poll(async () => (await workspaces()).find((ws) => ws.id === id)?.phase === 'cleaned_up', {
@@ -948,90 +946,6 @@ try {
     await input.waitFor({ timeout: 30_000 });
     const section = await box(page.locator(`[data-epic-page="${id}"] [data-epic-planner]`));
     assert((await box(panel)).x >= section.x + section.width, 'the chat is beside the details');
-    // Fill the details column with buttons all the way down, beside an unobstructed transcript.
-    for (let i = 0; i < 16; i++) {
-      const task = await rest('POST', '/api/tasks', {
-        title: 'Task ' + i,
-        body: '',
-        repo,
-        implementer: { cli: 'claude', model: null, effort: null },
-        draft: true,
-        epic: id,
-      });
-      assert.equal(task.status, 200, String(task.body));
-    }
-    await page.locator('[data-epic-tasks] [data-task-row]').nth(15).waitFor();
-    await page.mouse.move(0, 0);
-    const details = page.locator('[data-epic-details]');
-    await details.evaluate((el) => (el.scrollTop = el.scrollHeight));
-    await settled(page);
-    const geometry = () =>
-      details.evaluate((el) => {
-        const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().toJSON();
-        return {
-          scroll: el.scrollTop,
-          row: rect('[data-epic-tasks] [data-task-row]:last-child'),
-          panel: rect('[data-task-agent-panel]'),
-          transcript: rect('[data-task-agent-panel] [data-chat-scroller]'),
-          space: document.querySelector<HTMLElement>('[data-toast-area]')!.style.getPropertyValue('--toast-space'),
-        };
-      });
-    const before = await geometry();
-    assert(before.scroll > 400);
-    const notify = (message: string) =>
-      page.evaluate(async (message) => {
-        const { showNotification } = await import('/src/lib/notifications.ts' as string);
-        showNotification({ message, body: 'Check the build log and try again.', taskId: 1, level: 'error' });
-      }, message);
-    const card = page.locator('.astryx-toast');
-    const checkCard = async (message: string) => {
-      await settled(page);
-      assert.deepEqual(await geometry(), before);
-      assert.equal(await card.count(), 1);
-      await card.getByText(message).waitFor();
-      await card.getByRole('button', { name: 'View task' }).waitFor();
-      const result = await card.evaluate((el) => {
-        const body = el.querySelector('[data-btm-toast]')!;
-        const box = el.getBoundingClientRect();
-        const header = document.querySelector('[data-task-agent-panel] [data-chat-header]')!.getBoundingClientRect();
-        const dock = document.querySelector('[data-task-agent-panel] [data-chat-dock]')!.getBoundingClientRect();
-        return {
-          fits: box.left >= header.left && box.right <= innerWidth && box.top >= header.bottom && box.bottom <= dock.top,
-          readable: body.scrollWidth <= body.clientWidth && body.scrollHeight <= body.clientHeight,
-          buttons: [...el.closest('.btm-toasts')!.querySelectorAll('button')].map((button) => {
-            const r = button.getBoundingClientRect();
-            return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-          }),
-        };
-      });
-      assert(result.fits && result.readable && result.buttons.every(Boolean), JSON.stringify(result));
-    };
-    await notify('First failure');
-    await checkCard('First failure');
-    await notify('Second failure');
-    await checkCard('Second failure');
-    await page.getByRole('button', { name: /1 more.*1 error/ }).click();
-    await checkCard('First failure');
-    for (const message of ['First failure', 'Second failure']) {
-      await card.getByText(message).waitFor();
-      await card.getByRole('button', { name: 'Dismiss notification' }).click();
-    }
-    await card.waitFor({ state: 'detached' });
-    await settled(page);
-    assert.deepEqual(await geometry(), before);
-
-    // Stacked and scrolled past, the mounted chat no longer needs a bell.
-    await page.setViewportSize({ width: 800, height: 600 });
-    await settled(page);
-    await page.locator('[data-epic-page]').evaluate((el) => (el.scrollTop = el.scrollHeight));
-    await settled(page);
-    assert((await box(panel)).y + (await box(panel)).height < 0);
-    await notify('Offscreen planner');
-    await settled(page);
-    await card.getByText('Offscreen planner').waitFor();
-    await page.setViewportSize({ width: 1400, height: 900 });
-    await settled(page);
-    await card.getByRole('button', { name: 'Dismiss notification' }).click();
     await input.click();
     await page.keyboard.type('hello from the epic page');
     await page.keyboard.press('Enter');
@@ -1064,143 +978,6 @@ try {
       const input = document.querySelector('[data-chat-pane] [data-chat-input]');
       return input?.textContent?.trim() === 'c';
     });
-
-    // With a stacked planner, the hidden page hints still own the footer.
-    await page.setViewportSize({ width: 1000, height: 700 });
-    await settled(page);
-    await input.focus();
-    await page.locator('[data-page-hints-hidden]').waitFor({ state: 'attached' });
-    const epic = page.locator('[data-epic-page]');
-    await epic.evaluate((el) => (el.scrollTop = el.scrollHeight));
-    await settled(page);
-    assert((await box(panel)).y + (await box(panel)).height < 0);
-    await notify('Hidden hints');
-    await settled(page);
-    const position = () => card.evaluate((el) => {
-      const area = document.querySelector<HTMLElement>('[data-toast-area]')!;
-      return {
-        area: area.getBoundingClientRect().toJSON(),
-        space: area.style.getPropertyValue('--toast-space'),
-        card: el.getBoundingClientRect().toJSON(),
-        page: document.querySelector('[data-pages-view]')!.getBoundingClientRect().toJSON(),
-      };
-    });
-    assert(await card.isVisible());
-    assert((await box(panel)).y + (await box(panel)).height < 0);
-    const hidden = await position();
-    assert.notEqual(hidden.space, '0px');
-    assert(Math.abs(hidden.card.x + hidden.card.width / 2 - (hidden.area.x + hidden.area.width / 2)) < 1);
-    await page.locator('[data-pages-view]').focus();
-    await page.locator('[data-page-hints-hidden]').waitFor({ state: 'detached' });
-    await settled(page);
-    assert.deepEqual(await position(), hidden);
-
-    // Neither the info button nor the workspace link is a data-page-action.
-    await page.setViewportSize({ width: 800, height: 600 });
-    await settled(page);
-    await page.locator('[data-epic-planner]').evaluate((el) => el.scrollIntoView({ block: 'start' }));
-    await settled(page);
-    assert(await card.isVisible());
-    for (const control of [page.getByRole('button', { name: 'About the planner' }), page.locator('[data-epic-planner-workspace]')]) {
-      assert(await control.evaluate((el) => {
-        const r = el.getBoundingClientRect();
-        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-      }));
-    }
-    await card.getByRole('button', { name: 'Dismiss notification' }).click();
-    await page.mouse.move(0, 0);
-    await page.setViewportSize({ width: 1400, height: 640 });
-    await settled(page);
-    await input.fill('ask permission');
-    await input.press('Enter');
-    await panel.getByRole('button', { name: 'Allow once' }).waitFor();
-    await input.fill('draft\n'.repeat(11) + 'end');
-    await details.evaluate((el) => (el.scrollTop = el.scrollHeight));
-    await settled(page);
-    const header = await box(panel.locator('[data-chat-header]'));
-    const dock = await box(panel.locator('[data-chat-dock]'));
-    const gap = dock.y - header.y - header.height;
-    assert(gap >= 86 && gap < 138, String(gap));
-    await notify('Failed '.repeat(40));
-    await settled(page);
-    assert(await card.isVisible());
-    const compact = await position();
-    assert.equal(compact.space, '0px');
-    assert(compact.card.y >= header.y + header.height && compact.card.bottom <= dock.y);
-    // A fit check briefly tries five lines. Keep the last line in view when only two fit.
-    const body = card.locator('[data-btm-toast]');
-    const [height, end] = await body.evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-      return [el.clientHeight, el.scrollTop];
-    });
-    assert(height >= 40 && end > 0);
-    const offset = await details.evaluate((el) => {
-      const before = el.scrollTop;
-      el.scrollTop -= 8;
-      return before;
-    });
-    await settled(page);
-    assert.equal(await details.evaluate((el) => el.scrollTop), offset - 8);
-    assert.deepEqual(
-      await body.evaluate((el) => [el.scrollTop, el.scrollHeight - el.clientHeight]),
-      [end, end],
-    );
-    // With a queue, a two-line card needs 110px. A one-line replacement fits.
-    // Shift the dock without triggering its compact layout breakpoint.
-    await panel.locator('[data-chat-dock]').evaluate((el, offset) => {
-      (el as HTMLElement).style.translate = `0 ${offset}px`;
-    }, 96 - gap);
-    await settled(page);
-    const replace = (message: string) => page.evaluate(async (message) => {
-      const { showNotification } = await import('/src/lib/notifications.ts' as string);
-      showNotification({ message, level: 'error', id: 'updated' });
-    }, message);
-    await replace('Another long error. '.repeat(20));
-    await page.locator('[data-toast-summary]').waitFor({ timeout: 3000 });
-    await settled(page);
-    await replace('Short alert');
-    await card.getByText('Short alert').waitFor({ timeout: 3000 });
-    await settled(page);
-    const short = await position();
-    assert.equal(short.space, '0px');
-    assert(short.card.y >= header.y + header.height);
-    const queue = page.locator('[data-toast-controls]');
-    const controls = await box(queue);
-    assert(controls.y + controls.height <= (await box(panel.locator('[data-chat-dock]'))).y);
-    await queue.getByRole('button', { name: /1 more.*1 error/ }).waitFor();
-
-    // A stacked terminal still owns its PTY while scrolled out of sight.
-    await queue.getByRole('button', { name: /Dismiss all/ }).click();
-    await panel.getByRole('button', { name: 'Show the terminal' }).click();
-    await panel.locator('[data-task-terminal]').waitFor();
-    await page.locator('[data-pages-view]').focus();
-    await page.setViewportSize({ width: 1000, height: 700 });
-    await settled(page);
-    await epic.evaluate((el) => (el.scrollTop = el.scrollHeight));
-    const grid = () =>
-      waitForAsync(page, async () => {
-        const { useStore } = await import('/src/state/store.tsx' as string);
-        const box = document.querySelector('[data-task-terminal]')!;
-        const term = [...useStore.getState().terminals.values()].find((term) => box.contains(term.element));
-        const fit = term?.proposeDimensions();
-        if (!fit || fit.rows !== term.rows || fit.cols !== term.cols) return null;
-        return [term.cols, term.rows, box.clientHeight];
-      });
-    const original = await grid();
-    const last = page.locator('[data-epic-tasks] [data-task-row]').last();
-    const row = await box(last);
-    assert(row.y + row.height <= (await box(epic)).y + (await box(epic)).height);
-    assert((await box(panel)).y + (await box(panel)).height < 0);
-    await notify('Offscreen terminal');
-    await card.getByText('Offscreen terminal').waitFor();
-    await settled(page);
-    assert.notEqual((await position()).space, '0px');
-    assert.deepEqual(await grid(), original);
-    assert.deepEqual(await box(last), row);
-    await card.getByRole('button', { name: 'Dismiss notification' }).click();
-    await settled(page);
-    assert.deepEqual(await grid(), original);
-    assert.deepEqual(await box(last), row);
   });
 
   assert.deepEqual(errors, []);

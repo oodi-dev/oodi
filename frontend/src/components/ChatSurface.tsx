@@ -301,11 +301,7 @@ export function ChatSurface({
       }}
     >
       {/* Held at its final size while the box moves; the container the header's @max-* classes measure. */}
-      <div
-        ref={contentRef}
-        className="[container-type:size] absolute inset-0 flex flex-col"
-        style={{ paddingTop: rect.top === 0 ? 'var(--toast-space)' : undefined }}
-      >
+      <div ref={contentRef} className="[container-type:size] absolute inset-0 flex flex-col">
         {titleBar}
         <HStack gap={1} vAlign="center" wrap="wrap" className="shrink-0 px-2 py-1 @max-[17rem]:px-1" data-chat-header>
           <HStack gap={1} vAlign="center" wrap="wrap" data-chat-info className="min-w-0 flex-1">

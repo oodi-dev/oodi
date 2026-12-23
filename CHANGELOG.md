@@ -34,6 +34,11 @@ actions, saved state, and API types can change in any release.
   the location bar to create, rename, or kill a session, or **Go to** to
   find one. The side nav groups dialogs, pages, Sessions, and Recent
   ([#632](https://github.com/oodi-dev/oodi/pull/632)).
+- Notifications stack in the top right corner on every page, window and
+  dialog, up to three at once with the newest on top. They cover what is there
+  and never move it. The bell is gone. A failed epic action shows
+  a notification instead of a banner on the epic's page
+  ([T425](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A425-fixed-toast-stack)).
 
 ## [0.0.262] - 2026-12-23
 

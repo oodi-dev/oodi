@@ -133,7 +133,7 @@ async function usageLayout(page: Page) {
     usage.getByText(/^Running total over/).elementHandle(),
     usage.getByRole('radiogroup', { name: 'Token type', exact: true }).elementHandle(),
   ]);
-  // A toast expiring between Playwright calls moves all three.
+  // One snapshot, so nothing moves between Playwright calls.
   return page.evaluate(
     ({ section, ...parts }) => {
       const measure = (element: Element) => {
@@ -156,7 +156,6 @@ async function usageLayout(page: Page) {
         active: section.isConnected && !!pages,
         viewport: { width: innerWidth, height: innerHeight, visualTop: visualViewport?.offsetTop },
         limitsLoading: !!section.querySelector('[data-agent-limits-loading]'),
-        reserved: getComputedStyle(section).getPropertyValue('--toast-space') || '0px',
         scroll: { window: scrollY, pages: pages?.scrollTop, usage: section.scrollTop },
       };
     },
@@ -666,6 +665,7 @@ try {
     await settled(phone);
     assert(await hit(rows.first()), 'first Recent link on opening');
     assert(await hit(rows.last()), 'seventh Recent link on opening');
+    const first = await rows.first().boundingBox();
     await phone.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       for (const message of ['First', 'Second']) useStore.getState().showToast(message, 'error');
@@ -673,9 +673,11 @@ try {
     const dismiss = drawer.locator('[data-btm-dismiss-all]').getByRole('button');
     await dismiss.waitFor();
     await settled(phone);
-    assert(await hit(rows.first()), 'first Recent link below notifications');
+    // They may cover links, but leave them where they are.
+    assert.deepEqual(await rows.first().boundingBox(), first);
     await dismiss.tap();
     await dismiss.waitFor({ state: 'hidden' });
+    assert(await hit(rows.first()), 'first Recent link after the notifications');
     await phone.setViewportSize({ width: 844, height: 280 });
     await settled(phone);
     await rows.last().focus();

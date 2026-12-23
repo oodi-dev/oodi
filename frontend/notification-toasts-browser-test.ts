@@ -1,8 +1,8 @@
 /** Notification toasts across clients, and Dismiss all, against the isolated browser-test stack. */
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
-import { command, launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
-import { checkChatLayout } from './chat-browser-utils';
+import { command, launchBrowser, settled, step, tabToIn, waitForAsync } from './browser-test-utils';
+import { expectStack } from './toast-stack-checks';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -234,16 +234,11 @@ try {
     // absence: one toast has no Dismiss all.
     assert.equal(await dismissAll(active).count(), 0);
     await notifyAll(7, 'Many');
-    // Five show; the rest wait.
-    assert.equal(await toasts(active).count(), 5);
+    // Three show, the newest on top; the rest wait.
+    assert.deepEqual(await toasts(active).allTextContents(), ['Many 6', 'Many 5', 'Many 4']);
     const button = dismissAll(active);
     assert.equal(await button.textContent(), 'Dismiss all (8)');
-    // Below the stack, at its anchored bottom edge, so a tall stack can't push it off screen.
-    const stack = await toasts(active).evaluateAll((cards) =>
-      Math.max(...cards.map((card) => card.getBoundingClientRect().bottom)),
-    );
-    const box = await button.boundingBox();
-    assert(box && box.y >= stack && box.y + box.height <= 800, 'Dismiss all is misplaced');
+    await expectStack(active, 3, 'a burst');
     // Opaque, on the cards' popover surface, so what lies beneath can't show through.
     const [fill, popover] = await button.evaluate((el) => {
       const probe = el.parentElement!.appendChild(document.createElement('div'));
@@ -293,98 +288,13 @@ try {
     );
   });
 
-  type View = 'settings' | 'chat' | 'tasks' | 'terminal' | 'drawer' | 'keys' | 'popup' | 'review';
-  const checkLayout = async (page: Page, view: View) => {
-    await settled(page);
-    const geometry = await page.evaluate((view) => {
-      const boxes = [
-        ...document.querySelectorAll(
-          '.astryx-toast, [data-btm-dismiss-all] button, [data-more-toasts], [data-toast-summary]',
-        ),
-      ];
-      const protectedAreas = [
-        '[data-location-bar]',
-        '[data-phone-dock]',
-        ...(view === 'drawer' ? ['.astryx-mobile-nav-drawer'] : []),
-        ...(['settings', 'drawer', 'keys', 'popup', 'review'].includes(view)
-          ? ['dialog:modal :is(button, input, [role=tab], [role=switch])']
-          : view === 'chat'
-            ? ['[data-chat-header]', '[data-chat-dock]']
-            : ['[data-page-title]', '[data-location-actions]', '[data-page-action]']),
-      ];
-      const problems: string[] = [];
-      const hit = (control: Element) => {
-        const r = control.getBoundingClientRect();
-        if (!control.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)))
-          problems.push('missed ' + (control.getAttribute('aria-label') ?? control.textContent));
-      };
-      const overlaps = (a: DOMRect, b: DOMRect) =>
-        a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-      for (const box of boxes) {
-        const rect = box.getBoundingClientRect();
-        if (
-          !rect.height ||
-          !rect.width ||
-          rect.top < 0 ||
-          rect.left < 0 ||
-          rect.bottom > innerHeight ||
-          rect.right > innerWidth
-        )
-          problems.push('outside viewport ' + JSON.stringify(rect));
-        for (const el of document.querySelectorAll(protectedAreas.join(','))) {
-          if (el.closest('[data-toast-id], [data-btm-dismiss-all], [data-more-toasts]') || !el.checkVisibility())
-            continue;
-          // Scrolled buttons retain their full bounds behind the drawer header.
-          const nav = el.closest('.astryx-mobile-nav-drawer nav');
-          if (nav && !overlaps(rect, nav.getBoundingClientRect())) continue;
-          if (overlaps(rect, el.getBoundingClientRect()))
-            problems.push('overlaps ' + (el.getAttribute('aria-label') ?? el.tagName));
-        }
-        if (box.matches('button')) hit(box);
-        else for (const control of box.querySelectorAll('button')) hit(control);
-      }
-      if (view === 'drawer') {
-        const drawer = document.querySelector('.astryx-mobile-nav-drawer')!;
-        for (const control of drawer.querySelectorAll(
-          'button[aria-label="Close navigation"], button[aria-label="Settings"], button[aria-label="Key bindings"]',
-        ))
-          hit(control);
-        if (innerHeight > innerWidth) {
-          for (const name of ['epics', 'tasks', 'workspaces']) hit(drawer.querySelector(`[data-nav-page="${name}"]`)!);
-        }
-      }
-      if (view === 'popup') hit(document.querySelector('[aria-label="Close popup"]')!);
-      if (view === 'chat') {
-        const send = document.querySelector('[data-chat-pane]:not([inert]) [data-chat-dock] button[aria-label="Send"]');
-        if (send) hit(send);
-        else problems.push('missing Send');
-      }
-      if (view === 'keys' || view === 'review') hit(document.querySelector('dialog:modal [aria-label="Close"]')!);
-      return { problems, cards: boxes.map((el) => el.getBoundingClientRect().toJSON()) };
-    }, view);
-    assert(geometry.cards.length > 0);
-    assert.deepEqual(geometry.problems, [], view + ' ' + JSON.stringify(geometry));
-    if (!['settings', 'chat', 'tasks'].includes(view)) return;
-    const target =
-      view === 'settings'
-        ? page.getByRole('textbox', { name: 'Search settings' })
-        : view === 'tasks'
-          ? page.getByRole('button', { name: 'New task', exact: true }).first()
-          : page.locator('[data-chat-pane]:not([inert])').getByLabel('Message', { exact: true });
-    await target.click({ trial: true, timeout: 3000 });
-    if (view === 'settings') {
-      await page.locator('dialog:modal button[aria-label="Close"]').first().click({ trial: true, timeout: 3000 });
-    }
-  };
-
   await step('on a short phone screen, Dismiss all stays reachable over tall toasts', async () => {
     const phone = await open(true);
     const long = 'A long error message that wraps onto several lines on a narrow phone screen. '.repeat(3);
     await notifyAll(8, 'Tall', phone, long);
-    assert.equal(await toasts(phone).count(), 2);
-    await checkLayout(phone, 'terminal');
+    await expectStack(phone, 3, 'a phone');
     await phone.setViewportSize({ width: 664, height: 390 });
-    await checkLayout(phone, 'terminal');
+    await expectStack(phone, 1, 'a rotated phone');
     await dismissAll(phone).tap();
     await toasts(phone).first().waitFor({ state: 'detached', timeout: 5000 });
     await settled(phone);
@@ -396,7 +306,9 @@ try {
     await page.setViewportSize({ width: 1000, height: 600 });
     const long = 'A long error message that wraps onto several lines. '.repeat(6);
     await notifyAll(6, 'Desk', page, long);
-    await checkLayout(page, 'terminal');
+    await expectStack(page, 3, 'a short window');
+    await page.setViewportSize({ width: 1000, height: 400 });
+    await expectStack(page, 2, 'a shorter window');
     await dismissAll(page).click();
     await toasts(page).first().waitFor({ state: 'detached', timeout: 5000 });
     await settled(page);
@@ -431,13 +343,16 @@ try {
     assert.equal(unread, 'Pane failure');
     await notifyAll(5, 'More', page);
     assert.equal(await dismissAll(page).textContent(), 'Dismiss all (11)');
-    await page.getByRole('button', { name: 'Dismiss notification' }).last().click();
+    for (const text of ['More 4', 'More 3', 'More 2']) {
+      await toasts(page).first().getByText(text).waitFor({ timeout: 5000 });
+      await page.getByRole('button', { name: 'Dismiss notification' }).first().click();
+    }
     await toasts(page).filter({ hasText: 'Needs permission' }).waitFor({ timeout: 5000 });
     await dismissAll(page).click();
     await toasts(page).first().waitFor({ state: 'detached' });
   });
 
-  await step('returning after a burst shows only the newest five unread panes once', async () => {
+  await step('returning after a burst keeps only the newest five unread panes, once', async () => {
     const page = await open();
     const sessionId = await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
@@ -490,83 +405,29 @@ try {
     }
     await settled(page);
     const newest = toasts(page).filter({ hasText: /Burst [3-7]/ });
-    assert.equal(await newest.count(), 5);
+    assert.deepEqual(
+      (await newest.allInnerTexts()).map((text) => text.slice(0, 7)),
+      ['Burst 7', 'Burst 6', 'Burst 5'],
+    );
     assert.equal(await dismissAll(page).textContent(), 'Dismiss all (9)');
+    // Cards mounted later check the real focus.
+    await page.bringToFront();
     await setFocused(page, true);
-    await newest.first().waitFor({ state: 'detached', timeout: 10000 });
+    // Those waiting start their timers once there is room. The rest stay until dismissed.
+    await waitForAsync(
+      page,
+      () => document.querySelector('[data-btm-dismiss-all]')?.textContent === 'Dismiss all (2)',
+      undefined,
+      30_000,
+    );
     await settled(page);
-    assert.deepEqual(await toasts(page).allTextContents(), ['Failure', 'Keep', 'One-off', 'Task T2 merged']);
-    assert.equal(await dismissAll(page).textContent(), 'Dismiss all (4)');
+    assert.deepEqual(await toasts(page).allTextContents(), ['Keep', 'Failure']);
     await dismissAll(page).click();
     await toasts(page).first().waitFor({ state: 'detached' });
   });
 
   // Leave only the clients taking part in the next burst.
   await Promise.all(browser.contexts().flatMap((context) => context.pages().map((page) => page.close())));
-  await step('the phone drawer and its footer stay reachable during a burst and rotation', async () => {
-    const page = await open(true);
-    await page.locator('[data-phone-dock]').getByRole('button', { name: /^Menu, session / }).tap();
-    await page.getByRole('button', { name: 'Close navigation' }).waitFor();
-    await notifyAll(4, 'Drawer', page);
-    await checkLayout(page, 'drawer');
-    await page.setViewportSize({ width: 664, height: 390 });
-    await settled(page);
-    const first = page.locator('dialog:modal [data-recent-item]').first();
-    assert(await first.evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
-    }), 'Recent below the notification row');
-    // Landscape puts the drawer footer below the scroll fold.
-    await page.locator('dialog:modal button[aria-label="Settings"]').scrollIntoViewIfNeeded();
-    await checkLayout(page, 'drawer');
-    await page.getByRole('button', { name: 'Close navigation' }).tap();
-    await page.locator('dialog:modal').waitFor({ state: 'detached' });
-    await page.close();
-  });
-
-  await step('pressing beside a toast leaves Key bindings open', async () => {
-    const page = await open();
-    await page.getByRole('button', { name: 'Key bindings', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Key bindings' });
-    await dialog.waitFor();
-    await notifyAll(1, 'Gap', page);
-    await checkLayout(page, 'keys');
-    const row = await dialog.locator('.btm-toasts').boundingBox();
-    const card = await dialog.locator('.astryx-toast').boundingBox();
-    assert(row && card && row.x + 60 < card.x);
-    await page.mouse.click(row.x + 60, row.y + row.height / 2);
-    await settled(page);
-    assert(await dialog.isVisible());
-    await page.close();
-  });
-
-  await step('popup notifications leave the live grid and Close popup alone', async () => {
-    const page = await open();
-    await page.locator('[data-pane-terminal]:visible').first().click();
-    await page.keyboard.type('"$OODI_BIN" popup sh');
-    await page.keyboard.press('Enter');
-    await page.locator('[data-popup] textarea:focus').waitFor({ timeout: 15000 });
-    await settled(page);
-    const grid = await page.evaluate(async () => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      const term = useStore
-        .getState()
-        .terminals.get(document.querySelector('[data-popup]')!.getAttribute('data-popup'));
-      (window as any).popupResizes = 0;
-      term.onResize(() => (window as any).popupResizes++);
-      return [term.rows, term.cols];
-    });
-    await notifyAll(1, 'Popup', page);
-    await checkLayout(page, 'popup');
-    await notifyAll(4, 'More', page);
-    await checkLayout(page, 'popup');
-    await dismissAll(page).click();
-    await settled(page);
-    assert.equal(await page.evaluate(() => (window as any).popupResizes), 0, 'popup resized from ' + grid);
-    await page.getByRole('button', { name: 'Close popup' }).click();
-    await page.locator('[data-popup]').waitFor({ state: 'detached' });
-    await page.close();
-  });
 
   const show = (page: Page, message: string, id?: string) =>
     page.evaluate(
@@ -589,7 +450,7 @@ try {
     await row.getByRole('button', { name: 'Dismiss notification' }).focus();
     await show(page, 'Updated', 'up');
     await toasts(page).getByText('Updated').waitFor();
-    assert.deepEqual(await toasts(page).allTextContents(), ['Other', 'Updated', 'Last']);
+    assert.deepEqual(await toasts(page).allTextContents(), ['Last', 'Updated', 'Other']);
     assert.equal(await page.locator('[data-toast-id]:focus-within').getAttribute('data-toast-id'), key);
     await page.keyboard.press('Enter');
     await page.locator('[data-pane-terminal] textarea:focus').waitFor({ timeout: 3000 });
@@ -615,17 +476,26 @@ try {
     const live = page.locator('dialog:modal [aria-live="assertive"]').filter({ hasText: 'Alpha' });
     await live.waitFor({ state: 'attached', timeout: 3000 });
     await page.keyboard.press('F6');
+    const place = (text: string) => toasts(page).filter({ hasText: text }).boundingBox();
+    const alpha = await place('Alpha');
     await show(page, 'Beta');
     await dismissAll(page).waitFor();
+    await settled(page);
     assert.equal(await page.locator('[data-toast-id]:focus-within').innerText(), 'Alpha');
+    // An arrival goes below the card in use, or waits.
+    assert.deepEqual(await toasts(page).allTextContents(), ['Alpha', 'Beta']);
+    assert.deepEqual(await place('Alpha'), alpha);
     await page.keyboard.press('Enter');
-    await toasts(page).getByText('Beta').waitFor({ timeout: 3000 });
+    await toasts(page).getByText('Alpha').waitFor({ state: 'detached', timeout: 3000 });
     assert.equal(await page.locator('[data-toast-id]:focus-within').count(), 0);
     const dismiss = page.getByRole('button', { name: 'Dismiss notification' });
     await dismiss.hover();
-    await show(page, 'Gamma');
-    await dismissAll(page).waitFor();
-    assert.deepEqual(await toasts(page).allTextContents(), ['Beta']);
+    const beta = await place('Beta');
+    for (const text of ['Gamma', 'Delta', 'Epsilon']) await show(page, text);
+    await page.locator('[data-more-toasts]').getByText('+1 more').waitFor();
+    await settled(page);
+    assert.equal((await toasts(page).allTextContents())[0], 'Beta');
+    assert.deepEqual(await place('Beta'), beta);
     await dismissAll(page).click();
     await page.mouse.move(0, 0);
     await page.evaluate(() => {
@@ -637,11 +507,12 @@ try {
     });
     await notifyAll(6, 'Browse', page);
     const more = page.locator('[data-more-toasts]');
-    for (let i = 0; i < 3; i++) await more.click();
-    assert.deepEqual(await toasts(page).allTextContents(), ['Browse 2']);
-    await dismiss.click();
+    assert.deepEqual(await toasts(page).allTextContents(), ['Browse 5', 'Browse 4', 'Browse 3']);
+    await more.click();
+    assert.deepEqual(await toasts(page).allTextContents(), ['Browse 2', 'Browse 1', 'Browse 0']);
+    await dismiss.first().click();
     await settled(page);
-    assert.deepEqual(await toasts(page).allTextContents(), ['Browse 1']);
+    assert.deepEqual(await toasts(page).allTextContents(), ['Browse 1', 'Browse 0', 'Browse 5']);
     assert.equal(await page.locator('.btm-toasts :is([aria-live]:not(:empty), [role=alert])').count(), 0);
     assert.deepEqual(
       await page.evaluate(() => (window as any).arrivals),
@@ -650,7 +521,6 @@ try {
     await page.close();
   });
 
-  // Use a terminal before the chat scenarios switch the shared session to a single card.
   await step('a visible replacement gets a fresh timer without resetting its neighbor', async () => {
     const page = await open(false, true);
     await page.bringToFront();
@@ -664,7 +534,7 @@ try {
     await update('Original');
     await toasts(page).getByText('Original').waitFor();
     await settled(page);
-    assert.deepEqual(await toasts(page).allTextContents(), ['Neighbor', 'Original']);
+    assert.deepEqual(await toasts(page).allTextContents(), ['Original', 'Neighbor']);
     await page.clock.fastForward(3000);
     await update('Replacement');
     await toasts(page).getByText('Replacement').waitFor();
@@ -677,149 +547,45 @@ try {
     await page.close();
   });
 
-  const openChat = async (page: Page, prompt?: string) => {
-    const pane_id = await page.evaluate(async () => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      return [...useStore.getState().terminals.keys()][0];
-    });
-    const chat = await page.request.post(`${url}/api/chats`, {
-      headers,
-      data: { pane_id, agent: 'claude', window: true, prompt },
-    });
-    assert(chat.ok(), await chat.text());
-    const { pane_id: chatPane } = (await chat.json()) as { pane_id: string };
-    const surface = page.locator(`[data-chat-pane="${chatPane}"]:not([inert])`);
-    await surface.locator('[data-chat-dock]').waitFor();
-    return { surface, chatPane };
-  };
-
-  await step('a focused bell survives small width changes and gives focus to a fitting card', async () => {
-    const page = await open();
-    const { surface } = await openChat(page, 'ask permission');
-    await surface.getByRole('button', { name: 'Allow once' }).waitFor();
-    await page.setViewportSize({ width: 1100, height: 240 });
-    await settled(page);
+  await step('a dialog opening and closing keeps a card’s timer and the queue', async () => {
+    const page = await open(false, true);
+    await page.bringToFront();
+    const setSettings = (open: boolean) =>
+      page.evaluate(async (open) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setSettingsOpen(open);
+      }, open);
+    await show(page, 'Stays');
     await page.evaluate(async () => {
       const { showNotification } = await import('/src/lib/notifications.ts' as string);
-      showNotification({ message: 'Check permission', level: 'error', body: 'Check the build log and try again.' });
+      showNotification({ level: 'info', message: 'Leaves' });
     });
-    const bell = page.locator('[data-toast-summary]');
-    await bell.waitFor({ timeout: 3000 });
-    await settled(page);
+    await toasts(page).getByText('Leaves').waitFor();
+    const card = await toasts(page).getByText('Leaves').elementHandle();
+    await page.clock.fastForward(2000);
+    await setSettings(true);
+    await page.locator('dialog:modal .btm-toasts:popover-open').waitFor();
+    assert(await card!.evaluate((el) => el.isConnected), 'the card moved rather than remounted');
+    await page.clock.fastForward(1500);
+    await setSettings(false);
+    await page.locator('[data-toast-area] > .btm-toasts:popover-open').waitFor();
+    assert.deepEqual(await toasts(page).allTextContents(), ['Leaves', 'Stays']);
+    // Past five seconds in all, not since the last move.
+    await page.clock.fastForward(1600);
+    await toasts(page).getByText('Leaves').waitFor({ state: 'detached', timeout: 2000 });
+    assert.deepEqual(await toasts(page).allTextContents(), ['Stays']);
+    // Closing a dialog from a card gives focus back to the page, with the card still up.
+    await page.locator('[data-pane-terminal]:visible').first().click();
+    await setSettings(true);
+    await page.locator('dialog:modal .btm-toasts:popover-open').waitFor();
     await page.keyboard.press('F6');
-    const frames = await bell.evaluateHandle((button) => {
-      const area = document.querySelector<HTMLElement>('[data-toast-area]')!;
-      const space = () => area.style.getPropertyValue('--toast-space');
-      const initial = space();
-      const changes: string[] = [];
-      let frame = 0;
-      const check = () => {
-        if (!button.isConnected) changes.push('remounted');
-        if (document.activeElement !== button) changes.push('lost focus');
-        if (document.querySelector('[data-toast-id]')) changes.push('showed card');
-        if (space() !== initial) changes.push('changed reserved space');
-        frame = requestAnimationFrame(check);
-      };
-      check();
-      return () => {
-        cancelAnimationFrame(frame);
-        return [...new Set(changes)];
-      };
-    });
-    for (let width = 1095; width >= 1060; width -= 5) {
-      await page.setViewportSize({ width, height: 240 });
-      await settled(page);
-    }
-    assert.deepEqual(await frames.evaluate((stop) => stop()), []);
-    await page.setViewportSize({ width: 1060, height: 800 });
-    await page.locator('[data-toast-id] :focus').waitFor({ timeout: 3000 });
-    await checkChatLayout(surface, ['Allow once', 'Always allow', 'Deny']);
+    await page.locator('dialog:modal [data-toast-id] button:focus').waitFor({ timeout: 3000 });
+    await setSettings(false);
+    await page.locator('[data-toast-area] > .btm-toasts:popover-open').waitFor();
+    await page.locator('[data-pane-terminal] textarea:focus').waitFor({ timeout: 3000 });
+    assert.deepEqual(await toasts(page).allTextContents(), ['Stays']);
     await page.close();
   });
-
-  for (const phone of [false, true]) {
-    await step(`bursts clear Settings, chat and page actions on ${phone ? 'phone' : 'desktop'}`, async () => {
-      const page = await open(phone);
-      await page.emulateMedia({ colorScheme: phone ? 'dark' : 'light' });
-      const { surface, chatPane } = await openChat(page);
-      // The default labels wrap onto an extra line until the agent reports its settings.
-      await waitForAsync(page, async (pane) => {
-        const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
-        const info = chatConnection(pane).state.view?.info;
-        return !!(info?.model && info.effort);
-      }, chatPane);
-      await settled(page);
-      const transcript = surface.locator('[data-chat-scroller]');
-      const before = await transcript.boundingBox();
-      await page.evaluate(async () => {
-        const { useStore } = await import('/src/state/store.tsx' as string);
-        useStore.getState().setSettingsOpen(true);
-      });
-      await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
-      await notifyAll(1, 'First', page);
-      await checkLayout(page, 'settings');
-      await notifyAll(12, 'Burst', page, 'An unusually long diagnostic. '.repeat(30));
-      await checkLayout(page, 'settings');
-      if (phone) {
-        await page.setViewportSize({ width: 664, height: 390 });
-        await checkLayout(page, 'settings');
-      }
-      await page.keyboard.press('F6');
-      await page.locator('[data-toast-id] button:focus').waitFor({ timeout: 3000 });
-      await page.keyboard.press('Tab');
-      await page.locator('[data-more-toasts]:focus').waitFor({ timeout: 3000 });
-      await page.keyboard.press('Enter');
-      await toasts(page).getByText('Burst 10', { exact: true }).waitFor({ timeout: 3000 });
-      // Exercise Close itself. Its hover tooltip can take the first Escape.
-      await page.locator('dialog:modal button[aria-label="Close"]').first().click();
-      await page.locator('dialog:modal').waitFor({ state: 'detached' });
-      await checkLayout(page, 'chat');
-      if (phone) {
-        await page.setViewportSize({ width: 390, height: 664 });
-        await checkLayout(page, 'chat');
-      }
-      assert.deepEqual(await transcript.boundingBox(), before, 'toasts resized the transcript');
-      if (phone) {
-        const keys = page.locator('[data-phone-dock]').getByRole('button', { name: 'Keys', exact: true });
-        await keys.tap();
-        await page.setViewportSize({ width: 664, height: 390 });
-        await checkLayout(page, 'chat');
-        await page.setViewportSize({ width: 390, height: 310 });
-        await checkLayout(page, 'chat');
-        await page.setViewportSize({ width: 320, height: 280 });
-        await checkLayout(page, 'chat');
-        // The compact header and composer still leave room for a full card at 310px.
-        await page.setViewportSize({ width: 390, height: 240 });
-        await checkLayout(page, 'chat');
-        const summary = page.getByRole('button', { name: /Review notifications .*13 errors/ });
-        await summary.waitFor({ timeout: 3000 });
-        await page.keyboard.press('F6');
-        assert(await summary.evaluate((el) => el === document.activeElement));
-        await page.keyboard.press('Enter');
-        const review = page.getByRole('dialog', { name: 'Notifications' });
-        await review.waitFor({ timeout: 3000 });
-        await checkLayout(page, 'review');
-        await review.locator('[data-more-toasts]').tap();
-        await toasts(page).getByText('Burst 9', { exact: true }).waitFor({ timeout: 3000 });
-        await page.keyboard.press('Escape');
-        await review.waitFor({ state: 'detached', timeout: 3000 });
-        await page.locator('[data-toast-summary]:focus').waitFor({ timeout: 3000 });
-        await page.setViewportSize({ width: 390, height: 664 });
-        await keys.tap();
-        await toasts(page).getByText('Burst 9', { exact: true }).waitFor({ timeout: 3000 });
-        await checkLayout(page, 'chat');
-      }
-      await page.evaluate(async () => {
-        const { useStore } = await import('/src/state/store.tsx' as string);
-        useStore.getState().navigateFn('/tasks');
-      });
-      await page.locator('[data-pages-view]').waitFor();
-      await checkLayout(page, 'tasks');
-      assert.equal(await dismissAll(page).textContent(), 'Dismiss all (13)');
-      await dismissAll(page).click();
-      await page.close();
-    });
-  }
 
   await step('only visible, attended info toasts expire', async () => {
     const away = await open(true);
@@ -860,7 +626,7 @@ try {
       await toasts(page)
         .getByText('Report ' + i, { exact: true })
         .waitFor();
-      assert((await toasts(page).count()) <= 2);
+      assert((await toasts(page).count()) <= 3);
     }
     await setFocused(page, true);
     const more = page.locator('[data-more-toasts]');
@@ -868,8 +634,7 @@ try {
     await page.keyboard.press('F6');
     const focused = page.locator('[data-toast-id] button:focus');
     await focused.waitFor({ timeout: 3000 });
-    await page.keyboard.press('Tab');
-    await page.locator('[data-more-toasts]:focus').waitFor({ timeout: 3000 });
+    await tabToIn(page, more, 'the queue', { max: 8 });
     for (let i = 0; i < 13 && !(await toasts(page).getByText('Disk full').count()); i++) {
       await page.keyboard.press('Enter');
     }
@@ -878,24 +643,6 @@ try {
     await page.keyboard.press('Tab');
     await page.keyboard.press('Enter');
     await toasts(page).first().waitFor({ state: 'detached', timeout: 3000 });
-    await page.close();
-  });
-
-  await step('compact chat decisions and Resume stay reachable during a burst', async () => {
-    const page = await open(true);
-    const { surface } = await openChat(page, 'ask permission');
-    const allow = surface.getByRole('button', { name: 'Allow once' });
-    await allow.waitFor();
-    await notifyAll(6, 'Compact', page);
-    await checkChatLayout(surface, ['Allow once', 'Always allow', 'Deny']);
-    await allow.tap();
-    await surface.getByText('There is hello.txt').waitFor();
-    const input = surface.getByRole('textbox', { name: 'Message', exact: true });
-    await input.fill('crash now');
-    await input.press('Enter');
-    await surface.getByRole('button', { name: 'Resume', exact: true }).waitFor();
-    await checkChatLayout(surface, ['Resume']);
-    assert(await dismissAll(page).isVisible());
     await page.close();
   });
 

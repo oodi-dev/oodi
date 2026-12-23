@@ -471,13 +471,14 @@ the task.
   pane clears it everywhere.
 - **A toast**, unless you are already looking at that pane. A pane has one
   toast at a time, and it goes away in every client once the pane is viewed
-  in any of them or its agent is working again. Up to five toasts show at
-  once. When newer toasts push an alert out of view, its unread dot or
-  **Needs you** entry remains. Errors, persistent messages, and notifications
-  with no other record wait for space. **+N more** shows how many are
-  waiting and how many are errors. Select it to cycle through them.
-  When space is tight in a chat, select the bell to review notifications.
-  Press F6 to focus the bell or a notification, then Tab to reach **+N more** or
+  in any of them or its agent is working again. Toasts stack in the top right
+  corner over whatever is there, and never move it. Up to three show at once,
+  the newest on top, and the rest wait. **+N more** shows how many are waiting
+  and how many are errors. Select it to cycle through them. An alert older
+  than the newest five leaves the queue if its unread dot or **Needs you**
+  entry remains. Errors, persistent messages, and notifications with no other
+  record always wait.
+  Press F6 to focus the newest notification, then Tab to reach **+N more** or
   **Dismiss all**. **Dismiss all** and the `dismiss-notifications` command
   clear the whole queue.
 - **An OS notification** while the oodi window is hidden or unfocused. The

@@ -172,7 +172,7 @@ function EpicPageContent({
   onGoToPane,
   onPlannerClaim,
 }: Props) {
-  const { mine, status, closed, planner, error } = epicActions;
+  const { mine, status, closed, planner } = epicActions;
   const { groups, tab } = page;
   const progress = epicProgress(mine);
   const panel = useId();
@@ -180,7 +180,7 @@ function EpicPageContent({
   const { editor } = page;
 
   const actions = (
-    <HStack ref={epicActions.trackActions} gap={2} wrap="wrap" role="group" aria-label="Epic actions" data-epic-actions>
+    <HStack gap={2} wrap="wrap" role="group" aria-label="Epic actions" data-epic-actions>
       {!closed && (
         <Button
           label="New task"
@@ -361,16 +361,6 @@ function EpicPageContent({
           </Text>
         </HStack>
       </VStack>
-      {error && (
-        <div data-epic-error>
-          <Banner
-            status="error"
-            title={error.title}
-            description={error.description}
-            onDismiss={epicActions.clearError}
-          />
-        </div>
-      )}
       {actions}
       <PlannerSection epic={epic} actions={epicActions} run={run} />
       {/* After the planner while stacked. */}

@@ -836,7 +836,6 @@ try {
       await page.setViewportSize({ width, height: 800 });
       await setColorScheme(page, scheme);
       await chip.waitFor();
-      // A toast can expire between Playwright calls and move the entire row.
       const { box, name, ownBox, age, plain, chips, buttons } = await rowLayout(row, draftId);
       assert.deepEqual(
         buttons.map(({ label, number }) => [label, number?.text]),
@@ -1475,12 +1474,15 @@ try {
     await submit.waitFor();
     assert.equal(await dialog.getByRole('checkbox').count(), 0);
     await pressKey(page, 'y');
-    const banner = page1.locator('[data-epic-error]');
+    const refusal = page.locator('[data-toast-id]').filter({ hasText: /\(E1\)/ });
     const running = tasks.find((task) => task.title === 'Write the schema')!;
-    await banner.getByText(`Unfinished tasks (T${running.id}).`, { exact: false }).waitFor();
-    assert.doesNotMatch(await banner.innerText(), /--/);
-    assert.equal(await more.innerText(), queued);
-    assert.equal(await page.locator('.astryx-toast').filter({ hasNotText: 'Queued' }).count(), 0);
+    await refusal.getByText(`Unfinished tasks (T${running.id}).`, { exact: false }).waitFor();
+    assert.doesNotMatch(await refusal.innerText(), /--/);
+    assert.equal(await refusal.count(), 1);
+    // Newest on top, ahead of those queued.
+    assert.match(await page.locator('[data-toast-id]').first().innerText(), /\(E1\)/);
+    assert.equal(queued, '+4 more');
+    assert.equal(await more.innerText(), '+5 more');
     assert.equal((await epic(page))!.state, 'open');
     assert.deepEqual(closes, [false]);
 
@@ -1499,7 +1501,7 @@ try {
     await cancel.click();
     await submit.click();
     await poll(async () => (await epic(page))!.state === 'closed', { message: 'never closed' });
-    await banner.waitFor({ state: 'hidden' });
+    await refusal.waitFor({ state: 'detached' });
     assert.deepEqual(closes, [false, true]);
     await page1.locator('[data-epic-progress]').getByText('Closed · 1 canceled').waitFor();
     await page1.locator('[data-epic-status="closed"] [data-state-shape="done"]').waitFor();

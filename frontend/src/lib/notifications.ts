@@ -1,6 +1,9 @@
 import type { NotificationLevel } from '../protocol/messages';
 
-export const MAX_VISIBLE_TOASTS = 5;
+/** Cards at once. The height can allow fewer. */
+export const MAX_VISIBLE_TOASTS = 3;
+/** Older ones also recorded elsewhere leave the queue. */
+export const RECENT_TOASTS = 5;
 
 export interface Notification {
   /** Also recorded on an unread pane or in Needs you. */
