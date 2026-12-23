@@ -1,0 +1,119 @@
+# Design system
+
+`frontend/src/ui/` is oodi's own design system: tokens, and components built on
+[Base UI](https://base-ui.com) where it helps. It is replacing Astryx one area
+at a time. Until that ends, both are in the app, and `frontend/AGENTS.md` says
+which to use where. The look is described in [Frontend](frontend.md).
+
+| File | Holds |
+| --- | --- |
+| `src/ui/tokens.ts` | The tokens: colors from the terminal palette, and the type, spacing, density, radius, elevation, focus, and motion scales |
+| `src/ui/color.ts` | Color math: blending, contrast, and chart colors |
+| `src/ui/theme.css` | The tokens as Tailwind utilities, text roles, and `on-selected` |
+| `src/ui/cn.ts` | `cn`, which joins class names |
+| `src/lib/astryx-theme.ts` | The same tokens as an Astryx theme, and Astryx's component overrides |
+| `scripts/lint-ui.ts` | The check of the rules below |
+
+## Rules
+
+1. Appearance (color, border, type, radius) lives in `src/ui/`. Screens use
+   utilities for layout only. A different look is a new variant.
+2. A component's `className` is for layout and position, not for its look.
+3. Only tokens: no arbitrary colors or sizes (`bg-[#222]`, `text-[13px]`), no
+   opacity on a color (`bg-accent-bg/20`), as its contrast is untested, and no
+   literals in `style`, which is for measured values.
+4. Only `src/ui/` imports Base UI, and nothing in it imports Astryx.
+5. Each component has all its states in the gallery, and accessible roles and
+   names. Tests find elements by role, not by class.
+
+`just lint-frontend` checks 1, 3, and 4 with `scripts/lint-ui.ts`. It asks
+Tailwind which CSS a class generates, so it knows new utilities by itself. It
+checks `src/ui/` and the screens listed in its `MIGRATED`; add a file or
+directory there in the change that removes its last Astryx component. Terminal
+and measured surfaces that need a value of their own go in its `EXCEPTIONS`,
+with the reason. An exception that nothing needs anymore fails the check.
+
+## Tokens
+
+`createTokens` computes every token from the palette, the terminal font, and
+`animations`. `OodiTheme.tsx` sets them as CSS variables on `:root`, from the
+settings preview while Settings is open, and passes the same values to Astryx.
+Change a value only in `tokens.ts`; both libraries follow.
+
+Components read tokens through the utilities of `theme.css`:
+
+| For | Utilities |
+| --- | --- |
+| Text | `text-primary`, `text-secondary`, `text-disabled`, `text-accent`, `text-error` |
+| Surfaces | `bg-body`, `bg-surface`, `bg-popover`, `bg-muted` |
+| Fills | `bg-accent-bg` with `text-on-accent`, `bg-neutral`, `bg-error-muted` with `text-on-error-muted` |
+| Hover, press | `bg-overlay-hover`, `bg-overlay-pressed` over the fill; a destructive button's are `bg-error-overlay-hover` and `-pressed` |
+| Selected row | `bg-accent-muted` with `on-selected`, which replaces the text colors inside |
+| Borders | `border-border`, `border-border-strong` for a control's edge |
+| Categories | `bg-blue-subtle` with `text-blue-vivid`, `border-blue-ring` |
+| Type | `type-body`, `type-label`, `type-supporting`, `type-large`, `type-code`, `type-heading-1` to `-6` |
+| Density | `h-control-sm`, `h-control-md`, `h-control-lg` (28, 32, 36px) |
+| Radius | `rounded-sm` inside a control (2px), `rounded-md` for controls (4px), `rounded-lg` for panels (6px) |
+| Elevation | `shadow-sm`, `shadow-md`, `shadow-lg` |
+| Focus | `focus-ring` |
+| Motion | `duration-fast`, `duration-medium`, `duration-layout`; `ease-standard`, `ease-exit` |
+
+`text-accent` is a readable text color and `bg-accent-bg` the fill. Don't use
+`bg-accent`: a Tailwind color applies to every property, so it is the text color
+as a fill. shadcn's names clash too: its `primary` is our accent fill, and its
+`accent` our hover overlay. Translate them when adapting its source.
+
+Tailwind's own colors, font sizes and weights, radii, and shadows don't exist
+here, so `text-red-500` or `rounded-2xl` generates nothing. The check reports
+them in the whole app. Its spacing multiples, breakpoints, container sizes, and
+line heights are still there. `bg-white` is paper for QR codes and documents.
+
+To add a token, compute it in `tokens.ts` and map it in `theme.css`. A new name
+in the type, duration, or easing scale also goes in `cn.ts`, or `cn` keeps both
+of two conflicting classes. Text and essential icons need contrast on every fill
+they are drawn on: add the pair to `frontend/tokens.test.ts`, which checks all
+bundled schemes and random palettes.
+
+Touch devices narrower than 1024px have a larger type scale (`TOUCH_TOKENS`):
+body text and inputs are 16px, as iOS zooms into a focused field with less. Use
+the text roles, whose line heights change with it. With `animations = false`,
+durations are 5 ms, not 0, so `transitionend` still fires. They don't follow the
+system's reduced motion setting: put movement behind `motion-safe:`.
+
+## Components
+
+Declare a component's variants with `cva` (`class-variance-authority`), once,
+beside the component, and derive the props' types from them. Join them with the
+caller's classes with `cn`, whose last class wins:
+
+```tsx
+const button = cva('focus-ring inline-flex items-center rounded-md type-label', {
+  variants: {
+    variant: { primary: 'bg-accent-bg text-on-accent', ghost: 'text-primary hover:bg-overlay-hover' },
+    size: { sm: 'h-control-sm px-2', md: 'h-control-md px-3' },
+  },
+  defaultVariants: { variant: 'ghost', size: 'md' },
+});
+
+<BaseButton className={cn(button({ variant, size }), className)} />;
+```
+
+Design the props from how oodi uses the component. Don't copy Astryx's or wrap
+its component: its API would become ours. shadcn/ui is source to adapt, from its
+Base UI variants, one component at a time; don't run `shadcn init`, which sets
+up its own theme.
+
+## Until Astryx is gone
+
+- `createAstryxTheme` passes Astryx every token under the same name.
+  `tokens.test.ts` checks that, and `settings-browser-test.ts` that the page
+  agrees, also in a preview.
+- oodi's variables are in the `theme` cascade layer, below Astryx's. Astryx sets
+  them again on its theme element and scales font sizes by the reader's text
+  size (iOS Dynamic Type, Android's font scale). oodi has to take that over, or
+  drop it, when Astryx goes.
+- Astryx also supplies the CSS reset, `data-theme` on the root (Tailwind's
+  `dark:` uses it), its syntax colors, and its slow durations. oodi has no
+  tokens for the last two, as nothing of its own uses them.
+- `.btm-focus-ring` in `index.css` draws the outline without an offset, for
+  plain buttons in screens that aren't migrated.

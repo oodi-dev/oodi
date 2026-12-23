@@ -151,14 +151,14 @@ fmt:
 
 format: fmt
 
-# Run clippy on the backend, and check browser tests for uncommented sleeps
+# Run clippy on the backend, and check browser tests for uncommented sleeps and src/ui/ for the design system's rules
 lint: lint-backend lint-frontend
 
 lint-backend:
     cargo clippy --all-targets -- -D warnings
 
 lint-frontend:
-    cd frontend && bun scripts/lint-browser-tests.ts
+    cd frontend && bun scripts/lint-browser-tests.ts && bun scripts/lint-ui.ts
 
 # Install all dependencies
 [unix]

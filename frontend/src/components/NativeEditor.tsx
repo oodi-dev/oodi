@@ -31,7 +31,7 @@ import { recentWindowsCover, useStore } from '../state/store';
 import { runAction } from '../hooks/useKeybindings';
 import { WhichKey } from './WhichKey';
 import { STARTUP_THEME } from '../state/startupTheme';
-import { activeLineColor } from '../lib/astryx-theme';
+import { activeLineColor } from '../ui/tokens';
 import { ZOOMED_Z, surfaceRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import { getTerminalFontFamily, getTerminalFontSize, getTerminalFontWeight } from '../state/configDefaults';

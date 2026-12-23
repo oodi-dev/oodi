@@ -82,7 +82,7 @@ try {
   await step('the active pane line and current window tab are gray from the text color, not blue', async () => {
     const colors = await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      const { activeLineColor } = await import('/src/lib/astryx-theme.ts' as string);
+      const { activeLineColor } = await import('/src/ui/tokens.ts' as string);
       const theme = useStore.getState().config.theme;
       const css = (color: string) => {
         const probe = document.createElement('div');

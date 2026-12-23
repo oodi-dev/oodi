@@ -6,7 +6,13 @@ and socket connections when changing navigation.
 
 ## Components and copy
 
-- Use Astryx for navigation, forms, dialogs, tabs, and notifications. From
+- oodi's own [design system](../docs/engineering/design-system.md) in `src/ui/`
+  is replacing Astryx, area by area. In an area that has moved (`MIGRATED` in
+  `scripts/lint-ui.ts`), use only `src/ui/`. Add a component it lacks there,
+  not in the screen. Elsewhere, keep using Astryx, so no screen mixes both,
+  until its migration moves all of it. Nothing in `src/ui/` uses Astryx, and
+  only `src/ui/` imports Base UI.
+- Astryx still has navigation, forms, dialogs, tabs, and notifications. From
   `frontend/`, run `bunx astryx component <Name>` to check props and examples.
   Astryx is already configured. Skip the CLI's `init` prompt because it
   reinstalls generic instructions in this file.
@@ -20,8 +26,12 @@ and socket connections when changing navigation.
 ## Styling and rendering
 
 - Prefer component props and theme tokens for layout, spacing, and colors.
-  `src/components/OodiTheme.tsx` derives the theme from the terminal palette
-  and font. Keep semantic colors and contrast in `src/lib/astryx-theme.ts`.
+  `src/components/OodiTheme.tsx` derives them from the terminal palette and
+  font, for both libraries. Keep colors, contrast, and scales in
+  `src/ui/tokens.ts`, and only Astryx's overrides in `src/lib/astryx-theme.ts`.
+- Tailwind's own colors, text sizes, radii, and shadows don't exist here. Use
+  the names in `src/ui/theme.css`. `just lint-frontend` reports others, and in
+  `src/ui/` and migrated areas also arbitrary values.
 - Use `.btm-mono` for identifiers and code. Keep prose and labels sans serif.
 - Use plain DOM elements, inline styles, and pixel measurements where terminal
   rendering, pane geometry, or custom surfaces need precise positioning.

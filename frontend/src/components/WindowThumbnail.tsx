@@ -1,6 +1,7 @@
 import type { ClientConfig, SessionState } from '../state/types';
-import { activeLineColor } from '../lib/astryx-theme';
-import { chromePalette, withAlpha } from '../lib/chrome-colors';
+import { activeLineColor } from '../ui/tokens';
+import { chromePalette } from '../lib/chrome-colors';
+import { withAlpha } from '../ui/color';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { useStore } from '../state/store';
 import { computeRectsAndDividers } from '../state/layout';

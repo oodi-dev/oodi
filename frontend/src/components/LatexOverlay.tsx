@@ -1,4 +1,5 @@
-import { chromePalette, withAlpha } from '../lib/chrome-colors';
+import { chromePalette } from '../lib/chrome-colors';
+import { withAlpha } from '../ui/color';
 import type { PaneLatexMatch } from '../lib/latexScan';
 import type { Theme } from '../state/types';
 

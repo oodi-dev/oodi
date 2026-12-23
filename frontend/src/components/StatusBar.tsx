@@ -9,7 +9,7 @@ import { KeyCap } from './KeyHint';
 import { useStore } from '../state/store';
 import type { ClientMessage } from '../protocol/messages';
 import { useTerminalPalette } from './OodiTheme';
-import { activeLineColor } from '../lib/astryx-theme';
+import { activeLineColor } from '../ui/tokens';
 import { MultipassButton } from './MultipassButton';
 import { WindowTabs, WindowTools } from './WindowControls';
 

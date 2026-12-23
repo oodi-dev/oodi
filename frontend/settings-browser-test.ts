@@ -1,6 +1,34 @@
 // browser-test-stack: surface-stubs
 import assert from 'node:assert/strict';
-import { command, launchBrowser, openSettingsSection, poll, settled, step } from './browser-test-utils';
+import type { Page } from 'playwright';
+import { command, launchBrowser, openSettingsSection, poll, setColorScheme, settled, step } from './browser-test-utils';
+
+/** How many of oodi's tokens (`src/ui/tokens.ts`) apply, and those with another value inside Astryx's theme. */
+const compareTokens = (page: Page) =>
+  page.evaluate(() => {
+    const probe = document.createElement('div');
+    document.querySelector('#root [data-astryx-theme]')!.append(probe);
+    const tokens = new Map<string, string>();
+    const collect = (rules: CSSRuleList) => {
+      for (const rule of rules) {
+        if (rule instanceof CSSMediaRule && !matchMedia(rule.conditionText).matches) continue;
+        if (rule instanceof CSSStyleRule)
+          for (const name of rule.style) if (name.startsWith('--')) tokens.set(name, rule.style.getPropertyValue(name));
+        if (rule instanceof CSSGroupingRule) collect(rule.cssRules);
+      }
+    };
+    collect(document.querySelector<HTMLStyleElement>('style[data-oodi-tokens]')!.sheet!.cssRules);
+    // Astryx writes font sizes as calculations.
+    const resolve = (name: string, value: string) => {
+      const property = /^--(font-size-|text-.*-size$)/.test(name) ? 'font-size' : '--probe';
+      probe.style.setProperty(property, value);
+      return getComputedStyle(probe).getPropertyValue(property);
+    };
+    const different = [...tokens].filter(([name, value]) => resolve(name, value) !== resolve(name, `var(${name})`));
+    const [body, code] = ['--text-body-size', '--font-family-code'].map((name) => resolve(name, `var(${name})`));
+    probe.remove();
+    return { count: tokens.size, different, body, code };
+  });
 
 const browser = await launchBrowser();
 try {
@@ -139,6 +167,38 @@ try {
     assert.equal(await button('Apply').count(), 0);
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
+  });
+
+  await step('design tokens follow the preview, and Astryx has the same', async () => {
+    const check = async (font: string, body: string, target = page) => {
+      const tokens = await compareTokens(target);
+      assert(tokens.count > 150, `${tokens.count} tokens`);
+      assert.deepEqual(tokens.different, []);
+      assert(tokens.code.startsWith(`"${font}"`), tokens.code);
+      assert.equal(tokens.body, body);
+    };
+    await check('Geist Mono', '14px');
+    await settings.click();
+    await dialog.getByRole('combobox', { name: 'Terminal font', exact: true }).click();
+    await page.getByRole('option', { name: 'Fira Code', exact: true }).click();
+    await dialog.getByText(/pending change/).waitFor();
+    await check('Fira Code', '14px');
+    await setColorScheme(page, 'light');
+    await check('Fira Code', '14px');
+    await setColorScheme(page, 'dark');
+    await page.keyboard.press('Escape');
+    await alert.getByRole('button', { name: 'Discard changes' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await check('Geist Mono', '14px');
+
+    const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+    const phone = await context.newPage();
+    await phone.goto(process.env.OODI_TEST_URL!);
+    await phone.getByLabel('Access token').fill(process.env.OODI_AUTH_TOKEN!);
+    await phone.getByRole('button', { name: 'Connect', exact: true }).click();
+    await phone.locator('[data-pane-terminal]').first().waitFor();
+    await check('Geist Mono', '16px', phone);
+    await context.close();
   });
 
   await step('View task waits for discard and keeps the toast on cancel', async () => {

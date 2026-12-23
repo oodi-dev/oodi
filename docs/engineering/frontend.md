@@ -3,17 +3,18 @@
 ## UI and theme
 
 Astryx provides the app shell, navigation, forms, dialogs, tabs, and notifications.
-Follow `frontend/AGENTS.md` and inspect component docs with `cd frontend && bunx
-astryx component <Name>`. `OodiTheme.tsx` derives the Astryx theme from the
-resolved terminal palette and font family, including settings previews; semantic
-colors and contrast belong in `lib/astryx-theme.ts`, as does the radius scale:
-4px controls and 6px panels, half Astryx's default.
+oodi's own [design system](design-system.md) in `src/ui/` is replacing it;
+`frontend/AGENTS.md` says which to use. Inspect Astryx's component docs with
+`cd frontend && bunx astryx component <Name>`. `OodiTheme.tsx` derives the tokens
+for both from the resolved terminal palette and font family, including settings
+previews. Semantic colors, contrast, and scales belong in `ui/tokens.ts`, such as
+the radii: 4px controls and 6px panels.
 
 Text needs 4.5:1 and essential icons and control edges 3:1 on every fill they are
-drawn on, also hovered and pressed. `createOodiTheme` moves each palette color
+drawn on, also hovered and pressed. `colorTokens` moves each palette color
 toward black or white until it passes, or as far as helps, so a color that
 already reads stays as it is. When text goes on a new kind of fill, add the fill
-there and to `astryx-theme.test.ts`, which checks all bundled schemes:
+there and to `tokens.test.ts`, which checks all bundled schemes:
 
 - Secondary text passes on surfaces, also hovered and pressed, and on a neutral
   fill at rest. Controls with a neutral fill (key caps, filled selectors) use
@@ -21,7 +22,7 @@ there and to `astryx-theme.test.ts`, which checks all bundled schemes:
 - A hue's text (`--color-text-green`) passes in rows and on its own tint
   (badges, tokens). Green and red also pass on a diff row's 15% tint of
   themselves.
-- Selected list rows have their own text colors (`item.selected`).
+- Selected list rows have their own text colors (`--on-selected-text-*`).
 - On an accent row, such as the focused file, everything is `text-on-accent` at
   full opacity. Don't use opacity to make text quieter.
 - The disabled color is only for what can't be used. An option that is off says
@@ -39,7 +40,7 @@ between them, filled by each pane's `PANE_HAIRLINE`, and the outer ones meet the
 bars. The active pane has a 2px line along its top, magenta while zoomed, which
 surfaces over a pane repeat as their top border. It is gray, the text color
 toward the background at 3:1 on panes and on the bars at either toolbar
-opacity, hovered and pressed (`activeLineColor` in `astryx-theme.ts`), not the
+opacity, hovered and pressed (`activeLineColor` in `ui/tokens.ts`), not the
 accent; the current window tab (location bar or status bar)
 underlines in it too (`--btm-tab-line`), raised 3px in the location bar so it
 doesn't merge with the pane's line, and `WindowThumbnail` frames the
@@ -166,7 +167,7 @@ Merging.
 Amber is only for what needs the user (Needs you, a blocked agent, the Needs
 you count), and errors stay red. Each is Astryx's `StatusDot` with
 `variant="neutral"` and an `icon` that cuts its plate into the shape with the
-dot's ink, the surface color (`shapeDot`); `astryx-theme.test.ts` checks the
+dot's ink, the surface color (`shapeDot`); `tokens.test.ts` checks the
 gray against it. Its `label` names the state; beside text that says it, the
 dot is `aria-hidden`. The nav's Recent rows show no dot (no colored dots
 there) and end their names with the state instead. Agent
@@ -895,7 +896,7 @@ keeps it beside its close button. `useTeamMe` reads who is signed in from the st
 `useSyncTeamMe`, run only by `AppFrame`, refetches it on each `members`
 message. Draw members with `MemberAvatar`, which shows the photo whose version
 that message gave (`memberPhotos`), else initials. Initials use the theme's
-accent and its ink, which `astryx-theme.ts` keeps readable in every palette.
+accent and its ink, which `ui/tokens.ts` keeps readable in every palette.
 Long names and emails scroll within the menu's details, so its items stay in
 view in short windows. The items have IDs, so a live role change doesn't
 remount the focused one; if Members goes while focused, the first item takes

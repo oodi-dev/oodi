@@ -19,7 +19,7 @@ import {
   usageTimeline,
   usageTotal,
 } from './src/lib/agentUsage';
-import { chartColor, contrastRatio } from './src/lib/astryx-theme';
+import { chartColor, contrastRatio } from './src/ui/color';
 
 const series = (
   model: string | null,

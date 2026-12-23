@@ -10,7 +10,7 @@ import { DIVIDER_TOUCH_TARGET, useSidebarResize } from '@/hooks/useSidebarResize
 import { useProcessStore } from '@/state/processStore';
 import { useStore } from '@/state/store';
 import { getTerminalFontSize } from '@/state/configDefaults';
-import { terminalTypeScale } from '@/lib/astryx-theme';
+import { terminalTypeScale } from '@/ui/tokens';
 import { clsx } from 'clsx';
 import { stepIndex } from '@/lib/utils';
 import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
