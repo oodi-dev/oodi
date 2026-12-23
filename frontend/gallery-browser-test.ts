@@ -352,6 +352,7 @@ try {
     await page.keyboard.press('ArrowDown');
     const list = body.getByRole('listbox');
     await list.waitFor();
+    assert.equal(await body.getByRole('listbox', { name: 'Base branch' }).count(), 1);
     await focused(list.getByRole('option', { name: 'main' }));
     await checkContrast(list, 'options');
     // The current one counts as a pick, too.

@@ -143,7 +143,8 @@ export function Selector<T extends string>({
       <Base.Portal {...popup.portal}>
         <Base.Positioner {...popup.positioner} side={side} align={align} alignItemWithTrigger={false}>
           <Base.Popup
-            aria-label={field.label}
+            // Without a search, only the list has a role.
+            aria-label={search ? field.label : undefined}
             render={search && popup.sheet ? asPlainElement : undefined}
             className={cn(
               popup.panel,
@@ -162,7 +163,10 @@ export function Selector<T extends string>({
               </div>
             )}
             {search && <Base.Empty>{empty}</Base.Empty>}
-            <Base.List className="min-h-0 overflow-y-auto overscroll-contain p-1 outline-none empty:p-0">
+            <Base.List
+              aria-label={field.label}
+              className="min-h-0 overflow-y-auto overscroll-contain p-1 outline-none empty:p-0"
+            >
               {all.length || search ? items : empty}
             </Base.List>
           </Base.Popup>
