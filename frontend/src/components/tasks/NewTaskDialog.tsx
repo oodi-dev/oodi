@@ -20,7 +20,7 @@ import { Plus, Trash2, X } from 'lucide-react';
 import { STAGE_ICONS } from './stageIcons';
 import { SegmentedField } from '../FormFields';
 import { DependencyPicker } from './DependencyPicker';
-import { PresetConflict, SubmitHint, submitKey, useKeptForm, type NewFormProps } from './newForm';
+import { PresetConflict, SubmitHint, submitKey, useFailureNotice, useKeptForm, type NewFormProps } from './newForm';
 import type {
   Permissions,
   AgentCli,
@@ -45,7 +45,8 @@ import { taskPreset, taskRules, type TaskPreset } from '../../lib/keptForm';
 import type { NewRequest } from '../../lib/newItem';
 import { NARROW_QUERY } from '../../lib/touch';
 import { ownerTask, workspaceAction } from '../../lib/workspaces';
-import type { ClientMessage } from '../../protocol/messages';
+import type { ControlRequest } from '../../protocol/messages';
+import { isUnanswered } from '../../lib/connectionState';
 import { useStore } from '../../state/store';
 import {
   taskRef,
@@ -67,7 +68,7 @@ import {
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  request: (msg: ClientMessage) => Promise<string | null>;
+  request: ControlRequest;
   /** A draft to amend and start, instead of a new task. */
   draft?: Task | null;
   /** Asks to delete the draft. */
@@ -195,7 +196,7 @@ function SaveProfileButton({
   spec: TaskSpec;
   /** The profile last applied, offered to replace. */
   initialName: string;
-  request: (msg: ClientMessage) => Promise<string | null>;
+  request: ControlRequest;
   onSaved: (name: string) => void;
 }) {
   const profiles = useStore((s) => s.taskProfiles);
@@ -740,6 +741,9 @@ export function NewTaskForm({
     onDone: () => void;
   }) {
   const { isOpen, isActive, onDiscard } = opened;
+  const [submitting, setSubmitting] = useState<'start' | 'draft' | null>(null);
+  const [error, setError] = useState<{ title: string; description: string } | null>(null);
+  const { isCurrent, notify } = useFailureNotice('task', opened);
   const savedProfiles = useStore((s) => s.taskProfiles);
   const profiles = useMemo(
     () => (promote ? savedProfiles.filter((p) => p.outcome.type === 'pull_request') : savedProfiles),
@@ -802,12 +806,16 @@ export function NewTaskForm({
     choose,
     discard,
     done,
-  } = useKeptForm({ ...opened, preset, defaults: startValues, rules: RULES });
+  } = useKeptForm({
+    ...opened,
+    held: submitting !== null || error !== null,
+    preset,
+    defaults: startValues,
+    rules: RULES,
+  });
   const { spec, profileName, link, dependencies, epic } = values;
   const report = spec.outcome.type === 'report';
   const tasks = useStore((s) => s.tasks);
-  const [submitting, setSubmitting] = useState<'start' | 'draft' | null>(null);
-  const [error, setError] = useState<{ title: string; description: string } | null>(null);
   // A closed epic keeps its drafts parked: edited, not started.
   const parkedIn = useStore((s) =>
     draft?.epic != null && s.epics.some((e) => e.id === draft.epic && e.state === 'closed') ? draft.epic : null,
@@ -913,13 +921,17 @@ export function NewTaskForm({
         },
       });
     } else if (!failure) {
-      failure = await request({
-        type: 'create_task',
-        task: mode === 'draft' ? asked : task,
-        draft: mode === 'draft',
-        dependencies,
-        epic,
-      });
+      failure = await request(
+        {
+          type: 'create_task',
+          task: mode === 'draft' ? asked : task,
+          draft: mode === 'draft',
+          dependencies,
+          epic,
+        },
+        { inlineError: true },
+      );
+      if (!isCurrent()) return;
     }
     setSubmitting(null);
     if (failure) {
@@ -930,6 +942,12 @@ export function NewTaskForm({
             ? "Can't save the draft"
             : "Can't create the task";
       setError({ title, description: failure });
+      notify(
+        mode === 'draft'
+          ? { verb: 'save the draft', doing: 'saving the draft' }
+          : { verb: 'create the task', doing: 'creating the task' },
+        isUnanswered(failure),
+      );
       return;
     }
     if (!draft) {

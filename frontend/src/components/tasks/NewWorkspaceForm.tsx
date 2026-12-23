@@ -11,7 +11,7 @@ import { TASK_AGENTS } from '../../lib/agents';
 import { repoRules } from '../../lib/keptForm';
 import { defaultAgent } from '../../lib/tasks';
 import { AgentFields, RepoField, useAgentModels } from './NewTaskDialog';
-import { RepoConflict, SubmitHint, submitKey, useKeptForm, type NewFormProps } from './newForm';
+import { RepoConflict, SubmitHint, submitKey, useFailureNotice, useKeptForm, type NewFormProps } from './newForm';
 
 interface Props extends NewFormProps {
   /** The repository to start from, such as the active pane's. */
@@ -68,9 +68,13 @@ const RULES = repoRules<Values>();
 /** A standalone workspace: a worktree and window for work outside tasks, with an optional first agent. */
 export function NewWorkspaceForm({ repo: initialRepo, onBusyChange, onCreated, ...opened }: Props) {
   const { isOpen, isActive, onDiscard } = opened;
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { isCurrent, notify } = useFailureNotice('workspace', opened);
   const config = useStore((s) => s.config);
   const { values, baseline, pending, unfinished, rootRef, focusFirst, update, choose, discard, done } = useKeptForm({
     ...opened,
+    held: submitting || error !== null,
     preset: initialRepo || null,
     defaults: (): Values => {
       const saved = loadDefaults();
@@ -90,8 +94,6 @@ export function NewWorkspaceForm({ repo: initialRepo, onBusyChange, onCreated, .
     rules: RULES,
   });
   const { repo, prompt, title, start, base, branch, ref, agent, iface } = values;
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const models = useAgentModels(isOpen && isActive && iface !== 'none', [agent.cli]);
   // The form started over.
   useLayoutEffect(() => setError(null), [baseline]);
@@ -119,6 +121,10 @@ export function NewWorkspaceForm({ repo: initialRepo, onBusyChange, onCreated, .
     };
     setSubmitting(true);
     setError(null);
+    const fail = (message: string, unanswered = false) => {
+      setError(message);
+      notify({ verb: 'create the workspace', doing: 'creating the workspace' }, unanswered);
+    };
     try {
       const response = await fetch('/api/workspaces', {
         method: 'POST',
@@ -126,10 +132,11 @@ export function NewWorkspaceForm({ repo: initialRepo, onBusyChange, onCreated, .
         body: JSON.stringify(workspace),
       });
       if (!response.ok) {
-        setError((await response.text()) || response.statusText);
+        fail((await response.text()) || response.statusText);
         return;
       }
       const created = (await response.json()) as Workspace;
+      if (!isCurrent()) return;
       try {
         localStorage.setItem(DEFAULTS_KEY, JSON.stringify({ repo: workspace.repo, agent, interface: iface }));
       } catch {}
@@ -137,7 +144,7 @@ export function NewWorkspaceForm({ repo: initialRepo, onBusyChange, onCreated, .
       done(values);
       onCreated(created.id);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      fail(failure instanceof Error ? failure.message : String(failure), true);
     } finally {
       setSubmitting(false);
     }

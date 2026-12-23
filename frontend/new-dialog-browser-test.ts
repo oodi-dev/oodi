@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { command, focusName, hasFocus, launchBrowser, poll, pressKey, settled, step } from './browser-test-utils';
+import { command, focusName, hasFocus, launchBrowser, poll, pressKey, settled, step, watchNotifications } from './browser-test-utils';
 import type { EpicView, TaskView, Workspace } from './src/generated/protocol';
 import type { NewKind, NewRequest } from './src/lib/newItem';
 
@@ -568,6 +568,266 @@ try {
     await dismiss();
   });
 
+  await step('a failure out of view is told once, without what was entered or answered', async () => {
+    const own = await context.newPage();
+    // Holds new tasks, to send as they were or for an epic that isn't there.
+    await own.addInitScript(() => {
+      const w = window as any;
+      w.held = [];
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) {
+        const msg = typeof data === 'string' ? JSON.parse(data) : null;
+        if (msg?.type !== 'create_task') return send.call(this, data);
+        w.held.push((refuse: boolean) => send.call(this, JSON.stringify(refuse ? { ...msg, epic: 99999 } : msg)));
+      };
+    });
+    await connect(own);
+    const { sent, queued } = await watchNotifications(own);
+    const posts: ((status: number) => Promise<void>)[] = [];
+    let abort = () => Promise.resolve();
+    for (const route of ['epics', 'workspaces'])
+      await own.route(`**/api/${route}`, async (held) => {
+        if (held.request().method() !== 'POST') return held.fallback();
+        await new Promise<void>((resolve, reject) => {
+          abort = () => held.abort().then(resolve, reject);
+          posts.push((status) =>
+            (status === 200
+              ? held.fulfill({ status, json: { id: 950, title: 'Private title' } })
+              : held.fulfill({ status, body: 'Private detail' })
+            ).then(resolve, reject),
+          );
+        });
+      });
+    const heldTasks = () => own.evaluate(() => (window as any).held.length as number);
+    const cases = [
+      { kind: 'task', submit: 'Create task', what: 'create the task', doing: 'creating the task' },
+      { kind: 'task', submit: 'Save as draft', what: 'save the draft', doing: 'saving the draft' },
+      { kind: 'epic', submit: 'Create epic', what: 'create the epic', doing: 'creating the epic' },
+      { kind: 'workspace', submit: 'Create workspace', what: 'create the workspace', doing: 'creating the workspace' },
+    ] as const;
+    type Case = (typeof cases)[number];
+    const isBusy = (kind: NewKind) => form(kind, own).locator('button[aria-busy="true"]:not([role="combobox"])');
+    const submit = async ({ kind, submit }: Case) => {
+      const before = (await heldTasks()) + posts.length;
+      await button(kind, submit, own).click();
+      await poll(async () => (await heldTasks()) + posts.length === before + 1);
+      await isBusy(kind).waitFor({ state: 'attached' });
+    };
+    /** Answers the one held submission. */
+    const answer = async (kind: NewKind, ok = false) => {
+      if (kind === 'task') {
+        assert.equal(await heldTasks(), 1, 'one submission');
+        await own.evaluate((ok) => (window as any).held.pop()(!ok), ok);
+      } else {
+        assert.equal(posts.length, 1, 'one submission');
+        await posts.pop()!(ok ? 200 : 500);
+      }
+      await isBusy(kind).waitFor({ state: 'detached' });
+      await settled(own);
+    };
+    const start = async ({ kind }: Case) => {
+      await go('/tasks', own);
+      await request({ kind }, own);
+      await field(kind, 'Title', own).fill('Private title');
+      if (kind !== 'epic') await field(kind, 'Repository', own).fill(missing('private'));
+    };
+    const alertOf = (kind: NewKind) => form(kind, own).getByText(/^Can't (create|save) the/);
+    const cards = own.locator('.btm-toasts:not([inert]) [data-toast-id]');
+    const expectNotice = async ({ kind, what }: Case) => {
+      const notices = await sent();
+      assert.equal(notices.length, 1, JSON.stringify(notices));
+      assert.equal(
+        notices[0],
+        `Couldn't ${what}Go back to the ${kind[0].toUpperCase()}${kind.slice(1)} form in New to see why and try again. Your input is still there.`,
+      );
+      assert.equal(await queued(), 1);
+    };
+    const focusedOn = () =>
+      own.evaluateHandle(() => document.activeElement).then((el) => own.evaluate((el) => (window as any).kept = el, el));
+    const keptFocus = () => own.evaluate(() => document.activeElement === (window as any).kept);
+
+    for (const each of cases) {
+      const { kind } = each;
+      const title = field(kind, 'Title', own);
+
+      // In view, in the same opening and in a later one with newer edits.
+      await start(each);
+      await submit(each);
+      await answer(kind);
+      await alertOf(kind).waitFor();
+      assert.deepEqual([await sent(), await queued()], [[], 0], `${each.submit}, in view`);
+      await submit(each);
+      await go('/s/0', own);
+      await go('/tasks', own);
+      await request({ kind }, own);
+      await title.fill('Private title, newer');
+      await title.evaluate((el: HTMLInputElement) => el.setSelectionRange(3, 5));
+      await answer(kind);
+      await alertOf(kind).waitFor();
+      assert.equal(await title.inputValue(), 'Private title, newer');
+      assert(await hasFocus(title));
+      assert.deepEqual([await sent(), await queued()], [[], 0], `${each.submit}, in a later opening`);
+
+      // In a window: nothing opens, moves, or takes the keyboard.
+      await submit(each);
+      await go('/s/0', own);
+      await own.locator('[data-pane-terminal]').first().click();
+      await focusedOn();
+      const at = own.url();
+      await answer(kind);
+      await expectNotice(each);
+      assert(await keptFocus(), await focusName(own));
+      assert.equal(own.url(), at);
+      assert(!(await dialogOf(own).isVisible()));
+
+      // Back at the form, the error is there and the notification isn't, however often.
+      for (let i = 0; i < 2; i++) {
+        await go('/tasks', own);
+        await request({ kind }, own);
+        await alertOf(kind).waitFor();
+        assert.equal(await title.inputValue(), 'Private title, newer');
+        assert.deepEqual([await sent(), await queued()], [[], 0], `${each.submit}, returned`);
+        await dismiss(own);
+      }
+
+      // Over another form, which stays as it is through the notification's dismissal.
+      const other = kind === 'epic' ? 'workspace' : 'epic';
+      await request({ kind }, own);
+      await submit(each);
+      await go('/s/0', own);
+      await go('/tasks', own);
+      await request({ kind: other, repo: missing('preset') }, own);
+      const beside = field(other, 'Title', own);
+      await beside.fill('Beside it');
+      await answer(kind);
+      await expectNotice(each);
+      assert(await hasFocus(beside));
+      assert(await dialogOf(own).evaluate((el) => el.matches(':modal') && !!el.querySelector('[data-toast-id]')));
+      await cards.getByRole('button', { name: 'Dismiss notification' }).click();
+      await cards.waitFor({ state: 'detached' });
+      await focused(beside, 'the other form');
+      assert(await form(other, own).isVisible());
+      assert.equal(await beside.inputValue(), 'Beside it');
+      assert.equal(
+        await field(other, other === 'epic' ? 'Primary repository' : 'Repository', own).inputValue(),
+        missing('preset'),
+      );
+      assert.equal(await conflict(other, own).count(), 0);
+      assert.equal(await queued(), 0);
+      await discard(other, own);
+      // The tab leads back too.
+      await tab(kind[0].toUpperCase() + kind.slice(1), own).click();
+      await alertOf(kind).waitFor();
+
+      // Retried and created while away, it's told as before, and the form starts over.
+      await submit(each);
+      assert.equal(await alertOf(kind).count(), 0);
+      if (kind === 'epic')
+        await own.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const { epics, setEpics } = useStore.getState();
+          setEpics([...epics, { ...epics[0], id: 950 }]);
+        });
+      await go('/s/0', own);
+      await answer(kind, true);
+      const notices = await sent();
+      // Started for real, it then needs a repository that exists.
+      const needsUser = (text: string) => /^Task T\d+ needs you/.test(text);
+      if (each.submit === 'Create task')
+        await poll(async () => notices.push(...(await sent())) && notices.some(needsUser));
+      const [done, ...rest] = notices.filter((text) => !needsUser(text));
+      assert.match(done, /^(Task queued|Draft saved|Epic E950 created|Workspace W950 setting up): /);
+      assert.deepEqual(rest, []);
+      assert.match(own.url(), /\/s\//);
+      await own.evaluate(async () => (await import('/src/lib/notifications.ts' as string)).dismissAllNotifications());
+      await go('/tasks', own);
+      await request({ kind }, own);
+      assert.equal(await title.inputValue(), '');
+      assert.equal(await alertOf(kind).count(), 0);
+      await dismiss(own);
+    }
+
+    // Without an answer, it may have gone through.
+    for (const each of cases.filter(({ kind }) => kind !== 'task')) {
+      await start(each);
+      await submit(each);
+      await go('/s/0', own);
+      posts.pop();
+      await abort();
+      await isBusy(each.kind).waitFor({ state: 'detached' });
+      const [notice, ...rest] = await sent();
+      assert(notice.startsWith(`No answer about ${each.doing}`), notice);
+      assert.deepEqual(rest, []);
+      await go('/tasks', own);
+      await request({ kind: each.kind }, own);
+      await alertOf(each.kind).waitFor();
+      await discard(each.kind, own);
+      await dismiss(own);
+    }
+
+    // Over a form still asking about its preset, behind a notification that was already there.
+    const epic = cases[2];
+    await request({ kind: 'workspace', repo: missing('one') }, own);
+    await field('workspace', 'Title', own).fill('Undecided');
+    await dismiss(own);
+    await start(epic);
+    await submit(epic);
+    await go('/s/0', own);
+    await go('/tasks', own);
+    await own.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().showToast('Already there', 'error');
+    });
+    await request({ kind: 'workspace', repo: missing('two') }, own);
+    const keep = conflict('workspace', own).getByRole('button', { name: 'Keep repository' });
+    await focused(keep, 'the first choice');
+    await sent();
+    await answer('epic');
+    assert.match((await sent()).join(), /^Couldn't create the epic/);
+    assert.equal(await queued(), 2);
+    assert(await hasFocus(keep));
+    await cards.last().getByRole('button', { name: 'Dismiss notification' }).click();
+    await poll(async () => (await queued()) === 1);
+    await cards.getByText('Already there').waitFor();
+    await focused(keep, 'the first choice');
+    await keep.click();
+    assert.equal(await field('workspace', 'Repository', own).inputValue(), missing('one'));
+    assert.equal(await field('workspace', 'Title', own).inputValue(), 'Undecided');
+    await discard('workspace', own);
+    // Going back to the form clears only its own.
+    await tab('Epic', own).click();
+    await submit(epic);
+    await go('/s/0', own);
+    await answer('epic');
+    assert.equal(await queued(), 2);
+    await go('/tasks', own);
+    await request({ kind: 'epic' }, own);
+    await poll(async () => (await queued()) === 1);
+    await cards.getByText('Already there').waitFor();
+    await discard('epic', own);
+    await cards.getByRole('button', { name: 'Dismiss notification' }).click();
+    await dismiss(own);
+    await sent();
+
+    // A form submitted as it opened keeps its error and repository too, and asks before taking another.
+    const workspace = cases[3];
+    await request({ kind: 'workspace', repo: missing('untouched') }, own);
+    await submit(workspace);
+    await go('/s/0', own);
+    await answer('workspace');
+    await expectNotice(workspace);
+    await go('/tasks', own);
+    await request({ kind: 'workspace', repo }, own);
+    await alertOf('workspace').waitFor();
+    await conflict('workspace', own).waitFor();
+    assert.equal(await field('workspace', 'Repository', own).inputValue(), missing('untouched'));
+    await discard('workspace', own);
+    assert.equal(await alertOf('workspace').count(), 0);
+    assert.equal(await field('workspace', 'Repository', own).inputValue(), repo);
+    await dismiss(own);
+    await own.close();
+  });
+
   await step('on phones, the choice, Discard, and its question fit and take taps', async () => {
     const phone = await browser.newContext({ viewport: { width: 320, height: 650 }, hasTouch: true, isMobile: true });
     const small = await phone.newPage();
@@ -621,6 +881,42 @@ try {
         await hidden(small);
       }
     }
+    // A failure over another form, on the narrowest.
+    await small.setViewportSize({ width: 320, height: 650 });
+    let refuse!: () => void;
+    await small.route('**/api/epics', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await new Promise<void>((resolve) => (refuse = resolve));
+      await route.fulfill({ status: 500, body: 'Private detail' });
+    });
+    await go('/tasks', small);
+    await request({ kind: 'epic' }, small);
+    await field('epic', 'Title', small).fill('By touch');
+    await button('epic', 'Create epic', small).tap();
+    await poll(() => refuse);
+    await go('/s/0', small);
+    await go('/tasks', small);
+    await request({ kind: 'workspace' }, small);
+    await field('workspace', 'Title', small).fill('Beside it');
+    refuse();
+    const card = small.locator('.btm-toasts:not([inert]) [data-toast-id]');
+    await card.getByText("Couldn't create the epic").waitFor();
+    await settled(small);
+    assert(await hasFocus(field('workspace', 'Title', small)));
+    // Its title shows whole, and the icon takes the tap.
+    for (const part of [card.getByText("Couldn't create the epic"), card.getByRole('button')])
+      assert(
+        await part.evaluate((el) => {
+          const { left, right, top, bottom } = el.getBoundingClientRect();
+          const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+          return left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight && el.contains(hit);
+        }),
+        'the failure at 320px',
+      );
+    await card.getByRole('button', { name: 'Dismiss notification' }).tap();
+    await card.waitFor({ state: 'detached' });
+    assert(await form('workspace', small).isVisible());
+    assert.equal(await field('workspace', 'Title', small).inputValue(), 'Beside it');
     await phone.close();
   });
 
