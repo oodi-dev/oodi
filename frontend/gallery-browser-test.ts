@@ -278,14 +278,15 @@ try {
       .evaluateAll((all) => all.map((el) => getComputedStyle(el).fontWeight));
     assert.deepEqual(weights, [String(CONFIG_DEFAULTS.terminal.fontWeight), '600']);
     // A role with a weight of its own keeps it.
+    const mono = CONFIG_DEFAULTS.terminal.fontFamily;
     const look = (text: string) =>
       main.getByText(text, { exact: true }).evaluate((el) => {
         const { fontFamily, fontWeight } = getComputedStyle(el);
-        return { mono: fontFamily.includes('Mono'), weight: fontWeight };
+        return { family: fontFamily.split(',')[0].replaceAll('"', ''), weight: fontWeight };
       });
-    assert.deepEqual(await look('feature/label'), { mono: true, weight: '500' });
-    assert.deepEqual(await look('feature/large'), { mono: true, weight: '600' });
-    assert.deepEqual(await look('Bold'), { mono: false, weight: '700' });
+    assert.deepEqual(await look('feature/label'), { family: mono, weight: '500' });
+    assert.deepEqual(await look('feature/large'), { family: mono, weight: '600' });
+    assert.deepEqual(await look('Bold'), { family: 'Geist Variable', weight: '700' });
     const plain = main.getByText('Three tasks need you', { exact: true }).first();
     assert.equal(await plain.evaluate((el) => getComputedStyle(el).fontWeight), '400');
     // The same inside chrome that is mono as a whole.
@@ -295,7 +296,7 @@ try {
       String(CONFIG_DEFAULTS.terminal.fontWeight),
     );
     await show('Heading');
-    assert.deepEqual(await look('feature/login'), { mono: true, weight: '700' });
+    assert.deepEqual(await look('feature/login'), { family: mono, weight: '700' });
   });
   await step('only animations stop with animations = false or reduced motion', async () => {
     const root = preview.locator('html');
