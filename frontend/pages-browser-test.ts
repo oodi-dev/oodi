@@ -1996,7 +1996,7 @@ try {
     }, count);
     await waitForAsync(page, (n) => {
       const label = document.querySelector('nav [data-nav-page="tasks"]')?.getAttribute('aria-label');
-      return label?.startsWith(`Tasks, ${n} started, ${n} unfinished`) ?? false;
+      return label?.startsWith(`Tasks, ${n} started`) ?? false;
     }, count);
     await settled(page);
   };

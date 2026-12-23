@@ -58,13 +58,12 @@ const createTask = (title: string, options: { plan?: boolean; dependencies?: num
 const link = 'a[data-nav-page="tasks"]';
 const count = '[data-page-count="tasks"]';
 
-async function expectCount(page: Page, pair: string, breakdown = '') {
-  const [started, total] = pair.split('/');
-  const name = `Tasks, ${started} started, ${total} unfinished${breakdown ? ', ' + breakdown : ''}`;
+async function expectCount(page: Page, started: number, breakdown = '') {
+  const name = `Tasks, ${started} started${breakdown ? ', ' + breakdown : ''}`;
   const item = page.getByRole('link', { name, exact: true });
   await item.waitFor({ timeout: 60_000 });
-  if (await page.locator('nav.btm-side-nav-collapsed').count()) assert.equal(await item.locator(count).count(), 0);
-  else assert.equal(await item.locator(count).textContent(), pair);
+  const rail = await page.locator('nav.btm-side-nav-collapsed').count();
+  assert.deepEqual(await item.locator(count).allTextContents(), rail || !started ? [] : [String(started)]);
 }
 
 async function checkLayout(page: Page, rail: boolean) {
@@ -78,23 +77,23 @@ async function checkLayout(page: Page, rail: boolean) {
   }
   const layout = await page.locator(link).evaluate((item, selector) => {
     const label = item.querySelector<HTMLElement>(selector)!;
-    const pair = label.getBoundingClientRect();
+    const number = label.getBoundingClientRect();
     const epics = document.querySelector('[data-page-count="epics"]');
     const row = item.getBoundingClientRect();
     const icon = item.querySelector('svg')!.getBoundingClientRect();
-    const hit = (x: number) => item.contains(document.elementFromPoint(x, pair.y + pair.height / 2));
+    const hit = (x: number) => item.contains(document.elementFromPoint(x, number.y + number.height / 2));
     return {
       fontSize: getComputedStyle(label).fontSize,
       epicsFontSize: epics && getComputedStyle(epics).fontSize,
-      width: pair.width,
-      height: pair.height,
+      width: number.width,
+      height: number.height,
       lineHeight: parseFloat(getComputedStyle(label).lineHeight),
       row: row.width,
-      inside: pair.left >= row.left && pair.right <= row.right && pair.top >= row.top && pair.bottom <= row.bottom,
-      clear: hit(pair.left + 1) && hit(pair.right - 1),
+      inside: number.left >= row.left && number.right <= row.right && number.top >= row.top && number.bottom <= row.bottom,
+      clear: hit(number.left + 1) && hit(number.right - 1),
       scrollWidth: label.scrollWidth,
       clientWidth: label.clientWidth,
-      beside: pair.left > icon.right && pair.top < icon.bottom && pair.bottom > icon.top,
+      beside: number.left > icon.right && number.top < icon.bottom && number.bottom > icon.top,
     };
   }, count);
   assert.equal(layout.fontSize, layout.epicsFontSize, 'Tasks and Epics use the same count size');
@@ -124,27 +123,27 @@ try {
     const { useStore } = await import('/src/state/store.tsx' as string);
     return useStore.getState().allSessions.length > 0;
   });
-  await expectCount(page, '0/0');
+  await expectCount(page, 0);
   for (let i = 0; i < 9; i++)
     await api('/api/tasks', { title: `Draft ${i}`, body: '', repo, implementer: claude, draft: true });
-  await expectCount(page, '0/9');
+  await expectCount(page, 0, '9 drafts');
 
   const first = await createTask('Lead', { plan: true });
   const blocked: number[] = [];
   for (let i = 0; i < 16; i++) {
     blocked.push((await createTask(`Follow ${i}`, { plan: i % 4 === 3, dependencies: [first.id] })).id);
-    if (i === 1) await expectCount(page, '3/12', '1 planning, 2 blocked');
+    if (i === 1) await expectCount(page, 3, '1 planning, 2 blocked, 9 drafts');
   }
-  await expectCount(page, '17/26', '1 planning, 16 blocked');
+  await expectCount(page, 17, '1 planning, 16 blocked, 9 drafts');
   await checkLayout(page, true);
   await page.locator(link).hover();
-  await page.getByRole('tooltip').filter({ hasText: '17 started, 26 unfinished, 1 planning, 16 blocked' }).waitFor();
+  await page.getByRole('tooltip').filter({ hasText: '17 started, 1 planning, 16 blocked, 9 drafts' }).waitFor();
   await page.mouse.move(500, 500);
   await api(`/api/tasks/${blocked[0]}/action`, { type: 'cancel' });
-  await expectCount(page, '16/25', '1 planning, 15 blocked');
+  await expectCount(page, 16, '1 planning, 15 blocked, 9 drafts');
   rmSync(path.join(agents, 'hold-plan'));
-  const review = '1 in review, 15 blocked';
-  await expectCount(page, '16/25', review);
+  const review = '1 in review, 15 blocked, 9 drafts';
+  await expectCount(page, 16, review);
   await page.locator(needsYou).waitFor();
   // The rail's badge, on Needs you's icon, isn't squeezed to its icon's width.
   assert.equal(await page.locator(needsYou).innerText(), '1');
@@ -192,13 +191,13 @@ try {
   const box = (await double.boundingBox())!;
   assert.equal(box.height, badge.height);
   assert(await double.locator('> span').evaluate((label) => label.scrollWidth <= label.clientWidth), 'both digits fit');
-  await expectCount(page, '10/10', '10 in review');
+  await expectCount(page, 10, '10 in review');
   assert(box.y + box.height < (await page.locator(link).boundingBox())!.y);
   await checkLayout(page, true);
 
   await page.evaluate(() => localStorage.setItem('oodi-nav-collapsed', 'false'));
   await page.reload();
-  await expectCount(page, '16/25', review);
+  await expectCount(page, 16, review);
   await checkLayout(page, false);
   await page.setViewportSize({ width: 1280, height: 600 });
   await checkLayout(page, false);
@@ -214,7 +213,7 @@ try {
     useStore.getState().setMobileNavOpen(true);
     return document.querySelector('[data-page-count="tasks"]') != null;
   });
-  await expectCount(phone, '16/25', review);
+  await expectCount(phone, 16, review);
   // Wait for the drawer to finish sliding in before hit-testing both edges.
   await phone.locator(count).tap({ trial: true });
   await checkLayout(phone, false);
@@ -223,10 +222,26 @@ try {
   await phoneContext.close();
 
   rmSync(path.join(agents, 'ask'));
-  await expectCount(page, '16/25', '1 at the pull request, 15 blocked');
+  await expectCount(page, 16, '1 at the pull request, 15 blocked, 9 drafts');
   await page.locator(needsYou).waitFor({ state: 'detached' });
   await api(`/api/tasks/${first.id}/action`, { type: 'cancel' });
-  await expectCount(page, '0/9');
+  await expectCount(page, 0, '9 drafts');
+  // Without a number, the row still has the tooltip.
+  await page.mouse.move(700, 300);
+  await page.locator(link).hover();
+  await page.getByRole('tooltip').filter({ hasText: '0 started, 9 drafts' }).waitFor();
+  assert.equal(await page.locator(link).getAttribute('aria-describedby'), null, 'the name already has the summary');
+  // Collapsing and expanding the sidebar swaps the row's tooltip for the rail's and back.
+  for (const [button, text] of [
+    ['Collapse', 'Tasks · 0 started, 9 drafts'],
+    ['Expand', '0 started, 9 drafts'],
+  ]) {
+    await page.locator('nav').getByRole('button', { name: new RegExp(button, 'i') }).first().click();
+    // Both navs are mounted during the animation.
+    await waitForAsync(page, (link) => document.querySelectorAll(link).length === 1, link);
+    await page.locator(link).hover();
+    await page.locator('[role="tooltip"]:popover-open').getByText(text, { exact: true }).waitFor();
+  }
   assert.deepEqual(errors, []);
   console.log('Task counts browser test passed');
 } finally {

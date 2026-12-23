@@ -11,7 +11,7 @@ import {
   DropdownMenuItem,
   type DropdownMenuItemProps,
 } from '@astryxdesign/core/DropdownMenu';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { Tooltip, useTooltip } from '@astryxdesign/core/Tooltip';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import {
   ChartColumn,
@@ -87,7 +87,10 @@ export function AppNav({
   const size = compact ? 'sm' : 'md';
   const counts = usePageCounts();
   const tasks = useStore((s) => s.tasks);
-  const { started, total, summary } = useMemo(() => taskCounts(tasks), [tasks]);
+  const { started, summary } = useMemo(() => taskCounts(tasks), [tasks]);
+  // On the whole row, since the number hides at zero; the rail has its own tooltip.
+  // The link's name has the summary, so no aria-describedby repeats it.
+  const tasksTooltip = useTooltip({ placement: 'end', touchTrigger: 'none', isOpen: rail ? false : undefined });
   const tab = route?.page;
   const sessions = useStore((s) => s.allSessions);
   const { pathname } = useLocation();
@@ -101,9 +104,9 @@ export function AppNav({
         <SideNavSection title="Pages" isHeaderHidden className="py-0!">
           {PAGES.map((page) => {
             const title = PAGE_TITLES[page];
-            const count = counts[page];
             const warning = page === 'needs-you';
             const isTasks = page === 'tasks';
+            const count = isTasks ? started : counts[page];
             // The rail clips endContent, so Needs you's count rides on the icon.
             const icon = (
               <BadgedIcon
@@ -117,19 +120,14 @@ export function AppNav({
               <SideNavItem
                 size={size}
                 key={page}
+                ref={isTasks && !rail ? tasksTooltip.ref : undefined}
                 // The rail's tooltip shows the label, so it carries the count.
                 label={rail && details ? `${title} · ${details}` : title}
                 aria-label={details ? `${title}, ${details}` : undefined}
                 data-nav-page={page}
                 icon={icon}
                 endContent={
-                  rail ? undefined : isTasks ? (
-                    <Tooltip content={summary} touchTrigger="none" placement="end" hasHoverIndication={false}>
-                      <Text type="supporting" color="secondary" hasTabularNumbers data-page-count="tasks">
-                        {started}/{total}
-                      </Text>
-                    </Tooltip>
-                  ) : count === undefined ? undefined : warning ? (
+                  rail || count === undefined || (isTasks && count === 0) ? undefined : warning ? (
                     count > 0 ? (
                       <Badge variant="warning" label={count} data-page-count={page} />
                     ) : undefined
@@ -146,6 +144,7 @@ export function AppNav({
               />
             );
           })}
+          {!rail && tasksTooltip.renderTooltip(summary)}
         </SideNavSection>
         <SideNavSection title={rail ? 'Sessions and Recent' : 'Sessions'} isHeaderHidden className="py-0!">
           <SideNavItem

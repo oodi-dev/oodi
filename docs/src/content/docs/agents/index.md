@@ -185,12 +185,11 @@ Hover over an icon to see its name and count. Open **Recent** below **Sessions**
 to see the same list of places. Use the arrow keys and Enter to go to a
 place, or Escape to return to the button.
 
-The count beside **Tasks** shows started tasks first and all unfinished
-tasks second.
-For example, `3/12` means three tasks have started and nine are drafts.
-Tasks waiting for dependencies count as started. The tooltip and screen
-reader label break down the started tasks by stage and list blocked tasks
-separately. **Needs you** has its own count.
+The count beside **Tasks** is the number of started tasks. There is no
+number when none has started. Tasks waiting for dependencies count as
+started. The tooltip and screen reader label break down the started tasks
+by stage, list blocked tasks separately, and end with the number of drafts.
+**Needs you** has its own count.
 
 On the Tasks page, shapes show the state of each task. Epics and agents
 use the same shapes.
@@ -213,7 +212,7 @@ Each page but Usage has a count of what it holds that's still open:
 | -------------------------- | -------------------------------------------------------- | --------------------------- |
 | **Needs you**              | Tasks awaiting a decision and blocked agents outside tasks | One per task or separate agent |
 | [Epics](epics.md)          | Groups of tasks with shared docs                         | Open epics                  |
-| [Tasks](tasks.md)          | Every task, with its steps and agents                    | Started / unfinished        |
+| [Tasks](tasks.md)          | Every task, with its steps and agents                    | Started tasks               |
 | [Workspaces](workspaces.md) | Worktrees oodi set up for tasks, planners, and you     | Active workspaces           |
 | [Live agents](#live-agents) | Every agent, with live tiles of the ones you pick       | Agents                      |
 | [Usage](usage.md)          | Tokens, cost, and plan limits                            |                             |

@@ -459,15 +459,15 @@ const STAGE_PHRASES: Record<TaskStage, string> = {
 /** Whether the task is still to finish: merged, done, and canceled tasks are finished. */
 export const unfinished = (task: Task) => !['merged', 'done', 'canceled'].includes(task.phase);
 
-/** Count blocked tasks once, separately from their planned stages. */
+/** Started tasks by stage, with blocked ones counted separately, then the drafts. */
 export function taskCounts(tasks: Task[]) {
   const stages = new Map<TaskStage, number>();
   let started = 0;
-  let total = 0;
+  let drafts = 0;
   let blocked = 0;
   let missingReports = 0;
   for (const task of tasks) {
-    if (unfinished(task)) total++;
+    if (task.phase === 'draft') drafts++;
     const stage = taskStage(task);
     if (!stage) continue;
     started++;
@@ -481,8 +481,8 @@ export function taskCounts(tasks: Task[]) {
   });
   if (missingReports) counts.push(`${missingReports} missing a report`);
   if (blocked) counts.push(`${blocked} blocked`);
-  const summary = [`${started} started`, `${total} unfinished`, ...counts].join(', ');
-  return { started, total, summary };
+  if (drafts) counts.push(`${drafts} ${drafts === 1 ? 'draft' : 'drafts'}`);
+  return { started, summary: [`${started} started`, ...counts].join(', ') };
 }
 
 export const ATTENTION_LABELS: Record<AttentionReason, string> = {

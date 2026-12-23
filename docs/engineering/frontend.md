@@ -638,11 +638,13 @@ Go to and Commands open dialogs, then come the six pages in `PAGES` order,
 Sessions, and Recent. Astryx `SideNavSection` names each group. Only Recent
 has a visible heading. The rail groups its Recent button with Sessions.
 Needs you keeps its amber badge on the rail icon. Tasks shows
-`started/unfinished` beside its label in the expanded sidebar and drawer.
-The rail keeps counts in the link name and tooltip.
-`taskCounts` counts every task with a `taskStage`, including blocked tasks,
-and uses `unfinished` for the total, including drafts. The tooltip and link
-name list blocked tasks separately from the stage counts.
+the number of started tasks beside its label in the expanded sidebar and
+drawer, and no number when none has started. The rail keeps counts in the
+link name and tooltip. `taskCounts` counts every task with a `taskStage`,
+including blocked tasks. The tooltip and link name list blocked tasks
+separately from the stage counts, then the drafts. The tooltip belongs to
+the whole row, so it also works without a number, and isn't set as the
+link's description, which would repeat its name.
 
 When there are recent places, the rail's
 Recent button opens a `DropdownMenu` beside it. The expanded sidebar and
