@@ -51,6 +51,9 @@ match. In the replace field, `Enter` replaces the next match and
 `Mod-Alt-Enter` replaces them all. The buttons beside the find field match
 case, whole words, or a regular expression.
 
+In large files the count appears once the whole file has been searched. You
+can keep typing, editing and stepping meanwhile.
+
 Each tab has an X that closes it, shown on the active tab and on hover; on a
 tab with unsaved changes, a dot takes its place until you hover. A middle
 click closes a tab too, and so does `Delete` on a focused tab. Right-click a

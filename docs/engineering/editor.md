@@ -11,14 +11,31 @@ broadcasts `editor_reveal`. Cursor and scroll stay per tab. `SessionPane`
 renders one per pane with files or shown; this tab's Neovim, VS Code, or
 browser over the pane hides it locally (`nativeEditorOver`).
 
-The find panel uses CodeMirror’s query cursor for both the first selection
-and the count. While the panel is open, step through those same non-overlapping
-matches. CodeMirror’s default reverse command can land on a different overlap,
-and its forward command can repeat a zero-width match. Query and document
-changes refresh matches. A step passes its position to the live status in
-a transaction annotation to avoid scanning again. Other selections update
-the position from the query cursor.
-Keep replacement text edits from moving the selection.
+The find panel (`searchPanel.ts`) runs CodeMirror’s query cursor once from
+the start of the text for each query or document change. The first selection,
+the count and every step use that pass, so they always agree on the same
+non-overlapping matches. CodeMirror’s default reverse command can land on a
+different overlap, and its forward command can repeat a zero-width match.
+`Matches` (`searchMatches.ts`) keeps one bit per position for starts and one
+for ends, a quarter byte per character however many match. Stepping and
+selection moves look matches up there and never search again.
+
+Texts up to 64 Ki characters are searched in place. Larger ones go to a
+worker (`searchScan.ts`, `searchWorker.ts`), because one `cursor.next()` can
+search the whole text for a rare or missing match. The worker reports the
+first match as soon as it has it, then all of them. It keeps its copy of the
+text for the next query, and goes away with the panel. A new query or edit
+ends a busy worker, and replies to an older scan are ignored. If the worker
+can't load, such as after an upgrade, the search runs in place.
+
+While a scan is pending the status is blank. Moves (the first match and
+steps) wait in order and then make one selection, without taking focus. A
+newer query or selection drops them, as does closing Find, and an edit
+elsewhere leaves them to the next scan. Replace, Replace all, Select all and
+other keys, paste and cut in the text finish waiting moves in place first,
+since they act on the selection. The replace commands and Select all still use
+CodeMirror's own search. Replacement text edits leave the matches and selection alone.
+`native-find-browser-test.ts` holds the worker's replies to check all this.
 
 `useKeybindings.ts` stops unbound function keys outside surfaces that handle
 their own. `findStepKey` lets only F3 and Shift+F3 through, and only from the
