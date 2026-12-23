@@ -39,9 +39,15 @@ export function useToastLayer(rows: readonly Notification[]) {
       const modals = openModals();
       const parent = modals[modals.length - 1] ?? area;
       // Moving a popover closes it. Showing it again puts it above the new modal.
-      if (host.parentElement !== parent) parent.appendChild(host);
+      const moved = host.parentElement !== parent;
+      if (moved) parent.appendChild(host);
       const shown = host.childElementCount > 0;
       if (host.matches(':popover-open') !== shown) host.togglePopover(shown);
+      // A dialog removed with focus in a card sends it no blur, which would hold its timer for good.
+      if (moved && !host.contains(document.activeElement)) {
+        for (const card of host.querySelectorAll('.astryx-toast'))
+          card.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      }
     };
     place.current = () => {
       sync();

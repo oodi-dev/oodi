@@ -477,6 +477,7 @@ try {
     await live.waitFor({ state: 'attached', timeout: 3000 });
     await page.keyboard.press('F6');
     const place = (text: string) => toasts(page).filter({ hasText: text }).boundingBox();
+    await settled(page);
     const alpha = await place('Alpha');
     await show(page, 'Beta');
     await dismissAll(page).waitFor();
@@ -490,6 +491,7 @@ try {
     assert.equal(await page.locator('[data-toast-id]:focus-within').count(), 0);
     const dismiss = page.getByRole('button', { name: 'Dismiss notification' });
     await dismiss.hover();
+    await settled(page);
     const beta = await place('Beta');
     for (const text of ['Gamma', 'Delta', 'Epsilon']) await show(page, text);
     await page.locator('[data-more-toasts]').getByText('+1 more').waitFor();
@@ -574,15 +576,23 @@ try {
     await page.clock.fastForward(1600);
     await toasts(page).getByText('Leaves').waitFor({ state: 'detached', timeout: 2000 });
     assert.deepEqual(await toasts(page).allTextContents(), ['Stays']);
-    // Closing a dialog from a card gives focus back to the page, with the card still up.
+    // Closing a dialog from a card gives focus back to the page and restarts the card's timer.
     await page.locator('[data-pane-terminal]:visible').first().click();
     await setSettings(true);
     await page.locator('dialog:modal .btm-toasts:popover-open').waitFor();
+    await page.evaluate(async () => {
+      const { showNotification } = await import('/src/lib/notifications.ts' as string);
+      showNotification({ level: 'info', message: 'Was focused' });
+    });
+    await toasts(page).getByText('Was focused').waitFor();
     await page.keyboard.press('F6');
     await page.locator('dialog:modal [data-toast-id] button:focus').waitFor({ timeout: 3000 });
     await setSettings(false);
     await page.locator('[data-toast-area] > .btm-toasts:popover-open').waitFor();
     await page.locator('[data-pane-terminal] textarea:focus').waitFor({ timeout: 3000 });
+    assert.deepEqual(await toasts(page).allTextContents(), ['Was focused', 'Stays']);
+    await page.clock.fastForward(6000);
+    await toasts(page).getByText('Was focused').waitFor({ state: 'detached', timeout: 2000 });
     assert.deepEqual(await toasts(page).allTextContents(), ['Stays']);
     await page.close();
   });

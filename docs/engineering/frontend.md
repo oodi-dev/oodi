@@ -316,8 +316,9 @@ cards start their timers when shown. A repeat restarts its own timer and
 keeps focus on the same card. Keep errors, persistent messages, actions
 and one-off notifications until dismissed or acknowledged. Only an alert
 also recorded by a matching unread dot or in Needs you can leave the queue
-when pushed past the newest five (`RECENT_TOASTS`), shown or not. A pane can retain an earlier, more severe
-alert, and a task ID alone can point to a completed merge.
+when pushed past the newest five (`RECENT_TOASTS`), shown or not. A pane can
+retain an earlier, more severe alert, and a task ID alone can point to a
+completed merge.
 
 The stack is an overlay in the top right corner on every page and window,
 8px below the top of the content area (`data-toast-area`). That is under the
@@ -326,15 +327,17 @@ anything, including menus, a dialog's Close and the buttons of a failed pane,
 since toasts are dismissed sooner or later. Don't move it out of the way of
 controls, and never reserve space for it. Showing, expiring or dismissing a
 toast must not change the layout, scroll position or terminal grid of what is
-underneath. `toast-stack-browser-test.ts` compares every box on the page.
+underneath. `toast-stack-browser-test.ts` compares every box outside the side
+nav, whose meters update on their own.
 
 `useToastLayer` keeps one host, so moving it keeps the cards and their timers.
 The host is a manual popover. In the top layer no dialog can clip it, lay out
 around it or offset it with a transform. It still lives inside the top modal,
 as the rest of the page is inert there. Moving a popover closes it, so show it
 again, which also puts it above the new modal. Close it when the queue is
-empty. Only the cards and buttons take pointer events. A press on one never
-reaches the dialog's backdrop, while a press beside them does.
+empty. A dialog removed with focus in a card sends no blur, so send one to
+resume its timer. Only the cards and buttons take pointer events. A press on
+one never reaches the dialog's backdrop, while a press beside them does.
 
 Show up to three cards, newest on top, and fewer if the content area's height
 leaves less than about four lines of text for each. Long messages scroll
