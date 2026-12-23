@@ -13,7 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { BrowserContext, Page } from 'playwright';
+import type { BrowserContext, Locator, Page } from 'playwright';
 import { dismissNotifications, launchBrowser, poll, signIn, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -706,6 +706,14 @@ try {
         { id: paneId, line, word },
       );
 
+    /** CodeMirror keeps a new tooltip far off screen until it has measured it. */
+    const placed = async (tooltip: Locator) => {
+      await tooltip.waitFor();
+      await poll(() => tooltip.evaluate((el) => el.getBoundingClientRect().top > -5000), {
+        message: 'the tooltip was never placed',
+      });
+    };
+
     // Typing is synced: a new "bad" gets its own error.
     const thing = (await wordRect(1, 'thing'))!;
     await page.mouse.click(thing.x, thing.y);
@@ -726,6 +734,7 @@ try {
     // paragraphs a line apart, not three.
     const info = page.locator('.cm-completionInfo');
     await info.getByText('Completion paragraph 0.').waitFor();
+    await placed(info);
     const infoBox = await info.evaluate((el) => {
       el.scrollTop = 100;
       const [first, second] = Array.from(el.querySelectorAll('p'), (p) => p.getBoundingClientRect());
@@ -789,7 +798,7 @@ try {
     const use = (await wordRect(1, 'use'))!;
     await page.mouse.move(use.x, use.y);
     const longHover = page.locator('.cm-tooltip', { hasText: 'Long hover paragraph 0.' });
-    await longHover.waitFor();
+    await placed(longHover);
     const longBox = await longHover.evaluate((el) => {
       el.scrollTop = 100;
       const r = el.getBoundingClientRect();
