@@ -20,6 +20,12 @@ a transaction annotation to avoid scanning again. Other selections update
 the position from the query cursor.
 Keep replacement text edits from moving the selection.
 
+`useKeybindings.ts` stops unbound function keys outside surfaces that handle
+their own. `findStepKey` lets only F3 and Shift+F3 through, and only from the
+Find field, so `EditorSearch` can run the panel's keys. The prefix, a binding
+after it, and modals still come first. `[root-keys]` don't apply in text
+fields, so Find keeps F3 even if it is bound there, as the editor does.
+
 The `Hub` (one per server) keeps one `Buffer` per canonical path: a `ropey`
 rope, a version, and a bounded update log. Tabs sync through
 `@codemirror/collab` with the server as the authority: a push on the current

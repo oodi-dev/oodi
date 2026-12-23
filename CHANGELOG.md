@@ -105,6 +105,9 @@ actions, saved state, and API types can change in any release.
 - Double-clicking **Retry** after VS Code doesn't start no longer starts it
   twice, which could double the wait
   ([#622](https://github.com/oodi-dev/oodi/pull/622)).
+- `F3` and `Shift+F3` step through matches from the native editor's Find
+  field, not only from the text
+  ([#621](https://github.com/oodi-dev/oodi/pull/621)).
 - Resizing the window or the sidebar keeps the line you're reading in chat
   where it was and no longer jumps back to live replies. If the line can't
   stay there, chat keeps it as close as it can and offers **New messages**
