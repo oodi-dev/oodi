@@ -44,11 +44,11 @@ const ours = await loadDesignSystem(tailwind + theme + utilities);
 /** With Tailwind's own names too, to tell those from words that are no utility. */
 const stock = await loadDesignSystem(tailwind + theme.replace(/^\s*--[\w-]+-\*: initial;$/gm, '') + utilities);
 
-/** What `src/ui/` decides for the screens. */
+/** What `src/ui/` decides for the screens: its properties, and the tokens a subtree can replace (`on-selected`). */
 const APPEARANCE =
-  /^(color|background(-color|-image)?|border(-\w+)*-(color|width|style|radius)|border(-width|-style)?|border-radius|box-shadow|fill|stroke|opacity|outline(-\w+)?|font(-\w+)*|line-height|letter-spacing|text-(decoration|transform|shadow)(-\w+)*)$/;
+  /^(color|(accent|caret)-color|background(-\w+)*|border(?!-(collapse|spacing))(-\w+)*|box-shadow|fill|stroke|opacity|outline(-\w+)?|font(-\w+)*|line-height|letter-spacing|text-(decoration|transform|shadow)(-\w+)*|--(color|font|on|radius|shadow|text)-[\w-]+)$/;
 
-/** The properties a class sets, or null if it is none of Tailwind's. */
+/** The properties a class sets, or null if it is none of ours. */
 const properties = new Map<string, string[] | null>();
 function propertiesOf(name: string): string[] | null {
   let found = properties.get(name);
@@ -56,41 +56,79 @@ function propertiesOf(name: string): string[] | null {
     const css = ours.candidatesToCss([name])[0];
     // Without the @property rules after it.
     const rule = css?.split('@property')[0];
-    found = rule ? [...rule.matchAll(/^\s*(-?[a-z][\w-]*):/gm)].map(([, property]) => property) : null;
+    found = rule ? [...rule.matchAll(/^\s*(-{0,2}[a-z][\w-]*):/gm)].map(([, property]) => property) : null;
     properties.set(name, found);
   }
   return found;
 }
 
+/** Whether a class is one of Tailwind's own that `theme.css` removes. */
+const isRemoved = (name: string) => !propertiesOf(name) && stock.candidatesToCss([name])[0] !== null;
+
 // ── Values ───────────────────────────────────────────────────────────────────
 
 const COLOR =
   /#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})(?![\w-])|(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/i;
+const COLOR_NAMES =
+  'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood ' +
+  'cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod ' +
+  'darkgr[ae]y darkgreen darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen ' +
+  'darkslateblue darkslategr[ae]y darkturquoise darkviolet deeppink deepskyblue dimgr[ae]y dodgerblue firebrick ' +
+  'floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gr[ae]y green greenyellow honeydew hotpink ' +
+  'indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan ' +
+  'lightgoldenrodyellow lightgr[ae]y lightgreen lightpink lightsalmon lightseagreen lightskyblue lightslategr[ae]y ' +
+  'lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid ' +
+  'mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue ' +
+  'mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod ' +
+  'palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red ' +
+  'rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategr[ae]y ' +
+  'snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen';
+const NAMED_COLOR = new RegExp(`(?<![\\w-])(?:${COLOR_NAMES.replaceAll(' ', '|')})(?![\\w-])`, 'i');
 /** An absolute length or time. Relative ones (`%`, `em`, `dvh`, `cqw`, `fr`) follow something. */
 const SIZE = /(?<![\w.#-])[-+]?(?:\d*\.)?\d+(?:px|rem|pt|pc|in|cm|mm|ch|ex|ms|s)(?![\w-])/gi;
-const hasSize = (value: string) => (value.match(SIZE) ?? []).some((size) => parseFloat(size) !== 0);
-const KEYWORD = /^(inherit|initial|unset|none|transparent|currentcolor|auto|0)$/i;
+const NUMBER = /(?<![\w.#-])[-+]?(?:\d*\.)?\d+/g;
+const KEYWORD = /^(inherit|initial|revert|unset)$/i;
+const hasNonzero = (value: string, pattern: RegExp) =>
+  (value.match(pattern) ?? []).some((number) => parseFloat(number) !== 0);
+
+/** Whether `property` gets a color or size that is no token. */
+function isArbitrary(property: string, value: string): boolean {
+  if (!APPEARANCE.test(property)) return COLOR.test(value) || hasNonzero(value, SIZE);
+  // What is left has no variables, and thus no tokens. Their fallbacks stay.
+  const rest = value.replace(/var\(\s*--[\w-]+\s*\)/g, ' ').trim();
+  if (property === 'opacity' && Number(rest) === 1) return false;
+  if (/^(--)?font(-family.*)?$/.test(property) && rest && !KEYWORD.test(rest)) return true;
+  return COLOR.test(rest) || NAMED_COLOR.test(rest) || hasNonzero(rest, NUMBER);
+}
 
 const ARBITRARY = 'arbitrary value; use a token from src/ui/theme.css';
 
-/** Why a class breaks the rules of `src/ui/`, if it does. */
-function arbitrary(name: string, properties: string[]): string | null {
+/** Why a class breaks the rules of `zone`, if it does. `isClass` is whether it is surely one, not a word. */
+function checkClass(name: string, zone: Zone, isClass: boolean): string | null {
+  const properties = propertiesOf(name);
+  if (!properties) {
+    // `rounded` and `shadow` are words too.
+    const removed = (isClass || /[-:]/.test(name)) && isRemoved(name);
+    return removed ? "Tailwind's own; use a token from src/ui/theme.css" : null;
+  }
+  if (zone === 'app') return null;
   const appearance = properties.some((property) => APPEARANCE.test(property));
   for (const candidate of ours.parseCandidate(name)) {
     if (candidate.kind === 'arbitrary') {
-      if (COLOR.test(candidate.value) || hasSize(candidate.value)) return ARBITRARY;
+      if (isArbitrary(candidate.property, candidate.value)) return ARBITRARY;
       continue;
     }
     if (candidate.kind !== 'functional') continue;
     if (candidate.modifier && appearance) return 'opacity or line height of its own; use a token from src/ui/theme.css';
     if (candidate.value?.kind === 'arbitrary') {
       const { value } = candidate.value;
-      const token = /^var\(--[\w-]+\)$/.test(value) || KEYWORD.test(value);
-      if (appearance ? !token : COLOR.test(value) || hasSize(value)) return ARBITRARY;
+      if (properties.some((property) => isArbitrary(property, value))) return ARBITRARY;
     } else if (/^(duration|delay)$/.test(candidate.root) && /^\d/.test(candidate.value?.value ?? '')) {
       return 'time of its own; use duration-fast, -medium, or -layout';
     }
   }
+  if (zone === 'migrated' && isClass && appearance)
+    return 'appearance belongs in src/ui/; use a component or add a variant';
   return null;
 }
 
@@ -119,20 +157,38 @@ export function checkSource(source: string, zone: Zone): Problem[] {
     if (strict && /^@astryxdesign\//.test(from)) report(node.from, from, 'no Astryx here');
   }
 
-  /** A literal in `style={{ … }}`, which is for measured values. */
-  function checkStyle(node: SyntaxNode) {
-    const property = node.parent;
-    if (property?.name !== 'Property' || !property.firstChild || node.from === property.firstChild.from) return;
+  /**
+   * A literal in `style={{ … }}`, which is for measured values: the whole value,
+   * a branch of it, or its fallback. Within a calculation it may be measured.
+   */
+  function checkStyle(literal: SyntaxNode) {
+    let node = literal;
+    let property = node.parent;
+    for (; property && property.name !== 'Property'; node = property, property = property.parent) {
+      const first = property.firstChild!;
+      const isValue =
+        property.name === 'ParenthesizedExpression' ||
+        (property.name === 'UnaryExpression' && /^[-+]/.test(read(property))) ||
+        // Not the conditions.
+        (property.name === 'ConditionalExpression' && node.from !== first.from) ||
+        (property.name === 'BinaryExpression' &&
+          /^(\?\?|\|\||&&)$/.test(read(first.nextSibling!)) &&
+          (node.from !== first.from || read(first.nextSibling!) !== '&&'));
+      if (!isValue) return;
+      if (property.name === 'UnaryExpression') literal = property;
+    }
+    if (!property?.firstChild || node.from === property.firstChild.from) return;
     const key = read(property.firstChild).replace(/['"]/g, '');
     if (key.startsWith('--')) return;
-    const value = read(node).replace(/^['"`]|['"`]$/g, '');
-    const token = /^var\(--[\w-]+\)$/.test(value) || KEYWORD.test(value);
-    const literal = APPEARANCE.test(kebab(key))
-      ? !token
-      : node.name === 'Number'
-        ? Number(value) !== 0 && !UNITLESS.test(key)
-        : hasSize(value);
-    if (literal) report(node.from, `${key}: ${value}`, 'style is for measured values; use a class');
+    const value = read(literal)
+      .replace(/^['"`]|['"`]$/g, '')
+      .replace(/\$\{[^}]*\}/g, '');
+    const isNumber = !/^(String|TemplateString)$/.test(literal.name);
+    const name = kebab(key);
+    // React adds `px` to a number.
+    const isLength = isNumber && !APPEARANCE.test(name) && !UNITLESS.test(key);
+    if (isLength ? hasNonzero(value, NUMBER) : isArbitrary(name, value))
+      report(literal.from, `${key}: ${value}`, 'style is for measured values; use a class');
   }
 
   function checkText(node: SyntaxNode, from: number, to: number) {
@@ -149,19 +205,10 @@ export function checkSource(source: string, zone: Zone): Problem[] {
     let isClass = name !== null;
     for (let parent = node.parent; parent && !isClass; parent = parent.parent)
       isClass = parent.name === 'CallExpression' && /^(cn|clsx|cva)\b/.test(read(parent));
-    isClass ||= words.length > 1 && words.every(([word]) => propertiesOf(word));
+    isClass ||= words.length > 1 && words.every(([word]) => propertiesOf(word) || isRemoved(word));
     for (const { 0: word, index } of words) {
-      const found = propertiesOf(word);
-      if (!found) {
-        if (stock.candidatesToCss([word])[0])
-          report(from + index, word, "Tailwind's own; use a token from src/ui/theme.css");
-        continue;
-      }
-      if (!strict) continue;
-      const why = arbitrary(word, found);
+      const why = checkClass(word, zone, isClass);
       if (why) report(from + index, word, why);
-      else if (zone === 'migrated' && isClass && found.some((property) => APPEARANCE.test(property)))
-        report(from + index, word, 'appearance belongs in src/ui/; use a component or add a variant');
     }
   }
 
@@ -199,14 +246,30 @@ export function checkSource(source: string, zone: Zone): Problem[] {
 export function checkStyles(source: string, zone: Zone): Problem[] {
   if (zone === 'app') return [];
   const problems: Problem[] = [];
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' '));
-  code.split('\n').forEach((line, i) => {
-    const text = line.trim();
-    if (/\.astryx-/.test(line)) problems.push({ line: i + 1, text, rule: 'no Astryx here' });
-    // Media and container queries can't read variables.
-    else if (!text.startsWith('@') && (COLOR.test(line) || hasSize(line)))
-      problems.push({ line: i + 1, text, rule: ARBITRARY });
-  });
+  const report = (at: number, text: string, rule: string) =>
+    problems.push({ line: source.slice(0, at).split('\n').length, text, rule });
+  const blank = (text: string) => text.replace(/[^\n]/g, ' ');
+  // Without what may hold a brace or semicolon that is no syntax.
+  const code = source
+    .replace(/\/\*[\s\S]*?\*\//g, blank)
+    .replace(/(["'])((?:\\[\s\S]|(?!\1)[^\\\n])*)\1/g, (_, quote, text) => quote + blank(text) + quote)
+    .replace(/(?<=url\()[^"')]*(?=\))/g, blank);
+  for (const { 0: statement, 1: end, index } of code.matchAll(/[^{};]+([{};]|$)/g)) {
+    const text = statement.replace(/[{};]$/, '').trim();
+    const at = index + statement.search(/\S/);
+    if (end === '{') {
+      // Selectors and conditions, which can't read variables.
+      if (/\.astryx-/.test(text)) report(at, text, 'no Astryx here');
+    } else if (text.startsWith('@apply')) {
+      for (const { 0: word, index: offset } of text.matchAll(/(?<=\s)\S+/g)) {
+        const why = checkClass(word, zone, true);
+        if (why) report(at + offset, word, why);
+      }
+    } else if (!text.startsWith('@')) {
+      const [, property, value] = /^([\w-]+)\s*:([\s\S]*)$/.exec(text) ?? [];
+      if (property && isArbitrary(property, value.trim())) report(at, text, ARBITRARY);
+    }
+  }
   return problems;
 }
 

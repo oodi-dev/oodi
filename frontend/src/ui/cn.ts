@@ -10,6 +10,8 @@ const merge = extendTailwindMerge<'type'>({
     classGroups: {
       type: [{ type: TYPE }],
       duration: [{ duration: ['fast', 'medium', 'layout'] }],
+      // Both are a `background-image`.
+      'bg-image': [{ veil: ['hover', 'pressed', 'error-hover', 'error-pressed'] }],
       ease: [{ ease: ['standard', 'exit'] }],
     },
     conflictingClassGroups: { type: ['font-size', 'font-weight', 'leading'] },

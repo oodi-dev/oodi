@@ -38,6 +38,21 @@ describe('the design system check', () => {
     expect(classes(fine, 'ui')).toEqual([]);
   });
 
+  test('takes only tokens for a property of its own', () => {
+    const own =
+      '[color:red] [background:blue] [border-top:1px_solid_var(--color-border)] [font-family:Arial] [font-weight:600]';
+    for (const zone of ['ui', 'migrated'] as const) expect(classes(own, zone)).toEqual(own.split(' '));
+    expect(classes('[color:var(--color-text-primary)] [border-radius:inherit] [grid-area:main]', 'ui')).toEqual([]);
+    expect(classes('text-[color:var(--x,red)]', 'ui')).toEqual(['text-[color:var(--x,red)]']);
+  });
+
+  test('tells words from the classes Tailwind lost', () => {
+    expect(reported('const message = "A rounded corner casts a shadow";', 'app')).toEqual([]);
+    expect(reported("const row = cn('rounded', on && 'shadow');", 'app')).toEqual(['rounded', 'shadow']);
+    expect(reported("const row = 'flex rounded';", 'app')).toEqual(['rounded']);
+    expect(reported("const tone = 'text-red-500';", 'app')).toEqual(['text-red-500']);
+  });
+
   test('reads classes wherever they are written', () => {
     expect(reported("const row = cva('p-[3px]', { variants: { size: { sm: 'gap-[3px]' } } });", 'ui')).toEqual([
       'p-[3px]',
@@ -62,6 +77,28 @@ describe('the design system check', () => {
     expect(reported(style, 'app')).toEqual([]);
   });
 
+  test('follows a style to its branches, but not into calculations', () => {
+    const style =
+      '<p style={{ fontSize: large ? 17 : 12, color: warn ? "red" : "blue", marginLeft: -14, top: (y ?? 3), ' +
+      'opacity: on ? 1 : 0.5, gap: size === 12 ? a : b, left: x - 12, width: Math.max(80, w), height: `${h}px`, ' +
+      'borderRadius: `${r}px`, right: on ? "auto" : 0 }} />';
+    const found = [
+      'fontSize: 17',
+      'fontSize: 12',
+      'color: red',
+      'color: blue',
+      'marginLeft: -14',
+      'top: 3',
+      'opacity: 0.5',
+    ];
+    for (const zone of ['ui', 'migrated'] as const) expect(reported(style, zone)).toEqual(found);
+  });
+
+  test('counts text colors for a tint as appearance', () => {
+    expect(classes('on-selected on-neutral', 'ui')).toEqual([]);
+    expect(classes('on-selected on-neutral', 'migrated')).toEqual(['on-selected', 'on-neutral']);
+  });
+
   test('leaves appearance to src/ui/ in migrated screens', () => {
     const look = 'bg-surface text-secondary border border-border rounded-md type-label font-medium shadow-sm';
     const layout = 'flex min-w-0 gap-2 p-3 truncate max-md:hidden absolute inset-0 text-start btm-mono';
@@ -78,6 +115,22 @@ describe('the design system check', () => {
     expect(checkStyles(css, 'ui').map(({ line }) => line)).toEqual([3, 4]);
     expect(checkStyles(css, 'app')).toEqual([]);
   });
+
+  test('reads declarations and @apply on any line', () => {
+    const found = (css: string) => checkStyles(css, 'ui').map(({ text }) => text);
+    expect(found('.row { color: red }')).toEqual(['color: red']);
+    expect(found('.a { gap: 3px; font-weight: 600 }\n.b{border:1px solid var(--color-border)}')).toHaveLength(3);
+    expect(found('.row { @apply flex h-[13px] bg-[#abc] text-red-500; }')).toEqual([
+      'h-[13px]',
+      'bg-[#abc]',
+      'text-red-500',
+    ]);
+    const fine = `
+      .a:hover { outline: var(--focus-outline-width) solid var(--focus-outline-color); color: transparent }
+      @container (width < 20rem) { .a { @apply p-2 text-secondary; content: "; color: red"; opacity: 0 } }
+      @keyframes in { to { opacity: 1; translate: 0 -50% } }`;
+    expect(found(fine)).toEqual([]);
+  });
 });
 
 describe('cn', () => {
@@ -87,5 +140,13 @@ describe('cn', () => {
     expect(cn('text-2xs font-medium leading-tight', 'type-body')).toBe('type-body');
     expect(cn('text-2xs', 'text-primary', 'text-sm')).toBe('text-primary text-sm');
     expect(cn('duration-fast ease-standard', 'duration-layout ease-exit')).toBe('duration-layout ease-exit');
+  });
+
+  test('lets a tint replace another in the same state', () => {
+    expect(cn('hover:veil-hover active:veil-pressed', 'hover:veil-error-hover')).toBe(
+      'active:veil-pressed hover:veil-error-hover',
+    );
+    expect(cn('veil-error-hover', 'veil-pressed', 'veil-hover')).toBe('veil-hover');
+    expect(cn('bg-neutral hover:veil-hover')).toBe('bg-neutral hover:veil-hover');
   });
 });

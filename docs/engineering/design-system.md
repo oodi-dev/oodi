@@ -27,11 +27,13 @@ which to use where. The look is described in [Frontend](frontend.md).
    names. Tests find elements by role, not by class.
 
 `just lint-frontend` checks 1, 3, and 4 with `scripts/lint-ui.ts`. It asks
-Tailwind which CSS a class generates, so it knows new utilities by itself. It
-checks `src/ui/` and the screens listed in its `MIGRATED`; add a file or
-directory there in the change that removes its last Astryx component. Terminal
-and measured surfaces that need a value of their own go in its `EXCEPTIONS`,
-with the reason. An exception that nothing needs anymore fails the check.
+Tailwind which CSS a class generates, so it knows new utilities by itself, also
+in `@apply`. In a `style`, it reports a literal that is the value or a branch of
+it, not one in a calculation. It checks `src/ui/` and the screens listed in its
+`MIGRATED`; add a file or directory there in the change that removes its last
+Astryx component. Terminal and measured surfaces that need a value of their own
+go in its `EXCEPTIONS`, with the reason. An exception that nothing needs anymore
+fails the check.
 
 ## Tokens
 
@@ -39,6 +41,8 @@ with the reason. An exception that nothing needs anymore fails the check.
 `animations`. `OodiTheme.tsx` sets them as CSS variables on `:root`, from the
 settings preview while Settings is open, and passes the same values to Astryx.
 Change a value only in `tokens.ts`; both libraries follow.
+A malformed color in a scheme gives way to the default scheme's, for both, as
+the values go into a stylesheet (`safePalette`).
 
 Components read tokens through the utilities of `theme.css`:
 
