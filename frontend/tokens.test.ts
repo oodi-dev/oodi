@@ -221,6 +221,18 @@ describe('contrast on every fill', () => {
     }
   });
 
+  test('reads on badges in a selected row whose tint is far from theirs', () => {
+    for (const [name, colors] of [
+      ['selected red', { background: '#1e8b14', foreground: '#77da9c', blue: '#3303dc', red: '#5574bd' }],
+      ['selected secondary', { background: '#748116', foreground: '#8e1348', blue: '#e0f7ad', brightBlack: '#808080' }],
+    ] as const) {
+      const check = checks({ ...FALLBACK_DARK_THEME, ...colors }).filter((check) => check.name === name);
+      expect(check).toHaveLength(1);
+      expect(Object.keys(check[0].fills).some((fill) => fill.endsWith(' tint'))).toBe(true);
+      expect(failures(check)).toEqual([]);
+    }
+  });
+
   test('takes any palette', () => {
     let seed = 1;
     const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;

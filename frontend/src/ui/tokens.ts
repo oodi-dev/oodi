@@ -255,14 +255,17 @@ export function colorTokens(source: Theme, scheme?: BaseTheme | null): Tokens {
   }
   // A segmented control's options: secondary text on a neutral fill, also hovered and pressed.
   tokens['--on-neutral-text-secondary'] = readableColor(TEXT[mode].secondary, states(neutral));
-  // Selected rows have their own text colors, as they are tinted and pressed too.
-  const onSelected = (color: string, fills: string[] = []) => readableColor(color, [...states([selected]), ...fills]);
+  // Selected rows have their own text colors, as they are tinted and pressed too. Badges keep their tint there.
+  const onSelected = (color: string, fills: string[]) => readableColor(color, [...states([selected]), ...fills]);
   for (const name of SELECTED_TEXT) {
     tokens[`--on-selected-text-${name}`] =
       name === 'primary'
         ? // Key caps and neutral tokens.
           onSelected(foreground, states(over([selected], NEUTRAL)))
-        : onSelected(name === 'secondary' ? TEXT[mode].secondary : tokens[`--color-text-${name}`]);
+        : name === 'secondary'
+          ? // State shapes in a gray badge.
+            onSelected(TEXT[mode].secondary, [tokens['--color-background-gray']])
+          : onSelected(tokens[`--color-text-${name}`], name in hues ? [tokens[`--color-background-${name}`]] : []);
   }
   return tokens;
 }

@@ -121,6 +121,11 @@ try {
   assert.deepEqual(entries.slice(0, 4), ['Colors', 'Type', 'Spacing', 'Radius']);
   assert(entries.includes('States'));
   assert.equal(new Set(entries).size, entries.length, 'each entry needs a distinct preview');
+  const show = async (name: string) => {
+    await entry.selectOption(name);
+    // A modal example can hide the gallery heading from the accessibility tree.
+    await main.getByRole('heading', { name, exact: true, level: 2, includeHidden: true }).first().waitFor();
+  };
   for (const mode of ['dark', 'light']) {
     await step(`${mode} gallery`, async () => {
       await scheme.selectOption(`oodi-default-${mode}`);
@@ -128,9 +133,7 @@ try {
       await preview.locator(`html[data-theme="${mode}"]`).waitFor();
       await checkContrast(page.getByRole('banner'), `${mode} toolbar`);
       for (const name of entries) {
-        await entry.selectOption(name);
-        // A modal example can hide the gallery heading from the accessibility tree.
-        await main.getByRole('heading', { name, exact: true, level: 2, includeHidden: true }).first().waitFor();
+        await show(name);
         const context = `${mode} ${name}`;
         const { width, size, overflow } = await main.evaluate((el) => ({
           width: innerWidth,
@@ -190,6 +193,11 @@ try {
         }
         await checkNames(body, context);
         await checkContrast(body, context);
+        assert.equal(
+          await body.locator(':is(button, a) :is(button, a, input)').count(),
+          0,
+          `${context}: nested controls`,
+        );
       }
     });
   }
@@ -204,6 +212,127 @@ try {
     await main.getByRole('heading', { name: 'States' }).waitFor();
     assert.equal(await main.evaluate(() => window.scrollY), 0);
     await scheme.selectOption('oodi-default-light');
+  });
+  await step('a loading button keeps its width, focus and name, and ignores presses', async () => {
+    await show('Button');
+    const save = main.getByRole('button', { name: 'Save', exact: true });
+    const finish = main.getByRole('button', { name: 'Finish', exact: true });
+    assert.match((await save.getAttribute('title'))!, /^Save the draft \(.+\+Enter\)$/);
+    // A shortcut alone is a tooltip too.
+    assert.equal(await main.getByRole('button', { name: 'Close', exact: true }).getAttribute('title'), 'Esc');
+    const width = () => save.evaluate((el) => el.getBoundingClientRect().width);
+    const before = await width();
+    await save.focus();
+    await page.keyboard.press('Enter');
+    await main.getByText('Saved 1×', { exact: false }).waitFor();
+    assert.equal(await save.getAttribute('aria-busy'), 'true');
+    assert.equal(await width(), before);
+    // A press that got through would submit the form.
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Space');
+    await save.click({ force: true });
+    assert(await save.evaluate((el) => el === document.activeElement));
+    await main.getByText('Saved 1×', { exact: false }).waitFor();
+    await finish.click();
+    assert.equal(await save.getAttribute('aria-busy'), null);
+    // Now that nothing loads, it is disabled, with the focus still on it.
+    assert.equal(await finish.getAttribute('aria-disabled'), 'true');
+    assert(await finish.evaluate((el) => el === document.activeElement));
+    await save.click();
+    await main.getByText('Saved 2×', { exact: false }).waitFor();
+  });
+  await step('text gives way to the button or badge beside it', async () => {
+    for (const [name, label] of [
+      ['Button', 'Reopen epic'],
+      ['Badge', 'Epic 44'],
+    ]) {
+      await show(name);
+      const cut = (text: string) =>
+        main.getByText(text, { exact: false }).evaluate((el) => el.scrollWidth > el.clientWidth);
+      assert(!(await cut(label)), name);
+      assert(await cut(name === 'Button' ? 'Text beside a button' : 'A title gives way'), name);
+    }
+  });
+  await step('icon buttons name their key in the tooltip', async () => {
+    await show('IconButton');
+    const title = (name: string) => main.getByRole('button', { name, exact: true }).getAttribute('title');
+    assert.equal(await title('Close'), 'Close (Esc)');
+    assert.equal(await title('Close search'), null);
+  });
+  await step('a row opens beside its own controls, not around them', async () => {
+    await show('ListRow');
+    const tasks = main.getByRole('list', { name: 'Rows that open' });
+    await tasks.getByRole('button', { name: /T434/ }).click();
+    assert.match(await tasks.locator('[aria-current="true"]').innerText(), /T434/);
+    const agent = main.getByRole('list', { name: 'Agents' }).getByRole('listitem');
+    const status = main.getByRole('status');
+    const open = agent.getByRole('button', { name: /Implement the core components/ });
+    const chat = agent.getByRole('button', { name: 'Chat', exact: true });
+    await chat.click();
+    assert.match(await status.innerText(), /^Its chat is open/);
+    // The scheme's step left the phone width on, where the controls are below.
+    const [row, name, control] = await Promise.all([agent, open, chat].map(async (el) => (await el.boundingBox())!));
+    assert(control.y >= name.y + name.height);
+    await page.mouse.click(row.x + row.width - 4, control.y + control.height / 2);
+    assert.match(await status.innerText(), /^Its chat is open/);
+    await open.click();
+    assert.match(await status.innerText(), /^The agent is open/);
+    await phone.click();
+    await preview.locator('html').evaluate(() => innerWidth > 768 || new Promise((done) => (onresize = done)));
+    const wide = await Promise.all([open, chat].map(async (el) => (await el.boundingBox())!));
+    assert(wide[1].x >= wide[0].x + wide[0].width);
+    await phone.click();
+  });
+  await step('identifiers take the terminal font and weight, unless they are emphasized', async () => {
+    await show('Text');
+    const weights = await main
+      .getByText('feature/login', { exact: true })
+      .evaluateAll((all) => all.map((el) => getComputedStyle(el).fontWeight));
+    assert.deepEqual(weights, [String(CONFIG_DEFAULTS.terminal.fontWeight), '600']);
+    // A role with a weight of its own keeps it.
+    const mono = CONFIG_DEFAULTS.terminal.fontFamily;
+    const look = (text: string) =>
+      main.getByText(text, { exact: true }).evaluate((el) => {
+        const { fontFamily, fontWeight } = getComputedStyle(el);
+        return { family: fontFamily.split(',')[0].replaceAll('"', ''), weight: fontWeight };
+      });
+    assert.deepEqual(await look('feature/label'), { family: mono, weight: '500' });
+    assert.deepEqual(await look('feature/large'), { family: mono, weight: '600' });
+    assert.deepEqual(await look('Bold'), { family: 'Geist Variable', weight: '700' });
+    const plain = main.getByText('Three tasks need you', { exact: true }).first();
+    assert.equal(await plain.evaluate((el) => getComputedStyle(el).fontWeight), '400');
+    // The same inside chrome that is mono as a whole.
+    await plain.evaluate((el) => el.parentElement!.classList.add('btm-mono'));
+    assert.equal(
+      await plain.evaluate((el) => getComputedStyle(el).fontWeight),
+      String(CONFIG_DEFAULTS.terminal.fontWeight),
+    );
+    await show('Heading');
+    assert.deepEqual(await look('feature/login'), { family: mono, weight: '700' });
+  });
+  await step('only animations stop with animations = false or reduced motion', async () => {
+    const root = preview.locator('html');
+    const animation = (selector: string) =>
+      main
+        .locator(selector)
+        .first()
+        .evaluate((el) => {
+          const { animationName, animationDuration } = getComputedStyle(el);
+          return animationName === 'none' ? null : animationDuration;
+        });
+    for (const [name, selector, reduced] of [
+      ['Spinner', '[role="progressbar"] svg', '3s'],
+      ['StateDot', '[role="img"][data-state-shape="attention"]', null],
+    ] as const) {
+      await show(name);
+      assert(await animation(selector), name);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      assert.equal(await animation(selector), reduced, name);
+      await page.emulateMedia({ reducedMotion: null });
+      await root.evaluate((el) => el.setAttribute('data-no-animations', ''));
+      assert.equal(await animation(selector), null, name);
+      await root.evaluate((el) => el.removeAttribute('data-no-animations'));
+    }
   });
   await step('gallery links survive reload and reject unknown choices', async () => {
     await entry.selectOption('States');
@@ -262,6 +391,41 @@ try {
     await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Type');
     const bodyType = frame.getByText('type-body', { exact: true });
     assert.equal(await bodyType.evaluate((el) => el.nextElementSibling!.textContent), '1rem · 400');
+    // Small buttons take presses beyond their edge, and rows are as high as a finger needs.
+    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Button');
+    const small = frame.getByRole('button', { name: 'Cancel', exact: true }).first();
+    const reach = await small.evaluate((el) => {
+      el.scrollIntoView({ block: 'center' });
+      const { x, y, width, height } = el.getBoundingClientRect();
+      const hit = (dy: number) => document.elementFromPoint(x + width / 2, y + height / 2 + dy) === el;
+      return { height, inside: hit(-21) && hit(21), outside: hit(-24) || hit(24) };
+    });
+    assert.deepEqual(reach, { height: 28, inside: true, outside: false });
+    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('ListRow');
+    const row = frame.getByRole('list', { name: 'Rows that open' }).getByRole('button').first();
+    assert((await row.boundingBox())!.height >= 44);
+    // Presses at a small control's edge don't reach the next row's, or the next line's.
+    // A wide tablet has the smaller type, and so the lowest rows.
+    for (const [list, count, width, type] of [
+      ['Agents', 5, 360, '16px'],
+      ['Access tokens', 2, 1200, '14px'],
+    ] as const) {
+      await touch.setViewportSize({ width, height: 720 });
+      await frame.getByRole('main').evaluate(async (el, type) => {
+        while (getComputedStyle(el).fontSize !== type) await new Promise(requestAnimationFrame);
+      }, type);
+      const buttons = frame.getByRole('list', { name: list }).getByRole('button');
+      assert.equal(await buttons.count(), count);
+      const misses = await buttons.evaluateAll((all) => {
+        all[0].scrollIntoView({ block: 'center' });
+        return all.flatMap((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          const hits = [y + 1, y + height - 1].map((edge) => document.elementFromPoint(x + width / 2, edge));
+          return hits.every((hit) => hit && el.contains(hit)) ? [] : [el.textContent || el.ariaLabel];
+        });
+      });
+      assert.deepEqual(misses, [], list);
+    }
     await touch.close();
   });
   assert.deepEqual(errors, []);

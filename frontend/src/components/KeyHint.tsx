@@ -3,40 +3,13 @@ import { HStack } from '@astryxdesign/core/Layout';
 import { Kbd } from '@astryxdesign/core/Kbd';
 import { Text } from '@astryxdesign/core/Text';
 import type { KeyModifiers } from '../lib/paneTerminal';
+import { KEY_NAMES, parseKeys } from '../ui/keys';
 import { clsx } from 'clsx';
 
 export interface Hint {
   disabled?: boolean;
   keys: string[];
   label: ReactNode;
-}
-
-const KEY_NAMES: Record<string, string> = {
-  ' ': 'space',
-  ArrowLeft: 'left',
-  ArrowRight: 'right',
-  ArrowUp: 'up',
-  ArrowDown: 'down',
-};
-
-const MODIFIERS = new Set(['ctrl', 'alt', 'shift', 'mod']);
-const TMUX_MODIFIERS: Record<string, string> = { C: 'ctrl', M: 'alt', S: 'shift' };
-
-/** Split `ctrl+p` or tmux-style `C-p` into modifiers and the final key. */
-function parseKeys(keys: string): { modifiers: string[]; key: string } {
-  const tmux = keys.match(/^((?:[CMS]-)+)(.+)$/);
-  if (tmux) {
-    const modifiers = tmux[1]
-      .split('-')
-      .filter(Boolean)
-      .map((m) => TMUX_MODIFIERS[m]);
-    return { modifiers, key: tmux[2] };
-  }
-  const parts = keys.length > 1 ? keys.split('+') : [keys];
-  if (parts.length > 1 && parts.slice(0, -1).every((part) => MODIFIERS.has(part.toLowerCase()))) {
-    return { modifiers: parts.slice(0, -1).map((part) => part.toLowerCase()), key: parts[parts.length - 1] };
-  }
-  return { modifiers: [], key: keys };
 }
 
 // Hint key names as KeyboardEvent.key values.

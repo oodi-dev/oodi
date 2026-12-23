@@ -159,28 +159,32 @@
   --ease-out: var(--ease-standard);
 }
 
-/* Code-like chrome (paths, keys, stats, Neovim) stays on the terminal font and
-   weight; the remaps reach Astryx components that set body font or weight. */
-.btm-mono {
-  --font-family-body: var(--font-family-code);
-  --font-weight-normal: var(--oodi-font-weight);
-  font-family: var(--font-family-code);
-  font-weight: var(--oodi-font-weight);
-  font-variant-numeric: tabular-nums;
+/* In a layer, so that a utility on the same element, such as a role's weight, wins. */
+@layer components {
+  /* Code-like chrome (paths, keys, stats, Neovim) stays on the terminal font and
+     weight; the remaps reach Astryx components that set body font or weight. */
+  .btm-mono {
+    --font-family-body: var(--font-family-code);
+    --font-weight-normal: var(--oodi-font-weight);
+    font-family: var(--font-family-code);
+    font-weight: var(--oodi-font-weight);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Prose inside .btm-mono chrome, such as a toolbar popover. */
+  .btm-sans {
+    --font-family-body: var(--font-family-heading);
+    --font-weight-normal: 400;
+    font-family: var(--font-family-heading);
+    font-weight: 400;
+  }
 }
 
-/* Prose inside .btm-mono chrome, such as a toolbar popover. */
-.btm-sans {
-  --font-family-body: var(--font-family-heading);
-  --font-weight-normal: 400;
-  font-family: var(--font-family-heading);
-  font-weight: 400;
-}
-
-/* Text roles: size, weight, and line height together. */
+/* Text roles: size, weight, and line height together. The regular ones take the
+   weight that `btm-mono` replaces, not their role's, which `:root` resolves. */
 @utility type-body {
   font-size: var(--text-body-size);
-  font-weight: var(--text-body-weight);
+  font-weight: var(--font-weight-normal);
   line-height: var(--text-body-leading);
 }
 @utility type-label {
@@ -190,7 +194,7 @@
 }
 @utility type-supporting {
   font-size: var(--text-supporting-size);
-  font-weight: var(--text-supporting-weight);
+  font-weight: var(--font-weight-normal);
   line-height: var(--text-supporting-leading);
 }
 @utility type-large {
@@ -201,7 +205,7 @@
 @utility type-code {
   font-family: var(--font-family-code);
   font-size: var(--text-code-size);
-  font-weight: var(--text-code-weight);
+  font-weight: var(--font-weight-normal);
   line-height: var(--text-code-leading);
 }
 @utility type-heading-1 {
@@ -262,6 +266,62 @@
   @variant focus-visible {
     outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color);
     outline-offset: var(--focus-outline-offset);
+  }
+}
+
+/* The same inside the edge, for rows and other elements whose container clips them. */
+@utility focus-ring-inset {
+  @variant focus-visible {
+    outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color);
+    outline-offset: calc(-1 * var(--focus-outline-width));
+  }
+}
+
+/* On touchscreens, a small control takes presses in 44px of height, without
+   taking the space. The control is `relative`. */
+@utility touch-target {
+  @media (pointer: coarse) {
+    &::after {
+      content: '';
+      position: absolute;
+      inset-inline: 0;
+      top: 50%;
+      height: 44px;
+      min-height: 100%;
+      transform: translateY(-50%);
+    }
+  }
+}
+
+/* What may move by itself: a spinner, and what needs the user now. Both stop with
+   `animations = false`. With reduced motion a spinner slows down, as a still one
+   looks stuck. */
+@keyframes oodi-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes oodi-attention {
+  50% {
+    opacity: 0.5;
+  }
+}
+@utility animate-turn {
+  animation: oodi-turn 1s linear infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation-duration: 3s;
+  }
+  [data-no-animations] & {
+    animation: none;
+  }
+}
+@utility animate-attention {
+  animation: oodi-attention 2s ease-in-out infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+  [data-no-animations] & {
+    animation: none;
   }
 }
 

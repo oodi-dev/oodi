@@ -1,10 +1,8 @@
 import type { StatusDotProps } from '@astryxdesign/core/StatusDot';
+import type { StateShape } from '../ui/StateDot';
 
-/**
- * How a task, epic, or agent state shows: gray shapes, amber only for what
- * needs the user, red for errors.
- */
-export type StateShape = 'attention' | 'working' | 'ready' | 'done' | 'pending' | 'error';
+/** Drawn by `src/ui/StateDot.tsx` in screens that have moved. */
+export type { StateShape };
 
 // Drawn in the dot's ink (the surface color) over its gray plate, so they cut the plate into a shape.
 const RING = <circle cx="4" cy="4" r="2.5" />;
