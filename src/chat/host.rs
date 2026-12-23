@@ -369,7 +369,10 @@ impl Host {
                     Some(LinkIn::Command { command, automated }) => self.command(command, automated),
                     Some(LinkIn::TaskStep(step)) => self.driver.set_task_step(step),
                     Some(LinkIn::Gone) => return Exit::Hangup,
-                    None => self.link = None,
+                    None => {
+                        self.link = None;
+                        self.driver.set_task_step(None);
+                    }
                 },
                 typed = stdin.next_line(), if stdin_open => match typed {
                     Ok(Some(typed)) => self.typed(typed.trim()),
@@ -942,6 +945,11 @@ pub(super) async fn link(
                             }
                         },
                     }
+                }
+                // The step may end while the link is down: reports ask until
+                // the server names it again. The first message is a welcome.
+                if ready && to_host.send(LinkIn::TaskStep(None)).is_err() {
+                    return;
                 }
             }
         }

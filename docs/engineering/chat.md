@@ -344,7 +344,8 @@ keep asking, as cmd.exe quotes differently.
 The server tells the host its pane's step (`ServerToHost::TaskStep`) after the
 welcome, whenever it changes, and before a command, so a follow-up's prompt
 comes after its step's number. It is `None` in ordinary chats and once the
-step has reported.
+step has reported. The host forgets it when the link drops, as the step may
+end meanwhile, and asks until the server names it again.
 
 ## Keyboard focus after a reply
 

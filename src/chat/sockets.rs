@@ -1411,8 +1411,9 @@ mod link_tests {
     async fn hosts_learn_the_task_step_they_run() {
         use crate::tasks::{Phase, Report, ReportKind, Step, StepKind};
         let (state, url, pane) = server().await;
+        let chat_id = Uuid::new_v4();
         let (_hello_tx, hello_rx) = tokio::sync::watch::channel(HostMessage::Hello {
-            chat_id: Uuid::new_v4(),
+            chat_id,
             agent: crate::tasks::AgentCli::Agy,
             session_id: None,
             last_seq: 0,
@@ -1475,6 +1476,28 @@ mod link_tests {
                 automated: true,
                 ..
             }
+        ));
+
+        // A dropped link forgets the step until the server names it again.
+        let (other, _keep) = mpsc::unbounded_channel();
+        let info = PaneChat {
+            id: chat_id,
+            agent: crate::tasks::AgentCli::Agy,
+            session_id: None,
+            limit: None,
+        };
+        state.read().await.chats.attach(pane, info, true, other);
+        assert!(matches!(
+            next_any(&mut from_link).await,
+            LinkIn::TaskStep(None)
+        ));
+        let LinkIn::Welcome { replay, .. } = next_any(&mut from_link).await else {
+            panic!("no second welcome")
+        };
+        replay.send(Vec::new()).unwrap();
+        assert!(matches!(
+            next_any(&mut from_link).await,
+            LinkIn::TaskStep(Some(2))
         ));
     }
 }
