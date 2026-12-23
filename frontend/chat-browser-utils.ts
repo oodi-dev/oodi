@@ -151,6 +151,8 @@ export async function openFollowingChat(page: Page, url: string, token: string) 
   };
   // Focused without a click, which could scroll the transcript.
   const say = async (text: string) => {
+    // Disabled until the chat connects, when keys go nowhere.
+    await poll(() => input.isEnabled(), { message: 'the composer never took input' });
     await input.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
     await page.keyboard.type(text);
     await page.keyboard.press('Enter');
