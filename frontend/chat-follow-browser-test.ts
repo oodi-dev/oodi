@@ -1,13 +1,11 @@
-/** Chat keeps following live replies through header and width changes and keeps a reader’s place across sessions and resizes. */
+/** Chat keeps following live replies through header and width changes. */
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, webkit, type BrowserType } from 'playwright';
-import type { ChatServerMessage, SeqEvent } from './src/generated/protocol';
-import { command, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
-import { checkVisibleResize, startPlanner } from './chat-resize-checks';
-import { checkSessionTrips, type SessionTrial } from './chat-session-checks';
-import { atChatSize } from './chat-browser-utils';
+import type { SeqEvent } from './src/generated/protocol';
+import { command, launchBrowser, poll, settled, step } from './browser-test-utils';
+import { atChatSize, openFollowingChat } from './chat-browser-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -23,83 +21,15 @@ type Reader = 'before resize' | 'after resize';
 type WidthTrial = { widths: number[]; early?: 'text' | 'delta' | '3px up'; draft?: boolean };
 type Sample = { event: string; top: number; height: number; client: number; header: number; follow: boolean };
 
-async function checkFollowing(type: BrowserType, trial?: SessionTrial) {
+async function checkFollowing(type: BrowserType) {
   const browser = await launchBrowser(type);
   const check = <T>(name: string, run: () => Promise<T>) => step(`${type.name()}: ${name}`, run);
   try {
     const page = await browser.newPage({ viewport: { width: 1300, height: 900 } });
-    if (trial) await page.emulateMedia({ reducedMotion: trial.reduced ? 'reduce' : 'no-preference' });
-    // While set, the host's events wait here for the test to deliver.
-    let held: SeqEvent[] | null = null;
-    const sockets: string[] = [];
-    await page.routeWebSocket(/\/ws\/chat\//, (ws) => {
-      sockets.push(ws.url());
-      ws.connectToServer().onMessage((data) => {
-        const message: ChatServerMessage = JSON.parse(String(data));
-        if (held && message.type === 'events') held.push(...message.events);
-        else ws.send(data);
-      });
-    });
-    await page.goto(url);
-    await page.getByLabel('Access token').fill(token!);
-    await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    const shell = await waitForAsync(page, async () => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      return [...useStore.getState().terminals.keys()][0] as string;
-    });
-    const created = await page.request.post(`${url}/api/chats`, {
-      data: { pane_id: shell, window: true, agent: 'claude' },
-    });
-    assert(created.ok(), await created.text());
-    const { pane_id: pane } = (await created.json()) as { pane_id: string };
-    const chat = page.locator(`[data-chat-pane="${pane}"]`);
-    const scroller = chat.locator('[data-chat-scroller]');
-    const input = chat.getByRole('combobox', { name: 'Message', exact: true });
+    const opened = await openFollowingChat(page, url, token!);
+    const { chat, pane, gate, scroller, input, ready, newMessages } = opened;
+    const { place, following, say, atBottom, showChat, identity } = opened;
     const waiting = chat.locator('[data-chat-waiting]');
-    const ready = chat.locator('[data-chat-header]').getByText('Ready', { exact: true });
-    const newMessages = chat.getByRole('button', { name: 'New messages', exact: true });
-    const terminal = await page.locator(`[data-pane-id="${pane}"] [data-pane-terminal]`).elementHandle();
-    assert(terminal);
-
-    const place = () =>
-      scroller.evaluate((el) => ({
-        top: el.scrollTop,
-        gap: el.scrollHeight - el.clientHeight - el.scrollTop,
-        follow: el.hasAttribute('data-astryx-scroll-anchoring'),
-      }));
-    const following = async (when: string, details: unknown = null) => {
-      let last: unknown;
-      await poll(
-        async () => {
-          const now = await place();
-          last = now;
-          return now.follow && now.gap < 10;
-        },
-        { timeout: 20_000, message: () => `following ${when}: ${JSON.stringify({ last, details })}` },
-      );
-      assert(!(await newMessages.isVisible()), `New messages ${when}`);
-    };
-    // Focused without a click, which could scroll the transcript.
-    const say = async (text: string) => {
-      await input.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
-      await page.keyboard.type(text);
-      await page.keyboard.press('Enter');
-    };
-
-    // For a few frames, as the spring can still be moving when it first reads as there.
-    const atBottom = (when: string) =>
-      poll(
-        () =>
-          scroller.evaluate(async (el) => {
-            for (let i = 0; i < 5; i++) {
-              if (!el.hasAttribute('data-astryx-scroll-anchoring')) return false;
-              if (el.scrollHeight - el.clientHeight - el.scrollTop >= 1) return false;
-              await new Promise(requestAnimationFrame);
-            }
-            return true;
-          }),
-        { message: `at the bottom ${when}` },
-      );
     // Rewrapping the transcript amid a scroll can stop the chat following.
     const toBottom = async () => {
       await settled(page);
@@ -114,7 +44,7 @@ async function checkFollowing(type: BrowserType, trial?: SessionTrial) {
     };
     /** Ends the background job and delivers the turn it starts. */
     const resume = async (order: Order, reader?: Reader, grow = 0): Promise<Sample[]> => {
-      const events: SeqEvent[] = (held = []);
+      const events: SeqEvent[] = (gate.held = []);
       writeFileSync(join(agents!, 'background-done'), '');
       await poll(() => events.at(-1)?.type === 'turn_ended', { message: 'the resumed turn' });
       const text = events.findIndex((event) => event.type === 'assistant_delta');
@@ -186,7 +116,7 @@ async function checkFollowing(type: BrowserType, trial?: SessionTrial) {
           grow,
         },
       );
-      held = null;
+      gate.held = null;
       await ready.waitFor({ state: 'attached' });
       return log;
     };
@@ -217,24 +147,6 @@ async function checkFollowing(type: BrowserType, trial?: SessionTrial) {
         .join(', ');
     const titles = (show: boolean) =>
       command(page, { type: 'update_config', update: { show_pane_titles: show } }).then(() => settled(page));
-    const showChat = async (shown: boolean) => {
-      if (shown) await page.getByRole('button', { name: 'Show chat', exact: true }).first().click();
-      else await chat.getByRole('button', { name: 'Show the terminal', exact: true }).click();
-      await chat.waitFor({ state: shown ? 'visible' : 'hidden' });
-      await settled(page);
-    };
-
-    await say('a long reply');
-    await chat.getByText('Line 59 of a long reply.').waitFor();
-    await ready.waitFor({ state: 'attached' });
-    await following('the long reply');
-
-    const identity = async () => {
-      assert(await terminal.evaluate((el) => el.isConnected), 'the same terminal');
-      assert.equal(sockets.filter((url) => url.includes(pane)).length, 1, 'one socket for this chat');
-    };
-    if (trial) return await checkSessionTrips(chat, pane, type.name(), trial, showChat, atBottom, identity);
-
     // Widths where Waiting takes a line that Working leaves, and a folded header where it doesn't.
     const cases: { size: [number, number]; titles: boolean; toasts?: boolean; order?: Order; folded?: boolean }[] = [
       { size: [625, 871], titles: true },
@@ -876,23 +788,4 @@ async function checkFollowing(type: BrowserType, trial?: SessionTrial) {
   }
 }
 
-for (const type of [chromium, webkit]) {
-  await checkFollowing(type, { reduced: false, scenario: 'smooth' });
-  for (const reduced of [false, true]) {
-    for (const scenario of ['wheel', 'quiet', 'output'] as const) await checkFollowing(type, { reduced, scenario });
-  }
-  await checkFollowing(type);
-}
-
-const planner = await startPlanner(url, token);
-for (const type of [chromium, webkit]) {
-  const browser = await launchBrowser(type);
-  try {
-    // Two pages of the same chat, whose synthetic text stays in each.
-    await Promise.all(
-      [false, true].map((reduced) => checkVisibleResize(browser, type.name(), url, token, planner, reduced)),
-    );
-  } finally {
-    await browser.close();
-  }
-}
+for (const type of [chromium, webkit]) await checkFollowing(type);

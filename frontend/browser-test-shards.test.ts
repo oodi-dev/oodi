@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { shardRuns } from './browser-test-shards';
+import timings from './browser-test-timings.json';
 import { parseTimings } from './scripts/update-browser-timings';
 
 test('assigns longest first to the lightest shard, estimating new files at the recorded median', () => {
@@ -54,4 +57,16 @@ test('equivalent file paths share timings without changing the path to execute',
   const runs = shardRuns(['./a.ts', './b.ts'], 1, { index: 1, count: 2 }, timings);
   expect(runs).toEqual([{ test: './b.ts', run: 1 }]);
   expect(parseTimings('ok ./a.ts (7s)', timings)).toEqual({ 'a.ts': 7, 'b.ts': 60 });
+});
+
+test('every browser test runs from the justfile, and those of `test-browser` have a timing', () => {
+  const justfile = readFileSync(path.join(import.meta.dir, '../justfile'), 'utf8');
+  const listed = /^browser_tests := "(.*)"$/m.exec(justfile)![1].split(' ').sort();
+  expect(new Set(listed).size).toBe(listed.length);
+  // Estimate a new file's seconds in browser-test-timings.json, and remove a deleted one's.
+  expect(Object.keys(timings).sort()).toEqual(listed);
+  const recipes = new Set(justfile.match(/[\w-]+\.ts\b/g));
+  const files = readdirSync(import.meta.dir).filter((file) => file.endsWith('-browser-test.ts'));
+  expect(files.filter((file) => !recipes.has(file))).toEqual([]);
+  expect(listed.filter((file) => !existsSync(path.join(import.meta.dir, file)))).toEqual([]);
 });

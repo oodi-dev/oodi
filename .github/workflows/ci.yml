@@ -147,6 +147,9 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
+    env:
+      # Test files at once on each runner. 1 goes back to one at a time.
+      OODI_TEST_JOBS: 2
     steps:
       - uses: actions/checkout@v7
 

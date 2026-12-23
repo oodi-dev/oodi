@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import type { Locator } from 'playwright';
-import { settled } from './browser-test-utils';
+import type { Locator, Page } from 'playwright';
+import type { ChatServerMessage, SeqEvent } from './src/generated/protocol';
+import { poll, settled, waitForAsync } from './browser-test-utils';
 
 // Measure before Playwright scrolls a target into view.
 export async function checkChatLayout(chat: Locator, buttons: string[], minTranscript = 120) {
@@ -95,4 +96,95 @@ export async function checkChatSizes(chat: Locator, buttons: string[]) {
   }
   positions.push(await checkChatLayout(chat, buttons));
   return positions;
+}
+
+/** Signs `page` in and opens a Claude chat that follows a 60-line reply. */
+export async function openFollowingChat(page: Page, url: string, token: string) {
+  // While set, the host's events wait here for the test to deliver.
+  const gate: { held: SeqEvent[] | null } = { held: null };
+  const sockets: string[] = [];
+  await page.routeWebSocket(/\/ws\/chat\//, (ws) => {
+    sockets.push(ws.url());
+    ws.connectToServer().onMessage((data) => {
+      const message: ChatServerMessage = JSON.parse(String(data));
+      if (gate.held && message.type === 'events') gate.held.push(...message.events);
+      else ws.send(data);
+    });
+  });
+  await page.goto(url);
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const shell = await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return [...useStore.getState().terminals.keys()][0] as string;
+  });
+  const created = await page.request.post(`${url}/api/chats`, {
+    data: { pane_id: shell, window: true, agent: 'claude' },
+  });
+  assert(created.ok(), await created.text());
+  const { pane_id: pane } = (await created.json()) as { pane_id: string };
+  const chat = page.locator(`[data-chat-pane="${pane}"]`);
+  const scroller = chat.locator('[data-chat-scroller]');
+  const input = chat.getByRole('combobox', { name: 'Message', exact: true });
+  const ready = chat.locator('[data-chat-header]').getByText('Ready', { exact: true });
+  const newMessages = chat.getByRole('button', { name: 'New messages', exact: true });
+  const terminal = await page.locator(`[data-pane-id="${pane}"] [data-pane-terminal]`).elementHandle();
+  assert(terminal);
+
+  const place = () =>
+    scroller.evaluate((el) => ({
+      top: el.scrollTop,
+      gap: el.scrollHeight - el.clientHeight - el.scrollTop,
+      follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+    }));
+  const following = async (when: string, details: unknown = null) => {
+    let last: unknown;
+    await poll(
+      async () => {
+        const now = await place();
+        last = now;
+        return now.follow && now.gap < 10;
+      },
+      { timeout: 20_000, message: () => `following ${when}: ${JSON.stringify({ last, details })}` },
+    );
+    assert(!(await newMessages.isVisible()), `New messages ${when}`);
+  };
+  // Focused without a click, which could scroll the transcript.
+  const say = async (text: string) => {
+    await input.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+    await page.keyboard.type(text);
+    await page.keyboard.press('Enter');
+  };
+
+  // For a few frames, as the spring can still be moving when it first reads as there.
+  const atBottom = (when: string) =>
+    poll(
+      () =>
+        scroller.evaluate(async (el) => {
+          for (let i = 0; i < 5; i++) {
+            if (!el.hasAttribute('data-astryx-scroll-anchoring')) return false;
+            if (el.scrollHeight - el.clientHeight - el.scrollTop >= 1) return false;
+            await new Promise(requestAnimationFrame);
+          }
+          return true;
+        }),
+      { message: `at the bottom ${when}` },
+    );
+  const showChat = async (shown: boolean) => {
+    if (shown) await page.getByRole('button', { name: 'Show chat', exact: true }).first().click();
+    else await chat.getByRole('button', { name: 'Show the terminal', exact: true }).click();
+    await chat.waitFor({ state: shown ? 'visible' : 'hidden' });
+    await settled(page);
+  };
+
+  await say('a long reply');
+  await chat.getByText('Line 59 of a long reply.').waitFor();
+  await ready.waitFor({ state: 'attached' });
+  await following('the long reply');
+
+  const identity = async () => {
+    assert(await terminal.evaluate((el) => el.isConnected), 'the same terminal');
+    assert.equal(sockets.filter((url) => url.includes(pane)).length, 1, 'one socket for this chat');
+  };
+  return { chat, pane, gate, scroller, input, ready, newMessages, place, following, say, atBottom, showChat, identity };
 }
