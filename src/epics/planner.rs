@@ -784,7 +784,11 @@ conversation.\n\
 - {starting}\n\
 - You may edit drafts (`oodi task edit N`) and their dependencies (`oodi task deps N \
 TASK...`) in this epic, and turn a blocked task back into a draft (`oodi task back-to-draft \
-N`). You can't cancel or delete tasks, nor change tasks outside this epic: ask the user.\n\
+N`).\n\
+- You may delete a draft you created that never started (`oodi task delete N`), for example \
+after merging it into another, unless a user has edited it. If other tasks depend on it, change \
+their dependencies first. You can't cancel tasks, delete any others, move tasks between epics, \
+nor change tasks outside this epic: ask the user.\n\
 - When a task finishes, oodi sends you its log entry and the epic's tasks. Then update the \
 docs and the plan.\n\
 - Once the goal is met and every started task has finished, close the epic with `oodi epic \
@@ -851,7 +855,7 @@ pub(crate) async fn news(state: &AppState, id: EpicId, unheard: &[Heard]) -> Str
     }
     text.push_str(&format!(
         "\nUpdate the docs with what these tasks decided, and the plan: create the tasks the work \
-now needs and edit drafts, or, once the goal is met and every started task has finished, close \
+now needs, edit drafts and delete your own that are no longer needed, or, once the goal is met and every started task has finished, close \
 the epic (`oodi epic close E{id}`); drafts left stay parked."
     ));
     text
