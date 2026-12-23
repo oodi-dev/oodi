@@ -411,9 +411,10 @@ request then goes to the dialog underneath or to the browser's history.
 dialog. To add one, hide Escape's keydown from the page so that the key makes
 the browser's request. Between presses, use only CDP with `userGesture: false`
 in Chromium. In WebKit, `popup-browser-test.ts` records native events and
-reads them after the sequence. Playwright's `evaluate` and locators count as input,
-which makes the next request preventable. A synthetic `cancel` event always
-is. `Cdp.backs` queues several without a frame between them. Check `:modal`:
+reads them before deliberate dismissal. Playwright's `evaluate` and locators
+can grant fresh activation. Dispatching a synthetic `cancel` skips the
+browser's close watcher. `Cdp.backs` queues several requests without a frame
+between them. Check `:modal` and watch for unexpected `close` events:
 `checkVisibility()` stays true for a dialog closed natively.
 
 ## Files and Git filters
