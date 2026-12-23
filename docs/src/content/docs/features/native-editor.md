@@ -45,10 +45,11 @@ desktop app adds: `Ctrl-Tab` and `Ctrl-Shift-Tab`, and `Cmd-Alt-→` and
 
 Typing in Find selects the first match. The panel shows your position in
 the results, such as **1 of 3**, or **No matches**. If you move away from
-a match, it shows the total. `Enter` goes to the next match and `Shift-Enter` to the
-previous one; `Alt-Enter` selects every match. In the replace field, `Enter`
-replaces the next match and `Mod-Alt-Enter` replaces them all. The buttons
-beside the find field match case, whole words, or a regular expression.
+a match, it shows the total. `Enter` or `F3` goes to the next match and
+`Shift-Enter` or `Shift-F3` to the previous one; `Alt-Enter` selects every
+match. In the replace field, `Enter` replaces the next match and
+`Mod-Alt-Enter` replaces them all. The buttons beside the find field match
+case, whole words, or a regular expression.
 
 Each tab has an X that closes it, shown on the active tab and on hover; on a
 tab with unsaved changes, a dot takes its place until you hover. A middle
