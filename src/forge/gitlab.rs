@@ -449,18 +449,21 @@ pub(crate) async fn draft(cli: &Cli, dir: &Path, url: &str) -> Result<(), String
         .map(|_| ())
 }
 
-/// While a pipeline runs, GitLab sets it to merge when it passes.
+/// While a pipeline runs, GitLab sets it to merge when it passes. Without
+/// `wait_for_checks`, only if the project requires that.
 pub(crate) async fn merge(
     cli: &Cli,
     dir: &Path,
     url: &str,
     method: crate::config::MergeMethod,
     head: Option<&str>,
+    wait_for_checks: bool,
 ) -> Result<(), String> {
     use crate::config::MergeMethod;
     let head = head.ok_or("GitLab has not reported the merge request's head commit yet")?;
-    if method == MergeMethod::Rebase {
-        return fast_forward(cli, dir, url, head).await;
+    // glab sets any merge request with a pipeline to merge when it passes.
+    if method == MergeMethod::Rebase || !wait_for_checks {
+        return merge_by_api(cli, dir, url, method, head, wait_for_checks).await;
     }
     let mut args = vec!["merge", "--yes"];
     if method == MergeMethod::Squash {
@@ -473,17 +476,39 @@ pub(crate) async fn merge(
         .map(|_| ())
 }
 
+/// Whether the project itself holds merges, for a pipeline, status checks, or
+/// its merge train. A direct merge could skip the train.
+fn holds_merges(project: &Value) -> bool {
+    [
+        "only_allow_merge_if_pipeline_succeeds",
+        "only_allow_merge_if_all_status_checks_passed",
+        "merge_trains_enabled",
+    ]
+    .iter()
+    .any(|rule| project[rule] == true)
+}
+
 /// GitLab selects the merge strategy per project. glab's --rebase modifies
 /// the source branch and is mutually exclusive with --sha.
-async fn fast_forward(cli: &Cli, dir: &Path, url: &str, head: &str) -> Result<(), String> {
+async fn merge_by_api(
+    cli: &Cli,
+    dir: &Path,
+    url: &str,
+    method: crate::config::MergeMethod,
+    head: &str,
+    wait_for_checks: bool,
+) -> Result<(), String> {
+    use crate::config::MergeMethod;
     let (host, path, iid) =
         parse_url(url).ok_or_else(|| format!("Not a merge request URL: {url}"))?;
     let project = format!("projects/{}", super::encode_component(&path));
     let mut command = cli.command(dir);
     command.args(["api", "--hostname", &host, &project]);
-    let reply = super::text(command, "glab api (project merge method)", CLI_TIMEOUT).await?;
+    let reply = super::text(command, "glab api (project merge settings)", CLI_TIMEOUT).await?;
     let config: Value = serde_json::from_str(&reply).map_err(|e| format!("glab api: {e}"))?;
-    if config["merge_method"] != "ff" || config["squash_option"] == "always" {
+    if method == MergeMethod::Rebase
+        && (config["merge_method"] != "ff" || config["squash_option"] == "always")
+    {
         return Err("GitLab rebase merges require a project that allows fast-forward merges without squashing. Change the project's merge settings or choose another tasks merge method.".into());
     }
 
@@ -497,11 +522,19 @@ async fn fast_forward(cli: &Cli, dir: &Path, url: &str, head: &str) -> Result<()
         &format!("{project}/merge_requests/{iid}/merge"),
         "-f",
         &format!("sha={head}"),
-        "-F",
-        "squash=false",
-        "-F",
-        "auto_merge=true",
     ]);
+    match method {
+        MergeMethod::Rebase => {
+            command.args(["-F", "squash=false"]);
+        }
+        MergeMethod::Squash => {
+            command.args(["-F", "squash=true"]);
+        }
+        MergeMethod::Merge => {}
+    }
+    if wait_for_checks || holds_merges(&config) {
+        command.args(["-F", "auto_merge=true"]);
+    }
     super::text(command, "glab api (merge request)", CLI_TIMEOUT)
         .await
         .map(|_| ())
@@ -727,5 +760,59 @@ mod tests {
         value["state"] = json!("merged");
         assert!(mergeable_known(&value));
         assert_eq!(task_pr(&value).unwrap().status, PrStatus::Merged);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn unchecked_merges_wait_only_for_what_the_project_requires() {
+        use crate::config::MergeMethod;
+        let dir = crate::epics::Scratch::new();
+        let script = format!(
+            "#!/bin/sh\nd='{}'\necho \"$*\" >> \"$d/log\"\ncase \"$*\" in *PUT*) ;; *) cat \"$d/project\" ;; esac\n",
+            dir.display()
+        );
+        crate::health::tests::write_script(&dir.join("glab"), &script, 0o755);
+        let shell = format!("{}{}", crate::forge::TEST_CLIS, dir.display());
+        let cli = crate::forge::cli(&shell, Forge::Gitlab).await.unwrap();
+        let url = "https://gitlab.com/g/p/-/merge_requests/7";
+        let merged = async |project: Value, method, wait| {
+            std::fs::write(dir.join("project"), project.to_string()).unwrap();
+            let _ = std::fs::remove_file(dir.join("log"));
+            merge(&cli, &dir, url, method, Some("abc"), wait).await?;
+            Ok::<_, String>(std::fs::read_to_string(dir.join("log")).unwrap())
+        };
+        let free = json!({"merge_method": "merge"});
+        let log = merged(free.clone(), MergeMethod::Squash, false)
+            .await
+            .unwrap();
+        assert!(log.contains("-X PUT projects/g%2Fp/merge_requests/7/merge -f sha=abc"));
+        assert!(
+            log.contains("squash=true") && !log.contains("auto_merge"),
+            "{log}"
+        );
+        for rule in [
+            "only_allow_merge_if_pipeline_succeeds",
+            "only_allow_merge_if_all_status_checks_passed",
+            "merge_trains_enabled",
+        ] {
+            let log = merged(json!({rule: true}), MergeMethod::Merge, false)
+                .await
+                .unwrap();
+            assert!(
+                log.contains("auto_merge=true") && !log.contains("squash"),
+                "{log}"
+            );
+        }
+        // Waiting for checks leaves it to glab, except for a fast-forward.
+        let log = merged(free.clone(), MergeMethod::Squash, true)
+            .await
+            .unwrap();
+        assert!(log.starts_with("mr merge --yes --squash 7"), "{log}");
+        let ff = json!({"merge_method": "ff", "squash_option": "never"});
+        let log = merged(ff.clone(), MergeMethod::Rebase, true).await.unwrap();
+        assert!(log.contains("squash=false -F auto_merge=true"), "{log}");
+        let log = merged(ff, MergeMethod::Rebase, false).await.unwrap();
+        assert!(!log.contains("auto_merge"), "{log}");
+        assert!(merged(free, MergeMethod::Rebase, false).await.is_err());
     }
 }

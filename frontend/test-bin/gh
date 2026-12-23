@@ -16,7 +16,8 @@ fi
 # its base until the pushed commit contains the base's tip; with pr/unknown
 # too, GitHub doesn't know that until a merge is tried, and the next view
 # still doesn't, as GitHub works it out in the background. With pr/pass, test
-# passes whatever the commit; pr/url replaces the pull request's URL.
+# passes whatever the commit; pr/url replaces the pull request's URL. With
+# pr/refuse, a merge is refused, as branch protection does.
 # Each call's GH_TOKEN, to tell whose account it used.
 [ -n "$state" ] && [ -d "$state" ] && printf '%s %s\n' "${GH_TOKEN:--}" "${1:-} ${2:-}" >>"$state/tokens"
 if [ -n "$state" ] && [ -d "$state/pr" ] && [ "${1:-}" = pr ]; then
@@ -109,6 +110,10 @@ if [ -n "$state" ] && [ -d "$state/pr" ] && [ "${1:-}" = pr ]; then
     if [ "$(rm -f "$pr/unknown"; mergeable "$head")" = CONFLICTING ]; then
       touch "$pr/computing"
       echo "X Pull request test/repo#7 is not mergeable: the merge commit cannot be cleanly created." >&2
+      exit 1
+    fi
+    if [ -e "$pr/refuse" ]; then
+      echo "X Pull request test/repo#7 is not mergeable: the base branch policy prohibits the merge." >&2
       exit 1
     fi
     if [ -e "$pr/auto" ]; then

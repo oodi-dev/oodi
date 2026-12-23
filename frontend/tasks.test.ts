@@ -10,6 +10,7 @@ import {
   capFinished,
   canChangeStages,
   checksSummary,
+  mergeSummary,
   deadDependencies,
   dependencyStatus,
   dependents,
@@ -662,6 +663,22 @@ test('checks and the merge follow the steps that pushed', () => {
   expect(checksSummary(round(1, 'running', { done: 3 }))).toBe('3 passed; waiting in case more start');
   expect(checksSummary(round(1, 'passed', { total: 0 }))).toBe('None ran');
   expect(checksSummary(null)).toBe('Waiting for checks to start');
+  // Not waiting for checks, the merge is underway whatever they say.
+  const unchecked: Task = {
+    ...checking,
+    readiness: 'merging',
+    outcome: { type: 'pull_request', merge: 'auto_unchecked' },
+  };
+  for (const rounds of [[failed], ...(['waiting', 'running', 'failed'] as const).map((s) => [failed, round(2, s)])]) {
+    const task = { ...unchecked, check_rounds: rounds };
+    expect(rows(task).slice(-2)).toEqual(['checks:done', 'merge:active']);
+    expect(mergeSummary(task)).toBe('Merging');
+    expect(taskStatus(task)).toBe('Merging');
+  }
+  expect(mergeSummary({ ...unchecked, phase: 'running' })).toBe('Automatic, without waiting for checks');
+  expect(checksSummary(null, false)).toBe('Not waited for');
+  expect(checksSummary(round(1, 'running'), false)).toBe('1 of 3 done · Not waited for');
+  expect(checksSummary(failed, false)).toBe('1 of 3 failed');
 });
 
 test('rows take the time from launch, checks, or a merge request until they end', () => {

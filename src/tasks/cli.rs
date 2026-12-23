@@ -180,8 +180,9 @@ pub enum TaskCommand {
         #[arg(value_parser = parse_task)]
         id: TaskId,
     },
-    /// Switch between merging once checks pass (auto) and by you (manual).
-    /// Manual takes back a merge oodi asked for.
+    /// Switch between merging once checks pass (auto), without waiting for
+    /// checks (auto-unchecked), and by you (manual). Manual takes back a merge
+    /// oodi asked for.
     SetMerge {
         #[arg(value_parser = parse_task)]
         id: TaskId,
@@ -287,19 +288,20 @@ pub struct RequestArgs {
     #[arg(long, conflicts_with_all = SETTINGS, conflicts_with = "report")]
     profile: Option<String>,
     /// Deliver a Markdown report instead of a pull request.
-    #[arg(long, conflicts_with = "auto_merge")]
+    #[arg(long, conflicts_with_all = ["auto_merge", "auto_merge_unchecked"])]
     report: bool,
     #[command(flatten)]
     settings: SettingsArgs,
 }
 
 /// The flags of `SettingsArgs` a profile replaces; `--permissions` overrides it.
-pub(crate) const SETTINGS: [&str; 9] = [
+pub(crate) const SETTINGS: [&str; 10] = [
     "plan",
     "plan_review",
     "implementer",
     "stages",
     "auto_merge",
+    "auto_merge_unchecked",
     "planner_questions",
     "implementer_questions",
     "reviewer_questions",
@@ -329,6 +331,10 @@ pub(crate) struct SettingsArgs {
     /// Merge once checks pass, rather than when the user says so.
     #[arg(long)]
     auto_merge: bool,
+    /// Merge as soon as the task's work is done, without waiting for checks.
+    /// They may fail after the merge, when nobody is assigned to fix them.
+    #[arg(long, conflicts_with = "auto_merge")]
+    auto_merge_unchecked: bool,
     /// Whether the planner asks the user questions or decides itself.
     #[arg(long, value_enum, default_value_t = Questions::Ask)]
     planner_questions: Questions,
@@ -355,6 +361,16 @@ impl SettingsArgs {
         self.permissions
     }
 
+    fn merge(&self) -> super::MergeMode {
+        if self.auto_merge_unchecked {
+            super::MergeMode::AutoUnchecked
+        } else if self.auto_merge {
+            super::MergeMode::Auto
+        } else {
+            super::MergeMode::Manual
+        }
+    }
+
     pub(crate) fn json(&self, report: bool) -> serde_json::Map<String, serde_json::Value> {
         let value = serde_json::json!({
             "plan": self.plan.clone().map(|planner| PlanStage {
@@ -363,7 +379,7 @@ impl SettingsArgs {
             }),
             "implementer": self.implementer.0,
             "stages": self.stages,
-            "outcome": if report { Outcome::Report } else if self.auto_merge { Outcome::AUTO } else { Outcome::default() },
+            "outcome": if report { Outcome::Report } else { Outcome::PullRequest { merge: self.merge() } },
             "planner_questions": self.planner_questions,
             "implementer_questions": self.implementer_questions,
             "reviewer_questions": self.reviewer_questions,
@@ -399,7 +415,7 @@ pub struct SaveProfileArgs {
     #[arg(long)]
     base: Option<String>,
     /// Deliver a Markdown report instead of a pull request.
-    #[arg(long, conflicts_with = "auto_merge")]
+    #[arg(long, conflicts_with_all = ["auto_merge", "auto_merge_unchecked"])]
     report: bool,
     #[command(flatten)]
     settings: SettingsArgs,
@@ -1162,7 +1178,12 @@ mod tests {
             Some(super::super::Permissions::Bypass)
         );
         assert!(parse(&["create", "t", "--permissions", "yolo"]).is_err());
-        for flag in ["--review=codex", "--auto-merge", "--implementer=codex"] {
+        for flag in [
+            "--review=codex",
+            "--auto-merge",
+            "--auto-merge-unchecked",
+            "--implementer=codex",
+        ] {
             assert!(
                 parse(&["create", "t", "--profile", "p", flag]).is_err(),
                 "{flag}"
@@ -1182,6 +1203,27 @@ mod tests {
             panic!("no set-merge");
         };
         assert_eq!(merge, super::super::MergeMode::Auto);
+        let Ok(TaskCommand::SetMerge { merge, .. }) = parse(&["set-merge", "3", "auto-unchecked"])
+        else {
+            panic!("no set-merge");
+        };
+        assert_eq!(merge, super::super::MergeMode::AutoUnchecked);
+        let Ok(TaskCommand::Create(args)) = parse(&["create", "t", "--auto-merge-unchecked"])
+        else {
+            panic!("no create");
+        };
+        let settings = args.request.settings.json(false);
+        assert_eq!(settings["outcome"]["merge"], "auto_unchecked");
+        for command in [
+            &["create", "t"][..],
+            &["edit", "1", "t"],
+            &["profile", "save", "p"],
+        ] {
+            for other in ["--auto-merge", "--report"] {
+                let args = [command, &["--auto-merge-unchecked", other]].concat();
+                assert!(parse(&args).is_err(), "{args:?}");
+            }
+        }
         assert!(parse(&["set-merge", "3", "later"]).is_err());
         assert!(parse(&["create", "test", "--report", "--auto-merge"]).is_err());
         assert!(parse(&["profile", "save", "test", "--report", "--auto-merge"]).is_err());

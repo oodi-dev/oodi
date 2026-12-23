@@ -6,6 +6,7 @@ import type {
   ChecksRound,
   Dependency,
   Forge,
+  MergeMode,
   PaneSnapshot,
   Permissions,
   ProfileTaskSpec,
@@ -78,6 +79,20 @@ const GROUP_ORDER: TaskGroup[] = [
   'cleanup',
   'finished',
 ];
+
+/** How a pull request task can merge. */
+export const MERGE_OPTIONS: { value: MergeMode; label: string }[] = [
+  { value: 'manual', label: 'I merge the pull request' },
+  { value: 'auto', label: 'Merge once checks pass' },
+  { value: 'auto_unchecked', label: 'Merge without waiting for checks' },
+];
+
+export const MERGE_TIP =
+  'Merge without waiting for checks: oodi merges as soon as the last step is done. CI still runs, but checks may fail after the merge, when the task is already cleaned up and nobody is assigned to fix it. Tasks that depend on this one start as soon as it merges. Rules on the forge, such as required checks, still apply.';
+
+/** Whether oodi waits for the pull request's checks, as `Outcome::waits_for_checks` judges it. */
+export const waitsForChecks = (task: Pick<Task, 'outcome'>): boolean =>
+  !(task.outcome?.type === 'pull_request' && task.outcome.merge === 'auto_unchecked');
 
 /** The round of checks since the last step, as the server judges it. */
 export function currentRound(task: Pick<Task, 'check_rounds' | 'steps'>): ChecksRound | null {
@@ -519,6 +534,7 @@ export function taskRows(task: Task): { row: TaskRow; progress: RowProgress }[] 
   const rows: { row: TaskRow; progress: RowProgress }[] = [];
   const taken = task.steps.length;
   const current = currentRound(task);
+  const waits = waitsForChecks(task);
   stepRows(task).forEach((step, index) => {
     const ended = 'ended_at' in step && step.ended_at != null;
     const running = task.phase === 'running' && index === taken - 1;
@@ -529,7 +545,8 @@ export function taskRows(task: Task): { row: TaskRow; progress: RowProgress }[] 
         round === current &&
         task.phase === 'ready' &&
         (task.pr?.status === 'open' || task.pr?.status === 'draft') &&
-        round.state !== 'passed';
+        round.state !== 'passed' &&
+        waits;
       rows.push({
         row: { type: 'checks', round },
         progress: underway ? 'active' : 'done',
@@ -545,9 +562,10 @@ export function taskRows(task: Task): { row: TaskRow; progress: RowProgress }[] 
   }
   // Planned, or about to be recorded for a task just ready.
   if (!current && !merged) {
-    rows.push({ row: { type: 'checks', round: null }, progress: task.phase === 'ready' ? 'active' : 'planned' });
+    const ready = waits ? 'active' : 'done';
+    rows.push({ row: { type: 'checks', round: null }, progress: task.phase === 'ready' ? ready : 'planned' });
   }
-  const merging = merged || (task.phase === 'ready' && !task.pr.conflicts && checksPassed(task));
+  const merging = merged || (task.phase === 'ready' && !task.pr.conflicts && (!waits || checksPassed(task)));
   rows.push({ row: { type: 'merge' }, progress: merging ? 'active' : 'planned' });
   return rows;
 }
@@ -639,8 +657,13 @@ export function formatDuration(seconds: number): string {
   return `${days}d ${hours % 24}h`;
 }
 
-/** How a round of checks went, in a few words. */
-export function checksSummary(round: ChecksRound | null): string {
+/** How a round of checks went, in a few words. Without `waits`, the task merges whatever they say. */
+export function checksSummary(round: ChecksRound | null, waits = true): string {
+  if (!waits && round?.state !== 'passed' && round?.state !== 'failed') {
+    const progress = round?.total ? `${round.done} of ${round.total} done` : null;
+    const failures = round?.failed.length ? `${round.failed.length} failed` : null;
+    return [[progress, failures].filter(Boolean).join(', '), 'Not waited for'].filter(Boolean).join(' · ');
+  }
   if (!round || round.state === 'waiting') return 'Waiting for checks to start';
   const { done, total, failed } = round;
   const failures = failed.length ? `, ${failed.length} failed` : '';
@@ -662,15 +685,20 @@ export function mergeSummary(task: Task): string {
     return task.phase === 'done' || task.phase === 'canceled' ? 'Merged' : 'Merged · cleaning up';
   if (task.pr?.conflicts) return 'After conflicts are resolved';
   if (mergeRequested(task)) return `Requested · ${FORGE_NAMES[task.pr?.forge ?? 'github']} merges it once it can`;
-  if (task.phase === 'ready' && checksPassed(task)) {
+  const mode = task.outcome.type === 'pull_request' ? task.outcome.merge : 'manual';
+  if (task.phase === 'ready' && (mode === 'auto_unchecked' || checksPassed(task))) {
     if (task.pr?.status === 'draft') return 'Waiting for you to mark the pull request ready';
-    return task.outcome.type === 'pull_request' && task.outcome.merge === 'auto'
-      ? 'Merging'
-      : 'Waiting for you to merge';
+    if (task.readiness === 'merge_failed') return 'Waiting for you';
+    return mode === 'manual' ? 'Waiting for you to merge' : 'Merging';
   }
-  return task.outcome.type === 'pull_request' && task.outcome.merge === 'auto'
-    ? 'Automatic, once checks pass'
-    : 'By you, once checks pass';
+  switch (mode) {
+    case 'manual':
+      return 'By you, once checks pass';
+    case 'auto':
+      return 'Automatic, once checks pass';
+    case 'auto_unchecked':
+      return 'Automatic, without waiting for checks';
+  }
 }
 
 /** What the task is doing, in a few words. */

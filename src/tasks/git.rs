@@ -325,6 +325,7 @@ pub async fn pr_draft(shell: &str, dir: &Path, forge: Forge, url: &str) -> Resul
 
 /// Asks the forge to merge the pull request, only if its head is still
 /// `head`. It may only queue it or turn on auto-merge, so it isn't merged yet.
+/// Without `wait_for_checks`, only checks the forge requires hold it.
 pub async fn pr_merge(
     shell: &str,
     dir: &Path,
@@ -332,11 +333,12 @@ pub async fn pr_merge(
     url: &str,
     method: crate::config::MergeMethod,
     head: Option<&str>,
+    wait_for_checks: bool,
 ) -> Result<(), String> {
     let cli = cli(shell, forge).await?;
     match forge {
         Forge::Github => github::merge(&cli, dir, url, method, head).await,
-        Forge::Gitlab => gitlab::merge(&cli, dir, url, method, head).await,
+        Forge::Gitlab => gitlab::merge(&cli, dir, url, method, head, wait_for_checks).await,
         Forge::Gitea => gitea::merge(&cli, dir, url, method, head).await,
     }
 }

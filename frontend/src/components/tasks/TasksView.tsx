@@ -71,6 +71,8 @@ import {
   matchesTaskFilter,
   taskWorkspace,
   mergeSummary,
+  MERGE_TIP,
+  waitsForChecks,
   paneRole,
   pendingTaskAgents,
   permissionsLabel,
@@ -2563,6 +2565,7 @@ function attentionTitle(task: Task): string {
 
 const MERGE_LABELS: Record<MergeMode, string> = {
   auto: 'Automatic, once checks pass',
+  auto_unchecked: 'Automatic, without waiting for checks',
   manual: 'By you',
 };
 
@@ -2670,21 +2673,26 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
     [
       'Merging',
       !mergeMode ? null : switchable ? (
-        <Selector
-          key="merge"
-          label="Merging"
-          isLabelHidden
-          size="sm"
-          variant="ghost"
-          options={(['auto', 'manual'] as const).map((value) => ({ value, label: MERGE_LABELS[value] }))}
-          value={mergeMode}
-          // Loading alone would still open it.
-          isDisabled={isBusy('set_merge')}
-          isLoading={isBusy('set_merge')}
-          onChange={(merge) => {
-            if (merge && merge !== mergeMode) void act({ type: 'set_merge', merge: merge as MergeMode });
-          }}
-        />
+        <HStack key="merge" gap={1} vAlign="center">
+          <Selector
+            label="Merging"
+            isLabelHidden
+            size="sm"
+            variant="ghost"
+            options={(['auto', 'auto_unchecked', 'manual'] as const).map((value) => ({
+              value,
+              label: MERGE_LABELS[value],
+            }))}
+            value={mergeMode}
+            // Loading alone would still open it.
+            isDisabled={isBusy('set_merge')}
+            isLoading={isBusy('set_merge')}
+            onChange={(merge) => {
+              if (merge && merge !== mergeMode) void act({ type: 'set_merge', merge: merge as MergeMode });
+            }}
+          />
+          <InfoTip label="About merging" content={MERGE_TIP} />
+        </HStack>
       ) : (
         <Text key="merge">{MERGE_LABELS[mergeMode]}</Text>
       ),
@@ -2785,10 +2793,14 @@ function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: Step
     }
     case 'checks': {
       const { round } = row;
+      const waits = waitsForChecks(task);
       return {
         label: 'Checks',
-        description: progress === 'planned' ? 'On the pull request · planned' : checksSummary(round),
-        status: (round && ROUND_STATUS[round.state]) ?? attention,
+        description:
+          progress === 'planned'
+            ? `On the pull request · ${waits ? 'planned' : 'not waited for'}`
+            : checksSummary(round, waits),
+        status: (round && (waits || round.state !== 'stopped') && ROUND_STATUS[round.state]) || attention,
         details: !!round?.failed.length && <FailedChecks checks={round.failed} />,
       };
     }
@@ -3002,7 +3014,11 @@ function TaskSteps({
           content={
             task.outcome.type === 'report'
               ? 'Research produces a Markdown report. Reviewers can revise it or send findings back to the researcher. Expand a step to read its version.'
-              : "Steps are grouped by stage, each in its color, and those still to come are dimmed. A fix runs only when its review finds something for the implementer, and a plan revision only when the plan review finds something for the planner. Once the steps are done, the pull request's checks run, then it is merged. When checks fail, the implementer fixes them, up to [tasks] fix-checks times, and they run again. When the pull request conflicts with its base, the implementer merges the base in."
+              : `Steps are grouped by stage, each in its color, and those still to come are dimmed. A fix runs only when its review finds something for the implementer, and a plan revision only when the plan review finds something for the planner. ${
+                  waitsForChecks(task)
+                    ? "Once the steps are done, the pull request's checks run, then it is merged. When checks fail, the implementer fixes them, up to [tasks] fix-checks times, and they run again."
+                    : "Once the steps are done, the pull request is merged. Its checks run, but the task doesn't wait for them or fix them."
+                } When the pull request conflicts with its base, the implementer merges the base in.`
           }
         />
       </HStack>

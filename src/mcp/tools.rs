@@ -245,7 +245,7 @@ struct TaskActionParams {
     request: Option<tasks::TaskRequest>,
     /// For accept only. Confirm stopping programs in the worktree and discarding changes and unique commits.
     force: Option<bool>,
-    /// For set_merge: auto or manual.
+    /// For set_merge: manual, auto (once checks pass), or auto_unchecked (without waiting for checks, only if the user asks for it).
     merge: Option<tasks::MergeMode>,
     /// For set_dependencies: every task to wait for, as in create_task; empty for none.
     dependencies: Option<Vec<tasks::Dependency>>,
@@ -922,7 +922,7 @@ impl OodiMcpServer {
     }
 
     #[tool(
-        description = "Accept a ready report and clean up its workspace, cancel, retry, merge, or clean up a task, switch it between automatic and manual merging, add or remove review stages, act on its current step, amend or start a draft, change the tasks a draft or blocked task waits for, move a blocked task back to a draft, or duplicate a finished task as a new draft. With planner_starts, an epic planner can use resolve_conflicts once per request for a task waiting on conflicts in its own open epic. merge only asks the forge, which may queue it; wait_for_task tells when the task is finished. Accept, force, merge, set_merge to auto, clean up, delete, or start only when the user asked for it, except that an epic planner may delete its own unstarted drafts."
+        description = "Accept a ready report and clean up its workspace, cancel, retry, merge, or clean up a task, switch it between manual merging, merging once checks pass, and merging without waiting for checks, add or remove review stages, act on its current step, amend or start a draft, change the tasks a draft or blocked task waits for, move a blocked task back to a draft, or duplicate a finished task as a new draft. With planner_starts, an epic planner can use resolve_conflicts once per request for a task waiting on conflicts in its own open epic. merge only asks the forge, which may queue it; wait_for_task tells when the task is finished. Accept, force, merge, set_merge to auto or auto_unchecked, clean up, delete, or start only when the user asked for it, except that an epic planner may delete its own unstarted drafts."
     )]
     async fn task_action(
         &self,

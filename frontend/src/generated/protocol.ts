@@ -1622,7 +1622,7 @@ export type PlanReview = { reviewer: AgentSpec, reviser: Reviser, };
 export type PlanStage = { planner: AgentSpec, review: PlanReview | null, };
 
 // prettier-ignore
-export type MergeMode = "manual" | "auto";
+export type MergeMode = "manual" | "auto" | "auto_unchecked";
 
 // prettier-ignore
 export type Outcome = { "type": "pull_request", merge: MergeMode, } | { "type": "report" };

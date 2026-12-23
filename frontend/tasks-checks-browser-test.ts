@@ -51,7 +51,7 @@ type Task = {
   check_rounds: { after: number; state: string }[];
   /** Its workspace's. */
   worktree: string | null;
-  outcome: { merge: 'auto' | 'manual' };
+  outcome: { merge: 'auto' | 'auto_unchecked' | 'manual' };
   merge_requested_at: number | null;
   marked_ready: boolean | null;
 };
@@ -100,7 +100,7 @@ try {
     return true;
   });
 
-  const create = async (title: string, merge: 'Merge once checks pass' | 'I merge the pull request') => {
+  const create = async (title: string, merge: 'Merge once checks pass' | 'Merge without waiting for checks' | 'I merge the pull request') => {
     await page.getByRole('button', { name: 'New task' }).first().click();
     const form = page.getByRole('dialog', { name: 'New task' });
     await form.getByRole('textbox', { name: 'Title' }).fill(title);
@@ -518,6 +518,42 @@ try {
   const alreadyMerged = await waitForTask(5, (task) => task.phase === 'done');
   assert.equal(alreadyMerged.steps.length, 3);
   assert.equal(alreadyMerged.steps[2].launched, false);
+
+  // Without waiting for checks, a task merges while they run. A refusal, as
+  // for a required check, is asked about once rather than tried again.
+  rmSync(path.join(gh, 'pr', 'queue'));
+  writeFileSync(path.join(gh, 'pr', 'pending'), '');
+  writeFileSync(path.join(gh, 'pr', 'refuse'), '');
+  const uncheckedLog = readFileSync(path.join(gh, 'log'), 'utf8').length;
+  const mergeCalls = () => readFileSync(path.join(gh, 'log'), 'utf8').slice(uncheckedLog).match(/^pr merge .*$/gm) ?? [];
+  await page.goto(`${url}/tasks`);
+  await create('Say hello at once', 'Merge without waiting for checks');
+  const refused = await waitForTask(6, (task) => task.attention != null);
+  assert.equal(refused.attention!.reason, 'error');
+  assert.match(refused.attention!.message!, /base branch policy prohibits the merge\. Checks are still running/);
+  await page.locator('[data-task-row="6"]').click();
+  const sixth = page.locator('[data-task-detail="6"]');
+  await sixth.locator('[data-task-step="checks"]').getByText('1 of 2 done · Not waited for').waitFor();
+  await sixth.locator('[data-task-step="merge"]').getByText('Waiting for you').waitFor();
+  assert.equal(mergeCalls().length, 1);
+  rmSync(path.join(gh, 'pr', 'refuse'));
+  await sixth.getByRole('button', { name: 'Retry' }).click();
+  const unchecked = await waitForTask(6, (task) => task.phase === 'done');
+  assert.deepEqual(unchecked.steps.map((s) => s.kind), ['implement'], 'nothing to fix');
+  assert.equal(mergeCalls().length, 2);
+  for (const call of mergeCalls()) assert(call.endsWith(`--squash --match-head-commit ${unchecked.steps[0].head}`), call);
+  assert.equal(notifiedOf('Task T6 is ready to merge: '), 0, JSON.stringify(notified));
+
+  // Switched while its checks run, a ready task merges at the next poll.
+  await create('Say hello after all', 'I merge the pull request');
+  await waitForTask(7, (task) => task.phase === 'ready' && task.check_rounds[0]?.state === 'running');
+  await page.locator('[data-task-row="7"]').click();
+  await page.locator('[data-task-detail="7"]').getByRole('combobox', { name: 'Merging' }).click();
+  await page.getByRole('option', { name: 'Automatic, without waiting for checks' }).click();
+  const switched = await waitForTask(7, (task) => task.phase === 'done');
+  assert.equal(switched.outcome.merge, 'auto_unchecked');
+  assert.equal(mergeCalls().length, 3);
+  rmSync(path.join(gh, 'pr', 'pending'));
 
   // The dependent implementer reads the accepted Markdown from its own pane.
   const cli = (...args: string[]) =>

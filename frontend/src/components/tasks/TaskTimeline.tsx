@@ -24,11 +24,13 @@ import {
   taskRefs,
   agentLabel,
   checksSummary,
+  waitsForChecks,
   formatDuration,
   formatStepUsage,
   stepLabel,
   taskStatus,
 } from '../../lib/tasks';
+import { useStore } from '../../state/store';
 import { EpicBadge } from './References';
 import {
   ROLES,
@@ -186,6 +188,7 @@ export function TimelineLegend({ roles, restarted }: { roles: Set<SegmentRole>; 
 function SegmentDetails({ segment, now }: { segment: Segment; now: number }) {
   const lines: ReactNode[] = [];
   const { step, wait, round } = segment;
+  const task = useStore((s) => s.tasks.find((t) => t.id === segment.task));
   const kind = ROLE_LABELS[segment.role];
   if (wait) lines.push(waitReason(wait));
   else if (step) lines.push(step.stage != null ? `${kind} · stage ${step.stage + 1}` : kind);
@@ -196,7 +199,7 @@ function SegmentDetails({ segment, now }: { segment: Segment; now: number }) {
     `${formatMoment(start, now)} – ${segment.open ? 'now' : formatMoment(end, now)} · ${formatDuration(end - start)}`,
   );
   if (step && !wait) lines.push(formatStepUsage(segment.usage));
-  if (round) lines.push(checksSummary(round));
+  if (round) lines.push(checksSummary(round, !task || waitsForChecks(task)));
   if (segment.after?.length) lines.push(`After ${taskRefs(segment.after)}`);
   const summary = step && !wait && !segment.faded ? step.report?.summary.split('\n', 1)[0] : null;
   return (

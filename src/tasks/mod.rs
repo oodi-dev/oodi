@@ -136,6 +136,8 @@ pub enum MergeMode {
     Manual,
     /// Merged once it's ready and its checks pass.
     Auto,
+    /// Merged once it's ready, without waiting for checks.
+    AutoUnchecked,
 }
 
 /// What the task delivers.
@@ -182,6 +184,27 @@ impl Outcome {
     pub(crate) const AUTO: Self = Self::PullRequest {
         merge: MergeMode::Auto,
     };
+
+    /// Whether oodi merges the pull request without being asked.
+    pub(crate) fn merges_itself(self) -> bool {
+        matches!(
+            self,
+            Self::PullRequest {
+                merge: MergeMode::Auto | MergeMode::AutoUnchecked
+            }
+        )
+    }
+
+    /// Whether oodi waits for the pull request's checks, and has failed ones
+    /// fixed. The one place that decides it.
+    pub(crate) fn waits_for_checks(self) -> bool {
+        !matches!(
+            self,
+            Self::PullRequest {
+                merge: MergeMode::AutoUnchecked
+            }
+        )
+    }
 }
 
 /// What agents do with questions.
@@ -977,12 +1000,12 @@ pub enum Readiness {
     /// Checks passed, but the pull request is a draft.
     Draft,
     /// The forge accepted a merge (asked to, or auto-merge on), which it
-    /// does once checks pass; or checks passed and oodi merges it
-    /// (`merge = "auto"`).
+    /// does once checks pass; or oodi merges it, once checks passed
+    /// (`merge = "auto"`) or without them (`merge = "auto_unchecked"`).
     Merging,
-    /// Checks passed, but a held error (oodi's automatic merge failed, or
-    /// a merge queue dropped the merge asked for) stops the runner until
-    /// the user retries.
+    /// Checks passed or aren't waited for, but a held error (oodi's
+    /// automatic merge failed, or a merge queue dropped the merge asked for)
+    /// stops the runner until the user retries.
     MergeFailed,
     /// Checks passed; it waits for the user to merge.
     Mergeable,
@@ -1242,6 +1265,19 @@ impl Task {
             PrStatus::Merged => Readiness::Merged,
             PrStatus::Closed => Readiness::Closed,
             _ if pr.conflicts => Readiness::Conflicts,
+            _ if !self.outcome.waits_for_checks() => {
+                // The forge holds the merge for them.
+                let checks_failed = self
+                    .attention
+                    .as_ref()
+                    .is_some_and(|a| a.reason == AttentionReason::ChecksFailed);
+                match pr.status {
+                    _ if failed => Readiness::MergeFailed,
+                    _ if checks_failed => Readiness::ChecksFailed,
+                    PrStatus::Draft => Readiness::Draft,
+                    _ => Readiness::Merging,
+                }
+            }
             _ => match round.map(|r| r.state) {
                 Some(ChecksState::Failed) => Readiness::ChecksFailed,
                 Some(ChecksState::Stopped) => Readiness::ChecksStopped,
@@ -4137,7 +4173,7 @@ async fn act_inner(
                 .await
                 .map(|()| None)
         }
-        TaskAction::Merge => match runner::merge(state, id, false).await? {
+        TaskAction::Merge => match runner::merge(state, id, None).await? {
             true => Ok(()),
             false => Err("The task isn't ready to merge".into()),
         },
@@ -4162,7 +4198,7 @@ async fn act_inner(
                 }
                 // A running task's earlier request was taken back when it left Ready.
                 let asked = task.phase == Phase::Ready && task.merge_asked() && task.pr.is_some();
-                if merge == MergeMode::Auto || !asked {
+                if merge != MergeMode::Manual || !asked {
                     task.outcome = Outcome::PullRequest { merge };
                     return Ok(None);
                 }
@@ -4754,6 +4790,46 @@ pub(crate) mod tests {
         let mut task = ready(None);
         task.pr = None;
         assert_eq!(of(&task), Readiness::NoPr);
+    }
+
+    #[test]
+    fn readiness_without_waiting_for_checks_is_merging() {
+        use ChecksState as C;
+        let unchecked = |round| {
+            let mut task = ready(round);
+            task.outcome = Outcome::PullRequest {
+                merge: MergeMode::AutoUnchecked,
+            };
+            task
+        };
+        for round in [
+            None,
+            Some(C::Waiting),
+            Some(C::Running),
+            Some(C::Failed),
+            Some(C::Passed),
+        ] {
+            assert_eq!(unchecked(round).readiness(), Some(Readiness::Merging));
+        }
+        let mut task = unchecked(Some(C::Running));
+        for (reason, readiness) in [
+            (AttentionReason::Error, Readiness::MergeFailed),
+            (AttentionReason::ChecksFailed, Readiness::ChecksFailed),
+            (AttentionReason::ForgeUnreachable, Readiness::Unreachable),
+        ] {
+            task.attention = Some(Attention {
+                reason,
+                message: None,
+                pane_id: None,
+                since: 0,
+            });
+            assert_eq!(task.readiness(), Some(readiness));
+        }
+        task.attention = None;
+        task.pr.as_mut().unwrap().status = PrStatus::Draft;
+        assert_eq!(task.readiness(), Some(Readiness::Draft));
+        task.pr.as_mut().unwrap().conflicts = true;
+        assert_eq!(task.readiness(), Some(Readiness::Conflicts));
     }
 
     #[test]
@@ -5550,7 +5626,7 @@ pub(crate) mod tests {
         .await
         .unwrap_err();
         assert!(refused.contains("merge"), "{refused}");
-        assert_eq!(runner::merge(&state, id, false).await, Ok(false));
+        assert_eq!(runner::merge(&state, id, None).await, Ok(false));
         // Once canceled, a poll that saw passing checks can't merge it.
         state
             .read()
@@ -5566,7 +5642,7 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(runner::merge(&state, id, false).await, Ok(false));
+        assert_eq!(runner::merge(&state, id, None).await, Ok(false));
         assert_eq!(
             state.read().await.tasks.get(id).unwrap().phase,
             Phase::Canceled
@@ -5601,15 +5677,34 @@ pub(crate) mod tests {
             state.read().await.tasks.update(id, f);
         };
 
-        // Manual to auto only sets it; the next poll merges.
+        // Another mode only sets it; the next poll merges.
+        set(MergeMode::AutoUnchecked).await.unwrap();
+        assert!(!get().await.outcome.waits_for_checks());
+        // A merge the runner started for the other mode doesn't go through.
+        assert_eq!(
+            runner::merge(&state, id, Some(Outcome::AUTO)).await,
+            Ok(false)
+        );
         set(MergeMode::Auto).await.unwrap();
         assert_eq!(get().await.outcome, Outcome::AUTO);
+        // A merge already asked for stays when the task still merges itself.
+        update(&|task| task.merge_requested_at = Some(1)).await;
+        set(MergeMode::AutoUnchecked).await.unwrap();
+        set(MergeMode::Auto).await.unwrap();
+        assert_eq!(get().await.merge_requested_at, Some(1));
+        update(&|task| task.merge_requested_at = None).await;
         // The runner's merge only while the task wants it.
         update(&|task| task.outcome = Outcome::default()).await;
-        assert_eq!(runner::merge(&state, id, true).await, Ok(false));
+        assert_eq!(
+            runner::merge(&state, id, Some(Outcome::AUTO)).await,
+            Ok(false)
+        );
         update(&|task| task.outcome = Outcome::AUTO).await;
         update(&|task| task.merge_requested_at = Some(1)).await;
-        assert_eq!(runner::merge(&state, id, true).await, Ok(false));
+        assert_eq!(
+            runner::merge(&state, id, Some(Outcome::AUTO)).await,
+            Ok(false)
+        );
         assert!(!get().await.merge_in_flight);
 
         // Not while oodi asks the forge to merge.
@@ -5690,12 +5785,16 @@ case "$*" in
   [ -e "$d/missing" ] && {{ echo "no pull requests found for branch \"task-1\"" >&2; exit 1; }}
   auto=null; [ -e "$d/automerge" ] && auto='{{}}'
   mergeable=MERGEABLE; [ -e "$d/conflict" ] && mergeable=CONFLICTING
-  printf '{{"number":7,"url":"https://github.com/o/r/pull/7","state":"%s","isDraft":false,"headRefOid":"a","baseRefName":"main","mergeable":"%s","autoMergeRequest":%s,"statusCheckRollup":[]}}\n' "$(cat "$d/state")" "$mergeable" "$auto" ;;
+  printf '{{"number":7,"url":"https://github.com/o/r/pull/7","state":"%s","isDraft":false,"headRefOid":"%s","baseRefName":"main","mergeable":"%s","autoMergeRequest":%s,"statusCheckRollup":[%s]}}\n' "$(cat "$d/state")" "$(cat "$d/head")" "$mergeable" "$auto" "$(cat "$d/checks")" ;;
 *--disable-auto*)
   hold disable
   [ -e "$d/fail" ] && {{ echo "disable failed" >&2; exit 1; }}
   rm -f "$d/automerge" ;;
-"pr merge "*) touch "$d/automerge" ;;
+"pr merge "*)
+  [ -e "$d/late-conflict" ] && {{ touch "$d/conflict"; echo "not mergeable" >&2; exit 1; }}
+  [ -e "$d/refuse" ] && {{ cat "$d/refuse" >&2; exit 1; }}
+  [ -e "$d/merges" ] && {{ echo MERGED >"$d/state"; exit 0; }}
+  touch "$d/automerge" ;;
 *dequeuePullRequest*)
   rm -f "$d/queued"
   echo '{{"data":{{"dequeuePullRequest":{{"mergeQueueEntry":{{"id":"e"}}}}}}}}' ;;
@@ -5710,6 +5809,8 @@ esac
             );
             crate::health::tests::write_script(&dir.join("gh"), &script, 0o755);
             std::fs::write(dir.join("state"), "OPEN\n").unwrap();
+            std::fs::write(dir.join("head"), "a").unwrap();
+            std::fs::write(dir.join("checks"), "").unwrap();
             Self { dir }
         }
 
@@ -5719,6 +5820,16 @@ esac
 
         pub fn has(&self, name: &str) -> bool {
             self.dir.join(name).exists()
+        }
+
+        pub fn write(&self, name: &str, text: &str) {
+            std::fs::write(self.dir.join(name), text).unwrap();
+        }
+
+        /// One check with this conclusion, or still running if it's empty.
+        pub fn check(&self, conclusion: &str) {
+            let check = format!(r#"{{"name":"test","status":"","conclusion":"{conclusion}"}}"#);
+            self.write("checks", &check);
         }
 
         pub fn touch(&self, name: &str) {
@@ -5816,7 +5927,10 @@ esac
             let refused = act(&state, id, action.clone()).await.unwrap_err();
             assert!(refused.contains("merge"), "{action:?}: {refused}");
         }
-        assert_eq!(runner::merge(&state, id, true).await, Ok(false));
+        assert_eq!(
+            runner::merge(&state, id, Some(Outcome::AUTO)).await,
+            Ok(false)
+        );
         gh.remove("hold-disable");
         switching.await.unwrap().unwrap();
         let task = get().await;
