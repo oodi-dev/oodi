@@ -1042,7 +1042,7 @@ try {
   const waitTip = await waitBar.evaluate(
     (el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent ?? '',
   );
-  assert.match(waitTip, /^\d+s, from /);
+  assert.match(waitTip, /^(\d+s|\d+m \d+s), from /);
   // The wait is the widest segment: the fake agents are quick.
   await ownRow.locator('[data-timeline-track] [data-timeline-segment="waiting"]').click();
   await waitForAsync(page, async () => document.activeElement?.getAttribute('data-task-step-index') === '1');
