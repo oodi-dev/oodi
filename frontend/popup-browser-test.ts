@@ -1,7 +1,7 @@
 /** `oodi popup` and `[[popup]]` keys against the isolated browser-test stack. */
 import assert from 'node:assert/strict';
 import { webkit, type Browser } from 'playwright';
-import { launchBrowser, poll, settled, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, launchBrowser, poll, settled, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL;
 assert(url, 'OODI_TEST_URL is required');
@@ -55,9 +55,16 @@ async function openShell(browser: Browser) {
 
 const webkitBrowser = await launchBrowser(webkit);
 try {
-  const { page, errors, run, waitForOutput, popup, popupShows, closed } = await openShell(webkitBrowser);
+  const { paneId, page, errors, run, waitForOutput, popup, popupShows, closed } = await openShell(webkitBrowser);
   await page.waitForFunction(() => document.activeElement?.closest('[data-pane-terminal]'));
-  await run(`clear; "$OODI_BIN" popup sh -c 'echo ready; while read -r line; do echo "got $line"; done'`);
+  // This checks native Escape. The CLI (tested below) falls back to the shell
+  // if a busy tab takes more than three seconds to attach.
+  await command(page, {
+    type: 'open_popup',
+    pane_id: paneId,
+    command: 'echo ready; while read -r line; do echo "got $line"; done',
+    title: 'Escape test',
+  });
   await popupShows('ready');
   await page.waitForFunction(() => document.activeElement?.closest('[data-popup] [data-pane-terminal]'));
   const record = await popup.evaluateHandle((root) => {
@@ -89,7 +96,7 @@ try {
     .evaluate((button: HTMLElement) => button.click());
   await closed();
 
-  // The shell can process buffered input only after the popup exits.
+  // Read past any input that escaped to the shell.
   await run('echo resumed-$((6*7))');
   const capture = await waitForOutput('resumed-42');
   assert.deepEqual(events.cancelable, [true, false], 'expected a noncancelable second native request');

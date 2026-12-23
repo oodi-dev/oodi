@@ -557,6 +557,8 @@ try {
         const { useStore } = await import('/src/state/store.tsx' as string);
         useStore.getState().setSettingsOpen(open);
       }, open);
+    // Only fastForward should count toward the five seconds, even if Settings loads slowly.
+    await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 60_000));
     await show(page, 'Stays');
     await page.evaluate(async () => {
       const { showNotification } = await import('/src/lib/notifications.ts' as string);
