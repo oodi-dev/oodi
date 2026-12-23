@@ -96,8 +96,8 @@ fn words(text: &str) -> Option<(Vec<String>, &str)> {
                     }
                 }
             }
-            // zsh expands a leading `=`.
-            '=' if word.is_none() => return None,
+            // zsh expands a leading `=`, even after empty quotes.
+            '=' if word.as_ref().is_none_or(String::is_empty) => return None,
             c if c.is_ascii_alphanumeric() || "-_./:,+@=".contains(c) => {
                 word.get_or_insert_default().push(c);
             }
@@ -185,6 +185,7 @@ mod tests {
             "oodi task report done ~".into(),
             "oodi task report done {a,b}".into(),
             "oodi task report done =ls".into(),
+            "oodi task report done \"\"=ls".into(),
             "oodi task report done a\\ b".into(),
             "oodi task report done x # y".into(),
             "oodi task report findings --summary 'a\\' 'b; rm x #'".into(),
