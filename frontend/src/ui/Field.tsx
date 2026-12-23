@@ -1,0 +1,224 @@
+// Adapted from shadcn/ui's field, input, and textarea; see third-party/shadcn-ui/NOTICE.
+import { Field as Base } from '@base-ui/react/field';
+import { cva, type VariantProps } from 'class-variance-authority';
+import { X } from 'lucide-react';
+import {
+  useRef,
+  type ChangeEvent,
+  type ComponentProps,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+  type Ref,
+} from 'react';
+import { IconButton } from './Button';
+import { cn } from './cn';
+import { InfoTip } from './InfoTip';
+
+/** The box of a text field or selector. */
+export const control = cva(
+  'flex w-full min-w-0 items-center gap-1.5 rounded-md border border-border-strong bg-surface text-primary ' +
+    "has-aria-invalid:border-error aria-invalid:border-error [&_svg:not([class*='size-'])]:size-4",
+  {
+    variants: {
+      size: {
+        sm: 'min-h-control-sm px-1.5',
+        md: 'min-h-control-md px-2',
+        lg: 'min-h-control-lg px-2.5',
+      },
+      disabled: { true: 'opacity-50', false: 'not-aria-disabled:hover:veil-hover' },
+    },
+    defaultVariants: { size: 'md', disabled: false },
+  },
+);
+
+/** Around an input. A press beside the text reaches it. */
+const box = 'focus-ring-field cursor-text pointer-coarse:min-h-11';
+const focusInput = (event: MouseEvent<HTMLElement>) => {
+  if (event.target instanceof Element && event.target.closest('input, textarea, button')) return;
+  event.preventDefault();
+  event.currentTarget.querySelector<HTMLElement>('input, textarea')?.focus();
+};
+
+const input =
+  'min-w-0 flex-1 self-stretch bg-transparent outline-none placeholder:text-secondary ' +
+  // `clearable` is ours.
+  '[&::-webkit-search-cancel-button]:hidden';
+
+export interface FieldProps {
+  /** Always there for screen readers, also with `hideLabel`. */
+  label: string;
+  /** Where a heading or the row already says it. */
+  hideLabel?: boolean;
+  /** Longer than a description: opens from a button at the label. */
+  tip?: ReactNode;
+  /** Below the control. */
+  description?: ReactNode;
+  /** What is wrong with the value, instead of the description. */
+  error?: string | null;
+  /** What to know about a value that is valid, or about the choices. */
+  warning?: string | null;
+  required?: boolean;
+  /** Says so at the label. */
+  optional?: boolean;
+  /** For layout, such as a width. */
+  className?: string;
+}
+
+/** A label, a control, and what to say about it. The control is one that takes Base UI's field, as those in `src/ui/` do. */
+export function Field({
+  label,
+  hideLabel = false,
+  tip,
+  description,
+  error,
+  warning,
+  required = false,
+  optional = false,
+  className,
+  children,
+}: FieldProps & { children: ReactNode }) {
+  return (
+    <Base.Root invalid={!!error} className={cn('flex min-w-0 flex-col gap-1', className)}>
+      <div className={cn('flex items-center gap-1', hideLabel && !tip && 'sr-only')}>
+        <Base.Label className={cn('type-label text-primary', hideLabel && 'sr-only')}>{label}</Base.Label>
+        {required && !hideLabel && (
+          <span aria-hidden className="type-label text-secondary">
+            *
+          </span>
+        )}
+        {optional && !hideLabel && <span className="type-supporting text-secondary">Optional</span>}
+        {tip != null && <InfoTip label={`About ${label}`}>{tip}</InfoTip>}
+      </div>
+      {children}
+      {error ? (
+        <Base.Error match className="type-supporting text-error">
+          {error}
+        </Base.Error>
+      ) : (
+        <>
+          {warning && <Base.Description className="type-supporting text-warning">{warning}</Base.Description>}
+          {description != null && (
+            <Base.Description className="type-supporting text-secondary">{description}</Base.Description>
+          )}
+        </>
+      )}
+    </Base.Root>
+  );
+}
+
+type Native<T extends 'input' | 'textarea'> = Omit<
+  ComponentProps<T>,
+  'value' | 'defaultValue' | 'onChange' | 'size' | 'className' | 'style' | 'children' | 'autoFocus'
+>;
+
+interface TextProps extends FieldProps, Pick<VariantProps<typeof control>, 'size'> {
+  value: string;
+  onChange: (value: string) => void;
+  /** Paths, names, and code. */
+  mono?: boolean;
+  /** Focuses it when it appears, or when its dialog opens. */
+  autoFocus?: boolean;
+}
+
+/** The field's own props, and those for the element. */
+function split<P extends FieldProps>({
+  label,
+  hideLabel,
+  tip,
+  description,
+  error,
+  warning,
+  required,
+  optional,
+  className,
+  ...rest
+}: P) {
+  return { field: { label, hideLabel, tip, description, error, warning, required, optional, className }, rest };
+}
+
+export interface TextInputProps extends TextProps, Native<'input'> {
+  /** Before the text. */
+  icon?: ReactNode;
+  /** Shows a button that empties it. */
+  clearable?: boolean;
+}
+
+/** One line of text. Native attributes and events, such as `autoComplete` and `onKeyDown`, go to the input. */
+export function TextInput(props: TextInputProps) {
+  const { field, rest } = split(props);
+  const { value, onChange, size, mono, icon, clearable, autoFocus, disabled = false, ref, ...native } = rest;
+  const element = useRef<HTMLInputElement>(null);
+  return (
+    <Field {...field}>
+      <span className={cn(control({ size, disabled }), box)} onMouseDown={focusInput}>
+        {icon && <span className="flex shrink-0 text-secondary">{icon}</span>}
+        <Base.Control
+          {...native}
+          ref={(node: HTMLInputElement | null) => {
+            element.current = node;
+            assign(ref, node);
+          }}
+          value={value}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value)}
+          required={field.required}
+          disabled={disabled}
+          autoFocus={autoFocus}
+          data-autofocus={autoFocus || undefined}
+          className={cn(input, mono ? 'type-code' : 'type-body')}
+        />
+        {clearable && value && !disabled && !native.readOnly && (
+          <IconButton
+            size="sm"
+            icon={<X />}
+            label={`Clear ${field.label}`}
+            tooltip="Clear"
+            className="-my-1 -me-1.5"
+            onClick={() => {
+              onChange('');
+              element.current?.focus();
+            }}
+          />
+        )}
+      </span>
+    </Field>
+  );
+}
+
+export interface TextAreaProps extends TextProps, Native<'textarea'> {
+  /** Its height in lines, or the least with `grow`. */
+  rows?: number;
+  /** Grows with its text, up to the height that `className` or its container leaves. */
+  grow?: boolean;
+}
+
+export function TextArea(props: TextAreaProps) {
+  const { field, rest } = split(props);
+  const { value, onChange, size, mono, autoFocus, rows = 3, grow = false, disabled = false, ref, ...native } = rest;
+  return (
+    <Field {...field}>
+      <span className={cn(control({ size, disabled }), box, 'px-0')} onMouseDown={focusInput}>
+        <Base.Control
+          render={<textarea rows={rows} {...native} ref={ref} style={{ '--rows': rows } as CSSProperties} />}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          required={field.required}
+          disabled={disabled}
+          autoFocus={autoFocus}
+          data-autofocus={autoFocus || undefined}
+          className={cn(
+            input,
+            'resize-y px-2 py-1.5',
+            mono ? 'type-code' : 'type-body',
+            grow && 'field-sizing-content min-h-[calc(var(--rows)*1lh+--spacing(3))] resize-none',
+          )}
+        />
+      </span>
+    </Field>
+  );
+}
+
+function assign<T>(ref: Ref<T> | undefined, node: T | null) {
+  if (typeof ref === 'function') ref(node);
+  else if (ref) ref.current = node;
+}

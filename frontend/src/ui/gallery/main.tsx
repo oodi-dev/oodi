@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_COLOR_SCHEMES, colorSchemeLabel } from '../../lib/colorSchemeLabel';
+import { guardModals } from '../../lib/modalGuard';
 import { CONFIG_DEFAULTS } from '../../state/configDefaults';
 import { createTokens, terminalColorMode, tokenStyleSheet, TOUCH_MEDIA, TOUCH_TOKENS, type Tokens } from '../tokens';
 import { parseScheme } from './contrast';
@@ -138,6 +139,7 @@ function Preview({ scheme, entry, phone }: ReturnType<typeof initialSelection>) 
   );
 }
 
+guardModals();
 // Keep media queries, portals and dialogs inside the preview. Update in place
 // so switching schemes keeps the current example and scroll position.
 const root = createRoot(document.getElementById('root')!);

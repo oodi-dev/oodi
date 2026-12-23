@@ -111,6 +111,7 @@ export function checks(palette: Theme, base?: BaseTheme): Check[] {
 
   check('accent control', token('accent'), surfaces, 3);
   check('control border', token('border-emphasized'), surfaces, 3);
+  check('invalid border', token('error'), surfaces, 3);
   check('secondary icon', token('icon-secondary'), { ...rows, ...states(neutral) }, 3);
   // State shapes cut a neutral StatusDot's plate with its ink.
   check(

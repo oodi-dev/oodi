@@ -12,6 +12,7 @@ import {
 } from '../state/store';
 import { dispatchKey } from '../lib/paneTerminal';
 import { layerTakesEscape } from '../lib/layerEscape';
+import { popupHasFocus } from '../ui/layers';
 import { dismissAllNotifications } from '../lib/notifications';
 import { signOut } from '../lib/signIn';
 import {
@@ -371,6 +372,8 @@ export function useKeybindings(
 
     const handler = (e: KeyboardEvent) => {
       if (forwarding) return;
+      // A menu, selector, or popover takes every key, also over a window.
+      const inPopup = popupHasFocus(e.target);
       const isFKey = e.key.startsWith('F') && e.key.length >= 2 && e.key.length <= 3 && !isNaN(Number(e.key.slice(1)));
       // The built-in Neovim and the browser decide themselves which of these to keep.
       const dataset = (e.target as HTMLElement | null)?.dataset;
@@ -396,7 +399,8 @@ export function useKeybindings(
           goToOpenRef.current ||
           paneNumbersVisibleRef.current ||
           useStore.getState().fileBrowserOpen ||
-          inModalDialog(e)
+          inModalDialog(e) ||
+          inPopup
         )
       ) {
         e.preventDefault();
@@ -430,7 +434,8 @@ export function useKeybindings(
           searchOpenRef.current ||
           recentWindowsOpenRef.current ||
           goToOpenRef.current ||
-          inPageDialog(e);
+          inPageDialog(e) ||
+          inPopup;
         if (!modal) {
           hidePaneNumbers();
           if (chord.action === OPEN_SETTINGS) {
@@ -449,6 +454,7 @@ export function useKeybindings(
         }
         return;
       }
+      if (inPopup) return;
       // The pages' dialogs and menus take Cmd+Enter (`submitKey`, the dependency picker).
       if (
         (e.metaKey || (isFKey && !prefixKey && !findStepKey(e))) &&

@@ -1,6 +1,7 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import type { ComponentProps } from 'react';
 import { cn } from './cn';
+import { CutOff } from './CutOff';
 
 const COLORS = {
   primary: 'text-primary',
@@ -38,7 +39,8 @@ export interface TextProps extends Omit<ComponentProps<'span'>, 'color'>, Varian
 
 /**
  * Text in one of the roles. `supporting` is secondary unless `color` says
- * otherwise. `lines` cuts it off after that many, `mono` is for identifiers
+ * otherwise. `lines` cuts it off after that many, and hovering then
+ * shows it in full. `mono` is for identifiers
  * (branches, paths, sessions), and `code` for code itself.
  */
 export function Text({
@@ -53,8 +55,14 @@ export function Text({
   ...props
 }: TextProps) {
   // They differ only in their `ref`'s type.
-  const Element = as as 'span';
-  return <Element className={cn(text({ variant, color, weight, lines, mono, tabular }), className)} {...props} />;
+  const Element = lines ? CutOff : (as as 'span');
+  return (
+    <Element
+      {...(lines && { as })}
+      className={cn(text({ variant, color, weight, lines, mono, tabular }), className)}
+      {...props}
+    />
+  );
 }
 
 const heading = cva('', {

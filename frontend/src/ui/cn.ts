@@ -14,7 +14,7 @@ const merge = extendTailwindMerge<'type' | 'focus-ring'>({
       'bg-image': [{ veil: ['hover', 'pressed', 'error-hover', 'error-pressed'] }],
       ease: [{ ease: ['standard', 'exit'] }],
       animate: [{ animate: ['turn', 'attention'] }],
-      'focus-ring': ['focus-ring', 'focus-ring-inset'],
+      'focus-ring': ['focus-ring', 'focus-ring-inset', 'focus-ring-field'],
     },
     conflictingClassGroups: { type: ['font-size', 'font-weight', 'leading'] },
   },

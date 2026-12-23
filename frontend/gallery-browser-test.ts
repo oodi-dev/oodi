@@ -1,7 +1,7 @@
 /** Run with `just test-browser-files gallery-browser-test.ts` or Vite alone. */
 import assert from 'node:assert/strict';
 import type { Locator } from 'playwright';
-import { launchBrowser, step } from './browser-test-utils';
+import { hasFocus, launchBrowser, poll, step } from './browser-test-utils';
 import { CONFIG_DEFAULTS } from './src/state/configDefaults';
 import { contrastRatio } from './src/ui/color';
 
@@ -10,7 +10,11 @@ const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 // Composite two pixels side by side, one with ink and one without. The browser
 // resolves CSS colors (including color-mix) into the canvas's sRGB space.
 async function checkContrast(root: Locator, context: string) {
-  const samples = await root.evaluate((root) => {
+  const samples = await root.evaluate(async (root) => {
+    // Popups fade in, from the frame after they open.
+    while (document.querySelector('[data-starting-style]')) await new Promise(requestAnimationFrame);
+    const fades = document.getAnimations().filter((animation) => animation instanceof CSSTransition);
+    await Promise.allSettled(fades.map(({ finished }) => finished));
     const canvas = document.createElement('canvas');
     canvas.width = 2;
     canvas.height = 1;
@@ -98,9 +102,14 @@ async function checkNames(root: Locator, context: string) {
   }
 }
 
+/** What a tooltip adds for screen readers. */
+const describes = (locator: Locator) => locator.getAttribute('aria-description');
+const focused = (locator: Locator) => poll(() => hasFocus(locator), { message: `focus on ${locator}` });
+
 const browser = await launchBrowser();
 try {
   const page = await browser.newPage();
+  page.setDefaultTimeout(10_000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('request', (request) => {
@@ -217,9 +226,9 @@ try {
     await show('Button');
     const save = main.getByRole('button', { name: 'Save', exact: true });
     const finish = main.getByRole('button', { name: 'Finish', exact: true });
-    assert.match((await save.getAttribute('title'))!, /^Save the draft \(.+\+Enter\)$/);
+    assert.match((await describes(save))!, /^Save the draft \(.+\+Enter\)$/);
     // A shortcut alone is a tooltip too.
-    assert.equal(await main.getByRole('button', { name: 'Close', exact: true }).getAttribute('title'), 'Esc');
+    assert.equal(await describes(main.getByRole('button', { name: 'Close', exact: true })), 'Esc');
     const width = () => save.evaluate((el) => el.getBoundingClientRect().width);
     const before = await width();
     await save.focus();
@@ -253,11 +262,244 @@ try {
       assert(await cut(name === 'Button' ? 'Text beside a button' : 'A title gives way'), name);
     }
   });
-  await step('icon buttons name their key in the tooltip', async () => {
+  await step('tooltips show on hover, without repeating the name to screen readers', async () => {
     await show('IconButton');
-    const title = (name: string) => main.getByRole('button', { name, exact: true }).getAttribute('title');
-    assert.equal(await title('Close'), 'Close (Esc)');
-    assert.equal(await title('Close search'), null);
+    const icon = (name: string) => main.getByRole('button', { name, exact: true });
+    assert.equal(await describes(icon('Close')), 'Esc');
+    assert.equal(await describes(icon('Live pane')), null);
+    await icon('Close').hover();
+    const tooltip = body.getByRole('tooltip');
+    await tooltip.filter({ hasText: 'CloseEsc' }).waitFor();
+    await icon('Close search').hover();
+    await tooltip.waitFor({ state: 'detached' });
+    await show('Tooltip');
+    // Also why a button is disabled, and by keyboard.
+    const save = main.getByRole('button', { name: 'Save', exact: true });
+    await main.getByRole('button', { name: 'Run', exact: true }).focus();
+    await page.keyboard.press('Tab');
+    assert(await hasFocus(save));
+    await tooltip.filter({ hasText: 'Nothing changed yet' }).waitFor();
+    await page.keyboard.press('Escape');
+    await tooltip.waitFor({ state: 'detached' });
+    // Text that is cut off, but not text that fits.
+    const title = 'A task with a title that is much longer than its row';
+    await main.getByText('Text that is cut off').hover();
+    await main.getByText(title).hover();
+    // Screen readers have it already, so it is hidden from them.
+    const full = body.locator('[role="tooltip"][aria-hidden="true"]').filter({ hasText: title });
+    await full.waitFor();
+    await checkContrast(body, 'a tooltip');
+    await page.mouse.move(0, 0);
+    await full.waitFor({ state: 'detached' });
+  });
+  await step('menus: arrow keys, choices, and disabled items', async () => {
+    await show('Menu');
+    const status = main.getByRole('status').first();
+    const open = async (name: string) => {
+      await main.getByRole('button', { name, exact: true }).focus();
+      await page.keyboard.press('Enter');
+      const menu = body.getByRole('menu', { name });
+      await menu.waitFor();
+      return menu;
+    };
+    const actions = await open('Task actions');
+    await focused(actions.getByRole('menuitem', { name: 'Rename' }));
+    await checkContrast(actions, 'a menu');
+    // Focus reaches a disabled item, which says why, and picks nothing.
+    await page.keyboard.press('ArrowDown');
+    await focused(actions.getByRole('menuitem', { name: 'Archive' }));
+    await page.keyboard.press('Enter');
+    assert.equal(await status.innerText(), 'Nothing picked yet');
+    await page.keyboard.press('d');
+    await focused(actions.getByRole('menuitem', { name: 'Delete' }));
+    await page.keyboard.press('Enter');
+    await actions.waitFor({ state: 'detached' });
+    assert.equal(await status.innerText(), 'Delete');
+    const view = await open('View');
+    await checkNames(body, 'a menu');
+    await checkContrast(view, 'a menu with groups');
+    const closedTasks = view.getByRole('menuitemcheckbox', { name: 'Show closed tasks' });
+    await closedTasks.click();
+    assert.equal(await closedTasks.getAttribute('aria-checked'), 'true');
+    await view.getByRole('menuitemradio', { name: 'By name' }).click();
+    await view.waitFor({ state: 'detached' });
+    const radio = (await open('View')).getByRole('menuitemradio', { name: 'By name' });
+    assert.equal(await radio.getAttribute('aria-checked'), 'true');
+    await page.keyboard.press('Escape');
+    // One longer than the window scrolls.
+    const long = await open('Long menu');
+    const fits = await long.evaluate((el) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return top >= 0 && bottom <= innerHeight && el.scrollHeight > el.clientHeight;
+    });
+    assert(fits);
+    await page.keyboard.press('Escape');
+    await long.waitFor({ state: 'detached' });
+    for (const state of ['disabled', 'loading']) {
+      const button = main.getByRole('button', { name: `Actions, ${state}` });
+      await button.click({ force: true });
+      await button.press('Enter');
+      await button.press('ArrowDown');
+      assert.equal(await body.getByRole('menu').count(), 0, state);
+    }
+  });
+  await step('selectors: names, keyboard, search, and states that keep them closed', async () => {
+    await show('Selector');
+    const field = (name: string | RegExp) => main.getByRole('combobox', { name, exact: true });
+    const picks = main.getByRole('status').filter({ hasText: 'picked' });
+    const branch = field('Base branch');
+    await branch.focus();
+    await page.keyboard.press('ArrowDown');
+    const list = body.getByRole('listbox');
+    await list.waitFor();
+    assert.equal(await body.getByRole('listbox', { name: 'Base branch' }).count(), 1);
+    await focused(list.getByRole('option', { name: 'main' }));
+    await checkContrast(list, 'options');
+    // The current one counts as a pick, too.
+    await page.keyboard.press('Enter');
+    await list.waitFor({ state: 'hidden' });
+    assert.equal(await picks.innerText(), '1 picked');
+    await focused(branch);
+    await page.keyboard.press('Enter');
+    // The list shows before it has the keyboard.
+    await focused(list.getByRole('option', { name: 'main' }));
+    await page.keyboard.press('d');
+    await focused(list.getByRole('option', { name: 'design-system' }));
+    await page.keyboard.press('Enter');
+    await list.waitFor({ state: 'hidden' });
+    assert.match(await branch.innerText(), /design-system/);
+    const repository = field('Repository');
+    await repository.click();
+    const search = body.getByRole('searchbox', { name: 'Find a repository' });
+    await focused(search);
+    await page.keyboard.type('repo-42');
+    await list.getByRole('option', { name: 'repo-41' }).waitFor({ state: 'detached' });
+    await page.keyboard.press('Enter');
+    await search.waitFor({ state: 'hidden' });
+    assert.match(await repository.innerText(), /repo-42/);
+    await repository.click();
+    await focused(search);
+    assert.equal(await search.inputValue(), '');
+    await page.keyboard.type('nothing like it');
+    await body.getByText('Nothing found').waitFor();
+    await page.keyboard.press('Escape');
+    await search.waitFor({ state: 'hidden' });
+    await field('Tags').click();
+    await body.getByText('No tags yet').waitFor();
+    await page.keyboard.press('Escape');
+    // A disabled one doesn't hold up its form.
+    const profile = field('Profile');
+    const valid = () =>
+      main.getByRole('form', { name: 'Task' }).evaluate((el) => (el as HTMLFormElement).checkValidity());
+    assert.equal(await profile.getAttribute('aria-required'), 'true');
+    assert.equal(await field('Unused profile').getAttribute('aria-required'), null);
+    assert.equal(await valid(), false);
+    await profile.click();
+    await list.getByRole('option', { name: 'main' }).click();
+    await list.waitFor({ state: 'hidden' });
+    assert.equal(await valid(), true);
+    for (const state of ['disabled', 'loading']) {
+      const selector = field(`Branch, ${state}`);
+      const before = await selector.innerText();
+      await selector.click({ force: true });
+      for (const key of ['Enter', 'ArrowDown', 'm']) await page.keyboard.press(key);
+      assert.equal(await list.filter({ visible: true }).count(), 0, state);
+      assert.equal(await selector.innerText(), before, state);
+      const tint = await selector.evaluate((el) => el.matches(':hover') && getComputedStyle(el).backgroundImage);
+      assert.equal(tint, 'none', `${state}: no tint under the mouse`);
+      assert(await hasFocus(selector), `${state} keeps focus`);
+    }
+    assert.equal(await describes(field('Branch, disabled')), 'The task runs already');
+    assert.equal(await field('Branch, invalid').getAttribute('aria-invalid'), 'true');
+  });
+  await step('text fields: names, descriptions, and errors', async () => {
+    await show('TextInput');
+    const field = (name: string) => main.getByRole('textbox', { name, exact: true });
+    const describedBy = (locator: Locator) =>
+      locator.evaluate((el) =>
+        (el.getAttribute('aria-describedby') ?? '')
+          .split(' ')
+          .map((id) => document.getElementById(id)?.textContent ?? '')
+          .join(' ')
+          .trim(),
+      );
+    assert.equal(await describedBy(field('Session name, rest')), 'Shown in the tab.');
+    assert.equal(await describedBy(field('Session name, invalid')), 'Enter a session name.');
+    assert.equal(await field('Session name, invalid').getAttribute('aria-invalid'), 'true');
+    assert.equal(await field('Session name, rest').getAttribute('aria-invalid'), null);
+    assert(await field('Session name, disabled').isDisabled());
+    const ring = (name: string) => field(name).evaluate((el) => getComputedStyle(el.parentElement!).outlineStyle);
+    assert.equal(await ring('Session name, focus'), 'solid');
+    assert.equal(await ring('Session name, rest'), 'none');
+    const search = main.getByRole('searchbox', { name: 'Search', exact: true });
+    // Its icon belongs to the field.
+    await search.locator('..').click({ position: { x: 8, y: 12 } });
+    assert(await hasFocus(search));
+    await main.getByRole('button', { name: 'Clear Search' }).click();
+    assert.equal(await search.inputValue(), '');
+    assert(await hasFocus(search));
+    assert.equal(await main.getByRole('button', { name: 'Clear Read only' }).count(), 0);
+    await main.getByRole('button', { name: 'About Host' }).click();
+    await body.getByRole('tooltip').filter({ hasText: 'reach this one' }).waitFor();
+    await page.keyboard.press('Escape');
+    await body.getByRole('tooltip').waitFor({ state: 'detached' });
+    await show('TextArea');
+    const prompt = field('Prompt');
+    const height = () => prompt.evaluate((el) => el.clientHeight);
+    const before = await height();
+    await prompt.fill('line\n'.repeat(8));
+    assert((await height()) > before);
+    // Never lower than its rows.
+    const notes = field('Notes');
+    const lines = () =>
+      notes.evaluate((el) => {
+        const { lineHeight, paddingTop, paddingBottom } = getComputedStyle(el);
+        return (el.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom)) / parseFloat(lineHeight);
+      });
+    for (const [text, count] of [
+      ['', 5],
+      ['line\n'.repeat(7) + 'line', 8],
+      ['one', 5],
+    ] as const) {
+      await notes.fill(text);
+      assert.equal(Math.round((await lines()) * 10) / 10, count, `${count} lines`);
+    }
+  });
+  await step('dialogs: names, contrast, and focus', async () => {
+    await show('Dialog');
+    for (const size of ['S', 'M', 'L', 'XL']) {
+      const opener = main.getByRole('button', { name: `Size ${size}`, exact: true });
+      await opener.click();
+      const dialog = body.getByRole('dialog', { name: `A dialog in size ${size}` });
+      await dialog.waitFor();
+      await focused(dialog.getByRole('heading'));
+      await checkNames(dialog, `dialog ${size}`);
+      await checkContrast(dialog, `dialog ${size}`);
+      const { width, full } = await dialog.evaluate((el) => {
+        const { width, height } = el.getBoundingClientRect();
+        return { width, full: width === innerWidth && height === innerHeight };
+      });
+      // The phone width is still on.
+      assert.equal(full, size.endsWith('L'), `${size} is ${width}px wide`);
+      await dialog.getByRole('button', { name: 'Done' }).click();
+      await dialog.waitFor({ state: 'detached' });
+      await focused(opener);
+    }
+    // A confirmation over a form gives the focus back to it, or closes both and gives it to the form's button.
+    const opener = main.getByRole('button', { name: 'New task', exact: true });
+    await opener.click();
+    const form = body.getByRole('dialog', { name: 'New task' });
+    const field = form.getByRole('textbox', { name: 'Name' });
+    await field.fill('Fix it');
+    const discard = body.getByRole('alertdialog', { name: 'Discard task?' });
+    for (const answer of ['Cancel', 'Discard task']) {
+      await page.keyboard.press('Escape');
+      await focused(discard.getByRole('button', { name: 'Cancel' }));
+      await discard.getByRole('button', { name: answer }).click();
+      await discard.waitFor({ state: 'detached' });
+      await focused(answer === 'Cancel' ? field : opener);
+    }
+    assert.equal(await form.count(), 0);
   });
   await step('a row opens beside its own controls, not around them', async () => {
     await show('ListRow');

@@ -1,6 +1,7 @@
 // Adapted from shadcn/ui's item; see third-party/shadcn-ui/NOTICE.
 import type { ComponentProps, MouseEvent, ReactNode } from 'react';
 import { cn } from './cn';
+import { CutOff } from './CutOff';
 
 export interface ListProps extends ComponentProps<'ul'> {
   /** Lines between the rows, as in settings. Rows that don't open are flush with the list's edges. */
@@ -41,6 +42,13 @@ export interface ListRowProps extends Omit<ComponentProps<'li'>, 'title' | 'chil
   wrap?: boolean;
 }
 
+const line = (text: ReactNode, className?: string) =>
+  typeof text === 'string' ? (
+    <CutOff className={cn('truncate', className)}>{text}</CutOff>
+  ) : (
+    <span className={className}>{text}</span>
+  );
+
 export function ListRow({
   media,
   title,
@@ -68,12 +76,8 @@ export function ListRow({
     <>
       {media != null && <span className={slot}>{media}</span>}
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className={cn(typeof title === 'string' && 'truncate')}>{title}</span>
-        {description != null && (
-          <span className={cn('type-supporting text-secondary', typeof description === 'string' && 'truncate')}>
-            {description}
-          </span>
-        )}
+        {line(title)}
+        {description != null && line(description, 'type-supporting text-secondary')}
       </span>
       {meta != null && <span className={slot}>{meta}</span>}
     </>
