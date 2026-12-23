@@ -378,11 +378,12 @@ modal, where the page is inert.
 
 ## Repeated Back in dialogs
 
-Android's Back, or an Escape the page didn't handle, reaches a dialog as a
-native `cancel` event. Chromium lets a page prevent one until there is other
-input, WebKit and Firefox two. The next closes the dialog natively although
-React still has it open: no backdrop or focus containment is left, and keys
-reach the terminal underneath.
+Android's Back or an unhandled Escape reaches a dialog as a native
+`cancel` event. An Escape handled by the app skips this path. In the tested
+Chromium, WebKit and Firefox builds, only the first native request was
+cancelable without intervening input. Without the guard, the second closed
+the dialog while React still had it open. The backdrop and focus containment
+disappeared, so typing could reach the terminal underneath.
 
 `guardModals` (`lib/modalGuard.ts`, called in `main.tsx`) covers every modal
 dialog, so none needs its own repair. On a `cancel` it can't prevent, it
@@ -408,8 +409,9 @@ request then goes to the dialog underneath or to the browser's history.
 
 `native-back-browser-test.ts` presses Back three or more times on each kind of
 dialog. To add one, hide Escape's keydown from the page so that the key makes
-the browser's request, and read the page only through CDP with
-`userGesture: false`. Playwright's `evaluate` and locators count as input,
+the browser's request. Between presses, use only CDP with `userGesture: false`
+in Chromium. In WebKit, `popup-browser-test.ts` records native events and
+reads them after the sequence. Playwright's `evaluate` and locators count as input,
 which makes the next request preventable. A synthetic `cancel` event always
 is. `Cdp.backs` queues several without a frame between them. Check `:modal`:
 `checkVisibility()` stays true for a dialog closed natively.
