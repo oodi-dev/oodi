@@ -102,6 +102,8 @@ try {
   };
 
   await step('Escape works after resizing the focused empty list', async () => {
+    // Resizing would put Clear under the mouse, and Escape closes its tooltip first.
+    await page.mouse.move(0, 0);
     await page.setViewportSize(desktop);
     await filter.fill('zzzz');
     await page.locator('[data-task-list]').focus();
