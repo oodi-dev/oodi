@@ -360,8 +360,10 @@ try {
     assert.equal(await picks.innerText(), '1 picked');
     await focused(branch);
     await page.keyboard.press('Enter');
-    await list.waitFor();
+    // The list shows before it has the keyboard.
+    await focused(list.getByRole('option', { name: 'main' }));
     await page.keyboard.press('d');
+    await focused(list.getByRole('option', { name: 'design-system' }));
     await page.keyboard.press('Enter');
     await list.waitFor({ state: 'hidden' });
     assert.match(await branch.innerText(), /design-system/);
@@ -384,6 +386,17 @@ try {
     await field('Tags').click();
     await body.getByText('No tags yet').waitFor();
     await page.keyboard.press('Escape');
+    // A disabled one doesn't hold up its form.
+    const profile = field('Profile');
+    const valid = () =>
+      main.getByRole('form', { name: 'Task' }).evaluate((el) => (el as HTMLFormElement).checkValidity());
+    assert.equal(await profile.getAttribute('aria-required'), 'true');
+    assert.equal(await field('Unused profile').getAttribute('aria-required'), null);
+    assert.equal(await valid(), false);
+    await profile.click();
+    await list.getByRole('option', { name: 'main' }).click();
+    await list.waitFor({ state: 'hidden' });
+    assert.equal(await valid(), true);
     for (const state of ['disabled', 'loading']) {
       const selector = field(`Branch, ${state}`);
       const before = await selector.innerText();
@@ -422,6 +435,7 @@ try {
     await main.getByRole('button', { name: 'Clear Search' }).click();
     assert.equal(await search.inputValue(), '');
     assert(await hasFocus(search));
+    assert.equal(await main.getByRole('button', { name: 'Clear Read only' }).count(), 0);
     await main.getByRole('button', { name: 'About Host' }).click();
     await body.getByRole('tooltip').filter({ hasText: 'reach this one' }).waitFor();
     await page.keyboard.press('Escape');
@@ -432,6 +446,21 @@ try {
     const before = await height();
     await prompt.fill('line\n'.repeat(8));
     assert((await height()) > before);
+    // Never lower than its rows.
+    const notes = field('Notes');
+    const lines = () =>
+      notes.evaluate((el) => {
+        const { lineHeight, paddingTop, paddingBottom } = getComputedStyle(el);
+        return (el.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom)) / parseFloat(lineHeight);
+      });
+    for (const [text, count] of [
+      ['', 5],
+      ['line\n'.repeat(7) + 'line', 8],
+      ['one', 5],
+    ] as const) {
+      await notes.fill(text);
+      assert.equal(Math.round((await lines()) * 10) / 10, count, `${count} lines`);
+    }
   });
   await step('dialogs: names, contrast, and focus', async () => {
     await show('Dialog');
@@ -453,6 +482,21 @@ try {
       await dialog.waitFor({ state: 'detached' });
       await focused(opener);
     }
+    // A confirmation over a form gives the focus back to it, or closes both and gives it to the form's button.
+    const opener = main.getByRole('button', { name: 'New task', exact: true });
+    await opener.click();
+    const form = body.getByRole('dialog', { name: 'New task' });
+    const field = form.getByRole('textbox', { name: 'Name' });
+    await field.fill('Fix it');
+    const discard = body.getByRole('alertdialog', { name: 'Discard task?' });
+    for (const answer of ['Cancel', 'Discard task']) {
+      await page.keyboard.press('Escape');
+      await focused(discard.getByRole('button', { name: 'Cancel' }));
+      await discard.getByRole('button', { name: answer }).click();
+      await discard.waitFor({ state: 'detached' });
+      await focused(answer === 'Cancel' ? field : opener);
+    }
+    assert.equal(await form.count(), 0);
   });
   await step('a row opens beside its own controls, not around them', async () => {
     await show('ListRow');

@@ -20,6 +20,7 @@ export default function Selectors() {
   const [branch, setBranch] = useState('main');
   const [model, setModel] = useState<string | null>(null);
   const [repo, setRepo] = useState('repo-1');
+  const [profile, setProfile] = useState<string | null>(null);
   const [picks, setPicks] = useState(0);
   return (
     <>
@@ -59,6 +60,11 @@ export default function Selectors() {
           onChange={setBranch}
         />
       </div>
+      <Heading level={3}>Required in a form</Heading>
+      <form aria-label="Task" className="grid gap-4 sm:grid-cols-2">
+        <Selector label="Profile" required options={BRANCHES} value={profile} onChange={setProfile} />
+        <Selector label="Unused profile" required disabled options={BRANCHES} value={null} onChange={() => {}} />
+      </form>
       <States>
         {(state) => (
           <Selector

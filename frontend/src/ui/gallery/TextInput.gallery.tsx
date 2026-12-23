@@ -48,6 +48,7 @@ export default function TextInputs() {
         />
         <TextInput label="Small" size="sm" value={name} onChange={setName} />
         <TextInput label="Large" size="lg" value={name} onChange={setName} />
+        <TextInput label="Read only" readOnly clearable value={name} onChange={setName} />
       </div>
     </>
   );

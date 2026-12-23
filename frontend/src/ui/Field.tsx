@@ -2,7 +2,15 @@
 import { Field as Base } from '@base-ui/react/field';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { X } from 'lucide-react';
-import { useRef, type ChangeEvent, type ComponentProps, type MouseEvent, type ReactNode, type Ref } from 'react';
+import {
+  useRef,
+  type ChangeEvent,
+  type ComponentProps,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { IconButton } from './Button';
 import { cn } from './cn';
 import { InfoTip } from './InfoTip';
@@ -159,7 +167,7 @@ export function TextInput(props: TextInputProps) {
           data-autofocus={autoFocus || undefined}
           className={cn(input, mono ? 'type-code' : 'type-body')}
         />
-        {clearable && value && !disabled && (
+        {clearable && value && !disabled && !native.readOnly && (
           <IconButton
             size="sm"
             icon={<X />}
@@ -191,7 +199,7 @@ export function TextArea(props: TextAreaProps) {
     <Field {...field}>
       <span className={cn(control({ size, disabled }), box, 'px-0')} onMouseDown={focusInput}>
         <Base.Control
-          render={<textarea rows={rows} {...native} ref={ref} />}
+          render={<textarea rows={rows} {...native} ref={ref} style={{ '--rows': rows } as CSSProperties} />}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           required={field.required}
@@ -202,7 +210,7 @@ export function TextArea(props: TextAreaProps) {
             input,
             'resize-y px-2 py-1.5',
             mono ? 'type-code' : 'type-body',
-            grow && 'field-sizing-content resize-none',
+            grow && 'field-sizing-content min-h-[calc(var(--rows)*1lh+--spacing(3))] resize-none',
           )}
         />
       </span>

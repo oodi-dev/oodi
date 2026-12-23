@@ -136,6 +136,8 @@ export function Selector<T extends string>({
       // Typing on the closed field picks too.
       onValueChange={(next) => next !== null && !inactive && onChange(next)}
       modal={false}
+      // As with a native control, a disabled one isn't.
+      required={field.required && !disabled}
     >
       <Tooltip content={disabled ? disabledReason : undefined}>{trigger}</Tooltip>
       <Base.Portal {...popup.portal}>
