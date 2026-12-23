@@ -59,14 +59,39 @@ test('equivalent file paths share timings without changing the path to execute',
   expect(parseTimings('ok ./a.ts (7s)', timings)).toEqual({ 'a.ts': 7, 'b.ts': 60 });
 });
 
+/** The files the justfile's recipes run on browser stacks. */
+function stackFiles(justfile: string) {
+  const listed = /^browser_tests := "(.*)"$/m.exec(justfile)?.[1] ?? '';
+  const files = new Set<string>();
+  for (const line of justfile.split('\n')) {
+    // Only recipe bodies are indented.
+    if (!/^\s/.test(line)) continue;
+    const code = line.replace(/(^|\s)#.*$/, '').replace('{{browser_tests}}', listed);
+    for (const command of code.split(/&&|\|\||;/)) {
+      const args = /^\s*@?(?:\w+=\S*\s+)*(?:bun browser-test-stack\.ts|just test-browser-files)\s(.*)$/.exec(command)?.[1];
+      for (const file of args?.match(/[\w-]+\.ts\b/g) ?? []) files.add(file);
+    }
+  }
+  return files;
+}
+
+test('only what recipes run on a stack counts as run', () => {
+  const run = 'cd frontend && bun browser-test-stack.ts';
+  const justfile = (line: string) => `browser_tests := "a.ts b.ts"\n\ntest:\n    ${line}\n`;
+  expect([...stackFiles(justfile(`${run} --jobs 2 fish.ts nvim.ts`))]).toEqual(['fish.ts', 'nvim.ts']);
+  expect([...stackFiles(justfile('just test-browser-files {{args}} {{browser_tests}}'))]).toEqual(['a.ts', 'b.ts']);
+  for (const line of [`# ${run} fish.ts`, `${run} # fish.ts`, 'bun fish.ts', 'echo bun browser-test-stack.ts fish.ts'])
+    expect([...stackFiles(justfile(line))]).toEqual([]);
+});
+
 test('every browser test runs from the justfile, and those of `test-browser` have a timing', () => {
   const justfile = readFileSync(path.join(import.meta.dir, '../justfile'), 'utf8');
   const listed = /^browser_tests := "(.*)"$/m.exec(justfile)![1].split(' ').sort();
   expect(new Set(listed).size).toBe(listed.length);
   // Estimate a new file's seconds in browser-test-timings.json, and remove a deleted one's.
   expect(Object.keys(timings).sort()).toEqual(listed);
-  const recipes = new Set(justfile.match(/[\w-]+\.ts\b/g));
+  const run = stackFiles(justfile);
   const files = readdirSync(import.meta.dir).filter((file) => file.endsWith('-browser-test.ts'));
-  expect(files.filter((file) => !recipes.has(file))).toEqual([]);
+  expect(files.filter((file) => !run.has(file))).toEqual([]);
   expect(listed.filter((file) => !existsSync(path.join(import.meta.dir, file)))).toEqual([]);
 });
