@@ -11,6 +11,7 @@ import {
   type Locator,
   type Page,
 } from 'playwright';
+import { passLine } from './browser-test-output';
 import type { ProviderChange } from './test-sso-provider';
 
 /** The backend under test, for running its CLI or another server. */
@@ -56,6 +57,14 @@ export async function mcpClient(url: string, auth: Record<string, string>) {
       return JSON.parse(result.content[0].text);
     },
   };
+}
+
+/** Signs `page` in with the stack's token at `url`, where it stays. */
+export async function signIn(page: Page, url: string) {
+  await page.goto(url);
+  await page.getByLabel('Access token').fill(process.env.OODI_AUTH_TOKEN!);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('#access-token'));
 }
 
 /**
@@ -247,7 +256,7 @@ export const focusName = (page: Page) =>
     return el ? `${el.tagName} ${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40) ?? ''}` : 'none';
   });
 
-/** Tabs to `locator`, forward or back, settling after each key; fails after `max` presses. */
+/** Tabs to `locator`, forward or back, where focus stays once settled; fails after `max` presses. */
 export async function tabToIn(
   page: Page,
   locator: Locator,
@@ -255,9 +264,13 @@ export async function tabToIn(
   { back = false, max = 80 }: { back?: boolean; max?: number } = {},
 ) {
   for (let i = 0; i < max; i++) {
-    if (await hasFocus(locator)) return;
+    // React commits what a focus shows before this reads it.
+    if (await hasFocus(locator)) {
+      await settled(page);
+      assert(await hasFocus(locator), `focus left ${what} for ${await focusName(page)}`);
+      return;
+    }
     await page.keyboard.press(back ? 'Shift+Tab' : 'Tab');
-    await settled(page);
   }
   throw new Error(`Tab never reached ${what}`);
 }
@@ -444,14 +457,28 @@ export async function launchBrowser(type: BrowserType = chromium, options: Launc
 }
 
 /**
- * Run one named step: prints `STEP <name>` before and `PASS <name>` after,
- * so the stack names it when it fails.
+ * Run one named step: prints `STEP <name>` before and `PASS <name>` with its
+ * duration after, so the stack names it when it fails.
  */
 export async function step<T>(name: string, run: () => Promise<T> | T): Promise<T> {
   console.log(`STEP ${name}`);
+  const startedAt = performance.now();
   const value = await run();
-  console.log(`PASS ${name}`);
+  console.log(passLine(name, performance.now() - startedAt));
   return value;
+}
+
+let ongoing: { name: string; startedAt: number } | undefined;
+
+/**
+ * `step` for statements that share variables with the rest of the file: ends
+ * the last section and starts `name`, or with none only ends it. A failure
+ * leaves its section without a `PASS`.
+ */
+export function section(name?: string) {
+  if (ongoing) console.log(passLine(ongoing.name, performance.now() - ongoing.startedAt));
+  ongoing = name === undefined ? undefined : { name, startedAt: performance.now() };
+  if (name !== undefined) console.log(`STEP ${name}`);
 }
 
 /** A team member a `// browser-test-stack: team` stack seeded. */

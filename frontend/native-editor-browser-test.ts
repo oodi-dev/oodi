@@ -13,8 +13,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { BrowserContext, Page } from 'playwright';
-import { launchBrowser, poll, waitForAsync, writeConfig, dismissNotifications } from './browser-test-utils';
+import type { BrowserContext, Locator, Page } from 'playwright';
+import { dismissNotifications, launchBrowser, poll, signIn, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -48,11 +48,7 @@ async function openPage(setup?: (context: BrowserContext) => Promise<void>): Pro
   const page = await context.newPage();
   page.on('pageerror', (error) => console.error('page error:', error.message));
   page.on('request', (request) => requested.push(request.url()));
-  await page.goto(url);
-  await page.getByLabel('Access token').fill(token!);
-  await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await page.waitForFunction(() => !document.querySelector('#access-token'));
-  await page.goto(`${url}/s/${encodeURIComponent(session.name)}`);
+  await signIn(page, `${url}/s/${encodeURIComponent(session.name)}`);
   await waitForAsync(page, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     return useStore.getState().controlConnectionState === 'connected';
@@ -465,11 +461,12 @@ try {
   console.log('PASS Ctrl-N/P and Ctrl-J/K move through quick open results');
 
   // A file created after the first search shows up for the query typed once
-  // the stale index (over 5 s old) is listed again.
+  // the stale index (over 0.5 s old in this stack) is listed again.
   const late = join(dir, 'late-arrival.txt');
   writeFileSync(late, 'late\n');
-  // delay: the index goes stale only after 5 s.
-  await page.waitForTimeout(5500);
+  // delay: the index goes stale only after 0.5 s, or four times what listing it took.
+  // Long enough for a listing of 0.6 s on a busy machine.
+  await page.waitForTimeout(2500);
   await page.keyboard.press('ControlOrMeta+p');
   await goToFile.waitFor();
   await page.keyboard.type('latearr');
@@ -709,6 +706,14 @@ try {
         { id: paneId, line, word },
       );
 
+    /** CodeMirror keeps a new tooltip far off screen until it has measured it. */
+    const placed = async (tooltip: Locator) => {
+      await tooltip.waitFor();
+      await poll(() => tooltip.evaluate((el) => el.getBoundingClientRect().top > -5000), {
+        message: 'the tooltip was never placed',
+      });
+    };
+
     // Typing is synced: a new "bad" gets its own error.
     const thing = (await wordRect(1, 'thing'))!;
     await page.mouse.click(thing.x, thing.y);
@@ -729,6 +734,7 @@ try {
     // paragraphs a line apart, not three.
     const info = page.locator('.cm-completionInfo');
     await info.getByText('Completion paragraph 0.').waitFor();
+    await placed(info);
     const infoBox = await info.evaluate((el) => {
       el.scrollTop = 100;
       const [first, second] = Array.from(el.querySelectorAll('p'), (p) => p.getBoundingClientRect());
@@ -792,7 +798,7 @@ try {
     const use = (await wordRect(1, 'use'))!;
     await page.mouse.move(use.x, use.y);
     const longHover = page.locator('.cm-tooltip', { hasText: 'Long hover paragraph 0.' });
-    await longHover.waitFor();
+    await placed(longHover);
     const longBox = await longHover.evaluate((el) => {
       el.scrollTop = 100;
       const r = el.getBoundingClientRect();

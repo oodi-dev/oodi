@@ -1,11 +1,16 @@
+/** A visible epic planner’s chat keeps a reader’s line, or keeps following, as the window or its pane changes size. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { Browser, Page } from 'playwright';
+import { chromium, webkit, type Browser, type Page } from 'playwright';
 import type { EpicView, Workspace } from './src/generated/protocol';
-import { poll, settled, step, waitForAsync } from './browser-test-utils';
+import { launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
+
+const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+const token = process.env.OODI_AUTH_TOKEN;
+assert(token, 'OODI_AUTH_TOKEN is required');
 
 type Size = [width: number, height: number];
 /** Where a line of text is, and the scrollers around it. `line` is its offset from the top of the transcript. */
@@ -94,7 +99,7 @@ const TRIALS: Trial[] = [
 ];
 
 /** An idle chat planner in an epic with enough drafts to scroll its details. */
-export async function startPlanner(url: string, token: string) {
+async function startPlanner(url: string, token: string) {
   const repo = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-resize-test-')));
   const git = (...args: string[]) =>
     execFileSync('git', ['-C', repo, ...args], {
@@ -131,7 +136,7 @@ export async function startPlanner(url: string, token: string) {
 }
 
 /** A planner chat that stays on screen while the window changes size. */
-export async function checkVisibleResize(
+async function checkVisibleResize(
   browser: Browser,
   engine: string,
   url: string,
@@ -811,4 +816,17 @@ export async function checkVisibleResize(
   // The same scroller throughout.
   assert(await scroller.evaluate((el, original) => el === original, original));
   await page.close();
+}
+
+const planner = await startPlanner(url, token);
+for (const type of [chromium, webkit]) {
+  const browser = await launchBrowser(type);
+  try {
+    // Two pages of the same chat, whose synthetic text stays in each.
+    await Promise.all(
+      [false, true].map((reduced) => checkVisibleResize(browser, type.name(), url, token, planner, reduced)),
+    );
+  } finally {
+    await browser.close();
+  }
 }

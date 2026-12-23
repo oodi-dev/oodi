@@ -53,21 +53,25 @@ const CHECKS_GRACE: u64 = 300;
 const RESOLUTIONS: usize = 3;
 
 fn timer_speed() -> u32 {
-    static SPEED: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| {
-        if cfg!(all(debug_assertions, not(test)))
-            && std::env::var("OODI_TEST_FAST_TASKS").as_deref() == Ok("1")
-        {
-            15
-        } else {
-            1
-        }
-    });
-    *SPEED
+    if crate::test_timers::fast_tasks() {
+        15
+    } else {
+        1
+    }
 }
 
 // Persisted timestamps have whole-second precision. Keep every grace period positive.
 fn scaled_secs(delay: u64) -> u64 {
     delay.div_ceil(u64::from(timer_speed()))
+}
+
+/// `SETTLE`, whose scaled 4 seconds browser tests would wait out on every push.
+fn settle() -> u64 {
+    if crate::test_timers::fast() {
+        1
+    } else {
+        scaled_secs(SETTLE)
+    }
 }
 
 async fn flush(state: &AppState) {
@@ -1424,7 +1428,7 @@ fn judge_checks(task: &Task, pr: &TaskPr, head_since: u64, fix_limit: u32, now: 
         // Checks may not have started on a new commit yet.
         None if now < pushed_at.max(head_since) + scaled_secs(CHECKS_GRACE) => Checks::Pending,
         // More checks may yet start.
-        Some(ChecksStatus::Success) if now < pushed_at.max(head_since) + scaled_secs(SETTLE) => {
+        Some(ChecksStatus::Success) if now < pushed_at.max(head_since) + settle() => {
             Checks::Pending
         }
         None | Some(ChecksStatus::Success) => Checks::Passed,

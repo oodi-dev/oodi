@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { pageHints, command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, launchBrowser, poll, pressKey, settled, step, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, launchBrowser, pageHints, poll, pressKey, section, settled, step, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -225,6 +225,7 @@ try {
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Shift+T');
   await closeToView(/\/tasks$/);
+  section('opening the pages and a new task with review stages');
   // The palette runs it too, over another page.
   await page.locator('a[data-nav-page="usage"]').click();
   await page.waitForURL(/\/usage$/);
@@ -343,6 +344,7 @@ try {
   await page.locator('[data-task-row="1"]').waitFor();
   await page.locator('[data-task-detail="1"]').getByText('Accept edits', { exact: true }).waitFor();
 
+  section("the waiting reviewer's terminal in the task's detail");
   // The implementer is done once the first reviewer starts, which then waits.
   await waitForFile(path.join(agents, 'reviewer-pane'));
   const reviewer = readFileSync(path.join(agents, 'reviewer-pane'), 'utf8').trim();
@@ -542,6 +544,7 @@ try {
   await tip.waitFor({ state: 'hidden' });
   assert(await detail.isVisible(), 'Escape on a pinned tip closed the pages');
   await page.locator('[data-task-group="attention"] [data-task-row="1"]').waitFor();
+  section('counts on the rail and in Needs you');
   // On the rail, the count rides in the item's name.
   await page.locator('a[data-nav-page="needs-you"][aria-label="Needs you, 1"]').waitFor();
   // And in a badge on its icon, not clipped to the icon's width.
@@ -695,6 +698,7 @@ try {
   await requestBadge.waitFor();
   assert.equal(await railCount.innerText(), '1');
   assert.match(page.url(), /\/needs-you\/1$/);
+  section('Open window and task notifications');
   // Tasks returns to what it showed.
   await page.locator('a[data-nav-page="tasks"]').click();
   await page.waitForURL(tasksUrl);
@@ -780,6 +784,7 @@ try {
       timeout: 15_000,
     });
 
+  section('adding and removing stages');
   // While the first review waits, a stage is added after the others, and one that hasn't started removed.
   type Stage = { reviewer: { cli: string } | null; fixer: string };
   const stagesOf = async () => ((await tasks(page)).find((t) => t.id === 1) as unknown as { stages: Stage[] }).stages;
@@ -884,6 +889,7 @@ try {
   await requestBadge.waitFor();
   await agentBox.getByText('Which greeting?').waitFor();
 
+  section('findings, reports and the finished task');
   // Answered: the review goes on, its findings go to the implementer, then the second stage.
   rmSync(path.join(agents, 'ask'));
   await waitForAsync(
@@ -981,6 +987,7 @@ try {
     assert.match(time, /^(\d+s|\d+m \d+s)$/);
   }
   assert.equal(await detail.locator('[data-task-step] [data-task-time]').count(), 5);
+  section("steps' times, models and usage");
   // Without a pull request, it waits for the user, with nothing after its steps.
   await page.locator('[data-task-group="cleanup"] [data-task-row="1"]').waitFor();
   assert.equal(await detail.locator('[data-task-step="checks"], [data-task-step="merge"]').count(), 0);
@@ -1022,6 +1029,7 @@ try {
   );
   assert(usage.steps.every((step) => step.waits.every((wait) => wait.until !== null)));
 
+  section('timelines of a task and of a day');
   // The task's timeline: a segment per step, the reviewer's wait over its step, and a click goes to the step.
   const ownRow = detail.locator('[data-task-timeline="1"]');
   assert.equal(
@@ -1034,7 +1042,7 @@ try {
   const waitTip = await waitBar.evaluate(
     (el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent ?? '',
   );
-  assert.match(waitTip, /^\d+s, from /);
+  assert.match(waitTip, /^(\d+s|\d+m \d+s), from /);
   // The wait is the widest segment: the fake agents are quick.
   await ownRow.locator('[data-timeline-track] [data-timeline-segment="waiting"]').click();
   await waitForAsync(page, async () => document.activeElement?.getAttribute('data-task-step-index') === '1');
@@ -1091,6 +1099,7 @@ try {
   );
   assert.equal(await page.getByText(/without reporting|isn't running/).count(), 0, 'only the question needed the user');
 
+  section("the agents' branch, flags and prompts");
   // The implementer couldn't create tasks through any of the server's entry points.
   for (const attempt of ['create-cli', 'create-curl', 'create-mcp', 'create-ws']) {
     assert.match(readFileSync(path.join(agents, attempt), 'utf8'), /belongs to task T1/);
@@ -1251,6 +1260,7 @@ try {
   assert.equal(await changes.count(), 0);
   console.log('PASS branch changes from a task');
 
+  section('cleanup');
   // Cleaning up removes the worktree and its window, keeping the branch, and
   // first lists the programs left in the worktree, which it stops.
   const preview = 'sleep 600; echo preview';
@@ -1333,6 +1343,7 @@ try {
   });
   assert.deepEqual(windows, []);
 
+  section('a task on a phone');
   // On a phone, the list and a task each take the full width; actions work there.
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await phone.goto(`${url}/s/0`);
@@ -1424,6 +1435,7 @@ try {
   const collapsed = (what: string) => showsLines(3, what);
   await collapsed('the description did not collapse');
 
+  section('planning first');
   // Planning first: the plan is reviewed, revised by the planner, and implemented in its session.
   const claudeCalls = () => readdirSync(agents).filter((file) => /^claude-.*\.args$/.test(file)).length;
   const claudeBefore = claudeCalls();
@@ -1491,6 +1503,7 @@ try {
     ['plan', 'plan_review', 'revise', 'implement'],
   );
   assert.equal(plannedTask.steps[3].changes_from, git('rev-parse', 'main'));
+  section('stages of a planned task and keys in its terminal');
   // Steps are grouped by stage, with the revised plan; the timeline's legend names roles too.
   for (const text of ['Planning', 'Implementation', 'Review plan', 'Revise plan']) {
     await planned.locator('[data-task-stage]').getByText(text, { exact: true }).waitFor();
@@ -1558,6 +1571,7 @@ try {
   assert.match(page.url(), /\/tasks\/3$/);
   await page.locator('[data-task-row="3"]').click();
 
+  section('profiles');
   // Profiles: saved with the CLI, applied and saved again in the form, deleted there.
   const chatProfile = cli(['profile', 'save', 'OpenCode chat', '--interface=chat', '--implementer=opencode,effort=high']);
   assert.equal(chatProfile.status, 0, chatProfile.stderr);
@@ -1638,6 +1652,7 @@ try {
   assert.notEqual(missing.status, 0);
   assert.match(missing.stderr, /No task profile/);
 
+  section('drafts');
   // Drafts: saved and listed, but nothing runs until started; amended from the CLI and the form.
   const drafted = cli(['create', 'Draft hello', 'Draft body.\nIts second line.', '--profile', ' Quick ', '--draft']);
   assert.equal(drafted.status, 0, drafted.stderr);
@@ -1767,6 +1782,7 @@ try {
   await page.locator(`[data-task-detail="${draftId}"]`).getByRole('button', { name: 'Retry' }).waitFor();
   assert.equal(cli(['cancel', draftId]).status, 0);
 
+  section('dependencies');
   // Dependencies: a task started after a draft waits, blocked, and deleting the draft cancels it.
   const upstreamCreated = cli(['create', 'Upstream', 'First.', '--repo', './missing-upstream', '--draft']);
   assert.equal(upstreamCreated.status, 0, upstreamCreated.stderr);
@@ -1924,6 +1940,7 @@ try {
     assert.equal(cli(['delete', String(id)]).status, 0);
   }
 
+  section('finished tasks 20 at a time');
   // The list renders finished tasks 20 at a time, more as it scrolls or on Show more.
   const holdCreated = cli(['create', 'Hold', 'Held.', '--repo', './missing-hold', '--draft']);
   assert.equal(holdCreated.status, 0, holdCreated.stderr);
@@ -1937,13 +1954,36 @@ try {
     });
     return (await response.json()).id as number;
   });
-  const manyIds: number[] = [];
-  for (let i = 0; i < 45; i++) {
-    const made = cli(['create', `Finished ${i}`, 'Done.', '--repo', './missing-many', '--after', hold, '--epic', String(manyEpic)]);
-    assert.equal(made.status, 0, made.stderr);
-    manyIds.push(Number(made.stdout.trim()));
-  }
-  assert.equal(cli(['delete', hold]).status, 0);
+  const post = async (route: string, data: object) => {
+    const response = await page.request.post(`${url}${route}`, { headers, data });
+    assert(response.ok(), `${route}: ${await response.text()}`);
+    return response;
+  };
+  // An open page renders every change of a burst, which takes a busy machine many seconds.
+  const whileAway = async <T>(change: () => Promise<T>) => {
+    await page.goto('about:blank');
+    const result = await change();
+    await page.goto(`${url}/tasks`);
+    await settled(page);
+    return result;
+  };
+  const manyIds = await whileAway(async () => {
+    const made = await Promise.all(
+      Array.from({ length: 45 }, async (_, i) => {
+        const response = await post('/api/tasks', {
+          title: `Finished ${i}`,
+          body: 'Done.',
+          repo: path.join(parent, 'missing-many'),
+          implementer: { cli: 'claude', model: null, effort: null },
+          dependencies: [{ task: Number(hold) }],
+          epic: manyEpic,
+        });
+        return (await response.json()).id as number;
+      }),
+    );
+    assert.equal(cli(['delete', hold]).status, 0);
+    return made.sort((a, b) => a - b);
+  });
   await until(
     async () => (await tasks(page)).filter((t) => manyIds.includes(t.id) && t.phase === 'canceled').length === 45,
     'the held tasks were never canceled',
@@ -2037,8 +2077,9 @@ try {
   // A selected task past the limit is rendered.
   await openTasks(`/tasks/${manyIds[0]}`);
   await finishedGroup.locator(`[data-task-row="${manyIds[0]}"]`).waitFor();
-  for (const id of manyIds) assert.equal(cli(['delete', String(id)]).status, 0);
+  await whileAway(() => Promise.all(manyIds.map((id) => post(`/api/tasks/${id}/action`, { type: 'delete' }))));
 
+  section('a reviewer that may be asking');
   // A reviewer that may be asking something: dismissed until it works again, from any tab.
   writeFileSync(path.join(agents, 'stall'), '');
   const stallCreated = cli(
@@ -2082,6 +2123,7 @@ try {
   assert.equal(cli(['nudge', stallId]).status, 0);
   await until(() => stallTask().phase === 'ready', 'the reminded reviewer never reported');
 
+  section('agents as chats');
   // Agents as chats: the self review is a prompt to the implementer's chat, with the task's approval mode.
   // Its agent asks before each report, which oodi approves by itself.
   const chatCreated = cli(
@@ -2171,9 +2213,10 @@ try {
   await chatPanel.getByRole('button', { name: 'Show the chat' }).click();
   await chatAgent.locator(`[data-chat-pane="${implemented.pane_id}"]`).waitFor();
 
+  section('a chat step on a usage limit');
   // A chat step that hits a usage limit waits for its reset, not for the user, and goes on.
   writeFileSync(path.join(agents, 'limit'), '');
-  const limitCreated = cli(['create', 'Limited', '--repo', repo, '--interface', 'chat', '--review', 'self'], 'Hi.');
+  const limitCreated = cli(['create', 'Limited', '--repo', repo, '--interface', 'chat', '--review', 'self', '--draft'], 'Hi.');
   assert.equal(limitCreated.status, 0, limitCreated.stderr);
   const limitId = limitCreated.stdout.trim();
   type LimitedTask = Task & {
@@ -2183,6 +2226,9 @@ try {
   const showLimited = () => JSON.parse(cli(['show', limitId]).stdout) as LimitedTask;
   await openTasks(`/tasks/${limitId}`);
   const limitDetail = page.locator(`[data-task-detail="${limitId}"]`);
+  await limitDetail.waitFor();
+  // The limit resets after seconds, so start only once the page shows the task.
+  assert.equal(cli(['start', limitId]).status, 0);
   // The status line, besides the chat's own banner.
   await limitDetail
     .locator('span')
@@ -2211,6 +2257,7 @@ try {
   );
   assert(!existsSync(path.join(agents, 'limit')));
 
+  section("the Tasks page's keys");
   // Keyboard alone: the Tasks page's keys act on the selected task as its state allows, and the footer says which.
   {
     const press = (key: string) => pressKey(page, key);
@@ -2743,6 +2790,7 @@ try {
   assert(!existsSync(ready.worktree));
 
   assert.deepEqual(errors, []);
+  section();
 } finally {
   await browser.close();
   rmSync(parent, { recursive: true, force: true });

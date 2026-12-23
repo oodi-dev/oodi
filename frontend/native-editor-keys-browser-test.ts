@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
-import { launchBrowser, poll, settled, waitForAsync, writeConfig } from './browser-test-utils';
+import { launchBrowser, poll, settled, signIn, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -75,11 +75,7 @@ const configured = (page: Page, vim: boolean, keys?: string) =>
 try {
   const page = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage();
   page.on('pageerror', (error) => console.error('page error:', error.message));
-  await page.goto(url);
-  await page.getByLabel('Access token').fill(token);
-  await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await page.waitForFunction(() => !document.querySelector('#access-token'));
-  await page.goto(`${url}/s/${encodeURIComponent(session.name)}`);
+  await signIn(page, `${url}/s/${encodeURIComponent(session.name)}`);
   const paneId: string = await waitForAsync(
     page,
     async (id) => {

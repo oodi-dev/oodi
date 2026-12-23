@@ -110,7 +110,7 @@ pub fn statuses() -> Vec<ForgeStatus> {
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
         let mut poller = Poller::default();
-        let mut tick = tokio::time::interval(TICK);
+        let mut tick = tokio::time::interval(crate::test_timers::delay(TICK, 500));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
@@ -324,7 +324,12 @@ impl Poller {
                         .pending_since
                         .is_some_and(|since| now.duration_since(since) < PENDING_FAST_FOR)
                         || entry.fast_until.is_some_and(|until| now < until);
-                    entry.next_poll = now + if fast { POLL_FAST } else { POLL };
+                    entry.next_poll = now
+                        + if fast {
+                            crate::test_timers::delay(POLL_FAST, 1500)
+                        } else {
+                            POLL
+                        };
                     entry.status = Some(ForgeStatus {
                         forge: repo.forge,
                         repo_id: key.0.clone(),

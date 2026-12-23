@@ -69,8 +69,8 @@ const expectFocus = (page: Page, want: string) =>
   poll(async () => (await focused(page)) === want, { timeout: 3000, message: `focus never reached ${want}` });
 
 /** Its center takes a press, all of it is on screen, and none of its text is cut. */
-async function expectPressable(target: Locator, what: string, scroll = false) {
-  const problem = await target.evaluate((el, scroll) => {
+const pressProblems = (els: Element[], scroll: boolean) =>
+  els.map((el) => {
     if (scroll) el.scrollIntoView({ block: 'nearest' });
     const box = el.getBoundingClientRect();
     if (box.left < 0 || box.top < 0 || box.right > innerWidth + 0.5 || box.bottom > innerHeight + 0.5)
@@ -88,8 +88,22 @@ async function expectPressable(target: Locator, what: string, scroll = false) {
     const line = el.getClientRects()[0];
     const hit = document.elementFromPoint(line.left + line.width / 2, line.top + line.height / 2);
     return el.contains(hit) ? '' : `covered by ${hit?.outerHTML.slice(0, 120)}`;
-  }, scroll);
-  assert.equal(problem, '', `${what}: ${problem}`);
+  });
+async function expectPressable(target: Locator, what: string, scroll = false) {
+  await target.waitFor({ state: 'attached' });
+  const problems = await target.evaluateAll(pressProblems, scroll);
+  assert.deepEqual(problems, [''], `${what}: ${problems}`);
+}
+/** `expectPressable` for the row of every section at once. */
+async function expectSectionsPressable(settings: Locator, what: string, scroll = false) {
+  const rows = settings
+    .locator('[data-tab-strip]')
+    .getByRole('button', { name: new RegExp(`^(${SECTIONS.join('|')})$`) });
+  const named = await Promise.all(SECTIONS.map((name) => settingsSection(settings, name).count()));
+  assert.deepEqual(named, SECTIONS.map(() => 1), `${what}: one button by each name, not ${named}`);
+  const problems = await rows.evaluateAll(pressProblems, scroll);
+  assert.deepEqual(problems, SECTIONS.map(() => ''), `${what}: ${problems}`);
+  return rows;
 }
 /**
  * The same after scrolling to it, for what a short screen can't fit. In one
@@ -120,8 +134,7 @@ try {
       await page.setViewportSize({ width, height });
       await settled(page);
       assert.deepEqual(await settings.locator('[data-tab-value]').allInnerTexts(), SECTIONS);
-      for (const name of SECTIONS)
-        await expectPressable(settingsSection(settings, name), `${name} at ${width}×${height}`);
+      await expectSectionsPressable(settings, `sections at ${width}×${height}`);
       assert.equal(await shown(), 'General');
     }
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -347,11 +360,9 @@ try {
       [844, 390],
     ]) {
       await resize(width, height);
-      for (const name of SECTIONS) {
-        const row = settingsSection(form, name);
-        await expectReachable(row, `${name} at ${width}×${height}`);
-        assert((await row.boundingBox())!.height >= 44);
-      }
+      const rows = await expectSectionsPressable(form, `sections at ${width}×${height}`, true);
+      const heights = await rows.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+      assert(Math.min(...heights) >= 44, `${heights}`);
     }
     await settingsSection(form, 'Members').tap();
     await expectFocus(phone, 'H2:Members');

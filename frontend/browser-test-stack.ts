@@ -34,8 +34,8 @@
  * backend instead of Vite, builds this worktree's UI for `OODI_TEST_ASSETS`.
  *
  * Usage: bun browser-test-stack.ts [--jobs N] [--shard I/N] [--repeat N] [--fresh-backend] <test.ts>...
- * `--jobs` runs that many files at once (default `OODI_TEST_JOBS`, else 1 in
- * CI and up to 4 by core count elsewhere), printing each file's output when it
+ * `--jobs` runs that many files at once (default `OODI_TEST_JOBS`, which
+ * `ci.yml` sets, else 1 in CI and up to 4 by core count elsewhere), printing each file's output when it
  * ends. `--repeat N` runs each file N times, each on a fresh stack, and prints
  * per-file pass counts. `--shard I/N` balances estimated durations across N
  * shards, spreading each file's repeats across them. The backend comes from
@@ -48,9 +48,9 @@
  *
  * Tests' browsers (`launchBrowser` in `browser-test-utils.ts`) record a
  * Playwright trace per context into the stack's `traces` dir, kept with the
- * stack logs when the file fails. A failure names the step that failed: the
- * last `STEP <name>` (`step()`) without its `PASS <name>`, else the step after
- * the last `PASS <name>`.
+ * stack logs when the file fails. A failure names the steps left open: each
+ * `STEP <name>` (`step()`) without its `PASS <name> (<seconds>s)`, else the
+ * step after the last `PASS`.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
@@ -72,6 +72,7 @@ import { acquireBackend, Interrupted, type Backend } from './browser-test-backen
 import { baseEnv, claimed, claimPort, makeXdg, probePort } from './browser-stack-env';
 import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
+import { failedStep } from './browser-test-output';
 import { shardRuns, type Run } from './browser-test-shards';
 import { startProvider } from './test-sso-provider';
 
@@ -476,6 +477,7 @@ async function withPorts(
           // Never ask GitHub for releases; tests fake update status.
           OODI_NO_UPDATE_CHECK: '1',
           OODI_TEST_FAST_TASKS: '1',
+          OODI_TEST_FAST_TIMERS: '1',
           ...(team === 'sso checks' ? { OODI_TEST_FAST_SSO_CHECKS: '1' } : {}),
           // A chat paused on a usage limit resumes a second after the reset.
           OODI_LIMIT_RESUME_DELAY: '1',
@@ -604,32 +606,6 @@ function buildUi() {
 type Result = { file: string; run: number; ok: boolean; step?: string };
 const results: Result[] = [];
 
-/** Where a failed test's output says it stopped: its step, and its line in the test file. */
-function failedStep(test: string, output: string) {
-  const where = whereStep(output);
-  const file = path.basename(test);
-  const escaped = file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const line = new RegExp(`at (?:.*[/\\\\])?${escaped}:(\\d+)`).exec(output)?.[1];
-  return line ? `${where} (${file}:${line})` : where;
-}
-
-function whereStep(output: string) {
-  let current: string | undefined;
-  let passed: string | undefined;
-  for (const line of output.split('\n')) {
-    const match = /^(STEP|PASS) (.+)$/.exec(line.trimEnd());
-    if (!match) continue;
-    if (match[1] === 'STEP') current = match[2];
-    else {
-      passed = match[2];
-      if (current === passed) current = undefined;
-    }
-  }
-  if (current) return `at step "${current}"`;
-  if (passed) return `in the step after "${passed}"`;
-  return 'before the first PASS';
-}
-
 function label({ test, run }: Run) {
   return repeat > 1 ? `${test} (run ${run}/${repeat})` : test;
 }
@@ -712,14 +688,13 @@ async function runFile(index: number, entry: Run, retry = false): Promise<void> 
             if (streaming) out.write(chunk);
           });
         }
+        // Listened for before the exit, as the pipes can close with it.
+        const drained = Promise.all(
+          [child.stdout!, child.stderr!].map((stream) => new Promise((resolve) => stream.once('close', resolve))),
+        );
         const code = await exited(child);
-        // Drain the pipes, but not forever: a process the test left behind may hold them.
-        await Promise.race([
-          Promise.all(
-            [child.stdout!, child.stderr!].map((stream) => new Promise((resolve) => stream.once('close', resolve))),
-          ),
-          Bun.sleep(2000),
-        ]);
+        // Not forever: a process the test left behind may hold them.
+        await Promise.race([drained, Bun.sleep(2000)]);
         child.stdout!.destroy();
         child.stderr!.destroy();
         await new Promise((resolve) => file.end(resolve));

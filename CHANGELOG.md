@@ -8,6 +8,15 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- When Neovim or the browser can't start, the pane reliably says why. It could
+  say only that the connection closed
+  ([T427](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A427-speed-up-browser-ci)).
+- The Epics page no longer shows **No epics yet** for a moment while its epics
+  load
+  ([T427](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A427-speed-up-browser-ci)).
+
 ## [0.0.263] - 2026-12-23
 
 ### Added

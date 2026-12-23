@@ -7,7 +7,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
-import { launchBrowser, poll, waitForAsync } from './browser-test-utils';
+import { launchBrowser, poll, signIn, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -76,11 +76,7 @@ async function openPage(setup?: (page: Page) => Promise<void>) {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(holdReplies);
   await setup?.(page);
-  await page.goto(url);
-  await page.getByLabel('Access token').fill(token!);
-  await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await page.waitForFunction(() => !document.querySelector('#access-token'));
-  await page.goto(`${url}/s/${encodeURIComponent(session.name)}`);
+  await signIn(page, `${url}/s/${encodeURIComponent(session.name)}`);
   await waitForAsync(page, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     return useStore.getState().controlConnectionState === 'connected';

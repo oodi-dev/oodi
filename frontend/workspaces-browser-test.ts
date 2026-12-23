@@ -514,6 +514,8 @@ try {
     for (const id of ids)
       await untilWorkspace(page, id, (ws) => ws.phase === 'active' && ws.quiet_since != null, 'never quiet');
     await page.goto(`${url}/workspaces`);
+    // Stale within a second or two from here. Earlier steps check that nothing is.
+    writeConfig('[workspaces]\nstale-after-days = 0.00001\n');
     const staleGroup = page.locator('[data-workspace-group="stale"]');
     for (const id of ids) await staleGroup.locator(`[data-workspace-row="${id}"]`).waitFor({ timeout: 30_000 });
     await page.locator('[data-pages-view]').focus();

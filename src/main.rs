@@ -68,6 +68,7 @@ mod tailscale;
 mod tasks;
 mod team;
 mod telemetry;
+mod test_timers;
 mod tmux_cli;
 mod update_check;
 mod upgrade_status;

@@ -95,14 +95,19 @@ const tabOrder = async (scope: Locator, what: string) => {
     start,
   );
   assert.deepEqual(before, [], `${what}: focus starts at its first field`);
+  // React commits what a focus shows before `order` reads it, so settle once per pass, where focus must stay.
   for (let i = start + 1; i < count; i++) {
-    await press('Tab');
+    await page.keyboard.press('Tab');
     assert.equal(await order(), i, `${what}: Tab goes to control ${i}, not ${await focusName()}`);
   }
+  await settled(page);
+  assert.equal(await order(), count - 1, `${what}: focus stays on the last control, not ${await focusName()}`);
   for (let i = count - 2; i >= start; i--) {
-    await press('Shift+Tab');
+    await page.keyboard.press('Shift+Tab');
     assert.equal(await order(), i, `${what}: Shift+Tab goes back to control ${i}, not ${await focusName()}`);
   }
+  await settled(page);
+  assert.equal(await order(), start, `${what}: focus stays on the first field, not ${await focusName()}`);
   return count;
 };
 
@@ -589,7 +594,7 @@ try {
     mkdirSync(path.join(dir, 'notes'), { recursive: true });
     // About 123k tokens, for a wide count.
     writeFileSync(path.join(dir, long), `# Notes\n${'word '.repeat(98_400)}`);
-    // Edits made in the folder show once it's quiet for 10 seconds.
+    // Edits made in the folder show once it's quiet.
     await poll(async () => (await store('epics')).find((e) => e.id === id)?.docs.some((d) => d.path === long), {
       timeout: 30_000,
     });

@@ -458,6 +458,7 @@ async fn handle_socket(socket: WebSocket) {
         Err(error) => {
             tracing::warn!(%error, "nvim UI unavailable");
             let _ = ws_tx.send(Message::Text(error.into())).await;
+            super::close_drained(ws_tx, ws_rx).await;
             return;
         }
     };

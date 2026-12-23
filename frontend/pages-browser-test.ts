@@ -5,7 +5,7 @@ import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page, WebSocketRoute } from 'playwright';
-import { command, expectActionKeys, fullRecentRows, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
+import { command, expectActionKeys, fullRecentRows, launchBrowser, poll, section, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const backend = process.env.OODI_TEST_BACKEND_URL ?? url;
@@ -242,6 +242,7 @@ try {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
 
+  section('agents, hidden at first, then all as tiles');
   // The current size precedes a replay that walks older sizes.
   const frames = await mirrorFrames(agents[0].id);
   assert.deepEqual(frames[0], { type: 'current_size', cols: 200, rows: 50 });
@@ -340,6 +341,7 @@ try {
     });
   assert.deepEqual(tileOutline, ['solid', 0]);
 
+  section("the pages' place beside the nav, and routes");
   // The pages sit beside the side nav, not in a dialog.
   assert.equal(await page.evaluate(() => document.querySelectorAll(':modal').length), 0);
   // Going back to the panes shows the same terminals, without a new socket or replay.
@@ -398,6 +400,7 @@ try {
     'switching to usage must preserve mirror sockets',
   );
 
+  section("the grid's keys and pages");
   // The grid's keys work after switching pages with the mouse or the keyboard.
   // Numbers and Up/Down follow the list (by urgency), Left/Right the tiles.
   const ids = (selector: string, attribute: string) =>
@@ -461,8 +464,19 @@ try {
   await centered('Nothing needs you');
   assert.equal(await selectedView(), 'needs-you');
   await page.keyboard.press('Tab');
-  await page.getByRole('heading', { name: 'No epics yet' }).waitFor();
+  const noEpics = page.getByRole('heading', { name: 'No epics yet' });
+  await noEpics.waitFor();
   assert.equal(await selectedView(), 'epics');
+  // Until epics load, it doesn't say there are none.
+  const setLoaded = (epicsLoaded: boolean) =>
+    page.evaluate(async (epicsLoaded) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.setState({ epicsLoaded });
+    }, epicsLoaded);
+  await setLoaded(false);
+  await noEpics.waitFor({ state: 'detached' });
+  await setLoaded(true);
+  await noEpics.waitFor();
   await page.keyboard.press('Tab');
   await centered('No tasks yet');
   assert.equal(await selectedView(), 'tasks');
@@ -489,6 +503,7 @@ try {
   await pressAndExpect('2', rowIds[1]);
   await pressAndExpect('1', rowIds[0]);
 
+  section('hiding and showing agents');
   // Hidden agents leave the tiles, drop their mirror, and stay in the list.
   const tileCountNow = () => page.locator('[data-agent-tiles] [data-agent-mirror]').count();
   const openMirrors = () =>
@@ -574,6 +589,7 @@ try {
         .allSessions.find((s: any) => s.windows.some((w: any) => w.panes.some((p: any) => p.id === pane)))
         .name as string;
     }, pane);
+  section('the session menu');
   // The session menu lists one session's agents; `s` cycles all → each session → all.
   const sessionMenu = page.getByRole('combobox', { name: 'Session' });
   const storedSession = () => page.evaluate(() => localStorage.getItem('oodi-agent-session'));
@@ -730,6 +746,7 @@ try {
     await page.keyboard.press('g');
   });
 
+  section('mirrors through reconnects and resizes');
   // Reconnecting mirrors replay old sizes without moving tiles.
   await watchLayouts(page);
   await baseline(page);
@@ -782,6 +799,7 @@ try {
   const widened = (await ids('[data-agent-tile]', 'data-agent-tile')).indexOf(agents[2].id);
   assert(resized[1][widened].w > resized[0][widened].w, JSON.stringify(resized));
 
+  section('new and stuck agents');
   // A new agent is listed, hidden; shown, it joins in one layout change, without a placeholder size.
   const late = await startAgent('agent-e', 100, 30);
   agents.push(late);
@@ -920,6 +938,7 @@ try {
   await eye(stuck.id).click();
   await replaysShown(page, 8);
 
+  section('interrupting an agent');
   // The kill button sends two separate Ctrl-Cs.
   const victim = await startAgent(
     'agent-kill',
@@ -1035,6 +1054,7 @@ try {
   await Bun.sleep(400);
   assert.equal(await interrupts(), 2, 'a stale kill sends nothing');
 
+  section("a notification's View pane, and broadcasts");
   // A notification's View pane leaves the grid for that pane, closing a confirmation.
   await killButton.click();
   await alert.waitFor({ timeout: 5000 });
@@ -1123,6 +1143,7 @@ try {
   await page.keyboard.press('Escape');
   await broadcast.waitFor({ state: 'hidden', timeout: 5000 });
 
+  section('the open session menu beside notifications');
   // Notifications leave the open session menu beside its trigger.
   // Without tiles, as those that leave and return on each filter change remount.
   await page.getByRole('button', { name: 'Hide all', exact: true }).click();
@@ -1237,6 +1258,7 @@ try {
   await broadcast.waitFor({ state: 'hidden', timeout: 5000 });
   await setOpen(page, false);
 
+  section('dense tiles');
   // Tiles of mixed heights take the largest scale any ordered rows allow, where greedy
   // wrapping can settle smaller, and an overflowing layout scrolls back to its first row.
   await setOpen(page, true);
@@ -1366,6 +1388,7 @@ try {
     JSON.stringify(roomy),
   );
 
+  section('the side nav');
   // Dialogs, pages, Sessions, and Recent.
   const nav = page.getByRole('navigation', { name: 'Navigation' });
   const expanded = async (on: boolean) => {
@@ -1441,6 +1464,7 @@ try {
       window.dispatchEvent(new Event('oodi-recent'));
     }, saved);
   });
+  section('a blocked plain pane');
   // A blocked plain pane appears without any tasks. Opening it selects the agent's session.
   const blocked = agents.at(-1)!.id;
   const hook = await fetch(`${url}/api/panes/${blocked}/notify`, {
@@ -1495,6 +1519,7 @@ try {
   await tempRow.locator('[data-agent-eye][aria-pressed="true"]').waitFor();
   await page.locator(`[data-agent-tile="${temporaryPane}"] [data-agent-mirror]`).waitFor();
   await replaysShown(page, 5);
+  section('sessions and windows in the nav');
   const expectLiveOutput = async () => {
     await settled(page);
     const offsets = await page.locator('[data-agent-mirror] .btm-wterm').evaluateAll((terms) =>
@@ -1568,6 +1593,7 @@ try {
   await liveLink.click();
   await page.waitForURL(/\/live$/);
 
+  section('pages, their counts and the New dialog');
   // Pages and windows share one frame: only a window has its tools, and switching
   // between them keeps the shown pane's terminal and its socket.
   const toolbar = page.getByRole('toolbar', { name: 'Terminal controls' });
@@ -1738,6 +1764,7 @@ try {
   await discardForm(taskForm);
   await taskForm.getByRole('button', { name: 'Close' }).click();
   await taskForm.waitFor({ state: 'hidden' });
+  section('the rail');
   // Collapsed, the rail has the same items as icons, and the stats are a column of icons
   // over small bars, each with its full numbers.
   await expanded(false);
@@ -1756,6 +1783,7 @@ try {
   await nav.locator('a[data-nav-page="live"]').click();
   await page.waitForURL(/\/live$/);
 
+  section('footer keys and icons');
   // The page's keys are in the view's footer, beside the nav, and clicking one presses it.
   const hints = page.locator('[data-pages-view] [data-page-hints]');
   await hints.getByText('select agent').waitFor();
@@ -1867,6 +1895,7 @@ try {
   await page.getByRole('dialog', { name: 'Tailnet' }).waitFor({ state: 'hidden' });
   await expanded(true);
 
+  section('the nav in short windows');
   // In a short window the global status scrolls with the nav body, which would
   // otherwise be squeezed between it and the footer icons.
   const navBody = nav.locator('div:has(> .btm-nav-body)');
@@ -1988,6 +2017,7 @@ try {
   }
   await expanded(true);
 
+  section('system meters');
   // Many cores: the CPU plot groups them so its bars stay left of the average.
   const cores = await context.newPage();
   await cores.routeWebSocket(/\/ws\/sysstat/, (ws) => {
@@ -2150,6 +2180,7 @@ try {
   await poll(async () => (await litOpacity()) === '1');
   await few.close();
 
+  section('the drawer and filters');
   // On narrow screens the nav is a drawer: a page picked there takes the keyboard
   // once it closes, so Tab moves on to the next page.
   // The drawer is expanded even with the rail saved, so at a height the rail's status
@@ -2298,6 +2329,7 @@ try {
   await page.waitForURL(/\/s\//);
 
   assert.deepEqual(errors, []);
+  section();
 } finally {
   await browser.close();
   for (const agent of agents) agent.ws.close();

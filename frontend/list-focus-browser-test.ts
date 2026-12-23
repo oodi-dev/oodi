@@ -55,12 +55,25 @@ try {
       const [right, bottom] = [Math.floor(box.x + box.width) - 1 - inset, Math.floor(box.y + box.height) - 1 - inset];
       const [x, y] = [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)];
       const points = { left: [left, y], right: [right, y], top: [x, top], bottom: [x, bottom] };
-      const pixels: Record<string, string> = {};
-      for (const [side, [x, y]] of Object.entries(points))
-        pixels[side] = (
-          await page.screenshot({ clip: { x, y, width: 1, height: 1 }, animations: 'disabled' })
-        ).toString('base64');
-      return pixels;
+      const clip = { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+      const image = await page.screenshot({ clip, animations: 'disabled' });
+      return page.evaluate(
+        async ({ image, points, clip }) => {
+          const blob = await (await fetch(`data:image/png;base64,${image}`)).blob();
+          const bitmap = await createImageBitmap(blob);
+          if (bitmap.width !== clip.width || bitmap.height !== clip.height)
+            throw new Error(`a ${bitmap.width}×${bitmap.height} screenshot of ${clip.width}×${clip.height}`);
+          const canvas = new OffscreenCanvas(clip.width, clip.height).getContext('2d')!;
+          canvas.drawImage(bitmap, 0, 0);
+          return Object.fromEntries(
+            Object.entries(points).map(([side, [x, y]]) => [
+              side,
+              canvas.getImageData(x - clip.x, y - clip.y, 1, 1).data.join(),
+            ]),
+          );
+        },
+        { image: image.toString('base64'), points, clip },
+      );
     };
     /** Checks that `outlined` shows its outline whole, `inset` from its edge, while `control` has the keyboard. */
     const expectOutline = async (control: Locator, outlined: Locator, inset: number, what: string) => {

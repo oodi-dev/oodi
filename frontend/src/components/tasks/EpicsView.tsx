@@ -128,7 +128,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
   // A route naming no epic (deleted, or a stale link) says so rather than showing another.
   const missing = selectedId !== null && !selectedEpic && epicsLoaded;
   const selected = selectedEpic ?? (narrow || missing ? undefined : ordered[0]);
-  const nothing = epics.length === 0;
+  const nothing = epicsLoaded && epics.length === 0;
   const showList = !nothing && (!narrow || (!selected && !missing));
   const showDetail = !!selected || nothing || missing || !narrow;
 
@@ -932,7 +932,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     />
   );
 
-  const noMatch = !nothing && matching.length === 0 && (
+  const noMatch = epicsLoaded && !nothing && matching.length === 0 && (
     <FilterMiss
       title="No epics match the filter."
       onClear={() => {
