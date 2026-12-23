@@ -288,8 +288,8 @@ describe('results', () => {
     const tasks = list('t ');
     expect(tasks.context).toBe('tasks');
     expect(tasks.heading).toBe('Tasks');
-    // Needs you first, finished last.
-    expect(tasks.results.map((r) => r.entry.id)).toEqual(['task:266', 'task:270', 'task:264', 'task:212']);
+    // As on the Tasks page: needs you, running, drafts, finished.
+    expect(tasks.results.map((r) => r.entry.id)).toEqual(['task:266', 'task:264', 'task:270', 'task:212']);
     expect(ids('s ')).toEqual(['session:s-oodi', 'window:w-scratch', 'session:s-sandbox', 'window:w-nav', 'session:s-docs', 'window:w-docs']);
     const sandbox = list('s sandbox').results.find((r) => r.entry.id === 'session:s-sandbox')!.entry;
     expect([sandbox.kindLabel, sandbox.title, sandbox.path]).toEqual([null, 'sandbox', 'session · 1 window']);

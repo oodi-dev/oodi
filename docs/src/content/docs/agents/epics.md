@@ -95,7 +95,7 @@ Select an epic to show its page (`/epics/3`):
   has focus, keys go to the planner; `<prefix> + <prefix>` sends the prefix
   to it.
 - **Tasks**: the epic's tasks, in the Tasks page's [groups](tasks.md)
-  (Needs you, Drafts, Running, …, Finished), oldest first within each, the
+  (Needs you, Ready to merge, …, Drafts, Finished), oldest first within each, the
   order a planner creates them in. Click a task to open it on the Tasks page.
   Click or tap a group heading to hide its rows and keep the live count.
   Groups start expanded. This browser tab remembers your choices separately

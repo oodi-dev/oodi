@@ -15,19 +15,19 @@ to merge, and blocked agents working outside tasks.
 
 <oodi-demo name="tasks" label="Demo: creating a task with a planner, an implementer, and a review stage, answering the implementer's question in its pane, and the pull request merging once its checks pass"></oodi-demo>
 
-The list groups tasks by what they wait for:
+The list groups tasks by what they wait for, in this order:
 
 | Group             | Tasks                                                                            |
 | ----------------- | -------------------------------------------------------------------------------- |
 | Needs you         | Waiting for [your answer or decision](#when-a-task-needs-you)                    |
-| Drafts            | [Saved, not started](#drafts)                                                    |
-| Blocked           | Started, waiting for [tasks they depend on](#dependencies) to deliver            |
-| Running           | Setting up or working on a step                                                  |
-| Running checks    | Waiting for the pull request's checks                                            |
-| Merging           | Ready to merge automatically, awaiting the forge, or cleaning up after the merge |
 | Ready to merge    | Checks passed or none ran, and the pull request waits for you to merge it        |
 | Ready to accept   | A [report](#report-tasks) is ready for you to accept                             |
+| Merging           | Ready to merge automatically, awaiting the forge, or cleaning up after the merge |
+| Running checks    | Waiting for the pull request's checks                                            |
+| Running           | Setting up or working on a step                                                  |
+| Blocked           | Started, waiting for [tasks they depend on](#dependencies) to deliver            |
 | Ready to clean up | Done without a pull request and waiting for you to clean up                      |
+| Drafts            | [Saved, not started](#drafts)                                                    |
 | Finished          | Accepted, merged, cleaned up, or canceled                                        |
 
 A task in an [epic](epics.md) shows a badge with the epic's number, such as
