@@ -160,6 +160,11 @@ file, `section(name)` marks the start of a step that lasts until the next
 rather than `/` first. To check many elements or pixels, use one
 `evaluateAll` or one clipped screenshot.
 
+CI runners are busy with two files at once: WebKit can go 400 ms without a
+frame. When a check needs quick frames, such as leaving partway through a
+smooth scroll, detect that they were too slow and set the case up again.
+Don't loosen the check.
+
 Use `waitForAsync` (`browser-test-utils.ts`) for async page predicates.
 `page.waitForFunction` treats a returned Promise as truthy and doesn't wait.
 `just test-browser-surface`, also on demand, covers the browser surface and needs Chrome or Chromium.

@@ -159,43 +159,50 @@ async function checkSessionTrips(
     };
     await step(destination + ' leave before scrollend', async () => {
       if (smooth) await command(page, { type: 'update_config', update: { animations: true } });
-      await settled(page);
-      await atBottom('before scrolling away');
-      await scroller.evaluate((el) => (el.scrollTop -= 550));
-      await poll(() => scroller.evaluate((el) => !el.hasAttribute('data-astryx-scroll-anchoring')), {
-        message: 'scrolled away before returning',
-      });
-      await reply();
-      await unread.waitFor();
-      // Go to would let the scroll finish. Navigate on the first smooth step or the wheel's last step.
-      const hidden = await holdUntilHidden('scrollend');
-      const departure = await scroller.evaluateHandle(
-        async (el, { smooth, route }) => {
-          const { useStore } = await import('/src/state/store.tsx' as string);
-          const start = el.scrollTop;
-          let gap = -1;
-          const leave = () => {
-            const distance = el.scrollHeight - el.clientHeight - el.scrollTop;
-            if (el.scrollTop <= start || (!smooth && distance >= 1)) return;
-            gap = distance;
-            el.removeEventListener('scroll', leave);
-            useStore.getState().navigateFn(route);
-          };
-          el.addEventListener('scroll', leave);
-          return () => gap;
-        },
-        { smooth, route: other.route },
-      );
-      if (smooth) await unread.click();
-      else {
-        const box = (await scroller.boundingBox())!;
-        await page.mouse.move(box.x + box.width / 2, box.y + 60);
-        await page.mouse.wheel(0, 700);
+      let gap = 0;
+      for (let attempt = 1; ; attempt++) {
+        await settled(page);
+        await atBottom('before scrolling away');
+        await scroller.evaluate((el) => (el.scrollTop -= 550));
+        await poll(() => scroller.evaluate((el) => !el.hasAttribute('data-astryx-scroll-anchoring')), {
+          message: 'scrolled away before returning',
+        });
+        await reply();
+        await unread.waitFor();
+        // Go to would let the scroll finish. Navigate on the first smooth step or the wheel's last step.
+        const hidden = await holdUntilHidden('scrollend');
+        const departure = await scroller.evaluateHandle(
+          async (el, { smooth, route }) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            const start = el.scrollTop;
+            let gap = -1;
+            const leave = () => {
+              const distance = el.scrollHeight - el.clientHeight - el.scrollTop;
+              if (el.scrollTop <= start || (!smooth && distance >= 1)) return;
+              gap = distance;
+              el.removeEventListener('scroll', leave);
+              useStore.getState().navigateFn(route);
+            };
+            el.addEventListener('scroll', leave);
+            return () => gap;
+          },
+          { smooth, route: other.route },
+        );
+        if (smooth) await unread.click();
+        else {
+          const box = (await scroller.boundingBox())!;
+          await page.mouse.move(box.x + box.width / 2, box.y + 60);
+          await page.mouse.wheel(0, 700);
+        }
+        await hidden();
+        gap = await departure.evaluate((read) => read());
+        await departure.dispose();
+        console.log('  departure gap ' + gap);
+        if (!smooth || gap > 10 || attempt === 5) break;
+        // A busy machine can paint a smooth scroll only once it has ended. Then scroll away and leave again.
+        await visit(home);
+        await atBottom('after a scroll that ended before leaving');
       }
-      await hidden();
-      const gap = await departure.evaluate((read) => read());
-      await departure.dispose();
-      console.log('  departure gap ' + gap);
       assert(smooth ? gap > 10 : gap === 0);
       if (smooth) await command(page, { type: 'update_config', update: { animations: false } });
       await reply();
