@@ -13,7 +13,16 @@ actions, saved state, and API types can change in any release.
 - An epic's planner can delete a draft it created itself, for example when it
   consolidates its plan. It can't once a user has edited the draft, the task
   has run or another task depends on it
-  ([T417](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A417-planner-delete-drafts)).
+  ([#629](https://github.com/oodi-dev/oodi/pull/629)).
+
+## [0.0.262] - 2026-12-23
+
+### Added
+
+- Choose the planner’s agent, model, and effort when starting or retrying a
+  planner on the epic page
+  ([#628](https://github.com/oodi-dev/oodi/pull/628)).
+
 - Collapse task groups in an epic’s Tasks tab and keep their live counts.
   Each browser tab remembers your choices separately for each epic
   ([#598](https://github.com/oodi-dev/oodi/pull/598)).

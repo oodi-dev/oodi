@@ -166,6 +166,12 @@ committed log entries, `Heard`) while it has a planner. Its separate
 and `start_planner` accept `agent`, `model`, and `effort` through REST and MCP.
 Any selection replaces the whole spec after validation by `tasks::check_agent`.
 Without a selection, starts and setup retries reuse the saved spec.
+The epic page opens `PlannerDialog` for starts, replacements and retries.
+It uses the saved spec or the New epic default and always sends the CLI
+so clearing a model or effort replaces the saved value. A change of epic,
+workspace or planner state invalidates the dialog. Opening the docs editor
+keeps the dialog mounted. Refusals go to the submitting form while mounted,
+then fall back to the epic's banner or a toast if the banner is absent.
 `new_agent` takes the interface from `[epics]` and defaults the CLI to
 `[epics] agent`, then `ChatConfig::workspace_agent` (the chat default
 if it supports tasks, otherwise Claude). Model and effort default to the CLI's.

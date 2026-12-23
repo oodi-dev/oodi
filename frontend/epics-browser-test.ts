@@ -260,6 +260,17 @@ try {
     assert.match(new URL(page.url()).pathname, /^\/epics\/1$/);
   });
 
+  await step('p from the list opens the planner dialog over the docs editor', async () => {
+    await page.locator('[data-epic-row="1"] button').first().focus();
+    await pressOn(page, 'p');
+    const planner = page.getByRole('dialog', { name: 'Start planner' });
+    await planner.getByRole('combobox', { name: 'Planner agent' }).waitFor();
+    assert(await pageEditor.isVisible());
+    await pressOn(page, 'Escape');
+    await planner.waitFor({ state: 'hidden' });
+    assert(await focusMatches(page, '[data-epic-row="1"] button'));
+  });
+
   await step("quick open lists the epic's docs", async () => {
     await pageEditor.click();
     await page.keyboard.press('ControlOrMeta+p');
@@ -430,6 +441,9 @@ try {
     assert(await focusIn(page, 'docs', '[data-epic-doc="index.md"] button'), 'k reaches the first doc');
     await pressOn(page, 'j');
     assert(await focusIn(page, 'docs', '[data-epic-doc="design.md"] button'), 'j selects the next doc');
+    await page1.locator('[data-epic-doc="design.md"]').getByRole('switch', { name: 'Included' }).focus();
+    await pressOn(page, 'Escape');
+    assert(await focusIn(page, 'docs', '[data-epic-doc="design.md"] button'), 'Escape leaves the Included switch');
     assert((await hintsOn(page)).includes('i: by reference'));
     await expectActionKeys(page);
     await pressOn(page, 'i');
@@ -1760,9 +1774,11 @@ try {
     keys = await hinted();
     assert(keys.includes('d: delete') && !keys.includes('s: start all') && !keys.includes('c: cancel all'), `${keys}`);
 
-    // p asks for the planner's repository, and Escape leaves the field for the detail.
+    // Escape returns to the section that opened the dialog.
+    await press('Tab');
+    assert(await focused('[data-page-section="detail"]'));
     await press('p');
-    assert(await focused('[data-epic-planner] input'), 'p focuses the repository');
+    assert(await focused('dialog[open] input'), 'p focuses the repository');
     await page.keyboard.type(repo);
     await press('Escape');
     assert(await focused('[data-page-section="detail"]'));
@@ -1873,13 +1889,11 @@ try {
     await press('k');
     await page.waitForURL(/\/epics\/4$/);
     await page4.waitFor();
-    assert((await hinted()).includes("p: planner's repository"));
-    await press('p');
-    assert(await focused('[data-epic-planner] input'), 'p focuses the repository');
-    await page.keyboard.type(repo);
-    await press('Escape');
     assert((await hinted()).includes('p: start planner'));
     await press('p');
+    assert(await focused('dialog[open] input'), 'p focuses the repository');
+    await page.keyboard.type(repo);
+    await press('ControlOrMeta+Enter');
     await page4.locator('[data-epic-planner="running"]').waitFor({ timeout: 60_000 });
     await settled(page);
     assert((await hinted()).includes("g: planner's pane"));
@@ -1954,7 +1968,7 @@ try {
       's: start all',
       'c: cancel all',
       'x: close',
-      "p: planner's repository",
+      'p: start planner',
     ])
       assert(keys.includes(key), `${key} in ${keys}`);
     assert(!keys.includes('up: select epic') && !keys.includes('n: new epic'), `${keys}`);
@@ -2046,11 +2060,11 @@ try {
     await selectedTab(/Docs/);
     assert(await focusIn(page, 'docs'), "Tab passes the epic's controls into its shown section");
 
-    // p from a section asks for the planner's repository; Escape gives the keyboard back to the epic.
+    // Escape restores the section that opened the dialog.
     await press('p');
-    assert(await focused('[data-epic-planner] input'), 'p focuses the repository');
+    assert(await focused('dialog[open] input'), 'p focuses the repository');
     await press('Escape');
-    assert(await focused('[data-page-section="detail"]'));
+    assert(await focusIn(page, 'docs'));
 
     // The epic's actions work from its sections: s starts every draft.
     await press('1');

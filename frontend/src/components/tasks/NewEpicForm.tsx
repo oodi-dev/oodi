@@ -6,9 +6,8 @@ import { Button } from '@astryxdesign/core/Button';
 import { Banner } from '@astryxdesign/core/Banner';
 import type { AgentSpec, EpicView, NewEpic } from '../../generated/protocol';
 import { useStore } from '../../state/store';
-import { TASK_AGENTS } from '../../lib/agents';
+import { useDefaultPlannerAgent } from './epicActions';
 import { repoRules } from '../../lib/keptForm';
-import { defaultAgent } from '../../lib/tasks';
 import { CheckboxField } from '../FormFields';
 import { AgentFields, RepoField, useAgentModels } from './NewTaskDialog';
 import { PLANNER_STARTS_TIP, PLANNER_TIP } from './EpicPage';
@@ -71,9 +70,8 @@ export function NewEpicForm({ repo: initialRepo, onBusyChange, onCreated, ...ope
     rules: RULES,
   });
   const { title, body, repo, planner, selection, plannerStarts } = values;
-  const defaultCli = useStore((s) => s.config?.epics_agent ?? s.config?.chat_default_agent);
-  const preferred = TASK_AGENTS.find((agent) => agent.value === defaultCli);
-  const agent = selection ?? defaultAgent(preferred?.value);
+  const fallback = useDefaultPlannerAgent();
+  const agent = selection ?? fallback;
   const withPlanner = planner && repo.trim() !== '';
   const models = useAgentModels(isOpen && isActive && withPlanner, [agent.cli]);
   // The form started over.

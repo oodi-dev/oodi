@@ -154,8 +154,8 @@ On the selected epic, from the list or its page:
 | `c` | Cancel all of its unfinished tasks (asks first) |
 | `x` | Close the epic (asks first), or reopen it |
 | `d` | Delete the epic (asks first) |
-| `p` | Start its planner, after typing its repository if it needs one |
-| `r` | Retry the planner's setup, after it failed |
+| `p` | Open the dialog to start a planner or a new agent |
+| `r` | Open the dialog to retry a failed planner setup |
 | `g` | Go to the planner's pane, or its workspace's window without one |
 | `o` | Open the planner's agent in its window, while the page shows it |
 | `h` | Show the planner's chat, when its terminal shows instead |
@@ -405,7 +405,14 @@ oodi epic create 'Search' --from-workspace W12
 In the app, the New epic form's **Start a planner** and the epic
 page's **Start planner** do the same as `--planner` and `oodi epic planner
 E3 start`. Check **Start a planner** to choose its agent, model, and effort.
-The epic page shows your choices and reuses them when you start a new agent.
+On the epic page, **Start planner**, **Start new agent**, and **Retry setup**
+open a dialog with the saved agent, model, effort, and **Planner may start
+tasks** setting. If the epic needs a primary repository, enter it here.
+A new agent or a setup retry uses the workspace shown in the dialog.
+
+Choose **Default** for model or effort to use the CLI's default again.
+Submit with the action button or `Cmd+Enter` (`Ctrl+Enter` on Windows and
+Linux). If oodi refuses the start, you can correct the form and try again.
 
 On the command line, use `--agent`, `--model`, and `--effort` with
 `epic create --planner` or `epic planner E3 start`. For example, once the

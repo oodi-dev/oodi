@@ -239,7 +239,6 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
   const hints = await pageHints(page);
   assert(!hints.some((hint) => /^[dxp]:/.test(hint)), `${hints}`);
   // Queued behind Delete, a planner would start in an epic that may be gone.
-  await detail(page, a).locator('[data-epic-planner] input').first().fill('/tmp');
   assert(await detail(page, a).getByRole('button', { name: 'Start planner' }).isDisabled());
   await row(page, a).locator('button').first().focus();
   await pressKey(page, 'p');
