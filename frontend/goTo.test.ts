@@ -157,6 +157,7 @@ test('a level lists every place, past the search limit', () => {
   // Up from ses59's window: every session, ses59 among them.
   const up = parentScope(bigLadder, { kind: 'window', id: 'w-59' })!;
   expect(up.select).toEqual({ kind: 'session', id: 's-59' });
+  expect(parentScope(bigLadder, up.select)).toEqual(up);
   const level = goToList(bigLadder, bigData, [], up.scope, '').results.map((r) => r.entry.id);
   expect(level).toHaveLength(60);
   expect(level).toContain('session:s-59');
@@ -339,6 +340,16 @@ describe('levels', () => {
     expect(ws.results.map((r) => r.entry.id)).toEqual(['pane:p-264', 'pane:p-264-shell']);
   });
 
+  test('the Sessions level follows session-sort and outlives its original session', () => {
+    const scope = parentScope(ladder, { kind: 'session', id: 's-oodi' })!.scope;
+    const [oodi, sandbox, docs] = state.allSessions;
+    const sorted = goToList(ladder, { ...data, sessions: [sandbox, oodi, docs] }, [], scope, '');
+    expect(sorted.results.map((r) => r.entry.id)).toEqual(['session:s-sandbox', 'session:s-oodi', 'session:s-docs']);
+    const sessions = [sandbox, docs];
+    const after = goToList(createLadder({ ...state, allSessions: sessions }), { ...data, sessions }, [], scope, '');
+    expect(after.results.map((r) => r.entry.id)).toEqual(['session:s-sandbox', 'session:s-docs']);
+  });
+
   test("Shift+Tab goes to the parent's level, with the parent selected", () => {
     expect(parentScope(ladder, { kind: 'pane', id: 'p-264' })).toEqual({
       scope: { children: { kind: 'task', id: 264 } },
@@ -359,6 +370,13 @@ describe('levels', () => {
       scope: { top: { kind: 'session', id: 's-oodi' } },
       select: { kind: 'session', id: 's-oodi' },
     });
+    const sandbox = { kind: 'session', id: 's-sandbox' } as const;
+    const sessions = parentScope(ladder, sandbox)!;
+    expect(sessions).toEqual({ scope: { top: sandbox }, select: sandbox });
+    const level = list('', sessions.scope);
+    expect(level.heading).toBe('Sessions');
+    expect(level.results.map((r) => r.entry.id)).toEqual(['session:s-oodi', 'session:s-sandbox', 'session:s-docs']);
+    expect(parentScope(ladder, { kind: 'session', id: 'gone' })).toBeNull();
   });
 });
 
@@ -370,7 +388,7 @@ test('the URL names the place to select on opening', () => {
   expect(placeOfPath('/s/sandbox', sessions)).toEqual({ kind: 'window', id: 'w-nav' });
   expect(placeOfPath('/s/gone', sessions)).toBeNull();
   expect(placeOfPath('/usage', sessions)).toBeNull();
-  expect(placeOfPath('/sessions/oodi', sessions)).toEqual({ kind: 'session', id: 's-oodi' });
+  expect(placeOfPath('/sessions/oodi', sessions)).toBeNull();
   expect(placeOfPath('/sessions/gone', sessions)).toBeNull();
   expect(placeOfPath('/agents/tasks/264', sessions)).toBeNull();
 });

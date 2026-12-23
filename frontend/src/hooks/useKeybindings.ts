@@ -858,6 +858,7 @@ export function runAction(
       if (isPagePath(window.location.pathname)) leavePages();
       else store.navigateFn?.(lastPagePath());
       break;
+    case 'page-sessions':
     case 'return-to-window':
       leavePages();
       break;
@@ -865,7 +866,6 @@ export function runAction(
     case 'page-epics':
     case 'page-tasks':
     case 'page-workspaces':
-    case 'page-sessions':
     case 'page-live':
     case 'page-usage': {
       // A page's own key goes back to its list; another page's restores what that page showed.
@@ -905,10 +905,11 @@ export function runAction(
         mode: 'prompt',
         value: session?.name ?? '',
         action: 'rename-session',
+        targetSessionId: sessionId,
       });
       break;
     case 'kill-session':
-      confirmKillSession(sessionId, send);
+      confirmKillSession(sessionId);
       break;
     case 'last-window':
       send({ type: 'last_window', session_id: sessionId });
@@ -1203,7 +1204,7 @@ function confirmKill(target: 'pane' | 'window', sessionId: string, send: (msg: C
   }
 }
 
-function confirmKillSession(sessionId: string, send: (msg: ClientMessage) => void) {
+function confirmKillSession(sessionId: string) {
   const store = useStore.getState();
   const session = store.getSession(sessionId);
   if (!session) return;
@@ -1211,16 +1212,7 @@ function confirmKillSession(sessionId: string, send: (msg: ClientMessage) => voi
     store.showToast('Cannot kill the last session', 'error');
     return;
   }
-  const count = (n: number, noun: string) => (n === 1 ? noun : `${n} ${noun}s`);
-  const windows = count(session.windows.length, 'window');
-  const panes = count(session.windows.flatMap((win) => win.panes).length, 'pane');
-  store.setOverlay({
-    mode: 'confirm',
-    title: `Kill session "${session.name}"?`,
-    description: `Its ${windows} and ${panes} close, and anything running in them stops.`,
-    actionLabel: 'Kill session',
-    onConfirm: () => send({ type: 'kill_session', id: sessionId }),
-  });
+  store.setOverlay({ mode: 'kill-session', targetSessionId: sessionId });
 }
 
 function confirmRemoveWorktree(paneId: string, send: (msg: ClientMessage) => void) {

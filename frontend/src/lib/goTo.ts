@@ -397,16 +397,18 @@ export function goToList(
   const kindName = kind ? KIND_NAMES[kind] : null;
   if (scope) {
     const place = 'children' in scope ? scope.children : scope.top;
-    const places =
-      'children' in scope
-        ? ladder.children(place).map((s) => s.place)
-        : ladder.siblings(place).steps.map((s) => s.place);
-    const page = 'top' in scope ? ladder.siblings(place).all?.page : undefined;
-    const at = page ? null : build(place);
+    // The Sessions level survives the session that opened it.
+    const sessions = 'top' in scope && place.kind === 'session';
+    const siblings = 'top' in scope && !sessions ? ladder.siblings(place) : null;
+    const places: Place[] = sessions
+      ? data.sessions.map(({ id }) => ({ kind: 'session', id }))
+      : (siblings?.steps ?? ladder.children(place)).map((s) => s.place);
+    const listTitle = sessions ? 'Sessions' : siblings?.all ? LIST_PAGE_TITLES[siblings.all.page] : null;
+    const at = listTitle ? null : build(place);
     // A window's title names it; a session's is its name.
     const label = at && at.step.place.kind !== 'window' ? at.kindLabel : null;
-    const name = page ? LIST_PAGE_TITLES[page] : (label ?? at?.title ?? '');
-    const heading = page ? LIST_PAGE_TITLES[page] : at ? [label, at.title].filter(Boolean).join(' ') : null;
+    const name = listTitle ?? label ?? at?.title ?? '';
+    const heading = listTitle ?? (at ? [label, at.title].filter(Boolean).join(' ') : null);
     return {
       heading,
       results: rank(narrow(places), text),
@@ -434,9 +436,9 @@ export function childScope(ladder: Ladder, place: Place): GoToScope {
 /** Where Shift+Tab goes from a result: the level of its parent, with the parent to select. */
 export function parentScope(ladder: Ladder, place: Place): { scope: GoToScope; select: Place } | null {
   const up = ladder.parent(place);
-  if (!up) return null;
+  if (!up && !ladder.step(place)) return null;
   // A first step goes to its kind's first steps.
-  if (!('step' in up)) return { scope: { top: place }, select: place };
+  if (!up || !('step' in up)) return { scope: { top: place }, select: place };
   const parent = up.step.place;
   const above = ladder.parent(parent);
   if (above && 'step' in above) return { scope: { children: above.step.place }, select: parent };
@@ -466,8 +468,7 @@ export function placeOfPath(pathname: string, sessions: SessionSnapshot[]): Plac
     if (route.taskId != null) return { kind: 'task', id: route.taskId };
     if (route.epicId != null) return { kind: 'epic', id: route.epicId };
     if (route.workspaceId != null) return { kind: 'workspace', id: route.workspaceId };
-    const session = route.sessionName != null && sessions.find((s) => s.name === route.sessionName);
-    return session ? { kind: 'session', id: session.id } : null;
+    return null;
   }
   const match = /^\/s\/([^/]+)(?:\/w\/([^/]+))?/.exec(pathname);
   if (!match) return null;

@@ -45,7 +45,6 @@ import { AgentUsageView } from './AgentUsageView';
 import { TasksLayoutSwitch, TasksView, useTasksLayout, type TasksLayout } from './tasks/TasksView';
 import { WorkspacesView } from './tasks/WorkspacesView';
 import { EpicsView } from './tasks/EpicsView';
-import { newSession, SessionsView } from './SessionsView';
 import { useSelectedRowInView } from '../hooks/useSelectedRowInView';
 import { PageKeysContext, usePageKeys, type PageKeysHost, type ShownPageKeys } from '../hooks/usePageKeys';
 import clsx from 'clsx';
@@ -379,7 +378,7 @@ function useAccountChanges(): number {
   return changes;
 }
 
-/** The pages: Needs you, Epics, Tasks, Workspaces, Sessions, Live agents (with live mirrors of the ones chosen), and Usage. */
+/** The pages: Needs you, Epics, Tasks, Workspaces, Live agents (with live mirrors of the ones chosen), and Usage. */
 export function PagesView(props: Props) {
   return <MemberPages key={useAccountChanges()} {...props} />;
 }
@@ -393,14 +392,12 @@ function MemberPages({ route, send, request }: Props) {
     (route.page !== lastRoute.page ||
       route.taskId !== lastRoute.taskId ||
       (route.workspaceId ?? null) !== (lastRoute.workspaceId ?? null) ||
-      (route.epicId ?? null) !== (lastRoute.epicId ?? null) ||
-      (route.sessionName ?? null) !== (lastRoute.sessionName ?? null))
+      (route.epicId ?? null) !== (lastRoute.epicId ?? null))
   )
     setLastRoute(route);
   const { page: view, taskId } = route ?? lastRoute;
   const workspaceId = (route ?? lastRoute).workspaceId ?? null;
   const epicId = (route ?? lastRoute).epicId ?? null;
-  const sessionName = (route ?? lastRoute).sessionName ?? null;
   const allSessions = useStore((s) => s.allSessions);
   const agentPanes = useStore((s) => s.agentPanes);
   const telemetry = useStore((s) => s.agentTelemetry);
@@ -1663,7 +1660,6 @@ function MemberPages({ route, send, request }: Props) {
       {isTasksPage(view) && <NewButton kind="task" iconOnly={isNarrow || barCompact} onClick={create} />}
       {view === 'epics' && <NewButton kind="epic" iconOnly={isNarrow || barCompact} onClick={create} />}
       {view === 'workspaces' && <NewButton kind="workspace" iconOnly={isNarrow || barCompact} onClick={create} />}
-      {view === 'sessions' && <NewSessionButton iconOnly={isNarrow || barCompact} />}
     </>
   );
 
@@ -1823,11 +1819,6 @@ function MemberPages({ route, send, request }: Props) {
                   />
                 </VStack>
               )}
-              {view === 'sessions' && open && (
-                <VStack id="page-sessions" data-tab-panel role="region" aria-label="Sessions" className="h-full">
-                  <SessionsView send={send} selectedName={sessionName} />
-                </VStack>
-              )}
               {view === 'usage' && open && (
                 <VStack id="page-usage" data-tab-panel role="region" aria-label="Usage" className="relative h-full">
                   <AgentUsageView />
@@ -1898,22 +1889,6 @@ function NewButton({
       variant="primary"
       size="sm"
       onClick={() => onClick({ kind })}
-    />
-  );
-}
-
-/** The Sessions page's primary button: the new-session prompt. */
-function NewSessionButton({ iconOnly }: { iconOnly: boolean }) {
-  const label = 'New session';
-  return (
-    <Button
-      label={label}
-      isIconOnly={iconOnly}
-      tooltip={iconOnly ? label : undefined}
-      icon={<Plus />}
-      variant="primary"
-      size="sm"
-      onClick={newSession}
     />
   );
 }

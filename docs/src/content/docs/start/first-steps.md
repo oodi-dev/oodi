@@ -21,10 +21,11 @@ means the sequence you used in step 1.
 ![An oodi window split into three panes, with the sidebar on the left and the location bar on top](../../../assets/screenshots/panes-dark.png)
 ![An oodi window split into three panes, with the sidebar on the left and the location bar on top](../../../assets/screenshots/panes-light.png)
 
-The [side nav](../agents/index.md#side-nav-and-pages) on the left has **Go
-to**, which finds any place by name, and oodi's pages: **Needs you**,
-**Epics**, **Tasks**, **Workspaces**, **Sessions**, **Live agents**, and
-**Usage**, then **Commands** and your recent tasks and epics. At its bottom are the server's CPU, memory, disk, and
+The [side nav](../agents/index.md#side-nav-and-pages) starts with **Go
+to** and **Commands**. Below them are six pages, **Needs you**, **Epics**,
+**Tasks**, **Workspaces**, **Live agents**, and **Usage**. **Sessions**
+returns to your last session's active window in this tab. **Recent** lists
+the places you visited last. At its bottom are the server's CPU, memory, disk, and
 network use (hover one for its numbers), a reconnecting spinner and the
 [tailnet](../features/remote-access.mdx) button when they apply, and buttons
 for appearance, settings, key bindings, and About. Its arrow button collapses
@@ -92,6 +93,10 @@ when starting its server.
 | `<prefix> + L`       | Back to the last session                       |
 | `<prefix> + $`       | Rename the session                             |
 
+In a plain window, open the session name in the location bar to switch
+sessions, create a new one, or rename or kill the current one. **All sessions…**
+opens **Go to** with the sessions and windows filter.
+
 **Go to** finds any place by name: epics, tasks, workspaces, sessions,
 windows, and panes running an agent. Type a few letters of a name, branch, or
 repository; each result shows where it sits, such as the task above a
@@ -108,7 +113,7 @@ recently, as the nav's **Recent** does.
 - Enter opens it.
 
 Sessions oodi creates, such as [an epic's](../agents/epics.md#the-epics-session),
-are **system** sessions. The Sessions page and Go to list them after yours, and
+are **system** sessions. **Go to** lists them after yours, and
 `<prefix> + (` / `)` skip them. Use them like any session, but they can't be
 renamed.
 

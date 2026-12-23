@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import { useStore } from './state/store';
 import { useControlSocket } from './hooks/useControlSocket';
-import { recordSessionMruVisit, recordSessionUse } from './state/sessionMru';
+import { recordSessionMruVisit } from './state/sessionMru';
 import { SessionView } from './components/SessionView';
 import { SessionPool } from './components/SessionPool';
 import { NvimSurface } from './components/NvimSurface';
@@ -26,6 +26,7 @@ import {
   isPagePath,
   lastPagePath,
   lastSession,
+  lastWindowPath,
   parsePagePath,
   rememberPageRoute,
   sessionPath,
@@ -126,7 +127,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   useEffect(() => {
     if (location.pathname !== '/' || allSessions.length === 0) return;
     if (startView === 'page') navigate(lastPagePath(), { replace: true });
-    else navigate(sessionPath(lastSession(allSessions)!), { replace: true });
+    else navigate(lastWindowPath(allSessions), { replace: true });
   }, [allSessions, location.pathname, navigate, startView]);
 
   // Unknown page paths open the page shown last.
@@ -203,7 +204,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   // Remember current session per tab (stored as name), and keep the
   // previously-active session name so `prefix + L` (last-session) can toggle
   // back to it — mirroring tmux's `switch-client -l`.
-  // Their IDs too (`-id`), so a rename elsewhere, such as on the Sessions page, keeps them.
+  // Their IDs too (`-id`), so a rename elsewhere keeps them.
   useEffect(() => {
     if (currentSessionName) {
       const prevCurrent = sessionStorage.getItem('oodi-last-session');
@@ -227,8 +228,6 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   useEffect(() => {
     if (!activeSessionId) return;
     recordSessionMruVisit(activeSessionId);
-    // Leaving it is its last use.
-    return () => recordSessionUse(activeSessionId);
   }, [activeSessionId]);
 
   // Only windows have a footer (status bar, key bar, or dock); pages have none.
@@ -347,6 +346,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
             {pagesMounted && <PagesView route={shownPage} send={send} request={request} />}
             <Routes>
               <Route path="/" element={null} />
+              <Route path="/sessions" element={<Navigate to={lastWindowPath(allSessions)} replace />} />
               <Route path="/s/:sessionName" element={<SessionView send={send} />} />
               <Route path="/s/:sessionName/w/:windowName" element={<SessionView send={send} />} />
               {/* The pages render above, outside the routes, so they stay mounted. */}

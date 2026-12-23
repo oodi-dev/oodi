@@ -49,7 +49,7 @@ export function windowCrumbs(ladder: Ladder, paneId: string): Crumb[] {
   return ladder.path({ kind: 'pane', id: paneId }).map(stepCrumb);
 }
 
-/** The item a page shows, if any. Sessions select by focus, not by URL, so they show none. */
+/** The item a page shows, if any. */
 export function pageItem(route: PageRoute): Place | null {
   if (route.taskId != null) return { kind: 'task', id: route.taskId };
   if (route.epicId != null) return { kind: 'epic', id: route.epicId };
@@ -126,8 +126,8 @@ export interface CrumbMenu {
   title: string;
   /** Siblings, the crumb's own included, in order. */
   items: StepCrumb[];
-  /** For a first step, its kind's list page, unless up goes there. */
-  all: { label: string; route: string } | null;
+  /** A longer list on a page or in Go to. */
+  all: { label: string; route: string } | { label: string; query: string } | null;
   up: Up | null;
 }
 
@@ -138,12 +138,13 @@ export function crumbMenu(ladder: Ladder, crumbs: Crumb[], index: number): Crumb
   const up = upOf(ladder, crumbs, index);
   const { steps, all } = ladder.siblings(crumb.step.place);
   let items = steps.map(stepCrumb);
-  // Long first-step lists (tasks without an epic, sessions) end with their page.
-  if (all && items.length > FIRST_STEPS_SHOWN) {
+  const session = crumb.step.place.kind === 'session';
+  if ((all || session) && items.length > FIRST_STEPS_SHOWN) {
     const own = items.findIndex((item) => item.key === crumb.key);
     items = items.slice(0, FIRST_STEPS_SHOWN);
     if (own >= FIRST_STEPS_SHOWN) items[FIRST_STEPS_SHOWN - 1] = stepCrumb(steps[own]);
   }
+  if (session) return { title: 'Sessions', items, all: { label: 'All sessions', query: 's ' }, up };
   const above = crumbs[index - 1];
   const kinds = new Set(steps.map((step) => step.place.kind));
   const plural = kinds.size === 1 ? KIND_PLURALS[[...kinds][0]] : null;

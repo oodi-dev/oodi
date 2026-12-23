@@ -79,7 +79,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const update = useStore((state) => state.updateStatus);
   const updateLabel = update?.state === 'available' ? `oodi ${update.latest} is available` : null;
   const shownPage = parsePagePath(location.pathname);
-  const pageName = shownPage?.page;
+  const pageName = shownPage?.page ?? 'sessions';
   const [pinTop, setPinTop] = useState(true);
   const [topEl, setTopEl] = useState<HTMLElement | null>(null);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
@@ -105,7 +105,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const bodyRef = useCallback((el: HTMLDivElement | null) => setScroller(el?.parentElement ?? null), []);
   useEffect(() => {
     if (!scroller) return;
-    const pageLink = pageName ? scroller.querySelector(`[data-nav-page="${pageName}"]`) : null;
+    const pageLink = scroller.querySelector(`[data-nav-page="${pageName}"]`);
     // A focused Recent link can move to another column on rotation.
     const target = () => scroller.querySelector('[data-recent-item]:focus') ?? pageLink;
     // Reflow can clamp scrollTop before ResizeObserver runs. Only compare observed
@@ -278,7 +278,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
           <div ref={bodyRef} className="btm-nav-body contents">
             <AppNav
               route={shownPage}
-              compact={compact && !drawer}
+              compact={drawer ? shortNav : compact}
               closeSurfaces={closeSurfaces}
               onGoTo={() => {
                 closeSurfaces();

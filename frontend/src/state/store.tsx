@@ -125,6 +125,7 @@ interface AppStore {
   // Go to (prefix + s / choose-tree): one search over every level of the ladder. Like the
   // recent windows view it takes over the keyboard while open (the keybinding hook early-returns).
   goToOpen: boolean;
+  goToInitialQuery: string;
   // The New dialog, asked for by the new-* actions and the nav's "+", which the pages open once they show.
   newRequested: NewRequest | null;
   // The phone-width sidebar drawer, opened from the status bar.
@@ -218,7 +219,7 @@ interface AppStore {
   setSandboxHealth: (health: SandboxHealth | null) => void;
   setConnect: (status: ConnectStatus | null) => void;
   setPaneNumbersVisible: (visible: boolean) => void;
-  setGoToOpen: (open: boolean) => void;
+  setGoToOpen: (open: boolean, initialQuery?: string) => void;
   setNewRequested: (requested: NewRequest | null) => void;
   setMobileNavOpen: (open: boolean) => void;
   setLocationActionsSlot: (slot: HTMLElement | null) => void;
@@ -480,6 +481,7 @@ export const useStore = create<AppStore>((set, get) => ({
   connect: null,
   paneNumbersVisible: false,
   goToOpen: false,
+  goToInitialQuery: '',
   newRequested: null,
   mobileNavOpen: false,
   locationActionsSlot: null,
@@ -612,7 +614,7 @@ export const useStore = create<AppStore>((set, get) => ({
   setSandboxHealth: (sandboxHealth) => set({ sandboxHealth }),
   setConnect: (connect) => set({ connect }),
   setPaneNumbersVisible: (visible) => set({ paneNumbersVisible: visible }),
-  setGoToOpen: (open) => set({ goToOpen: open }),
+  setGoToOpen: (open, initialQuery = '') => set({ goToOpen: open, goToInitialQuery: initialQuery }),
   setNewRequested: (newRequested) => set({ newRequested }),
   setMobileNavOpen: (open) => set({ mobileNavOpen: open }),
   setLocationActionsSlot: (locationActionsSlot) => set({ locationActionsSlot }),
@@ -698,6 +700,7 @@ export const useStore = create<AppStore>((set, get) => ({
         settingsTab: null,
         recentWindowsOpen: false,
         goToOpen: false,
+        goToInitialQuery: '',
         mobileNavOpen: false,
         fileBrowserOpen: false,
         fileBrowserPaneId: null,

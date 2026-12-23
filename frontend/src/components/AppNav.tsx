@@ -41,7 +41,7 @@ import {
 } from '../lib/recent';
 import { ladderOf, samePlace } from '../lib/ladder';
 import { openPlace } from '../lib/openPlace';
-import { PAGE_TITLES, pageNavPath, type PageRoute, type PageName } from '../lib/views';
+import { PAGES, PAGE_TITLES, lastWindowPath, pageNavPath, type PageRoute, type PageName } from '../lib/views';
 import { RouterLink } from './RouterLink';
 import { BadgedIcon } from './BadgedIcon';
 
@@ -50,7 +50,6 @@ const PAGE_ICONS: Record<PageName, LucideIcon> = {
   epics: Layers,
   tasks: ListTodo,
   workspaces: FolderGit2,
-  sessions: Terminal,
   live: MonitorPlay,
   usage: ChartColumn,
 };
@@ -60,21 +59,16 @@ function usePageCounts(): Partial<Record<PageName, number>> {
   const needsYou = useStore((s) => needsYouItems(s.tasks, s.allSessions).count);
   const epics = useStore((s) => s.epics.filter((epic) => epic.state !== 'closed').length);
   const workspaces = useStore((s) => s.workspaces.filter((ws) => ws.phase === 'active').length);
-  const sessions = useStore((s) => s.allSessions.length);
   const live = useStore((s) => {
     let count = 0;
     for (const session of s.allSessions)
       for (const win of session.windows) for (const pane of win.panes) if (s.agentPanes.has(pane.id)) count++;
     return count;
   });
-  return { 'needs-you': needsYou, epics, workspaces, sessions, live };
+  return { 'needs-you': needsYou, epics, workspaces, live };
 }
 
-/**
- * The side nav's list: Go to, each page with its count, Commands, and the places
- * this browser visited last. The selected page follows the route; a
- * window selects no page.
- */
+/** Dialogs, pages, the last window, and recent places. */
 export function AppNav({
   route,
   compact,
@@ -95,76 +89,91 @@ export function AppNav({
   const tasks = useStore((s) => s.tasks);
   const { started, total, summary } = useMemo(() => taskCounts(tasks), [tasks]);
   const tab = route?.page;
+  const sessions = useStore((s) => s.allSessions);
+  const { pathname } = useLocation();
   return (
     <>
-      <SideNavSection title="Go to" isHeaderHidden>
-        <SideNavItem size={size} label="Go to" icon={Search} onClick={onGoTo} />
-        {(Object.keys(PAGE_TITLES) as PageName[]).map((page) => {
-          const title = PAGE_TITLES[page];
-          const count = counts[page];
-          const warning = page === 'needs-you';
-          const isTasks = page === 'tasks';
-          // The rail clips endContent, so Needs you's count rides on the icon.
-          const icon = (
-            <BadgedIcon
-              icon={<Icon icon={PAGE_ICONS[page]} size="sm" color={warning && count ? 'warning' : 'secondary'} />}
-              count={rail && warning ? (count ?? 0) : 0}
-              data-page-count={page}
-            />
-          );
-          const details = isTasks ? summary : count?.toString();
-          return (
-            <SideNavItem
-              size={size}
-              key={page}
-              // The rail's tooltip shows the label, so it carries the count.
-              label={rail && details ? `${title} · ${details}` : title}
-              aria-label={details ? `${title}, ${details}` : undefined}
-              data-nav-page={page}
-              className={rail && isTasks ? 'h-auto pt-2 pb-1' : undefined}
-              icon={
-                rail && isTasks ? (
-                  <VStack hAlign="center" gap={0.5} className="shrink-0">
-                    {icon}
-                    <span
-                      data-page-count="tasks"
-                      className="w-8 text-center text-[11px] leading-3 font-medium tracking-tight tabular-nums text-primary whitespace-normal"
-                    >
-                      {started}/<wbr />
-                      {total}
-                    </span>
-                  </VStack>
-                ) : (
-                  icon
-                )
-              }
-              endContent={
-                rail ? undefined : isTasks ? (
-                  <Tooltip content={summary} touchTrigger="none" placement="end" hasHoverIndication={false}>
-                    <Text type="supporting" color="secondary" hasTabularNumbers data-page-count="tasks">
-                      {started}/{total}
+      <VStack gap={1.5} className="shrink-0">
+        <SideNavSection title="Dialogs" isHeaderHidden className="py-0!">
+          <SideNavItem size={size} label="Go to" icon={Search} onClick={onGoTo} />
+          <SideNavItem size={size} label="Commands" icon={Command} onClick={onCommands} />
+        </SideNavSection>
+        <SideNavSection title="Pages" isHeaderHidden className="py-0!">
+          {PAGES.map((page) => {
+            const title = PAGE_TITLES[page];
+            const count = counts[page];
+            const warning = page === 'needs-you';
+            const isTasks = page === 'tasks';
+            // The rail clips endContent, so Needs you's count rides on the icon.
+            const icon = (
+              <BadgedIcon
+                icon={<Icon icon={PAGE_ICONS[page]} size="sm" color={warning && count ? 'warning' : 'secondary'} />}
+                count={rail && warning ? (count ?? 0) : 0}
+                data-page-count={page}
+              />
+            );
+            const details = isTasks ? summary : count?.toString();
+            return (
+              <SideNavItem
+                size={size}
+                key={page}
+                // The rail's tooltip shows the label, so it carries the count.
+                label={rail && details ? `${title} · ${details}` : title}
+                aria-label={details ? `${title}, ${details}` : undefined}
+                data-nav-page={page}
+                icon={icon}
+                endContent={
+                  rail ? undefined : isTasks ? (
+                    <Tooltip content={summary} touchTrigger="none" placement="end" hasHoverIndication={false}>
+                      <Text type="supporting" color="secondary" hasTabularNumbers data-page-count="tasks">
+                        {started}/{total}
+                      </Text>
+                    </Tooltip>
+                  ) : count === undefined ? undefined : warning ? (
+                    count > 0 ? (
+                      <Badge variant="warning" label={count} data-page-count={page} />
+                    ) : undefined
+                  ) : (
+                    <Text type="supporting" color="secondary" hasTabularNumbers data-page-count={page}>
+                      {count}
                     </Text>
-                  </Tooltip>
-                ) : count === undefined ? undefined : warning ? (
-                  count > 0 ? (
-                    <Badge variant="warning" label={count} data-page-count={page} />
-                  ) : undefined
-                ) : (
-                  <Text type="supporting" color="secondary" hasTabularNumbers data-page-count={page}>
-                    {count}
-                  </Text>
-                )
-              }
-              href={pageNavPath(page)}
-              as={RouterLink}
-              isSelected={tab === page}
-              onClick={closeSurfaces}
-            />
-          );
-        })}
-        <SideNavItem size={size} label="Commands" icon={Command} onClick={onCommands} />
-      </SideNavSection>
-      <RecentSection rail={rail} closeSurfaces={closeSurfaces} />
+                  )
+                }
+                href={pageNavPath(page)}
+                as={RouterLink}
+                isSelected={tab === page}
+                onClick={closeSurfaces}
+              />
+            );
+          })}
+        </SideNavSection>
+        <SideNavSection title={rail ? 'Sessions and Recent' : 'Sessions'} isHeaderHidden className="py-0!">
+          <SideNavItem
+            size={size}
+            label={rail ? `Sessions · ${sessions.length}` : 'Sessions'}
+            aria-label={`Sessions, ${sessions.length}`}
+            data-nav-page="sessions"
+            icon={Terminal}
+            endContent={
+              rail ? undefined : (
+                <Text type="supporting" color="secondary" hasTabularNumbers data-page-count="sessions">
+                  {sessions.length}
+                </Text>
+              )
+            }
+            as={RouterLink}
+            href={route ? lastWindowPath(sessions) : pathname}
+            isSelected={!route}
+            onClick={(event: MouseEvent) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+              if (!route) event.preventDefault();
+              closeSurfaces();
+            }}
+          />
+          {rail && <RecentSection rail closeSurfaces={closeSurfaces} />}
+        </SideNavSection>
+      </VStack>
+      {!rail && <RecentSection rail={false} closeSurfaces={closeSurfaces} />}
     </>
   );
 }
@@ -324,38 +333,33 @@ function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: 
       />
     );
   });
+  if (!rail) return <SideNavSection title="Recent">{links}</SideNavSection>;
   return (
-    <SideNavSection title="Recent" isHeaderHidden={rail}>
-      {rail ? (
-        <DropdownMenu
-          placement="end"
-          alignment="center"
-          onFocus={(event) => {
-            const index = rows.findIndex((row) => row.key === event.target.dataset.recentItem);
-            menuFocus.current = index < 0 ? null : { menu: event.currentTarget, item: event.target, index };
-          }}
-          onOpenChange={(open) => {
-            if (!open) menuFocus.current = null;
-          }}
-          menuWidth={320}
-          menuMaxHeight={480}
-          className="w-80"
-          renderTrigger={(props) => (
-            <IconButton
-              {...props}
-              variant="ghost"
-              label="Recent"
-              tooltip={props['aria-expanded'] ? undefined : 'Recent'}
-              icon={<History />}
-              data-nav-recent
-            />
-          )}
-        >
-          <DropdownMenuGroup title="Recent">{links}</DropdownMenuGroup>
-        </DropdownMenu>
-      ) : (
-        links
+    <DropdownMenu
+      placement="end"
+      alignment="center"
+      onFocus={(event) => {
+        const index = rows.findIndex((row) => row.key === event.target.dataset.recentItem);
+        menuFocus.current = index < 0 ? null : { menu: event.currentTarget, item: event.target, index };
+      }}
+      onOpenChange={(open) => {
+        if (!open) menuFocus.current = null;
+      }}
+      menuWidth={320}
+      menuMaxHeight={480}
+      className="w-80"
+      renderTrigger={(props) => (
+        <IconButton
+          {...props}
+          variant="ghost"
+          label="Recent"
+          tooltip={props['aria-expanded'] ? undefined : 'Recent'}
+          icon={<History />}
+          data-nav-recent
+        />
       )}
-    </SideNavSection>
+    >
+      <DropdownMenuGroup title="Recent">{links}</DropdownMenuGroup>
+    </DropdownMenu>
   );
 }

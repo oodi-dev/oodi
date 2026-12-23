@@ -130,6 +130,8 @@ At 600px high, five full rows fit above the fade. With the team account
 pinned, shorten the fade to 8px to keep four full rows visible. Below
 480px the full meters scroll with the list. In drawers at least 600px wide
 and at most 500px high, pages and Recent share a scroller in two columns.
+Below 480px high the drawer uses small navigation items above Recent so
+the selected link fits alongside Recent when notifications take space.
 The drawer enables footer and meter tooltips on a pointer press, pointer
 movement or keypress. Opening under a stationary pointer leaves them
 closed. A first tap on a meter still reveals its details.
@@ -606,12 +608,15 @@ keyboard the help scrolls to leave room for results, letters first.
 Tab lists the selected result's `children`, Shift+Tab its parent's level with
 the parent selected (a first step: its kind's first steps; a level without
 text lists every place, a search at most 50), and Backspace in
-the empty field goes back to every level. Enter opens the step's route,
+the empty field goes back to every level. The Sessions level uses the live
+list in `session-sort` order even if the session that opened it disappears.
+Enter opens the step's route,
 switching to its window and pane first. It has no window previews or row
 actions: the palette is 720px wide, and the field takes typing.
 
-Go to mounts on each opening, so it starts over: no query, every level, and
-the current place selected as Recent has it. It keeps the query and level itself and
+Go to mounts on each opening. By default it starts with no query, every
+level, and the current place selected as Recent has it. All sessions… in the
+location bar sets `goToInitialQuery` to `s ` for that opening only. It keeps the query and level itself and
 hands the palette a new `SearchSource` for each, so it knows when results are
 the current ones (`TrackedInput`): a new query or level selects its first row
 (or the place Shift+Tab went to); a live change keeps the selected result by
@@ -619,7 +624,7 @@ ID, or the row in its position, or the last; with no rows, nothing is
 selected.
 
 Pages and windows share one frame (`AppFrame.tsx`). `/needs-you`,
-`/epics[/<id>]`, `/tasks[/<id>]`, `/workspaces[/<id>]`, `/sessions[/<name>]`,
+`/epics[/<id>]`, `/tasks[/<id>]`, `/workspaces[/<id>]`,
 `/live`, and `/usage` show a page
 (`PagesView.tsx`, `lib/views.ts`: `PAGES`, `parsePagePath`) in place of the
 session pool (`WindowView.tsx`), which stays mounted with every pane hidden and suspended; the
@@ -627,9 +632,12 @@ pages stay mounted once shown. Windows stay at `/s/<session>/w/<window>`. An
 unknown path under a page's goes to the page shown last. The side nav's
 header, `footer` (`FrameStatus`: `TailscaleButton`, `ReconnectingIndicator`,
 `SysStatBar`), and its one list (`AppNav.tsx`) are the same everywhere:
-Go to (`setGoToOpen`), each page with its count, Commands, and Recent.
+Go to and Commands open dialogs, then come the six pages in `PAGES` order,
+Sessions, and Recent. Astryx `SideNavSection` names each group. Only Recent
+has a visible heading. The rail groups its Recent button with Sessions.
 Needs you keeps its amber badge on the rail icon. Tasks shows
-`started/unfinished` under its rail icon and beside the label elsewhere.
+`started/unfinished` beside its label in the expanded sidebar and drawer.
+The rail keeps counts in the link name and tooltip.
 `taskCounts` counts every task with a `taskStage`, including blocked tasks,
 and uses `unfinished` for the total, including drafts. The tooltip and link
 name list blocked tasks separately from the stage counts.
@@ -638,21 +646,26 @@ When there are recent places, the rail's
 Recent button opens a `DropdownMenu` beside it. The expanded sidebar and
 touch drawer list the same links inline. If a focused place disappears from
 the menu, focus moves to the row in its slot or the last remaining row.
-A window selects no page. Sessions are on the Sessions page.
+Every window selects Sessions, including a task or workspace window. Its
+link closes the drawer and keeps the current window. From a page, Sessions
+and the shared `page-sessions` action return to `lastWindowPath`, the active
+window of this tab's last session, falling back to the previous session,
+browser MRU, then server order. `/sessions` replaces itself with that path
+even with `start-view = "page"`. A retired page in storage fails the usual
+page checks, so it cannot enter the page cycle or become the start page.
 
 Recent (`lib/recent.ts`, `hooks/useRecordVisits.ts`) is per browser: ladder
 places by stable ID (`{ kind, id }`; window and pane IDs, not names) in
 `localStorage` (`oodi-recent`, up to 30), most recent first, read across
 tabs. `useRecordVisits` (in `App`) feeds `visitRecorder`, which records the
 URL's place once it has stayed 300ms, since opening a window passes through
-its session's active one: an epic, task, or workspace page,
-`/sessions/<name>`, or a window, which `visitedPlace` maps to its task (a
+its session's active one. It records an epic, task, or workspace page,
+or a window, which `visitedPlace` maps to its task (a
 task's workspace) or its workspace, so one place isn't listed twice. A pane
 counts when the active pane of the shown window changes while it stays
 shown, unless the pane it left is gone. Only a visible tab records: hiding
 cancels what's pending, and showing it again records its place. Opening a
-session as such (Go to's or Recent's session row, a Sessions page card, not
-its window buttons) records the session at once (`openedSession`), and the
+session from Go to, Recent, or the location menu records the session at once (`openedSession`), and the
 visit of the window it opened, within 3s, counts as the session's (another
 window picked meanwhile is itself). Recording
 drops items a loaded slice no longer has; `recentPlaces` also drops gone and
@@ -718,7 +731,8 @@ Children come from the workspace's owner, the same link `path` follows, so
 slices that arrive apart never disagree. A step's menu always includes it. A
 first step's siblings are places of its kind with nothing above them (all
 epics, tasks without an epic, live workspaces without a task or epic, all
-sessions); its parent is its kind's list page with it selected. A pane's route
+sessions). A session has no parent. Other first steps go up to their
+kind's list page with the step selected. A pane's route
 is its window's; selecting the pane is up to the caller.
 
 The location bar (`LocationBar.tsx`, `lib/location.ts`) sits on top of the
@@ -777,7 +791,8 @@ only for `/s/` routes and closes Recent windows on the window it opens.
 Up a level (`upOf`) goes to the previous crumb on a page. In a window it
 goes to the nearest step above that isn't this window (a task, an epic, a
 windowless workspace), else the first step's list page with it selected
-(`ladder.parent`). The bar is 28px in windows and 36px on pages, with 4px
+(`ladder.parent`). A plain window and its panes have no higher
+destination, so `parent` does nothing there. The bar is 28px in windows and 36px on pages, with 4px
 above and below the 28px controls. The page trail and actions use a 2px
 focus outline offset. Window controls draw the outline inside each button
 so it clears the viewport edge and the divider.
@@ -814,42 +829,19 @@ tmux's pane menu key) go up a level and open the last step's menu. Only that
 menu shows the shortcut for Up. At a page root, `parent` does nothing.
 Without a step menu, `location-menu` shows one info toast and keeps focus.
 
-The Sessions page (`SessionsView.tsx`, `lib/sessionsPage.ts`) is where
-sessions went when the nav stopped listing them (E38). `/sessions/<name>`
-selects that session's card, by name as `/s/<name>` (the ladder's "up"
-from a session); the nav's item still opens on the session shown last, as
-`rememberPageRoute` keeps only `/sessions`. A `ClickableCard` per
-session holds its window buttons and, in `Thumbnails`, `WindowThumbnail`s of
-up to four windows (the active one always), whose `mirror=1` sockets connect
-once the previews first scroll into view and close with the page, which mounts
-only while shown. Cards stretch to their row's height. The 2:1 preview area
-holds a single tile, a centered pair or a two-by-two grid with a lone
-third tile centered. Above four windows, `cardWindows` keeps three buttons,
-including the active and selected windows, and puts the rest in the `+N`
-menu (`+`). Arrow keys can reveal a button without replacing mirrors.
-Window buttons keep focus where it is on mouse-down so the row and
-footer hints stay put through the click. If the selection disappears,
-the replacement card scrolls into view even while a confirmation owns focus.
+A plain window's session menu includes the current session among at most
+12. All sessions… opens Go to with its sessions and windows filter. New
+session, Rename, and Kill use the same actions as the keyboard. The latter
+two target the crumb's session by ID. Rename is absent for system sessions.
+The kill confirmation follows the current window and pane counts, and
+closes if the session disappears or becomes the last one.
 
-Groups: owned sessions are System, sessions holding a
-workspace's window (`Workspace.window_id`, not cleaned up) Tasks and
-workspaces, the rest Yours, each in `sortSessions` order. The selection is
-a window, shown by focus on its button: arrows move it (`cardBelow` keeps
-the column across the groups' grids, read from the grid's computed
-columns), the view taking focus back hands it to the selection, and the
-page opens on the last shown session's active window. A card's menu selects
-its card, and closing it, or a confirmation it opened, gives focus back to
-that window unless a dialog took it. Its actions get the session's ID, and
-read the session as it is now, so a confirmation follows its windows and
-closes once it's gone (`usePageKeys` refocuses then as on a refusal). "Last used" is
-per browser: `recordSessionUse` in `sessionMru.ts` stamps a session when it
-shows and when it stops showing. Monochrome: no gradient tiles, and the
-active window is the `secondary` button among `ghost` ones. Renaming from
-the page keeps the route (`Overlay` follows the shown session only in a
-window). The tab's remembered sessions (`oodi-last-session`,
-`oodi-prev-session`) keep their IDs (`-id`), and `followRenames`
-(`lib/views.ts`) renames them as each session list arrives, before it
-renders, so `prefix + a` and `last-session` follow a rename made elsewhere.
+`SessionView` follows the server's name after a rename. The tab's remembered
+sessions (`oodi-last-session`, `oodi-prev-session`) keep their IDs (`-id`).
+`followRenames` in `lib/views.ts` updates the names before rendering each
+session list, so Sessions, `prefix + a`, and `last-session` follow a rename
+made elsewhere. `recordSessionMruVisit` keeps the browser order for Go to
+and the last-window fallback.
 
 The epic preview and detail route share `useEpicPage`. Keep complete groups
 in oldest-first plan order for `TaskGroups` and derive the keyboard selection

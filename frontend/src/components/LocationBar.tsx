@@ -36,6 +36,7 @@ import { openPlace } from '../lib/openPlace';
 import { shapeDot } from '../lib/stateShapes';
 import { keyText, viewBinds } from '../lib/viewKeys';
 import { getPrefix } from '../state/configDefaults';
+import { runAction } from '../hooks/useKeybindings';
 import { SYSTEM_SESSION_TIP } from '../state/sessionNavigation';
 import type { PageRoute } from '../lib/views';
 import { activeLineColor } from '../lib/astryx-theme';
@@ -465,6 +466,12 @@ function CrumbMenuItems({
   const menu = crumbMenu(ladder, crumbs, index);
   if (!menu) return null;
   const { epics, tasks, workspaces, allSessions, agentPanes } = useStore.getState();
+  const { all } = menu;
+  const place = crumb.kind === 'step' ? crumb.step.place : null;
+  const session = place?.kind === 'session' ? allSessions.find((s) => s.id === place.id) : null;
+  const sessionAction = (action: string) => {
+    if (session) runAction(action, session.id, send, (name) => navigate(`/s/${encodeURIComponent(name)}`));
+  };
   const entry = entryBuilder(ladder, {
     epics,
     tasks,
@@ -499,7 +506,25 @@ function CrumbMenuItems({
           ))}
         </DropdownMenuRadioGroup>
       </DropdownMenuGroup>
-      {menu.all && <DropdownMenuItem label={`${menu.all.label}…`} onClick={() => navigate(menu.all!.route)} />}
+      {all && (
+        <DropdownMenuItem
+          label={`${all.label}…`}
+          onClick={() => ('query' in all ? useStore.getState().setGoToOpen(true, all.query) : navigate(all.route))}
+        />
+      )}
+      {session && (
+        <>
+          <DropdownMenuDivider />
+          <DropdownMenuItem label="New session" onClick={() => sessionAction('new-session')} />
+          {!session.owner && <DropdownMenuItem label="Rename" onClick={() => sessionAction('rename-session')} />}
+          <DropdownMenuItem
+            label="Kill"
+            variant="destructive"
+            isDisabled={allSessions.length <= 1}
+            onClick={() => sessionAction('kill-session')}
+          />
+        </>
+      )}
       {menu.up && (
         <>
           <DropdownMenuDivider />

@@ -25,6 +25,11 @@ actions, saved state, and API types can change in any release.
   Docs tab, and **Go to pane** or **Go to window** in the Planner section
   ([T418](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A418-remove-epic-docs-planner-buttons)).
 
+- **Sessions** returns to this tab's last window. Use the session menu in
+  the location bar to create, rename, or kill a session, or **Go to** to
+  find one. The side nav groups dialogs, pages, Sessions, and Recent
+  ([#632](https://github.com/oodi-dev/oodi/pull/632)).
+
 ## [0.0.262] - 2026-12-23
 
 ### Added

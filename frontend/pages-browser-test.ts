@@ -470,15 +470,8 @@ try {
   await page.getByRole('heading', { name: 'No workspaces yet' }).waitFor();
   assert.equal(await selectedView(), 'workspaces');
   await page.keyboard.press('Tab');
-  await page.locator('[data-session-card]').first().waitFor();
-  assert.equal(await selectedView(), 'sessions');
-  // Its selected window takes the keyboard; Tab still goes on.
-  await waitForAsync(page, () => !!document.activeElement?.matches('[data-session-window]'));
-  await page.keyboard.press('Tab');
   await replaysShown(page, 4);
   assert.equal(await selectedView(), 'live');
-  await page.keyboard.press('Shift+Tab');
-  await page.locator('[data-session-card]').first().waitFor();
   await page.keyboard.press('Shift+Tab');
   await page.getByRole('heading', { name: 'No workspaces yet' }).waitFor();
   await page.keyboard.press('Shift+Tab');
@@ -1436,7 +1429,7 @@ try {
     JSON.stringify(roomy),
   );
 
-  // The side nav is one list: Go to, the pages, Commands, then Recent; no views, no sessions.
+  // Dialogs, pages, Sessions, and Recent.
   const nav = page.getByRole('navigation', { name: 'Navigation' });
   const expanded = async (on: boolean) => {
     const toggle = nav.getByRole('button', { name: on ? 'Expand sidebar' : 'Collapse sidebar' });
@@ -1453,16 +1446,18 @@ try {
     nav
       .locator('.btm-nav-body > :first-child')
       .evaluate((section) =>
-        [...section.querySelectorAll('a, button')].map((item) => item.getAttribute('aria-label') ?? item.textContent),
+        [...section.querySelectorAll('a[data-nav-page], button:not([data-nav-recent])')].map(
+          (item) => item.getAttribute('aria-label') ?? item.textContent,
+        ),
       );
   assert.deepEqual(
     (await navItems()).map((name) => name!.split(',')[0]),
-    ['Go to', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Sessions', 'Live agents', 'Usage', 'Commands'],
+    ['Go to', 'Commands', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Live agents', 'Usage', 'Sessions'],
   );
   for (const name of ['Panes', 'Agents', 'Switch session', 'Recent windows', 'New session'])
     assert.equal(await nav.getByRole('link', { name, exact: true }).or(nav.getByRole('button', { name, exact: true })).count(), 0, name);
-  // Windows show only as Recent places.
-  assert.equal(await nav.locator('a[href^="/s/"]:not([data-recent-item])').count(), 0, 'the nav lists sessions');
+  // Sessions is the only window link outside Recent.
+  assert.equal(await nav.locator('a[href^="/s/"]:not([data-recent-item])').count(), 1);
   const recentShown = await nav.locator('[data-recent-item]').count();
   assert(recentShown > 0 && recentShown <= 7, `Recent lists ${recentShown}`);
   await step('a short sidebar leaves five full Recent links above the meters', async () => {
@@ -1626,22 +1621,12 @@ try {
   await needs.click();
   await page.getByRole('heading', { name: 'Nothing needs you' }).waitFor();
   assert.equal(await badge.count(), 0);
-  // A window is a place in the frame: no page is selected there, only its Recent row.
-  const toWindow = () =>
-    page.evaluate(async () => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      const { lastWindowPath } = await import('/src/lib/views.ts' as string);
-      const state = useStore.getState();
-      state.navigateFn(lastWindowPath(state.allSessions));
-    });
+  // A window selects Sessions as well as the current Recent row.
+  const toWindow = () => pageLink('sessions').click();
   await toWindow();
   await page.waitForURL(/\/s\//);
   await page.locator('[data-pages-view]').waitFor({ state: 'detached' });
-  assert.equal(
-    await nav.locator('[aria-current="page"]:not([data-recent-item])').count(),
-    0,
-    'a page is selected in a window',
-  );
+  assert.equal(await selectedView(), 'sessions');
   await nav.locator('[data-recent-item][aria-current="page"]').waitFor();
   await liveLink.click();
   await page.waitForURL(/\/live$/);
@@ -1705,7 +1690,6 @@ try {
     ['epics', '/epics', 'Epics'],
     ['tasks', '/tasks', 'Tasks'],
     ['workspaces', '/workspaces', 'Workspaces'],
-    ['sessions', '/sessions', 'Sessions'],
     ['usage', '/usage', 'Usage'],
     ['live', '/live', 'Live agents'],
   ] as const) {
@@ -1822,13 +1806,11 @@ try {
   await expanded(false);
   assert.deepEqual(
     (await navItems()).map((name) => name!.split(/[,·]/)[0].trim()),
-    ['Go to', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Sessions', 'Live agents', 'Usage', 'Commands'],
+    ['Go to', 'Commands', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Live agents', 'Usage', 'Sessions'],
   );
   await nav.getByRole('button', { name: 'Recent', exact: true }).waitFor();
   assert.equal(await nav.locator('[data-recent-item]:visible').count(), 0, 'the rail shows individual places');
-  // The rail keeps Tasks and the separate nonzero Needs you badge.
-  assert.equal(await nav.locator('[data-page-count="tasks"]').innerText(), '0/0');
-  assert.equal(await nav.locator('[data-page-count]:not([data-page-count="needs-you"], [data-page-count="tasks"])').count(), 0);
+  assert.equal(await nav.locator('[data-page-count]:not([data-page-count="needs-you"])').count(), 0);
   for (const name of ['Memory', 'Server home volume'])
     assert.match((await nav.getByRole('meter', { name, exact: true }).getAttribute('aria-valuetext')) ?? '', /^\d+%, /);
   await nav.getByRole('img', { name: /^CPU: \d+%/ }).waitFor();
@@ -2012,7 +1994,10 @@ try {
         })),
       });
     }, count);
-    await waitForAsync(page, (n) => document.querySelector('nav [data-page-count="tasks"]')?.textContent === `${n}/${n}`, count);
+    await waitForAsync(page, (n) => {
+      const label = document.querySelector('nav [data-nav-page="tasks"]')?.getAttribute('aria-label');
+      return label?.startsWith(`Tasks, ${n} started, ${n} unfinished`) ?? false;
+    }, count);
     await settled(page);
   };
   for (const expand of [true, false]) {
@@ -2022,7 +2007,7 @@ try {
     await prefixKey('u');
     await page.waitForURL(/\/usage$/);
     await expectUsageInView();
-    // Large counts can wrap on Tasks, above Usage in the scroller.
+    // Changing counts on the rail must preserve the scroll position.
     for (const height of expand ? [330] : [330, 450]) {
       await page.setViewportSize({ width: 900, height });
       await expectUsageInView();
@@ -2177,7 +2162,7 @@ try {
   await fewNav.getByRole('button', { name: 'Expand sidebar' }).click();
   await expectSamples(6);
   await fewNav.locator('a[data-nav-page="sessions"]').click();
-  await few.waitForURL(/\/sessions$/);
+  await few.waitForURL(/\/s\//);
   sendStats();
   await expectSamples(7);
   // Short windows scroll the status with the nav body, which remounts it.

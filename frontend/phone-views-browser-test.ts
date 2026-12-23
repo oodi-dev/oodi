@@ -547,8 +547,8 @@ try {
     const phone = await browser.newPage({
       hasTouch: true, viewport: PHONES[0], storageState: await context.storageState(), colorScheme: 'dark',
     });
-    await phone.goto(url + '/sessions/many');
-    await phone.locator('[data-session-overflow]').waitFor();
+    await phone.goto(url + '/usage');
+    await phone.locator('[data-pages-view]').waitFor();
     await phone.evaluate(async (id) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       const session = useStore.getState().allSessions.find((s: { id: string }) => s.id === id);
@@ -659,7 +659,6 @@ try {
     await phone.keyboard.press('Escape');
     await drawer.waitFor({ state: 'hidden' });
     await waitForAsync(phone, () => document.activeElement?.getAttribute('aria-label') === 'Menu');
-    await lastHint('x: kill', /Kill session/);
     await phone.setViewportSize(landscape);
     await menu.tap();
     const rows = drawer.locator('[data-recent-item]');

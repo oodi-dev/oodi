@@ -11,7 +11,7 @@ command palette and the [key overlay](../features/key-overlay.md) also name
 the keys where you are.
 
 Keys differ between windows and [pages](../agents/index.md#side-nav-and-pages)
-(Tasks, Sessions, and the rest). Each has its own table, and some actions
+(Tasks, Epics, and the rest). Each has its own table, and some actions
 are shared: they mean the same in both.
 
 | Table            | Holds                                                  |
@@ -124,13 +124,13 @@ These are set in `[keys]` and work in windows and on pages.
 | `?` `:`                 | `list-keys`, `command-palette`         |
 
 The pages (`page-needs-you`, `page-epics`, `page-tasks`,
-`page-workspaces`, `page-sessions`, `page-live`, `page-usage`) are
-unbound in windows, and `page-sessions` on pages too. `return-to-window`
-(back to the last window), `choose-tree`, `choose-colors`, `choose-appearance`,
+`page-workspaces`, `page-live`, `page-usage`) are unbound in windows.
+`page-sessions` and `return-to-window` both return from a page to the last
+session's active window. Both are unbound by default, as are
+`choose-tree`, `choose-colors`, `choose-appearance`,
 `choose-font`, `choose-font-weight`, `dismiss-notifications`,
 `toggle-key-overlay` (the [key overlay](../features/key-overlay.md)),
-`shut-down-neovim`, `shut-down-vscode`, and `sign-out` (team mode) are
-unbound.
+`shut-down-neovim`, `shut-down-vscode`, and `sign-out` (team mode).
 
 Every action is also in the command palette. An action oodi doesn't know in
 `[keys]` or `[root-keys]`, or one `[page-keys]` doesn't take, is a config

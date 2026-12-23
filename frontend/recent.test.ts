@@ -107,7 +107,7 @@ describe('visits', () => {
       candidates: [{ kind: 'task', id: 264 }],
       here: { kind: 'task', id: 264 },
     });
-    expect(currentPlaces(ladder, '/sessions/acme-api', state.allSessions).here).toEqual({ kind: 'session', id: 's-api' });
+    expect(currentPlaces(ladder, '/sessions/acme-api', state.allSessions).here).toBeNull();
     // A task's window: the task, or its session if opened as such.
     expect(currentPlaces(ladder, '/s/oodi/w/task-264', state.allSessions).candidates).toEqual([
       { kind: 'pane', id: 'p-264' },

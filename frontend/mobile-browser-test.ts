@@ -2112,7 +2112,7 @@ try {
   await retired.waitForURL((u) => u.pathname.startsWith('/s/'));
   await retired.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Menu' }).waitFor();
   await retired.goto(`${url}/tasks/x`);
-  await retired.waitForURL((u) => /^\/(needs-you|epics|tasks|workspaces|sessions|live|usage)$/.test(u.pathname));
+  await retired.waitForURL((u) => /^\/(needs-you|epics|tasks|workspaces|live|usage)$/.test(u.pathname));
   await retired.locator('[data-pages-view]').getByRole('button', { name: 'Menu' }).waitFor();
   await retired.close();
 

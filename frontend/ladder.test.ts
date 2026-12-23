@@ -204,7 +204,7 @@ describe('ladder siblings', () => {
     expect(ladder.siblings({ kind: 'epic', id: 38 }).all).toEqual({ page: 'epics', route: '/epics' });
     expect(labels(ladder.siblings({ kind: 'task', id: 259 }).steps)).toEqual(['T260', 'T259']);
     expect(labels(ladder.siblings({ kind: 'session', id: 's-api' }).steps)).toEqual(['oodi', 'acme-api']);
-    expect(ladder.siblings({ kind: 'session', id: 's-api' }).all?.route).toBe('/sessions');
+    expect(ladder.siblings({ kind: 'session', id: 's-api' }).all).toBeNull();
     expect(labels(ladder.siblings({ kind: 'workspace', id: 290 }).steps)).toEqual(['W290']);
   });
 
@@ -262,10 +262,7 @@ describe('ladder parents and routes', () => {
       page: 'workspaces',
       route: '/workspaces/290',
     });
-    expect(ladder.parent({ kind: 'session', id: 's-api' })).toMatchObject({
-      page: 'sessions',
-      route: '/sessions/acme-api',
-    });
+    expect(ladder.parent({ kind: 'session', id: 's-api' })).toBeNull();
   });
 
   test("routes: pages for epics and tasks, windows for the rest; a session's plain window", () => {

@@ -75,9 +75,6 @@ describe('location trails', () => {
       'E38 Revamp UI navigation',
       'T264 Unified navigation frame',
     ]);
-    expect(show(locationCrumbs(ladder, { page: 'sessions', taskId: null, sessionName: 'oodi' }, null))).toEqual([
-      '[Sessions]',
-    ]);
   });
 });
 
@@ -85,7 +82,9 @@ describe('up a level', () => {
   test("in a window: the nearest step that isn't this window, else the first step's list page", () => {
     expect(parentRoute(ladder, null, 'p-264')).toBe('/tasks/264');
     expect(parentRoute(ladder, null, 'p-plan')).toBe('/epics/38');
-    expect(parentRoute(ladder, null, 'p-dev1')).toBe('/sessions/acme-api');
+    expect(parentRoute(ladder, null, 'p-dev1')).toBeNull();
+    const plain = locationCrumbs(ladder, null, 'p-dev1');
+    for (const index of [0, 1, 2]) expect(upOf(ladder, plain, index)).toBeNull();
     const crumbs = locationCrumbs(ladder, null, 'p-264');
     expect(upOf(ladder, crumbs, 1)).toEqual({ tag: 'E38', label: 'Open the epic', route: '/epics/38' });
     expect(upOf(ladder, crumbs, 0)).toEqual({ tag: '', label: 'All epics', route: '/epics/38' });
@@ -122,8 +121,8 @@ describe('step menus', () => {
     const sessions = crumbMenu(ladder, locationCrumbs(ladder, null, 'p-dev1'), 0)!;
     expect(sessions.title).toBe('Sessions');
     expect(show(sessions.items)).toEqual(['oodi', 'acme-api']);
-    expect(sessions.all).toBeNull();
-    expect(sessions.up?.label).toBe('All sessions');
+    expect(sessions.all).toEqual({ label: 'All sessions', query: 's ' });
+    expect(sessions.up).toBeNull();
     const onTasks = crumbMenu(ladder, locationCrumbs(ladder, { page: 'tasks', taskId: 264 }, null), 1)!;
     expect(onTasks.all).toEqual({ label: 'All epics', route: '/epics' });
     expect(onTasks.up?.route).toBe('/tasks');

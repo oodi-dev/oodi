@@ -157,7 +157,7 @@ const SESSION_INTENT_MS = 3000;
 let sessionIntent: { window: string | null; at: number } | null = null;
 
 /**
- * Records a session the user opened as such (Go to, Recent, a Sessions card): the visit of the
+ * Records a session the user opened as such (Go to, Recent, the session menu): the visit of the
  * window it opens then counts as the session's, not the window's (or its task's).
  */
 export function openedSession(id: string, windowId: string | null) {
