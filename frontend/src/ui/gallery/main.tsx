@@ -117,6 +117,23 @@ function Theme({ scheme, tokens }: { scheme: string; tokens: Tokens }) {
   return <style>{tokenStyleSheet(tokens, mode)}</style>;
 }
 
+function Preview({ scheme, entry, phone }: ReturnType<typeof initialSelection>) {
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [entry]);
+
+  const tokens = tokensFor(scheme, phone);
+  const Scale = scales[entry as keyof typeof scales];
+  const Example = components[entry];
+  return (
+    <main key={entry} className="mx-auto flex max-w-5xl flex-col gap-5 p-4 sm:p-8">
+      <Theme scheme={scheme} tokens={tokens} />
+      <h2 className="type-heading-1">{entry}</h2>
+      {Scale ? <Scale tokens={tokens} {...schemes[scheme]} /> : <Example />}
+    </main>
+  );
+}
+
 // Keep media queries, portals and dialogs inside the preview. Update in place
 // so switching schemes keeps the current example and scroll position.
 const root = createRoot(document.getElementById('root')!);
@@ -124,17 +141,12 @@ const frame = window.frameElement;
 if (location.search === '?preview' && frame) {
   const touch = window.matchMedia(TOUCH_MEDIA);
   const preview = () => {
-    const scheme = frame.getAttribute('data-scheme')!;
-    const entry = frame.getAttribute('data-entry')!;
-    const tokens = tokensFor(scheme, touch.matches || frame.getAttribute('data-phone') === 'true');
-    const Scale = scales[entry as keyof typeof scales];
-    const Example = components[entry];
     root.render(
-      <main key={entry} className="mx-auto flex max-w-5xl flex-col gap-5 p-4 sm:p-8">
-        <Theme scheme={scheme} tokens={tokens} />
-        <h2 className="type-heading-1">{entry}</h2>
-        {Scale ? <Scale tokens={tokens} {...schemes[scheme]} /> : <Example />}
-      </main>,
+      <Preview
+        scheme={frame.getAttribute('data-scheme')!}
+        entry={frame.getAttribute('data-entry')!}
+        phone={touch.matches || frame.getAttribute('data-phone') === 'true'}
+      />,
     );
   };
   preview();

@@ -182,6 +182,18 @@ try {
       }
     });
   }
+  await step('only switching entries resets preview scroll', async () => {
+    await entry.selectOption('Colors');
+    await main.getByRole('heading', { name: 'Colors', exact: true }).waitFor();
+    await main.evaluate(() => window.scrollTo(0, 300));
+    await scheme.selectOption('oodi-default-dark');
+    await preview.locator('html[data-theme="dark"]').waitFor();
+    assert.equal(await main.evaluate(() => window.scrollY), 300);
+    await entry.selectOption('States');
+    await main.getByRole('heading', { name: 'States' }).waitFor();
+    assert.equal(await main.evaluate(() => window.scrollY), 0);
+    await scheme.selectOption('oodi-default-light');
+  });
   await step('gallery links survive reload and reject unknown choices', async () => {
     await entry.selectOption('States');
     await page.reload();
