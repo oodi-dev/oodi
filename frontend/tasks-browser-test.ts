@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, launchBrowser, pageHints, poll, pressKey, section, settled, step, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, holdLimitResumes, launchBrowser, pageHints, poll, pressKey, section, settled, step, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -2040,11 +2040,7 @@ try {
   await page.goForward();
   await settled(page);
   const changeEpic = async (epic: number | null) => {
-    await page.evaluate(async ({ lateId, epic }) => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      const state = useStore.getState();
-      state.setTasks(state.tasks.map((task: Task) => String(task.id) === lateId ? { ...task, epic } : task));
-    }, { lateId, epic });
+    await command(page, { type: 'task_action', id: Number(lateId), action: { type: 'set_epic', epic } });
     await settled(page);
   };
   await changeEpic(null);
@@ -2220,27 +2216,27 @@ try {
   assert.equal(limitCreated.status, 0, limitCreated.stderr);
   const limitId = limitCreated.stdout.trim();
   type LimitedTask = Task & {
-    limit_wait: { step: number | null } | null;
-    steps: { waits: { reason: string; until: number | null }[] }[];
+    limit_wait: { step: number | null; until: number } | null;
   };
   const showLimited = () => JSON.parse(cli(['show', limitId]).stdout) as LimitedTask;
   await openTasks(`/tasks/${limitId}`);
   const limitDetail = page.locator(`[data-task-detail="${limitId}"]`);
   await limitDetail.waitFor();
-  // The limit resets after seconds, so start only once the page shows the task.
+  const releaseResume = holdLimitResumes(agents);
   assert.equal(cli(['start', limitId]).status, 0);
   // The status line, besides the chat's own banner.
   await limitDetail
-    .locator('span')
+    .locator('[data-task-details]')
     .getByText(/^Usage limit reached · resumes at /)
-    .first()
     .waitFor({ timeout: 60_000 });
   const paused = showLimited();
   assert.equal(paused.attention, null);
   assert.equal(paused.limit_wait?.step, 0);
+  assert.deepEqual(paused.steps[0].waits.map(({ reason, until }) => [reason, until]), [['usage_limit', null]]);
   // Listed as running, not under Needs you.
   await page.locator(`[data-task-group="running"] [data-task-row="${limitId}"]`).waitFor();
   // Resumed after the reset, the step reports and the self review follows.
+  releaseResume();
   await poll(
     () => {
       const task = showLimited();
@@ -2251,10 +2247,9 @@ try {
   );
   const resumed = showLimited();
   assert.equal(resumed.limit_wait, null);
-  assert.deepEqual(
-    resumed.steps[0].waits.map((wait) => [wait.reason, wait.until !== null]),
-    [['usage_limit', true]],
-  );
+  const waits = resumed.steps[0].waits;
+  assert.deepEqual(waits.map((wait) => wait.reason), ['usage_limit']);
+  assert(waits[0].until !== null && waits[0].until >= paused.limit_wait.until);
   assert(!existsSync(path.join(agents, 'limit')));
 
   section("the Tasks page's keys");

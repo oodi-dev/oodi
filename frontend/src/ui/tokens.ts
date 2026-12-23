@@ -243,11 +243,11 @@ export function colorTokens(source: Theme, scheme?: BaseTheme | null): Tokens {
   for (const [name, color] of Object.entries(hues)) {
     const tint = mix(background, color, TINT);
     // Gray is only drawn on its tint. The others are also plain text in rows; green and red in diffs.
-    const text = readableColor(color, (candidate) => [
-      ...(name === 'gray' ? surfaces : rows),
-      tint,
-      ...(name === 'green' || name === 'red' ? over(surfaces, DIFF_TINT, candidate) : []),
-    ]);
+    const fixed = [...(name === 'gray' ? surfaces : rows), tint];
+    const text = readableColor(
+      color,
+      name === 'green' || name === 'red' ? (candidate) => [...fixed, ...over(surfaces, DIFF_TINT, candidate)] : fixed,
+    );
     tokens[`--color-background-${name}`] = tint;
     tokens[`--color-border-${name}`] = readableColor(color, surface, 3);
     tokens[`--color-text-${name}`] = text;

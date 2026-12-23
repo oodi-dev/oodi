@@ -130,6 +130,10 @@ they are drawn on. Add the pair to `checks` in `src/ui/gallery/contrast.ts`,
 shared by the gallery and `frontend/tokens.test.ts`. The tests check all
 bundled schemes and random palettes.
 
+Pass fixed fills to `readableColor` as a color or array so it can reuse their
+luminances throughout the contrast search. Use a callback only when a fill
+depends on the candidate color, as in a diff row.
+
 Touch devices narrower than 1024px have a larger type scale (`TOUCH_TOKENS`):
 body text and inputs are 16px, as iOS zooms into a focused field with less. Use
 the text roles, whose line heights change with it. With `animations = false`,

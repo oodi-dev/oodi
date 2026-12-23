@@ -161,7 +161,8 @@ describe('readableColor', () => {
     for (const fill of fills) expect(contrastRatio(readableColor('#888888', fills), fill)).toBeGreaterThanOrEqual(4.5);
     const onOwnTint = readableColor('#4272a4', (color) => [mix('#ffffff', color, 0.15)]);
     expect(contrastRatio(onOwnTint, mix('#ffffff', onOwnTint, 0.15))).toBeGreaterThanOrEqual(4.5);
-    // Neither black nor white reads on both, so a color in between stays.
+    // At 7:1 no color works. Keep the best intermediate step.
+    expect(readableColor('#ffffff', ['#000000', '#ffffff'], 7)).toBe('#737373');
     expect(readableColor('#767676', ['#000000', '#ffffff'])).toBe('#767676');
     expect(readableColor('nonsense', '#ffffff')).toBe('nonsense');
   });

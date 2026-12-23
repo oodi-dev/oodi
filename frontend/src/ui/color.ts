@@ -37,14 +37,12 @@ export function luminance(color: string): number {
   return r * 0.2126 + g * 0.7152 + b * 0.0722;
 }
 
-export function contrastRatio(a: string, b: string): number {
-  const values = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (values[0] + 0.05) / (values[1] + 0.05);
+function ratio(a: number, b: number): number {
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
-/** The least contrast `color` has with any of `fills`. */
-function minContrast(color: string, fills: string[]): number {
-  return Math.min(...fills.map((fill) => contrastRatio(color, fill)));
+export function contrastRatio(a: string, b: string): number {
+  return ratio(luminance(a), luminance(b));
 }
 
 /**
@@ -57,16 +55,28 @@ export function readableColor(
   background: string | string[] | ((color: string) => string[]),
   minimum = 4.5,
 ): string {
-  const fills = typeof background === 'function' ? background : () => [background].flat();
-  const contrast = (candidate: string) => minContrast(candidate, fills(candidate));
+  // Only tints mixed from the candidate need new luminances at each step.
+  const fills = typeof background === 'string' ? [background] : background;
+  const levels =
+    typeof fills === 'function' ? (candidate: string) => fills(candidate).map(luminance) : fills.map(luminance);
+  const contrast = (candidate: string) => {
+    const ink = luminance(candidate);
+    const values = typeof levels === 'function' ? levels(candidate) : levels;
+    return Math.min(...values.map((fill) => ratio(ink, fill)));
+  };
   let best = color;
-  if (contrast(best) >= minimum) return best;
+  let bestRatio = contrast(best);
+  if (bestRatio >= minimum) return best;
   const targets = ['#000000', '#ffffff'].sort((a, b) => contrast(b) - contrast(a));
   for (const target of targets) {
     for (let step = 1; step <= 20; step++) {
       const candidate = mix(color, target, step / 20);
-      if (contrast(candidate) >= minimum) return candidate;
-      if (contrast(candidate) > contrast(best)) best = candidate;
+      const score = contrast(candidate);
+      if (score >= minimum) return candidate;
+      if (score > bestRatio) {
+        best = candidate;
+        bestRatio = score;
+      }
     }
   }
   return best;

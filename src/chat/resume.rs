@@ -32,7 +32,7 @@ pub(crate) async fn pass(state: &AppState) -> Option<u64> {
         shown,
         due,
         look_up,
-        next,
+        mut next,
     } = {
         let mgr = state.read().await;
         let held = mgr.automation.paused();
@@ -90,6 +90,10 @@ pub(crate) async fn pass(state: &AppState) -> Option<u64> {
         });
     }
     for due in due {
+        if !due.manual && crate::test_timers::hold_limit_resumes() {
+            next = Some(1);
+            continue;
+        }
         // Checked again each pass.
         if !due.manual && !crate::tasks::may_prompt(&*state.read().await, due.pane) {
             continue;
