@@ -478,7 +478,7 @@ test('the Tasks count: a stage for started, unfinished tasks, moving while agent
   expect(taskStage(task(1, { phase: 'canceled' }))).toBeNull();
   const mergedPr = task(1, { phase: 'ready', pr: { ...pr, status: 'merged' } });
   expect(taskStage(mergedPr)).toBeNull();
-  expect(taskCounts([mergedPr]).summary).toBe('0 started, 1 unfinished');
+  expect(taskCounts([mergedPr]).summary).toBe('0 started');
   // Before the steps, the stage it starts in.
   expect(taskStage(task(1, { phase: 'blocked' }))).toBe('implement');
   expect(taskStage(task(1, { phase: 'blocked', plan }))).toBe('plan');
@@ -492,7 +492,7 @@ test('the Tasks count: a stage for started, unfinished tasks, moving while agent
   expect(taskStage(task(1, { steps: [step('plan', false)], attention }))).toBe('plan');
 });
 
-test('the Tasks count: started and unfinished totals with a stage breakdown', () => {
+test('the Tasks count: started tasks with a stage breakdown, then drafts', () => {
   const plan = { planner: agy, review: null };
   const counts = taskCounts([
     task(1, { phase: 'blocked' }),
@@ -506,13 +506,13 @@ test('the Tasks count: started and unfinished totals with a stage breakdown', ()
   ]);
   expect(counts).toEqual({
     started: 6,
-    total: 7,
-    summary: '6 started, 7 unfinished, 1 implementing, 2 in review, 1 at the pull request, 2 blocked',
+    summary: '6 started, 1 implementing, 2 in review, 1 at the pull request, 2 blocked, 1 draft',
   });
-  expect(taskCounts([]).summary).toBe('0 started, 0 unfinished');
-  expect(taskCounts([task(1, { phase: 'draft' })]).summary).toBe('0 started, 1 unfinished');
+  expect(taskCounts([]).summary).toBe('0 started');
+  const drafts = [task(1, { phase: 'draft' }), task(2, { phase: 'draft' })];
+  expect(taskCounts(drafts)).toEqual({ started: 0, summary: '0 started, 2 drafts' });
   expect(taskCounts(Array.from({ length: 20 }, (_, i) => task(i, { phase: 'blocked' }))).summary)
-    .toBe('20 started, 20 unfinished, 20 blocked');
+    .toBe('20 started, 20 blocked');
 });
 
 const openPr = {
@@ -591,7 +591,7 @@ test('reports keep the latest complete version through findings and skipped step
   expect(taskAbilities(t, null, false).accept).toBe(false);
   expect(taskAbilities(t, null, false).createFromReport).toBe(false);
   expect(taskCounts([t, { ...t, id: 2, steps: [ { ...step('implement'), report: done(draft) } ] }]).summary)
-    .toBe('2 started, 2 unfinished, 1 awaiting acceptance, 1 missing a report');
+    .toBe('2 started, 1 awaiting acceptance, 1 missing a report');
   expect(confirmCleanUp(t, [], null).description).not.toContain('Choose Accept');
   expect(taskStatus(t)).toContain('add a review');
   t.stages = Array(8).fill(t.stages[0]);

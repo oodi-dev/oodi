@@ -32,6 +32,10 @@ actions, saved state, and API types can change in any release.
 - An epic's action row no longer repeats **Docs** and **Planner**. Use the
   Docs tab, and **Go to pane** or **Go to window** in the Planner section
   ([T418](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A418-remove-epic-docs-planner-buttons)).
+- **Tasks** in the sidebar and phone drawer shows only the number of started
+  tasks, such as `2` instead of `2/21`, and no number when none has started.
+  The tooltip lists drafts last
+  ([T426](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A426-started-task-count)).
 
 - **Sessions** returns to this tab's last window. Use the session menu in
   the location bar to create, rename, or kill a session, or **Go to** to

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, type MouseEvent, type Ref } from 'react';
+import { Fragment, useLayoutEffect, useMemo, useRef, type MouseEvent, type Ref } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { SideNavItem, SideNavSection, useSideNavCollapse } from '@astryxdesign/core/SideNav';
 import { IconButton } from '@astryxdesign/core/IconButton';
@@ -87,7 +87,8 @@ export function AppNav({
   const size = compact ? 'sm' : 'md';
   const counts = usePageCounts();
   const tasks = useStore((s) => s.tasks);
-  const { started, total, summary } = useMemo(() => taskCounts(tasks), [tasks]);
+  const { started, summary } = useMemo(() => taskCounts(tasks), [tasks]);
+  const tasksRef = useRef<HTMLElement>(null);
   const tab = route?.page;
   const sessions = useStore((s) => s.allSessions);
   const { pathname } = useLocation();
@@ -101,9 +102,9 @@ export function AppNav({
         <SideNavSection title="Pages" isHeaderHidden className="py-0!">
           {PAGES.map((page) => {
             const title = PAGE_TITLES[page];
-            const count = counts[page];
             const warning = page === 'needs-you';
             const isTasks = page === 'tasks';
+            const count = isTasks ? started : counts[page];
             // The rail clips endContent, so Needs you's count rides on the icon.
             const icon = (
               <BadgedIcon
@@ -114,36 +115,36 @@ export function AppNav({
             );
             const details = isTasks ? summary : count?.toString();
             return (
-              <SideNavItem
-                size={size}
-                key={page}
-                // The rail's tooltip shows the label, so it carries the count.
-                label={rail && details ? `${title} · ${details}` : title}
-                aria-label={details ? `${title}, ${details}` : undefined}
-                data-nav-page={page}
-                icon={icon}
-                endContent={
-                  rail ? undefined : isTasks ? (
-                    <Tooltip content={summary} touchTrigger="none" placement="end" hasHoverIndication={false}>
-                      <Text type="supporting" color="secondary" hasTabularNumbers data-page-count="tasks">
-                        {started}/{total}
+              <Fragment key={page}>
+                <SideNavItem
+                  size={size}
+                  ref={isTasks ? tasksRef : undefined}
+                  // The rail's tooltip shows the label, so it carries the count.
+                  label={rail && details ? `${title} · ${details}` : title}
+                  aria-label={details ? `${title}, ${details}` : undefined}
+                  data-nav-page={page}
+                  icon={icon}
+                  endContent={
+                    rail || count === undefined || (isTasks && count === 0) ? undefined : warning ? (
+                      count > 0 ? (
+                        <Badge variant="warning" label={count} data-page-count={page} />
+                      ) : undefined
+                    ) : (
+                      <Text type="supporting" color="secondary" hasTabularNumbers data-page-count={page}>
+                        {count}
                       </Text>
-                    </Tooltip>
-                  ) : count === undefined ? undefined : warning ? (
-                    count > 0 ? (
-                      <Badge variant="warning" label={count} data-page-count={page} />
-                    ) : undefined
-                  ) : (
-                    <Text type="supporting" color="secondary" hasTabularNumbers data-page-count={page}>
-                      {count}
-                    </Text>
-                  )
-                }
-                href={pageNavPath(page)}
-                as={RouterLink}
-                isSelected={tab === page}
-                onClick={closeSurfaces}
-              />
+                    )
+                  }
+                  href={pageNavPath(page)}
+                  as={RouterLink}
+                  isSelected={tab === page}
+                  onClick={closeSurfaces}
+                />
+                {/* On the row, since the number hides at zero. The rail has its own tooltip. */}
+                {isTasks && !rail && (
+                  <Tooltip anchorRef={tasksRef} content={summary} touchTrigger="none" placement="end" />
+                )}
+              </Fragment>
             );
           })}
         </SideNavSection>
