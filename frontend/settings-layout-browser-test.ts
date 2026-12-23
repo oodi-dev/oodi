@@ -99,6 +99,8 @@ async function expectSectionsPressable(settings: Locator, what: string, scroll =
   const rows = settings
     .locator('[data-tab-strip]')
     .getByRole('button', { name: new RegExp(`^(${SECTIONS.join('|')})$`) });
+  const named = await Promise.all(SECTIONS.map((name) => settingsSection(settings, name).count()));
+  assert.deepEqual(named, SECTIONS.map(() => 1), `${what}: one button by each name, not ${named}`);
   const problems = await rows.evaluateAll(pressProblems, scroll);
   assert.deepEqual(problems, SECTIONS.map(() => ''), `${what}: ${problems}`);
   return rows;

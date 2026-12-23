@@ -256,7 +256,7 @@ export const focusName = (page: Page) =>
     return el ? `${el.tagName} ${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40) ?? ''}` : 'none';
   });
 
-/** Tabs to `locator`, forward or back, and settles there; fails after `max` presses. */
+/** Tabs to `locator`, forward or back, where focus stays once settled; fails after `max` presses. */
 export async function tabToIn(
   page: Page,
   locator: Locator,
@@ -265,7 +265,11 @@ export async function tabToIn(
 ) {
   for (let i = 0; i < max; i++) {
     // React commits what a focus shows before this reads it.
-    if (await hasFocus(locator)) return settled(page);
+    if (await hasFocus(locator)) {
+      await settled(page);
+      assert(await hasFocus(locator), `focus left ${what} for ${await focusName(page)}`);
+      return;
+    }
     await page.keyboard.press(back ? 'Shift+Tab' : 'Tab');
   }
   throw new Error(`Tab never reached ${what}`);

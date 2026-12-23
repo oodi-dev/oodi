@@ -95,17 +95,19 @@ const tabOrder = async (scope: Locator, what: string) => {
     start,
   );
   assert.deepEqual(before, [], `${what}: focus starts at its first field`);
-  // React commits what a focus shows before `order` reads it, so settling once per pass is enough.
+  // React commits what a focus shows before `order` reads it, so settle once per pass, where focus must stay.
   for (let i = start + 1; i < count; i++) {
     await page.keyboard.press('Tab');
     assert.equal(await order(), i, `${what}: Tab goes to control ${i}, not ${await focusName()}`);
   }
   await settled(page);
+  assert.equal(await order(), count - 1, `${what}: focus stays on the last control, not ${await focusName()}`);
   for (let i = count - 2; i >= start; i--) {
     await page.keyboard.press('Shift+Tab');
     assert.equal(await order(), i, `${what}: Shift+Tab goes back to control ${i}, not ${await focusName()}`);
   }
   await settled(page);
+  assert.equal(await order(), start, `${what}: focus stays on the first field, not ${await focusName()}`);
   return count;
 };
 
