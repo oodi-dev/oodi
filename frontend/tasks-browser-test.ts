@@ -2040,11 +2040,7 @@ try {
   await page.goForward();
   await settled(page);
   const changeEpic = async (epic: number | null) => {
-    await page.evaluate(async ({ lateId, epic }) => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      const state = useStore.getState();
-      state.setTasks(state.tasks.map((task: Task) => String(task.id) === lateId ? { ...task, epic } : task));
-    }, { lateId, epic });
+    await command(page, { type: 'task_action', id: Number(lateId), action: { type: 'set_epic', epic } });
     await settled(page);
   };
   await changeEpic(null);
