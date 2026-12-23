@@ -5,7 +5,7 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { KeyHint } from '../KeyHint';
 import { isSubmitChord } from '../../lib/submitChord';
 import { dismissNotification } from '../../lib/notifications';
-import type { NewKind } from '../../lib/newItem';
+import { FORM_LABELS, type NewKind } from '../../lib/newItem';
 import { useStore } from '../../state/store';
 import {
   choosePreset,
@@ -111,8 +111,6 @@ export function useKeptForm<V, P>({
   };
 }
 
-const FORM_NAMES: Record<NewKind, string> = { task: 'Task', epic: 'Epic', workspace: 'Workspace' };
-
 /**
  * Tells the user that a New form's submission failed while the form was out of
  * view. Chosen as the reply arrives: a visible form has its inline error only,
@@ -144,7 +142,7 @@ export function useFailureNotice(kind: NewKind, { isOpen, isActive, onDiscard }:
     notify: useCallback(
       (action: { verb: string; doing: string }, unanswered: boolean) => {
         if (!kept || shown.current !== false) return;
-        const back = `the ${FORM_NAMES[kind]} form in New`;
+        const back = `the ${FORM_LABELS[kind]} form in New`;
         useStore
           .getState()
           .showToast(unanswered ? `No answer about ${action.doing}` : `Couldn't ${action.verb}`, 'error', {

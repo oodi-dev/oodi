@@ -106,7 +106,7 @@ actions, saved state, and API types can change in any release.
   form, a notification says so and names the form to go back to. The form
   keeps the error and your input. A task's failure no longer shows twice while
   its form is open
-  ([T379](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A379-notify-failed-new-forms)).
+  ([#627](https://github.com/oodi-dev/oodi/pull/627)).
 - Double-clicking **Retry** after VS Code doesn't start no longer starts it
   twice, which could double the wait
   ([#622](https://github.com/oodi-dev/oodi/pull/622)).

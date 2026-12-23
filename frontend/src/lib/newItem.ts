@@ -17,6 +17,9 @@ export interface NewRequest {
   fromReport?: { id: number; repo: string; base: string | null };
 }
 
+/** The dialog's tabs. */
+export const FORM_LABELS: Record<NewKind, string> = { task: 'Task', epic: 'Epic', workspace: 'Workspace' };
+
 export const NEW_LABELS: Record<NewKind, string> = {
   task: 'New task',
   epic: 'New epic',

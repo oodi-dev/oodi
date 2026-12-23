@@ -7,13 +7,11 @@ import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { dialogSize, useAlertWidth } from '../../lib/dialogSize';
 import { layerTakesEscape } from '../../lib/layerEscape';
 import { NARROW_QUERY } from '../../lib/touch';
-import { NEW_KINDS, NEW_LABELS, type NewKind, type NewRequest } from '../../lib/newItem';
+import { FORM_LABELS, NEW_KINDS, NEW_LABELS, type NewKind, type NewRequest } from '../../lib/newItem';
 import type { ControlRequest } from '../../protocol/messages';
 import { NewTaskForm } from './NewTaskDialog';
 import { NewEpicForm } from './NewEpicForm';
 import { NewWorkspaceForm } from './NewWorkspaceForm';
-
-const TAB_LABELS: Record<NewKind, string> = { task: 'Task', epic: 'Epic', workspace: 'Workspace' };
 
 interface Props {
   /** What to open on, while open; else null. */
@@ -100,7 +98,7 @@ export function NewDialog({ opened, onClose, request, onTaskCreated, onEpicCreat
     <VStack
       id={`new-${form}`}
       role="tabpanel"
-      aria-label={TAB_LABELS[form]}
+      aria-label={FORM_LABELS[form]}
       data-new-form={form}
       className={shown === form ? 'h-full min-h-0' : 'hidden'}
     >
@@ -154,7 +152,7 @@ export function NewDialog({ opened, onClose, request, onTaskCreated, onEpicCreat
                   isFullBleed
                 >
                   {NEW_KINDS.map((form) => (
-                    <Tab key={form} value={form} label={TAB_LABELS[form]} panelId={`new-${form}`} />
+                    <Tab key={form} value={form} label={FORM_LABELS[form]} panelId={`new-${form}`} />
                   ))}
                 </TabList>
               </LayoutHeader>
@@ -195,7 +193,7 @@ export function NewDialog({ opened, onClose, request, onTaskCreated, onEpicCreat
         onOpenChange={(open) => !open && setDiscarding(null)}
         width={alertWidth}
         title={`Discard this ${confirming?.form ?? shown}?`}
-        description={`What you entered in the ${TAB_LABELS[confirming?.form ?? shown]} form will be lost. The other forms stay as they are.`}
+        description={`What you entered in the ${FORM_LABELS[confirming?.form ?? shown]} form will be lost. The other forms stay as they are.`}
         cancelLabel="Keep editing"
         actionLabel="Discard"
         onAction={() => {
