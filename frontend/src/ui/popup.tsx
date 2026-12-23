@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent,
 import { PHONE_QUERY } from '../lib/touch';
 import { IconButton } from './Button';
 import { cn } from './cn';
-import { addLayer, POPUP } from './layers';
+import { addLayer, hasEscape, POPUP } from './layers';
 import { surface } from './surface';
 
 /** Where a popup goes, relative to its trigger. It moves if there is no room. */
@@ -27,14 +27,15 @@ const IN_SHEET: CSSProperties = {
   flexDirection: 'column',
 };
 
-const stopClick = (e: MouseEvent) => e.stopPropagation();
-
-function showSheet(dialog: HTMLDialogElement | null) {
-  dialog?.showModal();
-  // Not its Close button. Base UI then moves on to an item, but not to a search field on touchscreens.
-  dialog?.focus();
-  return () => dialog?.close();
+/** What Base UI says about a change. */
+interface Change {
+  reason: string;
+  event: Event;
+  cancel: () => void;
+  allowPropagation: () => void;
 }
+
+const stopClick = (e: MouseEvent) => e.stopPropagation();
 
 /**
  * What the popups share, for the parts of Base UI's: the open state, a place in the
@@ -60,8 +61,20 @@ export function usePopup<T extends HTMLElement = HTMLButtonElement>({
   const trigger = useRef<T>(anchor ?? null);
   const [own, setOwn] = useState(false);
   const open = (given ?? own) && !inactive;
-  const change = (next: boolean) => {
+  const element = useRef<HTMLElement>(null);
+  const sheetElement = useRef<HTMLDialogElement>(null);
+  const change = (next: boolean, details?: Change) => {
     if (next && inactive) return;
+    // Base UI gives it to the popup with the focus. A tooltip may be over that.
+    if (!next && details?.reason === 'escape-key' && !hasEscape(details.event, element.current)) {
+      details.cancel();
+      details.allowPropagation();
+      return;
+    }
+    // To Base UI, a sheet's edge is outside. Closing on the press would send the rest of the tap to what is below.
+    // `layers` and the Close button do it on the click.
+    if (!next && sheetElement.current?.open && /^(outside-press|focus-out)$/.test(details?.reason ?? ''))
+      return details?.cancel();
     setOwn(next);
     if (next !== open) onOpenChange?.(next);
   };
@@ -69,6 +82,14 @@ export function usePopup<T extends HTMLElement = HTMLButtonElement>({
   useLayoutEffect(() => {
     latest.current = { open, change };
   });
+  // Else it would open by itself once active again.
+  useLayoutEffect(() => {
+    if (!inactive || !(given ?? own)) return;
+    setOwn(false);
+    onOpenChange?.(false);
+    // Only as it turns inactive.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inactive]);
 
   // As it opened, also while it closes.
   const [shown, setShown] = useState({ open: false, sheet: false, visible: false });
@@ -84,25 +105,56 @@ export function usePopup<T extends HTMLElement = HTMLButtonElement>({
     },
   }));
 
-  const [attach] = useState(() => (element: HTMLElement | null) => {
-    if (!element) return;
-    if (element.popover) element.showPopover();
+  /** What gets the focus back, if not the trigger. */
+  const invoker = useRef<HTMLElement>(null);
+  const [attach] = useState(() => (node: HTMLElement | null) => {
+    if (!node) return;
+    element.current = node;
+    if (node.popover) node.showPopover();
+    const close = () => latest.current.open && latest.current.change(false);
     const remove = addLayer({
-      element,
+      element: node,
       isOpen: () => latest.current.open,
-      close: () => latest.current.change(false),
-      trigger: () => trigger.current,
+      close,
+      trigger: () => invoker.current ?? trigger.current,
     });
+    // One that stays in the page would show it again as it opens.
+    const owner = trigger.current?.closest('dialog');
+    owner?.addEventListener('close', close);
     return () => {
+      owner?.removeEventListener('close', close);
       remove();
-      if (element.popover && element.isConnected) element.hidePopover();
+      if (node.popover && node.isConnected) node.hidePopover();
     };
   });
+
+  const [syncSheet] = useState(() => (open: boolean) => {
+    const dialog = sheetElement.current;
+    if (!dialog || dialog.open === open) return;
+    if (open) {
+      dialog.showModal();
+      // Not its Close button. Base UI then moves on to an item, but not to a search field on touchscreens.
+      return dialog.focus();
+    }
+    const focused = dialog.contains(document.activeElement);
+    dialog.close();
+    // The browser gives it to what had it before, which a tap on the trigger didn't change.
+    if (focused) (invoker.current ?? trigger.current)?.focus({ preventScroll: true });
+  });
+  const [attachSheet] = useState(() => (dialog: HTMLDialogElement | null) => {
+    sheetElement.current = dialog;
+    // It may mount after it opened.
+    syncSheet(latest.current.open);
+  });
+  // No longer modal once it closes, so the next Back is for what is below. It still slides out.
+  // React would undo a change of focus before its layout effects.
+  useLayoutEffect(() => syncSheet(open), [open, syncSheet]);
 
   return {
     open,
     change,
     trigger,
+    invoker,
     sheet,
     /** For Base UI's Select, which keeps a closed popup in the page: `onOpenChangeComplete`. */
     complete: (open: boolean) => open || setShown((shown) => ({ ...shown, visible: shown.open })),
@@ -112,16 +164,19 @@ export function usePopup<T extends HTMLElement = HTMLButtonElement>({
       onClick: stopClick,
       render: sheet ? (
         <dialog
-          ref={visible ? showSheet : undefined}
+          ref={attachSheet}
+          {...{ [POPUP]: '' }}
           tabIndex={-1}
           aria-label={label}
-          className={
+          className={cn(
+            // Also as it slides out, when it is no longer open. Only Chromium keeps it in the top layer then.
+            visible && 'z-50 flex',
             'fixed inset-x-0 top-auto bottom-[calc(100dvh-var(--btm-viewport-height,100dvh))] m-0 mx-auto max-h-[calc(var(--btm-viewport-height,100dvh)*0.85)] ' +
-            'w-full max-w-xl flex-col overflow-hidden rounded-t-xl bg-popover p-0 text-primary shadow-lg outline-none open:flex ' +
-            'px-[env(safe-area-inset-left,0px)] pb-[var(--btm-safe-bottom,env(safe-area-inset-bottom,0px))] ' +
-            'transition-transform duration-medium ease-standard backdrop:bg-overlay ' +
-            'motion-safe:has-data-ending-style:translate-y-full motion-safe:has-data-ending-style:duration-fast motion-safe:starting:open:translate-y-full'
-          }
+              'w-full max-w-xl flex-col overflow-hidden rounded-t-xl bg-popover p-0 text-primary shadow-lg outline-none ' +
+              'px-[env(safe-area-inset-left,0px)] pb-[var(--btm-safe-bottom,env(safe-area-inset-bottom,0px))] ' +
+              'transition-[translate,overlay] transition-discrete duration-medium ease-standard backdrop:bg-overlay ' +
+              'not-open:pointer-events-none not-open:duration-fast motion-safe:not-open:translate-y-full motion-safe:starting:open:translate-y-full',
+          )}
         >
           <div className="flex shrink-0 items-center gap-2 border-b border-border py-1 ps-4 pe-2">
             <span className="min-w-0 flex-1 truncate type-label">{label}</span>
@@ -139,7 +194,10 @@ export function usePopup<T extends HTMLElement = HTMLButtonElement>({
       sideOffset: 4,
       style: sheet ? IN_SHEET : undefined,
       // Undoes the browser's own style of a popover.
-      className: cn('outline-none', !sheet && 'inset-auto m-0 overflow-visible border-0 bg-transparent p-0'),
+      className: cn(
+        'outline-none',
+        !sheet && 'inset-auto m-0 max-w-(--available-width) overflow-visible border-0 bg-transparent p-0',
+      ),
     },
     /** The panel's classes: a card at the trigger, or the sheet's content. */
     panel: cn(

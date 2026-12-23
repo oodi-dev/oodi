@@ -15,4 +15,4 @@ export const option =
 export const optionGroup = 'px-2 pt-2 pb-1 type-supporting text-secondary';
 
 /** The panel of a tooltip or info tip. */
-export const tip = `${surface} max-w-xs rounded-md px-2 py-1 type-supporting wrap-anywhere shadow-md`;
+export const tip = `${surface} max-h-(--available-height) max-w-xs overflow-y-auto overscroll-contain rounded-md px-2 py-1 type-supporting wrap-anywhere shadow-md`;

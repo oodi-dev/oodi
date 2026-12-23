@@ -13,7 +13,7 @@ import {
 import { DIALOG_HEIGHTS, DIALOG_MAX_HEIGHT, DIALOG_WIDTHS, type DialogSize } from '../lib/dialogSize';
 import { Button, IconButton } from './Button';
 import { cn } from './cn';
-import { addLayer, hasForeignPopup, rememberFocus, takeEscape } from './layers';
+import { addLayer, hasEscape, hasForeignPopup, isForeignEscape, rememberFocus, takeEscape } from './layers';
 import { Text } from './Text';
 
 export interface DialogProps extends Omit<ComponentProps<'dialog'>, 'title' | 'open' | 'onClose' | 'ref' | 'style'> {
@@ -87,7 +87,7 @@ export function Dialog({
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!open || !element) return;
-    const returnFocus = rememberFocus();
+    const returnFocus = rememberFocus(element);
     element.showModal();
     // React's own `autoFocus` ran while the dialog was still hidden.
     const marked = [...element.querySelectorAll<HTMLElement>('[data-autofocus]')];
@@ -109,9 +109,18 @@ export function Dialog({
   }, [open, dialog]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDialogElement>) => {
+    if (event.key === 'Escape') {
+      // It goes on to Astryx's listener.
+      if (isForeignEscape(event.nativeEvent)) return;
+      // A popup over the dialog takes it before the dialog's own handler.
+      if (!hasEscape(event.nativeEvent, dialog.current)) {
+        takeEscape(event.nativeEvent);
+        return event.stopPropagation();
+      }
+    }
     onKeyDown?.(event);
-    // Escape goes on to an open popup of Astryx's.
-    if (event.key !== 'Escape' || takeEscape(event.nativeEvent)) event.stopPropagation();
+    takeEscape(event.nativeEvent);
+    event.stopPropagation();
   };
 
   // A press that starts and ends outside, not the end of a text selection.

@@ -4,6 +4,7 @@ import { Menu as Base } from '@base-ui/react/menu';
 import { Check } from 'lucide-react';
 import type { ComponentProps, ReactElement, ReactNode } from 'react';
 import { cn } from './cn';
+import { invokerIn } from './layers';
 import { usePopup, type OpenState, type Placement } from './popup';
 import { option, optionGroup } from './surface';
 
@@ -86,7 +87,18 @@ export interface ContextMenuProps extends Omit<ComponentProps<'div'>, 'children'
 export function ContextMenu({ label, items, disabled = false, children, ...props }: ContextMenuProps) {
   const popup = usePopup<HTMLDivElement>({ label, sheet: true, inactive: disabled });
   return (
-    <BaseContextMenu.Root open={popup.open} onOpenChange={popup.change} disabled={disabled}>
+    <BaseContextMenu.Root
+      open={popup.open}
+      onOpenChange={(open, details) => {
+        if (open && !disabled) {
+          // Base UI returns the focus to what has it now. Safari doesn't focus a pressed button.
+          popup.invoker.current = invokerIn(popup.trigger.current);
+          popup.invoker.current?.focus({ preventScroll: true });
+        }
+        popup.change(open, details);
+      }}
+      disabled={disabled}
+    >
       <BaseContextMenu.Trigger ref={popup.trigger} {...props}>
         {children}
       </BaseContextMenu.Trigger>

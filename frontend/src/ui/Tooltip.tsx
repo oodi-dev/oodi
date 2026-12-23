@@ -42,12 +42,12 @@ export function Tooltip({
   return (
     <Base.Root
       open={popup.open}
-      onOpenChange={(open, { reason }) => {
+      onOpenChange={(open, details) => {
         // Not when a closing menu or dialog gives focus back: Escape would then close this first.
-        if (open && reason === 'trigger-focus' && !movesFocus()) return;
+        if (open && details.reason === 'trigger-focus' && !movesFocus()) return;
         // Nor beside the element's own popup.
         if (open && popup.trigger.current?.matches('[aria-haspopup][aria-expanded="true"]')) return;
-        popup.change(open);
+        popup.change(open, details);
       }}
     >
       <Base.Trigger

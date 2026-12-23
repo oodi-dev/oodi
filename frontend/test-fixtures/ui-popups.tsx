@@ -94,24 +94,68 @@ function Controls({ depth }: { depth: number }) {
   );
 }
 
-/** A form that never closes when asked, as while its request runs. */
+/** A form that never closes when asked, as while its request runs. It keeps what is in it. */
 function Stubborn() {
   const [open, setOpen] = useState(false);
   const [asked, setAsked] = useState(0);
+  const [busy, setBusy] = useState(false);
+  // For what happens while a popup has the pointer.
+  Object.assign(window, { leave: () => setOpen(false), setBusy });
   return (
     <>
       <Button onClick={() => setOpen(true)}>Stubborn</Button>
-      <Dialog open={open} onClose={() => setAsked(asked + 1)} title="Stubborn" closedBy="closerequest" fullscreen keepMounted>
+      <Dialog
+        open={open}
+        onClose={() => setAsked((asked) => asked + 1)}
+        title="Stubborn"
+        closedBy="closerequest"
+        fullscreen
+        keepMounted
+      >
         <output aria-label="Asked">{asked}</output>
-        <TextInput label="Task" value="" onChange={() => {}} autoFocus />
+        <Draft />
         <Selector label="Letter" options={LETTERS} value="Alpha" onChange={() => {}} />
         <Selector label="Row" search options={MANY} value="Row 1" onChange={() => {}} />
-        <Menu label="Menu" trigger={<Button>Menu</Button>}>
+        <Menu label="Menu" trigger={<Button disabled={busy}>Menu</Button>}>
           {MANY.map(({ label }) => (
             <MenuItem key={label}>{label}</MenuItem>
           ))}
         </Menu>
         <Button onClick={() => setOpen(false)}>Leave</Button>
+      </Dialog>
+    </>
+  );
+}
+
+function Draft() {
+  const [text, setText] = useState('');
+  return <TextInput label="Task" value={text} onChange={setText} autoFocus />;
+}
+
+/** A dialog that handles Escape itself, as the New dialog does. */
+function OwnKeys() {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Own keys</Button>
+      <Dialog
+        open={open}
+        onClose={close}
+        title="Own keys"
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          close();
+        }}
+      >
+        <TextInput label="Title" value="" onChange={() => {}} autoFocus />
+        <AstryxInfoTip label="About keys" content="Astryx explains." />
+        <InfoTip label="About everything">{'A long explanation that has much to say. '.repeat(60)}</InfoTip>
+        {/* Opens below, clear of Astryx's tip. */}
+        <Menu label="Short" trigger={<Button>Short</Button>}>
+          <MenuItem>One</MenuItem>
+        </Menu>
       </Dialog>
     </>
   );
@@ -131,5 +175,6 @@ createRoot(host).render(
   <OodiTheme>
     <Controls depth={0} />
     <Stubborn />
+    <OwnKeys />
   </OodiTheme>,
 );

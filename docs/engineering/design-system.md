@@ -226,13 +226,21 @@ make them work together, so build new popups on `usePopup`:
   or transform clips it.
 - **Sheets.** On phones (`PHONE_QUERY`) menus and selectors are modal dialogs at
   the bottom, above the on-screen keyboard and safe area. Popovers and tips stay
-  at their trigger. There is no swipe to dismiss.
+  at their trigger. There is no swipe to dismiss. A sheet stops being modal as
+  soon as it closes and only then slides out, so a quick second Back goes to the
+  dialog below.
 - **Escape, Back, and presses outside** go to the top layer only. `layers.ts`
-  keeps the order and answers before Astryx does. It leaves the key to an Astryx
-  popup on top. `modalGuard` still keeps a dialog open that refuses. On a page
+  keeps the order, also of Astryx's popups, and decides as the key is pressed.
+  So a tooltip closes before the menu under it that has the focus, and a
+  `Dialog`'s `onKeyDown` gets Escape only with no popup over the dialog. `modalGuard` still keeps a dialog open that refuses. On a page
   without a dialog, only Chromium reports a Back to a popup (`CloseWatcher`).
-- **Key bindings** are off while the focus is in a popup (`popupHasFocus` in
-  `useKeybindings.ts`), also over a window.
+- **Focus** goes back to the trigger, or for a context menu to the control that
+  was pressed or had it. If several dialogs close at once, it goes to what opened
+  the first.
+- **A popup closes** with the dialog around it, also one with `keepMounted`, and
+  when its trigger becomes disabled.
+- **Key bindings** are off while the focus is in a popup or a sheet is open
+  (`popupHasFocus` in `useKeybindings.ts`), also over a window.
 - **Never pass Base UI's `disabled` to a trigger.** It cancels keys, so Escape
   wouldn't close the dialog around it. `usePopup({ inactive })` ignores opening.
 - A popup outside the subtree it belongs to doesn't get its CSS overrides, such

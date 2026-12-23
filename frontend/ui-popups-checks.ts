@@ -143,8 +143,7 @@ async function openPath(page: Page, path: string[]) {
 const PATHS = [['oodi'], ['Astryx'], ['oodi', 'oodi'], ['oodi', 'Astryx'], ['Astryx', 'oodi']];
 
 /** Safari doesn't focus a pressed button, and Astryx's popups then have nothing to give focus back to. */
-const returnsFocus = (page: Page, name: string) =>
-  !POPUPS[name].right && !(isWebKit(page) && name.startsWith('Astryx'));
+const returnsFocus = (page: Page, name: string) => !(isWebKit(page) && name.startsWith('Astryx'));
 
 async function everywhere(page: Page) {
   for (const path of PATHS) {
@@ -197,6 +196,22 @@ const store = (page: Page) =>
     return { windows: allSessions[0].windows.length as number, settings: settingsOpen as boolean };
   });
 
+/** The prefix with **New window**, and the chords for Settings and a new window. */
+async function pressBindings(page: Page) {
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('c');
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Comma' : 'Control+Comma');
+  await page.keyboard.press('Control+Shift+Backquote');
+  await settled(page);
+}
+
+/** Turns animations on in the page alone. The stack's config has them off. */
+const animate = (page: Page, animations: boolean) =>
+  page.evaluate(async (animations) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.setState({ config: { ...useStore.getState().config, animations } });
+  }, animations);
+
 /** Popups on a page without a dialog. */
 async function onPage(page: Page, chromium: boolean) {
   const fixture = page.locator('#popups-fixture');
@@ -210,8 +225,132 @@ async function onPage(page: Page, chromium: boolean) {
       await page.mouse.move(0, 0);
       await page.keyboard.press('Escape');
       await closed(shown);
-      if (!popup.right) await focused(popup.trigger(fixture), name);
+      await focused(popup.trigger(fixture), name);
     }
+  });
+
+  await step('Escape closes a tooltip before what is under it, whichever has the focus', async () => {
+    const inner = await openPath(page, ['oodi']);
+    const tooltip = inner.getByRole('tooltip').filter({ hasText: 'Esc' });
+    for (const name of ['menu', 'selector', 'searchable selector', 'popover']) {
+      const shown = POPUPS[name].popup(inner);
+      await press(POPUPS[name], inner);
+      await shown.waitFor();
+      await settled(page);
+      await button(inner, 'Close').hover();
+      await tooltip.waitFor();
+      await page.keyboard.press('Escape');
+      await closed(tooltip);
+      await settled(page);
+      assert(await shown.isVisible(), `the ${name} stays`);
+      await page.keyboard.press('Escape');
+      await closed(shown);
+      assert.deepEqual(await modals(page), ['oodi 1'], name);
+      await page.mouse.move(0, 0);
+    }
+    await page.keyboard.press('Escape');
+    await closed(inner);
+    // And before a dialog's own handler.
+    await button(fixture, 'Own keys').click();
+    const own = dialog(page, 'Own keys');
+    await focused(own.getByRole('textbox', { name: 'Title' }), 'the title');
+    for (const [name, tip] of [
+      ['Close', own.getByRole('tooltip').filter({ hasText: 'Esc' })],
+      ['About keys', own.getByRole('tooltip').filter({ hasText: 'Astryx explains.' })],
+    ] as const) {
+      await button(own, name).hover();
+      await tip.waitFor();
+      await page.keyboard.press('Escape');
+      await closed(tip);
+      await settled(page);
+      assert.deepEqual(await modals(page), ['Own keys'], name);
+      await page.mouse.move(0, 0);
+    }
+    // Astryx's over our menu.
+    await button(own, 'Short').click();
+    const menu = own.getByRole('menu', { name: 'Short' });
+    await menu.waitFor();
+    await settled(page);
+    const astryx = own.getByRole('tooltip').filter({ hasText: 'Astryx explains.' });
+    await button(own, 'About keys').hover();
+    await astryx.waitFor();
+    await page.keyboard.press('Escape');
+    await closed(astryx);
+    await settled(page);
+    assert(await menu.isVisible(), 'the menu stays under Astryx’s tip');
+    await page.mouse.move(0, 0);
+    await page.keyboard.press('Escape');
+    await closed(menu);
+    assert.deepEqual(await modals(page), ['Own keys']);
+    await page.keyboard.press('Escape');
+    await closed(own);
+  });
+
+  await step('a long tip stays in a narrow or short window, and scrolls', async () => {
+    const before = page.viewportSize()!;
+    await button(fixture, 'Own keys').click();
+    const own = dialog(page, 'Own keys');
+    for (const size of [
+      { width: 320, height: 700 },
+      { width: 900, height: 406 },
+    ]) {
+      await page.setViewportSize(size);
+      await settled(page);
+      await button(own, 'About everything').click();
+      const tip = own.getByRole('tooltip').filter({ hasText: 'A long explanation' });
+      await onTop(tip, `a tip in ${size.width}×${size.height}`);
+      const scrolls = await tip.evaluate((el) => {
+        const panel = el.querySelector('[role="presentation"]')!;
+        panel.scrollTop = 1e6;
+        return panel.scrollTop > 0 && panel.scrollWidth <= panel.clientWidth;
+      });
+      assert(scrolls, `it scrolls in ${size.width}×${size.height}`);
+      await page.keyboard.press('Escape');
+      await closed(tip);
+    }
+    await button(own, 'Close').click();
+    await closed(own);
+    await page.setViewportSize(before);
+    await settled(page);
+  });
+
+  await step('popups close with their dialog and their button, and don’t come back', async () => {
+    const stubborn = dialog(page, 'Stubborn');
+    const field = stubborn.getByRole('textbox', { name: 'Task' });
+    const openPopovers = () => page.locator('[data-ui-popup]:popover-open').count();
+    for (const name of ['menu', 'selector', 'searchable selector']) {
+      await button(fixture, 'Stubborn').click();
+      await field.fill('Kept');
+      await press(POPUPS[name], stubborn);
+      await POPUPS[name].popup(stubborn).waitFor();
+      await settled(page);
+      await page.evaluate(() => (window as any).leave());
+      await closed(stubborn);
+      await poll(async () => (await openPopovers()) === 0, { message: `the ${name} closes, too` });
+      // Escape is for the page's own popup again.
+      await press(POPUPS.menu, fixture);
+      await POPUPS.menu.popup(page).waitFor();
+      await page.keyboard.press('Escape');
+      await closed(POPUPS.menu.popup(page));
+      await button(fixture, 'Stubborn').click();
+      await stubborn.waitFor();
+      await settled(page);
+      assert.equal(await openPopovers(), 0, `the ${name} stays closed`);
+      assert.equal(await field.inputValue(), 'Kept');
+      await button(stubborn, 'Leave').click();
+      await closed(stubborn);
+    }
+    await button(fixture, 'Stubborn').click();
+    await press(POPUPS.menu, stubborn);
+    await POPUPS.menu.popup(stubborn).waitFor();
+    await page.evaluate(() => (window as any).setBusy(true));
+    await closed(POPUPS.menu.popup(stubborn));
+    await page.evaluate(() => (window as any).setBusy(false));
+    await settled(page);
+    assert.equal(await openPopovers(), 0, 'an enabled button doesn’t open its menu');
+    await field.fill('');
+    await button(stubborn, 'Leave').click();
+    await closed(stubborn);
   });
 
   await step('one library closes the other’s popup by a press outside', async () => {
@@ -310,11 +449,7 @@ async function onPage(page: Page, chromium: boolean) {
       const shown = POPUPS[name].popup(page);
       await shown.waitFor();
       await settled(page);
-      await page.keyboard.press('Control+a');
-      await page.keyboard.press('c');
-      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Comma' : 'Control+Comma');
-      await page.keyboard.press('Control+Shift+Backquote');
-      await settled(page);
+      await pressBindings(page);
       assert.deepEqual(await store(page), before, name);
       await page.mouse.move(0, 0);
       await page.keyboard.press('Escape');
@@ -516,6 +651,24 @@ async function onPhone(page: Page) {
     }
   });
 
+  await step('key bindings stay off in a sheet, before anything in it has the focus', async () => {
+    const before = await store(page);
+    for (const name of ['searchable selector', 'selector', 'menu']) {
+      await POPUPS[name].trigger(fixture).tap();
+      const list = page.getByRole(name === 'menu' ? 'menu' : 'listbox');
+      await list.waitFor();
+      await settled(page);
+      for (const focus of [false, true]) {
+        if (focus) await button(tops(page), 'Close').focus();
+        await pressBindings(page);
+        assert.deepEqual(await store(page), before, name);
+      }
+      await button(tops(page), 'Close').tap();
+      await closed(list);
+      await settled(page);
+    }
+  });
+
   await step('a full screen dialog keeps its controls above the keyboard and safe area', async () => {
     await css('--btm-safe-bottom', `${SAFE}px`);
     await button(fixture, 'Stubborn').tap();
@@ -550,11 +703,40 @@ async function onPhone(page: Page) {
     if ((await modals(page)).length === 1) await POPUPS.menu.trigger(stubborn).tap();
     await tops(page).getByRole('menu').waitFor();
     await settled(page);
-    await page.evaluate(() => void ((window as any).native = true));
-    for (let i = 0; i < 5; i++) await page.keyboard.press('Escape');
-    await page.evaluate(() => void ((window as any).native = false));
+    // With animations, the first is still sliding out as the next Back comes.
+    await animate(page, true);
+    const rapid = async (count: number) => {
+      await page.evaluate(() => void ((window as any).native = true));
+      await Promise.all(Array.from({ length: count }, () => page.keyboard.press('Escape')));
+      await page.evaluate(() => void ((window as any).native = false));
+      await settled(page);
+    };
+    const asked = async () => Number(await stubborn.getByLabel('Asked').textContent());
+    for (const name of ['menu', 'searchable selector']) {
+      if (name !== 'menu') {
+        await POPUPS[name].trigger(stubborn).tap();
+        await page.getByRole('listbox').waitFor();
+        await settled(page);
+      }
+      const before = await asked();
+      await rapid(4);
+      assert.deepEqual(await modals(page), ['Stubborn']);
+      assert.equal(await asked(), before + 3, `the first Back is the ${name}'s, and the others the dialog's`);
+    }
+    await button(stubborn, 'Leave').tap();
+    await closed(stubborn);
+    await button(fixture, 'oodi dialog').tap();
+    await dialog(page, 'oodi 1').waitFor();
     await settled(page);
-    assert.deepEqual(await modals(page), ['Stubborn']);
+    await POPUPS.menu.trigger(dialog(page, 'oodi 1')).tap();
+    await page.getByRole('menu').waitFor();
+    await settled(page);
+    await rapid(2);
+    assert.deepEqual(await modals(page), [], 'one Back for each');
+    await animate(page, false);
+    await button(fixture, 'Stubborn').tap();
+    await stubborn.waitFor();
+    await settled(page);
     // A tap on the selector must not raise the keyboard, so it leaves the field alone.
     await POPUPS['searchable selector'].trigger(stubborn).tap();
     await POPUPS['searchable selector'].popup(page).waitFor();
