@@ -126,6 +126,8 @@ export function useToastLayer(rows: readonly Notification[], keepCard: (key: num
     let failures: Element[] = [];
     let protectedControls: Element[] = [];
     let reserved = 0;
+    /** The card shown with a failure in view. */
+    let kept: HTMLElement | undefined;
     area.style.setProperty('--toast-space', '0px');
     const layout = () => {
       const modal = modals[modals.length - 1];
@@ -149,7 +151,8 @@ export function useToastLayer(rows: readonly Notification[], keepCard: (key: num
       }
       // The rest of a stack goes on the next render. Don't measure or show it until then.
       const stack = [...host.querySelectorAll<HTMLElement>('[data-toast-id]')];
-      const kept = failed ? currentCard(stack) : undefined;
+      // Placing the card takes it from under the pointer, so choose only once until that render.
+      kept = failed ? (stack.find((card) => card === kept) ?? currentCard(stack)) : undefined;
       for (const card of stack) card.style.display = kept && card !== kept ? 'none' : '';
       if (kept && stack.length > 1) keepCard(Number(kept.dataset.toastId));
       // Trying five lines can clamp the reader's position near the end.
