@@ -296,10 +296,10 @@ Without pane titles, `PaneCorner` shows the pane's number, agent status, and
 other badges in a strip above the terminal (`PANE_CORNER_INSET`), so they
 cover no output. The strip is always there: badges coming and going mustn't
 resize the PTY. Keep them within its height, 4px from the pane's top on every
-pane, so they clear the active pane's 2px line and stay put as focus moves. As panes narrow, status, owner,
-and pull request truncate first, and below 16rem the owner and pull request go,
-so Show chat, the LaTeX toggle, and the number stay inside the pane
-(`pane-corner-browser-test.ts`).
+pane, so they clear the active pane's 2px line and stay put as focus moves.
+As panes narrow, status, owner, and pull request truncate first, and below
+16rem the owner and pull request go, so Show chat, the LaTeX toggle, and the
+number stay inside the pane (`pane-corner-browser-test.ts`).
 
 With titles on, keep the pane number fixed and truncate badge labels
 before the title and working directory. Keep focus outlines inside the
