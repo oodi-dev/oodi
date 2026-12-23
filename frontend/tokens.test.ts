@@ -34,6 +34,39 @@ describe('tokens', () => {
     expect(tokens['--font-family-code']).toStartWith('"JetBrains Mono", ');
   });
 
+  test('replace malformed colors, which could end a declaration', () => {
+    const bad = [
+      '#fff; } body { display: none',
+      '#12;456',
+      '#gggggg',
+      'red',
+      '',
+      '#12345678',
+      undefined as unknown as string,
+    ];
+    for (const [fallback, mode] of [
+      [FALLBACK_DARK_THEME, 'dark'],
+      [FALLBACK_LIGHT_THEME, 'light'],
+    ] as const) {
+      const expected = createTokens(inputs(fallback));
+      for (const value of bad) {
+        // One of them, while the rest still says light or dark.
+        for (const name of Object.keys(fallback) as (keyof Theme)[]) {
+          const palette = { ...fallback, [name]: value };
+          expect(terminalColorMode(palette)).toBe(mode);
+          expect(activeLineColor(palette)).toBe(activeLineColor(fallback));
+          const tokens = createTokens(inputs(palette, { base09: value } as BaseTheme));
+          expect(tokens).toEqual(expected);
+          expect(createAstryxTheme(tokens, inputs(palette)).localTokens).toEqual(
+            createAstryxTheme(expected, inputs(fallback)).localTokens,
+          );
+        }
+      }
+    }
+    const all = Object.fromEntries(Object.keys(FALLBACK_DARK_THEME).map((name) => [name, bad[0]])) as unknown as Theme;
+    expect(createTokens(inputs(all))).toEqual(createTokens(inputs(FALLBACK_DARK_THEME)));
+  });
+
   test('quote font names, but not generic ones', () => {
     const code = (fontFamily: string) =>
       createTokens({ ...inputs(FALLBACK_DARK_THEME), fontFamily })['--font-family-code'].split(', ')[0];

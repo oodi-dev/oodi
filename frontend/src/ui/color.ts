@@ -6,13 +6,8 @@ function clampByte(v: number): number {
 
 /** The channels of a `#rrggbb` color (0–255), or null for anything else. */
 export function parseHex(hex: string): [number, number, number] | null {
-  const h = hex.trim().replace('#', '');
-  if (h.length !== 6) return null;
-  const r = parseInt(h.slice(0, 2), 16);
-  const g = parseInt(h.slice(2, 4), 16);
-  const b = parseInt(h.slice(4, 6), 16);
-  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return null;
-  return [r, g, b];
+  const channels = /^#?([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(hex.trim());
+  return channels && [parseInt(channels[1], 16), parseInt(channels[2], 16), parseInt(channels[3], 16)];
 }
 
 export function toHex(r: number, g: number, b: number): string {
@@ -38,14 +33,8 @@ export function mix(a: string, b: string, t: number): string {
 
 /** WCAG relative luminance (0 to 1). */
 export function luminance(color: string): number {
-  const channels = color
-    .replace('#', '')
-    .match(/.{2}/g)
-    ?.map((channel) => {
-      const value = parseInt(channel, 16) / 255;
-      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-    });
-  return channels?.length === 3 ? channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722 : 0;
+  const [r, g, b] = (parseHex(color) ?? [0, 0, 0]).map((channel) => toLinear(channel / 255));
+  return r * 0.2126 + g * 0.7152 + b * 0.0722;
 }
 
 export function contrastRatio(a: string, b: string): number {

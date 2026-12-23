@@ -4,16 +4,47 @@
  * `theme.css` maps them to Tailwind utilities. See docs/engineering/design-system.md.
  */
 import type { CSSProperties } from 'react';
+import { FALLBACK_DARK_THEME, FALLBACK_LIGHT_THEME } from '../state/startupTheme';
 import type { BaseTheme, Theme } from '../state/types';
-import { chartColor, contrastRatio, luminance, mix, readableColor, withAlpha } from './color';
+import { chartColor, contrastRatio, luminance, mix, parseHex, readableColor, toHex, withAlpha } from './color';
 
 /** CSS variable names with their values. */
 export type Tokens = Record<`--${string}`, string>;
 
 export type ColorMode = 'light' | 'dark';
 
+/** `color` as `#rrggbb`, or null if it is none. */
+function hexColor(color: string | null | undefined): string | null {
+  const rgb = parseHex(color ?? '');
+  return rgb && toHex(...rgb);
+}
+
+const palettes = new WeakMap<Theme, Theme>();
+
+/**
+ * `palette` with the default scheme's color for each malformed one. Schemes come
+ * from files and URLs, and the server doesn't check their colors, which would
+ * otherwise go into the stylesheet as they are.
+ */
+export function safePalette(palette: Theme): Theme {
+  let safe = palettes.get(palette);
+  if (!safe) {
+    const [background, foreground] = [hexColor(palette.background), hexColor(palette.foreground)];
+    const light = background
+      ? luminance(background) > luminance(foreground ?? '#808080')
+      : foreground !== null && luminance(foreground) < luminance('#808080');
+    const fallback = light ? FALLBACK_LIGHT_THEME : FALLBACK_DARK_THEME;
+    safe = Object.fromEntries(
+      Object.entries(fallback).map(([name, color]) => [name, hexColor(palette[name as keyof Theme]) ?? color]),
+    ) as unknown as Theme;
+    palettes.set(palette, safe);
+  }
+  return safe;
+}
+
 export function terminalColorMode(palette: Theme): ColorMode {
-  return luminance(palette.background) > luminance(palette.foreground) ? 'light' : 'dark';
+  const { background, foreground } = safePalette(palette);
+  return luminance(background) > luminance(foreground) ? 'light' : 'dark';
 }
 
 // ── Color ────────────────────────────────────────────────────────────────────
@@ -92,7 +123,7 @@ const activeLines = new WeakMap<Theme, string>();
 export function activeLineColor(palette: Theme): string {
   let line = activeLines.get(palette);
   if (line === undefined) {
-    const base = baseColors(palette);
+    const base = baseColors(safePalette(palette));
     line = readableColor(
       mix(base.foreground, base.background, 0.35),
       [base.background, base.surface, ...frameFills(base)],
@@ -107,7 +138,8 @@ export function activeLineColor(palette: Theme): string {
  * The semantic colors. Text has 4.5:1 and essential icons and control edges
  * 3:1 on every fill they are drawn on (`tokens.test.ts`).
  */
-export function colorTokens(palette: Theme, scheme?: BaseTheme | null): Tokens {
+export function colorTokens(source: Theme, scheme?: BaseTheme | null): Tokens {
+  const palette = safePalette(source);
   const mode = terminalColorMode(palette);
   const {
     background,
@@ -201,7 +233,7 @@ export function colorTokens(palette: Theme, scheme?: BaseTheme | null): Tokens {
     gray: palette.brightBlack,
     green: palette.green,
     // base09; base16 bright colors repeat the normal ones.
-    orange: scheme?.base09 ?? palette.brightRed,
+    orange: hexColor(scheme?.base09) ?? palette.brightRed,
     pink: palette.magenta,
     purple: palette.brightMagenta,
     red: palette.red,

@@ -5,12 +5,13 @@
  */
 import { defineTheme, type TokenName, type TokenValue } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral';
-import { CODE_FALLBACKS, SELECTED_TEXT, UI_FONT, type TokenInputs, type Tokens } from '../ui/tokens';
+import { CODE_FALLBACKS, safePalette, SELECTED_TEXT, UI_FONT, type TokenInputs, type Tokens } from '../ui/tokens';
 
 export function createAstryxTheme(
   tokens: Tokens,
   { palette, fontFamily, animations }: Pick<TokenInputs, 'palette' | 'fontFamily' | 'animations'>,
 ) {
+  const { green, yellow, red } = safePalette(palette);
   return defineTheme({
     name: 'oodi',
     extends: neutralTheme,
@@ -54,9 +55,9 @@ export function createAstryxTheme(
     },
     localTokens: {
       '--astryx-theme-neutral-color-status-fill-accent': tokens['--color-accent'],
-      '--astryx-theme-neutral-color-status-fill-success': palette.green,
-      '--astryx-theme-neutral-color-status-fill-warning': palette.yellow,
-      '--astryx-theme-neutral-color-status-fill-error': palette.red,
+      '--astryx-theme-neutral-color-status-fill-success': green,
+      '--astryx-theme-neutral-color-status-fill-warning': yellow,
+      '--astryx-theme-neutral-color-status-fill-error': red,
       '--astryx-theme-neutral-color-status-muted-accent': tokens['--color-accent-muted'],
       '--astryx-theme-neutral-color-destructive-overlay-hover': tokens['--color-error-overlay-hover'],
       '--astryx-theme-neutral-color-destructive-overlay-pressed': tokens['--color-error-overlay-pressed'],
