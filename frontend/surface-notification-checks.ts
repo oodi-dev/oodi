@@ -486,14 +486,14 @@ export async function checkSurfaceNotifications(browser: Browser, url: string, t
         for (const { free, overlap } of (await measure()).actions) assert(free === 100 && overlap === 0, at);
       };
       const top = () => page.locator('.btm-toasts').evaluate((el) => (el as HTMLElement).style.top);
-      /** Fails VS Code with Error `n` under the pointer and runs `during` before React renders one card. */
-      const collapse = async (n: number, during: () => Promise<void>) => {
+      /** Fails VS Code while Error `n` is read and runs `during` before React renders one card. */
+      const collapse = async (n: number, during: () => Promise<void>, hold: 'hover' | 'focus' = 'hover') => {
         const count = starts.vscode;
         await show('vscode', corner);
         await poll(() => starts.vscode === count + 1, { message: 'a start' });
         await settled(page);
         const mounted = await toasts.count();
-        await errorCard(n).locator('[data-btm-toast]').hover();
+        await errorCard(n).locator('[data-btm-toast]')[hold]();
         await page.evaluate(() => ((window as any).holdRender = true));
         await fail('vscode', 'It closed before it was ready.', count);
         // The card has left the pointer behind.
@@ -560,7 +560,7 @@ export async function checkSurfaceNotifications(browser: Browser, url: string, t
       await shows(2, 'browsed after dismissal');
       await reset();
 
-      // A click makes React render at once. Neither card it moves on from comes back.
+      // A click makes React render at once. The card it leaves doesn't come back.
       await queue(6);
       await collapse(5, async () => {
         await more.click();
@@ -596,6 +596,21 @@ export async function checkSurfaceNotifications(browser: Browser, url: string, t
         await clear(`Error ${n} after an arrival`);
         await shows(n, `Error ${n} after an arrival`);
       }
+      await reset();
+
+      // Focus stays with its card, which holds arrivals back.
+      await queue();
+      await collapse(
+        1,
+        async () => {
+          await notify({ message: 'Error 4', body: TWO_LINES });
+          await again();
+        },
+        'focus',
+      );
+      await clear('an arrival during focus');
+      await shows(1, 'an arrival during focus');
+      assert(await errorCard(1).evaluate((el) => el.contains(document.activeElement)), 'it keeps the keyboard');
       await reset();
 
       // Unlike a click, this waits for the render too.
@@ -645,10 +660,7 @@ export async function checkSurfaceNotifications(browser: Browser, url: string, t
       await open('vscode', right, 'It closed before it was ready.');
       await clear('a roomy pane');
       const now = await place();
-      assert(
-        Math.abs(now.right - usual.right) < 1 && Math.abs(now.bottom - usual.bottom) < 1,
-        JSON.stringify([usual, now]),
-      );
+      assert(Math.abs(now.right - usual.right) < 1 && Math.abs(now.bottom - usual.bottom) < 1, JSON.stringify([usual, now]));
       await pressBoth('vscode', right, 'It closed before it was ready.', 'a roomy pane');
       await dismissAll();
     });
@@ -671,10 +683,7 @@ export async function checkSurfaceNotifications(browser: Browser, url: string, t
         assert.equal(controls.length, 2);
         for (const n of notifications)
           for (const c of controls)
-            assert(
-              n.right <= c.left || n.left >= c.right || n.bottom <= c.top || n.top >= c.bottom,
-              JSON.stringify([n, c]),
-            );
+            assert(n.right <= c.left || n.left >= c.right || n.bottom <= c.top || n.top >= c.bottom, JSON.stringify([n, c]));
       }
       await page.locator('[data-nav-page="usage"]').click();
       await page.locator('[data-pages-view="usage"]').waitFor();

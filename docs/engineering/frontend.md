@@ -363,9 +363,11 @@ Placement follows the surface's size, position and scrolling. A stack shrinks
 to the card with focus or under the pointer, else the newest. React removes
 the others a render later, so `useToastLayer` hides them at once. Placement
 can run again before that render. Moving the card has already taken it from
-under the pointer, so keep the first choice while its card is mounted. Only a
-device that can hover (`(hover: hover)`) counts, since a tapped card stays
-`:hover`. Without a failure in view, the usual stack returns.
+under the pointer, so keep the first choice while its card is mounted. Call
+`keepCard` only for a new choice, or a notification that arrives before the
+render goes behind it. Only a device that can hover (`(hover: hover)`) counts,
+since a tapped card stays `:hover`. Without a failure in view, the usual stack
+returns.
 
 F6 enters the stack. Focus and hover keep incoming cards from displacing
 the current ones. **+N more** cycles through hidden cards and counts hidden
