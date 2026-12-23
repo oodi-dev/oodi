@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Choose the planner’s agent, model, and effort when starting or retrying a
+  planner on the epic page
+  ([T416](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A416-planner-dialog)).
+
 - Collapse task groups in an epic’s Tasks tab and keep their live counts.
   Each browser tab remembers your choices separately for each epic
   ([#598](https://github.com/oodi-dev/oodi/pull/598)).

@@ -1760,9 +1760,11 @@ try {
     keys = await hinted();
     assert(keys.includes('d: delete') && !keys.includes('s: start all') && !keys.includes('c: cancel all'), `${keys}`);
 
-    // p asks for the planner's repository, and Escape leaves the field for the detail.
+    // Escape returns to the section that opened the dialog.
+    await press('Tab');
+    assert(await focused('[data-page-section="detail"]'));
     await press('p');
-    assert(await focused('[data-epic-planner] input'), 'p focuses the repository');
+    assert(await focused('dialog[open] input'), 'p focuses the repository');
     await page.keyboard.type(repo);
     await press('Escape');
     assert(await focused('[data-page-section="detail"]'));
@@ -1873,13 +1875,11 @@ try {
     await press('k');
     await page.waitForURL(/\/epics\/4$/);
     await page4.waitFor();
-    assert((await hinted()).includes("p: planner's repository"));
-    await press('p');
-    assert(await focused('[data-epic-planner] input'), 'p focuses the repository');
-    await page.keyboard.type(repo);
-    await press('Escape');
     assert((await hinted()).includes('p: start planner'));
     await press('p');
+    assert(await focused('dialog[open] input'), 'p focuses the repository');
+    await page.keyboard.type(repo);
+    await press('ControlOrMeta+Enter');
     await page4.locator('[data-epic-planner="running"]').waitFor({ timeout: 60_000 });
     await settled(page);
     assert((await hinted()).includes("g: planner's pane"));
@@ -1954,7 +1954,7 @@ try {
       's: start all',
       'c: cancel all',
       'x: close',
-      "p: planner's repository",
+      'p: start planner',
     ])
       assert(keys.includes(key), `${key} in ${keys}`);
     assert(!keys.includes('up: select epic') && !keys.includes('n: new epic'), `${keys}`);
@@ -2046,11 +2046,11 @@ try {
     await selectedTab(/Docs/);
     assert(await focusIn(page, 'docs'), "Tab passes the epic's controls into its shown section");
 
-    // p from a section asks for the planner's repository; Escape gives the keyboard back to the epic.
+    // Escape restores the section that opened the dialog.
     await press('p');
-    assert(await focused('[data-epic-planner] input'), 'p focuses the repository');
+    assert(await focused('dialog[open] input'), 'p focuses the repository');
     await press('Escape');
-    assert(await focused('[data-page-section="detail"]'));
+    assert(await focusIn(page, 'docs'));
 
     // The epic's actions work from its sections: s starts every draft.
     await press('1');
