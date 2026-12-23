@@ -969,7 +969,7 @@ async fn tend_one(
         if seen.0 != typed {
             *seen = (typed, Instant::now());
         }
-        if seen.1.elapsed() < QUIET {
+        if seen.1.elapsed() < crate::test_timers::delay(QUIET, 2000) {
             return Ok(());
         }
         (agent, typed)

@@ -53,6 +53,7 @@ pub fn spawn(state: AppState) {
             commit_folder(&epics, epic.id, true).await;
             refresh(&epics, epic.id).await;
         }
+        let quiet_for = crate::test_timers::delay(QUIET, 2000);
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         loop {
             tokio::select! {
@@ -65,7 +66,7 @@ pub fn spawn(state: AppState) {
                         let mut edits = epics.edits.lock().unwrap();
                         let quiet = edits
                             .iter()
-                            .filter(|(_, at)| at.elapsed() >= QUIET)
+                            .filter(|(_, at)| at.elapsed() >= quiet_for)
                             .map(|(id, _)| *id)
                             .collect::<Vec<_>>();
                         for id in &quiet {

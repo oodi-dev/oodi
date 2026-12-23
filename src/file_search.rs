@@ -121,7 +121,10 @@ struct Listed {
 
 impl FileIndex {
     pub fn new() -> Self {
-        Self::with_timing(TIMING)
+        Self::with_timing(Timing {
+            refresh_after: crate::test_timers::delay(TIMING.refresh_after, 500),
+            ..TIMING
+        })
     }
 
     fn with_timing(timing: Timing) -> Self {

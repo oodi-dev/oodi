@@ -96,7 +96,7 @@ fn with_agents() -> (Fixture, PathBuf) {
     for (name, value) in [
         ("PATH", path.as_str()),
         ("FAKE_DIR", dir.to_str().unwrap()),
-        ("OODI_TEST_FAST_TASKS", "1"),
+        ("OODI_TEST_FAST_TIMERS", "1"),
         ("GIT_CONFIG_GLOBAL", "/dev/null"),
         ("GIT_CONFIG_NOSYSTEM", "1"),
     ] {

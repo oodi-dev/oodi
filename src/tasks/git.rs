@@ -257,7 +257,7 @@ pub async fn pr_view_mergeable(
             return Ok(viewed.map(|viewed| viewed.pr));
         }
         tries += 1;
-        tokio::time::sleep(MERGEABLE_WAIT).await;
+        tokio::time::sleep(crate::test_timers::delay(MERGEABLE_WAIT, 200)).await;
     }
 }
 

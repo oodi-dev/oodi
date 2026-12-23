@@ -1780,6 +1780,8 @@ const HEALTH_TICK: Duration = Duration::from_secs(5);
 const HEARTBEAT: Duration = Duration::from_secs(20);
 /// Between probes of the guest's chat agents; each starts a login shell there.
 const AGENTS_RECHECK: Duration = Duration::from_secs(300);
+/// Before asking an instance that didn't answer once more.
+const EXEC_RETRY: Duration = Duration::from_secs(2);
 const EXEC_TIMEOUT: Duration = Duration::from_secs(10);
 const INFO_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a pane waits for a started instance to answer.
@@ -1801,7 +1803,7 @@ pub fn spawn_heartbeat(state: crate::AppState) {
         let mut agents = GuestAgents::default();
         loop {
             tokio::select! {
-                _ = tokio::time::sleep(HEALTH_TICK) => {}
+                _ = tokio::time::sleep(crate::test_timers::delay(HEALTH_TICK, 500)) => {}
                 _ = RECHECK.notified() => {
                     last = None;
                     // A pane's setup may have installed agents.
@@ -1825,7 +1827,7 @@ pub fn spawn_heartbeat(state: crate::AppState) {
                 Some((checked, checked_shells, at)) => {
                     *checked != instance
                         || *checked_shells != shells
-                        || Instant::now() - *at >= HEARTBEAT
+                        || Instant::now() - *at >= crate::test_timers::delay(HEARTBEAT, 2000)
                 }
                 None => true,
             };
@@ -1870,7 +1872,7 @@ async fn check_health(instance: &str) -> SandboxHealth {
             "Running" => {
                 let mut answer = exec_true(instance).await;
                 if answer.is_err() {
-                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    tokio::time::sleep(crate::test_timers::delay(EXEC_RETRY, 200)).await;
                     answer = exec_true(instance).await;
                 }
                 match answer {

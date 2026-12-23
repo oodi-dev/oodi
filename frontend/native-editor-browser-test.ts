@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BrowserContext, Page } from 'playwright';
-import { launchBrowser, poll, waitForAsync, writeConfig } from './browser-test-utils';
+import { launchBrowser, poll, signIn, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -48,11 +48,7 @@ async function openPage(setup?: (context: BrowserContext) => Promise<void>): Pro
   const page = await context.newPage();
   page.on('pageerror', (error) => console.error('page error:', error.message));
   page.on('request', (request) => requested.push(request.url()));
-  await page.goto(url);
-  await page.getByLabel('Access token').fill(token!);
-  await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await page.waitForFunction(() => !document.querySelector('#access-token'));
-  await page.goto(`${url}/s/${encodeURIComponent(session.name)}`);
+  await signIn(page, `${url}/s/${encodeURIComponent(session.name)}`);
   await waitForAsync(page, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     return useStore.getState().controlConnectionState === 'connected';
@@ -462,11 +458,11 @@ try {
   console.log('PASS Ctrl-N/P and Ctrl-J/K move through quick open results');
 
   // A file created after the first search shows up for the query typed once
-  // the stale index (over 5 s old) is listed again.
+  // the stale index (over 0.5 s old in this stack) is listed again.
   const late = join(dir, 'late-arrival.txt');
   writeFileSync(late, 'late\n');
-  // delay: the index goes stale only after 5 s.
-  await page.waitForTimeout(5500);
+  // delay: the index goes stale only after 0.5 s, or four times what listing it took.
+  await page.waitForTimeout(1000);
   await page.keyboard.press('ControlOrMeta+p');
   await goToFile.waitFor();
   await page.keyboard.type('latearr');

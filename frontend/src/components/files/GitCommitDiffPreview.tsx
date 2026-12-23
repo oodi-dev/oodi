@@ -219,7 +219,7 @@ export function BranchChanges({
       } finally {
         pending = false;
         if (!retry) document.removeEventListener('visibilitychange', refresh);
-        if (!stopped && retry) timer = window.setTimeout(refresh, 5000);
+        if (!stopped && retry) timer = window.setTimeout(refresh, import.meta.env.VITE_OODI_TEST ? 1000 : 5000);
       }
     };
     void refresh();
