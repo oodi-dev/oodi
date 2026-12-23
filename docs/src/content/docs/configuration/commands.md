@@ -400,7 +400,7 @@ Commands:
   resolve-conflicts  Ask the implementer to resolve conflicts with the base once
   accept             Accept a ready report and clean up its workspace
   merge              Ask the forge to merge the pull request
-  set-merge          Switch between merging once checks pass (auto) and by you (manual). Manual takes back a merge oodi asked for
+  set-merge          Switch between merging once checks pass (auto), without waiting for checks (auto-unchecked), and by you (manual). Manual takes back a merge oodi asked for
   add-review         Add review stages after the others. A ready task goes back to review
   remove-review      Remove a review stage that hasn't started
   clean-up           Remove the worktree, discarding changes in it and stopping programs that run there, and its window
@@ -452,6 +452,9 @@ Options:
 
       --auto-merge
           Merge once checks pass, rather than when the user says so
+
+      --auto-merge-unchecked
+          Merge as soon as the task's work is done, without waiting for checks. They may fail after the merge, when nobody is assigned to fix them
 
       --planner-questions <PLANNER_QUESTIONS>
           Whether the planner asks the user questions or decides itself
@@ -555,6 +558,9 @@ Options:
 
       --auto-merge
           Merge once checks pass, rather than when the user says so
+
+      --auto-merge-unchecked
+          Merge as soon as the task's work is done, without waiting for checks. They may fail after the merge, when nobody is assigned to fix them
 
       --planner-questions <PLANNER_QUESTIONS>
           Whether the planner asks the user questions or decides itself
@@ -745,6 +751,9 @@ Options:
 
       --auto-merge
           Merge once checks pass, rather than when the user says so
+
+      --auto-merge-unchecked
+          Merge as soon as the task's work is done, without waiting for checks. They may fail after the merge, when nobody is assigned to fix them
 
       --planner-questions <PLANNER_QUESTIONS>
           Whether the planner asks the user questions or decides itself
@@ -992,7 +1001,7 @@ Arguments:
 
 #### `oodi task set-merge`
 
-Switch between merging once checks pass (auto) and by you (manual). Manual takes back a merge oodi asked for
+Switch between merging once checks pass (auto), without waiting for checks (auto-unchecked), and by you (manual). Manual takes back a merge oodi asked for
 
 ```text
 Usage: oodi task set-merge <ID> <MERGE>
@@ -1003,8 +1012,9 @@ Arguments:
 
   <MERGE>
           Possible values:
-          - manual: The user merges the pull request
-          - auto:   Merged once it's ready and its checks pass
+          - manual:         The user merges the pull request
+          - auto:           Merged once it's ready and its checks pass
+          - auto-unchecked: Merged once it's ready, without waiting for checks
 
 Options:
   -h, --help
@@ -1252,6 +1262,9 @@ Options:
 
       --auto-merge
           Merge once checks pass, rather than when the user says so
+
+      --auto-merge-unchecked
+          Merge as soon as the task's work is done, without waiting for checks. They may fail after the merge, when nobody is assigned to fix them
 
       --planner-questions <PLANNER_QUESTIONS>
           Whether the planner asks the user questions or decides itself

@@ -43,7 +43,7 @@ pub const SETTLED: [TaskState; 3] = [TaskState::Attention, TaskState::Ready, Tas
 impl TaskState {
     pub fn of(task: &Task) -> Self {
         let merging = task.pr.is_some()
-            && (task.outcome == Outcome::AUTO || task.merge_requested_at.is_some());
+            && (task.outcome.merges_itself() || task.merge_requested_at.is_some());
         match task.phase {
             Phase::Draft => Self::Draft,
             Phase::Blocked => Self::Blocked,
@@ -791,6 +791,10 @@ mod tests {
             checks_done: 0,
             checks_total: 0,
         });
+        assert_eq!(TaskState::of(&task), TaskState::Running, "merges itself");
+        task.outcome = Outcome::PullRequest {
+            merge: crate::tasks::MergeMode::AutoUnchecked,
+        };
         assert_eq!(TaskState::of(&task), TaskState::Running, "merges itself");
         task.outcome = Outcome::default();
         assert_eq!(TaskState::of(&task), TaskState::Ready);

@@ -362,6 +362,26 @@ self-review, fix checks, resolve conflicts) still tells agents not to
 rebase, amend, or reset pushed commits and to merge the base instead
 (`PUSHED`), as rewrites lose review history.
 
+`MergeMode::AutoUnchecked` merges without waiting for checks.
+`Outcome::waits_for_checks` is the only place that decides whether a task
+waits, and `Outcome::merges_itself` whether oodi merges it unasked. Use them
+instead of comparing with `Outcome::AUTO`. `judge_checks` returns `Unwaited`
+once the forge shows the pushed head, whatever the checks say, and the rounds
+still record what they were. Past the head's grace period, any other head
+needs the user (`shows_pushed`), since nothing would have checked it. `merge`
+first waits out unknown mergeability, as forges refuse a merge right after a
+push, and resolves conflicts it finds.
+
+This mode never passes `--admin` or `force_merge`. On GitHub, `gh pr merge`
+adds the pull request to a merge queue if the base has one and otherwise
+refuses while rules block it. Gitea refuses too. `glab mr merge` would wait
+for any pipeline, so this mode calls GitLab's API, with `auto_merge` only if
+the project requires pipelines or status checks or uses merge trains
+(`holds_merges`), as a direct merge could skip the train. A refusal
+(`refused`) is a held `Error`, so it isn't retried in a loop. If checks fail
+while the forge's auto-merge waits, the task gets `ChecksFailed` attention.
+Auto-merge stays on and polling goes on, so a rerun that passes merges it.
+
 A request the queue dropped (`pr_queued`) is cleared. The auto-merge it may
 turn on (`merge_armed`) is turned off before a fix and on cancel (`disarm`).
 `merge` claims the task (`merge_in_flight`, not saved) under the task lock,

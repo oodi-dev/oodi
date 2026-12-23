@@ -13140,7 +13140,8 @@
         "type": "string",
         "enum": [
           "manual",
-          "auto"
+          "auto",
+          "auto_unchecked"
         ]
       },
       "ModeInfo": {

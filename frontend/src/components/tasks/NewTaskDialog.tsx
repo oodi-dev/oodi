@@ -52,6 +52,8 @@ import {
   taskRef,
   EFFORTS,
   MAX_STAGES,
+  MERGE_OPTIONS,
+  MERGE_TIP,
   PERMISSIONS_TIP,
   PERMISSION_OPTIONS,
   STAGE_COLORS,
@@ -138,7 +140,10 @@ function loadDefaults(): TaskSpec {
         // Only a planner implements without an agent of its own.
         implementer: isAgent(saved.implementer) ? saved.implementer : plan ? null : spec.implementer,
         stages: Array.isArray(saved.stages) ? saved.stages : spec.stages,
-        outcome: { type: 'pull_request', merge: saved.outcome?.merge === 'auto' ? 'auto' : 'manual' },
+        outcome: {
+          type: 'pull_request',
+          merge: MERGE_OPTIONS.find((o) => o.value === saved.outcome?.merge)?.value ?? 'manual',
+        },
         planner_questions: saved.planner_questions === 'decide' ? 'decide' : 'ask',
         implementer_questions: saved.implementer_questions === 'decide' ? 'decide' : 'ask',
         reviewer_questions: saved.reviewer_questions === 'ask' ? 'ask' : 'decide',
@@ -180,7 +185,9 @@ function describeProfile(profile: TaskProfile): string {
     ...(profile.plan ? [`${cliLabel(profile.plan.planner.cli)} plans`] : []),
     profile.outcome.type === 'report' ? `${implementer} researches a report` : `${implementer} implements`,
     profile.stages.length === 1 ? '1 review' : `${profile.stages.length} reviews`,
-    ...(profile.outcome.type === 'pull_request' && profile.outcome.merge === 'auto' ? ['merges itself'] : []),
+    ...(profile.outcome.type === 'pull_request' && profile.outcome.merge !== 'manual'
+      ? [profile.outcome.merge === 'auto' ? 'merges itself' : 'merges itself without waiting for checks']
+      : []),
   ];
   const repo = profile.repo?.split(/[\\/]/).filter(Boolean).pop();
   return [...(repo ? [repo] : []), parts.join(', ')].join(' · ');
@@ -1356,11 +1363,9 @@ export function NewTaskForm({
                 >
                   <Selector
                     label="Merging"
+                    labelTooltip={MERGE_TIP}
                     width="min(320px, 100%)"
-                    options={[
-                      { value: 'manual', label: 'I merge the pull request' },
-                      { value: 'auto', label: 'Merge once checks pass' },
-                    ]}
+                    options={MERGE_OPTIONS}
                     value={spec.outcome.merge}
                     onChange={(merge) => update({ outcome: { type: 'pull_request', merge: merge as MergeMode } })}
                   />

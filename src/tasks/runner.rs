@@ -1189,7 +1189,7 @@ forge CLI's login can't see it. oodi keeps checking.",
         let dropped = if open
             && waited
             && !current.auto_merge
-            && matches!(judged, Checks::Pending | Checks::Passed)
+            && matches!(judged, Checks::Pending | Checks::Passed | Checks::Unwaited)
         {
             let queued = git::pr_queued(&shell, &dir, pr.forge, &pr.url).await;
             if !poll.current(state, &seen).await {
@@ -1240,12 +1240,49 @@ checks failed. Retry, or merge again, once that's resolved.",
                     let auto = task.outcome == Outcome::AUTO && task.merge_requested_at.is_none();
                     if auto && current.status == PrStatus::Open {
                         // Not if the user acted meanwhile.
-                        merge(state, task.id, true).await?;
+                        merge(state, task.id, Some(task.outcome)).await?;
+                    }
+                }
+                Checks::Unwaited => {
+                    // The forge waits for checks that won't pass by themselves.
+                    // Its auto-merge stays on, as a rerun may pass.
+                    let stuck = task.merge_requested_at.is_some()
+                        && current.auto_merge
+                        && current.checks == Some(ChecksStatus::Failure);
+                    let need = stuck.then(|| {
+                        let message = format!(
+                            "{} holds the merge oodi asked for, and checks failed{}. oodi doesn't \
+have them fixed, as this task doesn't wait for checks. Rerun them, have the implementer fix them, \
+or switch to merging once checks pass.",
+                            pr.forge.name(),
+                            failed_names(&current),
+                        );
+                        (AttentionReason::ChecksFailed, Some(message), None)
+                    });
+                    attend(state, task, need).await;
+                    if task.merge_requested_at.is_none() && current.status == PrStatus::Open {
+                        if !shows_pushed(task, &current) {
+                            return Err(format!(
+                                "{} doesn't show the commit oodi pushed as the newest on the {}, \
+so oodi doesn't merge it without waiting for checks. Merge it yourself, or switch to merging once \
+checks pass and retry.",
+                                pr.forge.name(),
+                                pr.forge.change()
+                            ));
+                        }
+                        merge(state, task.id, Some(task.outcome))
+                            .await
+                            .map_err(|error| refused(&current, &error))?;
                     }
                 }
                 Checks::Fix => {
                     let mgr = state.read().await;
-                    mgr.tasks.update(task.id, fix_checks);
+                    // Not if the user stopped waiting for them meanwhile.
+                    mgr.tasks.update(task.id, |task| {
+                        if task.outcome.waits_for_checks() {
+                            fix_checks(task);
+                        }
+                    });
                     mgr.tasks.wake();
                 }
                 Checks::Failed(message) => {
@@ -1275,6 +1312,8 @@ enum Checks {
     Stale,
     Pending,
     Passed,
+    /// The task merges without them, whatever they say.
+    Unwaited,
     /// The implementer tries to fix them.
     Fix,
     /// The user decides, for this reason.
@@ -1324,6 +1363,12 @@ fn record_checks(task: &mut Task, pr: &TaskPr, judged: &Checks, at: u64) {
             Checks::Pending if pr.checks.is_none() => ChecksState::Waiting,
             Checks::Pending => ChecksState::Running,
             Checks::Passed => ChecksState::Passed,
+            Checks::Unwaited => match pr.checks {
+                None => ChecksState::Waiting,
+                Some(ChecksStatus::Pending) => ChecksState::Running,
+                Some(ChecksStatus::Success) => ChecksState::Passed,
+                Some(ChecksStatus::Failure) => ChecksState::Failed,
+            },
             Checks::Fix | Checks::Failed(_) => ChecksState::Failed,
         }
     } else {
@@ -1331,7 +1376,10 @@ fn record_checks(task: &mut Task, pr: &TaskPr, judged: &Checks, at: u64) {
         match pr.checks.filter(|_| !stale) {
             Some(ChecksStatus::Success) => ChecksState::Passed,
             Some(ChecksStatus::Failure) => ChecksState::Failed,
-            None if pr.status == PrStatus::Merged => ChecksState::Passed,
+            // Unless they may not have started yet.
+            None if pr.status == PrStatus::Merged && *judged != Checks::Unwaited => {
+                ChecksState::Passed
+            }
             _ => ChecksState::Stopped,
         }
     };
@@ -1367,6 +1415,9 @@ fn judge_checks(task: &Task, pr: &TaskPr, head_since: u64, fix_limit: u32, now: 
     let catching_up = pr.head.is_some() && pushed.is_some() && pr.head.as_deref() != pushed;
     if catching_up && now < pushed_at + scaled_secs(HEAD_GRACE) {
         return Checks::Stale;
+    }
+    if !task.outcome.waits_for_checks() {
+        return Checks::Unwaited;
     }
     match pr.checks {
         Some(ChecksStatus::Pending) => Checks::Pending,
@@ -1406,6 +1457,43 @@ fn judge_checks(task: &Task, pr: &TaskPr, head_since: u64, fix_limit: u32, now: 
             Checks::Fix
         }
     }
+}
+
+/// Whether the forge shows the last commit oodi pushed as the pull request's
+/// head, so nothing unseen or outdated is merged without checks.
+fn shows_pushed(task: &Task, pr: &TaskPr) -> bool {
+    let pushed = task.steps.iter().rev().find_map(|s| s.head.as_ref());
+    pr.head.is_some() && (pushed.is_none() || pr.head.as_ref() == pushed)
+}
+
+/// The failed checks' names, to follow "checks failed".
+fn failed_names(pr: &TaskPr) -> String {
+    const MAX: usize = 5;
+    let mut names: Vec<_> = pr.failed.iter().take(MAX).map(|c| c.name.clone()).collect();
+    if pr.failed.len() > MAX {
+        names.push(format!("and {} more", pr.failed.len() - MAX));
+    }
+    match names.is_empty() {
+        true => String::new(),
+        false => format!(" ({})", names.join(", ")),
+    }
+}
+
+/// What to tell the user when a merge that didn't wait for checks failed. The
+/// error may be the forge's refusal, or one like a timeout.
+fn refused(pr: &TaskPr, error: &str) -> String {
+    let checks = match pr.checks {
+        Some(ChecksStatus::Pending) => " Checks are still running.".into(),
+        Some(ChecksStatus::Failure) => format!(" Checks failed{}.", failed_names(pr)),
+        _ => String::new(),
+    };
+    format!(
+        "{}.{checks} oodi doesn't try again by itself, and doesn't bypass {}'s rules. If one holds \
+the merge, such as a required check or review, retry once it's met, or switch to merging once \
+checks pass and retry.",
+        error.trim_end_matches('.'),
+        pr.forge.name()
+    )
 }
 
 async fn unreachable(state: &AppState, task: &Task, error: String) {
@@ -2508,9 +2596,9 @@ async fn finish_plan(state: &AppState, task: &Placed, index: usize) -> Result<()
 
 /// Asks the forge to merge the task's pull request at the commit last checked.
 /// The task is merged once a poll sees it: the forge may only queue it.
-/// Returns whether the task was ready to merge. `auto` is the runner's merge,
-/// which the task must still want.
-pub async fn merge(state: &AppState, id: TaskId, auto: bool) -> Result<bool, String> {
+/// Returns whether the task was ready to merge. `auto` is the outcome the
+/// runner merges for, which the task must still have.
+pub async fn merge(state: &AppState, id: TaskId, auto: Option<Outcome>) -> Result<bool, String> {
     let Some(dir) = state
         .read()
         .await
@@ -2525,7 +2613,7 @@ pub async fn merge(state: &AppState, id: TaskId, auto: bool) -> Result<bool, Str
         if task.phase != Phase::Ready || task.merge_in_flight {
             return None;
         }
-        if auto && (task.outcome != Outcome::AUTO || task.merge_requested_at.is_some()) {
+        if auto.is_some_and(|auto| task.outcome != auto || task.merge_requested_at.is_some()) {
             return None;
         }
         let pr = task
@@ -2533,24 +2621,38 @@ pub async fn merge(state: &AppState, id: TaskId, auto: bool) -> Result<bool, Str
             .clone()
             .filter(|pr| matches!(pr.status, PrStatus::Draft | PrStatus::Open))?;
         task.merge_in_flight = true;
-        Some((pr, dir))
+        Some((pr, dir, task.outcome.waits_for_checks()))
     });
-    let Some((pr, dir)) = claimed.flatten() else {
+    let Some((pr, dir, waited)) = claimed.flatten() else {
         return Ok(false);
     };
     let (shell, method) = {
         let mgr = state.read().await;
         (mgr.shell().to_owned(), mgr.tasks_config().merge_method)
     };
-    let result = git::pr_merge(&shell, &dir, pr.forge, &pr.url, method, pr.head.as_deref()).await;
-    // The forge may find conflicts, as with a base that moved on, only when asked to merge.
-    let conflicts = match &result {
-        Ok(()) => None,
-        Err(_) => git::pr_view_mergeable(&shell, &dir, pr.forge, &pr.url)
+    let conflicting = async || {
+        git::pr_view_mergeable(&shell, &dir, pr.forge, &pr.url)
             .await
             .ok()
             .flatten()
-            .filter(|seen| seen.conflicts),
+            .filter(|seen| seen.conflicts)
+    };
+    // Right after a push, forges refuse until they know whether it conflicts.
+    let early = if waited { None } else { conflicting().await };
+    let (result, conflicts) = if early.is_some() {
+        (
+            Err("The pull request conflicts with its base".into()),
+            early,
+        )
+    } else {
+        let head = pr.head.as_deref();
+        let result = git::pr_merge(&shell, &dir, pr.forge, &pr.url, method, head, waited).await;
+        // The forge may find conflicts, as with a base that moved on, only when asked to merge.
+        let conflicts = match &result {
+            Ok(()) => None,
+            Err(_) => conflicting().await,
+        };
+        (result, conflicts)
     };
     let mgr = state.read().await;
     mgr.tasks.update(id, |task| {
@@ -5385,6 +5487,229 @@ mod tests {
         let live = get(&state, id).await;
         assert_eq!(live.phase, Phase::Ready);
         assert_eq!(live.task, before.task);
+    }
+
+    /// A ready task that merges without waiting for checks, whose work was
+    /// just pushed as `a`.
+    #[cfg(unix)]
+    async fn unchecked(gh: &crate::tasks::tests::FakeGh) -> (AppState, TaskId) {
+        let (state, id) = crate::tasks::tests::asked_to_merge(gh);
+        state.read().await.tasks.update(id, |task| {
+            task.outcome = Outcome::PullRequest {
+                merge: MergeMode::AutoUnchecked,
+            };
+            task.merge_requested_at = None;
+            task.merge_armed = false;
+            let mut step = Step::new(StepKind::Implement, None, agent(AgentCli::Claude));
+            step.head = Some("a".into());
+            step.ended_at = Some(now());
+            task.steps = vec![step];
+        });
+        (state, id)
+    }
+
+    /// A poll by a new runner, so it's always due.
+    #[cfg(unix)]
+    async fn poll(state: &AppState, id: TaskId) -> Result<(), String> {
+        let task = get(state, id).await;
+        Runner::default().ready(state, &task).await
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn unchecked_tasks_merge_whatever_checks_say() {
+        for check in [None, Some(""), Some("FAILURE"), Some("SUCCESS")] {
+            let gh = crate::tasks::tests::FakeGh::new();
+            gh.touch("merges");
+            if let Some(check) = check {
+                gh.check(check);
+            }
+            let (state, id) = unchecked(&gh).await;
+            poll(&state, id).await.unwrap();
+            let task = get(&state, id).await;
+            assert!(task.merge_requested_at.is_some(), "{check:?}");
+            assert_eq!(task.attention, None);
+            assert_eq!(task.steps.len(), 1, "no fix");
+            assert!(gh.log().contains("--match-head-commit a"));
+            assert!(!gh.log().contains("--admin"));
+            poll(&state, id).await.unwrap();
+            assert_eq!(get(&state, id).await.phase, Phase::Merged);
+            assert_eq!(gh.log().matches("pr merge").count(), 1);
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn other_modes_still_wait_for_checks() {
+        for merge in [MergeMode::Manual, MergeMode::Auto] {
+            let gh = crate::tasks::tests::FakeGh::new();
+            gh.check("");
+            let (state, id) = unchecked(&gh).await;
+            let set = |merge| act(&state, id, TaskAction::SetMerge { merge });
+            set(merge).await.unwrap();
+            poll(&state, id).await.unwrap();
+            assert_eq!(get(&state, id).await.merge_requested_at, None);
+            // Switched while checks run, the next poll merges.
+            set(MergeMode::AutoUnchecked).await.unwrap();
+            poll(&state, id).await.unwrap();
+            assert!(get(&state, id).await.merge_requested_at.is_some());
+            // Taken back again, it waits for the user.
+            set(MergeMode::Manual).await.unwrap();
+            assert!(!gh.has("automerge"));
+            poll(&state, id).await.unwrap();
+            assert_eq!(get(&state, id).await.merge_requested_at, None);
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn switching_to_unchecked_after_failed_checks() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.check("FAILURE");
+        let (state, id) = unchecked(&gh).await;
+        let set = |merge| act(&state, id, TaskAction::SetMerge { merge });
+        set(MergeMode::Auto).await.unwrap();
+        poll(&state, id).await.unwrap();
+        // A fix already running goes on.
+        set(MergeMode::AutoUnchecked).await.unwrap();
+        let task = get(&state, id).await;
+        assert_eq!(task.phase, Phase::Running);
+        assert_eq!(task.steps[1].kind, StepKind::FixChecks);
+        // The fix changed nothing, which waits for the user.
+        set(MergeMode::Auto).await.unwrap();
+        state.read().await.tasks.update(id, |task| {
+            task.steps[1].head = Some("a".into());
+            task.steps[1].ended_at = Some(now());
+            task.phase = Phase::Ready;
+        });
+        poll(&state, id).await.unwrap();
+        let reason = |task: &Placed| task.attention.as_ref().map(|a| a.reason);
+        let failed = Some(AttentionReason::ChecksFailed);
+        assert_eq!(reason(&get(&state, id).await), failed);
+        // Until the task no longer waits for checks.
+        set(MergeMode::AutoUnchecked).await.unwrap();
+        poll(&state, id).await.unwrap();
+        let task = get(&state, id).await;
+        assert_eq!(reason(&task), None);
+        assert!(task.merge_requested_at.is_some());
+        assert_eq!(task.steps.len(), 2);
+    }
+
+    #[test]
+    fn failed_check_names_are_capped() {
+        let mut pr = pr("a", Some(ChecksStatus::Failure));
+        assert_eq!(failed_names(&pr), "");
+        pr.failed = (1..=7)
+            .map(|n| super::super::FailedCheck {
+                name: format!("c{n}"),
+                url: None,
+            })
+            .collect();
+        assert_eq!(failed_names(&pr), " (c1, c2, c3, c4, c5, and 2 more)");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn unchecked_merges_need_the_pushed_head() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.write("head", "old");
+        let (state, id) = unchecked(&gh).await;
+        poll(&state, id).await.unwrap();
+        assert_eq!(get(&state, id).await.attention, None, "catching up");
+        // Not caught up in time, or someone else's push.
+        state.read().await.tasks.update(id, |task| {
+            task.steps[0].ended_at = Some(now() - HEAD_GRACE - 1);
+        });
+        let refused = poll(&state, id).await.unwrap_err();
+        assert!(refused.contains("commit oodi pushed"), "{refused}");
+        assert!(!gh.log().contains("pr merge"));
+        gh.write("head", "a");
+        poll(&state, id).await.unwrap();
+        assert!(get(&state, id).await.merge_requested_at.is_some());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn unchecked_tasks_resolve_conflicts_first() {
+        // Known when polled, or only once the forge refuses the merge.
+        for late in [false, true] {
+            let gh = crate::tasks::tests::FakeGh::new();
+            gh.check("FAILURE");
+            let (state, id) = unchecked(&gh).await;
+            gh.touch(if late { "late-conflict" } else { "conflict" });
+            poll(&state, id).await.unwrap();
+            let task = get(&state, id).await;
+            assert_eq!(task.phase, Phase::Running);
+            assert_eq!(task.steps[1].kind, StepKind::ResolveConflicts);
+            assert_eq!(gh.log().contains("pr merge"), late);
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn refused_unchecked_merges_wait_for_the_user() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.check("");
+        gh.write(
+            "refuse",
+            "X Pull request o/r#7 is not mergeable: the base branch policy prohibits the merge.",
+        );
+        let (state, id) = unchecked(&gh).await;
+        let refused = poll(&state, id).await.unwrap_err();
+        for part in ["base branch policy", "still running", "retry once"] {
+            assert!(refused.contains(part), "{refused}");
+        }
+        // As `Runner::pass` holds it, so it isn't asked again.
+        let task = get(&state, id).await;
+        attend(
+            &state,
+            &task,
+            Some((AttentionReason::Error, Some(refused), None)),
+        )
+        .await;
+        let task = get(&state, id).await;
+        assert_eq!(task.readiness(), Some(Readiness::MergeFailed));
+        assert_eq!(task.merge_requested_at, None);
+        assert!(!task.merge_in_flight);
+        for _ in 0..2 {
+            Runner::default().pass(&state).await;
+        }
+        assert_eq!(gh.log().matches("pr merge").count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn failed_checks_that_hold_an_unchecked_merge_need_the_user() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.check("");
+        let (state, id) = unchecked(&gh).await;
+        for _ in 0..2 {
+            poll(&state, id).await.unwrap();
+            assert_eq!(get(&state, id).await.attention, None);
+        }
+        gh.check("FAILURE");
+        poll(&state, id).await.unwrap();
+        let task = get(&state, id).await;
+        let attention = task.attention.clone().unwrap();
+        assert_eq!(attention.reason, AttentionReason::ChecksFailed);
+        assert!(attention.message.unwrap().contains("(test)"));
+        assert_eq!(task.readiness(), Some(Readiness::ChecksFailed));
+        assert_eq!(task.steps.len(), 1, "no fix by itself");
+        assert!(gh.has("automerge"), "a rerun may still pass");
+        // Rerun, it merges.
+        gh.check("");
+        poll(&state, id).await.unwrap();
+        assert_eq!(get(&state, id).await.attention, None);
+        // Or it waits for checks again, which has them fixed.
+        gh.check("FAILURE");
+        poll(&state, id).await.unwrap();
+        let merge = MergeMode::Auto;
+        act(&state, id, TaskAction::SetMerge { merge })
+            .await
+            .unwrap();
+        poll(&state, id).await.unwrap();
+        assert_eq!(get(&state, id).await.steps[1].kind, StepKind::FixChecks);
+        assert!(!gh.has("automerge"));
     }
 
     #[cfg(unix)]

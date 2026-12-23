@@ -14,6 +14,11 @@ actions, saved state, and API types can change in any release.
   consolidates its plan. It can't once a user has edited the draft, the task
   has run or another task depends on it
   ([#629](https://github.com/oodi-dev/oodi/pull/629)).
+- Tasks can merge their pull request without waiting for checks. Choose
+  **Merge without waiting for checks** under **Merging**, or use
+  `--auto-merge-unchecked` or `oodi task set-merge ID auto-unchecked`. The
+  forge's rules, such as required checks, still apply
+  ([T422](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A422-merge-without-checks)).
 
 ### Changed
 

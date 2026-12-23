@@ -75,7 +75,7 @@ steps use too:
 | Implementer   | Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode, or GitHub Copilot CLI, with a model and effort, or their defaults; or the planner |
 | Review stages | Up to 8 reviews, each by an agent or the implementer itself, and who fixes what it finds                                                     |
 | Questions     | Whether the planner, the implementer, and the reviewers ask you or decide themselves                                                         |
-| Merging       | Pull requests only. By you, or automatically once checks pass                                                                                |
+| Merging       | Pull requests only. By you (the default), automatically once checks pass, or [without waiting for them](#merging-without-waiting-for-checks) |
 
 The model menu lists the models the agent's CLI offers, and the effort menu
 the efforts the chosen model takes. A repository given as a URL is cloned
@@ -209,15 +209,47 @@ resolves conflicts runs once that's done.
 
 ## Changing how it merges
 
-A started task can switch between merging by you and merging automatically
+A started task can switch between merging by you, merging once checks pass and
+merging [without waiting for checks](#merging-without-waiting-for-checks)
 until it is merged, finished, or canceled: choose in the **Merging** row of
-its details, or run `oodi task set-merge ID auto|manual`. Switched to
-automatic, a task whose checks passed merges at the next poll. Switched to
+its details, or run `oodi task set-merge ID auto|auto-unchecked|manual`.
+Switched to `auto`, a task whose checks passed merges at the next poll, and
+switched to `auto-unchecked`, any ready task does. A merge already asked for
+stays as it is, and a fix that's already running finishes first. Switched to
 manual after oodi asked the forge to merge, oodi turns off the auto-merge
 it enabled or takes the pull request out of the merge queue, and other merge
 actions wait until it has. If the forge can't be reached, or the pull request
 has already merged, the task keeps its mode and you get the error. To change
 a draft's mode, edit the draft.
+
+## Merging without waiting for checks
+
+With **Merge without waiting for checks**, oodi merges the pull request as
+soon as the last step is done and the forge shows the commit oodi pushed. CI
+still runs, but pending, missing or failed checks neither delay the merge nor
+start a fix. Reviews and conflict resolution work as usual.
+
+Choose it only if you can live with the risk. Checks may fail after the
+merge, when the task is already cleaned up and nobody is assigned to fix it.
+Tasks that depend on this one start as soon as it merges.
+
+oodi never bypasses the forge's rules. If something still holds the merge,
+such as a required check, what happens depends on the forge:
+
+| Forge  | What holds the merge                                 | What happens                                                      |
+| ------ | ---------------------------------------------------- | ----------------------------------------------------------------- |
+| GitHub | A merge queue                                        | The queue merges it                                               |
+| GitHub | Other branch rules, such as required checks          | GitHub refuses, and the task needs you                            |
+| GitLab | Required pipelines or status checks, or merge trains | oodi asks GitLab to merge it automatically once they allow it     |
+| GitLab | Other rules, such as required approvals              | GitLab refuses, and the task needs you                            |
+| Gitea  | Branch protection                                    | Gitea refuses, and the task needs you                             |
+
+oodi doesn't repeat a refused merge. Choose **Retry** once the rules are met,
+or switch the task to merging once checks pass and then retry. If checks fail
+while the forge holds a merge it accepted, the task needs you too. Rerun them,
+choose **Fix checks**, or switch to merging once checks pass, which has the
+implementer fix them. The task also asks you if the pull request's newest
+commit isn't the one oodi pushed.
 
 ## How a task runs
 
@@ -269,7 +301,9 @@ a draft's mode, edit the draft.
    review, and oodi waits for its checks to pass on the commit it pushed,
    and a minute more in case others start (with no checks at all, 5 minutes
    after the push). The task's steps show how many have finished and which
-   failed.
+   failed. A task that merges
+   [without waiting for checks](#merging-without-waiting-for-checks) skips
+   the wait and the fixes.
 6. **Merge.** Automatic merging starts once checks pass; otherwise the task
    is ready for you to choose **Merge**, and notifies you (again after a
    new commit, such as a fix, is ready). Either asks the forge to merge that
@@ -729,12 +763,12 @@ The task needs you in these cases:
 | Waiting for a decision | The agent asked for a permission or a choice                     |
 | Agent stopped         | The agent exited, or never started                                |
 | Pane closed           | The step's pane was closed                                        |
-| Checks failed         | Checks still fail after the implementer's fixes, or it found none |
+| Checks failed         | Checks still fail after the implementer's fixes, or it found none; or they failed while the forge holds a merge [that doesn't wait for them](#merging-without-waiting-for-checks) |
 | Conflicts             | The pull request still conflicts with its base after resolutions  |
 | Pull request closed   | The pull request was closed without merging                       |
 | Forge unreachable     | The forge's CLI keeps failing to reach the pull request, or finds none at its address (deleted, moved, or hidden from its login); oodi keeps checking and clears this once it finds it |
 | Repository or worktree gone | The task needs one that isn't at its path any more; the message says how to put it back. Then **Retry** |
-| Error                 | Setup, a push, or the forge's CLI failed; the message says what   |
+| Error                 | Setup, a push, or the forge's CLI failed, or the forge refused a merge; the message says what |
 
 Under a task's actions is the agent it most wants you to see, the current
 step's or the one waiting for you, in a terminal you can use: click it and
@@ -872,9 +906,10 @@ Cleaning up without accepting
 counts as cancellation for dependencies. Deleting the task deletes its report.
 
 `--report` also works with `task edit` and `task profile save`. It conflicts
-with `--auto-merge`. REST and MCP take `"outcome": {"type":"report"}` or
+with `--auto-merge` and `--auto-merge-unchecked`. REST and MCP take `"outcome": {"type":"report"}` or
 `"outcome": {"type":"pull_request","merge":"manual"}` (the default).
-For automatic merging use `"merge":"auto"` inside the pull request outcome.
+For automatic merging use `"merge":"auto"` inside the pull request outcome, or
+`"merge":"auto_unchecked"` to merge without waiting for checks.
 Accept with `{"type":"accept"}` on the task action endpoint or
 `{"action":"accept","task_id":12}` on the `task_action` tool. Both take
 an optional `force` boolean. Task agents and epic planners cannot accept reports.
@@ -899,7 +934,8 @@ oodi task show "$id"
 
 `oodi task create` prints the task's number. The description comes from
 stdin or a second argument. `--repo` is the current directory by default, and
-`--base`, `--auto-merge`, `--planner-questions`, `--implementer-questions`,
+`--base`, `--auto-merge`, `--auto-merge-unchecked`, `--planner-questions`,
+`--implementer-questions`,
 `--reviewer-questions`, `--interface`, and `--permissions` are the form's
 other fields. `--permissions` also works with `--profile`, overriding the
 profile's mode.

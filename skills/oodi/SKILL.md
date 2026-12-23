@@ -231,7 +231,10 @@ Reviewers fix what they find unless
 changing files; `--plan-review AGENT` checks the plan (`reviser=planner` sends
 findings back to the planner), and `--implementer planner` has the planner
 implement its plan in its own session. Use `--auto-merge` only if the user
-asked for it.
+asked for it. Use `--auto-merge-unchecked`, which merges without waiting for
+checks, only if the user asked for exactly that: checks may fail after the
+merge, when nobody is assigned to fix them. The same goes for
+`oodi task set-merge ID auto-unchecked`.
 
 ```sh
 id=$(oodi task create 'Fix the login timeout' --profile thorough --draft <<'EOF'
@@ -250,7 +253,7 @@ returns at once with state `draft`.
 
 For an investigation, use `oodi task create 'Investigate slow startup' --report`.
 It also works with `task edit` and `task profile save`. Leave off
-`--auto-merge`. The deliverable is Markdown in the step reports. Every
+`--auto-merge` and `--auto-merge-unchecked`. The deliverable is Markdown in the step reports. Every
 revision must include the whole report (at most 65,536 bytes). Worktree
 changes are discarded. Don't commit, push or open a pull request for it.
 Read the latest complete Markdown with `oodi task show ID --report`.
