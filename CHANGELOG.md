@@ -8,7 +8,18 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- An epic's planner can delete a draft it created itself, for example when it
+  consolidates its plan. It can't once a user has edited the draft, the task
+  has run or another task depends on it
+  ([#629](https://github.com/oodi-dev/oodi/pull/629)).
+
 ### Changed
+
+- An epic's action row no longer repeats **Docs** and **Planner**. Use the
+  Docs tab, and **Go to pane** or **Go to window** in the Planner section
+  ([T418](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A418-remove-epic-docs-planner-buttons)).
 
 - **Sessions** returns to this tab's last window. Use the session menu in
   the location bar to create, rename, or kill a session, or **Go to** to

@@ -201,7 +201,7 @@ enum TaskActionName {
     RemoveStage,
     /// Remove the worktree, discarding changes in it, and its window.
     CleanUp,
-    /// Remove a finished task or a draft from the list.
+    /// Remove a finished task or a draft from the list. An epic planner may only remove unstarted drafts it created that no user edited and no task depends on.
     Delete,
     /// Replace a draft's request with `request`, which takes create_task's fields.
     UpdateDraft,
@@ -922,7 +922,7 @@ impl OodiMcpServer {
     }
 
     #[tool(
-        description = "Accept a ready report and clean up its workspace, cancel, retry, merge, or clean up a task, switch it between automatic and manual merging, add or remove review stages, act on its current step, amend or start a draft, change the tasks a draft or blocked task waits for, move a blocked task back to a draft, or duplicate a finished task as a new draft. With planner_starts, an epic planner can use resolve_conflicts once per request for a task waiting on conflicts in its own open epic. merge only asks the forge, which may queue it; wait_for_task tells when the task is finished. Accept, force, merge, set_merge to auto, clean up, delete, or start only when the user asked for it."
+        description = "Accept a ready report and clean up its workspace, cancel, retry, merge, or clean up a task, switch it between automatic and manual merging, add or remove review stages, act on its current step, amend or start a draft, change the tasks a draft or blocked task waits for, move a blocked task back to a draft, or duplicate a finished task as a new draft. With planner_starts, an epic planner can use resolve_conflicts once per request for a task waiting on conflicts in its own open epic. merge only asks the forge, which may queue it; wait_for_task tells when the task is finished. Accept, force, merge, set_merge to auto, clean up, delete, or start only when the user asked for it, except that an epic planner may delete its own unstarted drafts."
     )]
     async fn task_action(
         &self,

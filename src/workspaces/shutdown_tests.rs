@@ -4,7 +4,7 @@ use crate::session::manager::SessionSnapshot;
 use crate::{
     epics::Scratch, persistence, tasks::tests::loaded_from, ws::control::broadcast_state, AppState,
 };
-use std::{sync::Arc, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 use tokio::sync::{Barrier, RwLock};
 
 pub(crate) struct Pause {
@@ -28,6 +28,11 @@ async fn finished(places: &Workspaces) -> Workspace {
     places.get(1).unwrap()
 }
 
+/// As a path, since separators differ on Windows.
+fn at(path: &Option<String>) -> Option<&Path> {
+    path.as_deref().map(Path::new)
+}
+
 fn check_tree(ws: &Workspace, sessions: &[SessionSnapshot], active: bool) {
     assert_eq!(sessions.len(), 1);
     let session = &sessions[0];
@@ -40,7 +45,7 @@ fn check_tree(ws: &Workspace, sessions: &[SessionSnapshot], active: bool) {
         assert_eq!(Some(window.id), ws.window_id);
         assert_eq!(window.panes.len(), 1);
         assert_eq!(Some(window.panes[0].id), ws.shell_pane);
-        assert_eq!(window.panes[0].cwd, ws.worktree);
+        assert_eq!(at(&window.panes[0].cwd), at(&ws.worktree));
     } else {
         assert_eq!(ws.phase, WorkspacePhase::Setup);
         assert_eq!((ws.window_id, ws.shell_pane), (None, None));
@@ -113,7 +118,7 @@ async fn race(retry: bool, opened: bool, interface: WorkspaceInterface) {
     let pending = places.get(1).unwrap();
     assert_eq!(pending.phase, WorkspacePhase::Setup);
     assert_eq!(pending.branch.as_deref(), Some("ws-1"));
-    assert_eq!(pending.worktree.as_deref(), checkout.to_str());
+    assert_eq!(at(&pending.worktree), Some(checkout.as_path()));
     let git_file = std::fs::read(checkout.join(".git")).unwrap();
     let writes = tokio::sync::Mutex::new(());
     let shutdown = crate::save_on_shutdown(&state, &path, &writes);

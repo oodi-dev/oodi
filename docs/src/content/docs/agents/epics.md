@@ -80,16 +80,17 @@ Select an epic to show its page (`/epics/3`):
   to happen before you can delete the epic. Moving its docs to the trash can
   take a while: the epic and its row show **Deleting…** until the server
   answers. If it refuses, the epic stays and you can try again.
-- Above the tabs, **Docs** opens this epic's docs and **Planner** goes to
-  its pane, window, or setup section. On an open epic, **New task** opens
-  the form with this epic chosen from any tab.
+- On an open epic, **New task** opens the form with this epic chosen from
+  any tab.
 - **Planner**: where the planner works, with links to its workspace and
   pane, whether its agent is running, and whether it may start tasks.
   Without one, **Start planner** starts it in the epic's primary
-  repository, asking for one if the epic has none. When its agent is gone,
-  **Start new agent** starts another in its workspace. A refused start
-  shows why. A closed epic starts none. While the planner runs, its chat or
-  terminal shows under this section, to answer or steer it there, as a
+  repository, asking for one if the epic has none. **Go to pane** shows the
+  planner in its window, or **Go to window** its workspace's window once its
+  pane is gone. When its agent is gone, **Start new agent** starts another
+  in its workspace. A refused start shows why. A closed epic starts none.
+  While the planner runs, its chat or terminal shows under this section, to
+  answer or steer it there, as a
   [task's agent](tasks.md#when-a-task-needs-you) does: beside the details,
   at the view's full height, when they are at least 50rem wide. While it
   has focus, keys go to the planner; `<prefix> + <prefix>` sends the prefix
@@ -445,7 +446,8 @@ to you:
 | A planner may                                  | It can't                                     |
 | ---------------------------------------------- | -------------------------------------------- |
 | Create drafts in its epic                      | Create tasks in another epic, or outside one |
-| Edit its epic's drafts and their dependencies  | Cancel, delete, or move tasks                |
+| Edit its epic's drafts and their dependencies  | Cancel or move tasks                         |
+| [Delete unstarted drafts it created](#deleting-its-drafts) | Delete any other task            |
 | Turn its epic's blocked tasks back into drafts | Change another epic, or start a planner      |
 | Include and reference docs, and close its epic | Cancel the epic's tasks, force its close, or delete it |
 | Start tasks, only with `--planner-starts`      | Promote a workspace to a task                |
@@ -468,6 +470,23 @@ oodi checks again when it applies the action. Moving the task out of the epic,
 closing the epic, revoking the permission or finishing the task prevents
 the change. [Task agents](tasks.md#tasks-cant-create-tasks) have their own
 rules.
+
+#### Deleting its drafts
+
+When a planner consolidates its plan, it can delete the drafts it no longer
+needs with `oodi task delete T12`. This doesn't need `--planner-starts`. oodi
+allows it only if:
+
+- That planner created the draft. A new planner can't delete its
+  predecessor's drafts.
+- The task never ran. A blocked task turned back into a draft is fine.
+- No user has edited the draft or its dependencies, or moved it to or from an
+  epic. Once you have, only you can delete it, even if the planner edits it later.
+- No other task depends on it, since deleting it could cancel that task. The
+  planner can change those dependencies first.
+
+Otherwise oodi tells the planner why and suggests asking you. Drafts created
+before this feature count as yours.
 
 ### Hearing about tasks
 

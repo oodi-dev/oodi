@@ -1947,6 +1947,17 @@ checks_done: number, checks_total: number, };
 export type Pushed = { branch: string, commit: string, };
 
 // prettier-ignore
+export type PlannerDraft = {
+/**
+ * The planner's workspace, which tells it from the epic's other planners.
+ */
+workspace: number,
+/**
+ * A user has since changed its request, dependencies, or epic. Never cleared.
+ */
+user_edited: boolean, };
+
+// prettier-ignore
 export type ChecksState = "waiting" | "running" | "passed" | "failed" | "stopped";
 
 // prettier-ignore
@@ -2646,7 +2657,11 @@ epic_logged: number | null,
  * The team member who created it, whom its work runs as (team mode);
  * `None` runs as the server.
  */
-owner: string | null, };
+owner: string | null,
+/**
+ * Set if an epic's planner created it. Older drafts count as the user's.
+ */
+planner_draft?: PlannerDraft, };
 
 // prettier-ignore
 export type TaskView = {
@@ -2784,7 +2799,11 @@ epic_logged: number | null,
  * The team member who created it, whom its work runs as (team mode);
  * `None` runs as the server.
  */
-owner: string | null, };
+owner: string | null,
+/**
+ * Set if an epic's planner created it. Older drafts count as the user's.
+ */
+planner_draft?: PlannerDraft, };
 
 // prettier-ignore
 export type TaskAction = { "type": "cancel", keep_workspace?: boolean, } | { "type": "retry" } | { "type": "restart_step" } | { "type": "switch_provider",

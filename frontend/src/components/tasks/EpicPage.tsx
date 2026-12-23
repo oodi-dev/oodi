@@ -173,14 +173,6 @@ function EpicPageContent({
   onPlannerClaim,
 }: Props) {
   const { mine, status, closed, planner, error } = epicActions;
-  const plannerTarget = planner.pane ?? planner.shell;
-  const showPlanner = () => {
-    if (plannerTarget) return run('epic-planner-pane');
-    const section = document.querySelector<HTMLElement>(`[data-epic-page="${epic.id}"] [data-epic-planner]`);
-    section?.scrollIntoView({ block: 'nearest' });
-    const control = section?.querySelector<HTMLElement>('button[data-page-action]:not(:disabled)');
-    (control ?? section?.querySelector<HTMLButtonElement>('button:not(:disabled)'))?.focus();
-  };
   const { groups, tab } = page;
   const progress = epicProgress(mine);
   const panel = useId();
@@ -189,23 +181,6 @@ function EpicPageContent({
 
   const actions = (
     <HStack ref={epicActions.trackActions} gap={2} wrap="wrap" role="group" aria-label="Epic actions" data-epic-actions>
-      <Button
-        label="Docs"
-        size="sm"
-        variant="secondary"
-        data-page-action="epic-section-docs"
-        onClick={() => run('epic-section-docs')}
-      />
-      <Button
-        label="Planner"
-        size="sm"
-        variant="secondary"
-        tooltip={
-          planner.pane ? "Goes to the planner's pane" : plannerTarget ? "Goes to the planner's window" : undefined
-        }
-        data-page-action="epic-planner-pane"
-        onClick={showPlanner}
-      />
       {!closed && (
         <Button
           label="New task"
