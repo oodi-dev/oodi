@@ -103,8 +103,9 @@ that Bun and Chromium reach Vite on a different port. It requires IPv6 loopback.
 
 On macOS the harness keeps the display awake (`caffeinate`): WebKit can't click while
 it sleeps.
-Files run up to 4 at once by core count (`--jobs N`, 1 in CI, where the job is
-split into six `--shard I/N` jobs instead), with Vite's dependency cache built
+Files run up to 4 at once by core count (`--jobs N` or `OODI_TEST_JOBS`). In CI
+each of the six `--shard I/N` jobs runs two at once, set by `OODI_TEST_JOBS` in
+`ci.yml`. Set that to 1 to go back to one at a time. Stacks start with Vite's dependency cache built
 first (`vite optimize`) so concurrent stacks don't race to build it, and output
 printed per file as it ends. Stacks put a fake
 `multipass` (`frontend/test-bin`) first on the server's `PATH`, logging its calls
@@ -136,10 +137,26 @@ on CI it doesn't. `team sso checks` also
 sets `OODI_TEST_FAST_SSO_CHECKS=1`, so the debug backend asks the provider about
 members every second or two rather than hourly; release builds ignore it.
 
-Every stack sets `OODI_TEST_FAST_TASKS=1` to divide task runner delays by 15
-in the debug backend. Saved timestamps still use real time, so whole-second
-delays round up. Rust unit tests and release builds ignore this setting.
+Every stack sets `OODI_TEST_FAST_TIMERS=1`, which shortens delays in the debug
+backend (`src/test_timers.rs`). Rust unit tests and release builds ignore it.
+Task runner delays are divided by 15. Saved timestamps still use real time, so
+whole-second delays round up. Others are set where they're used, with
+`test_timers::delay(REAL, fast_millis)`: how long an epic's folder or planner
+must be quiet, forge status and mergeability polls, sandbox health checks and
+the age at which quick open lists files again. Don't shorten a deadline that a
+slow page has to meet, such as a widget's `SHOW_TIMEOUT`. In the page,
+`import.meta.env.VITE_OODI_TEST` shortens the refresh of branch changes.
 Stack shells read `shrc` in the stack's config dir (`ENV`) if a test writes one.
+
+With more than one job, output is printed per file as it ends, so log times say
+nothing about steps. `step()` prints how long each took:
+`PASS <name> (1.2s)`. Where statements share variables with the rest of the
+file, `section(name)` marks the start of a step that lasts until the next
+`section`. End the last one with `section()` before the `finally`.
+
+`signIn(page, url)` signs in at any page, so open the session's URL directly
+rather than `/` first. To check many elements or pixels, use one
+`evaluateAll` or one clipped screenshot.
 
 Use `waitForAsync` (`browser-test-utils.ts`) for async page predicates.
 `page.waitForFunction` treats a returned Promise as truthy and doesn't wait.
@@ -210,8 +227,14 @@ dependencies too.
 
 ## Chat scrolling
 
+Three files cover it, each in Chromium and WebKit.
+`chat-follow-browser-test.ts` has header and width changes,
+`chat-session-browser-test.ts` switches between sessions, and
+`chat-resize-browser-test.ts` a visible epic planner. The first two open their
+chat with `openFollowingChat` (`chat-browser-utils.ts`).
+
 `chat-follow-browser-test.ts` holds the fake Claude's resumed turn at the
-chat socket and delivers it in chosen commits, in Chromium and WebKit. The
+chat socket and delivers it in chosen commits. The
 update runs in a click handler, which React commits in a microtask. Reading
 the geometry then lays the page out, and the next commit adds text before
 any frame can dispatch the scroll event. Waiting for a `ResizeObserver`
@@ -226,7 +249,7 @@ They check that order, then that later replies end above the dock. Don't
 set the position once a trial starts. A 3px scroll up without text before
 its event follows again, as a scroll ending within 10px of the bottom does.
 
-For session switches, `chat-session-checks.ts` uses the natural pane at
+For session switches, `chat-session-browser-test.ts` uses the natural pane at
 1300×900. Start each trip 550px above the bottom of the 60-line fixture.
 Use a text range to compare the same line and offset after terminal cover,
 Go to and later replies. The whole reply is a single row and follow can
@@ -242,8 +265,7 @@ check unread replies, then reach the bottom and check follow after more
 output. At the 400-row limit, evict the partially visible row and
 compare the offset of the next one by element identity.
 
-`chat-resize-checks.ts` resizes the window around a real idle epic planner in
-the same run. Keep its header idle, as a synthetic `turn_started` hides the
+`chat-resize-browser-test.ts` resizes the window around a real idle epic planner. Keep its header idle, as a synthetic `turn_started` hides the
 layout in which the header wraps. Find a line by hit testing and compare
 that character's offset, the true scroll range and follow after every size.
 An offset fits if the range reaches it, else the reader must be at the
@@ -611,14 +633,19 @@ its database first (`Database::close`).
 ## Balancing browser shards
 
 `--shard I/N` assigns the longest files first to the shard with the least
-estimated work. New files get the median of the recorded timings.
+estimated work. A file without a timing gets the median of those recorded.
+A unit test (`browser-test-shards.test.ts`) requires one for each file in the
+justfile's `browser_tests`, none for others, and a recipe for every
+`*-browser-test.ts`. Estimate a new file's seconds.
 With `--repeat N`, each file visits every shard before returning to one.
 Unsharded runs keep command-line order.
 
 To refresh `frontend/browser-test-timings.json`, use a successful full CI run
 with one run per file. The script updates files with `ok FILE (Ns)` lines
 and keeps previous timings for files missing from a partial log. Remove
-obsolete entries when deleting tests from the justfile.
+obsolete entries when deleting tests from the justfile. Files take longer
+beside another, so refresh the timings from the first green run after changing
+`OODI_TEST_JOBS`. Those from before two jobs are still from one.
 
 ```sh
 gh run view RUN_ID --log | bun frontend/scripts/update-browser-timings.ts
@@ -629,7 +656,7 @@ gh run view RUN_ID --log | bun frontend/scripts/update-browser-timings.ts
 Open browsers with `launchBrowser` (`browser-test-utils.ts`), which records a
 Playwright trace per context; a failed file keeps them in its stack logs
 (`traces/`, `bunx playwright show-trace`), which CI uploads. Failures name the
-step after the last `PASS <name>`, or the `step(name, fn)` that threw.
+step after the last `PASS <name>`, or the `step(name, fn)` or `section(name)` that threw.
 
 The debug backend reads `frontend/dist` from disk on each request, and a
 build of the checkout (`just check`, `just lint`) empties it for a moment, so
