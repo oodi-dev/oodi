@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useMemo, useRef, type MouseEvent, type Ref } from 'react';
+import { useLayoutEffect, useMemo, useRef, type MouseEvent, type Ref } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { SideNavItem, SideNavSection, useSideNavCollapse } from '@astryxdesign/core/SideNav';
 import { IconButton } from '@astryxdesign/core/IconButton';
@@ -11,7 +11,7 @@ import {
   DropdownMenuItem,
   type DropdownMenuItemProps,
 } from '@astryxdesign/core/DropdownMenu';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { Tooltip, useTooltip } from '@astryxdesign/core/Tooltip';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import {
   ChartColumn,
@@ -88,7 +88,9 @@ export function AppNav({
   const counts = usePageCounts();
   const tasks = useStore((s) => s.tasks);
   const { started, summary } = useMemo(() => taskCounts(tasks), [tasks]);
-  const tasksRef = useRef<HTMLElement>(null);
+  // On the whole row, since the number hides at zero; the rail has its own tooltip.
+  // The link's name has the summary, so no aria-describedby repeats it.
+  const tasksTooltip = useTooltip({ placement: 'end', touchTrigger: 'none', isOpen: rail ? false : undefined });
   const tab = route?.page;
   const sessions = useStore((s) => s.allSessions);
   const { pathname } = useLocation();
@@ -115,38 +117,34 @@ export function AppNav({
             );
             const details = isTasks ? summary : count?.toString();
             return (
-              <Fragment key={page}>
-                <SideNavItem
-                  size={size}
-                  ref={isTasks ? tasksRef : undefined}
-                  // The rail's tooltip shows the label, so it carries the count.
-                  label={rail && details ? `${title} · ${details}` : title}
-                  aria-label={details ? `${title}, ${details}` : undefined}
-                  data-nav-page={page}
-                  icon={icon}
-                  endContent={
-                    rail || count === undefined || (isTasks && count === 0) ? undefined : warning ? (
-                      count > 0 ? (
-                        <Badge variant="warning" label={count} data-page-count={page} />
-                      ) : undefined
-                    ) : (
-                      <Text type="supporting" color="secondary" hasTabularNumbers data-page-count={page}>
-                        {count}
-                      </Text>
-                    )
-                  }
-                  href={pageNavPath(page)}
-                  as={RouterLink}
-                  isSelected={tab === page}
-                  onClick={closeSurfaces}
-                />
-                {/* On the row, since the number hides at zero. The rail has its own tooltip. */}
-                {isTasks && !rail && (
-                  <Tooltip anchorRef={tasksRef} content={summary} touchTrigger="none" placement="end" />
-                )}
-              </Fragment>
+              <SideNavItem
+                size={size}
+                key={page}
+                ref={isTasks && !rail ? tasksTooltip.ref : undefined}
+                // The rail's tooltip shows the label, so it carries the count.
+                label={rail && details ? `${title} · ${details}` : title}
+                aria-label={details ? `${title}, ${details}` : undefined}
+                data-nav-page={page}
+                icon={icon}
+                endContent={
+                  rail || count === undefined || (isTasks && count === 0) ? undefined : warning ? (
+                    count > 0 ? (
+                      <Badge variant="warning" label={count} data-page-count={page} />
+                    ) : undefined
+                  ) : (
+                    <Text type="supporting" color="secondary" hasTabularNumbers data-page-count={page}>
+                      {count}
+                    </Text>
+                  )
+                }
+                href={pageNavPath(page)}
+                as={RouterLink}
+                isSelected={tab === page}
+                onClick={closeSurfaces}
+              />
             );
           })}
+          {!rail && tasksTooltip.renderTooltip(summary)}
         </SideNavSection>
         <SideNavSection title={rail ? 'Sessions and Recent' : 'Sessions'} isHeaderHidden className="py-0!">
           <SideNavItem

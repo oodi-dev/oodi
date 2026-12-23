@@ -230,6 +230,18 @@ try {
   await page.mouse.move(700, 300);
   await page.locator(link).hover();
   await page.getByRole('tooltip').filter({ hasText: '0 started, 9 drafts' }).waitFor();
+  assert.equal(await page.locator(link).getAttribute('aria-describedby'), null, 'the name already has the summary');
+  // Collapsing and expanding the sidebar swaps the row's tooltip for the rail's and back.
+  for (const [button, text] of [
+    ['Collapse', 'Tasks · 0 started, 9 drafts'],
+    ['Expand', '0 started, 9 drafts'],
+  ]) {
+    await page.locator('nav').getByRole('button', { name: new RegExp(button, 'i') }).first().click();
+    // Both navs are mounted during the animation.
+    await waitForAsync(page, (link) => document.querySelectorAll(link).length === 1, link);
+    await page.locator(link).hover();
+    await page.locator('[role="tooltip"]:popover-open').getByText(text, { exact: true }).waitFor();
+  }
   assert.deepEqual(errors, []);
   console.log('Task counts browser test passed');
 } finally {

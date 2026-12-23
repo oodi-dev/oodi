@@ -643,7 +643,8 @@ drawer, and no number when none has started. The rail keeps counts in the
 link name and tooltip. `taskCounts` counts every task with a `taskStage`,
 including blocked tasks. The tooltip and link name list blocked tasks
 separately from the stage counts, then the drafts. The tooltip belongs to
-the whole row, so it also works without a number.
+the whole row, so it also works without a number, and isn't set as the
+link's description, which would repeat its name.
 
 When there are recent places, the rail's
 Recent button opens a `DropdownMenu` beside it. The expanded sidebar and
