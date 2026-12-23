@@ -3811,7 +3811,7 @@
           "Tasks"
         ],
         "summary": "Act on a task",
-        "description": "Accepts a ready report and cleans up its workspace (force confirms stopping programs in the worktree and discarding changes or unique commits, unavailable to task agents and epic planners), cancels, retries, or merges a task, adds or removes review stages, amends or starts a draft, changes the tasks a draft or blocked task waits for, duplicates a finished task as a draft, or does anything else its buttons in the app do. Starting a draft, or changing a blocked task's dependencies, is refused from the panes of an unfinished task. With `planner_starts`, an epic planner can use `add_stages`, `switch_provider` and `resolve_conflicts` in its own open epic. For a planner, `resolve_conflicts` requires `attention.reason` of `conflicts` and requests one implementer step without requesting a merge. For `switch_provider`, pass step.number as step, limit_wait.id as hold and a replacement agent from another provider. Task agents cannot switch providers or request conflict resolution.",
+        "description": "Accepts a ready report and cleans up its workspace (force confirms stopping programs in the worktree and discarding changes or unique commits, unavailable to task agents and epic planners), cancels, retries, or merges a task, adds or removes review stages, amends or starts a draft, changes the tasks a draft or blocked task waits for, duplicates a finished task as a draft, or does anything else its buttons in the app do. Starting a draft, or changing a blocked task's dependencies, is refused from the panes of an unfinished task. With `planner_starts`, an epic planner can use `add_stages`, `switch_provider` and `resolve_conflicts` in its own open epic. For a planner, `resolve_conflicts` requires `attention.reason` of `conflicts` and requests one implementer step without requesting a merge. A planner can `delete` only a draft it created that never ran, that no user edited and that no task depends on. For `switch_provider`, pass step.number as step, limit_wait.id as hold and a replacement agent from another provider. Task agents cannot switch providers or request conflict resolution.",
         "operationId": "act-on-a-task",
         "parameters": [
           {
@@ -14782,6 +14782,23 @@
           }
         }
       },
+      "PlannerDraft": {
+        "type": "object",
+        "description": "A draft an epic's planner created, which it may delete until a user edits it.",
+        "required": [
+          "workspace"
+        ],
+        "properties": {
+          "workspace": {
+            "$ref": "#/components/schemas/u64",
+            "description": "The planner's workspace, which tells it from the epic's other planners."
+          },
+          "user_edited": {
+            "type": "boolean",
+            "description": "A user has since changed its request, dependencies, or epic. Never cleared."
+          }
+        }
+      },
       "PlannerWorkspace": {
         "type": "object",
         "description": "Where an epic's planner works.",
@@ -16655,6 +16672,17 @@
             ],
             "format": "uuid",
             "description": "The team member who created it, whom its work runs as (team mode);\n`None` runs as the server."
+          },
+          "planner_draft": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlannerDraft",
+                "description": "Set if an epic's planner created it. Older drafts count as the user's."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

@@ -89,6 +89,16 @@ the epic owner and changing the task. The usual `changing_stages` and `review_ag
 apply, including the runner's handling of ready pull requests. Planners
 can't use `RemoveStage`.
 
+A planner's `Delete` needs no `planner_starts`. `Tasks::remove_as_planner`
+makes the same checks but that one, then `planner_deletable`, and removes the
+draft before releasing the tasks and epic locks. `Task::planner_draft` holds
+the workspace of the planner that created the draft, so a replaced planner's
+drafts aren't its successor's, and `user_edited`. A user's `UpdateDraft`,
+`SetDependencies`, move between epics, or `Start` with new settings sets that
+(`note_user_edit`) and nothing clears it. Any new path that lets a user change
+a draft must set it too. Without `planner_draft`, as in older records, a draft
+counts as the user's. `File::prepare` keeps new workspaces off the IDs it names.
+
 `resolution::request` requires a ready task waiting on `Conflicts`.
 It rechecks the planner before each forge read and again at the write.
 GitHub has a separate merge queue. All forges must still show the same

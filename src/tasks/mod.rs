@@ -1030,6 +1030,18 @@ pub struct Pushed {
     pub commit: String,
 }
 
+/// A draft an epic's planner created, which it may delete until a user edits it.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
+pub struct PlannerDraft {
+    /// The planner's workspace, which tells it from the epic's other planners.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub workspace: WorkspaceId,
+    /// A user has since changed its request, dependencies, or epic. Never cleared.
+    #[serde(default)]
+    pub user_edited: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct Task {
@@ -1165,9 +1177,20 @@ pub struct Task {
     #[serde(default)]
     #[cfg_attr(test, ts(type = "string | null"))]
     pub owner: Option<Uuid>,
+    /// Set if an epic's planner created it. Older drafts count as the user's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub planner_draft: Option<PlannerDraft>,
 }
 
 impl Task {
+    /// A user changed it, so its planner may no longer delete it.
+    fn note_user_edit(&mut self) {
+        if let Some(draft) = &mut self.planner_draft {
+            draft.user_edited = true;
+        }
+    }
+
     /// oodi asked the forge to merge, which it may still do. Older tasks
     /// recorded only the request.
     pub fn merge_asked(&self) -> bool {
@@ -1848,7 +1871,10 @@ impl File {
         let used = saved
             .tasks
             .iter()
-            .flat_map(|t| [t.workspace, t.released_workspace])
+            .flat_map(|t| {
+                let planner = t.planner_draft.map(|d| d.workspace);
+                [t.workspace, t.released_workspace, planner]
+            })
             .flatten()
             .chain(places.workspaces.iter().map(|w| w.id));
         places.next_id = places
@@ -2548,6 +2574,50 @@ impl Tasks {
     /// Deletes a finished task or a draft. Tasks depending on it take it
     /// as canceled unless its pull request merged or its report was accepted.
     fn remove(&self, id: TaskId) -> Result<(), String> {
+        let mut inner = self.inner.lock().unwrap();
+        self.remove_locked(&mut inner, id)?;
+        drop(inner);
+        self.publish();
+        self.wake();
+        Ok(())
+    }
+
+    /// Deletes a draft for the planner that created it. The checks and the
+    /// removal share the tasks and epic locks, so no edit comes between them.
+    fn remove_as_planner(
+        &self,
+        mgr: &crate::session::manager::SessionManager,
+        within: Within,
+        id: TaskId,
+        actor: Option<Uuid>,
+    ) -> Result<(), String> {
+        let ask = |refusal: String| {
+            format!(
+                "{refusal}. You can ask the user to delete {}.",
+                task_ref(id)
+            )
+        };
+        let mut inner = self.inner.lock().unwrap();
+        let index = within
+            .planner_task(mgr, &inner.saved.tasks, id, actor)
+            .map_err(ask)?;
+        let planner = within
+            .planner
+            .and_then(|pane| crate::workspaces::control::of_pane(mgr, pane))
+            .map(|ws| ws.id);
+        within
+            .with_own_epic(mgr, actor, |_| {
+                planner_deletable(&inner.saved.tasks, index, planner)?;
+                Ok(self.remove_locked(&mut inner, id))
+            })
+            .map_err(ask)??;
+        drop(inner);
+        self.publish();
+        self.wake();
+        Ok(())
+    }
+
+    fn remove_locked(&self, inner: &mut Inner, id: TaskId) -> Result<(), String> {
         let remove = |tasks: &mut Vec<Task>| -> Result<(), String> {
             let index = tasks
                 .iter()
@@ -2561,7 +2631,6 @@ impl Tasks {
             tasks.remove(index);
             Ok(())
         };
-        let mut inner = self.inner.lock().unwrap();
         let mut before = inner.saved.tasks.clone();
         remove(&mut inner.saved.tasks)?;
         settled(&mut before, &mut inner.saved.tasks);
@@ -2570,14 +2639,11 @@ impl Tasks {
             .records()
             .workspaces
             .retain(|w| w.owner != Some(Owner::Task(id)));
-        if let Err(e) = Self::save_with_places(&mut inner, &mut places) {
+        if let Err(e) = Self::save_with_places(inner, &mut places) {
             inner.saved.tasks = before;
             return Err(e);
         }
         self.workspaces.finish(places);
-        drop(inner);
-        self.publish();
-        self.wake();
         Ok(())
     }
 
@@ -2592,6 +2658,10 @@ impl Tasks {
         self.try_update(id, |task| {
             if let Some(epic) = epic.filter(|_| task.epic != epic) {
                 epics.check_joinable(epic)?;
+            }
+            if task.epic != epic {
+                // Only users move tasks.
+                task.note_user_edit();
             }
             task.epic = epic;
             Ok::<_, String>(())
@@ -3121,6 +3191,7 @@ fn checked(spec: TaskSpec, config: &crate::config::TasksConfig) -> Result<Task, 
         epic: None,
         epic_logged: None,
         owner: None,
+        planner_draft: None,
         ready_notified: Vec::new(),
         merged_notified: false,
     })
@@ -3283,10 +3354,11 @@ pub fn submit(
     dependencies: &[Dependency],
     draft: bool,
 ) -> Result<TaskId, String> {
-    submit_in(state, request, dependencies, draft, None, None).map_err(CreateError::message)
+    submit_in(state, request, dependencies, draft, None, None, None).map_err(CreateError::message)
 }
 
-/// `submit`, in `epic`, which must be open, owned by `owner`.
+/// `submit`, in `epic`, which must be open, owned by `owner`. `planner` is
+/// the workspace of the epic's planner if it's the one creating it.
 pub fn submit_in(
     state: &crate::session::manager::SessionManager,
     request: TaskRequest,
@@ -3294,6 +3366,7 @@ pub fn submit_in(
     draft: bool,
     epic: Option<EpicId>,
     owner: Option<Uuid>,
+    planner: Option<WorkspaceId>,
 ) -> Result<TaskId, CreateError> {
     if !draft {
         state.automation.check().map_err(CreateError::Invalid)?;
@@ -3320,6 +3393,10 @@ pub fn submit_in(
             dependencies,
             epic,
             owner,
+            planner_draft: planner.map(|workspace| PlannerDraft {
+                workspace,
+                user_edited: false,
+            }),
             ..task
         };
         if !draft {
@@ -3459,12 +3536,24 @@ impl Within {
         actor: Option<Uuid>,
         work: impl FnOnce() -> Result<R, String>,
     ) -> Result<R, String> {
-        mgr.epics.with_open(self.epic, |epic| {
+        self.with_own_epic(mgr, actor, |epic| {
             Self::check_starts(epic)?;
+            work()
+        })
+    }
+
+    /// Runs `work` while the epic stays open and `actor`'s.
+    fn with_own_epic<R>(
+        self,
+        mgr: &crate::session::manager::SessionManager,
+        actor: Option<Uuid>,
+        work: impl FnOnce(&crate::epics::Epic) -> Result<R, String>,
+    ) -> Result<R, String> {
+        mgr.epics.with_open(self.epic, |epic| {
             if epic.owner != actor {
                 return Err("The planner and task must belong to the same team member".into());
             }
-            work()
+            work(epic)
         })
     }
 
@@ -3480,6 +3569,50 @@ impl Within {
         let index = self.planner_task(mgr, tasks, id, actor)?;
         self.with_start_permission(mgr, actor, || change(&mut tasks[index]))
     }
+}
+
+/// Why the planner in workspace `planner` may not delete task `index`, if so.
+fn planner_deletable(
+    tasks: &[Task],
+    index: usize,
+    planner: Option<WorkspaceId>,
+) -> Result<(), String> {
+    let task = &tasks[index];
+    let name = task_ref(task.id);
+    if task.phase != Phase::Draft {
+        return Err(format!("{name} isn't a draft"));
+    }
+    if !task.steps.is_empty()
+        || task.workspace.is_some()
+        || task.released_workspace.is_some()
+        || task.pr.is_some()
+    {
+        return Err(format!("{name} has already run"));
+    }
+    let Some(draft) = task.planner_draft else {
+        return Err(format!("{name} wasn't created by an epic's planner"));
+    };
+    if Some(draft.workspace) != planner {
+        return Err(format!("{name} was created by another planner"));
+    }
+    if draft.user_edited {
+        return Err(format!(
+            "A user has edited {name}, its dependencies or its epic"
+        ));
+    }
+    let dependents: Vec<String> = tasks
+        .iter()
+        .filter(|t| t.dependencies.iter().any(|d| d.task == task.id))
+        .map(|t| task_ref(t.id))
+        .collect();
+    if !dependents.is_empty() {
+        return Err(format!(
+            "Deleting {name} could cancel the tasks that depend on it ({}): change their \
+dependencies first",
+            dependents.join(", ")
+        ));
+    }
+    Ok(())
 }
 
 /// `act`, limited to the actions permitted in an epic.
@@ -3510,6 +3643,7 @@ async fn act_detailed(
                 | TaskAction::Start { .. }
                 | TaskAction::SetDependencies { .. }
                 | TaskAction::BackToDraft
+                | TaskAction::Delete
         )
     {
         return Err(
@@ -3590,6 +3724,7 @@ async fn act_inner(
     let allows = |epics: &crate::epics::Epics, task: &Task, starts: bool| {
         within.map_or(Ok(()), |within| within.check(epics, task, starts))
     };
+    let by_planner = within.is_some_and(|w| w.planner.is_some());
     let id = task.id;
     if task.outcome == Outcome::Report
         && matches!(
@@ -4098,7 +4233,13 @@ async fn act_inner(
                 .await
                 .map(|()| None);
         }
-        TaskAction::Delete => state.read().await.tasks.remove(id),
+        TaskAction::Delete => {
+            let mgr = state.read().await;
+            match within {
+                Some(within) => mgr.tasks.remove_as_planner(&mgr, within, id, actor),
+                None => mgr.tasks.remove(id),
+            }
+        }
         TaskAction::UpdateDraft { request, epic } => {
             let mgr = state.read().await;
             let draft = draft_of(&mgr.tasks.profiles, *request, mgr.tasks_config())?;
@@ -4122,8 +4263,12 @@ async fn act_inner(
                     epic,
                     // Whoever edits it, it stays its creator's.
                     owner: task.owner,
+                    planner_draft: task.planner_draft,
                     ..draft
                 };
+                if !by_planner {
+                    task.note_user_edit();
+                }
                 Ok::<_, String>(())
             })?;
             Ok(())
@@ -4142,6 +4287,8 @@ async fn act_inner(
                     return Err(NOT_DRAFT.to_string());
                 }
                 allows(&mgr.epics, task, true)?;
+                let edited = !by_planner
+                    && (request.is_some() || epic.is_some_and(|epic| epic != task.epic));
                 let request = request
                     .map(|request| *request)
                     .or_else(|| task.request.clone())
@@ -4173,8 +4320,12 @@ async fn act_inner(
                     epic,
                     // Whoever starts it, it runs as its creator.
                     owner: task.owner,
+                    planner_draft: task.planner_draft,
                     ..started
                 };
+                if edited {
+                    started.note_user_edit();
+                }
                 begin(&mut started, request, tasks)?;
                 tasks[index] = started;
                 Ok(())
@@ -4199,6 +4350,9 @@ async fn act_inner(
                     tasks[index].dependencies = checked;
                     let mut task = tasks[index].clone();
                     deps::note_waiting(&mut task, tasks);
+                    if !by_planner {
+                        task.note_user_edit();
+                    }
                     tasks[index] = task;
                 }
                 Ok(())
@@ -6100,6 +6254,27 @@ esac
         let second = create(&again, spec()).unwrap();
         assert_eq!(again.tasks.own_workspace(second), Ok(2));
         assert_eq!(again.tasks.placed(first).unwrap().workspace, None);
+    }
+
+    #[test]
+    fn never_reuses_the_workspace_id_of_a_drafts_planner() {
+        let dir = crate::epics::Scratch::new();
+        let mgr = manager();
+        let draft = create_draft(&mgr, TaskRequest::Explicit(spec())).unwrap();
+        mgr.tasks.update(draft, |t| {
+            t.planner_draft = Some(PlannerDraft {
+                workspace: 7,
+                user_edited: false,
+            });
+        });
+        std::fs::write(
+            dir.join(FILE_NAME),
+            serde_json::to_vec(&mgr.tasks.inner.lock().unwrap().saved).unwrap(),
+        )
+        .unwrap();
+        let again = loaded_from(&dir);
+        let next = create(&again, spec()).unwrap();
+        assert_eq!(again.tasks.own_workspace(next), Ok(8));
     }
 
     #[tokio::test]
