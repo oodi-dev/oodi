@@ -1,4 +1,4 @@
-import { useMediaQuery } from '@astryxdesign/core/hooks';
+import { useMediaQuery } from '../ui/useMediaQuery';
 import { TOUCH_QUERY } from './touch';
 
 /**
@@ -8,7 +8,7 @@ import { TOUCH_QUERY } from './touch';
  */
 export type DialogSize = 'S' | 'M' | 'L' | 'XL';
 
-const WIDTHS: Record<DialogSize, string> = {
+export const DIALOG_WIDTHS: Record<DialogSize, string> = {
   S: '420px',
   M: '640px',
   L: '960px',
@@ -16,7 +16,7 @@ const WIDTHS: Record<DialogSize, string> = {
 };
 
 /** Heights of dialogs whose content changes (tabs, lists), so it never resizes them. */
-const FIXED_HEIGHTS: Record<DialogSize, string> = {
+export const DIALOG_HEIGHTS: Record<DialogSize, string> = {
   S: 'min(320px, 88dvh)',
   M: 'min(560px, 88dvh)',
   L: 'min(720px, 88dvh)',
@@ -49,9 +49,9 @@ export function dialogSize(size: DialogSize, { fixed = false, fullscreen = false
     } as const;
   }
   return {
-    width: WIDTHS[size],
+    width: DIALOG_WIDTHS[size],
     maxHeight: DIALOG_MAX_HEIGHT,
-    ...((fixed || size === 'XL') && { style: { height: FIXED_HEIGHTS[size] } }),
+    ...((fixed || size === 'XL') && { style: { height: DIALOG_HEIGHTS[size] } }),
   } as const;
 }
 
@@ -60,5 +60,5 @@ const COMPACT_TOUCH_QUERY = `${TOUCH_QUERY} and (max-width: 640px)`;
 
 /** `AlertDialog`'s width: S, but its own on touch phones. */
 export function useAlertWidth(): string | undefined {
-  return useMediaQuery(COMPACT_TOUCH_QUERY) ? undefined : WIDTHS.S;
+  return useMediaQuery(COMPACT_TOUCH_QUERY) ? undefined : DIALOG_WIDTHS.S;
 }

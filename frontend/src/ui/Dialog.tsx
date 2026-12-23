@@ -1,0 +1,269 @@
+import { X } from 'lucide-react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  type ComponentProps,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { DIALOG_HEIGHTS, DIALOG_MAX_HEIGHT, DIALOG_WIDTHS, type DialogSize } from '../lib/dialogSize';
+import { Button, IconButton } from './Button';
+import { cn } from './cn';
+import { addLayer, hasForeignPopup, rememberFocus, takeEscape } from './layers';
+import { Text } from './Text';
+
+export interface DialogProps extends Omit<ComponentProps<'dialog'>, 'title' | 'open' | 'onClose' | 'ref' | 'style'> {
+  open: boolean;
+  /** The user asks to close it: Escape, Back, a press outside, or its Close button. */
+  onClose: () => void;
+  /**
+   * How the user can ask, as in HTML: also with a press outside (`any`), only with
+   * Escape and Back, so a form isn't lost to a stray press (`closerequest`), or not at all.
+   */
+  closedBy?: 'any' | 'closerequest' | 'none';
+  /** S for prompts, M for small forms and info, L for lists and settings, XL for the file browser. */
+  size?: DialogSize;
+  /** One height, however much it shows, for tabs and lists that change. XL always has one. */
+  fixed?: boolean;
+  /** Fills the screen below 768px. By default L and XL do. */
+  fullscreen?: boolean;
+  /** Names it, in a header with a Close button. Without one, pass `aria-label`. */
+  title?: ReactNode;
+  subtitle?: ReactNode;
+  /** In the header: before the title, such as a Back button, and before Close. */
+  start?: ReactNode;
+  actions?: ReactNode;
+  /** Its buttons, at the end. */
+  footer?: ReactNode;
+  /** The children lay themselves out over the whole width, and scroll themselves. */
+  flush?: boolean;
+  /** Keeps the children while it is closed, such as a form whose request still runs. */
+  keepMounted?: boolean;
+  /** What gets the focus first. Else a field with `autoFocus`, or the title. */
+  initialFocus?: RefObject<HTMLElement | null>;
+  ref?: RefObject<HTMLDialogElement | null>;
+}
+
+/**
+ * A modal dialog, on the browser's own. Menus, tooltips, toasts, and other dialogs
+ * open over it. Keys pressed in it don't reach what is around it in React.
+ */
+export function Dialog({
+  open,
+  onClose,
+  closedBy = 'any',
+  size = 'M',
+  fixed = false,
+  fullscreen = size === 'L' || size === 'XL',
+  title,
+  subtitle,
+  start,
+  actions,
+  footer,
+  flush = false,
+  keepMounted = false,
+  initialFocus,
+  className,
+  children,
+  ref,
+  onKeyDown,
+  onPointerDown,
+  onClick,
+  ...props
+}: DialogProps) {
+  const own = useRef<HTMLDialogElement>(null);
+  const dialog = ref ?? own;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const titleId = useId();
+  const latest = useRef({ onClose, closedBy, initialFocus });
+  useLayoutEffect(() => {
+    latest.current = { onClose, closedBy, initialFocus };
+  });
+
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!open || !element) return;
+    const returnFocus = rememberFocus();
+    element.showModal();
+    // React's own `autoFocus` ran while the dialog was still hidden.
+    const marked = [...element.querySelectorAll<HTMLElement>('[data-autofocus]')];
+    const first = marked.find((target) => target.closest('dialog') === element && target.checkVisibility());
+    (latest.current.initialFocus?.current ?? first ?? heading.current ?? element).focus({ preventScroll: true });
+    const remove = addLayer({
+      element,
+      isOpen: () => element.open,
+      close: () => latest.current.closedBy !== 'none' && latest.current.onClose(),
+    });
+    return () => {
+      remove();
+      // Not if a dialog over it has it, or something else took it.
+      const active = document.activeElement;
+      const focused = !active || active === document.body || element.contains(active);
+      element.close();
+      if (focused) returnFocus();
+    };
+  }, [open, dialog]);
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDialogElement>) => {
+    onKeyDown?.(event);
+    // Escape goes on to an open popup of Astryx's.
+    if (event.key !== 'Escape' || takeEscape(event.nativeEvent)) event.stopPropagation();
+  };
+
+  // A press that starts and ends outside, not the end of a text selection.
+  const outside = useRef(false);
+  const isOutside = ({ target, currentTarget, clientX, clientY }: PointerEvent | React.MouseEvent) => {
+    if (target !== currentTarget) return false;
+    const { left, right, top, bottom } = currentTarget.getBoundingClientRect();
+    return clientX < left || clientX > right || clientY < top || clientY > bottom;
+  };
+
+  if (!open && !keepMounted) return null;
+  const isFixed = fixed || size === 'XL';
+  return (
+    <dialog
+      aria-labelledby={title != null ? titleId : undefined}
+      {...props}
+      ref={dialog}
+      tabIndex={-1}
+      onKeyDown={handleKeyDown}
+      onPointerDown={(event) => {
+        onPointerDown?.(event);
+        // Astryx's popup closes itself, and just that.
+        outside.current = isOutside(event) && !hasForeignPopup(event.currentTarget);
+      }}
+      onClick={(event) => {
+        onClick?.(event);
+        event.stopPropagation();
+        if (outside.current && isOutside(event) && closedBy === 'any') onClose();
+        outside.current = false;
+      }}
+      style={
+        {
+          '--dialog-width': `min(${DIALOG_WIDTHS[size]}, 100vw - 2rem)`,
+          '--dialog-height': isFixed ? DIALOG_HEIGHTS[size] : 'fit-content',
+          '--dialog-max-height': `min(${DIALOG_MAX_HEIGHT}, var(--btm-viewport-height, 100dvh) - 2rem)`,
+        } as CSSProperties
+      }
+      className={cn(
+        // Centered in what the on-screen keyboard leaves.
+        'fixed inset-x-0 top-0 bottom-[calc(100dvh-var(--btm-viewport-height,100dvh))] m-auto p-0',
+        'h-(--dialog-height) max-h-(--dialog-max-height) w-(--dialog-width) max-w-none',
+        'flex-col overflow-hidden rounded-lg bg-surface font-sans type-body text-start text-primary shadow-lg open:flex',
+        'outline-none backdrop:bg-overlay forced-colors:border transition-opacity duration-medium ease-standard starting:open:opacity-0',
+        fullscreen &&
+          'max-md:m-0 max-md:h-[var(--btm-viewport-height,100dvh)] max-md:max-h-none max-md:w-full max-md:rounded-none ' +
+            'max-md:pt-[env(safe-area-inset-top,0px)] max-md:pr-[env(safe-area-inset-right,0px)] ' +
+            'max-md:pb-[var(--btm-safe-bottom,env(safe-area-inset-bottom,0px))] max-md:pl-[env(safe-area-inset-left,0px)]',
+        className,
+      )}
+    >
+      {title != null && (
+        <header className="flex shrink-0 items-start gap-2 px-4 py-3">
+          {start}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <h2 ref={heading} id={titleId} tabIndex={-1} className="type-heading-3 wrap-anywhere outline-none">
+              {title}
+            </h2>
+            {subtitle != null && (
+              <Text variant="supporting" as="div">
+                {subtitle}
+              </Text>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {actions}
+            {closedBy !== 'none' && props.role !== 'alertdialog' && (
+              <IconButton size="sm" icon={<X />} label="Close" shortcut="esc" onClick={onClose} />
+            )}
+          </div>
+        </header>
+      )}
+      {flush ? (
+        children
+      ) : (
+        <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4', title == null && 'pt-4')}>
+          {children}
+        </div>
+      )}
+      {footer != null && (
+        <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3">
+          {footer}
+        </footer>
+      )}
+    </dialog>
+  );
+}
+
+export interface ConfirmDialogProps extends Pick<DialogProps, 'open' | 'onClose' | 'onKeyDown'> {
+  /** Names the action, as `action` does: "Kill pane?". */
+  title: string;
+  /** What it leads to. */
+  description: ReactNode;
+  /** What it does: "Kill pane". */
+  action: string;
+  onConfirm: () => void;
+  cancel?: string;
+  /** For an action that destroys nothing. */
+  harmless?: boolean;
+  /** Its request runs. */
+  loading?: boolean;
+  /** Can't be confirmed yet. */
+  disabled?: boolean;
+  /** Below the description, such as an option. */
+  children?: ReactNode;
+}
+
+/** Asks before an action. Focus starts on Cancel, so Enter is safe, and a press outside does nothing. */
+export function ConfirmDialog({
+  title,
+  description,
+  action,
+  onConfirm,
+  cancel = 'Cancel',
+  harmless = false,
+  loading = false,
+  disabled = false,
+  onClose,
+  children,
+  ...props
+}: ConfirmDialogProps) {
+  const refuse = useRef<HTMLButtonElement>(null);
+  const descriptionId = useId();
+  return (
+    <Dialog
+      {...props}
+      role="alertdialog"
+      aria-describedby={descriptionId}
+      size="S"
+      closedBy="closerequest"
+      onClose={onClose}
+      title={title}
+      initialFocus={refuse}
+      footer={
+        <>
+          <Button ref={refuse} onClick={onClose}>
+            {cancel}
+          </Button>
+          <Button
+            variant={harmless ? 'primary' : 'destructive'}
+            loading={loading}
+            disabled={disabled}
+            onClick={onConfirm}
+          >
+            {action}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3 wrap-anywhere">
+        <div id={descriptionId}>{description}</div>
+        {children}
+      </div>
+    </Dialog>
+  );
+}

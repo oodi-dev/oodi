@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { States, type State } from './States';
 
-// Native field until the design system has its own.
+// A bare native field, so the pinned states show without a component around it.
 export default function ControlStates() {
   return (
     <>

@@ -277,6 +277,15 @@
   }
 }
 
+/* Around a text field, as the ring of the box it is in. Its other controls have their own. */
+@custom-variant field-focus (&:has(:is(input, textarea):focus-visible));
+@utility focus-ring-field {
+  @variant field-focus {
+    outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color);
+    outline-offset: var(--focus-outline-offset);
+  }
+}
+
 /* On touchscreens, a small control takes presses in 44px of height, without
    taking the space. The control is `relative`. */
 @utility touch-target {

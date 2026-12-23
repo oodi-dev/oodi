@@ -17,8 +17,8 @@ and socket connections when changing navigation.
   Astryx is already configured. Skip the CLI's `init` prompt because it
   reinstalls generic instructions in this file.
 - Keep essential text visible, including confirmations and empty states.
-  Put detailed explanations in a field's `labelTooltip` or an `InfoTip`
-  beside other labels.
+  Put detailed explanations in a field's `labelTooltip` (`tip` in `src/ui/`) or
+  an `InfoTip` beside other labels.
 - Use the shared sizes in `src/lib/dialogSize.ts` for dialogs,
   `LoadingText` for loading and connection states in a line of text, and
   Astryx's `Spinner` with an accessible name for other loading indicators.

@@ -12,6 +12,7 @@ which to use where. The look is described in [Frontend](frontend.md).
 | `src/ui/theme.css` | The tokens as Tailwind utilities, text roles, and `on-selected` |
 | `src/ui/cn.ts` | `cn`, which joins class names |
 | `src/ui/keys.ts` | Reads key names such as `ctrl+p` and `C-p`, for key caps and tooltips |
+| `src/ui/layers.ts`, `src/ui/popup.tsx` | What dialogs and popups [share](#popups-and-layers) |
 | `src/ui/*.tsx` | The [components](#components) |
 | `src/lib/astryx-theme.ts` | The same tokens as an Astryx theme, and Astryx's component overrides |
 | `scripts/lint-ui.ts` | The check of the rules below |
@@ -109,7 +110,7 @@ Components read tokens through the utilities of `theme.css`:
 | Density | `h-control-sm`, `h-control-md`, `h-control-lg` (28, 32, 36px) |
 | Radius | `rounded-sm` inside a control (2px), `rounded-md` for controls (4px), `rounded-lg` for panels (6px) |
 | Elevation | `shadow-sm`, `shadow-md`, `shadow-lg` |
-| Focus | `focus-ring`; `focus-ring-inset` where the container clips it, as in rows |
+| Focus | `focus-ring`; `focus-ring-inset` where the container clips it, as in rows; `focus-ring-field` on the box around an input |
 | Touch | `touch-target` on a `relative` control: 44px of height for a finger, without taking the space |
 | Motion | `duration-fast`, `duration-medium`, `duration-layout`; `ease-standard`, `ease-exit`; `animate-turn` for a spinner, `animate-attention` for what needs the user now |
 
@@ -149,6 +150,12 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `List`, `ListRow` | Rows that open, have controls, or only show something |
 | `StateDot` | The state of a task, epic, or agent, or a notification's level |
 | `StatusIcon` | How one step goes, such as a tool call: pending, running, done, or failed |
+| `Dialog`, `ConfirmDialog` | A modal, and the question before an action |
+| `Menu`, `ContextMenu` | Actions, with `MenuItem`, `MenuCheckboxItem`, `MenuRadioGroup`, `MenuGroup`, and `MenuSeparator` |
+| `Popover` | Details or a small form at a button |
+| `Selector` | One choice of several, with `search` for long lists |
+| `Tooltip`, `InfoTip` | A few words on hover and focus, and a longer explanation behind a button |
+| `TextInput`, `TextArea`, `Field` | Text, and the label and messages around any control |
 
 **Identifiers.** `mono` text takes the terminal's font and weight in the regular
 roles. `label`, `large`, headings, and `weight` keep their own weight.
@@ -163,8 +170,7 @@ buttons over content such as a terminal.
   request another button sent.
 - Neither sets the native `disabled` attribute, only `aria-disabled`. So a button
   that becomes disabled doesn't drop the focus, and its `tooltip` can say why.
-  Playwright's `isDisabled` knows both. Only clicks are ignored: a button that
-  opens a popup on another event has to disable the popup's trigger too.
+  Playwright's `isDisabled` knows both.
 - An `IconButton`'s tooltip is its `label`. Pass a shorter `tooltip` when the
   label names its row (`Remove MacBook`), `false` for none (the phone controls),
   and the key that does the same as `shortcut`. On a `Button`, `shortcut` alone
@@ -182,8 +188,59 @@ a control: an age, a badge, a key. `selected` sets `aria-current`, the fill, and
 `on-selected`. `wrap` gives `actions` a line of their own in a row narrower than
 42rem. Other props, such as `data-*`, go to the `li`.
 
+**Dialogs.** Sizes are those of `lib/dialogSize.ts`. L and XL fill the screen
+below 768px, and `fullscreen` changes that. `closedBy` says how the user can ask
+to close it, as in HTML: `any`, `closerequest` for forms (not by a press
+outside), or `none`. `onClose` only asks, and the parent sets `open`, so a dialog
+may stay while its request runs. Focus starts on `initialFocus`, a field with
+`autoFocus`, or the title, and returns to what opened it, also through the menu
+that did. Keys pressed inside don't reach React's parents. `flush` is for
+children that scroll themselves, `keepMounted` for a form that outlives closing.
+`ConfirmDialog` focuses Cancel.
+
+**Menus and popovers** take their button as `trigger`. Pass it `disabled` or
+`loading` and they don't open. A context menu's actions need another way in.
+
+**Fields.** `label` is required; `hideLabel` keeps it for screen readers. `tip`
+puts an `InfoTip` named `About <label>` beside it. `error` replaces
+`description`, and `warning` goes with a valid value. `onChange` gets the value.
+Native attributes such as `autoComplete` go to the input. `Selector` calls
+`onChange` for the current value too, which can turn a shown default into a
+choice. Its search uses Base UI's `Select.FilterProvider`, marked as a preview
+in 1.10.0. Check it when updating.
+
+**Tooltips** don't show on touchscreens. Use an `InfoTip`, or text in the page,
+for what users need there. `Text` with `lines`, button labels, and a `ListRow`'s
+strings show in full on hover when they are cut off (`CutOff.tsx`).
+
 **Without a `label`**, `Spinner`, `StateDot`, and `StatusIcon` are hidden from
 screen readers, as the text beside them says it. Alone, they need one.
+
+### Popups and layers
+
+Base UI and Astryx each only know their own popups. `popup.tsx` and `layers.ts`
+make them work together, so build new popups on `usePopup`:
+
+- **Place.** A popup is portaled into the `<dialog>` around its trigger, or the
+  body, as the rest of the page is inert. It is a manual popover, so no overflow
+  or transform clips it.
+- **Sheets.** On phones (`PHONE_QUERY`) menus and selectors are modal dialogs at
+  the bottom, above the on-screen keyboard and safe area. Popovers and tips stay
+  at their trigger. There is no swipe to dismiss.
+- **Escape, Back, and presses outside** go to the top layer only. `layers.ts`
+  keeps the order and answers before Astryx does. It leaves the key to an Astryx
+  popup on top. `modalGuard` still keeps a dialog open that refuses. On a page
+  without a dialog, only Chromium reports a Back to a popup (`CloseWatcher`).
+- **Key bindings** are off while the focus is in a popup (`popupHasFocus` in
+  `useKeybindings.ts`), also over a window.
+- **Never pass Base UI's `disabled` to a trigger.** It cancels keys, so Escape
+  wouldn't close the dialog around it. `usePopup({ inactive })` ignores opening.
+- A popup outside the subtree it belongs to doesn't get its CSS overrides, such
+  as `.btm-mono` or `on-selected`.
+
+`ui-popups-browser-test.ts` and `ui-popups-webkit-browser-test.ts` check all of
+this in both engines, with popups and dialogs of both libraries in each other
+(`test-fixtures/ui-popups.tsx`).
 
 ### Layout
 

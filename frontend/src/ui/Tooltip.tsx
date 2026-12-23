@@ -1,0 +1,74 @@
+// Adapted from shadcn/ui's tooltip; see third-party/shadcn-ui/NOTICE.
+import { Tooltip as Base } from '@base-ui/react/tooltip';
+import { useId, type ReactElement, type ReactNode } from 'react';
+import { KeyCap } from './KeyCap';
+import { keyText } from './keys';
+import { movesFocus } from './layers';
+import { usePopup, type Placement } from './popup';
+import { tip } from './surface';
+
+/** Before a tooltip opens on hover. */
+export const TOOLTIP_DELAY = 400;
+
+export interface TooltipProps extends Placement {
+  /** Without it and a `shortcut`, there is no tooltip. */
+  content?: ReactNode;
+  /** The key that does the same (`esc`, `ctrl+p`). */
+  shortcut?: string;
+  /** The element's name says the content already, so it isn't read twice. */
+  isLabel?: boolean;
+  /** One element, which takes a ref and the pointer's events. */
+  children: ReactElement;
+}
+
+/**
+ * More about an element, on hover and on keyboard focus. Touchscreens don't show it,
+ * so what users need there goes in an `InfoTip` or in the page. Buttons have a
+ * `tooltip` of their own.
+ */
+export function Tooltip({
+  content,
+  shortcut,
+  isLabel = false,
+  side = 'top',
+  align = 'center',
+  children,
+}: TooltipProps) {
+  const id = useId();
+  const empty = (content == null || content === '' || content === false) && !shortcut;
+  const popup = usePopup<HTMLElement>({ inactive: empty });
+  const text = isLabel ? '' : typeof content === 'string' ? content : undefined;
+  const key = shortcut && keyText(shortcut);
+  return (
+    <Base.Root
+      open={popup.open}
+      onOpenChange={(open, { reason }) => {
+        // Not when a closing menu or dialog gives focus back: Escape would then close this first.
+        if (open && reason === 'trigger-focus' && !movesFocus()) return;
+        // Nor beside the element's own popup.
+        if (open && popup.trigger.current?.matches('[aria-haspopup][aria-expanded="true"]')) return;
+        popup.change(open);
+      }}
+    >
+      <Base.Trigger
+        ref={popup.trigger as never}
+        delay={TOOLTIP_DELAY}
+        render={children}
+        {...(!empty && {
+          'aria-description': (text && key ? `${text} (${key})` : text || key) || undefined,
+          'aria-describedby': text === undefined && content != null && popup.open ? id : undefined,
+        })}
+      />
+      <Base.Portal {...popup.portal}>
+        <Base.Positioner {...popup.positioner} role="tooltip" side={side} align={align}>
+          <Base.Popup id={id} className={tip}>
+            <span className="inline-flex flex-wrap items-center gap-2">
+              {content}
+              {shortcut && <KeyCap keys={shortcut} />}
+            </span>
+          </Base.Popup>
+        </Base.Positioner>
+      </Base.Portal>
+    </Base.Root>
+  );
+}

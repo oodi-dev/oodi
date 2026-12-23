@@ -2,8 +2,9 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import { useId, type ComponentProps, type MouseEvent, type ReactNode } from 'react';
 import { cn } from './cn';
-import { keyText } from './keys';
+import { CutOff } from './CutOff';
 import { Spinner } from './Spinner';
+import { Tooltip } from './Tooltip';
 
 const button = cva(
   'focus-ring touch-target relative inline-flex max-w-full min-w-0 shrink-0 items-center justify-center rounded-md whitespace-nowrap ' +
@@ -64,7 +65,6 @@ function BaseButton({
   children,
   ...props
 }: BaseProps & { square?: boolean; tooltip?: string | false }) {
-  const key = shortcut && keyText(shortcut);
   const content = useId();
   const inactive = loading || disabled;
   // Not the native `disabled`, which drops focus and hides the tooltip. This also
@@ -75,29 +75,33 @@ function BaseButton({
     event.stopPropagation();
   };
   return (
-    <button
-      aria-labelledby={loading && !props['aria-label'] ? content : undefined}
-      {...props}
-      type={type}
-      // Until the design system has its tooltip.
-      title={tooltip === false ? undefined : tooltip && key ? `${tooltip} (${key})` : tooltip || key}
-      aria-busy={loading || undefined}
-      aria-disabled={inactive || undefined}
-      className={cn(button({ variant, size, square, disabled: disabled && !loading }), className)}
-      onClick={handleClick}
+    <Tooltip
+      content={tooltip}
+      shortcut={tooltip === false ? undefined : shortcut}
+      isLabel={!!tooltip && !!props['aria-label']?.includes(tooltip)}
     >
-      <Content id={content} hidden={loading}>
-        {children}
-      </Content>
-      {loading && (
-        <span className="absolute inset-0 grid place-items-center">
-          <Spinner size="sm" color="inherit" />
+      <button
+        aria-labelledby={loading && !props['aria-label'] ? content : undefined}
+        {...props}
+        type={type}
+        aria-busy={loading || undefined}
+        aria-disabled={inactive || undefined}
+        className={cn(button({ variant, size, square, disabled: disabled && !loading }), className)}
+        onClick={handleClick}
+      >
+        <Content id={content} hidden={loading}>
+          {children}
+        </Content>
+        {loading && (
+          <span className="absolute inset-0 grid place-items-center">
+            <Spinner size="sm" color="inherit" />
+          </span>
+        )}
+        <span aria-live="polite" className="sr-only">
+          {loading && 'Loading'}
         </span>
-      )}
-      <span aria-live="polite" className="sr-only">
-        {loading && 'Loading'}
-      </span>
-    </button>
+      </button>
+    </Tooltip>
   );
 }
 
@@ -110,10 +114,10 @@ function Content({ id, hidden, children }: { id?: string; hidden?: boolean; chil
   );
 }
 
-const labeled = (icon: ReactNode, label: ReactNode) => (
+const labeled = (icon: ReactNode, label: ReactNode, hasTooltip = false) => (
   <>
     {icon}
-    <span className="truncate">{label}</span>
+    {hasTooltip ? <span className="truncate">{label}</span> : <CutOff className="truncate">{label}</CutOff>}
   </>
 );
 
@@ -126,7 +130,7 @@ export interface ButtonProps extends BaseProps {
 export function Button({ variant = 'secondary', icon, children, ...props }: ButtonProps) {
   return (
     <BaseButton variant={variant} {...props}>
-      {labeled(icon, children)}
+      {labeled(icon, children, !!(props.tooltip || props.shortcut))}
     </BaseButton>
   );
 }
