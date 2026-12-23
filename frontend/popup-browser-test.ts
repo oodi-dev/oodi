@@ -1,8 +1,10 @@
 /** `oodi popup` and `[[popup]]` keys against the isolated browser-test stack. */
 import assert from 'node:assert/strict';
+import { webkit, type Browser } from 'playwright';
 import { launchBrowser, poll, settled, waitForAsync, writeConfig } from './browser-test-utils';
 
-const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+const url = process.env.OODI_TEST_URL;
+assert(url, 'OODI_TEST_URL is required');
 const token = process.env.OODI_AUTH_TOKEN;
 assert(token, 'OODI_AUTH_TOKEN is required');
 const configHome = process.env.OODI_TEST_CONFIG_HOME;
@@ -10,14 +12,13 @@ assert(configHome, 'OODI_TEST_CONFIG_HOME is required');
 
 const POPUP = '[data-popup]';
 
-const browser = await launchBrowser();
-try {
+async function openShell(browser: Browser) {
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(url);
-  await page.getByLabel('Access token').fill(token);
+  await page.goto(url!);
+  await page.getByLabel('Access token').fill(token!);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await waitForAsync(page, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -33,10 +34,12 @@ try {
     page.request.post(api(`/panes/${paneId}/input`), { data: { text: command, keys: ['Enter'] } });
   const screen = async () => (await page.request.get(api(`/panes/${paneId}/capture`))).text();
   const waitForOutput = async (text: string) => {
-    let last = '';
-    await poll(async () => (last = await screen()).includes(text), { timeout: 15_000 }).catch(() =>
-      assert.fail(`never saw ${text} in:\n${last}`),
-    );
+    let capture = '';
+    await poll(async () => (capture = await screen()).includes(text), {
+      timeout: 15_000,
+      message: `never saw ${text} in the pane`,
+    });
+    return capture;
   };
   const popup = page.locator(POPUP);
   // `innerText`, as the terminal is hidden until its replay is shown.
@@ -47,6 +50,60 @@ try {
       { timeout: 15_000 },
     );
   const closed = () => page.waitForSelector(POPUP, { state: 'detached' });
+  return { paneId, api, page, errors, run, screen, waitForOutput, popup, popupShows, closed };
+}
+
+const webkitBrowser = await launchBrowser(webkit);
+try {
+  const { page, errors, run, waitForOutput, popup, popupShows, closed } = await openShell(webkitBrowser);
+  await page.waitForFunction(() => document.activeElement?.closest('[data-pane-terminal]'));
+  await run(`clear; "$OODI_BIN" popup sh -c 'echo ready; while read -r line; do echo "got $line"; done'`);
+  await popupShows('ready');
+  await page.waitForFunction(() => document.activeElement?.closest('[data-popup] [data-pane-terminal]'));
+  const record = await popup.evaluateHandle((root) => {
+    const events = { cancelable: [] as boolean[], closed: false };
+    const dialog = root.closest('dialog')!;
+    dialog.addEventListener('cancel', (event) => {
+      if (event.isTrusted && event.target === dialog) events.cancelable.push(event.cancelable);
+    }, { passive: true });
+    dialog.addEventListener('close', () => {
+      events.closed = true;
+    }, { passive: true });
+    window.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') event.stopImmediatePropagation();
+    }, true);
+    return events;
+  });
+  // Playwright evaluations between presses can grant fresh activation.
+  for (let i = 0; i < 2; i++) await page.keyboard.press('Escape');
+  const modal = await popup.evaluate((root) => root.closest('dialog')?.matches(':modal'));
+  await settled(page);
+  await page.keyboard.type('echo popupmark');
+  await page.keyboard.press('Enter');
+  if (modal) await popupShows('got echo popupmark');
+  const events = await record.jsonValue();
+  console.log('WebKit', webkitBrowser.version(), events);
+  // Even a natively closed dialog can still own a running popup.
+  await popup
+    .getByRole('button', { name: 'Close popup', includeHidden: true })
+    .evaluate((button: HTMLElement) => button.click());
+  await closed();
+
+  // The shell can process buffered input only after the popup exits.
+  await run('echo resumed-$((6*7))');
+  const capture = await waitForOutput('resumed-42');
+  assert.deepEqual(events.cancelable, [true, false], 'expected a noncancelable second native request');
+  assert(!capture.includes('popupmark'), 'popup input reached the shell');
+  assert(modal, 'popup lost modality');
+  assert(!events.closed, 'popup closed before deliberate dismissal');
+  assert.deepEqual(errors, []);
+} finally {
+  await webkitBrowser.close();
+}
+
+const browser = await launchBrowser();
+try {
+  const { paneId, api, page, errors, run, screen, waitForOutput, popup, popupShows, closed } = await openShell(browser);
   // Its size once the open animation ends.
   const settledDialog = async () => {
     await settled(page);
