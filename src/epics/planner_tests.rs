@@ -176,9 +176,8 @@ async fn planners_draft_and_edit_in_their_epic_only() {
     let loose = draft(&state, None).await;
     assert!(task_act(&state, planner, loose, deps).await.is_err());
 
-    // Never cancels, deletes, or moves tasks.
+    // Never cancels or moves tasks.
     for action in [
-        TaskAction::Delete,
         TaskAction::Cancel {
             keep_workspace: false,
         },
@@ -289,12 +288,12 @@ async fn only_start_enabled_planners_can_append_reviews_in_their_epic() {
         TaskAction::Cancel {
             keep_workspace: false,
         },
-        TaskAction::Delete,
         TaskAction::RestartStep,
     ] {
         let refused = task_act(&state, planner, id, action).await.unwrap_err();
         assert!(refused.contains("planner"), "{refused}");
     }
+    kept(&state, pane, id, "isn't a draft").await;
     let task = state.read().await.tasks.get(id).unwrap();
     assert_eq!(task.phase, Phase::Running);
     assert_eq!(task.stages.len(), 2);
@@ -787,6 +786,7 @@ async fn the_planners_prompt_has_its_job_and_the_context() {
     );
     assert!(text.contains("oodi epic close E1"), "{text}");
     assert!(text.contains("doesn't let you start tasks"), "{text}");
+    assert!(text.contains("oodi task delete N"), "{text}");
     assert!(!text.contains("add-review"), "{text}");
     assert!(!text.contains("switch-provider"), "{text}");
     assert!(!text.contains("resolve-conflicts"), "{text}");
@@ -1390,6 +1390,304 @@ async fn planners_writes_are_checked_with_them() {
     act(blocked, deps).await.unwrap();
     // Never anything else.
     assert!(act(blocked, TaskAction::Delete).await.is_err());
+}
+
+async fn planned(state: &AppState, pane: Uuid) -> TaskId {
+    control_create(state, from(pane), true, None).await.unwrap()
+}
+
+fn after(ids: &[TaskId]) -> TaskAction {
+    TaskAction::SetDependencies {
+        dependencies: ids
+            .iter()
+            .map(|&task| crate::tasks::Dependency {
+                task,
+                on_cancel: Default::default(),
+            })
+            .collect(),
+    }
+}
+
+fn update(epic: Option<Option<EpicId>>) -> TaskAction {
+    TaskAction::UpdateDraft {
+        request: Box::new(request()),
+        epic,
+    }
+}
+
+/// Deletes `id` as the planner in `pane`, which must be refused with `why`,
+/// name the user as the way out, and change nothing.
+async fn kept(state: &AppState, pane: Uuid, id: TaskId, why: &str) {
+    let before = state.read().await.tasks.list();
+    let refused = task_act(state, from(pane), id, TaskAction::Delete)
+        .await
+        .unwrap_err();
+    assert!(refused.contains(why), "{refused}");
+    assert!(refused.to_lowercase().contains("the user"), "{refused}");
+    assert_eq!(state.read().await.tasks.list(), before);
+}
+
+#[tokio::test]
+async fn planners_delete_their_own_unstarted_drafts() {
+    let (_scratch, state, pane, mine, other) = app().await;
+    plan_in(&state, pane, mine).await;
+    let (planner, user) = (from(pane), TaskCaller::default());
+
+    // Its own edits keep it deletable, and it needs no `planner_starts`.
+    let base = draft(&state, Some(mine)).await;
+    let id = planned(&state, pane).await;
+    task_act(&state, planner, id, update(None)).await.unwrap();
+    task_act(&state, planner, id, after(&[base])).await.unwrap();
+    task_act(&state, planner, id, TaskAction::Delete)
+        .await
+        .unwrap();
+    assert!(state.read().await.tasks.get(id).is_none());
+
+    // The user's drafts stay, wherever they were, and older ones.
+    kept(&state, pane, base, "wasn't created by an epic's planner").await;
+    let moved_in = draft(&state, None).await;
+    kept(&state, pane, moved_in, "isn't in an epic").await;
+    let join = TaskAction::SetEpic { epic: Some(mine) };
+    task_act(&state, user, moved_in, join.clone())
+        .await
+        .unwrap();
+    kept(&state, pane, moved_in, "wasn't created by").await;
+    let elsewhere = draft(&state, Some(other)).await;
+    kept(&state, pane, elsewhere, "outside its epic").await;
+
+    // A dependent is named, until the planner changes its dependencies.
+    let id = planned(&state, pane).await;
+    let dependent = planned(&state, pane).await;
+    task_act(&state, planner, dependent, after(&[id]))
+        .await
+        .unwrap();
+    kept(&state, pane, id, &format!("(T{dependent})")).await;
+    task_act(&state, planner, dependent, after(&[]))
+        .await
+        .unwrap();
+    task_act(&state, planner, id, TaskAction::Delete)
+        .await
+        .unwrap();
+
+    // The user deletes any draft, even with dependents.
+    task_act(&state, user, dependent, after(&[base]))
+        .await
+        .unwrap();
+    for id in [base, dependent] {
+        task_act(&state, user, id, TaskAction::Delete)
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_users_edit_keeps_a_planners_draft_for_good() {
+    let (_scratch, state, pane, mine, _) = app().await;
+    plan_in(&state, pane, mine).await;
+    let (planner, user) = (from(pane), TaskCaller::default());
+    let base = draft(&state, Some(mine)).await;
+    let moves = |epic| TaskAction::SetEpic { epic };
+    for edits in [
+        vec![update(None)],
+        vec![after(&[base])],
+        vec![moves(None), moves(Some(mine))],
+        vec![update(Some(None)), update(Some(Some(mine)))],
+        vec![
+            after(&[base]),
+            TaskAction::Start {
+                request: Some(Box::new(request())),
+                epic: None,
+            },
+            TaskAction::BackToDraft,
+            after(&[]),
+        ],
+    ] {
+        let id = planned(&state, pane).await;
+        for edit in edits {
+            task_act(&state, user, id, edit).await.unwrap();
+        }
+        // The planner's own edits don't clear it.
+        task_act(&state, planner, id, update(None)).await.unwrap();
+        task_act(&state, planner, id, after(&[])).await.unwrap();
+        kept(&state, pane, id, "A user has edited").await;
+    }
+}
+
+#[tokio::test]
+async fn planners_delete_only_drafts_that_never_ran() {
+    let (_scratch, state, pane, mine, _) = app().await;
+    plan_in(&state, pane, mine).await;
+    let (planner, user) = (from(pane), TaskCaller::default());
+    let base = draft(&state, Some(mine)).await;
+    let id = planned(&state, pane).await;
+    task_act(&state, planner, id, after(&[base])).await.unwrap();
+    // Starting it as it is changes nothing in it.
+    let start = TaskAction::Start {
+        request: None,
+        epic: None,
+    };
+    task_act(&state, user, id, start).await.unwrap();
+    kept(&state, pane, id, "isn't a draft").await;
+    task_act(&state, planner, id, TaskAction::BackToDraft)
+        .await
+        .unwrap();
+
+    let ran: [fn(&mut crate::tasks::Task); 3] = [
+        |t| {
+            let kind = crate::tasks::StepKind::Implement;
+            t.steps = vec![crate::tasks::Step::new(kind, None, t.implementer.clone())];
+        },
+        |t| t.workspace = Some(99),
+        |t| t.pr = crate::tasks::tests::ready(None).pr,
+    ];
+    let before = state.read().await.tasks.get(id).unwrap();
+    for run in ran {
+        state.read().await.tasks.update(id, run);
+        kept(&state, pane, id, "has already run").await;
+        state.read().await.tasks.update(id, |t| *t = before.clone());
+    }
+    for phase in [Phase::Running, Phase::Done, Phase::Canceled] {
+        state.read().await.tasks.update(id, |t| t.phase = phase);
+        kept(&state, pane, id, "isn't a draft").await;
+    }
+    state.read().await.tasks.update(id, |t| *t = before.clone());
+    task_act(&state, planner, id, TaskAction::Delete)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn planner_deletions_are_checked_at_the_write() {
+    let (_scratch, state, pane, mine, other) = app().await;
+    let ws = plan_in(&state, pane, mine).await;
+    let id = planned(&state, pane).await;
+    let within = crate::tasks::Within {
+        epic: mine,
+        planner: Some(pane),
+    };
+    let refused = async |why: &str| {
+        let refused = crate::tasks::act_within(&state, id, TaskAction::Delete, Some(within))
+            .await
+            .unwrap_err();
+        assert!(refused.contains(why), "{refused}");
+        assert!(refused.contains("ask the user to delete"), "{refused}");
+        assert!(state.read().await.tasks.get(id).is_some());
+    };
+    let mgr = state.read().await;
+    mgr.epics.update(mine, |e| e.state = EpicState::Closed);
+    refused("E1 is closed").await;
+    mgr.epics.update(mine, |e| e.state = EpicState::Open);
+    mgr.tasks.update(id, |t| t.epic = Some(other));
+    refused("isn't in epic E1").await;
+    mgr.tasks.update(id, |t| t.epic = Some(mine));
+    mgr.workspaces.update(ws, |w| w.owner = None);
+    refused("no longer belongs to E1's planner").await;
+    mgr.workspaces
+        .update(ws, |w| w.owner = Some(Owner::Epic(mine)));
+    drop(mgr);
+    // An edit after the request was let through, before the write.
+    task_act(&state, TaskCaller::default(), id, update(None))
+        .await
+        .unwrap();
+    refused("A user has edited").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_user_edit_racing_a_planners_deletion_is_never_lost() {
+    let (_scratch, state, pane, mine, _) = app().await;
+    plan_in(&state, pane, mine).await;
+    for _ in 0..30 {
+        let id = planned(&state, pane).await;
+        let spawn = |caller, action| {
+            let state = state.clone();
+            tokio::spawn(async move { task_act(&state, caller, id, action).await })
+        };
+        let edit = spawn(TaskCaller::default(), update(None));
+        let delete = spawn(from(pane), TaskAction::Delete);
+        let (edited, deleted) = (edit.await.unwrap(), delete.await.unwrap());
+        assert_ne!(edited.is_ok(), deleted.is_ok(), "{edited:?} {deleted:?}");
+        assert_eq!(state.read().await.tasks.get(id).is_some(), edited.is_ok());
+    }
+}
+
+#[tokio::test]
+async fn planner_drafts_stay_told_apart_after_a_restart() {
+    let (scratch, state, pane, mine, _) = app().await;
+    persist_epics(&state, &scratch).await;
+    plan_in(&state, pane, mine).await;
+    let own = planned(&state, pane).await;
+    let edited = planned(&state, pane).await;
+    task_act(&state, TaskCaller::default(), edited, update(None))
+        .await
+        .unwrap();
+    let users = draft(&state, Some(mine)).await;
+    {
+        let mgr = state.read().await;
+        let before = mgr.tasks.list();
+        mgr.tasks.load(scratch.path().join(crate::tasks::FILE_NAME));
+        assert_eq!(mgr.tasks.list(), before);
+    }
+    kept(&state, pane, edited, "A user has edited").await;
+    kept(&state, pane, users, "wasn't created by").await;
+    task_act(&state, from(pane), own, TaskAction::Delete)
+        .await
+        .unwrap();
+    let mgr = state.read().await;
+    mgr.tasks.load(scratch.path().join(crate::tasks::FILE_NAME));
+    assert!(mgr.tasks.get(own).is_none());
+}
+
+#[tokio::test]
+async fn a_new_planner_cannot_delete_the_last_ones_drafts() {
+    let (_scratch, state, pane, mine, _) = app().await;
+    let first = plan_in(&state, pane, mine).await;
+    let id = planned(&state, pane).await;
+    let users = draft(&state, Some(mine)).await;
+    state.read().await.workspaces.update(first, |w| {
+        w.phase = WorkspacePhase::CleanedUp;
+        w.window_id = None;
+    });
+    let second = plan_in(&state, pane, mine).await;
+    assert_ne!(first, second);
+    kept(&state, pane, id, "created by another planner").await;
+    kept(&state, pane, users, "wasn't created by").await;
+    // Not even once it edits it.
+    task_act(&state, from(pane), id, update(None))
+        .await
+        .unwrap();
+    kept(&state, pane, id, "created by another planner").await;
+    let own = planned(&state, pane).await;
+    task_act(&state, from(pane), own, TaskAction::Delete)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn planners_delete_only_their_own_members_drafts() {
+    let (_scratch, state, pane, mine, _) = app().await;
+    plan_in(&state, pane, mine).await;
+    let (ada, bob) = (Some(Uuid::new_v4()), Some(Uuid::new_v4()));
+    state.write().await.find_pane_mut(pane).unwrap().owner = ada;
+    state.read().await.epics.update(mine, |e| e.owner = ada);
+    let id = planned(&state, pane).await;
+    let delete = async |actor| {
+        let act = task_act(&state, from(pane), id, TaskAction::Delete);
+        crate::team::acting(actor, act).await
+    };
+    let refused = async |actor| {
+        let refused = delete(actor).await.unwrap_err();
+        assert!(refused.contains("same team member"), "{refused}");
+        assert!(refused.contains("ask the user"), "{refused}");
+    };
+    refused(bob).await;
+    state.read().await.tasks.update(id, |t| t.owner = bob);
+    refused(ada).await;
+    refused(bob).await;
+    state.read().await.tasks.update(id, |t| t.owner = ada);
+    state.write().await.find_pane_mut(pane).unwrap().owner = bob;
+    refused(ada).await;
+    state.write().await.find_pane_mut(pane).unwrap().owner = ada;
+    delete(ada).await.unwrap();
 }
 
 #[tokio::test]

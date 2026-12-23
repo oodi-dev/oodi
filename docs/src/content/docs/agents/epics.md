@@ -438,7 +438,8 @@ to you:
 | A planner may                                  | It can't                                     |
 | ---------------------------------------------- | -------------------------------------------- |
 | Create drafts in its epic                      | Create tasks in another epic, or outside one |
-| Edit its epic's drafts and their dependencies  | Cancel, delete, or move tasks                |
+| Edit its epic's drafts and their dependencies  | Cancel or move tasks                         |
+| [Delete unstarted drafts it created](#deleting-its-drafts) | Delete any other task            |
 | Turn its epic's blocked tasks back into drafts | Change another epic, or start a planner      |
 | Include and reference docs, and close its epic | Cancel the epic's tasks, force its close, or delete it |
 | Start tasks, only with `--planner-starts`      | Promote a workspace to a task                |
@@ -461,6 +462,23 @@ oodi checks again when it applies the action. Moving the task out of the epic,
 closing the epic, revoking the permission or finishing the task prevents
 the change. [Task agents](tasks.md#tasks-cant-create-tasks) have their own
 rules.
+
+#### Deleting its drafts
+
+When a planner consolidates its plan, it can delete the drafts it no longer
+needs with `oodi task delete T12`. This doesn't need `--planner-starts`. oodi
+allows it only if:
+
+- That planner created the draft. A new planner can't delete its
+  predecessor's drafts.
+- The task never ran. A blocked task turned back into a draft is fine.
+- No user has edited the draft or its dependencies, or moved it to or from an
+  epic. Once you have, only you can delete it, even if the planner edits it later.
+- No other task depends on it, since deleting it could cancel that task. The
+  planner can change those dependencies first.
+
+Otherwise oodi tells the planner why and suggests asking you. Drafts created
+before this feature count as yours.
 
 ### Hearing about tasks
 

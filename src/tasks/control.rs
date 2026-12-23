@@ -366,6 +366,7 @@ pub async fn create(
         None => crate::team::actor(),
     };
     let role = found.map(|(role, _)| role);
+    let mut planner = None;
     let epic = match role {
         Some(Role::Task(id)) if !draft => {
             return Err(CreateError::TaskPane(task_refusal(id)));
@@ -389,12 +390,18 @@ E{epic}. Suggest the task to the user instead.",
             planner_may(state, own, epic, !draft, "create tasks")
                 .await
                 .map_err(CreateError::TaskPane)?;
+            planner = found.map(|(_, pane)| pane);
             Some(epic)
         }
         None => epic,
     };
     let mgr = state.write().await;
-    let id = super::submit_in(&mgr, request, dependencies, draft, epic, owner)?;
+    // As of now: a pane that stopped being the planner's creates a user's task.
+    let planner = planner
+        .and_then(|pane| crate::workspaces::control::of_pane(&mgr, pane))
+        .filter(|ws| ws.owner.and_then(|o| o.epic()) == epic)
+        .map(|ws| ws.id);
+    let id = super::submit_in(&mgr, request, dependencies, draft, epic, owner, planner)?;
     let task = mgr
         .tasks
         .placed(id)
@@ -429,7 +436,8 @@ Suggest it to the user instead."
 /// Runs a user action on a task, returning the task it created, if any. A
 /// task's agents may not start, edit, reorder, cancel, delete, or move
 /// tasks. An epic's planner may amend its epic's drafts, set their
-/// dependencies, and turn blocked ones back into drafts. Starting tasks,
+/// dependencies, turn blocked ones back into drafts, and delete those it
+/// created that no user edited, checked at the write. Starting tasks,
 /// adding reviews, switching providers and requesting conflict resolution
 /// require `planner_starts` at the write.
 pub async fn act(
@@ -494,7 +502,9 @@ it to the user, or in your report, instead.",
                 | TaskAction::Start { epic: moved, .. } => {
                     moved.is_none_or(|moved| moved == Some(own))
                 }
-                TaskAction::SetDependencies { .. } | TaskAction::BackToDraft => true,
+                TaskAction::SetDependencies { .. }
+                | TaskAction::BackToDraft
+                | TaskAction::Delete => true,
                 _ => action.planner_work(),
             };
             if !allowed {
@@ -506,7 +516,7 @@ it to the user, or in your report, instead.",
             let epic = epic.ok_or_else(|| {
                 format!(
                     "This pane is epic E{own}'s planner's, which can't change task {}: it isn't \
-in an epic.",
+in an epic. Ask the user to.",
                     task_ref(id)
                 )
             })?;

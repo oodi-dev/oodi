@@ -308,6 +308,7 @@ oodi task delete "$id"             # drops a finished task from the list
 ```
 
 Cancel, merge, clean up, delete, start, and mark done only when the user asked.
+An [epic's planner](#epics) may delete its own unstarted drafts.
 
 When changing code on a task, finish the step's fixes together. Run the
 repository's local checks, lint, tests, and relevant browser tests before
@@ -384,6 +385,11 @@ edit`, `oodi task deps`, `oodi task back-to-draft`), and close your epic once
 its goal is met (`oodi epic close E3`, without `--force`). oodi tells you when
 a task finishes.
 
+You may also delete a draft you created that never started (`oodi task delete
+T12`), for example after merging it into another, unless a user has edited it.
+If other tasks depend on it, change their dependencies first. If oodi refuses,
+ask the user.
+
 Only with `--planner-starts` may you start tasks, switch providers on usage
 holds, append reviews and request conflict resolution in your open epic.
 For example, `oodi task add-review T12 codex`
@@ -394,7 +400,7 @@ When `oodi task list --epic E3` shows `attention.reason` of `conflicts`,
 read the last resolution. If the base moved again, `oodi task resolve-conflicts T12`
 asks task T12's implementer for one more attempt. Check the result before
 deciding what to do next. Don't loop. Leave merging, merge settings,
-removing reviews, canceling, deleting and changes to other epics to the user.
+removing reviews, canceling, deleting anything else and changes to other epics to the user.
 
 ## Notifying the user
 
