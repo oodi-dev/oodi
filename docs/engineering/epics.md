@@ -190,8 +190,8 @@ during usage holds and requesting one resolution when a task in that open
 epic needs help with conflicts.
 `tasks::Within` carries the epic and the planner's pane to the write,
 including each `start_all` start. Deletions and
-[actions on started tasks](tasks.md) recheck the pane's role and team ownership. Task agents can't switch
-providers or request conflict resolution.
+[actions on started tasks](tasks.md) recheck the pane's role and team
+ownership. Task agents can't switch providers or request conflict resolution.
 Closing claims the workspace and runs the cleanup's checks first
 (`clean_up_owned_then`), so a refusal changes nothing; closing a closed
 epic whose cleanup failed retries it.

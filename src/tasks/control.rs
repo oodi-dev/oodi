@@ -555,7 +555,7 @@ fn action_name(action: &TaskAction) -> String {
     let value = serde_json::to_value(action).unwrap_or_default();
     let name = value["type"].as_str().unwrap_or("this").replace('_', " ");
     match action {
-        TaskAction::Cancel { .. } | TaskAction::Delete => format!("{name} tasks"),
+        TaskAction::Cancel { .. } => format!("{name} tasks"),
         TaskAction::SetEpic { .. } => "move tasks between epics".into(),
         TaskAction::RemoveStage { .. } => "remove reviews".into(),
         _ => format!("{name} them"),

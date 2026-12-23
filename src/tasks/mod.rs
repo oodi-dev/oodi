@@ -6256,6 +6256,27 @@ esac
         assert_eq!(again.tasks.placed(first).unwrap().workspace, None);
     }
 
+    #[test]
+    fn never_reuses_the_workspace_id_of_a_drafts_planner() {
+        let dir = crate::epics::Scratch::new();
+        let mgr = manager();
+        let draft = create_draft(&mgr, TaskRequest::Explicit(spec())).unwrap();
+        mgr.tasks.update(draft, |t| {
+            t.planner_draft = Some(PlannerDraft {
+                workspace: 7,
+                user_edited: false,
+            });
+        });
+        std::fs::write(
+            dir.join(FILE_NAME),
+            serde_json::to_vec(&mgr.tasks.inner.lock().unwrap().saved).unwrap(),
+        )
+        .unwrap();
+        let again = loaded_from(&dir);
+        let next = create(&again, spec()).unwrap();
+        assert_eq!(again.tasks.own_workspace(next), Ok(8));
+    }
+
     #[tokio::test]
     async fn cleaning_up_a_task_without_a_workspace_is_recorded() {
         let mgr = manager();

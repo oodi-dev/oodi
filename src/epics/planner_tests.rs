@@ -1492,15 +1492,6 @@ async fn a_users_edit_keeps_a_planners_draft_for_good() {
         vec![after(&[base])],
         vec![moves(None), moves(Some(mine))],
         vec![update(Some(None)), update(Some(Some(mine)))],
-        vec![
-            after(&[base]),
-            TaskAction::Start {
-                request: Some(Box::new(request())),
-                epic: None,
-            },
-            TaskAction::BackToDraft,
-            after(&[]),
-        ],
     ] {
         let id = planned(&state, pane).await;
         for edit in edits {
@@ -1510,6 +1501,28 @@ async fn a_users_edit_keeps_a_planners_draft_for_good() {
         task_act(&state, planner, id, update(None)).await.unwrap();
         task_act(&state, planner, id, after(&[])).await.unwrap();
         kept(&state, pane, id, "A user has edited").await;
+    }
+
+    // So does starting it with changes, though it only blocked.
+    let start = |request: Option<TaskRequest>, epic| TaskAction::Start {
+        request: request.map(Box::new),
+        epic,
+    };
+    for (action, edits) in [
+        (start(Some(request()), None), true),
+        (start(None, Some(None)), true),
+        (start(None, Some(Some(mine))), false),
+        (start(None, None), false),
+    ] {
+        let id = planned(&state, pane).await;
+        task_act(&state, planner, id, after(&[base])).await.unwrap();
+        task_act(&state, user, id, action).await.unwrap();
+        task_act(&state, user, id, TaskAction::BackToDraft)
+            .await
+            .unwrap();
+        let task = state.read().await.tasks.get(id).unwrap();
+        assert_eq!(task.phase, Phase::Draft);
+        assert_eq!(task.planner_draft.unwrap().user_edited, edits);
     }
 }
 

@@ -400,7 +400,8 @@ When `oodi task list --epic E3` shows `attention.reason` of `conflicts`,
 read the last resolution. If the base moved again, `oodi task resolve-conflicts T12`
 asks task T12's implementer for one more attempt. Check the result before
 deciding what to do next. Don't loop. Leave merging, merge settings,
-removing reviews, canceling, deleting anything else and changes to other epics to the user.
+removing reviews, canceling, deleting anything else and changes to other
+epics to the user.
 
 ## Notifying the user
 

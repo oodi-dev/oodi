@@ -855,7 +855,7 @@ pub(crate) async fn news(state: &AppState, id: EpicId, unheard: &[Heard]) -> Str
     }
     text.push_str(&format!(
         "\nUpdate the docs with what these tasks decided, and the plan: create the tasks the work \
-now needs and edit drafts, or, once the goal is met and every started task has finished, close \
+now needs, edit drafts and delete your own that are no longer needed, or, once the goal is met and every started task has finished, close \
 the epic (`oodi epic close E{id}`); drafts left stay parked."
     ));
     text
