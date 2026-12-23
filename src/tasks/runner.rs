@@ -1468,14 +1468,19 @@ fn shows_pushed(task: &Task, pr: &TaskPr) -> bool {
 
 /// The failed checks' names, to follow "checks failed".
 fn failed_names(pr: &TaskPr) -> String {
-    let names: Vec<_> = pr.failed.iter().map(|c| c.name.as_str()).collect();
+    const MAX: usize = 5;
+    let mut names: Vec<_> = pr.failed.iter().take(MAX).map(|c| c.name.clone()).collect();
+    if pr.failed.len() > MAX {
+        names.push(format!("and {} more", pr.failed.len() - MAX));
+    }
     match names.is_empty() {
         true => String::new(),
         false => format!(" ({})", names.join(", ")),
     }
 }
 
-/// What to tell the user when the forge refuses a merge that didn't wait for checks.
+/// What to tell the user when a merge that didn't wait for checks failed. The
+/// error may be the forge's refusal, or one like a timeout.
 fn refused(pr: &TaskPr, error: &str) -> String {
     let checks = match pr.checks {
         Some(ChecksStatus::Pending) => " Checks are still running.".into(),
@@ -1483,9 +1488,9 @@ fn refused(pr: &TaskPr, error: &str) -> String {
         _ => String::new(),
     };
     format!(
-        "{}.{checks} oodi doesn't bypass {}'s rules, such as required checks or reviews, and \
-doesn't try again by itself. Retry once they're met, or switch to merging once checks pass and \
-retry.",
+        "{}.{checks} oodi doesn't try again by itself, and doesn't bypass {}'s rules. If one holds \
+the merge, such as a required check or review, retry once it's met, or switch to merging once \
+checks pass and retry.",
         error.trim_end_matches('.'),
         pr.forge.name()
     )
@@ -5558,6 +5563,53 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn switching_to_unchecked_after_failed_checks() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.check("FAILURE");
+        let (state, id) = unchecked(&gh).await;
+        let set = |merge| act(&state, id, TaskAction::SetMerge { merge });
+        set(MergeMode::Auto).await.unwrap();
+        poll(&state, id).await.unwrap();
+        // A fix already running goes on.
+        set(MergeMode::AutoUnchecked).await.unwrap();
+        let task = get(&state, id).await;
+        assert_eq!(task.phase, Phase::Running);
+        assert_eq!(task.steps[1].kind, StepKind::FixChecks);
+        // The fix changed nothing, which waits for the user.
+        set(MergeMode::Auto).await.unwrap();
+        state.read().await.tasks.update(id, |task| {
+            task.steps[1].head = Some("a".into());
+            task.steps[1].ended_at = Some(now());
+            task.phase = Phase::Ready;
+        });
+        poll(&state, id).await.unwrap();
+        let reason = |task: &Placed| task.attention.as_ref().map(|a| a.reason);
+        let failed = Some(AttentionReason::ChecksFailed);
+        assert_eq!(reason(&get(&state, id).await), failed);
+        // Until the task no longer waits for checks.
+        set(MergeMode::AutoUnchecked).await.unwrap();
+        poll(&state, id).await.unwrap();
+        let task = get(&state, id).await;
+        assert_eq!(reason(&task), None);
+        assert!(task.merge_requested_at.is_some());
+        assert_eq!(task.steps.len(), 2);
+    }
+
+    #[test]
+    fn failed_check_names_are_capped() {
+        let mut pr = pr("a", Some(ChecksStatus::Failure));
+        assert_eq!(failed_names(&pr), "");
+        pr.failed = (1..=7)
+            .map(|n| super::super::FailedCheck {
+                name: format!("c{n}"),
+                url: None,
+            })
+            .collect();
+        assert_eq!(failed_names(&pr), " (c1, c2, c3, c4, c5, and 2 more)");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn unchecked_merges_need_the_pushed_head() {
         let gh = crate::tasks::tests::FakeGh::new();
         gh.write("head", "old");
@@ -5604,7 +5656,7 @@ mod tests {
         );
         let (state, id) = unchecked(&gh).await;
         let refused = poll(&state, id).await.unwrap_err();
-        for part in ["base branch policy", "still running", "Retry once"] {
+        for part in ["base branch policy", "still running", "retry once"] {
             assert!(refused.contains(part), "{refused}");
         }
         // As `Runner::pass` holds it, so it isn't asked again.

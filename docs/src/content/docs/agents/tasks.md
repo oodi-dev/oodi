@@ -210,7 +210,8 @@ resolves conflicts runs once that's done.
 ## Changing how it merges
 
 A started task can switch between merging by you, merging once checks pass and
-merging [without waiting for checks](#merging-without-waiting-for-checks) until it is merged, finished, or canceled: choose in the **Merging** row of
+merging [without waiting for checks](#merging-without-waiting-for-checks)
+until it is merged, finished, or canceled: choose in the **Merging** row of
 its details, or run `oodi task set-merge ID auto|auto-unchecked|manual`.
 Switched to `auto`, a task whose checks passed merges at the next poll, and
 switched to `auto-unchecked`, any ready task does. A merge already asked for
@@ -240,6 +241,7 @@ such as a required check, what happens depends on the forge:
 | GitHub | A merge queue                                        | The queue merges it                                               |
 | GitHub | Other branch rules, such as required checks          | GitHub refuses, and the task needs you                            |
 | GitLab | Required pipelines or status checks, or merge trains | oodi asks GitLab to merge it automatically once they allow it     |
+| GitLab | Other rules, such as required approvals              | GitLab refuses, and the task needs you                            |
 | Gitea  | Branch protection                                    | Gitea refuses, and the task needs you                             |
 
 oodi doesn't repeat a refused merge. Choose **Retry** once the rules are met,
@@ -761,12 +763,12 @@ The task needs you in these cases:
 | Waiting for a decision | The agent asked for a permission or a choice                     |
 | Agent stopped         | The agent exited, or never started                                |
 | Pane closed           | The step's pane was closed                                        |
-| Checks failed         | Checks still fail after the implementer's fixes, or it found none |
+| Checks failed         | Checks still fail after the implementer's fixes, or it found none; or they failed while the forge holds a merge [that doesn't wait for them](#merging-without-waiting-for-checks) |
 | Conflicts             | The pull request still conflicts with its base after resolutions  |
 | Pull request closed   | The pull request was closed without merging                       |
 | Forge unreachable     | The forge's CLI keeps failing to reach the pull request, or finds none at its address (deleted, moved, or hidden from its login); oodi keeps checking and clears this once it finds it |
 | Repository or worktree gone | The task needs one that isn't at its path any more; the message says how to put it back. Then **Retry** |
-| Error                 | Setup, a push, or the forge's CLI failed; the message says what   |
+| Error                 | Setup, a push, or the forge's CLI failed, or the forge refused a merge; the message says what |
 
 Under a task's actions is the agent it most wants you to see, the current
 step's or the one waiting for you, in a terminal you can use: click it and
