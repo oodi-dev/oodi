@@ -102,6 +102,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- A chat following live replies keeps its last lines above the message box when
+  its pane gets shorter or its header wraps
+  ([#624](https://github.com/oodi-dev/oodi/pull/624)).
 - If a task, epic or workspace can't be created after you leave its **New**
   form, a notification says so and names the form to go back to. The form
   keeps the error and your input. A task's failure no longer shows twice while

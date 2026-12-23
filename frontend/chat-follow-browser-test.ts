@@ -312,6 +312,21 @@ async function checkFollowing(type: BrowserType, trial?: SessionTrial) {
         checkOrder(await resume('before scroll'), 'before scroll', true);
         await showChat(true);
         await following('on return from the terminal');
+        // Its pane gets shorter under the terminal, with no output since.
+        await atBottom('before the covered resize');
+        await showChat(false);
+        const covering = await page.evaluateHandle(() => document.activeElement);
+        const height = await chat.evaluate((el) => {
+          const { height } = el.style;
+          el.style.height = '700px';
+          return height;
+        });
+        await settled(page);
+        assert(await covering.evaluate((el) => el === document.activeElement), 'the terminal keeps focus');
+        await showChat(true);
+        await atBottom('after the covered resize');
+        await chat.evaluate((el, height) => (el.style.height = height), height);
+        await atBottom('back at the full height');
       });
 
       for (const order of ['before scroll', 'same commit'] as const) {

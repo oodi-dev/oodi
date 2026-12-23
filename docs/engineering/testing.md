@@ -249,7 +249,8 @@ that character's offset, the true scroll range and follow after every size.
 An offset fits if the range reaches it, else the reader must be at the
 bottom without following. Wait for the bottom within 1px before a wheel up,
 since a spring still closing the last pixels in WebKit overwrites it. After
-a resize a following chat can stop short of the bottom until more output.
+a resize a following chat must reach the bottom with no further output. Compare
+its last line with the dock, and check a pane-only change on its first frame.
 Also change the height of the pane alone. WebKit then clamps differently than
 as the window resizes. Keep streamed text short: without reduced motion it
 shows at 10 characters a frame, and CI can draw as few as 12 frames a second.

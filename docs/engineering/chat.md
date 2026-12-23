@@ -221,6 +221,48 @@ smaller than that, queued in the same frame as the resize, then counts as a
 clamp if text opens a gap. So does one queued before the width changes, if
 the clamp overwrites it.
 
+### Following in a shorter chat
+
+ChatLayout only moves a following chat when the transcript grows. A chat
+that loses height, or whose header wraps a layout after the text, would
+keep its last lines behind the dock until more output. `keepUp` in
+`ChatScrollButton` handles every new scroller size while following, from the
+same `ResizeObserver` that keeps a reader's line:
+
+- ChatLayout's spring starts when the message list changes size. If the list
+  is the size last measured and the chat was at the bottom then, no spring is
+  running, so the chat goes to the new bottom before paint (`pin`). It jumps
+  with or without reduced motion, as the text itself doesn't move. A scroll
+  event tells both listeners. `resting` covers a chat that follows again from
+  a few pixels above the bottom, where ChatLayout leaves it.
+- Otherwise the spring is under way or about to start, and it follows the new
+  bottom by itself. Moving the chat too would make it jump back. Don't infer a
+  spring from movement: its first and last steps can round to the same pixel for
+  several frames. With reduced motion there is no spring, so the chat is
+  always pinned.
+- The spring's last steps can be too small to show when `pin` runs. For those
+  frames `pin` puts the chat back before paint. It only restores the pinned
+  position, so text that arrives meanwhile still scrolls in.
+- Less than a pixel more text can round the list's height up by one, with no
+  scroll to measure it. A list within a pixel therefore counts as unchanged.
+- A width change that wraps nothing starts a spring with nowhere to go, and no
+  scroll event follows. `keepUp` measures again after the next frame.
+- A position above the last one seen is a reader's queued scroll and is left
+  to its event, unless `clamped` says the browser moved it.
+
+As a pane gets taller at the same width, the browser moves the chat up onto
+the bottom, then the header can wrap and take some of the height back.
+`keepUp` records the first step so the second counts as a chat at the bottom.
+WebKit clamps before the header and dock grow, which leaves the chat above the
+final bottom. `clamped` recognizes that position, as it is exactly the
+pane's growth above the old bottom.
+
+None of this runs for an away or held reader, a hidden session or a token,
+and nothing here turns follow on. A chat under its terminal keeps up as well.
+
+A reader's scroll up of less than the dock's change, in the same frame as the
+height crosses 420px, still counts as a clamp. Scrolling again works.
+
 ### Reading older messages through a resize
 
 A smaller scroll range moves a reader up onto the bottom, and WebKit can

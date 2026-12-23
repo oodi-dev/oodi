@@ -75,7 +75,10 @@ const TRIALS: Trial[] = [
   { name: 'dragged wider', up: 1500, sizes: NARROW_TO_WIDE, text: WRAPS, fits: true, back: 'wheel' },
   { name: 'dragged narrower', up: 1500, sizes: WIDE_TO_NARROW, text: WRAPS, fits: true, back: 'pill' },
   { name: 'unchanged', up: 400, sizes: [wide], text: WRAPS, fits: true, back: 'pill' },
+  // The header still wraps a layout after the text.
   { name: 'widened', up: 0, sizes: [stacked, wide], text: WRAPS },
+  { name: 'shorter', up: 0, sizes: [wide, short], text: SHORT },
+  { name: 'shorter', up: 400, sizes: [wide, short], text: WRAPS, fits: true, back: 'pill' },
   { name: 'dragged narrower', up: 0, sizes: WIDE_TO_NARROW, text: WRAPS },
   {
     name: 'dragged, scrolling up',
@@ -193,6 +196,19 @@ export async function checkVisibleResize(
     );
     assert(!(await pill.isVisible()), `New messages ${when}`);
   };
+  /** The newest line ends above the dock, with no output since. */
+  const latestShown = async (when: string) => {
+    await following(when, 1);
+    const { over, text } = await scroller.evaluate((el) => {
+      const rows = el.querySelectorAll('[data-chat-row]');
+      const range = document.createRange();
+      range.selectNodeContents(rows[rows.length - 1]);
+      const line = [...range.getClientRects()].filter(({ width }) => width).pop()!;
+      const dock = el.lastElementChild!.getBoundingClientRect();
+      return { over: line.bottom - dock.top, text: line.height };
+    });
+    assert(text > 0 && over <= 0, `the last line ends ${over}px into the dock ${when}`);
+  };
   const wheel = async (y: number) => {
     // Stacked, the details can cut the transcript off.
     const point = await scroller.evaluate((el) => {
@@ -308,8 +324,7 @@ export async function checkVisibleResize(
       };
       for (const [i, size] of sizes.entries()) {
         if (i) await resize(size);
-        // With reduced motion the header's last layout leaves a gap until more output.
-        if (!kept) assert((await follows()) && !(await pill.isVisible()), `following at ${size.join('×')}`);
+        if (!kept) await latestShown(`at ${size.join('×')}`);
         else await holds(`at ${size.join('×')}`);
         if (during?.after !== i) continue;
         if (during.act === 'up') {
@@ -518,6 +533,257 @@ export async function checkVisibleResize(
     // The held one.
     await scroller.evaluate((el) => el.dispatchEvent(new Event('scrollend')));
     await following('the return', 1);
+  });
+  /** Runs with only the chat's height set, and its header and dock with it. */
+  const inPane = async (height: number, run: (set: (height: number) => Promise<void>) => Promise<void>) => {
+    const style = await chat.getAttribute('style');
+    const set = async (height: number) => {
+      await chat.evaluate(
+        (el, height) => Object.assign((el as HTMLElement).style, { flex: 'none', height }),
+        `${height}px`,
+      );
+      await settled(page);
+    };
+    await set(height);
+    try {
+      await run(set);
+    } finally {
+      await chat.evaluate(
+        (el, style) => (style === null ? el.removeAttribute('style') : el.setAttribute('style', style)),
+        style,
+      );
+    }
+    await settled(page);
+  };
+  await step(`${engine}: visible planner follows in a shorter pane${motion}`, async () => {
+    await resize(wide);
+    await reply(SHORT);
+    await following('the reply', 1);
+    await inPane(700, async (set) => {
+      await latestShown('in the pane');
+      for (const height of [560, 480, 400, 330, 600, 420]) {
+        const focused = await page.evaluateHandle(() => document.activeElement);
+        // By the first paint at the new size.
+        const painted = await chat.evaluate(async (root, height) => {
+          const el = root.querySelector('[data-chat-scroller]')!;
+          root.style.height = `${height}px`;
+          await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+          return el.scrollHeight - el.clientHeight - el.scrollTop;
+        }, height);
+        assert(painted < 1, `${painted}px left at the first ${height}px frame`);
+        await settled(page);
+        await latestShown(`at ${height}px`);
+        assert(await focused.evaluate((el) => el === document.activeElement), 'the focus stays');
+      }
+      await reply('Output in the shorter pane.');
+      await latestShown('after more output');
+      // Following, a scroll up still stops it.
+      await wheel(-60);
+      const { top } = await at();
+      await set(360);
+      await staysAway(top);
+      await latestShown('after New messages');
+      await wheel(-200);
+      await set(330);
+      assert(!(await follows()));
+      await wheel(5000);
+      await set(300);
+      await latestShown('after a wheel back');
+    });
+  });
+  await step(`${engine}: visible planner leaves a held reader away in a shorter pane${motion}`, async () => {
+    await resize(wide);
+    await inPane(500, async (set) => {
+      await following('in the pane', 1);
+      await wheel(-60);
+      const line = await track();
+      const before = await line.evaluate((t) => t.read());
+      await set(700);
+      const held = await line.evaluate((t) => t.read());
+      assert(held.range - held.top < 1 && !held.follow, `${show(before)} → ${show(held)}`);
+      // Their line fits again.
+      await set(500);
+      const now = await line.evaluate((t) => t.read());
+      assert(!now.follow && Math.abs(now.line - before.line) <= 1, `${show(before)} → ${show(now)}`);
+      await set(700);
+      const { top } = await at();
+      await reply('Output while held.');
+      await set(560);
+      await line.evaluate((t) => t.stop());
+      const later = await at();
+      assert(!later.follow && later.gap > 50 && later.top <= top, JSON.stringify({ top, later }));
+      await staysAway(later.top);
+    });
+  });
+  await step(`${engine}: visible planner scrolled up as its pane gets shorter${motion}`, async () => {
+    await resize(wide);
+    await inPane(800, async (set) => {
+      await following('in the pane', 1);
+      const scroll = await hold('scroll');
+      const top = await chat.evaluate((root) => {
+        const el = root.querySelector('[data-chat-scroller]')!;
+        const top = (el.scrollTop -= 3);
+        root.style.height = '700px';
+        return top;
+      });
+      await settled(page);
+      assert.equal((await at()).top, top);
+      await scroll.evaluate((stop) => stop());
+      // The held one.
+      await scroller.evaluate((el) => el.dispatchEvent(new Event('scroll')));
+      await set(600);
+      assert(!(await follows()));
+      await staysAway(top);
+    });
+  });
+  await step(`${engine}: visible planner in a pane that gets shorter amid a reply${motion}`, async () => {
+    await resize(wide);
+    await inPane(800, async () => {
+      await following('in the pane', 1);
+      const tops = await chat.evaluate(
+        async (root, { pane, text }) => {
+          const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+          const connection = chatConnection(pane);
+          const el = root.querySelector('[data-chat-scroller]')!;
+          const seq = connection.state.view.lastSeq + 1;
+          const event = { seq, at: Date.now(), type: 'assistant_message', id: `resize-${seq}`, text };
+          connection.receive({ type: 'events', events: [event] });
+          const tops: number[] = [];
+          for (let frame = 0; frame < 40; frame++) {
+            if (frame === 5 || frame === 6 || frame === 20) root.style.height = `${root.offsetHeight - 50}px`;
+            await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+            tops.push(el.scrollTop);
+          }
+          return tops;
+        },
+        { pane, text: SHORT },
+      );
+      // The spring goes on from where it was.
+      assert(
+        tops.every((top, i) => !i || top >= tops[i - 1]),
+        tops.join(', '),
+      );
+      await latestShown('after the reply');
+      await wheel(-35);
+      const { top, follow } = await at();
+      assert(!follow);
+      await staysAway(top);
+    });
+  });
+  /**
+   * Positions and gaps after each paint. `text` arrives first, `shrink` follows once `within` px are left, and
+   * `then` right after it. Sizes in px.
+   */
+  const frames = (options: { text?: string; within?: number; shrink: number; narrow?: number; then?: string }) =>
+    chat.evaluate(
+      async (root, { pane, text, within = Infinity, shrink, narrow = 0, then }) => {
+        const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+        const connection = chatConnection(pane);
+        const el = root.querySelector('[data-chat-scroller]')!;
+        const say = (text: string) => {
+          const seq = connection.state.view.lastSeq + 1;
+          const event = { seq, at: Date.now(), type: 'assistant_message', id: `resize-${seq}`, text };
+          connection.receive({ type: 'events', events: [event] });
+        };
+        const paint = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+        const read = () => ({ top: el.scrollTop, gap: el.scrollHeight - el.clientHeight - el.scrollTop });
+        if (text) say(text);
+        if (within < Infinity) {
+          await paint();
+          for (let i = 0; i < 300 && read().gap > within; i++) await paint();
+        }
+        const before = read();
+        root.style.height = `${root.offsetHeight - shrink}px`;
+        if (narrow) root.style.width = `${root.offsetWidth - narrow}px`;
+        if (then) {
+          // Pinned, but before the next frame.
+          await paint();
+          say(then);
+        }
+        const after: { top: number; gap: number }[] = [];
+        for (let i = 0; i < 30; i++) {
+          await paint();
+          after.push(read());
+        }
+        return { before, after };
+      },
+      { pane, ...options },
+    );
+  type Frames = Awaited<ReturnType<typeof frames>>;
+  /** The spring took the chat to the bottom without a step back. */
+  const smooth = async ({ before, after }: Frames, when: string) => {
+    const tops = [before, ...after].map(({ top }) => top);
+    assert(
+      tops.every((top, i) => !i || top >= tops[i - 1]),
+      `${when}: ${tops.join(', ')}`,
+    );
+    await latestShown(when);
+  };
+  const width = await chat.evaluate((el) => el.style.width);
+  await step(`${engine}: visible planner shrinks as the spring ends${motion}`, async () => {
+    await resize(wide);
+    await reply(SHORT);
+    await inPane(800, async (set) => {
+      const few = lines(4, (i) => `Tail ${i}.`);
+      // ChatLayout jumps with reduced motion.
+      for (const within of reduced ? [0.5] : [12, 5, 3, 1.5, 0.5]) {
+        await set(800);
+        await following(`before ${within}px`, 1);
+        await smooth(await frames({ text: few, within, shrink: 4 }), `${within}px before the end`);
+      }
+      for (const shrink of [4, 8, 12, 22]) {
+        await set(800);
+        await following(`before ${shrink}px`, 1);
+        await smooth(await frames({ text: 'One line.', shrink }), `a line and ${shrink}px`);
+        await set(800);
+        await following(`before ${shrink}px and narrower`, 1);
+        await smooth(await frames({ shrink, narrow: 1 }), `${shrink}px and narrower`);
+        await chat.evaluate((el, width) => (el.style.width = width), width);
+      }
+    });
+  });
+  await step(`${engine}: visible planner leaves a reply after a resize to the spring${motion}`, async () => {
+    await resize(wide);
+    await inPane(800, async () => {
+      await following('in the pane', 1);
+      const result = await frames({ shrink: 60, then: SHORT });
+      if (!reduced) assert(result.after[0].gap > 1000, `${result.after[0].gap}px left at first`);
+      await smooth(result, 'the reply');
+    });
+  });
+  await step(`${engine}: visible planner shows the last line without a spring${motion}`, async () => {
+    await resize(wide);
+    await inPane(800, async (set) => {
+      await following('in the pane', 1);
+      // Within the 10px that follow again, where it stays.
+      await wheel(-5);
+      await poll(follows, { message: 'follows again' });
+      assert((await at()).gap >= 1);
+      const nudged = await frames({ shrink: 60 });
+      assert(nudged.after[0].gap < 1, `${nudged.after[0].gap}px left after a nudge`);
+      // Most of these wrap no line, so nothing scrolls and no event tells.
+      for (let i = 0; i < 4; i++) {
+        await chat.evaluate((el) => (el.style.width = `${el.offsetWidth - 1}px`));
+        await latestShown('once narrower');
+        const narrowed = await frames({ shrink: 20 });
+        assert(narrowed.after[0].gap < 1, `${narrowed.after[0].gap}px left once narrower`);
+      }
+      await chat.evaluate((el, width) => (el.style.width = width), width);
+      // Less than a pixel more text can round the list's height up, and nothing scrolls either.
+      const list = chat.locator('.astryx-chat-message-list');
+      for (const more of [0.2, 0.4, 0.6, 0.8, 1]) {
+        await list.evaluate((el, more) => (el.style.paddingBottom = `${more}px`), more);
+        await settled(page);
+        const grown = await frames({ shrink: 20 });
+        assert(grown.after[0].gap <= 1, `${grown.after[0].gap}px left after ${more}px more`);
+      }
+      await list.evaluate((el) => (el.style.paddingBottom = ''));
+      // From a pane that shows everything.
+      await set(await scroller.evaluate((el) => el.scrollHeight + 1000));
+      assert.equal((await at()).top, 0);
+      await set(600);
+      await latestShown('once it scrolls');
+    });
   });
   // WebKit has no box for most of a run of collapsed spaces.
   await step(`${engine}: visible planner keeps lines among runs of spaces${motion}`, async () => {
