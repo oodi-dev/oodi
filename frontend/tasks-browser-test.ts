@@ -2216,7 +2216,7 @@ try {
   section('a chat step on a usage limit');
   // A chat step that hits a usage limit waits for its reset, not for the user, and goes on.
   writeFileSync(path.join(agents, 'limit'), '');
-  const limitCreated = cli(['create', 'Limited', '--repo', repo, '--interface', 'chat', '--review', 'self'], 'Hi.');
+  const limitCreated = cli(['create', 'Limited', '--repo', repo, '--interface', 'chat', '--review', 'self', '--draft'], 'Hi.');
   assert.equal(limitCreated.status, 0, limitCreated.stderr);
   const limitId = limitCreated.stdout.trim();
   type LimitedTask = Task & {
@@ -2226,6 +2226,9 @@ try {
   const showLimited = () => JSON.parse(cli(['show', limitId]).stdout) as LimitedTask;
   await openTasks(`/tasks/${limitId}`);
   const limitDetail = page.locator(`[data-task-detail="${limitId}"]`);
+  await limitDetail.waitFor();
+  // The limit resets after seconds, so start only once the page shows the task.
+  assert.equal(cli(['start', limitId]).status, 0);
   // The status line, besides the chat's own banner.
   await limitDetail
     .locator('span')
