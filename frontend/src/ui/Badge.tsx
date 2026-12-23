@@ -3,7 +3,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { cn } from './cn';
 
 const badge = cva(
-  'inline-flex min-h-5 w-fit max-w-full min-w-0 items-center justify-center gap-1 rounded-full px-2 type-supporting ' +
+  'inline-flex min-h-5 w-fit max-w-full min-w-0 shrink-0 items-center justify-center gap-1 rounded-full px-2 type-supporting ' +
     "font-medium whitespace-nowrap tabular-nums [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3",
   {
     variants: {
@@ -26,7 +26,10 @@ export interface BadgeProps extends ComponentProps<'span'>, VariantProps<typeof 
   icon?: ReactNode;
 }
 
-/** For what the user should notice or act on, category tags, and counts. Other metadata is supporting `Text`. */
+/**
+ * For what the user should notice or act on, category tags, and counts. Other
+ * metadata is supporting `Text`. Beside other text, a long one needs `shrink`.
+ */
 export function Badge({ variant, icon, className, children, ...props }: BadgeProps) {
   return (
     <span className={cn(badge({ variant }), className)} {...props}>

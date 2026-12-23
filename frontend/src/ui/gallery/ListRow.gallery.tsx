@@ -73,6 +73,15 @@ export default function ListRows() {
           />
         ))}
       </List>
+      <List aria-label="Access tokens" divided>
+        {['Laptop', 'Backup script'].map((name) => (
+          <ListRow
+            key={name}
+            title={name}
+            actions={<IconButton size="sm" label={`Revoke ${name}`} tooltip="Revoke" icon={<Trash2 />} />}
+          />
+        ))}
+      </List>
       <List aria-label="Keys" divided>
         <ListRow title="Search" meta={<KeyCap keys="/" />} />
         <ListRow title="Command palette" meta={<KeyCap keys="ctrl+p" />} />
@@ -118,6 +127,12 @@ function Agents() {
               </Button>
               <Button size="sm" onClick={() => setOpened('Its pane')}>
                 Go to pane
+              </Button>
+              <Button size="sm" onClick={() => setOpened('Its transcript')}>
+                Transcript
+              </Button>
+              <Button size="sm" onClick={() => setOpened('Its workspace')}>
+                Workspace
               </Button>
             </>
           }

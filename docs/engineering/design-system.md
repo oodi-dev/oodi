@@ -171,6 +171,9 @@ buttons over content such as a terminal.
   shows just the key.
 - On touchscreens a button takes presses in 44px of height. Where that isn't
   enough, or a scroll area ends at the button, give it `pointer-coarse:min-h-11`.
+  Stacked small buttons need 16px between them there, which `ListRow` sees to.
+- Buttons and badges keep their width beside text, which needs `lines` or a wrap.
+  A long one beside other content takes `className="shrink"`.
 
 **Rows.** With `onClick` everything in a `ListRow` but `actions` is one button.
 The row's own controls go in `actions`, beside that button, so the row isn't

@@ -50,6 +50,10 @@ export default function Buttons() {
           Open the pull request
         </ButtonLink>
       </div>
+      <div className="flex max-w-xs items-center gap-2">
+        <Text lines={1}>Text beside a button is cut off first</Text>
+        <Button>Reopen epic</Button>
+      </div>
       <Button shortcut="esc" className="self-start">
         Close
       </Button>

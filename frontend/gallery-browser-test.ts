@@ -241,6 +241,18 @@ try {
     await save.click();
     await main.getByText('Saved 2×', { exact: false }).waitFor();
   });
+  await step('text gives way to the button or badge beside it', async () => {
+    for (const [name, label] of [
+      ['Button', 'Reopen epic'],
+      ['Badge', 'Epic 44'],
+    ]) {
+      await show(name);
+      const cut = (text: string) =>
+        main.getByText(text, { exact: false }).evaluate((el) => el.scrollWidth > el.clientWidth);
+      assert(!(await cut(label)), name);
+      assert(await cut(name === 'Button' ? 'Text beside a button' : 'A title gives way'), name);
+    }
+  });
   await step('icon buttons name their key in the tooltip', async () => {
     await show('IconButton');
     const title = (name: string) => main.getByRole('button', { name, exact: true }).getAttribute('title');
@@ -392,6 +404,28 @@ try {
     await touch.getByRole('combobox', { name: 'Entry' }).selectOption('ListRow');
     const row = frame.getByRole('list', { name: 'Rows that open' }).getByRole('button').first();
     assert((await row.boundingBox())!.height >= 44);
+    // Presses at a small control's edge don't reach the next row's, or the next line's.
+    // A wide tablet has the smaller type, and so the lowest rows.
+    for (const [list, count, width, type] of [
+      ['Agents', 5, 360, '16px'],
+      ['Access tokens', 2, 1200, '14px'],
+    ] as const) {
+      await touch.setViewportSize({ width, height: 720 });
+      await frame.getByRole('main').evaluate(async (el, type) => {
+        while (getComputedStyle(el).fontSize !== type) await new Promise(requestAnimationFrame);
+      }, type);
+      const buttons = frame.getByRole('list', { name: list }).getByRole('button');
+      assert.equal(await buttons.count(), count);
+      const misses = await buttons.evaluateAll((all) => {
+        all[0].scrollIntoView({ block: 'center' });
+        return all.flatMap((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          const hits = [y + 1, y + height - 1].map((edge) => document.elementFromPoint(x + width / 2, edge));
+          return hits.every((hit) => hit && el.contains(hit)) ? [] : [el.textContent || el.ariaLabel];
+        });
+      });
+      assert.deepEqual(misses, [], list);
+    }
     await touch.close();
   });
   assert.deepEqual(errors, []);

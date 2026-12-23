@@ -89,7 +89,15 @@ export function ListRow({
       )}
       {...props}
     >
-      <div className={cn('flex', start ? 'items-start' : 'items-center', wrap && '@max-2xl:flex-wrap')}>
+      <div
+        className={cn(
+          'flex',
+          start ? 'items-start' : 'items-center',
+          wrap && '@max-2xl:flex-wrap',
+          // Else a small control's `touch-target` reaches over the next row's.
+          actions != null && 'pointer-coarse:min-h-11',
+        )}
+      >
         {onClick ? (
           <button
             type="button"
@@ -113,6 +121,8 @@ export function ListRow({
               'flex shrink-0 items-center gap-1 py-0.5 pe-2',
               !onClick && 'group-data-divided/list:pe-0',
               wrap && 'min-w-0 @max-2xl:basis-full @max-2xl:flex-wrap @max-2xl:ps-2 @max-2xl:pb-1.5',
+              // The same between the lines.
+              wrap && 'pointer-coarse:gap-y-4 pointer-coarse:@max-2xl:py-2',
               wrap && !onClick && '@max-2xl:group-data-divided/list:ps-0',
             )}
           >

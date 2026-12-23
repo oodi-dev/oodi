@@ -6,7 +6,7 @@ import { keyText } from './keys';
 import { Spinner } from './Spinner';
 
 const button = cva(
-  'focus-ring touch-target relative inline-flex max-w-full min-w-0 items-center justify-center rounded-md whitespace-nowrap ' +
+  'focus-ring touch-target relative inline-flex max-w-full min-w-0 shrink-0 items-center justify-center rounded-md whitespace-nowrap ' +
     'type-label select-none not-aria-disabled:cursor-pointer not-aria-disabled:hover:veil-hover ' +
     "not-aria-disabled:active:veil-pressed [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
@@ -22,7 +22,7 @@ const button = cva(
         floating: 'bg-popover text-primary shadow-md',
       },
       size: { sm: 'min-h-control-sm', md: 'min-h-control-md', lg: 'min-h-control-lg' },
-      square: { true: 'shrink-0', false: '' },
+      square: { true: '', false: '' },
       disabled: { true: 'opacity-50' },
     },
     compoundVariants: [
