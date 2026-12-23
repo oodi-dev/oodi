@@ -1,9 +1,12 @@
-import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { KeyHint } from '../KeyHint';
 import { isSubmitChord } from '../../lib/submitChord';
+import { dismissNotification } from '../../lib/notifications';
+import type { NewKind } from '../../lib/newItem';
+import { useStore } from '../../state/store';
 import {
   choosePreset,
   editForm,
@@ -40,10 +43,13 @@ export function useKeptForm<V, P>({
   isActive,
   isRequested = true,
   onDiscard,
+  held = false,
   preset,
   defaults,
   rules,
 }: Omit<NewFormProps, 'onBusyChange'> & {
+  /** A submission is pending or failed, so its values stay even if they are the defaults. */
+  held?: boolean;
   /** What the entry point sets, if anything. */
   preset: P | null;
   /** The values it starts from, with the preset. */
@@ -72,7 +78,7 @@ export function useKeptForm<V, P>({
     shown.current = next;
     if (next === null) return;
     const started = fresh.current();
-    setForm((prev) => (onDiscard ? reopenForm(prev, started, isRequested ? preset : null, rules) : started));
+    setForm((prev) => (onDiscard ? reopenForm(prev, started, isRequested ? preset : null, rules, held) : started));
     if (isActive) focusFirst();
   });
   const edit = useCallback((change: (values: V) => V) => setForm((prev) => editForm(prev, change, rules)), [rules]);
@@ -84,7 +90,7 @@ export function useKeptForm<V, P>({
     source: form.source,
     /** The preset the user has to decide about before submitting. */
     pending: form.pending,
-    unfinished: isUnfinished(form, rules),
+    unfinished: held || isUnfinished(form, rules),
     rootRef,
     focusFirst,
     edit,
@@ -102,6 +108,54 @@ export function useKeptForm<V, P>({
       const started = fresh.current();
       setForm((prev) => submittedForm(prev, submitted, started, rules));
     },
+  };
+}
+
+const FORM_NAMES: Record<NewKind, string> = { task: 'Task', epic: 'Epic', workspace: 'Workspace' };
+
+/**
+ * Tells the user that a New form's submission failed while the form was out of
+ * view. Chosen as the reply arrives: a visible form has its inline error only,
+ * also under another dialog. Notifications name the form, never its input or
+ * the server's answer.
+ */
+export function useFailureNotice(kind: NewKind, { isOpen, isActive, onDiscard }: NewFormProps) {
+  const id = `new-${kind}-failed`;
+  // Drafts and promoted workspaces share the task form, but not its notification.
+  const kept = !!onDiscard;
+  const visible = isOpen && isActive;
+  /** Null once unmounted: signed out, or in as someone else. */
+  const shown = useRef<boolean | null>(null);
+  useLayoutEffect(() => {
+    shown.current = visible;
+    return () => {
+      shown.current = null;
+    };
+  }, [visible]);
+  // Back at the form, its inline error takes over.
+  useEffect(() => {
+    if (kept && visible) dismissNotification(id);
+  }, [kept, visible, id]);
+  useEffect(() => (kept ? () => dismissNotification(id) : undefined), [kept, id]);
+  return {
+    /** Whether the member who submitted the form is still here to be told. */
+    isCurrent: useCallback(() => shown.current !== null, []),
+    /** `action` is what failed, such as "create the task". Unanswered, it may still have happened. */
+    notify: useCallback(
+      (action: { verb: string; doing: string }, unanswered: boolean) => {
+        if (!kept || shown.current !== false) return;
+        const back = `the ${FORM_NAMES[kind]} form in New`;
+        useStore
+          .getState()
+          .showToast(unanswered ? `No answer about ${action.doing}` : `Couldn't ${action.verb}`, 'error', {
+            id,
+            body: unanswered
+              ? `It may still have gone through. Check before trying again from ${back}. Your input is still there.`
+              : `Go back to ${back} to see why and try again. Your input is still there.`,
+          });
+      },
+      [kept, id, kind],
+    ),
   };
 }
 

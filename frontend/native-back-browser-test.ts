@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { BrowserContextOptions, CDPSession, Locator, Page } from 'playwright';
-import { hasFocus, launchBrowser, openSettingsSection, poll, settled, step } from './browser-test-utils';
+import { hasFocus, launchBrowser, openSettingsSection, poll, settled, step, watchNotifications } from './browser-test-utils';
 import type { TaskView } from './src/generated/protocol';
 import type { NewRequest } from './src/lib/newItem';
 
@@ -326,11 +326,23 @@ try {
           await go(page, '/tasks');
           await openNew(page, { kind });
           if (kind === 'epic') await field(page, 'Title').fill('Beside it');
+          const notices = await watchNotifications(page);
           await cdp.stays(page, [`New ${kind}`], `New ${kind}`);
+          const { focus, field: focusedField } = await cdp.look();
           await cdp.release(refuse ? refused : '');
           await cdp.until(`!document.querySelector('[data-new-dialog] [aria-busy="true"]:not([role="combobox"])')`);
           await settled(page);
-          assert.deepEqual((await cdp.look()).modal, [`New ${kind}`], what);
+          const after = await cdp.look();
+          assert.deepEqual(after.modal, [`New ${kind}`], what);
+          assert.deepEqual([after.focus, after.field], [focus, focusedField], what);
+          // Refused, only the form it isn't on needs telling.
+          assert.deepEqual(
+            (await notices.sent()).map((text) => text.replace(/Go back to the Task form.*/, '')),
+            refuse ? (kind === 'epic' ? ["Couldn't save the draft"] : []) : [`Draft saved: ${title}`],
+            what,
+          );
+          assert.equal(await notices.queued(), refuse && kind === 'task' ? 0 : 1, what);
+          assert.equal(await cdp.eval('net.held.length'), 0, what);
           assert.equal(
             await field(page, 'Title').inputValue(),
             kind === 'epic' ? 'Beside it' : refuse ? title : '',
@@ -488,6 +500,76 @@ try {
       assert.equal(await field(page, 'Title').inputValue(), 'Through an outage!');
       await cdp.back(page);
       await cdp.until('!look().modal.length');
+    }),
+  );
+
+  await step('a submission that fails under the connection dialog shows on its form only', () =>
+    on('/tasks', async (page, cdp) => {
+      const notices = await watchNotifications(page);
+      let posts = 0;
+      let refuse!: () => void;
+      await page.route('**/api/epics', async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        posts++;
+        await new Promise<void>((resolve) => (refuse = resolve));
+        await route.fulfill({ status: 500, body: 'Not today' });
+      });
+      for (const kind of ['epic', 'task'] as const) {
+        await openNew(page, { kind });
+        await field(page, 'Title').fill(`Covered ${kind}`);
+        const form = dialog(page, `New ${kind}`);
+        const error = form.getByText(kind === 'epic' ? 'Not today' : "Can't save the draft");
+        if (kind === 'epic') {
+          await button(form, 'Create epic').click();
+          await poll(() => posts === 1);
+          await page.mouse.move(0, 0);
+        } else {
+          await field(page, 'Repository').fill(repo);
+          await submit(page, cdp, 'create_task', button(form, 'Save as draft'));
+        }
+        // The outage itself answers a task: it's lost with the socket.
+        await outage(cdp, '/ws/control');
+        await cdp.stays(page, ['Connection lost', `New ${kind}`], 'Connection lost');
+        if (kind === 'epic') refuse();
+        await error.waitFor();
+        await cdp.stays(page, ['Connection lost', `New ${kind}`], 'Connection lost');
+        assert.equal((await cdp.look()).focus, 'Connection lost');
+        await reconnect(page, cdp);
+        const { modal, top, focus } = await cdp.look();
+        assert.deepEqual({ modal, top, focus }, { modal: [`New ${kind}`], top: `New ${kind}`, focus: `New ${kind}` });
+        await error.scrollIntoViewIfNeeded();
+        assert(
+          await error.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+          }),
+          `${kind}: the error is covered`,
+        );
+        assert.equal(await field(page, 'Title').inputValue(), `Covered ${kind}`);
+        assert.deepEqual([await notices.sent(), await notices.queued()], [[], 0], kind);
+        await cdp.eval('net.hold = [], net.held = [], 0');
+        await cdp.back(page);
+        await cdp.until('!look().modal.length');
+      }
+      assert.equal(posts, 1);
+
+      // Left first, a lost task is told once, as it may have been created.
+      await openNew(page);
+      await submit(page, cdp, 'create_task', button(dialog(page, 'New task'), 'Save as draft'));
+      await go(page, '/s/0');
+      await outage(cdp, '/ws/control');
+      await cdp.until('!!document.querySelector("[data-toast-id]")');
+      assert.equal((await cdp.look()).focus, 'Connection lost');
+      await reconnect(page, cdp);
+      const [lost, ...rest] = await notices.sent();
+      assert.match(lost, /^No answer about saving the draft/);
+      assert.deepEqual(rest, []);
+      assert.equal(await notices.queued(), 1);
+      assert.deepEqual((await cdp.look()).modal, []);
+      await go(page, '/tasks');
+      await openNew(page);
+      await page.getByText("Can't save the draft").waitFor();
+      assert.deepEqual([await notices.sent(), await notices.queued()], [[], 0]);
     }),
   );
 

@@ -295,6 +295,48 @@ export async function pickIn(page: Page, picker: Locator, option: string | RegEx
 }
 
 /**
+ * The text of every notification shown from here on, dismissed or not, and how
+ * many are queued. The hidden card that measures the fit isn't one. Leaves the
+ * store alone: replacing its `showToast` would restart the control socket.
+ */
+export async function watchNotifications(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __shown?: Map<string, string> };
+    if (w.__shown) return;
+    const shown = (w.__shown = new Map<string, string>());
+    const seen = new Set<string>();
+    new MutationObserver(() => {
+      for (const card of document.querySelectorAll<HTMLElement>('.btm-toasts:not([inert]) [data-toast-id]')) {
+        const text = card.querySelector('[data-btm-toast]')?.textContent ?? '';
+        // A repeat can update a card in place.
+        const key = `${card.dataset.toastId} ${text}`;
+        if (!seen.has(key)) shown.set(key, text);
+        seen.add(key);
+      }
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  return {
+    /** Those since the last call. */
+    sent: () =>
+      page.evaluate(() => {
+        const { __shown } = window as unknown as { __shown: Map<string, string> };
+        const texts = [...__shown.values()];
+        __shown.clear();
+        return texts;
+      }),
+    queued: () =>
+      page.evaluate(() => {
+        const host = document.querySelector('.btm-toasts:not([inert])');
+        const number = (selector: string) => Number(host?.querySelector(selector)?.textContent?.match(/\d+/)?.[0] ?? 0);
+        return (
+          number('[data-toast-summary]') ||
+          (host?.querySelectorAll('[data-toast-id]').length ?? 0) + number('[data-more-toasts]')
+        );
+      }),
+  };
+}
+
+/**
  * Send a control command on the page's socket and wait for its result, whose
  * broadcasts the page has applied by then. Throws the command's error.
  */

@@ -47,8 +47,8 @@ const settle = <V, P>(form: KeptForm<V, P>, rules: FormRules<V, P>): KeptForm<V,
     : form;
 
 /**
- * The form as the dialog opens: `fresh` unless it's unfinished. Then its
- * values stay, and a `preset` it wasn't opened with before and doesn't match
+ * The form as the dialog opens: `fresh` unless it's unfinished or `held` by a
+ * submission that is pending or failed. Then its values stay, and a `preset` it wasn't opened with before and doesn't match
  * waits for the user. `preset` is null when the opening isn't for this form.
  */
 export function reopenForm<V, P>(
@@ -56,8 +56,9 @@ export function reopenForm<V, P>(
   fresh: KeptForm<V, P>,
   preset: P | null,
   rules: FormRules<V, P>,
+  held = false,
 ): KeptForm<V, P> {
-  if (!isUnfinished(form, rules)) return fresh;
+  if (!held && !isUnfinished(form, rules)) return fresh;
   const pending = preset !== null && !same(preset, form.decided) ? preset : null;
   return settle({ ...form, pending }, rules);
 }

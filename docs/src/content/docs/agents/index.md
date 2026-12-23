@@ -269,6 +269,10 @@ once you create its task, epic, or workspace, or save the task as a draft. To
 start over yourself, choose **Discard**, which asks first and leaves the other
 two forms alone.
 
+If something can't be created or saved after you've left its form, a
+notification names the form. Open **New** on that tab to see the error and try
+again. What you entered is still there.
+
 If you open **New** from a different epic, report, or repository than your
 unfinished form has, oodi asks which to use before you can create anything.
 Either answer keeps the rest of what you entered.

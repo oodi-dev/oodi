@@ -8,7 +8,7 @@
 import { checkPasskeyReadiness } from './passkey-readiness-checks';
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
-import { addAuthenticator, launchBrowser, poll, signInAs, step, teamMembers } from './browser-test-utils';
+import { addAuthenticator, launchBrowser, poll, settled, signInAs, step, teamMembers, watchNotifications } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -233,6 +233,45 @@ try {
     assert.equal(await title.inputValue(), 'For Ada only');
     await page.keyboard.press('Escape');
     await title.waitFor({ state: 'hidden' });
+    // One of her submissions fails while she's elsewhere, and another is still pending.
+    const { sent, queued } = await watchNotifications(page);
+    const replies: Record<string, (status: number) => Promise<void>> = {};
+    for (const kind of ['epics', 'workspaces'])
+      await page.route(`**/api/${kind}`, async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        await new Promise<void>((resolve, reject) => {
+          replies[kind] = (status) =>
+            route.fulfill({ status, json: { id: 990, title: 'For Ada only' } }).then(resolve, reject);
+        });
+      });
+    const submit = async (kind: 'epic' | 'workspace') => {
+      await go('/tasks');
+      await page.evaluate(async (kind) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setNewRequested({ kind });
+      }, kind);
+      const form = page.locator(`[data-new-form="${kind}"]`);
+      await form.getByRole('textbox', { name: 'Title' }).fill('For Ada only');
+      if (kind === 'workspace') await form.getByRole('textbox', { name: 'Repository' }).fill('/nonexistent/ada');
+      delete replies[`${kind}s`];
+      await form.getByRole('button', { name: `Create ${kind}`, exact: true }).click();
+      await poll(() => replies[`${kind}s`]);
+      await go('/s/0');
+    };
+    const go = async (to: string) => {
+      await page.evaluate(async (to) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().navigateFn(to);
+      }, to);
+      await settled(page);
+    };
+    await submit('epic');
+    await replies.epics(500);
+    await poll(async () => (await queued()) === 1);
+    const [failed, ...others] = await sent();
+    assert.match(failed, /^Couldn't create the epic/);
+    assert.deepEqual(others, []);
+    await submit('workspace');
     // Bob signs in with this browser and Ada's session ends: the page reconnects as him.
     const adas = await cookieOf(page);
     await page.evaluate(() => ((window as unknown as { sameDocument: boolean }).sameDocument = true));
@@ -244,6 +283,15 @@ try {
     assert(ended.ok, String(ended.status));
     await signedInAs('Bob');
     assert(await page.evaluate(() => (window as unknown as { sameDocument?: boolean }).sameDocument));
+    // What she was told is gone, and what she created isn't for him to hear about.
+    await poll(async () => (await queued()) === 0);
+    await sent();
+    const replied = page.waitForResponse('**/api/workspaces');
+    await replies.workspaces(200);
+    await (await replied).finished();
+    await settled(page);
+    assert.deepEqual([await sent(), await queued()], [[], 0]);
+    await go('/tasks');
     await open();
     assert.equal(await title.inputValue(), '');
     await context.close();

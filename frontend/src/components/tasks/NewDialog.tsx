@@ -8,7 +8,7 @@ import { dialogSize, useAlertWidth } from '../../lib/dialogSize';
 import { layerTakesEscape } from '../../lib/layerEscape';
 import { NARROW_QUERY } from '../../lib/touch';
 import { NEW_KINDS, NEW_LABELS, type NewKind, type NewRequest } from '../../lib/newItem';
-import type { ClientMessage } from '../../protocol/messages';
+import type { ControlRequest } from '../../protocol/messages';
 import { NewTaskForm } from './NewTaskDialog';
 import { NewEpicForm } from './NewEpicForm';
 import { NewWorkspaceForm } from './NewWorkspaceForm';
@@ -19,7 +19,7 @@ interface Props {
   /** What to open on, while open; else null. */
   opened: NewRequest | null;
   onClose: () => void;
-  request: (msg: ClientMessage) => Promise<string | null>;
+  request: ControlRequest;
   /** A task was created or saved as a draft. */
   onTaskCreated: () => void;
   onEpicCreated: (id: number) => void;
