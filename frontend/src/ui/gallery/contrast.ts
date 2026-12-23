@@ -102,8 +102,9 @@ export function checks(palette: Theme, base?: BaseTheme): Check[] {
   const keyCaps = states(suffix(', neutral', under(token('neutral'), selected)));
   for (const name of SELECTED_TEXT) {
     const color = tokens[`--on-selected-text-${name}`];
-    // A category badge keeps its tint in a selected row.
-    const badge: Fills = HUES.includes(name) ? { tint: token(`background-${name}`) } : {};
+    // Badges keep their tint in a selected row. A gray one's state shape is secondary.
+    const hue = name === 'secondary' ? 'gray' : name;
+    const badge: Fills = [...HUES, 'gray'].includes(hue) ? { [`${hue} tint`]: token(`background-${hue}`) } : {};
     check(`selected ${name}`, color, { ...onSelected, ...(name === 'primary' ? keyCaps : badge) });
   }
   check('segment', tokens['--on-neutral-text-secondary'], states(neutral));

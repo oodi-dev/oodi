@@ -23,6 +23,7 @@ export default function Badges() {
         <Badge variant="warning">Needs you</Badge>
         <Badge variant="blue">E44</Badge>
         <Badge variant="purple">Planner</Badge>
+        <Badge icon={<StateDot shape="pending" />}>Draft</Badge>
       </div>
     </>
   );
