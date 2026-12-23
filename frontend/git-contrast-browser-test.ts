@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
+import { launchBrowser, settled, signIn, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -50,15 +50,17 @@ const viewports = [
 const cases = (['light', 'dark'] as const).flatMap((scheme) => viewports.map((viewport) => ({ scheme, viewport })));
 const browser = await launchBrowser();
 try {
-  for (const { scheme, viewport } of cases) {
-    const context = await browser.newContext({ viewport, colorScheme: scheme });
+  const page = await browser.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const sessionUrl = `${url}/s/${encodeURIComponent(session.name)}`;
+  for (const [i, { scheme, viewport }] of cases.entries()) {
     const size = `${scheme} ${viewport.width}x${viewport.height}`;
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on('pageerror', (error) => errors.push(error.message));
-    await page.goto(`${url}/s/${encodeURIComponent(session.name)}`);
-    await page.getByLabel('Access token').fill(token);
-    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ colorScheme: scheme });
+    // Each case loads the page afresh, signed in by the first.
+    if (i === 0) await signIn(page, sessionUrl);
+    else await page.goto(sessionUrl);
     await waitForAsync(page, async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       return !!useStore.getState().config;
@@ -279,7 +281,6 @@ try {
       }
     });
     assert.deepEqual(errors, []);
-    await context.close();
   }
 } finally {
   await browser.close();

@@ -5,15 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { devices, webkit, type Locator, type Page, type WebSocketRoute } from 'playwright';
 import type { ChatServerMessage, SeqEvent } from './src/generated/protocol';
-import {
-  command,
-  expectActionKeys,
-  expectPageHints,
-  launchBrowser,
-  poll,
-  settled,
-  waitForAsync,
-} from './browser-test-utils';
+import { command, expectActionKeys, expectPageHints, launchBrowser, poll, section, settled, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -818,6 +810,7 @@ try {
   await signIn(page);
   const first = await firstPane(page);
 
+  section('a Claude chat beside the first pane');
   // Claude Code: a chat beside the first pane, with a first message.
   const claude = await createChat(page, { pane_id: first, agent: 'claude', prompt: 'hello there' });
   await shows(page, claude, 'You said: hello there');
@@ -899,6 +892,7 @@ try {
     ),
   );
 
+  section('reading it over REST and MCP, and focus');
   // REST and MCP read it without deltas.
   const read = (await (await page.request.get(`${url}/api/panes/${claude}/chat`)).json()) as {
     live: boolean;
@@ -932,6 +926,7 @@ try {
     composer(page, claude).evaluate((input) => input === document.activeElement),
   );
 
+  section('a usage limit');
   // A usage limit pauses the chat: a banner and a waiting agent, not a
   // failure, until a second after the reset (the stack's resume delay),
   // when oodi prompts the agent to go on.
@@ -969,6 +964,7 @@ try {
   await pauseBanner.waitFor({ state: 'detached' });
   await waitState(page, claude, 'done');
 
+  section('prompt suggestions');
   // Prompt suggestions: asked for, kept by the server, shown as ghost text
   // in the empty composer while idle; Tab takes one without sending it.
   assert.equal(args[args.indexOf('--prompt-suggestions') + 1], 'true', args.join(' '));
@@ -1057,6 +1053,7 @@ try {
   await ghost.waitFor({ state: 'detached' });
   await slow.close();
 
+  section('a permission request, across an upgrade');
   // A permission: the pane shows blocked until it's answered.
   await say(page, claude, 'ask permission');
   const card = surface(page, claude).locator('[data-chat-row="permission"]');
@@ -1101,6 +1098,7 @@ try {
   assert((await tools.innerText()).includes('ls'), await tools.innerText());
   await call.locator('[data-chat-call-waits]').waitFor({ state: 'detached' });
 
+  section('a question and a plan');
   // A question.
   await say(page, claude, 'a question');
   await waitState(page, claude, 'blocked');
@@ -1134,6 +1132,7 @@ try {
   await plan.getByText('Plan · 1/3').waitFor();
   await plan.getByText('Write the fix').waitFor();
 
+  section('narrow and compact chats');
   // In a narrow chat, rows with long unbroken words (a path, a URL) wrap them
   // rather than run past the transcript's edge.
   const wideViewport = page.viewportSize()!;
@@ -1265,6 +1264,7 @@ try {
   await page.setViewportSize(wideViewport);
   await settled(page);
 
+  section('Markdown and math');
   // Markdown renders without raw HTML or remote images; links open apart.
   await say(page, claude, 'markdown please');
   await surface(page, claude).getByRole('link', { name: 'link', exact: true }).waitFor();
@@ -1358,6 +1358,7 @@ try {
   );
   await offline.close();
 
+  section('paths, Esc and Send now');
   // An edit's path opens in the native editor.
   await say(page, claude, 'edit it');
   await shows(page, claude, 'Edited hello.txt.');
@@ -1434,6 +1435,7 @@ try {
   assert(outcome.started, JSON.stringify(outcome));
   assert.equal(outcome.screen, 'You said: from automation');
 
+  section('background work');
   // Background work outlives its turn: the agent waits, then resumes by itself.
   for (const resumeWhileAway of [false, true]) {
     await say(page, claude, 'start background work');
@@ -1499,6 +1501,7 @@ try {
     }
   }
 
+  section('the terminal under the chat and New messages');
   // The terminal under the chat shows the transcript too.
   await surface(page, claude).getByRole('button', { name: 'Show the terminal', exact: true }).click();
   await surface(page, claude).waitFor({ state: 'hidden' });
@@ -1651,6 +1654,7 @@ try {
   assert.notEqual(cleared.session_id, (read as unknown as { session_id: string }).session_id);
   assert(cleared.events.some((e) => e.type === 'context_reset' && e.kind === 'cleared'));
 
+  section('a reload and a server restart');
   // A draft survives reload in its own tab.
   await composer(page, claude).click();
   await page.keyboard.type('unsent draft');
@@ -1707,6 +1711,7 @@ try {
   await shows(page, claude, 'You said: back again');
   await shows(page, claude, 'You said: hello there');
 
+  section('the Claude TUI, and Codex');
   // Continue in the TUI: the chat goes, the agent's TUI runs in the pane.
   await surface(page, claude).getByRole('button', { name: 'Chat actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Continue in the TUI', exact: true }).click();
@@ -1799,6 +1804,7 @@ try {
   await page.getByRole('menuitem', { name: 'End the chat and close the pane', exact: true }).click();
   await page.locator(`[data-pane-id="${haiku}"]`).first().waitFor({ state: 'detached', timeout: 20_000 });
 
+  section('Ctrl+C and Ctrl+D');
   // Ctrl+C stops a turn, else clears the input, else closes the pane when pressed twice.
   const keys = await createChat(page, { pane_id: first, agent: 'claude', prompt: 'hello keys' });
   await shows(page, keys, 'You said: hello keys');
@@ -1915,6 +1921,7 @@ try {
   await ownedInput.press('Control+d');
   await paneOf(owned).waitFor({ state: 'detached', timeout: 20_000 });
 
+  section('an ended chat');
   // An agent that died leaves an ended chat, which Ctrl+C still closes.
   const crashed = await createChat(page, { pane_id: first, agent: 'claude', prompt: 'hello ended' });
   await shows(page, crashed, 'You said: hello ended');
@@ -1939,6 +1946,7 @@ try {
   await page.keyboard.press('Control+c');
   await paneOf(crashed).waitFor({ state: 'detached', timeout: 20_000 });
 
+  section('Antigravity, Grok and OpenCode');
   // Antigravity CLI over ACP, ending the chat.
   const agy = await createChat(page, { pane_id: first, agent: 'agy', prompt: 'hello agy' });
   await shows(page, agy, 'You said: hello agy');
@@ -2034,6 +2042,7 @@ try {
   assert((await page.request.delete(`${url}/api/panes/${copilot}`)).ok());
   await page.locator(`[data-pane-id="${copilot}"]`).first().waitFor({ state: 'detached' });
 
+  section('New chat and the chat button');
   // New chat (prefix + A) lists the installed agents, the default first; Enter starts one beside the active pane.
   const started = (agent: string) => chatLog(agent).filter((entry) => entry.args).length;
   const picker = page.getByRole('dialog', { name: 'New chat', exact: true });
@@ -2142,6 +2151,7 @@ try {
 
   assert.deepEqual(errors, []);
   await context.close();
+  section();
 } finally {
   await browser.close();
 }
@@ -2155,6 +2165,7 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   await signIn(page);
   const codex = await checkRequestFocus(page);
+  section('one pane on a narrow screen with the map');
   // With a fine pointer, narrow screens dock the map beside the composer.
   await page.setViewportSize({ width: 375, height: 660 });
   const split = await page.request.post(`${url}/api/panes/${codex}/split`, { data: { direction: 'down' } });
@@ -2239,6 +2250,7 @@ try {
   await checkSplitRequest(page, requests);
   assert.deepEqual(errors, []);
   await context.close();
+  section();
 } finally {
   await fine.close();
 }
@@ -2289,6 +2301,7 @@ try {
   await checkChatLayout(phoneChat, ['Yes', 'No', 'Skip']);
   await yes.tap();
   await waitState(page, pane_id, 'done');
+  section('a phone');
   // Resolving the focused field on a phone shouldn't bring up the keyboard in Message.
   await input.tap();
   await page.keyboard.type('a question');
@@ -2332,6 +2345,7 @@ try {
   await chatMenu.getByRole('button', { name: 'Codex', exact: true }).tap();
   await until('a chat from the phone dock', () => chatLog('codex').filter((entry) => entry.args).length > before);
   await context.close();
+  section();
 } finally {
   await phone.close();
 }

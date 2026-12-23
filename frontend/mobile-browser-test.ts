@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { devices, webkit, type Page, type WebSocketRoute } from 'playwright';
-import { launchBrowser, openSettingsSection, poll, settled, waitForAsync } from './browser-test-utils';
+import { launchBrowser, openSettingsSection, poll, section, settled, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -99,6 +99,7 @@ try {
   await connect(desktop);
   assert.equal(await desktop.getByRole('button', { name: 'Esc', exact: true }).count(), 0);
 
+  section('pairing a device');
   // The tailnet popover's QR code and copied link sign a device in once, without the token.
   await desktop.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -175,6 +176,7 @@ try {
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.stack || error.message));
+  section("one owner of a pane's size");
   // Model the server coalescing ownership updates when two viewers claim in succession.
   let coalesceOwnership = false;
   let coalescedOwner: boolean | undefined;
@@ -296,6 +298,7 @@ try {
   await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
   await waitForSize(page, ownerSize, 'the owner claimed back');
   const keys = (name: string) => page.getByRole('button', { name, exact: true });
+  section('the key bar and the dock');
   // Phones have no key bar or status bar: the Keys button opens the keys, which stay open.
   await keys('Keys').tap();
   await keys('Esc').waitFor();
@@ -408,6 +411,7 @@ try {
   // Escape then Tab would leave the terminal; the key bar's Tab reaches it.
   assert.equal(await takeInput(page), '\r\x1b\t\x1b[A');
 
+  section('modifiers, dictation and deletion');
   // Ctrl and Alt apply once, to a key-bar key or the next typed key.
   await keys('Ctrl').tap();
   assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'true');
@@ -503,6 +507,7 @@ try {
     /not found[^]*[$#]/.test(document.querySelector('[data-pane-terminal]')?.textContent ?? ''),
   );
 
+  section('swipes and the prefix button');
   // Swipes scroll full-screen applications like the wheel, even after a redraw
   // detaches the touched node, which then alone receives the touch's events.
   await write(page, '\x1b[?1049h\x1b[H\x1b[31mred\x1b[m');
@@ -586,6 +591,7 @@ try {
   const sent = await page.evaluate(() => (window as unknown as { sent: string[] }).sent);
   assert(!sent.some((message) => message.includes('write_pane_input')), 'the prefix was sent');
 
+  section('one pane and the minimap');
   // Narrow screens show only the active pane; the minimap selects another.
   const panes = await (await api('/api/panes')).json();
   const paneId = panes.find(
@@ -762,6 +768,7 @@ try {
   }
   await setViewportHeight(`${uprightSize.height}px`);
   await minimap.waitFor();
+  section('landscape');
   // Landscape phones also show one pane, with the minimap.
   // As wide as an iPhone 15 in landscape, past the side nav's breakpoint.
   await page.setViewportSize(landscape);
@@ -873,6 +880,7 @@ try {
   await tapAction('More');
   await tapAction('Show dotfiles');
   await row('.hidden').waitFor();
+  section('Files and Git');
   // Narrow screens fill the screen, keep the path on one line, and show the
   // list or, after a tap, the preview.
   const layout = await page.evaluate(() => {
@@ -993,6 +1001,7 @@ try {
   rmSync(dir, { recursive: true, force: true });
 
   await page.setViewportSize(portrait);
+  section('the process viewer');
   // The process viewer: hints type their keys, the list or a row's details fill
   // the screen, and the filter takes text through an input.
   await keys('Process viewer').tap();
@@ -1103,6 +1112,7 @@ try {
   await page.setViewportSize(portrait);
   await settled(page);
 
+  section('Go to and pane search');
   // Go to's hints type their keys, and tapping a window switches to it.
   const [firstSession] = await (await api('/api/sessions')).json();
   assert(
@@ -1164,6 +1174,7 @@ try {
   await keys('Esc').tap();
   await paneSearch.waitFor({ state: 'detached' });
 
+  section('Settings and the drawer');
   // Settings fill the screen, and a binding takes a key typed into an input.
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -1233,6 +1244,7 @@ try {
     useStore.getState().navigateFn('/tasks');
   });
   await page.waitForURL(/\/tasks$/);
+  section('the task timeline');
   // The task timeline stacks each title over a full-width track, with no sideways scrolling; a tap on a row opens its task.
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -1380,6 +1392,7 @@ try {
   await page.getByRole('button', { name: 'Timeline', exact: true }).tap();
   await page.getByRole('radio', { name: 'List', exact: true }).tap();
 
+  section("a task's agent on a phone");
   // Stacked among the details, a task's agent fills the detail area once scrolled to, chat or terminal.
   const shownWindow = await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -1588,6 +1601,7 @@ try {
     useStore.getState().navigateFn('/tasks');
   });
   await page.waitForURL(/\/tasks$/);
+  section('pages from the drawer');
   // A page picked in the drawer by keyboard takes the keyboard once the drawer closes.
   await keys('Menu').tap();
   await drawer.locator('a[data-nav-page="epics"]').focus();
@@ -1777,6 +1791,7 @@ try {
   await picker.waitFor({ state: 'detached' });
   await pickOutput(/rc=130/);
 
+  section('popups');
   // A popup fills the screen and brings its own key bar, whose keys reach the program.
   await api(`/api/panes/${pickPane}/input`, {
     method: 'POST',
@@ -1813,6 +1828,7 @@ try {
   await popup.waitFor({ state: 'detached' });
   await pickOutput(/rc=0/);
 
+  section('editor tabs and dialogs');
   // Touch screens show inactive tabs' close icons, but not over a hidden editor.
   const editorDir = mkdtempSync(path.join(tmpdir(), 'oodi-mobile-editor-'));
   const editorFiles = ['one.txt', 'two.txt'].map((name) => path.join(editorDir, name));
@@ -1873,12 +1889,14 @@ try {
   await page.locator('[data-editor-pane]').waitFor({ state: 'detached' });
   rmSync(editorDir, { recursive: true, force: true });
 
+  section('the manifest');
   // Installable: the manifest loads with the session cookie.
   const manifest = await page.evaluate(async () =>
     (await fetch('/manifest.webmanifest', { credentials: 'include' })).json(),
   );
   assert.equal(manifest.display, 'standalone');
 
+  section('resuming a locked phone');
   // A locked phone: iOS closes sockets while the page is suspended, and the
   // close can come after the page is shown again. That reconnects at once,
   // without the blocking dialog unless reconnecting takes long.
@@ -2120,6 +2138,7 @@ try {
   console.log(
     'PASS mobile key bar, sticky modifiers, kitty encoding, swipes, prefix, narrow layout, viewport, process viewer, Go to, pane search, settings, nav drawer, task agents, pane widgets, popups, pairing, manifest, and quiet reconnects after a resume',
   );
+  section();
 } finally {
   await browser.close();
 }
