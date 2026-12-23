@@ -765,6 +765,50 @@ try {
       await dismiss(own);
     }
 
+    // Over a form still asking about its preset, behind a notification that was already there.
+    const epic = cases[2];
+    await request({ kind: 'workspace', repo: missing('one') }, own);
+    await field('workspace', 'Title', own).fill('Undecided');
+    await dismiss(own);
+    await start(epic);
+    await submit(epic);
+    await go('/s/0', own);
+    await go('/tasks', own);
+    await own.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().showToast('Already there', 'error');
+    });
+    await request({ kind: 'workspace', repo: missing('two') }, own);
+    const keep = conflict('workspace', own).getByRole('button', { name: 'Keep repository' });
+    await focused(keep, 'the first choice');
+    await sent();
+    await answer('epic');
+    assert.match((await sent()).join(), /^Couldn't create the epic/);
+    assert.equal(await queued(), 2);
+    assert(await hasFocus(keep));
+    await cards.last().getByRole('button', { name: 'Dismiss notification' }).click();
+    await poll(async () => (await queued()) === 1);
+    await cards.getByText('Already there').waitFor();
+    await focused(keep, 'the first choice');
+    await keep.click();
+    assert.equal(await field('workspace', 'Repository', own).inputValue(), missing('one'));
+    assert.equal(await field('workspace', 'Title', own).inputValue(), 'Undecided');
+    await discard('workspace', own);
+    // Going back to the form clears only its own.
+    await tab('Epic', own).click();
+    await submit(epic);
+    await go('/s/0', own);
+    await answer('epic');
+    assert.equal(await queued(), 2);
+    await go('/tasks', own);
+    await request({ kind: 'epic' }, own);
+    await poll(async () => (await queued()) === 1);
+    await cards.getByText('Already there').waitFor();
+    await discard('epic', own);
+    await cards.getByRole('button', { name: 'Dismiss notification' }).click();
+    await dismiss(own);
+    await sent();
+
     // A form submitted as it opened keeps its error and repository too, and asks before taking another.
     const workspace = cases[3];
     await request({ kind: 'workspace', repo: missing('untouched') }, own);
@@ -837,6 +881,42 @@ try {
         await hidden(small);
       }
     }
+    // A failure over another form, on the narrowest.
+    await small.setViewportSize({ width: 320, height: 650 });
+    let refuse!: () => void;
+    await small.route('**/api/epics', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await new Promise<void>((resolve) => (refuse = resolve));
+      await route.fulfill({ status: 500, body: 'Private detail' });
+    });
+    await go('/tasks', small);
+    await request({ kind: 'epic' }, small);
+    await field('epic', 'Title', small).fill('By touch');
+    await button('epic', 'Create epic', small).tap();
+    await poll(() => refuse);
+    await go('/s/0', small);
+    await go('/tasks', small);
+    await request({ kind: 'workspace' }, small);
+    await field('workspace', 'Title', small).fill('Beside it');
+    refuse();
+    const card = small.locator('.btm-toasts:not([inert]) [data-toast-id]');
+    await card.getByText("Couldn't create the epic").waitFor();
+    await settled(small);
+    assert(await hasFocus(field('workspace', 'Title', small)));
+    // Its title shows whole, and the icon takes the tap.
+    for (const part of [card.getByText("Couldn't create the epic"), card.getByRole('button')])
+      assert(
+        await part.evaluate((el) => {
+          const { left, right, top, bottom } = el.getBoundingClientRect();
+          const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+          return left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight && el.contains(hit);
+        }),
+        'the failure at 320px',
+      );
+    await card.getByRole('button', { name: 'Dismiss notification' }).tap();
+    await card.waitFor({ state: 'detached' });
+    assert(await form('workspace', small).isVisible());
+    assert.equal(await field('workspace', 'Title', small).inputValue(), 'Beside it');
     await phone.close();
   });
 

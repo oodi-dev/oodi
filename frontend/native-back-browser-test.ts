@@ -329,6 +329,7 @@ try {
           const notices = await watchNotifications(page);
           await cdp.stays(page, [`New ${kind}`], `New ${kind}`);
           const { focus, field: focusedField } = await cdp.look();
+          assert.equal(await cdp.eval('net.held.length'), 1, `${what}: one submission`);
           await cdp.release(refuse ? refused : '');
           await cdp.until(`!document.querySelector('[data-new-dialog] [aria-busy="true"]:not([role="combobox"])')`);
           await settled(page);
@@ -342,7 +343,6 @@ try {
             what,
           );
           assert.equal(await notices.queued(), refuse && kind === 'task' ? 0 : 1, what);
-          assert.equal(await cdp.eval('net.held.length'), 0, what);
           assert.equal(
             await field(page, 'Title').inputValue(),
             kind === 'epic' ? 'Beside it' : refuse ? title : '',
