@@ -155,6 +155,47 @@ try {
     assert.match(news, /The epic's tasks now/);
   });
 
+  await step('a late planner refusal reaches the epic banner or a toast after Escape', async () => {
+    const client = await context.newPage();
+    let release: (() => void) | undefined;
+    await client.routeWebSocket(/\/ws\/control/, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((frame) => {
+        const msg = JSON.parse(frame.toString());
+        if (msg.type === 'epic_action' && msg.action.type === 'start_planner') {
+          release = () => server.send(frame);
+        } else server.send(frame);
+      });
+    });
+    await client.goto(`${url}/epics/1`);
+    const form = client.getByRole('dialog', { name: 'Start planner' });
+    const error = /neither an absolute path nor a URL/;
+    const toast = client.locator('.astryx-toast').filter({ hasText: error });
+    for (const leave of [false, true]) {
+      release = undefined;
+      await client.getByRole('button', { name: 'Start planner', exact: true }).click();
+      await form.getByRole('textbox', { name: 'Primary repository' }).fill('proj');
+      await form.getByRole('button', { name: 'Start planner' }).click();
+      const send = await poll(() => release, { message: 'no planner request' });
+      await pressKey(client, 'Escape');
+      await form.waitFor({ state: 'hidden' });
+      if (leave) {
+        await client.locator('[data-epic-row="2"]').getByText('Ship it').click();
+        await client.locator('[data-epic-page="2"]').waitFor();
+      }
+      send();
+      if (leave) {
+        await toast.waitFor();
+        assert.match(await toast.innerText(), /E1/);
+        assert.equal(await client.locator('[data-epic-error]').count(), 0);
+      } else {
+        await client.locator('[data-epic-error]').getByText(error).waitFor();
+        assert.equal(await toast.count(), 0);
+      }
+    }
+    await client.close();
+  });
+
   await step('a late close refusal follows the user without leaving a hidden banner', async () => {
     const client = await context.newPage();
     let reopens = 0;

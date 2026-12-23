@@ -148,7 +148,17 @@ export function EpicTokens({ tokens, label }: { tokens: number; label?: string }
 }
 
 /** An epic's page: where it stands, its group actions, its tasks, its docs, and their history. */
-export function EpicPage({
+export function EpicPage(props: Props) {
+  const { epic, actions } = props;
+  return (
+    <>
+      <EpicPageContent {...props} />
+      {actions.plannerDialogOpen && <PlannerDialog epic={epic} actions={actions} />}
+    </>
+  );
+}
+
+function EpicPageContent({
   epic,
   now,
   send,
@@ -458,7 +468,18 @@ export function EpicPage({
   );
 }
 
-/** Where the epic's planner works and whether its agent runs, or a form to start one. */
+function plannerStartLabels({ state, ws }: EpicActions['planner']) {
+  const label = state === 'none' ? 'Start planner' : state === 'failed' ? 'Retry setup' : 'Start new agent';
+  const tip =
+    state === 'none'
+      ? undefined
+      : state === 'failed'
+        ? `Sets up W${ws?.id} again, with a new planner.`
+        : `Starts a new planner agent in W${ws?.id}.`;
+  return { label, tip };
+}
+
+/** Where the epic's planner works and whether its agent runs, or a button to start one. */
 function PlannerSection({
   epic,
   actions,
@@ -470,14 +491,8 @@ function PlannerSection({
 }) {
   const { ws, pane, state } = actions.planner;
   const closed = epic.state === 'closed';
-  const label = state === 'none' ? 'Start planner' : state === 'failed' ? 'Retry setup' : 'Start new agent';
+  const { label, tip } = plannerStartLabels(actions.planner);
   const action = state === 'failed' ? 'epic-planner-retry' : 'epic-start-planner';
-  const tip =
-    state === 'none'
-      ? undefined
-      : state === 'failed'
-        ? `Sets up W${ws?.id} again, with a new planner.`
-        : `Starts a new planner agent in W${ws?.id}.`;
   const busy = actions.isBusy('start_planner');
   const facts: [string, React.ReactNode][] = ws
     ? [
@@ -572,22 +587,12 @@ function PlannerSection({
           />
         </HStack>
       )}
-      {actions.plannerDialogOpen && <PlannerDialog epic={epic} actions={actions} label={label} tip={tip} />}
     </VStack>
   );
 }
 
-function PlannerDialog({
-  epic,
-  actions,
-  label,
-  tip,
-}: {
-  epic: EpicView;
-  actions: EpicActions;
-  label: string;
-  tip?: string;
-}) {
+function PlannerDialog({ epic, actions }: Pick<Props, 'epic' | 'actions'>) {
+  const { label, tip } = plannerStartLabels(actions.planner);
   const narrow = useMediaQuery(NARROW_QUERY);
   const { needsRepo, closePlannerDialog: close } = actions;
   const [repo, setRepo] = useState('');
@@ -618,7 +623,11 @@ function PlannerDialog({
         ...(agent.effort && { effort: agent.effort }),
       },
       "Can't start the planner",
-      setError,
+      (message) => {
+        if (!fields.current) return false;
+        setError(message);
+        return true;
+      },
     );
     if (started) close();
   };

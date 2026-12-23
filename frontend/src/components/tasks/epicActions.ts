@@ -121,13 +121,17 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
   const pending = useStore((s) => s.epicActionsPending);
 
   /** Runs an action on the epic once at a time per kind; true if it succeeded. */
-  const act = async (action: EpicAction, failure: string, onRefusal?: (message: string) => void): Promise<boolean> => {
+  const act = async (
+    action: EpicAction,
+    failure: string,
+    showInline?: (message: string) => boolean,
+  ): Promise<boolean> => {
     if (id === undefined) return false;
     const { epicActionsPending, setEpicActionPending, showToast } = useStore.getState();
     const key = `${id}:${action.type}`;
     if (epicActionsPending.has(key)) return false;
     // Its refusal shows in one place, chosen when the reply arrives.
-    const placed = action.type === 'close' || action.type === 'delete';
+    const placed = action.type === 'close' || action.type === 'delete' || !!showInline;
     const toast = `epic-${key}`;
     const clear = (shown: EpicError | null) => (shown?.epic === id ? null : shown);
     if (placed) {
@@ -136,17 +140,14 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
     }
     setEpicActionPending(key, true);
     try {
-      const refused = await request({ type: 'epic_action', id, action }, { inlineError: placed || !!onRefusal });
+      const refused = await request({ type: 'epic_action', id, action }, { inlineError: placed });
       // The page may have closed and opened again since.
       const show = banner?.epic === id ? banner.setError : null;
       if (!refused) {
         (show ?? setError)(clear);
         return true;
       }
-      if (onRefusal) {
-        onRefusal(refused);
-        return false;
-      }
+      if (showInline?.(refused)) return false;
       const { title, description } = refusal(id, action, refused, failure);
       if (!placed) setError({ epic: id, title, description });
       else if (show) show({ epic: id, title, description });

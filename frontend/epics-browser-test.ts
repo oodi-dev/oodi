@@ -260,6 +260,17 @@ try {
     assert.match(new URL(page.url()).pathname, /^\/epics\/1$/);
   });
 
+  await step('p from the list opens the planner dialog over the docs editor', async () => {
+    await page.locator('[data-epic-row="1"] button').first().focus();
+    await pressOn(page, 'p');
+    const planner = page.getByRole('dialog', { name: 'Start planner' });
+    await planner.getByRole('combobox', { name: 'Planner agent' }).waitFor();
+    assert(await pageEditor.isVisible());
+    await pressOn(page, 'Escape');
+    await planner.waitFor({ state: 'hidden' });
+    assert(await focusMatches(page, '[data-epic-row="1"] button'));
+  });
+
   await step("quick open lists the epic's docs", async () => {
     await pageEditor.click();
     await page.keyboard.press('ControlOrMeta+p');
@@ -430,6 +441,9 @@ try {
     assert(await focusIn(page, 'docs', '[data-epic-doc="index.md"] button'), 'k reaches the first doc');
     await pressOn(page, 'j');
     assert(await focusIn(page, 'docs', '[data-epic-doc="design.md"] button'), 'j selects the next doc');
+    await page1.locator('[data-epic-doc="design.md"]').getByRole('switch', { name: 'Included' }).focus();
+    await pressOn(page, 'Escape');
+    assert(await focusIn(page, 'docs', '[data-epic-doc="design.md"] button'), 'Escape leaves the Included switch');
     assert((await hintsOn(page)).includes('i: by reference'));
     await expectActionKeys(page);
     await pressOn(page, 'i');

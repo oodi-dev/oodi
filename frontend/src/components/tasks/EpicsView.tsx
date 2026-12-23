@@ -376,6 +376,21 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       when: (ctx) => ctx.inFilter && ordered.length > 0,
       run: enterResults,
     },
+    {
+      action: 'leave-field',
+      keys: ['esc'],
+      label: 'leave the field',
+      hidden: true,
+      inFields: true,
+      // The docs' Included switches give the keyboard back to their section.
+      when: (ctx) => ctx.inDetail,
+      run: (_ctx, e) => {
+        const target = e?.target as Element | undefined;
+        const section = target && sectionOf(target);
+        if (!section || !target?.matches('input, textarea')) return false;
+        focusSection(section);
+      },
+    },
     // The docs editor view's buttons, while one has focus (the editor itself keeps its keys).
     {
       action: 'epic-editor-window',
