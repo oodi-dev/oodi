@@ -71,6 +71,7 @@ pub(super) enum LinkIn {
         command: HostCommand,
         automated: bool,
     },
+    TaskStep(Option<usize>),
     /// The server says the pane is gone.
     Gone,
 }
@@ -191,6 +192,8 @@ impl Host {
                 extra_args: settings.extra_args,
                 prompt_suggestions: settings.prompt_suggestions,
                 add_dirs: args.add_dirs.clone(),
+                // The server says once linked.
+                task_step: None,
             },
         );
         let argv: Vec<OsString> = driver.args().into_iter().map(OsString::from).collect();
@@ -364,6 +367,7 @@ impl Host {
                         self.apply(out);
                     }
                     Some(LinkIn::Command { command, automated }) => self.command(command, automated),
+                    Some(LinkIn::TaskStep(step)) => self.driver.set_task_step(step),
                     Some(LinkIn::Gone) => return Exit::Hangup,
                     None => self.link = None,
                 },
@@ -913,6 +917,7 @@ pub(super) async fn link(
                                     continue;
                                 }
                                 ServerToHost::Command { command, automated } => LinkIn::Command { command, automated },
+                                ServerToHost::TaskStep { step } => LinkIn::TaskStep(step),
                             };
                             if to_host.send(message).is_err() {
                                 return;

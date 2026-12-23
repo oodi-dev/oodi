@@ -2083,9 +2083,10 @@ try {
   await until(() => stallTask().phase === 'ready', 'the reminded reviewer never reported');
 
   // Agents as chats: the self review is a prompt to the implementer's chat, with the task's approval mode.
+  // Its agent asks before each report, which oodi approves by itself.
   const chatCreated = cli(
     ['create', 'Chat task', '--repo', repo, '--interface', 'chat', '--review', 'self', '--permissions', 'accept-edits'],
-    'Hi.',
+    'Hi. Ask before reporting.',
   );
   assert.equal(chatCreated.status, 0, chatCreated.stderr);
   const chatTaskId = chatCreated.stdout.trim();

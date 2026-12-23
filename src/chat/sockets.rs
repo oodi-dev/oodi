@@ -171,6 +171,15 @@ async fn host_socket(
         detached(&state, pane_id, conn).await;
         return;
     }
+    let mut tasks = state.read().await.tasks.changes();
+    let mut told = None;
+    if tell_step(&state, pane_id, &mut told, &mut ws_tx)
+        .await
+        .is_err()
+    {
+        detached(&state, pane_id, conn).await;
+        return;
+    }
     let keepalive = Keepalive::new();
     let mut ping = keepalive::ticker();
     let mut bye = None;
@@ -194,7 +203,16 @@ async fn host_socket(
                 }
                 command = commands.recv() => {
                     let Some(command) = command else { break };
+                    // A new step's prompt goes after its number.
+                    if tell_step(&state, pane_id, &mut told, &mut ws_tx).await.is_err() {
+                        break;
+                    }
                     if send_json(&mut ws_tx, &command).await.is_err() {
+                        break;
+                    }
+                }
+                Ok(()) = tasks.changed() => {
+                    if tell_step(&state, pane_id, &mut told, &mut ws_tx).await.is_err() {
                         break;
                     }
                 }
@@ -212,6 +230,24 @@ async fn host_socket(
         Some(tui) => ended(&state, pane_id, conn, tui).await,
         None => detached(&state, pane_id, conn).await,
     }
+}
+
+/// Tells the host the task step its pane runs, unless `told` says it knows.
+async fn tell_step<S>(
+    state: &AppState,
+    pane_id: Uuid,
+    told: &mut Option<Option<usize>>,
+    sink: &mut S,
+) -> Result<(), ()>
+where
+    S: futures_util::Sink<Message> + Unpin,
+{
+    let step = state.read().await.tasks.unreported_step(pane_id);
+    if *told != Some(step) {
+        send_json(sink, &ServerToHost::TaskStep { step }).await?;
+        *told = Some(step);
+    }
+    Ok(())
 }
 
 async fn send_json<S>(sink: &mut S, value: &impl serde::Serialize) -> Result<(), ()>
@@ -961,11 +997,21 @@ mod link_tests {
         SeqEvent { seq, at: 0, event }
     }
 
-    async fn next(rx: &mut mpsc::UnboundedReceiver<LinkIn>) -> LinkIn {
+    async fn next_any(rx: &mut mpsc::UnboundedReceiver<LinkIn>) -> LinkIn {
         tokio::time::timeout(Duration::from_secs(10), rx.recv())
             .await
             .expect("link message")
             .expect("link open")
+    }
+
+    /// The next message but for the task steps, sent to every host.
+    async fn next(rx: &mut mpsc::UnboundedReceiver<LinkIn>) -> LinkIn {
+        loop {
+            match next_any(rx).await {
+                LinkIn::TaskStep(_) => {}
+                message => return message,
+            }
+        }
     }
 
     async fn until(state: &AppState, check: impl Fn(&SessionManager) -> bool) {
@@ -1359,5 +1405,76 @@ mod link_tests {
 
     async fn mgr_authority(state: &AppState, pane: Uuid) -> serde_json::Value {
         state.read().await.agent_diagnostics(pane)["authority"].clone()
+    }
+
+    #[tokio::test]
+    async fn hosts_learn_the_task_step_they_run() {
+        use crate::tasks::{Phase, Report, ReportKind, Step, StepKind};
+        let (state, url, pane) = server().await;
+        let (_hello_tx, hello_rx) = tokio::sync::watch::channel(HostMessage::Hello {
+            chat_id: Uuid::new_v4(),
+            agent: crate::tasks::AgentCli::Agy,
+            session_id: None,
+            last_seq: 0,
+        });
+        let (in_tx, mut from_link) = mpsc::unbounded_channel();
+        let (_to_link, out_rx) = mpsc::unbounded_channel();
+        tokio::spawn(link(url, "token".into(), pane, hello_rx, in_tx, out_rx));
+        let LinkIn::Welcome { replay, .. } = next(&mut from_link).await else {
+            panic!("no welcome")
+        };
+        replay.send(Vec::new()).unwrap();
+        // An ordinary chat.
+        assert!(matches!(
+            next_any(&mut from_link).await,
+            LinkIn::TaskStep(None)
+        ));
+
+        let task = {
+            let mgr = state.read().await;
+            crate::tasks::create(&mgr, crate::tasks::tests::spec()).unwrap()
+        };
+        let start = |task: &mut crate::tasks::Task| {
+            let mut step = Step::new(StepKind::Implement, None, task.implementer.clone());
+            step.pane_id = Some(pane);
+            task.phase = Phase::Running;
+            task.steps.push(step);
+        };
+        state.read().await.tasks.update(task, start);
+        assert!(matches!(
+            next_any(&mut from_link).await,
+            LinkIn::TaskStep(Some(1))
+        ));
+        state.read().await.tasks.update(task, |task| {
+            task.steps[0].report = Some(Report {
+                kind: ReportKind::Done,
+                summary: "Done".into(),
+                findings: None,
+                by_user: false,
+            });
+        });
+        assert!(matches!(
+            next_any(&mut from_link).await,
+            LinkIn::TaskStep(None)
+        ));
+        // A follow-up's step is known before its prompt.
+        {
+            let mgr = state.read().await;
+            mgr.tasks.update(task, start);
+            mgr.chats
+                .send(pane, HostCommand::prompt("Fix it"), true)
+                .unwrap();
+        }
+        assert!(matches!(
+            next_any(&mut from_link).await,
+            LinkIn::TaskStep(Some(2))
+        ));
+        assert!(matches!(
+            next_any(&mut from_link).await,
+            LinkIn::Command {
+                automated: true,
+                ..
+            }
+        ));
     }
 }

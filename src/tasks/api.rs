@@ -486,48 +486,92 @@ pub(crate) fn approval_flag(cli: AgentCli, args: &[String]) -> Option<&str> {
     None
 }
 
-/// agy's `--settings` for a session: the worktree's trust (see `trust.rs`)
-/// and, for Ask, agy's default mode, `agentMode: ""`, which no `--mode`
-/// selects. agy takes the last `--settings` only, so the user's own inline
-/// JSON gets the mode, and otherwise replaces oodi's.
+/// Lets agy run a step's report without asking. It matches the command's
+/// words, so chained commands, redirections and expansions still ask.
+const AGY_REPORT_RULE: &str = "command(oodi task report)";
+
+/// What a task's agy gets for its session only.
+#[derive(Default)]
+pub struct AgySession {
+    /// `--settings` that trust the worktree (see `trust.rs`).
+    pub trust: Option<String>,
+    /// For a task step, the user's saved `allow` rules, which a session's
+    /// list replaces: `AGY_REPORT_RULE` goes after them. None adds no rule.
+    pub saved_allow: Option<Vec<serde_json::Value>>,
+}
+
+/// Adds `AGY_REPORT_RULE` to agy settings, after their `allow` rules or else
+/// the saved ones. `deny` and `ask` stay unset if they are, as a session's
+/// lists replace the saved ones. Settings of another shape are left alone.
+fn allow_report(
+    settings: &mut serde_json::Map<String, serde_json::Value>,
+    saved: Vec<serde_json::Value>,
+) {
+    let permissions = settings
+        .entry("permissions")
+        .or_insert_with(|| serde_json::json!({}));
+    let Some(permissions) = permissions.as_object_mut() else {
+        return;
+    };
+    let allow = permissions.entry("allow").or_insert_with(|| saved.into());
+    if let Some(allow) = allow.as_array_mut() {
+        if !allow.iter().any(|rule| rule == AGY_REPORT_RULE) {
+            allow.push(AGY_REPORT_RULE.into());
+        }
+    }
+}
+
+/// agy's `--settings` for a session: the worktree's trust, for Ask agy's
+/// default mode, `agentMode: ""`, which no `--mode` selects, and the report's
+/// rule. agy takes the last `--settings` only, so the user's own inline JSON
+/// gets the mode and the rule, and otherwise replaces oodi's.
 fn agy_session(
     args: &mut Vec<String>,
     permissions: Permissions,
-    trust: Option<String>,
+    session: AgySession,
 ) -> Result<(), String> {
+    type Settings = serde_json::Map<String, serde_json::Value>;
     let ask = permissions == Permissions::Ask;
+    let add = |settings: &mut Settings| {
+        if ask {
+            settings.insert("agentMode".into(), "".into());
+        }
+        if let Some(saved) = session.saved_allow {
+            allow_report(settings, saved);
+        }
+    };
     let own = args
         .iter()
-        .position(|a| a == "--settings" || a.starts_with("--settings="));
+        .rposition(|a| a == "--settings" || a.starts_with("--settings="));
     let Some(index) = own else {
-        let mut session = trust
-            .and_then(|trust| serde_json::from_str::<serde_json::Map<_, _>>(&trust).ok())
+        let mut settings = session
+            .trust
+            .and_then(|trust| serde_json::from_str::<Settings>(&trust).ok())
             .unwrap_or_default();
-        if ask {
-            session.insert("agentMode".into(), "".into());
-        }
-        if !session.is_empty() {
+        add(&mut settings);
+        if !settings.is_empty() {
             args.extend([
                 "--settings".into(),
-                serde_json::Value::Object(session).to_string(),
+                serde_json::Value::Object(settings).to_string(),
             ]);
         }
         return Ok(());
     };
-    if !ask {
-        return Ok(());
-    }
     let (at, value) = match args[index].strip_prefix("--settings=") {
         Some(value) => (index, value.to_string()),
         None => (index + 1, args.get(index + 1).cloned().unwrap_or_default()),
     };
-    let mut settings = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&value)
-        .map_err(|_| {
-        "[tasks] agy-args gives --settings a file, so oodi can't set agy's default mode \
-             for this Ask task: give the settings as a JSON object instead"
-            .to_string()
-    })?;
-    settings.insert("agentMode".into(), "".into());
+    let Ok(mut settings) = serde_json::from_str::<Settings>(&value) else {
+        if ask {
+            return Err(
+                "[tasks] agy-args gives --settings a file, so oodi can't set agy's default mode \
+                 for this Ask task: give the settings as a JSON object instead"
+                    .into(),
+            );
+        }
+        return Ok(());
+    };
+    add(&mut settings);
     let settings = serde_json::Value::Object(settings).to_string();
     args[at] = if at == index {
         format!("--settings={settings}")
@@ -539,15 +583,14 @@ fn agy_session(
 
 /// The configured arguments, the approval mode, directories outside the
 /// worktree the agent may work in (`add_dirs`, such as its epic's folder),
-/// the model and effort, then the prompt. `agy_trust` is a `--settings`
-/// value for agy (see `trust.rs`).
+/// the model and effort, then the prompt.
 pub fn launch_args(
     config: &TasksConfig,
     chat_args: &[String],
     agent: &AgentSpec,
     permissions: Permissions,
     prompt: String,
-    agy_trust: Option<String>,
+    agy: AgySession,
     add_dirs: &[String],
 ) -> Result<Vec<String>, String> {
     agent.cli.require_task_support()?;
@@ -573,7 +616,7 @@ pub fn launch_args(
                 config.claude_args.clone()
             } else {
                 let mut args = config.agy_args.clone();
-                agy_session(&mut args, permissions, agy_trust)?;
+                agy_session(&mut args, permissions, agy)?;
                 args
             };
             args.extend(mode);
@@ -673,7 +716,15 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
         Err(error) => return (StatusCode::CONFLICT, error).into_response(),
     };
     let cli = step.agent.cli;
-    let (agy_settings, trust_args) = match (task.worktree(), dirs::home_dir()) {
+    let saved_allow = match member.clone().or_else(dirs::home_dir) {
+        Some(home) if cli == AgentCli::Agy => {
+            tokio::task::spawn_blocking(move || super::trust::agy_allow_rules(&home))
+                .await
+                .unwrap_or_default()
+        }
+        _ => None,
+    };
+    let (trust, trust_args) = match (task.worktree(), dirs::home_dir()) {
         (Some(worktree), Some(account)) if config.trust_worktrees => {
             let worktree = std::path::PathBuf::from(worktree);
             tokio::task::spawn_blocking(move || {
@@ -777,7 +828,7 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
         &step.agent,
         task.permissions,
         prompt,
-        agy_settings,
+        AgySession { trust, saved_allow },
         &add_dirs,
     ) {
         Ok(args) => Json(AgentLaunch {
@@ -904,7 +955,11 @@ mod tests {
         prompt: String,
         trust: Option<String>,
     ) -> Vec<String> {
-        launch_args(config, &[], agent, permissions, prompt, trust, &[]).unwrap()
+        let agy = AgySession {
+            trust,
+            saved_allow: None,
+        };
+        launch_args(config, &[], agent, permissions, prompt, agy, &[]).unwrap()
     }
 
     #[test]
@@ -931,7 +986,7 @@ mod tests {
                 &agent,
                 permissions,
                 "- First\n- Second".into(),
-                None,
+                AgySession::default(),
                 &["/epic".into()],
             )
             .unwrap();
@@ -1129,7 +1184,7 @@ mod tests {
             &agy,
             Permissions::Ask,
             "p".into(),
-            trust(),
+            AgySession::default(),
             &[]
         )
         .unwrap_err()
@@ -1163,6 +1218,96 @@ mod tests {
                 serde_json::json!({"model": "m", "agentMode": ""})
             );
         }
+    }
+
+    #[test]
+    fn agy_may_report_a_step_without_asking() {
+        use serde_json::json;
+        let agy = AgentSpec {
+            cli: AgentCli::Agy,
+            model: None,
+            effort: None,
+        };
+        let launch = |own: &[&str], permissions, trust: bool, saved: &[&str]| {
+            let config = TasksConfig {
+                agy_args: own.iter().map(|arg| arg.to_string()).collect(),
+                ..TasksConfig::default()
+            };
+            let session = AgySession {
+                trust: trust.then(|| "{\"trustedWorkspaces\":[\"/w\"]}".into()),
+                saved_allow: Some(saved.iter().map(|rule| json!(rule)).collect()),
+            };
+            launch_args(&config, &[], &agy, permissions, "p".into(), session, &[])
+        };
+        let settings = |args: Result<Vec<String>, String>| -> serde_json::Value {
+            let args = args.unwrap();
+            let at = args
+                .iter()
+                .rposition(|a| a.starts_with("--settings"))
+                .unwrap();
+            let value = args[at].strip_prefix("--settings=");
+            serde_json::from_str(value.unwrap_or_else(|| &args[at + 1])).unwrap()
+        };
+        let report = json!({"allow": [AGY_REPORT_RULE]});
+        for permissions in [
+            Permissions::AcceptEdits,
+            Permissions::Auto,
+            Permissions::Bypass,
+        ] {
+            assert_eq!(
+                settings(launch(&[], permissions, false, &[])),
+                json!({"permissions": report})
+            );
+        }
+        assert_eq!(
+            settings(launch(&[], Permissions::Auto, true, &[])),
+            json!({"trustedWorkspaces": ["/w"], "permissions": report})
+        );
+        assert_eq!(
+            settings(launch(&[], Permissions::Ask, true, &[])),
+            json!({"trustedWorkspaces": ["/w"], "agentMode": "", "permissions": report})
+        );
+        // A session's list replaces the saved one, so it repeats its rules.
+        assert_eq!(
+            settings(launch(&[], Permissions::Auto, false, &["command(ls)"])),
+            json!({"permissions": {"allow": ["command(ls)", AGY_REPORT_RULE]}})
+        );
+        // The user's own inline JSON, in the last `--settings`.
+        assert_eq!(
+            settings(launch(
+                &["--settings", "/mine.json", "--settings={\"model\":\"m\"}"],
+                Permissions::Auto,
+                true,
+                &["command(ls)"]
+            )),
+            json!({"model": "m", "permissions": {"allow": ["command(ls)", AGY_REPORT_RULE]}})
+        );
+        let own = r#"{"permissions":{"allow":["command(git)"],"deny":["command(rm)"]}}"#;
+        assert_eq!(
+            settings(launch(
+                &["--settings", own],
+                Permissions::Ask,
+                true,
+                &["command(ls)"]
+            )),
+            json!({"agentMode": "", "permissions":
+                {"allow": ["command(git)", AGY_REPORT_RULE], "deny": ["command(rm)"]}})
+        );
+        for own in [r#"{"permissions":1}"#, r#"{"permissions":{"allow":1}}"#] {
+            assert_eq!(
+                settings(launch(&["--settings", own], Permissions::Auto, true, &[])).to_string(),
+                own
+            );
+        }
+        // A file stays as it is, without the rule.
+        let args = launch(
+            &["--settings", "/mine.json"],
+            Permissions::Auto,
+            true,
+            &["command(ls)"],
+        );
+        assert_eq!(args.unwrap()[..3], ["--settings", "/mine.json", "--mode"]);
+        assert!(launch(&["--settings", "/mine.json"], Permissions::Ask, true, &[]).is_err());
     }
 
     #[test]
@@ -1228,7 +1373,7 @@ mod tests {
             &agent,
             Permissions::AcceptEdits,
             "- test".into(),
-            None,
+            AgySession::default(),
             &["/epic".into()],
         )
         .unwrap();

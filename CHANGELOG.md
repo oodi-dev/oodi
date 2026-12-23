@@ -30,6 +30,13 @@ actions, saved state, and API types can change in any release.
   find one. The side nav groups dialogs, pages, Sessions, and Recent
   ([#632](https://github.com/oodi-dev/oodi/pull/632)).
 
+### Fixed
+
+- A task's agent no longer waits for you to approve its own
+  `oodi task report`. This applies to every agent in chats, and to
+  Antigravity CLI in terminals
+  ([T423](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A423-auto-approve-task-report)).
+
 ## [0.0.262] - 2026-12-23
 
 ### Added

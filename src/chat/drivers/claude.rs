@@ -630,6 +630,21 @@ impl Claude {
             });
             return;
         }
+        if name == "Bash"
+            && input["command"]
+                .as_str()
+                .is_some_and(|command| self.options.reports_step(command))
+        {
+            out.write(json!({
+                "type": "control_response",
+                "response": {
+                    "subtype": "success",
+                    "request_id": id,
+                    "response": { "behavior": "allow", "updatedInput": input },
+                },
+            }));
+            return;
+        }
         let suggestions = request["permission_suggestions"].clone();
         let mut options = vec![PermissionOption {
             id: "allow".into(),
@@ -913,6 +928,10 @@ fn tool_use(block: &Value, out: &mut Out) {
 }
 
 impl Driver for Claude {
+    fn set_task_step(&mut self, step: Option<usize>) {
+        self.options.task_step = step;
+    }
+
     fn args(&self) -> Vec<String> {
         let mut args: Vec<String> = [
             "-p",
@@ -2421,5 +2440,43 @@ mod tests {
                 text: "run the tests".into()
             }]
         );
+    }
+
+    #[test]
+    fn a_task_steps_report_needs_no_answer() {
+        let (_, request) = fixtures::load("claude-task-report.jsonl").remove(0);
+        let ask = |step, request: &Value| {
+            let mut claude = driver();
+            claude.set_task_step(step);
+            let mut out = Out::default();
+            claude.receive(request.clone(), &mut out);
+            out
+        };
+        let out = ask(Some(2), &request);
+        assert!(out.events.is_empty(), "{:?}", out.events);
+        assert_eq!(out.writes.len(), 1);
+        // Once: without `updatedPermissions`.
+        assert_eq!(
+            out.writes[0]["response"],
+            json!({
+                "subtype": "success",
+                "request_id": request["request_id"],
+                "response": { "behavior": "allow", "updatedInput": request["request"]["input"] },
+            })
+        );
+        let mut chained = request.clone();
+        chained["request"]["input"]["command"] = json!("git status && oodi task report done x");
+        let mut other_tool = request.clone();
+        other_tool["request"]["tool_name"] = json!("Monitor");
+        for (step, request) in [
+            (None, &request),
+            (Some(1), &request),
+            (Some(2), &chained),
+            (Some(2), &other_tool),
+        ] {
+            let out = ask(step, request);
+            assert!(out.writes.is_empty());
+            assert!(matches!(out.events[..], [ChatEvent::Permission { .. }]));
+        }
     }
 }

@@ -95,6 +95,25 @@ pub fn agy_settings_in(home: &Path, account: Option<&Path>, worktree: &Path) -> 
     Some(serde_json::json!({ "trustedWorkspaces": paths }).to_string())
 }
 
+/// The `permissions.allow` rules saved for agy in `home`. None if the file
+/// can't be read, as leaving out its rules would drop them for a session.
+pub fn agy_allow_rules(home: &Path) -> Option<Vec<serde_json::Value>> {
+    let text = match std::fs::read_to_string(agy_settings_file(home)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
+        Err(_) => return None,
+    };
+    let text = text.trim_start_matches('\u{feff}');
+    let settings: serde_json::Value = serde_json::from_str(text).ok()?;
+    match settings.as_object()?.get("permissions") {
+        None => Some(Vec::new()),
+        Some(permissions) => match permissions.as_object()?.get("allow") {
+            None => Some(Vec::new()),
+            Some(allow) => allow.as_array().cloned(),
+        },
+    }
+}
+
 /// The worktrees of `worktree`'s repository, the main one first.
 fn worktrees_of(worktree: &Path) -> Option<Vec<PathBuf>> {
     Some(
@@ -456,6 +475,27 @@ fn grant(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_agy_rules_are_read_or_unknown() {
+        let home = TempDir::new();
+        assert_eq!(agy_allow_rules(home.path()), Some(vec![]), "no file");
+        let file = agy_settings_file(home.path());
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        for (settings, rules) in [
+            ("{}", Some(vec![])),
+            (r#"{"permissions":{"deny":["command(rm)"]}}"#, Some(vec![])),
+            (
+                "\u{feff}{\"permissions\":{\"allow\":[\"command(ls)\"]}}",
+                Some(vec!["command(ls)".into()]),
+            ),
+            (r#"{"permissions":{"allow":"command(ls)"}}"#, None),
+            ("{", None),
+        ] {
+            std::fs::write(&file, settings).unwrap();
+            assert_eq!(agy_allow_rules(home.path()), rules, "{settings}");
+        }
+    }
 
     #[test]
     fn reads_trusted_workspaces() {

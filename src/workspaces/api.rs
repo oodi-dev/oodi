@@ -277,7 +277,7 @@ fn terminal_args(
         &spec,
         permissions,
         prompt,
-        None,
+        Default::default(),
         add_dirs,
     )?;
     if agent.prompt.is_none() {

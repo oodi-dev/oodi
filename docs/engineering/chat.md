@@ -325,6 +325,27 @@ reaches it. Other agents, completion, and terminal-only hooks alert as
 before. Approval policy is unchanged; `chat-permission-alerts-browser-test.ts`
 covers hook-only review against a real request in Auto mode.
 
+## Task reports
+
+A driver approves the running task step's own `oodi task report` before it
+shows a card, in every permission mode. `report_command::reports` accepts one
+simple command of literal words that `ReportCommand` parses, with at most one
+heredoc whose quoted delimiter makes its body data. Anything a shell could
+read differently stays with the user. Drivers must match on the request's full
+command (Claude Code `input.command`, agy `rawInput.CommandLine`, the other
+ACP agents `rawInput.command`), never its title, and pick only a one-time
+approval. `*-task-report.jsonl` are captured requests. Codex joins its shell's
+arguments with quoting, which `shell_script` parses exactly, for `sh`, `bash`,
+and `zsh` in `/bin`, `/usr/bin`, or `$SHELL`. `unwrap_shell` is only for
+display. A Codex command that also asks for network or other permissions, and
+`item/permissions/requestApproval`, stay with the user. ACP agents on Windows
+keep asking, as cmd.exe quotes differently.
+
+The server tells the host its pane's step (`ServerToHost::TaskStep`) after the
+welcome, whenever it changes, and before a command, so a follow-up's prompt
+comes after its step's number. It is `None` in ordinary chats and once the
+step has reported.
+
 ## Keyboard focus after a reply
 
 `ChatSurface` tracks the focused request card or panel header button and
