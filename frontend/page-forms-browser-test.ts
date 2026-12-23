@@ -576,6 +576,15 @@ try {
     await post('sessions', { name: 'proj', cwd: repo });
     const long = 'notes/an-unusually-long-document-name-for-phones.md';
     const { id } = (await post('epics', { title: 'Narrow', body: `See [notes](${long}).` })) as EpicView;
+    // A draft adds Start all and Cancel all, so the actions wrap on a phone.
+    await post('tasks', {
+      title: 'Drafted',
+      body: '',
+      repo,
+      implementer: { cli: 'claude', model: null, effort: null },
+      draft: true,
+      epic: id,
+    });
     const dir = await poll(async () => (await store('epics')).find((e) => e.id === id)?.dir);
     mkdirSync(path.join(dir, 'notes'), { recursive: true });
     // About 123k tokens, for a wide count.
@@ -688,7 +697,11 @@ try {
       if (width === 320) assert(new Set(bounds.map((b) => b.top)).size > 1);
       await newEpic.click();
       await dismissForm('epic');
-      await expectRepoField(epicPage.locator('[data-epic-planner]'), side, `the epic page at ${width}px`);
+      await epicPage.getByRole('button', { name: 'Start planner', exact: true }).click();
+      const planner = small.getByRole('dialog', { name: 'Start planner' });
+      await expectRepoField(planner, side, `the planner dialog at ${width}px`);
+      await pressKey(small, 'Escape');
+      await planner.waitFor({ state: 'hidden' });
       for (const [binding, form] of [
         ['T', 'task'],
         ['E', 'epic'],
@@ -703,7 +716,7 @@ try {
         await small.locator('[data-new-dialog]').waitFor({ state: 'hidden' });
       }
 
-      await group.getByRole('button', { name: 'Docs' }).click();
+      await epicPage.getByRole('tab', { name: /^Docs/ }).click();
       await epicPage.getByRole('tab', { name: /Docs/, selected: true }).waitFor();
       await create.click();
       const presetEpic = small.getByRole('combobox', { name: 'Epic' }).getByText(`E${id} Narrow`);

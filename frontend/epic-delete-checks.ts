@@ -294,7 +294,7 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
   await button(page, a).click();
   await prompt(page, a).getByRole('button', { name: 'Delete' }).click();
   const editing = await take(a);
-  await detail(page, a).locator('[data-epic-actions]').getByRole('button', { name: 'Docs' }).click();
+  await detail(page, a).getByRole('tab', { name: /^Docs/ }).click();
   await detail(page, a).locator('[data-epic-doc="index.md"] [data-page-action="epic-doc-open"]').click();
   await page.locator('[data-epic-editor]').waitFor();
   // The editor mounts and takes focus after its toolbar appears.
