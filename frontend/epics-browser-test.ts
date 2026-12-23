@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import { pageHints, expectActionKeys, expectPageHints, expectEpicScrollClear, expectSectionRing, focusMatches, focusName, hasFocus, launchBrowser, poll, pressKey, setColorScheme, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import { checkFoldAndReorder, checkTaps, expectNoTip, expectTip, numberContrast, rowLayout } from './epic-chip-checks';
 import { checkPendingDelete, checkTrashRefusal, deletionFixture, expectMoved } from './epic-delete-checks';
@@ -1583,9 +1583,8 @@ try {
     assert.equal(await closed.locator('[data-epic-row="1"]').isVisible(), true);
     const actions = page.getByRole('group', { name: 'Epic actions' });
     assert.equal(await actions.getByRole('button', { name: 'New task' }).count(), 0);
-    await actions.getByRole('button', { name: 'Planner' }).click();
     const info = page1.getByRole('button', { name: 'About the planner' });
-    assert(await info.evaluate((button) => button === document.activeElement));
+    await info.focus();
     await pressKey(page, 'Tab');
     assert(await focusMatches(page, '[data-epic-page="1"] [role="tab"]'));
     await pressKey(page, 'Shift+Tab');
@@ -1603,7 +1602,7 @@ try {
     // A click on plain planner text leaves Tab at the start of the detail controls.
     await page.locator('[data-epic-planner]').getByText('Planner', { exact: true }).click();
     await pressKey(page, 'Tab');
-    assert(await focusMatches(page, '[data-epic-actions] [data-page-action="epic-section-docs"]'));
+    assert(await focusMatches(page, '[data-epic-actions] [data-page-action="epic-new-task"]'));
     await actions.getByRole('button', { name: 'New task' }).click();
     const form = page.getByRole('dialog', { name: 'New task' });
     await form.getByRole('combobox', { name: 'Epic' }).getByText('E2 Search').waitFor();
@@ -1691,7 +1690,6 @@ try {
       'epic-close',
       'epic-new-task',
       'epic-open',
-      'epic-planner-pane',
       'epic-section-docs',
       'epic-section-history',
       'epic-section-tasks',
@@ -1984,7 +1982,6 @@ try {
       'epic-close',
       'epic-new-task',
       'epic-open',
-      'epic-planner-pane',
       'epic-section-docs',
       'epic-section-history',
       'epic-section-tasks',
@@ -2150,9 +2147,9 @@ try {
     const page4 = page.locator('[data-epic-page="4"]');
     const press = (key: string) => pressKey(page, key);
     const hinted = () => pageHints(page);
-    const activePane = (pane: string) =>
+    const activePane = (pane: string, on = page) =>
       waitForAsync(
-        page,
+        on,
         async (pane) => {
           const { useStore } = await import('/src/state/store.tsx' as string);
           const state = useStore.getState();
@@ -2196,9 +2193,54 @@ try {
     await page.waitForURL(/\/s\//);
     await activePane(plannerPane);
     await open();
-    await page4.locator('[data-epic-actions]').getByRole('button', { name: 'Planner' }).click();
+    await page4.locator('[data-epic-planner]').getByRole('button', { name: 'Go to pane' }).click();
     await page.waitForURL(/\/s\//);
     await activePane(plannerPane);
+
+    // The docs and the planner's pane are reachable by pointer, touch, and keyboard at each width.
+    const reach = await browser.newPage({ hasTouch: true, storageState: await context.storageState() });
+    reach.on('pageerror', (error) => errors.push(error.message));
+    const reached = reach.locator('[data-epic-page="4"]');
+    const docsTab = reached.getByRole('tab', { name: /^Docs/ });
+    const goToPane = reached.locator('[data-epic-planner]').getByRole('button', { name: 'Go to pane' });
+    const activate = {
+      pointer: (target: Locator) => target.click(),
+      touch: (target: Locator) => target.tap(),
+      keyboard: async (target: Locator) => {
+        await reach.locator('[data-page-section="detail"]').focus();
+        // Tab stops at the selected tab; arrows move along the strip.
+        const strip = reached.getByRole('tablist');
+        const stop = target === docsTab ? strip : target;
+        for (let i = 0; i < 40 && !(await hasFocus(stop)); i++) await pressKey(reach, 'Tab');
+        for (let i = 0; i < 4 && stop === strip && !(await hasFocus(target)); i++) await pressKey(reach, 'ArrowRight');
+        assert(await hasFocus(target), `the keyboard never reached it: ${await focusName(reach)}`);
+        await pressKey(reach, 'Enter');
+      },
+      // The page's own keys.
+      shortcut: async (_: Locator, key: string) => {
+        await reach.locator('[data-pages-view]').focus();
+        await pressKey(reach, key);
+      },
+    };
+    for (const width of [1400, 390, 320]) {
+      await reach.setViewportSize({ width, height: 800 });
+      for (const [how, use] of Object.entries(activate)) {
+        await step(`the docs and the planner's pane by ${how} at ${width}px`, async () => {
+          await reach.goto(`${url}/epics/4`);
+          await goToPane.waitFor();
+          await settled(reach);
+          const names = await reached.locator('[data-epic-actions]').getByRole('button').allInnerTexts();
+          assert(!names.some((name) => /^(Docs|Planner)$/.test(name.trim())), `${names}`);
+          await use(docsTab, '2');
+          await reached.getByRole('tab', { name: /^Docs/, selected: true }).waitFor();
+          await reached.locator('[data-epic-doc="index.md"]').waitFor();
+          await use(goToPane, 'g');
+          await reach.waitForURL(/\/s\//);
+          await activePane(plannerPane, reach);
+        });
+      }
+    }
+    await reach.close();
 
     // The docs editor's toolbar, reached from the editor by keys, has its own Esc and g, beside the list and a planner.
     await open();
@@ -2242,7 +2284,7 @@ try {
     await page.waitForURL(/\/s\//);
     await activePane(left);
     await open();
-    await page4.locator('[data-epic-actions]').getByRole('button', { name: 'Planner' }).click();
+    await page4.locator('[data-epic-planner]').getByRole('button', { name: 'Go to window' }).click();
     await page.waitForURL(/\/s\//);
     await activePane(left);
   });

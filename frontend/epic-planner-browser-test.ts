@@ -258,7 +258,7 @@ try {
     for (const route of ['/tasks', '/epics/1', 'editor']) {
       const release = await holdClose();
       if (route === 'editor') {
-        await actions.getByRole('button', { name: 'Docs', exact: true }).click();
+        await client.getByRole('tab', { name: /^Docs/ }).click();
         await client.locator('[data-epic-doc="index.md"] [data-page-action="epic-doc-open"]').click();
         await client.locator('[data-epic-editor]').waitFor();
       } else {

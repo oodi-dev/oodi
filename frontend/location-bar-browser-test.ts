@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { command, expectPageHints, focusMatches, isPagePath, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, expectPageHints, focusMatches, hasFocus, isPagePath, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import type { SessionSnapshot, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -486,9 +486,12 @@ try {
     await detail.waitFor();
     await detail.getByText(`E${epic.id} ${epic.title}`, { exact: true }).waitFor();
     const actions = detail.getByRole('group', { name: 'Epic actions' });
-    await actions.getByRole('button', { name: 'Docs', exact: true }).click();
+    await detail.getByRole('tab', { name: /^Docs/ }).click();
     const docs = detail.getByRole('tab', { name: /^Docs/, selected: true });
     await docs.waitFor();
+    // Tab from the strip enters the section.
+    await page.keyboard.press('Tab');
+    await waitForAsync(page, () => !!document.activeElement?.closest('[data-page-section="docs"]'));
     // Docs owns the section shortcut, but the header still creates an epic.
     await bar(page).getByRole('button', { name: 'New epic', exact: true }).click();
     const newEpic = page.getByRole('dialog', { name: 'New epic' });
@@ -496,9 +499,12 @@ try {
     await page.keyboard.press('Escape');
     await newEpic.waitFor({ state: 'hidden' });
     await docs.waitFor();
-    await actions.getByRole('button', { name: 'Planner', exact: true }).click();
-    const repository = detail.getByRole('textbox', { name: /Primary repository/ });
-    assert(await repository.evaluate((field) => field === document.activeElement), 'Planner focuses setup');
+    await detail.getByRole('button', { name: 'Start planner', exact: true }).click();
+    const planner = page.getByRole('dialog', { name: 'Start planner' });
+    const repository = planner.getByRole('textbox', { name: 'Primary repository' });
+    await poll(() => hasFocus(repository), { message: 'Start planner focuses setup' });
+    await page.keyboard.press('Escape');
+    await planner.waitFor({ state: 'hidden' });
     await actions.getByRole('button', { name: 'New task', exact: true }).click();
     const form = page.getByRole('dialog', { name: 'New task' });
     await form.waitFor();
@@ -583,6 +589,8 @@ try {
     await page.goto(`${url}${pathToWindow}`);
     await trail(page).locator('[data-location-crumb^="pane:"]').waitFor();
     await settled(page);
+    // The terminal takes focus once loaded, even from an open menu.
+    await page.locator('[data-pane-id] textarea[aria-label="Terminal"]:focus').waitFor();
     const task = await openMenu(page, `task:${taskId}`);
     await task.getByRole('menuitem', { name: /Open the epic/ }).waitFor();
     assert.equal(await task.locator('kbd').count(), 0);
