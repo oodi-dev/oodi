@@ -163,6 +163,7 @@ describe('cn', () => {
     expect(cn('focus-ring animate-turn', 'focus-ring-inset animate-attention')).toBe(
       'focus-ring-inset animate-attention',
     );
+    expect(cn('focus-ring-field', 'focus-ring')).toBe('focus-ring');
     expect(cn('animate-turn', 'animate-none')).toBe('animate-none');
   });
 

@@ -26,7 +26,7 @@ export const control = cva(
         md: 'min-h-control-md px-2',
         lg: 'min-h-control-lg px-2.5',
       },
-      disabled: { true: 'opacity-50', false: 'hover:veil-hover' },
+      disabled: { true: 'opacity-50', false: 'not-aria-disabled:hover:veil-hover' },
     },
     defaultVariants: { size: 'md', disabled: false },
   },

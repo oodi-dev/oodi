@@ -47,7 +47,15 @@ function Controls({ depth }: { depth: number }) {
         <Selector label="Inner letter" options={LETTERS} value={ours} onChange={(v) => (setOurs(v), setPicked(v))} />
       </Popover>
       <InfoTip label="About letters">Letters are in order.</InfoTip>
-      <ContextMenu label="Area" items={<MenuItem onClick={() => setPicked('Area')}>Pick area</MenuItem>}>
+      <ContextMenu
+        label="Area"
+        items={
+          <>
+            <MenuItem onClick={() => setPicked('Area')}>Pick area</MenuItem>
+            <MenuItem onClick={() => setOpen('oodi')}>Open oodi dialog</MenuItem>
+          </>
+        }
+      >
         <button type="button">Area</button>
       </ContextMenu>
 

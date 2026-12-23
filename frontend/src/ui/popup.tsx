@@ -173,12 +173,18 @@ export function usePopup<T extends HTMLElement = HTMLButtonElement>({
             visible && 'z-50 flex',
             'fixed inset-x-0 top-auto bottom-[calc(100dvh-var(--btm-viewport-height,100dvh))] m-0 mx-auto max-h-[calc(var(--btm-viewport-height,100dvh)*0.85)] ' +
               'w-full max-w-xl flex-col overflow-hidden rounded-t-xl bg-popover p-0 text-primary shadow-lg outline-none ' +
-              'px-[env(safe-area-inset-left,0px)] pb-[var(--btm-safe-bottom,env(safe-area-inset-bottom,0px))] ' +
+              'pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pb-[var(--btm-safe-bottom,env(safe-area-inset-bottom,0px))] ' +
+              // What a context menu puts over the page, which here is over the sheet.
+              '[&>[role=presentation][data-base-ui-inert]]:hidden ' +
               'transition-[translate,overlay] transition-discrete duration-medium ease-standard backdrop:bg-overlay ' +
               'not-open:pointer-events-none not-open:duration-fast motion-safe:not-open:translate-y-full motion-safe:starting:open:translate-y-full',
           )}
         >
-          <div className="flex shrink-0 items-center gap-2 border-b border-border py-1 ps-4 pe-2">
+          {/* As a portal in this one, a context menu doesn't hide it from screen readers. */}
+          <div
+            data-base-ui-portal=""
+            className="flex shrink-0 items-center gap-2 border-b border-border py-1 ps-4 pe-2"
+          >
             <span className="min-w-0 flex-1 truncate type-label">{label}</span>
             <IconButton icon={<X />} label="Close" tooltip={false} size="lg" onClick={() => change(false)} />
           </div>

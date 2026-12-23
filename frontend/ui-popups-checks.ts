@@ -375,19 +375,22 @@ async function onPage(page: Page, chromium: boolean) {
     for (const [menu, item, title] of [
       ['Menu', 'Open oodi dialog', 'oodi 1'],
       ['Menu', 'Confirm', 'Sure?'],
+      ['Area', 'Open oodi dialog', 'oodi 1'],
       ['Astryx menu', 'Open oodi dialog', 'oodi 1'],
     ]) {
       const trigger = button(fixture, menu);
       // With the keyboard, and in WebKit with a press, which doesn't focus a button there.
       for (const keyboard of [true, false]) {
-        if (keyboard) {
+        if (menu === 'Area') await trigger.click({ button: 'right' });
+        else if (keyboard) {
           await trigger.focus();
           await page.keyboard.press('Enter');
         } else await trigger.click();
         const pick = page.getByRole('menuitem', { name: item, exact: true });
         await pick.waitFor();
         await settled(page);
-        await pick.click();
+        if (keyboard) await pick.press('Enter');
+        else await pick.click();
         const shown = page.locator('dialog:modal').filter({ hasText: title });
         await shown.waitFor();
         await settled(page);
@@ -435,6 +438,14 @@ async function onPage(page: Page, chromium: boolean) {
     assert.equal(await tooltip.count(), 0);
     await page.mouse.move(0, 0);
     await page.keyboard.press('Escape');
+    await focused(menu, 'the menu');
+    await settled(page);
+    assert.equal(await tooltip.count(), 0);
+    // Nor by a press after keys.
+    await page.keyboard.press('Enter');
+    await inner.getByRole('menu').waitFor();
+    await page.keyboard.press('ArrowDown');
+    await inner.getByRole('menuitem', { name: 'Remove' }).click();
     await focused(menu, 'the menu');
     await settled(page);
     assert.equal(await tooltip.count(), 0);
@@ -589,6 +600,8 @@ async function onPhone(page: Page) {
   const css = (name: string, value: string) =>
     page.evaluate(([name, value]) => document.documentElement.style.setProperty(name, value), [name, value]);
   const tops = (scope: Scope) => scope.locator('dialog:modal').last();
+  // A long press comes as a right click.
+  const touch = (popup: Popup, scope: Scope) => (popup.right ? press(popup, scope) : popup.trigger(scope).tap());
 
   await step('menus and selectors open as sheets, clear of the safe area and keyboard', async () => {
     for (const path of [[], ['oodi'], ['Astryx'], ['oodi', 'oodi']]) {
@@ -599,11 +612,11 @@ async function onPhone(page: Page) {
         await scope.waitFor();
         await settled(page);
       }
-      for (const name of ['menu', 'selector', 'searchable selector']) {
+      for (const name of ['menu', 'context menu', 'selector', 'searchable selector']) {
         const what = `${name} in ${path.join(', ') || 'the page'}`;
         await css('--btm-safe-bottom', `${SAFE}px`);
-        await POPUPS[name].trigger(scope).tap();
-        const list = page.getByRole(name === 'menu' ? 'menu' : 'listbox');
+        await touch(POPUPS[name], scope);
+        const list = page.getByRole(name.endsWith('menu') ? 'menu' : 'listbox');
         await list.waitFor();
         const sheet = tops(page);
         await settled(page);
@@ -636,13 +649,19 @@ async function onPhone(page: Page) {
       await tops(page).getByRole('option', { name: 'Beta' }).tap();
       await poll(async () => (await picked(scope).textContent()) === 'Beta', { message: 'picks Beta' });
       await settled(page);
-      await POPUPS.menu.trigger(scope).tap();
-      await tops(page).getByRole('menu').waitFor();
+      await touch(POPUPS['context menu'], scope);
+      await tops(page).getByRole('menuitem', { name: 'Pick area' }).tap();
+      await poll(async () => (await picked(scope).textContent()) === 'Area', { message: 'picks Area' });
       await settled(page);
-      await page.touchscreen.tap(195, 8);
-      await closed(page.getByRole('menu'));
-      await settled(page);
-      assert.equal((await modals(page)).length, path.length, 'a tap above closes just the sheet');
+      for (const name of ['menu', 'context menu']) {
+        await touch(POPUPS[name], scope);
+        await tops(page).getByRole('menu').waitFor();
+        await settled(page);
+        await page.touchscreen.tap(195, 8);
+        await closed(page.getByRole('menu'));
+        await settled(page);
+        assert.equal((await modals(page)).length, path.length, `a tap above closes just the ${name}`);
+      }
       for (let i = path.length; i > 0; i--) {
         await page.keyboard.press('Escape');
         await settled(page);

@@ -124,7 +124,8 @@ const openers = new WeakMap<Element, Element[]>();
 
 /** What opened the popup that holds `element`, also one of Astryx's. */
 function triggerOf(element: Element): Element | null {
-  const popup = element.closest(`[${POPUP}], [popover], [role="menu"], dialog`);
+  // Not the menu in one of our popups, which isn't in `triggers`.
+  const popup = element.closest(`[${POPUP}], [popover], [role="menu"]:not([${POPUP}] > *), dialog`);
   if (!popup || popup.matches(`dialog:not([${POPUP}])`)) return null;
   const trigger = triggers.get(popup);
   if (trigger) return trigger();
@@ -200,6 +201,7 @@ if (typeof document !== 'undefined') {
       pressed = target?.closest(FOCUSABLE) ?? null;
       focusedBefore = document.activeElement;
       dismissed = null;
+      lastKey = '';
       if (!(target instanceof HTMLDialogElement)) return;
       // Not at the edge of a sheet, below its content.
       const { left, right, top: edge } = target.getBoundingClientRect();

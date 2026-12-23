@@ -404,6 +404,8 @@ try {
       for (const key of ['Enter', 'ArrowDown', 'm']) await page.keyboard.press(key);
       assert.equal(await list.filter({ visible: true }).count(), 0, state);
       assert.equal(await selector.innerText(), before, state);
+      const tint = await selector.evaluate((el) => el.matches(':hover') && getComputedStyle(el).backgroundImage);
+      assert.equal(tint, 'none', `${state}: no tint under the mouse`);
       assert(await hasFocus(selector), `${state} keeps focus`);
     }
     assert.equal(await describes(field('Branch, disabled')), 'The task runs already');
