@@ -119,6 +119,7 @@ try {
   const entries = await entry.getByRole('option').allTextContents();
   assert.deepEqual(entries.slice(0, 4), ['Colors', 'Type', 'Spacing', 'Radius']);
   assert(entries.includes('States'));
+  assert.equal(new Set(entries).size, entries.length, 'each entry needs a distinct preview');
   for (const mode of ['dark', 'light']) {
     await step(`${mode} gallery`, async () => {
       await scheme.selectOption(`oodi-default-${mode}`);

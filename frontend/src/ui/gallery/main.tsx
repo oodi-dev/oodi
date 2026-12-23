@@ -18,17 +18,20 @@ const schemes = Object.fromEntries(
   Object.entries(files).map(([path, source]) => [colorSchemeLabel(path), parseScheme(source)]),
 );
 const examples = import.meta.glob<ComponentType>('./*.gallery.tsx', { eager: true, import: 'default' });
-const components = Object.fromEntries(
-  Object.entries(examples).map(([path, component]) => [path.slice(2, -'.gallery.tsx'.length), component]),
-);
-const scales = { Colors, Type, Spacing, Radius };
+const scales = new Map(Object.entries({ Colors, Type, Spacing, Radius }));
+const components = new Map<string, ComponentType>();
+for (const [path, component] of Object.entries(examples)) {
+  const name = path.slice(2, -'.gallery.tsx'.length);
+  // A component can share a token page's name. Filenames cannot contain a slash.
+  components.set(scales.has(name) ? `Component / ${name}` : name, component);
+}
 
 function initialSelection() {
   const params = new URLSearchParams(location.search);
   const entry = params.get('entry') ?? '';
   const scheme = params.get('scheme') ?? '';
   return {
-    entry: Object.keys(scales).includes(entry) || Object.keys(components).includes(entry) ? entry : 'Colors',
+    entry: scales.has(entry) || components.has(entry) ? entry : 'Colors',
     scheme: Object.keys(schemes).includes(scheme) ? scheme : DEFAULT_COLOR_SCHEMES.dark,
     phone: params.get('phone') === '1',
   };
@@ -56,13 +59,13 @@ function Shell() {
           Entry
           <select className={select} value={entry} onChange={(event) => update({ entry: event.target.value })}>
             <optgroup label="Tokens">
-              {Object.keys(scales).map((name) => (
+              {[...scales.keys()].map((name) => (
                 <option key={name}>{name}</option>
               ))}
             </optgroup>
-            {Object.keys(components).length > 0 && (
+            {components.size > 0 && (
               <optgroup label="Components">
-                {Object.keys(components).map((name) => (
+                {[...components.keys()].map((name) => (
                   <option key={name}>{name}</option>
                 ))}
               </optgroup>
@@ -123,8 +126,8 @@ function Preview({ scheme, entry, phone }: ReturnType<typeof initialSelection>) 
   }, [entry]);
 
   const tokens = tokensFor(scheme, phone);
-  const Scale = scales[entry as keyof typeof scales];
-  const Example = components[entry];
+  const Scale = scales.get(entry);
+  const Example = components.get(entry)!;
   return (
     <main key={entry} className="mx-auto flex max-w-5xl flex-col gap-5 p-4 sm:p-8">
       <Theme scheme={scheme} tokens={tokens} />
