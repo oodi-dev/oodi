@@ -185,6 +185,7 @@ try {
     await command(page, { type: 'create_session', name: 'delta' });
     const delta = (await named('delta'))!;
     await go('/s/delta');
+    await terminal(page).waitFor();
     await openAction(page, 'Kill', 'keyboard');
     const confirm = page.getByRole('alertdialog', { name: 'Kill session "delta"?' });
     await confirm.waitFor();
@@ -211,6 +212,7 @@ try {
   await step('All sessions keeps the current one in twelve and starts Go to with s and a space', async () => {
     for (let i = 1; i <= 13; i++) await command(page, { type: 'create_session', name: 'test' + i });
     await go('/s/test13');
+    await terminal(page).waitFor();
     await trigger(page).click();
     const rows = page.getByRole('menuitemradio');
     await rows.first().waitFor();
@@ -226,10 +228,13 @@ try {
     await input.fill('s test12');
     await dialog.locator(`[data-go-to-row="session:${(await named('test12'))!.id}"]`).click();
     await page.waitForURL(/\/s\/test12\/w\//);
+    await terminal(page).waitFor();
     await nav.getByRole('button', { name: 'Go to', exact: true }).click();
     await input.waitFor();
     assert.equal(await input.inputValue(), '');
     await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await terminal(page).waitFor();
   });
   for (const method of ['keyboard', 'tap'] as const) {
     await step(`session menu prompts by ${method}`, async () => {

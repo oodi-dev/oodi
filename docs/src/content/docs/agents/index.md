@@ -379,9 +379,13 @@ opens **Go to** with `s` and a space already entered. Type part of a session
 or window name to narrow the results. From a task or workspace window, or
 on a phone, open **Go to** directly.
 
-**New session** opens the same prompt as `<prefix> + C`. **Rename** and
-**Kill** apply to the session named in the location bar. Killing a session
-closes all its windows and panes and stops their programs. oodi asks first.
+In the session menu, **New session** opens the same prompt as `<prefix> + C`.
+**Rename** and **Kill** apply to the session named in the location bar.
+On a phone or in a task or workspace window, open **Commands** in the side
+nav to create a session or rename or kill your current session.
+
+Killing a session closes all its windows and panes and stops their programs.
+oodi asks first.
 You can't kill the last session or rename a system session.
 
 ### Live agents

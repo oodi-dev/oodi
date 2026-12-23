@@ -157,7 +157,7 @@ test('a level lists every place, past the search limit', () => {
   // Up from ses59's window: every session, ses59 among them.
   const up = parentScope(bigLadder, { kind: 'window', id: 'w-59' })!;
   expect(up.select).toEqual({ kind: 'session', id: 's-59' });
-  expect(parentScope(createLadder(big), up.select)).toBeNull();
+  expect(parentScope(bigLadder, up.select)).toEqual(up);
   const level = goToList(bigLadder, bigData, [], up.scope, '').results.map((r) => r.entry.id);
   expect(level).toHaveLength(60);
   expect(level).toContain('session:s-59');
@@ -360,6 +360,13 @@ describe('levels', () => {
       scope: { top: { kind: 'session', id: 's-oodi' } },
       select: { kind: 'session', id: 's-oodi' },
     });
+    const sandbox = { kind: 'session', id: 's-sandbox' } as const;
+    const sessions = parentScope(ladder, sandbox)!;
+    expect(sessions).toEqual({ scope: { top: sandbox }, select: sandbox });
+    const level = list('', sessions.scope);
+    expect(level.heading).toBe('Sessions');
+    expect(level.results.map((r) => r.entry.id)).toEqual(['session:s-oodi', 'session:s-sandbox', 'session:s-docs']);
+    expect(parentScope(ladder, { kind: 'session', id: 'gone' })).toBeNull();
   });
 });
 

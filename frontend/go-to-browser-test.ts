@@ -478,6 +478,11 @@ try {
     assert.deepEqual(await heading(), ['Recent']);
     await type('s charlie');
     await expectSelected(`session:${sessions.id}`);
+    await page.keyboard.press('Shift+Tab');
+    await expectSelected(`session:${sessions.id}`);
+    assert.equal(await input.inputValue(), '');
+    assert.deepEqual(await heading(), ['Sessions']);
+    assert((await rows()).includes(`session:${bravo.id}`));
     await page.keyboard.press('Tab');
     await expectSelected(`window:${win.id}`);
     assert.deepEqual(await heading(), ['charlie']);

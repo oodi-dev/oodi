@@ -436,9 +436,9 @@ export function childScope(ladder: Ladder, place: Place): GoToScope {
 /** Where Shift+Tab goes from a result: the level of its parent, with the parent to select. */
 export function parentScope(ladder: Ladder, place: Place): { scope: GoToScope; select: Place } | null {
   const up = ladder.parent(place);
-  if (!up) return null;
+  if (!up && !ladder.step(place)) return null;
   // A first step goes to its kind's first steps.
-  if (!('step' in up)) return { scope: { top: place }, select: place };
+  if (!up || !('step' in up)) return { scope: { top: place }, select: place };
   const parent = up.step.place;
   const above = ladder.parent(parent);
   if (above && 'step' in above) return { scope: { children: above.step.place }, select: parent };
