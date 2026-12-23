@@ -1474,17 +1474,13 @@ try {
   checkFills(chatGeometry, 'chat');
   const { messages, box: chatBox } = chatGeometry;
   assert(messages! >= chatBox.height / 2, `the chat's messages get ${messages}px of ${chatBox.height}px`);
-  // The iOS keyboard shrinks the visual viewport in steps, and the agent with it. Returns the longest step's ms.
+  // The iOS keyboard shrinks the visual viewport in steps, and the agent with it.
   const keyboardSteps = (heights: number[]) =>
     page.evaluate(async (heights) => {
-      let longest = 0;
       for (const height of heights) {
-        const startedAt = performance.now();
         document.documentElement.style.setProperty('--btm-viewport-height', `${height}px`);
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        longest = Math.max(longest, performance.now() - startedAt);
       }
-      return longest;
     }, heights);
   // What shows as is, without scrolling.
   const agentShown = (pane: string) =>
@@ -1547,25 +1543,36 @@ try {
   const terminal = page.locator(`[data-task-agent="${terminalAgent}"] [data-pane-terminal]`);
   await terminal.tap();
   await waitForAsync(page, (pane) => !!document.activeElement?.closest(`[data-task-agent="${pane}"]`), terminalAgent);
-  for (let attempt = 1; ; attempt++) {
-    const reportedBefore = resizes.get(terminalAgent)?.length ?? 0;
-    const longest = await keyboardSteps([600, 550, 500, 450]);
-    await waitForAsync(page, async ({ pane, rows }) => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      return useStore.getState().terminals.get(pane).rows < rows;
-    }, { pane: terminalAgent, rows: tallRows });
-    await settled(page);
-    const reported = resizes.get(terminalAgent)!.slice(reportedBefore);
-    if (reported.length === 1) break;
-    // It fits 150ms after a step, so between steps too if a busy machine takes that long. Then step again.
-    assert(longest >= 100 && attempt < 5, `resizes: ${reported}, with steps of up to ${longest}ms`);
-    await keyboardSteps([fit.viewport]);
-    await waitForAsync(page, async ({ pane, rows }) => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      return useStore.getState().terminals.get(pane).rows === rows;
-    }, { pane: terminalAgent, rows: tallRows });
-    await settled(page);
-  }
+  const reportedBefore = resizes.get(terminalAgent)?.length ?? 0;
+  // It fits 150ms after the last step. A busy machine can take longer between steps, so timers wait for them all.
+  const release = await page.evaluateHandle(() => {
+    const { setTimeout: start, clearTimeout: stop } = window;
+    const held = new Map<number, () => number>();
+    const started = new Map<number, number>();
+    let last = 0;
+    window.setTimeout = ((run: () => void, ms = 0, ...args: []) => {
+      if (ms < 100) return start(run, ms, ...args);
+      const id = --last;
+      held.set(id, () => start(run, ms, ...args));
+      return id;
+    }) as typeof window.setTimeout;
+    window.clearTimeout = (id) => {
+      if (!held.delete(id as number)) stop(started.get(id as number) ?? id);
+    };
+    return () => {
+      window.setTimeout = start;
+      for (const [id, begin] of held) started.set(id, begin());
+      held.clear();
+    };
+  });
+  await keyboardSteps([600, 550, 500, 450]);
+  await release.evaluate((run) => run());
+  await waitForAsync(page, async ({ pane, rows }) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().terminals.get(pane).rows < rows;
+  }, { pane: terminalAgent, rows: tallRows });
+  await settled(page);
+  assert.equal(resizes.get(terminalAgent)!.slice(reportedBefore).length, 1, `resizes: ${resizes.get(terminalAgent)}`);
   const terminalShown = await agentShown(terminalAgent);
   assert(terminalShown.box.bottom <= terminalShown.area.bottom + 1, `the terminal's bottom is cut off: ${JSON.stringify(terminalShown)}`);
   await keyboardSteps([fit.viewport]);
