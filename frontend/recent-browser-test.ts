@@ -204,19 +204,27 @@ try {
     await expectRows([paneKey, firstPane, devWindow, bravo], paneKey);
   });
 
-  await step('pages record epics, tasks, workspaces, and sessions; a workspace’s window is the workspace', async () => {
+  const openSession = async (name: string, id: string) => {
+    await nav.getByRole('button', { name: 'Go to', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Go to', exact: true });
+    await dialog.getByRole('combobox').fill(`s ${name}`);
+    await dialog.locator(`[data-go-to-row="session:${id}"]`).click();
+    await terminalShows(`/s/${name}/`);
+  };
+
+  await step('pages record epics, tasks and workspaces, Go to records sessions', async () => {
     const bravo = await session('bravo');
     const sessionKey = `session:${bravo.id}`;
     for (const [route, key] of [
       [`/epics/${epic}`, `epic:${epic}`],
       [`/tasks/${task}`, `task:${task}`],
       [`/workspaces/${ws}`, `workspace:${ws}`],
-      ['/sessions/bravo', sessionKey],
     ]) {
       await page.goto(`${url}${route}`);
       await page.locator('[data-pages-view]').waitFor();
       await poll(async () => (await storedFirst()) === key, { message: `${route} is not recorded` });
     }
+    await openSession('bravo', bravo.id);
     assert.deepEqual((await rows()).slice(0, 4), [sessionKey, `workspace:${ws}`, `task:${task}`, `epic:${epic}`]);
     assert.deepEqual(await selected(), [sessionKey]);
     // Sessions say what they are. Epics and tasks end their names with their state.
@@ -320,13 +328,9 @@ try {
     assert.match((await row(`pane:${otherPane}`).getAttribute('aria-label'))!, new RegExp(`^:a-long-window-name\\.${index} alpha`));
   });
 
-  await step('opening a session, from its card or Go to, records the session, not its window', async () => {
+  await step('opening a session, from Recent or Go to, records the session, not its window', async () => {
     await expanded(true);
-    await page.goto(`${url}/sessions`);
-    await page.locator('[data-pages-view]').waitFor();
-    // The card's name, not one of its windows.
-    await page.locator(`[data-session-card="${alpha.id}"] .btm-mono`).first().click();
-    await page.waitForURL(/\/s\/alpha\/w\//);
+    await openSession('alpha', alpha.id);
     const alphaKey = `session:${alpha.id}`;
     await poll(async () => (await storedFirst()) === alphaKey, { message: 'the session is not recorded' });
     // Long past the delay, its window's visit stays the session's.
@@ -334,6 +338,14 @@ try {
     assert.equal(await storedFirst(), alphaKey);
     assert(!(await stored()).slice(0, 2).includes(devWindow), String(await stored()));
     assert.deepEqual(await selected(), [alphaKey]);
+
+    await nav.locator('[data-nav-page="usage"]').click();
+    await page.waitForURL('**/usage');
+    await nav.locator('[data-nav-page="sessions"]').click();
+    await terminalShows('/s/alpha/');
+    await poll(async () => (await storedFirst()) === devWindow, { message: 'Sessions should record the window' });
+    await row(alphaKey).click();
+    await poll(async () => (await storedFirst()) === alphaKey, { message: 'Recent should record the session' });
 
     // Go to's session result.
     const proj = await session('proj');

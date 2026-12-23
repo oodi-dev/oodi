@@ -20,21 +20,13 @@ import { smoothScrollBy } from '../lib/smoothScroll';
 import { cycleTabs, enterTabPanel } from '../lib/tabKeys';
 
 /** The page actions. */
-const PAGE_ACTIONS = [
-  'page-needs-you',
-  'page-epics',
-  'page-tasks',
-  'page-workspaces',
-  'page-sessions',
-  'page-live',
-  'page-usage',
-];
+const PAGE_ACTIONS = ['page-needs-you', 'page-epics', 'page-tasks', 'page-workspaces', 'page-live', 'page-usage'];
 
 /** Ordered keybinding-help sections, each matching a set of action names. */
 export const KEY_SECTIONS: { title: string; actions: string[] }[] = [
   {
     title: 'Navigation',
-    actions: ['toggle-page', 'return-to-window', 'parent', 'location-menu', ...PAGE_ACTIONS],
+    actions: ['toggle-page', 'return-to-window', 'page-sessions', 'parent', 'location-menu', ...PAGE_ACTIONS],
   },
   {
     title: 'Create',

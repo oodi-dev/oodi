@@ -376,7 +376,7 @@ try {
   // Esc gives the keyboard back to the view, whose Tab hint changes the page.
   await page.keyboard.press('Escape');
   await settled(page);
-  for (const next of ['needs-you', 'epics', 'tasks', 'workspaces', 'sessions', 'live', 'usage']) {
+  for (const next of ['needs-you', 'epics', 'tasks', 'workspaces', 'live', 'usage']) {
     await page.locator('[data-page-hints]').getByText('next page', { exact: true }).click();
     assert.equal(await selectedView(), next);
   }

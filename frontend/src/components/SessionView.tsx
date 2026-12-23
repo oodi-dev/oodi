@@ -1,5 +1,6 @@
 import { useNavigate, useParams } from 'react-router-dom';
 import { useEffect, useRef } from 'react';
+import { sessionPath } from '../lib/views';
 import { useStore } from '../state/store';
 import { ClientMessage } from '../protocol/messages';
 
@@ -29,12 +30,15 @@ export function SessionView({ send }: Props) {
   const decodedSessionName = sessionName ?? ''; // useParams already decodes the route segment
   const session = allSessions.find((s) => s.name === decodedSessionName);
 
-  // If the session was killed, / redirects to another one.
+  // Follow the server's name on rename. A killed session leaves the route.
+  const shown = useRef(session);
   useEffect(() => {
-    if (allSessions.length > 0 && !session) {
-      navigate('/', { replace: true });
+    if (session) shown.current = session;
+    else if (allSessions.length) {
+      const renamed = shown.current?.name === decodedSessionName && allSessions.find((s) => s.id === shown.current?.id);
+      navigate(renamed ? sessionPath(renamed) : '/', { replace: true });
     }
-  }, [session, allSessions.length, navigate]);
+  }, [session, decodedSessionName, allSessions, navigate]);
 
   // On first mount with a windowName param, switch to that window if it isn't active.
   const initialWindowSwitchDone = useRef(false);

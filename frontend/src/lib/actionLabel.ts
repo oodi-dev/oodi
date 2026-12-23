@@ -12,7 +12,6 @@ const PAGE_LABELS: Record<string, string> = {
   'page-epics': 'Epics page',
   'page-tasks': 'Tasks page',
   'page-workspaces': 'Workspaces page',
-  'page-sessions': 'Sessions page',
   'page-live': 'Live agents page',
   'page-usage': 'Usage page',
 };
@@ -20,6 +19,7 @@ const PAGE_LABELS: Record<string, string> = {
 /** Navigation between pages, windows, and the ladder. */
 const NAVIGATION_LABELS: Record<string, string> = {
   'toggle-page': 'Toggle last page and window',
+  'page-sessions': 'Sessions (last window)',
   parent: 'Up a level',
   'location-menu': 'Location menu for last step',
 };

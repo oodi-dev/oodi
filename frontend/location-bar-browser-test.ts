@@ -252,8 +252,13 @@ try {
     assert(items.some((text) => text.includes('alpha')), items.join('|'));
     assert.equal(await menu.getByRole('menuitemradio', { checked: true }).innerText().then((t) => t.split('\n')[0]), 'alpha');
     await menu.getByRole('menuitem', { name: /All sessions/ }).click();
-    await page.waitForURL(/\/sessions\/alpha$/);
-    await expectCrumbs(page, ['Sessions']);
+    const goTo = page.getByRole('dialog', { name: 'Go to' });
+    const input = goTo.getByRole('combobox');
+    await input.waitFor();
+    assert.equal(await input.inputValue(), 's ');
+    await goTo.locator(`[data-go-to-row="session:${alpha.id}"]`).waitFor();
+    await page.keyboard.press('Escape');
+    await goTo.waitFor({ state: 'hidden' });
   });
 
   await step("the pane's menu lists the window's panes; prefix > opens it, and picking one selects it", async () => {
@@ -271,7 +276,7 @@ try {
     await menu.getByRole('group', { name: ':dev · panes' }).first().waitFor();
     assert.equal(await menu.getByRole('menuitemradio').count(), 2);
     await shot(page, 'pane-menu');
-    await menu.getByRole('menuitem', { name: /All sessions/ }).locator('kbd').last().waitFor();
+    assert.equal(await menu.getByText('Up a level').count(), 0);
     await page.locator('[role="menu"]:focus-within').waitFor();
     await prefix(page, '>');
     await settled(page);
@@ -281,11 +286,12 @@ try {
     assert.match(new URL(page.url()).pathname, /^\/s\/alpha\/w\/dev$/);
   });
 
-  await step('up a level from a plain window: its session on the Sessions page', async () => {
+  await step('parent stays in a plain window', async () => {
     await page.locator('[data-pane-id]').first().click();
     await prefix(page, 'Backspace');
-    await page.waitForURL(/\/sessions\/alpha$/);
-    await expectCrumbs(page, ['Sessions']);
+    await settled(page);
+    assert.equal(new URL(page.url()).pathname, '/s/alpha/w/dev');
+    await expectCrumbs(page, ['alpha', '[tabs]', '.0']);
   });
 
   let ws!: Workspace;
@@ -306,6 +312,9 @@ try {
     const win = proj.windows.find((w) => w.id === ws.window_id)!;
     await page.goto(`${url}/s/${proj.name}/w/${win.name}`);
     await expectCrumbs(page, [`W${ws.id}${workspaceTitle} ${proj.name}:${win.name}`, '.0']);
+    await page.locator('[data-nav-page="sessions"][aria-current="page"]').click();
+    await settled(page);
+    assert.equal(new URL(page.url()).pathname, `/s/${proj.name}/w/${win.name}`);
     await shot(page, 'workspace');
   });
 
@@ -497,8 +506,14 @@ try {
     await newEpic.waitFor({ state: 'hidden' });
     await docs.waitFor();
     await actions.getByRole('button', { name: 'Planner', exact: true }).click();
-    const repository = detail.getByRole('textbox', { name: /Primary repository/ });
-    assert(await repository.evaluate((field) => field === document.activeElement), 'Planner focuses setup');
+    const start = detail.getByRole('button', { name: 'Start planner', exact: true });
+    assert(await start.evaluate((button) => button === document.activeElement), 'Planner focuses setup');
+    await page.keyboard.press('Enter');
+    const setup = page.getByRole('dialog', { name: 'Start planner' });
+    const repository = setup.getByRole('textbox', { name: 'Primary repository' });
+    await poll(() => repository.evaluate((field) => field === document.activeElement));
+    await page.keyboard.press('Escape');
+    await setup.waitFor({ state: 'hidden' });
     await actions.getByRole('button', { name: 'New task', exact: true }).click();
     const form = page.getByRole('dialog', { name: 'New task' });
     await form.waitFor();
@@ -560,9 +575,9 @@ try {
     await page.locator('[data-btm-toast]').getByText('No location menu here').waitFor();
     assert(await focused.evaluate((el) => el === document.activeElement));
     await prefix(page, 'Backspace');
-    await page.waitForURL(/\/sessions\/alpha$/);
-    await page.getByRole('button', { name: 'Menu', exact: true }).waitFor();
-    await page.goto(`${url}/s/alpha/w/dev`);
+    await settled(page);
+    assert.equal(new URL(page.url()).pathname, '/s/alpha/w/dev');
+    assert(await focused.evaluate((el) => el === document.activeElement));
     await page.setViewportSize({ width: 800, height: 800 });
     await bar(page).waitFor();
     await shot(page, 'medium');
@@ -583,6 +598,9 @@ try {
     await page.goto(`${url}${pathToWindow}`);
     await trail(page).locator('[data-location-crumb^="pane:"]').waitFor();
     await settled(page);
+    await page.locator('[data-nav-page="sessions"][aria-current="page"]').click();
+    await settled(page);
+    assert.equal(new URL(page.url()).pathname, pathToWindow);
     const task = await openMenu(page, `task:${taskId}`);
     await task.getByRole('menuitem', { name: /Open the epic/ }).waitFor();
     assert.equal(await task.locator('kbd').count(), 0);

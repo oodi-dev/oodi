@@ -24,7 +24,7 @@ import { ConfigErrorDialog } from './ConfigErrorBanner';
 import { useStore } from '../state/store';
 import type { ClientMessage } from '../protocol/messages';
 import { PROMPT_TITLES } from '../state/types';
-import type { ClientConfig, Command, KeyView, NewSessionSandbox, Runtime } from '../state/types';
+import type { ClientConfig, Command, KeyView, NewSessionSandbox, Runtime, SessionState } from '../state/types';
 import { getPrefix, getVscodeKeys } from '../state/configDefaults';
 import { KeyHint } from './KeyHint';
 import { actionLabel, capitalize } from '../lib/actionLabel';
@@ -167,10 +167,30 @@ function CommandHints({ pressHint }: { pressHint: (keys: string) => void }) {
   );
 }
 
+function killConfirmation(session: SessionState, send: Props['send']) {
+  const count = (n: number, noun: string) => (n === 1 ? noun : `${n} ${noun}s`);
+  const windows = count(session.windows.length, 'window');
+  const panes = count(session.windows.flatMap((win) => win.panes).length, 'pane');
+  return {
+    title: `Kill session "${session.name}"?`,
+    description: `Its ${windows} and ${panes} close, and anything running in them stops.`,
+    actionLabel: 'Kill session',
+    onConfirm: () => send({ type: 'kill_session', id: session.id }),
+  };
+}
+
 export function Overlay({ sessionId, send, config }: Props) {
   const alertWidth = useAlertWidth();
   const overlay = useStore((state) => state.overlay);
   const setOverlay = useStore((state) => state.setOverlay);
+  const targetId = overlay?.mode === 'kill-session' || overlay?.mode === 'prompt' ? overlay.targetSessionId : null;
+  const targetSession = useStore((state) => {
+    if (!targetId || (overlay?.mode === 'kill-session' && state.allSessions.length <= 1)) return null;
+    return state.getSession(targetId);
+  });
+  useEffect(() => {
+    if (targetId && !targetSession) setOverlay(null);
+  }, [targetId, targetSession, setOverlay]);
   const navigate = useNavigate();
   const view: KeyView = isPagePath(useLocation().pathname) ? 'pages' : 'windows';
   const [pickerIndex, setPickerIndex] = useState(0);
@@ -222,14 +242,15 @@ export function Overlay({ sessionId, send, config }: Props) {
       pickerRef.current?.querySelector<HTMLElement>(selected)?.focus();
     }
   }, [pickerIndex, overlay?.mode, config]);
-  if (!overlay) return null;
+  if (!overlay || (targetId && !targetSession)) return null;
   const close = () => setOverlay(overlay.mode === 'confirm' ? (overlay.returnTo ?? null) : null);
   const changeOpen = (open: boolean) => {
     if (!open) close();
   };
   if (overlay.mode === 'info') return <InfoDialog initialTab={overlay.tab} onClose={close} />;
   if (overlay.mode === 'config-error') return <ConfigErrorDialog onClose={close} />;
-  if (overlay.mode === 'confirm')
+  if (overlay.mode === 'confirm' || overlay.mode === 'kill-session') {
+    const confirmation = overlay.mode === 'confirm' ? overlay : killConfirmation(targetSession!, send);
     return (
       <AlertDialog
         isOpen
@@ -237,17 +258,17 @@ export function Overlay({ sessionId, send, config }: Props) {
         width={alertWidth}
         // Titles name windows, sessions, and branches.
         className="[overflow-wrap:anywhere]"
-        title={overlay.title}
-        description={overlay.description}
-        actionLabel={overlay.actionLabel}
+        title={confirmation.title}
+        description={confirmation.description}
+        actionLabel={confirmation.actionLabel}
         onAction={() => {
-          overlay.onConfirm();
+          confirmation.onConfirm();
           close();
         }}
         onKeyDown={(event) => {
           if (event.key === 'y') {
             event.preventDefault();
-            overlay.onConfirm();
+            confirmation.onConfirm();
             close();
           }
           if (event.key === 'n') {
@@ -258,6 +279,7 @@ export function Overlay({ sessionId, send, config }: Props) {
         }}
       />
     );
+  }
   if (overlay.mode === 'command')
     return (
       <CommandPalette
@@ -377,12 +399,7 @@ export function Overlay({ sessionId, send, config }: Props) {
         if (name && overlay.targetPaneId)
           send({ type: 'create_worktree', pane_id: overlay.targetPaneId, branch: name });
       } else if (name && overlay.action === 'rename-window') send({ type: 'rename_window', session_id: target, name });
-      else if (name) {
-        send({ type: 'rename_session', session_id: target, name });
-        // Only the shown session's route follows; a page (Sessions) stays.
-        if (target === sessionId && !isPagePath(window.location.pathname))
-          navigate(`/s/${encodeURIComponent(name)}`, { replace: true });
-      }
+      else if (name) send({ type: 'rename_session', session_id: target, name });
       close();
     };
     // Closing refocuses the pane before Enter's default action,

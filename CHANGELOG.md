@@ -8,6 +8,13 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- **Sessions** returns to this tab's last window. Use the session menu in
+  the location bar to create, rename, or kill a session, or **Go to** to
+  find one. The side nav groups dialogs, pages, Sessions, and Recent
+  ([T420](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A420-session-navigation)).
+
 ## [0.0.262] - 2026-12-23
 
 ### Added

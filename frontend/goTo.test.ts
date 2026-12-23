@@ -157,6 +157,7 @@ test('a level lists every place, past the search limit', () => {
   // Up from ses59's window: every session, ses59 among them.
   const up = parentScope(bigLadder, { kind: 'window', id: 'w-59' })!;
   expect(up.select).toEqual({ kind: 'session', id: 's-59' });
+  expect(parentScope(createLadder(big), up.select)).toBeNull();
   const level = goToList(bigLadder, bigData, [], up.scope, '').results.map((r) => r.entry.id);
   expect(level).toHaveLength(60);
   expect(level).toContain('session:s-59');
@@ -370,7 +371,7 @@ test('the URL names the place to select on opening', () => {
   expect(placeOfPath('/s/sandbox', sessions)).toEqual({ kind: 'window', id: 'w-nav' });
   expect(placeOfPath('/s/gone', sessions)).toBeNull();
   expect(placeOfPath('/usage', sessions)).toBeNull();
-  expect(placeOfPath('/sessions/oodi', sessions)).toEqual({ kind: 'session', id: 's-oodi' });
+  expect(placeOfPath('/sessions/oodi', sessions)).toBeNull();
   expect(placeOfPath('/sessions/gone', sessions)).toBeNull();
   expect(placeOfPath('/agents/tasks/264', sessions)).toBeNull();
 });

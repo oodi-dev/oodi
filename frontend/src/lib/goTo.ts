@@ -397,16 +397,18 @@ export function goToList(
   const kindName = kind ? KIND_NAMES[kind] : null;
   if (scope) {
     const place = 'children' in scope ? scope.children : scope.top;
-    const places =
-      'children' in scope
-        ? ladder.children(place).map((s) => s.place)
-        : ladder.siblings(place).steps.map((s) => s.place);
-    const page = 'top' in scope ? ladder.siblings(place).all?.page : undefined;
-    const at = page ? null : build(place);
+    const siblings = 'top' in scope ? ladder.siblings(place) : null;
+    const places = (siblings?.steps ?? ladder.children(place)).map((s) => s.place);
+    const listTitle = siblings?.all
+      ? LIST_PAGE_TITLES[siblings.all.page]
+      : siblings && place.kind === 'session'
+        ? 'Sessions'
+        : null;
+    const at = listTitle ? null : build(place);
     // A window's title names it; a session's is its name.
     const label = at && at.step.place.kind !== 'window' ? at.kindLabel : null;
-    const name = page ? LIST_PAGE_TITLES[page] : (label ?? at?.title ?? '');
-    const heading = page ? LIST_PAGE_TITLES[page] : at ? [label, at.title].filter(Boolean).join(' ') : null;
+    const name = listTitle ?? label ?? at?.title ?? '';
+    const heading = listTitle ?? (at ? [label, at.title].filter(Boolean).join(' ') : null);
     return {
       heading,
       results: rank(narrow(places), text),
@@ -466,8 +468,7 @@ export function placeOfPath(pathname: string, sessions: SessionSnapshot[]): Plac
     if (route.taskId != null) return { kind: 'task', id: route.taskId };
     if (route.epicId != null) return { kind: 'epic', id: route.epicId };
     if (route.workspaceId != null) return { kind: 'workspace', id: route.workspaceId };
-    const session = route.sessionName != null && sessions.find((s) => s.name === route.sessionName);
-    return session ? { kind: 'session', id: session.id } : null;
+    return null;
   }
   const match = /^\/s\/([^/]+)(?:\/w\/([^/]+))?/.exec(pathname);
   if (!match) return null;

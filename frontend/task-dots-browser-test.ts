@@ -63,11 +63,19 @@ async function expectCount(page: Page, pair: string, breakdown = '') {
   const name = `Tasks, ${started} started, ${total} unfinished${breakdown ? ', ' + breakdown : ''}`;
   const item = page.getByRole('link', { name, exact: true });
   await item.waitFor({ timeout: 60_000 });
-  assert.equal(await item.locator(count).textContent(), pair);
+  if (await page.locator('nav.btm-side-nav-collapsed').count()) assert.equal(await item.locator(count).count(), 0);
+  else assert.equal(await item.locator(count).textContent(), pair);
 }
 
 async function checkLayout(page: Page, rail: boolean) {
   await page.evaluate(() => document.fonts.ready.then(() => true));
+  if (rail) {
+    const tasks = await page.locator(link).boundingBox();
+    const epics = await page.locator('[data-nav-page="epics"]').boundingBox();
+    assert(tasks && epics && tasks.height === epics.height);
+    assert.equal(await page.locator(count).count(), 0);
+    return;
+  }
   const layout = await page.locator(link).evaluate((item, selector) => {
     const label = item.querySelector<HTMLElement>(selector)!;
     const pair = label.getBoundingClientRect();
@@ -86,13 +94,12 @@ async function checkLayout(page: Page, rail: boolean) {
       clear: hit(pair.left + 1) && hit(pair.right - 1),
       scrollWidth: label.scrollWidth,
       clientWidth: label.clientWidth,
-      below: pair.top >= icon.bottom && Math.abs(pair.left + pair.width / 2 - icon.left - icon.width / 2) < 1,
       beside: pair.left > icon.right && pair.top < icon.bottom && pair.bottom > icon.top,
     };
   }, count);
-  if (!rail) assert.equal(layout.fontSize, layout.epicsFontSize, 'Tasks and Epics use the same count size');
+  assert.equal(layout.fontSize, layout.epicsFontSize, 'Tasks and Epics use the same count size');
   assert(layout.scrollWidth <= layout.clientWidth, JSON.stringify(layout));
-  assert(layout.inside && layout.clear && (rail ? layout.below : layout.beside), JSON.stringify(layout));
+  assert(layout.inside && layout.clear && layout.beside, JSON.stringify(layout));
   assert(layout.height <= layout.lineHeight, 'double digits fit on one line');
 }
 
@@ -143,7 +150,7 @@ try {
   assert.equal(await page.locator(needsYou).innerText(), '1');
   assert((await page.locator(`${needsYou} > *`).boundingBox())!.width > 0, 'the badge shows its count');
   assert.equal(await page.locator('a[data-nav-page="needs-you"]').getAttribute('aria-label'), 'Needs you, 1');
-  // The rail's badge stays within the item, clear of Go to above.
+  // The rail's badge stays within the item, clear of Commands above.
   const badge = (await page.locator(needsYou).boundingBox())!;
   const needsYouItem = (await page.locator('a[data-nav-page="needs-you"]').boundingBox())!;
   assert(badge.y >= needsYouItem.y - 0.5, `the badge pokes ${needsYouItem.y - badge.y}px above the item`);
@@ -186,7 +193,7 @@ try {
   assert.equal(box.height, badge.height);
   assert(await double.locator('> span').evaluate((label) => label.scrollWidth <= label.clientWidth), 'both digits fit');
   await expectCount(page, '10/10', '10 in review');
-  assert(box.y + box.height < (await page.locator(count).boundingBox())!.y);
+  assert(box.y + box.height < (await page.locator(link).boundingBox())!.y);
   await checkLayout(page, true);
 
   await page.evaluate(() => localStorage.setItem('oodi-nav-collapsed', 'false'));

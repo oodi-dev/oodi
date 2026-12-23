@@ -68,6 +68,7 @@ export type KeyView = 'windows' | 'pages';
 export type Overlay =
   | { mode: 'info'; title: string; tab?: 'about' | 'system' | 'health' }
   | { mode: 'config-error'; title: string }
+  | { mode: 'kill-session'; targetSessionId: string }
   | {
       mode: 'prompt';
       value: string;

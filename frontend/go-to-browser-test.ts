@@ -557,7 +557,11 @@ try {
     await type('s zzzq');
     assert.deepEqual(await rows(), []);
     for (const name of ['zzzq1', 'zzzq2']) await post('sessions', { name });
-    await expectSelected(`session:${(await session('zzzq1')).id}`);
+    const first = await session('zzzq1');
+    await expectSelected(`session:${first.id}`);
+    await remove(`sessions/${first.id}`);
+    await expectSelected(`session:${(await session('zzzq2')).id}`);
+    assert(await dialog.getByRole('combobox').evaluate((input) => input === document.activeElement));
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
   });

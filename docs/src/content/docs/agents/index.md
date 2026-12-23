@@ -165,33 +165,28 @@ it.
 ## Side nav and pages
 
 The side nav on the left is the same wherever you are, in a window or on a
-page. It lists:
+page. **Go to** finds any epic, task, workspace, session, window, or pane
+(`<prefix> + s`). **Commands** opens your [command palette](../configuration/commands.md).
+Below them are the pages, then [Sessions](#sessions) and **Recent**, the
+seven places you visited last.
 
-- **Go to**, to find any epic, task, workspace, session, window, or pane
-  (`<prefix> + s`).
-- The pages below, each but Usage with a count. **Needs you**'s is amber.
-- **Commands**, your [commands](../configuration/commands.md).
-- **Recent**: the seven places you were last, at every level, with the
-  one you're at selected.
-
-Sessions aren't listed in the nav: they're on the [Sessions](#sessions)
-page, in **Go to**, and in **Recent**. A window keeps its address,
-`/s/<session>/w/<window>`, and selects no page in the nav. `<prefix> + a` goes from a window to the page
-you showed last and back, to the same session and window. Terminals keep
-running while a page is shown.
+**Sessions** shows the session count and takes you back to the active
+window of the last session you used in this tab. It stays selected in
+every window, including a task's or workspace's window. A window keeps its
+address, `/s/<session>/w/<window>`. Use `<prefix> + a` to switch between
+your last page and window. Terminals keep running while a page is shown.
 
 A page takes the whole height, but for the location bar on top and a bar at
 its bottom listing the page's keys; clicking or tapping one presses it. On a
 phone or narrow screen, the **Menu** button at the top left of a page opens
 the nav, and the keys bar is one row you can scroll sideways. Collapsed, the
-nav shows the same items as icons. **Needs you** keeps its badge and
-**Tasks** keeps its count. Hover over an icon to see its page name and count.
-Open **Recent** under **Commands**
+nav shows the same items as icons. **Needs you** keeps its amber badge.
+Hover over an icon to see its name and count. Open **Recent** below **Sessions**
 to see the same list of places. Use the arrow keys and Enter to go to a
 place, or Escape to return to the button.
 
 The count beside **Tasks** shows started tasks first and all unfinished
-tasks second. On the collapsed sidebar, look under the Tasks icon.
+tasks second.
 For example, `3/12` means three tasks have started and nine are drafts.
 Tasks waiting for dependencies count as started. The tooltip and screen
 reader label break down the started tasks by stage and list blocked tasks
@@ -220,7 +215,6 @@ Each page but Usage has a count of what it holds that's still open:
 | [Epics](epics.md)          | Groups of tasks with shared docs                         | Open epics                  |
 | [Tasks](tasks.md)          | Every task, with its steps and agents                    | Started / unfinished        |
 | [Workspaces](workspaces.md) | Worktrees oodi set up for tasks, planners, and you     | Active workspaces           |
-| [Sessions](#sessions)      | Every session, with live thumbnails of its windows       | Sessions                    |
 | [Live agents](#live-agents) | Every agent, with live tiles of the ones you pick       | Agents                      |
 | [Usage](usage.md)          | Tokens, cost, and plan limits                            |                             |
 
@@ -249,9 +243,9 @@ Open a step's menu to see the other tasks in the epic, panes in the window,
 or sessions, along with their states. Pick one to go there. **Up a level**
 goes to that step's parent or list.
 
-`<prefix> + Backspace` goes up from the last step. At a page root it does
-nothing. `<prefix> + >` opens the last step's menu or shows “No location
-menu here” at a page root or when the bar is hidden. Narrow screens keep
+`<prefix> + Backspace` goes up from the last step. It does nothing at a page
+root or in a plain window, where the session is already at the top.
+`<prefix> + >` opens the last step's menu or shows “No location menu here” at a page root or when the bar is hidden. Narrow screens keep
 window tabs and tools in the status bar below the panes. On a phone, the
 dock shows the session above the active window. Tap either name to open
 the navigation drawer.
@@ -310,9 +304,8 @@ start with their numbers (`E3`, `T12`, `W7`). Windows and panes show the
 window name first (`:dev` or `:dev.1`), followed by the session name.
 A whole session is marked **session**. A task's window counts as the task, and a workspace's
 as the workspace, so a place isn't listed twice; a pane counts once you move
-to it from the pane its window opened on. A session counts when you open it
-as a whole: its card on the Sessions page, or its row in **Go to** or
-Recent. Places that are gone drop out.
+to it from the pane its window opened on. Choosing a session in **Go to**, **Recent**, or the location bar
+records the whole session. The **Sessions** link takes you back to a window. Places that are gone drop out.
 
 Each page has its own address, so back, forward, and reload work, and you
 can bookmark one:
@@ -327,8 +320,6 @@ can bookmark one:
 | `/tasks/<id>`        | One task                                |
 | `/workspaces`        | The workspace list                      |
 | `/workspaces/<id>`   | One workspace                           |
-| `/sessions`          | Sessions                                |
-| `/sessions/<name>`   | Sessions, with that session selected    |
 | `/live`              | Live agents                             |
 | `/usage`             | Usage and plan limits                   |
 
@@ -373,7 +364,6 @@ Each page lists its own:
 | Needs you and Tasks | [Tasks](tasks.md#keys), and [a task's details](tasks.md#task-details) |
 | Epics | [Epics](epics.md#keys), with an epic's page |
 | Workspaces | [Workspaces](workspaces.md#keys) |
-| Sessions | [Below](#sessions) |
 | Live agents | [Below](#live-agents) |
 | Usage | [Usage](usage.md#keys) |
 | The New dialog | [Creating tasks, epics, and workspaces](#creating-tasks-epics-and-workspaces) |
@@ -383,40 +373,16 @@ The prefix keys that go to a page or create something are in
 
 ### Sessions
 
-Each card on the Sessions page shows the session name, window count and
-when you last used it in this browser. Up to four windows have live
-previews, including the active window.
+To switch sessions in a plain window, open the session name in the location
+bar. The menu lists up to 12 sessions, including yours. **All sessions…**
+opens **Go to** with `s` and a space already entered. Type part of a session
+or window name to narrow the results. From a task or workspace window, or
+on a phone, open **Go to** directly.
 
-The button row highlights the active window. With more than four windows,
-click **+N** or press `+` to choose from the rest. The arrow keys move
-through every window in `window-sort` order, bringing the selection into
-the row.
-
-| Group                    | Sessions                                                   |
-| ------------------------ | ---------------------------------------------------------- |
-| **Yours**                | Sessions you made                                          |
-| **Tasks and workspaces** | Sessions holding a task's or workspace's window, with their numbers, such as `W12` |
-| **System**               | Sessions oodi keeps for an epic                            |
-
-Within a group, cards follow `session-sort`. Click a window or its
-thumbnail to open it, or anywhere else on the card to open the session's
-active window. **New session** in the header opens the same prompt as
-`<prefix> + C`, and each card's **⋯** menu renames or kills its session.
-oodi names a system session, so it can't be renamed, and the last session
-can't be killed.
-
-| Key | Action |
-| --- | --- |
-| `Left`/`Right`, `h`/`l` | Previous or next window, on into the next card |
-| `Up`/`Down`, `k`/`j` | The card above or below |
-| `+` | Show the windows outside the button row |
-| `Enter` | Open the selected window |
-| `n` | New session |
-| `m` | Rename the session |
-| `x` | Kill the session (asks first) |
-
-The page opens on the window you showed last. `page-sessions` in `[keys]`
-binds a key to it.
+**New session** opens the same prompt as `<prefix> + C`. **Rename** and
+**Kill** apply to the session named in the location bar. Killing a session
+closes all its windows and panes and stops their programs. oodi asks first.
+You can't kill the last session or rename a system session.
 
 ### Live agents
 
