@@ -586,6 +586,8 @@ try {
     await page.goto(`${url}${pathToWindow}`);
     await trail(page).locator('[data-location-crumb^="pane:"]').waitFor();
     await settled(page);
+    // A loaded terminal takes focus, which would leave a menu opened before that.
+    await page.locator('[data-pane-id] textarea[aria-label="Terminal"]:focus').waitFor();
     const task = await openMenu(page, `task:${taskId}`);
     await task.getByRole('menuitem', { name: /Open the epic/ }).waitFor();
     assert.equal(await task.locator('kbd').count(), 0);
