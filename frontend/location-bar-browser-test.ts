@@ -858,8 +858,21 @@ try {
     for (const expanded of [false, true]) {
       await command(page, { type: 'update_config', update: { appearance: expanded ? 'light' : 'dark' } });
       await page.evaluate((expanded) => localStorage.setItem('oodi-nav-collapsed', String(!expanded)), expanded);
-      for (const path of paths) {
-        await page.goto(`${url}${path}`);
+      for (const [i, path] of paths.entries()) {
+        // Only a load reads the nav's saved state. Other steps load these pages.
+        if (i === 0) await page.goto(`${url}${path}`);
+        else {
+          await page.evaluate(async (path) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            const state = useStore.getState();
+            const pane = (state.allSessions as SessionSnapshot[])
+              .flatMap((s) => s.windows.map((w) => ({ route: `/s/${s.name}/w/${w.name}`, pane: w.panes[0].id })))
+              .find(({ route }) => route === path)?.pane;
+            if (pane) state.navigateToPane(pane);
+            else state.navigateFn(path);
+          }, path);
+          await page.waitForURL(`${url}${path}`);
+        }
         await bar(page).waitFor();
         await page.locator(expanded ? 'nav.btm-side-nav:not(.btm-side-nav-collapsed)' : 'nav.btm-side-nav-collapsed').waitFor();
         for (const width of [768, 800, 1024, 1280, 1440]) {
