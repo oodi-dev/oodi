@@ -397,13 +397,13 @@ export function goToList(
   const kindName = kind ? KIND_NAMES[kind] : null;
   if (scope) {
     const place = 'children' in scope ? scope.children : scope.top;
-    const siblings = 'top' in scope ? ladder.siblings(place) : null;
-    const places = (siblings?.steps ?? ladder.children(place)).map((s) => s.place);
-    const listTitle = siblings?.all
-      ? LIST_PAGE_TITLES[siblings.all.page]
-      : siblings && place.kind === 'session'
-        ? 'Sessions'
-        : null;
+    // The Sessions level survives the session that opened it.
+    const sessions = 'top' in scope && place.kind === 'session';
+    const siblings = 'top' in scope && !sessions ? ladder.siblings(place) : null;
+    const places: Place[] = sessions
+      ? data.sessions.map(({ id }) => ({ kind: 'session', id }))
+      : (siblings?.steps ?? ladder.children(place)).map((s) => s.place);
+    const listTitle = sessions ? 'Sessions' : siblings?.all ? LIST_PAGE_TITLES[siblings.all.page] : null;
     const at = listTitle ? null : build(place);
     // A window's title names it; a session's is its name.
     const label = at && at.step.place.kind !== 'window' ? at.kindLabel : null;

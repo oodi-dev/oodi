@@ -608,7 +608,9 @@ keyboard the help scrolls to leave room for results, letters first.
 Tab lists the selected result's `children`, Shift+Tab its parent's level with
 the parent selected (a first step: its kind's first steps; a level without
 text lists every place, a search at most 50), and Backspace in
-the empty field goes back to every level. Enter opens the step's route,
+the empty field goes back to every level. The Sessions level uses the live
+list in `session-sort` order even if the session that opened it disappears.
+Enter opens the step's route,
 switching to its window and pane first. It has no window previews or row
 actions: the palette is 720px wide, and the field takes typing.
 

@@ -340,6 +340,16 @@ describe('levels', () => {
     expect(ws.results.map((r) => r.entry.id)).toEqual(['pane:p-264', 'pane:p-264-shell']);
   });
 
+  test('the Sessions level follows session-sort and outlives its original session', () => {
+    const scope = parentScope(ladder, { kind: 'session', id: 's-oodi' })!.scope;
+    const [oodi, sandbox, docs] = state.allSessions;
+    const sorted = goToList(ladder, { ...data, sessions: [sandbox, oodi, docs] }, [], scope, '');
+    expect(sorted.results.map((r) => r.entry.id)).toEqual(['session:s-sandbox', 'session:s-oodi', 'session:s-docs']);
+    const sessions = [sandbox, docs];
+    const after = goToList(createLadder({ ...state, allSessions: sessions }), { ...data, sessions }, [], scope, '');
+    expect(after.results.map((r) => r.entry.id)).toEqual(['session:s-sandbox', 'session:s-docs']);
+  });
+
   test("Shift+Tab goes to the parent's level, with the parent selected", () => {
     expect(parentScope(ladder, { kind: 'pane', id: 'p-264' })).toEqual({
       scope: { children: { kind: 'task', id: 264 } },

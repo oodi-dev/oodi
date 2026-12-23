@@ -565,8 +565,15 @@ try {
     const first = await session('zzzq1');
     await expectSelected(`session:${first.id}`);
     await remove(`sessions/${first.id}`);
-    await expectSelected(`session:${(await session('zzzq2')).id}`);
-    assert(await dialog.getByRole('combobox').evaluate((input) => input === document.activeElement));
+    const second = await session('zzzq2');
+    await expectSelected(`session:${second.id}`);
+    await page.keyboard.press('Shift+Tab');
+    await expectSelected(`session:${second.id}`);
+    const level = await rows();
+    const index = level.indexOf(`session:${second.id}`);
+    await remove(`sessions/${second.id}`);
+    await expectSelected(level[index + 1] ?? level[index - 1]!);
+    assert.deepEqual(await rows(), level.filter((id) => id !== `session:${second.id}`));
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
   });
