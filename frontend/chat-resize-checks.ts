@@ -599,11 +599,8 @@ export async function checkVisibleResize(
       const line = await track();
       const before = await line.evaluate((t) => t.read());
       await set(700);
-      const held = await at();
-      assert(
-        held.gap < 1 && !held.follow,
-        `${show(before)} → ${show(await line.evaluate((t) => t.read()))}\n${(await line.evaluate((t) => t.log.map((l) => JSON.stringify(l)))).join('\n')}`,
-      );
+      const held = await line.evaluate((t) => t.read());
+      assert(held.range - held.top < 1 && !held.follow, `${show(before)} → ${show(held)}`);
       // Their line fits again.
       await set(500);
       const now = await line.evaluate((t) => t.read());
@@ -772,6 +769,15 @@ export async function checkVisibleResize(
         assert(narrowed.after[0].gap < 1, `${narrowed.after[0].gap}px left once narrower`);
       }
       await chat.evaluate((el, width) => (el.style.width = width), width);
+      // Less than a pixel more text can round the list's height up, and nothing scrolls either.
+      const list = chat.locator('.astryx-chat-message-list');
+      for (const more of [0.2, 0.4, 0.6, 0.8, 1]) {
+        await list.evaluate((el, more) => (el.style.paddingBottom = `${more}px`), more);
+        await settled(page);
+        const grown = await frames({ shrink: 20 });
+        assert(grown.after[0].gap <= 1, `${grown.after[0].gap}px left after ${more}px more`);
+      }
+      await list.evaluate((el) => (el.style.paddingBottom = ''));
       // From a pane that shows everything.
       await set(await scroller.evaluate((el) => el.scrollHeight + 1000));
       assert.equal((await at()).top, 0);

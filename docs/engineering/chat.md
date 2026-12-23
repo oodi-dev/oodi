@@ -243,6 +243,8 @@ same `ResizeObserver` that keeps a reader's line:
 - The spring's last steps can be too small to show when `pin` runs. For those
   frames `pin` puts the chat back before paint. It only restores the pinned
   position, so text that arrives meanwhile still scrolls in.
+- Less than a pixel more text can round the list's height up by one, with no
+  scroll to measure it. A list within a pixel therefore counts as unchanged.
 - A width change that wraps nothing starts a spring with nowhere to go, and no
   scroll event follows. `keepUp` measures again after the next frame.
 - A position above the last one seen is a reader's queued scroll and is left

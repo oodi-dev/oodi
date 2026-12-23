@@ -193,8 +193,10 @@ export function ChatScrollButton({
       // A reader's scroll is queued.
       if (!atBottom() && lowered && !follow.clamped()) return;
       // Where it was, whether or not its scroll event has come or a clamp followed.
-      const atOldBottom = Math.max(el.scrollTop, follow.seenTop) > settledBottom - 1;
-      const idle = (atOldBottom || resting) && list.offsetWidth === listWidth && list.offsetHeight === listHeight;
+      const atOldBottom = Math.max(el.scrollTop, follow.seenTop) >= settledBottom - 1;
+      // Less than a pixel more text can round the height up without a scroll. `pin` allows for a spring that short.
+      const sameList = list.offsetWidth === listWidth && Math.abs(list.offsetHeight - listHeight) <= 1;
+      const idle = (atOldBottom || resting) && sameList;
       if (idle || prefersReducedMotion()) return pin();
       // The spring may have nowhere to go, and then no scroll event settles this size. It has ended or moved by then.
       cancelAnimationFrame(measureFrame);
