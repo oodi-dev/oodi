@@ -520,14 +520,6 @@
     box-shadow: 0 0 15px rgba(224, 138, 99, 0.8);
   }
 }
-@keyframes btm-toast-shrink {
-  from {
-    transform: scaleX(1);
-  }
-  to {
-    transform: scaleX(0);
-  }
-}
 
 /* Working badge (PaneTitleBar.tsx): a highlight sweeps across the label. */
 @media (prefers-reduced-motion: no-preference) {
@@ -959,20 +951,26 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   outline-offset: 2px;
 }
 
-/* The frame's content box already excludes the location bar and phone dock. */
+/* A popover (ToastLayer.tsx) in the top right corner. It takes no space and only its cards and buttons take presses. */
 .btm-toasts {
-  position: absolute;
-  z-index: 500;
-  inset: auto 0 0;
-  display: flex;
+  position: fixed;
+  /* ToastLayer.tsx sets `top` to that of the content area. */
+  inset: 0 0 auto;
+  width: auto;
+  height: auto;
+  margin: 0;
+  border: 0;
+  overflow: visible;
+  color: inherit;
+  background: none;
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
   padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
   pointer-events: none;
 }
-.btm-toasts:empty {
-  display: none;
+.btm-toasts:popover-open {
+  display: flex;
 }
 .btm-toast-cards {
   display: flex;
@@ -980,6 +978,8 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   gap: 8px;
   width: min(100%, 400px);
   min-width: 0;
+}
+.btm-toast-cards > [data-toast-id] {
   pointer-events: auto;
 }
 .btm-toast-cards [data-btm-toast] {
@@ -988,73 +988,4 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
 }
 .btm-toast-cards [data-btm-toast] > * {
   flex-shrink: 0;
-}
-
-/* A single row above the controls, in flow inside the active dialog. */
-.btm-toasts[data-compact] {
-  inset-block: 0 auto;
-  flex-flow: row wrap;
-  justify-content: center;
-  gap: 4px 8px;
-  align-items: center;
-  padding-block: 6px;
-}
-dialog > .btm-toasts {
-  /* A press in a gap must not reach the dialog's backdrop handler. */
-  pointer-events: auto;
-  position: relative;
-  order: -1;
-  flex: none;
-  width: 100%;
-}
-.btm-toasts[data-compact] .astryx-toast {
-  padding: 10px 12px;
-}
-.btm-toasts[data-compact] .btm-toast-cards {
-  flex: 1 1 268px;
-  max-width: 400px;
-}
-.btm-toasts[data-compact] [data-btm-toast] {
-  max-height: calc(2lh + 4px);
-}
-/* Keep the card and queue together in one column beside page controls. */
-.btm-toasts[data-column] {
-  width: min(100%, 416px);
-}
-@media (min-width: 768px) and (min-height: 501px) {
-  .btm-toasts[data-column]:not([data-tight]) [data-btm-toast] {
-    max-height: calc(5lh + 4px);
-  }
-}
-[data-pages-view] {
-  top: var(--toast-space, 0px);
-}
-/* An embedded chat already moves with its page. */
-[data-pages-view] [data-chat-pane] {
-  --toast-space: 0px;
-}
-.btm-toasts[data-compact]:has([data-toast-summary]) {
-  padding-block: 0;
-  flex-wrap: nowrap;
-}
-/* Beside a failed surface's buttons, with room for the card's 8px entrance. */
-.btm-toasts[data-surface-failure] {
-  padding-block: 8px;
-}
-.btm-toasts[data-surface-failure]:not([data-tight]) [data-btm-toast] {
-  max-height: calc(5lh + 4px);
-}
-.btm-toasts[data-surface-failure]:has([data-toast-summary]) {
-  width: max-content;
-  max-width: 100%;
-  padding-block: 4px;
-}
-dialog.btm-toast-dialog > .btm-toasts {
-  order: 1;
-}
-/* Leave the phone key row clear when reviewing a collapsed stack. */
-@media (pointer: coarse) and (max-height: 500px) {
-  dialog.btm-toast-dialog {
-    margin-block-start: max(8px, env(safe-area-inset-top));
-  }
 }

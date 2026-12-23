@@ -632,7 +632,7 @@ try {
       if (kind !== 'epic') await field(kind, 'Repository', own).fill(missing('private'));
     };
     const alertOf = (kind: NewKind) => form(kind, own).getByText(/^Can't (create|save) the/);
-    const cards = own.locator('.btm-toasts:not([inert]) [data-toast-id]');
+    const cards = own.locator('.btm-toasts [data-toast-id]');
     const expectNotice = async ({ kind, what }: Case) => {
       const notices = await sent();
       assert.equal(notices.length, 1, JSON.stringify(notices));
@@ -786,7 +786,7 @@ try {
     assert.match((await sent()).join(), /^Couldn't create the epic/);
     assert.equal(await queued(), 2);
     assert(await hasFocus(keep));
-    await cards.last().getByRole('button', { name: 'Dismiss notification' }).click();
+    await cards.first().getByRole('button', { name: 'Dismiss notification' }).click();
     await poll(async () => (await queued()) === 1);
     await cards.getByText('Already there').waitFor();
     await focused(keep, 'the first choice');
@@ -899,7 +899,7 @@ try {
     await request({ kind: 'workspace' }, small);
     await field('workspace', 'Title', small).fill('Beside it');
     refuse();
-    const card = small.locator('.btm-toasts:not([inert]) [data-toast-id]');
+    const card = small.locator('.btm-toasts [data-toast-id]');
     await card.getByText("Couldn't create the epic").waitFor();
     await settled(small);
     assert(await hasFocus(field('workspace', 'Title', small)));

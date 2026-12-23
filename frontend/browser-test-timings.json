@@ -74,6 +74,7 @@
   "team-surfaces-browser-test.ts": 15,
   "team-tasks-browser-test.ts": 18,
   "terminal-browser-test.ts": 19,
+  "toast-stack-browser-test.ts": 60,
   "upgrade-browser-test.ts": 26,
   "vscode-keys-browser-test.ts": 19,
   "widget-browser-test.ts": 35,

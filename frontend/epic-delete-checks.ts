@@ -179,7 +179,6 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
   const detail = (page: Page, id: number) => page.locator(`[data-epic-page="${id}"]`);
   const button = (page: Page, id: number) => detail(page, id).locator('[data-page-action="epic-delete"]');
   const prompt = (page: Page, id: number) => page.getByRole('alertdialog', { name: `Delete E${id}?` });
-  const banners = (page: Page) => page.locator('[data-epic-error]');
   const toasts = (page: Page) => page.locator('.astryx-toast');
   const expectPending = async (page: Page, id: number) => {
     await detail(page, id).getByRole('status').getByText(`Deleting E${id}…`).waitFor();
@@ -193,19 +192,13 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
     assert.equal(await detail(page, id).locator('[data-epic-actions]').getByText('Deleting').count(), 0);
     assert.notEqual(await button(page, id).getAttribute('aria-disabled'), 'true');
   };
-  /** One toast naming the epic in the whole queue, and no banner. */
-  const expectToast = async (page: Page, id: number) => {
-    await toasts(page).getByText(`Can't delete the epic (E${id})`).waitFor();
+  /** One toast naming the epic, with `text`, in the whole queue. */
+  const expectToast = async (page: Page, id: number, text = REFUSAL) => {
+    await toasts(page).getByText(`(E${id})`).waitFor();
+    await toasts(page).getByText(text, { exact: false }).waitFor();
     await settled(page);
     assert.equal(await toasts(page).count(), 1);
     assert.equal(await page.locator('[data-more-toasts]').count(), 0);
-    assert.equal(await banners(page).count(), 0);
-  };
-  const expectBanner = async (page: Page, text: string) => {
-    await banners(page).getByText(text, { exact: false }).waitFor();
-    await settled(page);
-    assert.equal(await banners(page).count(), 1);
-    assert.equal(await toasts(page).count(), 0);
   };
   const focusedRow = (page: Page, id: number) => focusMatches(page, `[data-epic-row="${id}"] button`);
   const deleteByKey = async (id: number) => {
@@ -259,10 +252,9 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
   assert(await focusedRow(page, b), 'the refusal leaves focus alone');
   await row(page, a).locator('[data-epic-row-status]').waitFor();
 
-  // Its page has no second error. Retrying takes the old one away and survives leaving Epics.
+  // Retrying takes the old error away and survives leaving Epics.
   await pressKey(page, 'k');
   await expectIdle(page, a);
-  assert.equal(await banners(page).count(), 0);
   await button(page, a).click();
   await prompt(page, a).getByRole('button', { name: 'Delete' }).click();
   const second = await take(a);
@@ -280,17 +272,15 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
   assert.equal(await page.getByRole('alertdialog').count(), 0);
   assert.deepEqual(requests, [a, a]);
   second.refuse(REFUSAL);
-  await expectBanner(page, REFUSAL);
+  await expectToast(page, a);
   await expectIdle(page, a);
   await go(page, '/tasks');
   await page.locator('[data-pages-view="tasks"]').waitFor();
-  await settled(page);
-  assert.equal(await toasts(page).count(), 0);
+  await expectToast(page, a);
   await go(page, `/epics/${a}`);
   await expectIdle(page, a);
-  assert.equal(await banners(page).count(), 0);
 
-  // In the docs editor the banner has no place, so it's a toast.
+  // Over the docs editor, which keeps focus.
   await button(page, a).click();
   await prompt(page, a).getByRole('button', { name: 'Delete' }).click();
   const editing = await take(a);
@@ -303,9 +293,9 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
   editing.refuse(REFUSAL);
   await expectToast(page, a);
   assert(await editor.evaluate((el) => el === document.activeElement));
-  await page.locator('[data-epic-editor-close]').click();
+  // By keyboard, as the toast may cover it.
+  await page.locator('[data-epic-editor-close]').press('Enter');
   await expectIdle(page, a);
-  assert.equal(await banners(page).count(), 0);
   await expectToast(page, a);
 
   // A lost connection leaves the outcome open.
@@ -314,7 +304,7 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
   const retry = await take(a);
   await toasts(page).waitFor({ state: 'detached' });
   retry.drop();
-  await expectBanner(page, 'The epic may still be deleted.');
+  await expectToast(page, a, 'The epic may still be deleted.');
   await expectIdle(page, a);
 
   // Two at once: each answer reaches its own epic, and removing one leaves the other shown.
@@ -329,7 +319,7 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
   await expectPending(page, b);
   await row(page, a).getByText('Deleting…').waitFor();
   other.refuse(REFUSAL);
-  await expectBanner(page, REFUSAL);
+  await expectToast(page, b);
   await expectIdle(page, b);
   await row(page, a).getByText('Deleting…').waitFor();
   third.forward();
@@ -337,13 +327,12 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
   await settled(page);
   assert.match(page.url(), new RegExp(`/epics/${b}$`));
   assert(await focusedRow(page, b));
-  assert.equal(await toasts(page).count(), 0);
+  await expectToast(page, b);
 
   // Removing the selected one moves to its neighbor, only once the server has.
   await deleteByKey(b);
   const fourth = await take(b);
   await expectPending(page, b);
-  assert.equal(await banners(page).count(), 0);
   assert.match(page.url(), new RegExp(`/epics/${b}$`));
   fourth.forward();
   await page.waitForURL(new RegExp(`/epics/${c}$`));
@@ -414,7 +403,7 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
     } finally {
       unlinkSync(hold);
     }
-    await expectBanner(page, 'Simulated Trash refusal');
+    await expectToast(page, d, 'Simulated Trash refusal');
     await expectIdle(page, d);
     assert(await focusedRow(page, d));
   } else console.log('SKIP pending Delete held at Trash (requires simulated macOS Trash)');

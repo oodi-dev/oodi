@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { chromium, devices, webkit, type Locator, type Page } from 'playwright';
 import {
   command,
+  dismissNotifications,
   fetchModules,
   hasFocus,
   launchBrowser,
@@ -431,10 +432,13 @@ try {
     await form.getByText('2 pending changes', { exact: true }).waitFor();
   });
 
-  await step('notifications leave everything reachable with config and profile edits', async () => {
+  await step('everything stays reachable with config and profile edits', async () => {
     // The failed save left an error notification.
     const toast = form.locator('.astryx-toast');
     await toast.first().waitFor();
+    await expectPressable(toast.first().getByRole('button', { name: 'Dismiss notification' }), 'Dismiss');
+    // It covers the title and Close until dismissed.
+    await dismissNotifications(phone);
     await tapSection('Account');
     assert.equal(await form.getByRole('button', { name: /^(Apply|Reset)|config\.toml/ }).count(), 0);
     await form.getByRole('textbox', { name: 'Name', exact: true }).fill('Ada Pending');
@@ -447,7 +451,6 @@ try {
     ]) {
       const at = ` at ${width}×${height}`;
       await resize(width, height);
-      await expectPressable(toast.first().getByRole('button', { name: 'Dismiss notification' }), 'Dismiss' + at);
       await tapSection('General');
       for (const name of ['All settings', 'Close']) await expectPressable(button(form, name), name + at);
       await expectReachable(form.getByRole('switch', { name: 'VS Code keys' }), 'a setting' + at);
@@ -531,6 +534,7 @@ try {
     } finally {
       chmodSync(configFile, 0o644);
     }
+    await dismissNotifications(phone);
     await button(form, 'Close').first().tap();
     await button(phoneAlert, 'Discard changes').tap();
     await form.waitFor({ state: 'hidden' });

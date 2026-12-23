@@ -744,12 +744,13 @@ try {
         const feedback = unavailablePage.locator('[data-toast-id]', {
           hasText: 'Cannot signal this socket: process information is unavailable',
         });
-        // A modal has room for one card. Each refusal must still surface.
-        const previous = await feedback.evaluateAll((rows) => rows[0]?.getAttribute('data-toast-id'));
+        // Each refusal must surface, newest on top.
+        const newest = () => feedback.evaluateAll((rows) => rows[0]?.getAttribute('data-toast-id') ?? null);
+        const previous = await newest();
         await unavailablePage.keyboard.press(key);
         await settled(unavailablePage);
-        await feedback.waitFor();
-        assert.notEqual(await feedback.getAttribute('data-toast-id'), previous);
+        await feedback.first().waitFor();
+        assert.notEqual(await newest(), previous);
       }
     }
     assert(

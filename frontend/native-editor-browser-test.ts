@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BrowserContext, Page } from 'playwright';
-import { launchBrowser, poll, signIn, waitForAsync, writeConfig } from './browser-test-utils';
+import { dismissNotifications, launchBrowser, poll, signIn, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -139,6 +139,8 @@ try {
   await input.focus();
   await page.keyboard.press('ControlOrMeta+z');
   await waitForText(page, paneId, 'one\ntwo\nthree\n');
+  // Over Find's buttons.
+  await dismissNotifications(page);
   const regex = editorPane.getByRole('button', { name: 'Use regular expression' });
   await regex.click();
   await find.fill('^');
@@ -254,6 +256,7 @@ try {
   await count('1 of 4');
   await find.fill('[');
   assert.equal(await editorPane.getByRole('status', { name: 'Search results' }).textContent(), '');
+  await dismissNotifications(page);
   await regex.click();
   await find.fill('absent');
   await count('No matches');
