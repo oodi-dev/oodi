@@ -53,7 +53,7 @@ const CHECKS_GRACE: u64 = 300;
 const RESOLUTIONS: usize = 3;
 
 fn timer_speed() -> u32 {
-    if crate::test_timers::fast() {
+    if crate::test_timers::fast_tasks() {
         15
     } else {
         1
@@ -70,7 +70,7 @@ fn settle() -> u64 {
     if crate::test_timers::fast() {
         1
     } else {
-        SETTLE
+        scaled_secs(SETTLE)
     }
 }
 

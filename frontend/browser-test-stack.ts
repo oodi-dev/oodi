@@ -48,8 +48,8 @@
  *
  * Tests' browsers (`launchBrowser` in `browser-test-utils.ts`) record a
  * Playwright trace per context into the stack's `traces` dir, kept with the
- * stack logs when the file fails. A failure names the step that failed: the
- * last `STEP <name>` (`step()`) without its `PASS <name> (<seconds>s)`, else the
+ * stack logs when the file fails. A failure names the steps left open: each
+ * `STEP <name>` (`step()`) without its `PASS <name> (<seconds>s)`, else the
  * step after the last `PASS`.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
@@ -476,6 +476,7 @@ async function withPorts(
           OODI_AUTH_TOKEN: token,
           // Never ask GitHub for releases; tests fake update status.
           OODI_NO_UPDATE_CHECK: '1',
+          OODI_TEST_FAST_TASKS: '1',
           OODI_TEST_FAST_TIMERS: '1',
           ...(team === 'sso checks' ? { OODI_TEST_FAST_SSO_CHECKS: '1' } : {}),
           // A chat paused on a usage limit resumes a second after the reset.

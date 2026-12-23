@@ -137,10 +137,12 @@ on CI it doesn't. `team sso checks` also
 sets `OODI_TEST_FAST_SSO_CHECKS=1`, so the debug backend asks the provider about
 members every second or two rather than hourly; release builds ignore it.
 
-Every stack sets `OODI_TEST_FAST_TIMERS=1`, which shortens delays in the debug
-backend (`src/test_timers.rs`). Rust unit tests and release builds ignore it.
-Task runner delays are divided by 15. Saved timestamps still use real time, so
-whole-second delays round up. Others are set where they're used, with
+Every stack shortens delays in the debug backend (`src/test_timers.rs`). Rust
+unit tests and release builds ignore both settings. `OODI_TEST_FAST_TASKS=1`,
+which `tests/restore.rs` sets too, divides task runner delays by 15. Saved
+timestamps still use real time, so whole-second delays round up.
+`OODI_TEST_FAST_TIMERS=1`, only for browser stacks, shortens the wait for more
+checks after a push to a second, and others where they're used, with
 `test_timers::delay(REAL, fast_millis)`: how long an epic's folder or planner
 must be quiet, forge status and mergeability polls, sandbox health checks and
 the age at which quick open lists files again. Don't shorten a deadline that a
@@ -655,8 +657,9 @@ gh run view RUN_ID --log | bun frontend/scripts/update-browser-timings.ts
 
 Open browsers with `launchBrowser` (`browser-test-utils.ts`), which records a
 Playwright trace per context; a failed file keeps them in its stack logs
-(`traces/`, `bunx playwright show-trace`), which CI uploads. Failures name the
-step after the last `PASS <name>`, or the `step(name, fn)` or `section(name)` that threw.
+(`traces/`, `bunx playwright show-trace`), which CI uploads. Failures name every
+`step(name, fn)` or `section(name)` left open, else the step after the last
+`PASS <name>`.
 
 The debug backend reads `frontend/dist` from disk on each request, and a
 build of the checkout (`just check`, `just lint`) empties it for a moment, so
