@@ -993,7 +993,8 @@ agent works again.
 
 Actions are `cancel`, `retry`, `restart-step`, `mark-done`, `nudge` (remind to
 report), `dismiss` (a wait for an answer or an agent error), `fix-checks`, `resolve-conflicts`, `accept`, `merge`, `set-merge`, `clean-up`,
-`delete` (of a finished task or a draft), `duplicate` (of a finished task),
+`delete` (of a finished task or a draft; an epic's planner may delete only
+[unstarted drafts it created](epics.md#deleting-its-drafts)), `duplicate` (of a finished task),
 `back_to_draft` (of a blocked task), `set_dependencies` (of a draft or
 blocked task), and, for drafts, `start` and `update_draft`. Over REST the body is `{"type": "cancel"}`, with underscores
 (`restart_step`); `mark_done` takes a `summary`, `set_merge` a `merge`

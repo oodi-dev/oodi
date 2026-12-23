@@ -8,6 +8,13 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- An epic's planner can delete a draft it created itself, for example when it
+  consolidates its plan. It can't once a user has edited the draft, the task
+  has run or another task depends on it
+  ([#629](https://github.com/oodi-dev/oodi/pull/629)).
+
 ### Changed
 
 - The Tasks page, an epic's tasks, and Go to list tasks waiting for you first,

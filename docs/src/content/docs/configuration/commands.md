@@ -1051,13 +1051,18 @@ Options:
 
 #### `oodi task delete`
 
-Remove a finished task or a draft from the list
+Remove a finished task or a draft from the list. An epic planner can only remove drafts it created that never ran, that no user edited and that no task depends on.
 
 ```text
 Usage: oodi task delete <ID>
 
 Arguments:
   <ID>
+
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 #### `oodi task report`
