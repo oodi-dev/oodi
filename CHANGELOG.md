@@ -102,6 +102,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Find in the native editor no longer freezes large files while you type a
+  query, edit, select or hold `Enter`. The count stays blank until the whole
+  file has been searched
+  ([T402](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A402-responsive-native-find)).
 - Double-clicking **Retry** after VS Code doesn't start no longer starts it
   twice, which could double the wait
   ([#622](https://github.com/oodi-dev/oodi/pull/622)).
