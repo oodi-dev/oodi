@@ -1959,21 +1959,31 @@ try {
     assert(response.ok(), `${route}: ${await response.text()}`);
     return response;
   };
-  const made = await Promise.all(
-    Array.from({ length: 45 }, async (_, i) => {
-      const response = await post('/api/tasks', {
-        title: `Finished ${i}`,
-        body: 'Done.',
-        repo: path.join(parent, 'missing-many'),
-        implementer: { cli: 'claude', model: null, effort: null },
-        dependencies: [{ task: Number(hold) }],
-        epic: manyEpic,
-      });
-      return (await response.json()).id as number;
-    }),
-  );
-  const manyIds = made.sort((a, b) => a - b);
-  assert.equal(cli(['delete', hold]).status, 0);
+  // An open page renders every change of a burst, which takes a busy machine many seconds.
+  const whileAway = async <T>(change: () => Promise<T>) => {
+    await page.goto('about:blank');
+    const result = await change();
+    await page.goto(`${url}/tasks`);
+    await settled(page);
+    return result;
+  };
+  const manyIds = await whileAway(async () => {
+    const made = await Promise.all(
+      Array.from({ length: 45 }, async (_, i) => {
+        const response = await post('/api/tasks', {
+          title: `Finished ${i}`,
+          body: 'Done.',
+          repo: path.join(parent, 'missing-many'),
+          implementer: { cli: 'claude', model: null, effort: null },
+          dependencies: [{ task: Number(hold) }],
+          epic: manyEpic,
+        });
+        return (await response.json()).id as number;
+      }),
+    );
+    assert.equal(cli(['delete', hold]).status, 0);
+    return made.sort((a, b) => a - b);
+  });
   await until(
     async () => (await tasks(page)).filter((t) => manyIds.includes(t.id) && t.phase === 'canceled').length === 45,
     'the held tasks were never canceled',
@@ -2067,7 +2077,7 @@ try {
   // A selected task past the limit is rendered.
   await openTasks(`/tasks/${manyIds[0]}`);
   await finishedGroup.locator(`[data-task-row="${manyIds[0]}"]`).waitFor();
-  await Promise.all(manyIds.map((id) => post(`/api/tasks/${id}/action`, { type: 'delete' })));
+  await whileAway(() => Promise.all(manyIds.map((id) => post(`/api/tasks/${id}/action`, { type: 'delete' }))));
 
   section('a reviewer that may be asking');
   // A reviewer that may be asking something: dismissed until it works again, from any tab.
