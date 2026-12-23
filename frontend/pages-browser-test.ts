@@ -1123,20 +1123,10 @@ try {
   await page.keyboard.press('Escape');
   await broadcast.waitFor({ state: 'hidden', timeout: 5000 });
 
-  // The open session menu follows its trigger as a notification's row comes and goes.
+  // Notifications leave the open session menu beside its trigger.
   // Without tiles, as those that leave and return on each filter change remount.
   await page.getByRole('button', { name: 'Hide all', exact: true }).click();
   await tilesAre(0);
-  const toastSpace = (reserved: boolean) =>
-    waitForAsync(
-      page,
-      (reserved) => {
-        const area = document.querySelector<HTMLElement>('[data-toast-area]')!;
-        return parseFloat(area.style.getPropertyValue('--toast-space')) > 0 === reserved;
-      },
-      reserved,
-      15_000,
-    );
   // One snapshot after animations settle: the trigger, the menu and what a press on All sessions would hit.
   const menuLayout = async () => {
     await settled(page);
@@ -1162,7 +1152,6 @@ try {
         hit: option.contains(document.elementFromPoint(x, y)),
         x,
         y,
-        opens: (window as any).__menuOpens as number,
       };
     });
   };
@@ -1174,99 +1163,47 @@ try {
     const fits = layout.trigger + layout.height + 12 + layout.menu[1] - layout.menu[0] <= layout.viewport - 16;
     assert(layout.gap <= 12 && (layout.gap >= -1 || !fits), `menu off its trigger, ${detail}`);
     assert(layout.hit, `option covered, ${detail}`);
-    assert.equal(layout.opens, 1, `menu reopened, ${detail}`);
   };
-  const toast = (persistent: boolean) =>
-    page.evaluate(async (persistent) => {
+  const toast = () =>
+    page.evaluate(async () => {
       const { showNotification } = await import('/src/lib/notifications.ts' as string);
-      showNotification({ id: 'sent', message: 'Sent to 1 agent', level: 'success', persistent });
-    }, persistent);
+      showNotification({ id: 'menu', message: 'Beside the menu', level: 'success', persistent: true });
+    });
+  const card = page.locator('[data-toast-id]').filter({ hasText: 'Beside the menu' });
   const dismissToast = () =>
     page.evaluate(async () => {
       const { dismissNotification } = await import('/src/lib/notifications.ts' as string);
-      dismissNotification('sent');
+      dismissNotification('menu');
     });
   for (const viewport of [
     { width: 1440, height: 900 },
-    { width: 1440, height: 360 },
     { width: 1440, height: 280 },
     { width: 390, height: 500 },
   ]) {
     await page.setViewportSize(viewport);
-    for (const change of ['open', 'opening'] as const) {
-      const state = `${change} at ${viewport.width}x${viewport.height}`;
-      await chooseSession('agent-c');
-      await openBroadcast();
-      assert.equal(await promptBox.inputValue(), 'kept draft', state);
-      assert.equal(await checkedRows(), 1, state);
-      await page.keyboard.press('Escape');
-      await broadcast.waitFor({ state: 'hidden', timeout: 5000 });
-      await toast(true);
-      await toastSpace(true);
-      // Counts openings, and for `opening` dismisses the notification as the menu appears.
-      await page.evaluate(
-        async (dismiss) => {
-          const { dismissNotification } = await import('/src/lib/notifications.ts' as string);
-          const page = window as any;
-          page.__menuObserver?.disconnect();
-          page.__menuOpens = 0;
-          const trigger = document.querySelector('[data-pages-view] [role="combobox"]')!;
-          page.__menuObserver = new MutationObserver(() => {
-            if (trigger.getAttribute('aria-expanded') !== 'true') return;
-            page.__menuOpens++;
-            // Two frames on, the menu has its position and is still fading in.
-            if (dismiss) requestAnimationFrame(() => requestAnimationFrame(() => dismissNotification('sent')));
-          });
-          page.__menuObserver.observe(trigger, { attributeFilter: ['aria-expanded'] });
-        },
-        change === 'opening',
-      );
-      const closed = (await page.locator('[data-pages-view]').boundingBox())!;
-      const closedTrigger = (await sessionMenu.boundingBox())!;
-      await sessionMenu.click();
-      // Off the notification, which hovering holds.
-      await page.mouse.move(viewport.width - 5, viewport.height - 5);
-      // A capped list opens at the chosen session. Scroll it only here, so a later change can't be masked.
-      await page.getByRole('option', { name: optionName('All sessions') }).evaluate((option) => {
-        option.closest('[role="listbox"]')!.scrollTop = 0;
-      });
-      if (change === 'open') {
-        expectReachable(await menuLayout(), `${state}, notified`);
-        // An update restarts the card's normal timer. Wait it out once.
-        if (viewport.height === 900) await toast(false);
-        else await dismissToast();
-      }
-      await toastSpace(false);
-      const cleared = await menuLayout();
-      expectReachable(cleared, `${state}, cleared`);
-      assert(closed.y - cleared.page > 20, `${state}: the row stayed reserved`);
-      // Short lists may scroll to keep the selected row in view, which moves the trigger too.
-      if (viewport.height === 900) assert(closedTrigger.y - cleared.trigger > 20, `${state}: the trigger moved`);
-      if (change === 'open') {
-        await toast(true);
-        await toastSpace(true);
-        const again = await menuLayout();
-        expectReachable(again, `${state}, notified again`);
-        assert(again.page - cleared.page > 20, `${state}: no row was reserved`);
-        await dismissToast();
-        await toastSpace(false);
-      }
-      const { x, y } = await menuLayout();
-      await page.mouse.click(x, y);
-      await waitForAsync(page, () => document.activeElement?.matches('[data-pages-view]') ?? false);
-      assert.equal(await storedSession(), null, state);
-      assert.match((await sessionMenu.textContent())!, /All sessions/);
-      await openBroadcast();
-      assert.equal(await promptBox.inputValue(), 'kept draft', state);
-      assert((await eligibleRows()) > 1, state);
-      assert.equal(await checkedRows(), await eligibleRows(), state);
-      await page.keyboard.press('Escape');
-      await broadcast.waitFor({ state: 'hidden', timeout: 5000 });
-    }
+    const state = `${viewport.width}x${viewport.height}`;
+    await chooseSession('agent-c');
+    await sessionMenu.click();
+    await page.mouse.move(viewport.width - 5, viewport.height - 5);
+    // A capped list opens at the chosen session.
+    await page.getByRole('option', { name: optionName('All sessions') }).evaluate((option) => {
+      option.closest('[role="listbox"]')!.scrollTop = 0;
+    });
+    const before = await menuLayout();
+    expectReachable(before, state);
+    await toast();
+    await card.waitFor();
+    assert.deepEqual({ ...(await menuLayout()), hit: true }, { ...before, hit: true }, `${state}, notified`);
+    await dismissToast();
+    await card.waitFor({ state: 'detached' });
+    assert.deepEqual(await menuLayout(), before, `${state}, cleared`);
+    await page.mouse.click(before.x, before.y);
+    await waitForAsync(page, () => document.activeElement?.matches('[data-pages-view]') ?? false);
+    assert.equal(await storedSession(), null, state);
+    assert.match((await sessionMenu.textContent())!, /All sessions/);
   }
-  await page.evaluate(() => (window as any).__menuObserver.disconnect());
   await page.setViewportSize({ width: 1440, height: 900 });
-  // Keys work in the moved menu too: Escape returns to the trigger, and Enter picks the option.
+  // Keys keep working in the menu: Escape returns to the trigger, and Enter picks the option.
   const menuState = (open: boolean) =>
     waitForAsync(
       page,
@@ -1277,12 +1214,12 @@ try {
       open,
     );
   await chooseSession('agent-c');
-  await toast(true);
-  await toastSpace(true);
+  await toast();
+  await card.waitFor();
   await sessionMenu.click();
   await menuState(true);
   await dismissToast();
-  await toastSpace(false);
+  await card.waitFor({ state: 'detached' });
   await page.keyboard.press('Escape');
   await menuState(false);
   assert.match((await sessionMenu.textContent())!, /agent-c/);

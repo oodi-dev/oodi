@@ -7,6 +7,7 @@ import { devices, webkit, type Locator, type Page, type WebSocketRoute } from 'p
 import type { ChatServerMessage, SeqEvent } from './src/generated/protocol';
 import {
   command,
+  dismissNotifications,
   expectActionKeys,
   expectPageHints,
   launchBrowser,
@@ -1193,20 +1194,13 @@ try {
   await page.keyboard.press('Escape');
   await details.waitFor({ state: 'detached' });
   await inspect.and(page.locator(':focus')).waitFor();
-  // A 400×371 split with six persistent notifications. Hit-test before scrolling.
+  // A 400×371 split. Hit-test before scrolling.
   await page.setViewportSize({ width: 850, height: 400 });
   await settled(page);
-  await page.evaluate(async () => {
-    const { showNotification } = await import('/src/lib/notifications.ts' as string);
-    for (let i = 0; i < 6; i++) showNotification({ message: 'Pending ' + i, level: 'error', persistent: true });
-  });
-  const cards = page.locator('[data-btm-toast]');
-  const checkCompactChat = async () => {
-    await checkChatLayout(layoutChat, [
-      'Allow once', 'Always allow', 'Deny', 'Inspect request', 'Start dictation', 'Stop',
-    ]);
-    assert.equal(await cards.count(), 1);
-  };
+  // Notifications may cover controls.
+  await dismissNotifications(page);
+  const checkCompactChat = () =>
+    checkChatLayout(layoutChat, ['Allow once', 'Always allow', 'Deny', 'Inspect request', 'Start dictation', 'Stop']);
   await checkCompactChat();
   await layoutChat.locator('[data-chat-scroller]').evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
   await layoutChat.getByRole('button', { name: /^(Scroll to bottom|New messages)$/ }).waitFor();
@@ -1221,13 +1215,11 @@ try {
   // Role queries omit a modal under an inert chat even when it still blocks the terminal.
   await page.locator('dialog:modal').waitFor({ state: 'detached' });
   await settled(page);
-  assert((await cards.count()) > 1, 'the terminal has room for multiple notifications');
   assert(!(await layoutChat.locator('.astryx-chat-layout-scroll-button').isVisible()));
   await showChat(true);
   await inspect.waitFor();
   await composer(page, claude).and(page.locator(':focus')).waitFor();
   await checkCompactChat();
-  await page.evaluate(async () => (await import('/src/lib/notifications.ts' as string)).dismissAllNotifications());
   assert.equal(await page.locator('dialog:modal').count(), 0);
   assert.equal(await reason.inputValue(), 'keep this reason');
   await page.setViewportSize({ width: 360, height: wideViewport.height });

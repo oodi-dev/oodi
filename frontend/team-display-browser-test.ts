@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { devices, type Page } from 'playwright';
 import {
   command,
+  dismissNotifications,
   launchBrowser,
   openSettingsSection,
   poll,
@@ -454,7 +455,12 @@ try {
     await drawer.getByRole('button', { name: /Appearance: Light.*This browser/ }).tap();
     await drawer.getByRole('button', { name: /Appearance: Auto/ }).waitFor();
     await drawer.getByRole('button', { name: 'Settings', exact: true }).tap();
-    await openSettingsSection(phone.getByRole('dialog', { name: 'Settings', exact: true }), 'General');
+    const form = phone.getByRole('dialog', { name: 'Settings', exact: true });
+    // It covers the form's title and Close until dismissed.
+    const unavailable = form.locator('.astryx-toast').filter({ hasText: 'Browser storage unavailable' });
+    await unavailable.first().waitFor();
+    await dismissNotifications(phone);
+    await openSettingsSection(form, 'General');
     const reset = phone.getByRole('button', { name: 'Use server defaults' });
     await reset.waitFor();
     const box = (await reset.boundingBox())!;
@@ -465,7 +471,8 @@ try {
     assert.equal((await state(ada)).config.has_overrides, false);
     console.log('Touch reset button', box);
 
-    const form = phone.getByRole('dialog', { name: 'Settings', exact: true });
+    await unavailable.first().waitFor();
+    await dismissNotifications(phone);
     await form.getByRole('switch', { name: 'Animations' }).tap();
     await form.getByRole('switch', { name: 'VS Code keys' }).tap();
     await form.getByText('2 pending changes').waitFor();
@@ -480,9 +487,7 @@ try {
       }));
       console.log(name, bounds);
     }
-    // The notification row must leave Account and Close reachable.
     await phone.setViewportSize({ width: 320, height: 568 });
-    await form.locator('.astryx-toast').filter({ hasText: 'Browser storage unavailable' }).waitFor();
     await openSettingsSection(form, 'Account');
     await form.getByRole('textbox', { name: 'Name', exact: true }).fill('Pending profile');
     await form.getByText('2 pending changes · Unsaved profile').waitFor();

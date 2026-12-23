@@ -122,14 +122,12 @@ export function SurfaceStatus({
               <HStack gap={2} vAlign="center" className="shrink-0">
                 <Button
                   ref={retryRef}
-                  data-surface-action
                   label="Retry"
                   variant="primary"
                   className="pointer-coarse:min-h-11"
                   onClick={act(onRetry)}
                 />
                 <Button
-                  data-surface-action
                   label="Close"
                   aria-keyshortcuts="Escape"
                   className="pointer-coarse:min-h-11"

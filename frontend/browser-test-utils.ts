@@ -296,8 +296,8 @@ export async function pickIn(page: Page, picker: Locator, option: string | RegEx
 
 /**
  * The text of every notification shown from here on, dismissed or not, and how
- * many are queued. The hidden card that measures the fit isn't one. Leaves the
- * store alone: replacing its `showToast` would restart the control socket.
+ * many are queued. Leaves the store alone: replacing its `showToast` would
+ * restart the control socket.
  */
 export async function watchNotifications(page: Page) {
   await page.evaluate(() => {
@@ -306,7 +306,7 @@ export async function watchNotifications(page: Page) {
     const shown = (w.__shown = new Map<string, string>());
     const seen = new Set<string>();
     new MutationObserver(() => {
-      for (const card of document.querySelectorAll<HTMLElement>('.btm-toasts:not([inert]) [data-toast-id]')) {
+      for (const card of document.querySelectorAll<HTMLElement>('.btm-toasts [data-toast-id]')) {
         const text = card.querySelector('[data-btm-toast]')?.textContent ?? '';
         // A repeat can update a card in place.
         const key = `${card.dataset.toastId} ${text}`;
@@ -326,14 +326,17 @@ export async function watchNotifications(page: Page) {
       }),
     queued: () =>
       page.evaluate(() => {
-        const host = document.querySelector('.btm-toasts:not([inert])');
-        const number = (selector: string) => Number(host?.querySelector(selector)?.textContent?.match(/\d+/)?.[0] ?? 0);
-        return (
-          number('[data-toast-summary]') ||
-          (host?.querySelectorAll('[data-toast-id]').length ?? 0) + number('[data-more-toasts]')
-        );
+        const host = document.querySelector('.btm-toasts');
+        const waiting = host?.querySelector('[data-more-toasts]')?.textContent?.match(/\d+/)?.[0];
+        return (host?.querySelectorAll('[data-toast-id]').length ?? 0) + Number(waiting ?? 0);
       }),
   };
+}
+
+/** Dismisses every notification, shown or queued, as they may cover controls. */
+export async function dismissNotifications(page: Page) {
+  await page.evaluate(async () => (await import('/src/lib/notifications.ts' as string)).dismissAllNotifications());
+  await page.locator('[data-toast-id]').first().waitFor({ state: 'detached' });
 }
 
 /**

@@ -131,7 +131,7 @@ pinned, shorten the fade to 8px to keep four full rows visible. Below
 480px the full meters scroll with the list. In drawers at least 600px wide
 and at most 500px high, pages and Recent share a scroller in two columns.
 Below 480px high the drawer uses small navigation items above Recent so
-the selected link fits alongside Recent when notifications take space.
+the selected link fits alongside Recent.
 The drawer enables footer and meter tooltips on a pointer press, pointer
 movement or keypress. Opening under a stationary pointer leaves them
 closed. A first tap on a meter still reveals its details.
@@ -318,65 +318,39 @@ cards start their timers when shown. A repeat restarts its own timer and
 keeps focus on the same card. Keep errors, persistent messages, actions
 and one-off notifications until dismissed or acknowledged. Only an alert
 also recorded by a matching unread dot or in Needs you can leave the queue
-when pushed past the newest five. A pane can retain an earlier, more severe
-alert, and a task ID alone can point to a completed merge.
+when pushed past the newest five (`RECENT_TOASTS`), shown or not. A pane can
+retain an earlier, more severe alert, and a task ID alone can point to a
+completed merge.
 
-`useToastLayer` moves a stable host into the top modal. Dialogs, including
-the phone drawer, lay out a row above their controls. Gaps in that row
-absorb presses so they can't dismiss the dialog. A terminal popup instead
-overlays the card inside `data-popup-body`, below the header and above the
-key bar, so the program keeps its grid.
+The stack is an overlay in the top right corner on every page and window,
+8px below the top of the content area (`data-toast-area`). That is under the
+location bar, or below the safe area where there is no bar. It may cover
+anything, including menus, a dialog's Close and the buttons of a failed pane,
+since toasts are dismissed sooner or later. Don't move it out of the way of
+controls, and never reserve space for it. Showing, expiring or dismissing a
+toast must not change the layout, scroll position or terminal grid of what is
+underneath. `toast-stack-browser-test.ts` compares every box outside the side
+nav, whose meters update on their own.
 
-Outside a modal the frame's content box excludes the bars and phone dock.
-On pages and in chats show one card. On pages with an agent or editor,
-keep the queue controls with the card in a column up to 416px wide.
-Look for a gap on the right first, then in the center and on the left.
-Only controls crossing that column block placement. This keeps a full list
-of task buttons beside the planner from pushing the planner down. Resizing
-a live pane on each notification can break chat scroll anchoring or change
-a PTY's grid. Other pages reserve a row.
+`useToastLayer` keeps one host, so moving it keeps the cards and their timers.
+The host is a manual popover. In the top layer no dialog can clip it, lay out
+around it or offset it with a transform. It still lives inside the top modal,
+as the rest of the page is inert there. Moving a popover closes it, so show it
+again, which also puts it above the new modal. Close it when the queue is
+empty. A dialog removed with focus in a card sends no blur, so send one to
+resume its timer. Only the cards and buttons take pointer events. A press on
+one never reaches the dialog's backdrop, while a press beside them does.
 
-If a visible chat has no room for a card, show a bell with the counts and
-let the user review the queue in a dialog. Ignore inert and hidden chats
-and stacked agents scrolled out of their detail viewport. Observe their
-sizes and recheck on scroll and navigation. Protect detail links and buttons
-and leave room for the footer hints even while focus hides them. A change to
-the reserved row leaves a fully scrolled-away agent out of view. A stacked
-terminal still owns its PTY when scrolled past. Include the reserved height
-in its sizing and adjust the details scroll offset to keep the visible rows
-below it in place.
+Show up to three cards, newest on top, and fewer if the content area's height
+leaves less than about four lines of text for each. Long messages scroll
+separately from their actions. The queue controls come after the cards.
 
-On desktop live pages try five lines, then two with scrolling. Preserve
-the text's scroll offset if measuring five lines clamps it and the card
-still needs two. Transcript scrolling leaves the header and sticky dock
-in place, so it needs no new fit check. Keep the bell
-mounted while measuring the newest card and queue controls at the current
-width in a hidden, inert portal with expiry disabled. When the card fits,
-move keyboard focus from the bell to its scrollable text. Center the stack
-when reserving a row. Terminal windows allow up to five cards (two on narrow
-screens), depending on height. Long messages scroll separately from their
-actions.
-
-While a failed Neovim, VS Code or browser surface is in view over a terminal
-window, show one card in the same column and keep it off the full **Retry**
-and **Close** buttons (`data-surface-action`). `freeSpace` starts from the
-usual bottom right corner here and moves up, then tries the center and left.
-It tries five lines at any size, then two, then the bell. Hidden surfaces and
-windows are `inert` and don't count, nor does anything under a page or modal.
-Placement follows the surface's size, position and scrolling. A stack shrinks
-to the card with focus or under the pointer, else the newest. React removes
-the others a render later, so `useToastLayer` hides them at once. Placement
-can run again before that render. Moving the card has already taken it from
-under the pointer, so keep the first choice while its card is mounted. Call
-`keepCard` only for a new choice, or a notification that arrives before the
-render goes behind it. Only a device that can hover (`(hover: hover)`) counts,
-since a tapped card stays `:hover`. Without a failure in view, the usual stack
-returns.
-
-F6 enters the stack. Focus and hover keep incoming cards from displacing
-the current ones. **+N more** cycles through hidden cards and counts hidden
-errors. Dismissing a browsed card reveals the next older one. **Dismiss all**
-includes the queue. Announce arrivals once, assertively for errors. Use
+F6 enters the stack at the newest card. Focus and hover keep incoming cards
+from displacing the current ones: an arrival goes below them, or waits if
+there is no room. Only a device that can hover (`(hover: hover)`) counts,
+since a tapped card stays `:hover`. **+N more** cycles through hidden cards and
+counts hidden errors. Dismissing a card reveals the next older one. **Dismiss
+all** includes the queue. Announce arrivals once, assertively for errors. Use
 Astryx's page announcer outside dialogs and a live region inside the active
 modal, where the page is inert.
 
@@ -452,8 +426,7 @@ passes the answer to the hints, `TouchActions` and preview. Don't infer it from
 the preview: media and large files load no content, and a Git diff can differ
 from the working copy. The question never opens anything. Only `openPath`
 does, on Enter or a tap. `LaunchStatus` reports each request by filename above
-the hints, since the selection can move meanwhile. It wraps in full, unlike a
-notification in a dialog, which shows two lines. Use a notification only if
+the hints, since the selection can move meanwhile. Use a notification only if
 Files closed before the answer. Say what the opener did, never that the file
 opened. Files stays open, so held Enter keys and a
 second press during a request are ignored. On narrow touch screens **Open on
@@ -777,11 +750,11 @@ allow closing without cancellation. Keep Reopen and its shortcut disabled
 until Close replies, even if the epic already moved to Closed during
 planner cleanup. Delete and its shortcut share the same eligibility
 check. Show the reason inline when tasks or a planner
-workspace prevent deletion. Close and Delete use `inlineError` on their
-control requests. When the reply arrives, the mounted action group identifies
-the epic that can show a banner. If the user has switched epics, left
-the page or opened the docs editor, send one toast naming the epic instead.
-A retry dismisses that toast.
+workspace prevent deletion. A refused action shows one error toast naming the
+epic, wherever the user is by then. Epic actions use `inlineError` on their
+control requests so the raw error doesn't show too. A retry dismisses the
+toast. Never show the error on the page, where it would move the content. The
+planner's form keeps its own errors while mounted.
 
 `epicActionsPending` in the store holds the epic actions awaiting a reply, so
 they stay pending while the Epics page is closed. A pending Delete shows on the
@@ -957,9 +930,8 @@ view. Reveal the title if a selected tile exceeds its viewport.
 
 Live agents uses `useSelectedRowInView` on the desktop sidebar or the
 narrow list above the mirrors. The session selector scrolls with the rows.
-It sets `placement="below"` so its open menu follows the trigger when a
-notification's row changes. Astryx's default overlay measures its position
-on opening and doesn't track the trigger.
+It sets `placement="below"` so its open menu follows the trigger. Astryx's
+default overlay measures its position on opening and doesn't track it.
 Showing a mirror or shrinking the list keeps a visible selection in view.
 Scrolling away by hand lasts through unrelated updates. `select` gets a
 constant index because other agents changing state reorder the list; a new

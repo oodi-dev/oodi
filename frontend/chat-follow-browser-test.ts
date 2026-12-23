@@ -511,10 +511,6 @@ async function checkFollowing(type: BrowserType, trial?: SessionTrial) {
           .first()
           .waitFor();
         assert.equal(await height(), client);
-        assert.equal(
-          await page.locator('[data-toast-area]').evaluate((el) => el.style.getPropertyValue('--toast-space')),
-          '0px',
-        );
         await card.waitFor({ state: 'detached', timeout: 10_000 });
         assert.equal(await height(), client);
         await chat.getByText(stream + ' later').waitFor();
