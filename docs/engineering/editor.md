@@ -30,10 +30,11 @@ can't load, such as after an upgrade, the search runs in place.
 
 While a scan is pending the status is blank. Moves (the first match and
 steps) wait in order and then make one selection, without taking focus. A
-newer query or selection drops them, and an edit elsewhere leaves them to the
-next scan. Replace, Replace all and Select all finish waiting moves in place
-first, since they act on the selection. They still use CodeMirror's own
-search. Replacement text edits leave the matches and selection alone.
+newer query or selection drops them, as does closing Find, and an edit
+elsewhere leaves them to the next scan. Replace, Replace all, Select all and
+other keys, paste and cut in the text finish waiting moves in place first,
+since they act on the selection. The replace commands and Select all still use
+CodeMirror's own search. Replacement text edits leave the matches and selection alone.
 `native-find-browser-test.ts` holds the worker's replies to check all this.
 
 `useKeybindings.ts` stops unbound function keys outside surfaces that handle

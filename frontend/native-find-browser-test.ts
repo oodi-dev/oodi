@@ -143,6 +143,13 @@ try {
           .length ?? 0,
       paneId,
     );
+  const lineText = (n: number) =>
+    page.evaluate(
+      ({ id, n }) =>
+        (document.querySelector(`[data-native-editor][data-pane-id="${id}"]`) as any).cmTile.root.view.state.doc.line(n)
+          .text as string,
+      { id: paneId, n },
+    );
   await open(large);
   const editor = editorOf(page, paneId);
   const { input, find, replace, status, regex, selection, select, count, focused, hold, pending, release } = editor;
@@ -218,6 +225,26 @@ try {
     await poll(async () => (await length()) === text.length);
   }
   console.log('PASS keys during a scan after an edit keep their order');
+
+  // Replacing by hand from the text: what's typed after F3 goes to the match.
+  await input.focus();
+  await select(10, 0);
+  await hold('all');
+  await page.keyboard.type('x');
+  await pending();
+  await page.keyboard.press('F3');
+  await page.keyboard.type('y');
+  assert.deepEqual(await selection(), { line: 10, ch: NEEDLE + 2, text: '' });
+  assert.equal(await lineText(10), `x${line(10).replace('needle', 'y')}`);
+  await page.keyboard.press('Shift+F3');
+  await page.keyboard.press('F3');
+  await page.keyboard.press('ArrowLeft');
+  assert.deepEqual(await selection(), { ...match(11), text: '' });
+  await release();
+  await count(`${LINES - 1} matches`);
+  for (let i = 0; i < 4 && (await length()) !== text.length; i++) await page.keyboard.press('ControlOrMeta+z');
+  assert.equal(await length(), text.length);
+  console.log('PASS typing after a step in the text goes to its match');
 
   // A selection made meanwhile stays, with focus.
   await hold('all');
@@ -339,6 +366,7 @@ try {
   await page.keyboard.press('F3');
   await page.keyboard.press('Escape');
   await find.waitFor({ state: 'detached' });
+  await poll(() => page.workers().length === 0);
   await release();
   assert.deepEqual(await selection(), match(1));
   assert(await focused(input));
@@ -351,6 +379,7 @@ try {
   await pending();
   await open(small);
   await poll(async () => (await length()) === 9);
+  await poll(() => page.workers().length === 0);
   await input.focus();
   await page.keyboard.press('ControlOrMeta+f');
   await find.fill('needle');

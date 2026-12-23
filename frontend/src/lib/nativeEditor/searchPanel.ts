@@ -141,7 +141,7 @@ class SearchMatches {
     });
   }
 
-  /** Finishes moves still waiting in place, ahead of a command that needs their selection. */
+  /** Finishes moves still waiting in place, ahead of a key or command that needs their selection. */
   settle() {
     if (!this.moves.length) return;
     const { state } = this.view;
@@ -175,6 +175,21 @@ function step(view: EditorView, backward: boolean) {
   if (input && input === view.root.activeElement) input.select();
   return true;
 }
+
+const settle = (view: EditorView) => panels.get(view)?.settle();
+
+/** Keys that don't act on the selection: modifiers, more steps, and Escape, which closes Find. */
+const WAITS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'F3', 'Escape']);
+
+// What's typed or pasted in the text right after a step belongs at its match.
+const settleFirst = EditorView.domEventObservers({
+  keydown(event, view) {
+    const steps = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'g';
+    if (!steps && !WAITS.has(event.key)) settle(view);
+  },
+  paste: (_, view) => settle(view),
+  cut: (_, view) => settle(view),
+});
 
 export const editorSearchKeys = searchKeymap.map((binding) =>
   binding.run === findNext
@@ -215,7 +230,7 @@ export interface SearchPanelHandle {
 
 /** CodeMirror's search, with a panel `show` fills: called with the panel on mount, `open` false on destroy. */
 export function searchPanel(show: (handle: SearchPanelHandle, open: boolean) => void) {
-  return search({
+  const panel = search({
     top: true,
     createPanel(view: EditorView) {
       const dom = document.createElement('div');
@@ -226,7 +241,7 @@ export function searchPanel(show: (handle: SearchPanelHandle, open: boolean) => 
       });
       panels.set(view, matches);
       const settled = (command: (view: EditorView) => boolean) => () => {
-        matches.settle();
+        settle(view);
         command(view);
       };
       const handle: SearchPanelHandle = {
@@ -267,4 +282,5 @@ export function searchPanel(show: (handle: SearchPanelHandle, open: boolean) => 
       };
     },
   });
+  return [settleFirst, panel];
 }
