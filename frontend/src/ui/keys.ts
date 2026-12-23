@@ -1,4 +1,5 @@
 /** Key names in hints and binds: `ctrl+p`, tmux's `C-p`, `esc`, `G`. */
+import { IS_MAC } from '../lib/nvimKeys';
 
 /** `KeyboardEvent.key` values with the names hints use. */
 export const KEY_NAMES: Record<string, string> = {
@@ -29,8 +30,6 @@ export function parseKeys(keys: string): { modifiers: string[]; key: string } {
   return { modifiers: [], key: keys };
 }
 
-const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
-
 /** What a cap shows, and what it is called. */
 type Key = { cap: string; name: string };
 const key = (cap: string, name = cap): Key => ({ cap, name });
@@ -58,7 +57,7 @@ const NAMED_KEYS: Record<string, Key> = {
 };
 
 /** The caps to draw, in order. Other keys stay as typed, as `x` and `X` are different binds. */
-export function keyCaps(keys: string, isApple = IS_APPLE): Key[] {
+export function keyCaps(keys: string, isApple = IS_MAC): Key[] {
   const { modifiers, key: last } = parseKeys(keys);
   const named = KEY_NAMES[last] ?? last;
   const names = modifierKeys(isApple);
@@ -66,7 +65,7 @@ export function keyCaps(keys: string, isApple = IS_APPLE): Key[] {
 }
 
 /** The keys in words: `Ctrl+P`, `Esc`. */
-export const keyText = (keys: string, isApple = IS_APPLE) =>
+export const keyText = (keys: string, isApple = IS_MAC) =>
   keyCaps(keys, isApple)
     .map(({ name }) => name)
     .join('+');
