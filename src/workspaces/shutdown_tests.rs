@@ -4,7 +4,7 @@ use crate::session::manager::SessionSnapshot;
 use crate::{
     epics::Scratch, persistence, tasks::tests::loaded_from, ws::control::broadcast_state, AppState,
 };
-use std::{sync::Arc, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 use tokio::sync::{Barrier, RwLock};
 
 pub(crate) struct Pause {
@@ -113,7 +113,11 @@ async fn race(retry: bool, opened: bool, interface: WorkspaceInterface) {
     let pending = places.get(1).unwrap();
     assert_eq!(pending.phase, WorkspacePhase::Setup);
     assert_eq!(pending.branch.as_deref(), Some("ws-1"));
-    assert_eq!(pending.worktree.as_deref(), checkout.to_str());
+    // As a path, since Git writes slashes on Windows.
+    assert_eq!(
+        pending.worktree.as_deref().map(Path::new),
+        Some(checkout.as_path())
+    );
     let git_file = std::fs::read(checkout.join(".git")).unwrap();
     let writes = tokio::sync::Mutex::new(());
     let shutdown = crate::save_on_shutdown(&state, &path, &writes);
