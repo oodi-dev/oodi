@@ -630,7 +630,9 @@ impl Claude {
             });
             return;
         }
+        // One the user is stopping isn't to end its step.
         if name == "Bash"
+            && !self.interrupting
             && input["command"]
                 .as_str()
                 .is_some_and(|command| self.options.reports_step(command))
@@ -2478,5 +2480,13 @@ mod tests {
             assert!(out.writes.is_empty());
             assert!(matches!(out.events[..], [ChatEvent::Permission { .. }]));
         }
+        // The user stopped the turn.
+        let mut claude = driver();
+        claude.set_task_step(Some(2));
+        claude.interrupting = true;
+        let mut out = Out::default();
+        claude.receive(request, &mut out);
+        assert!(out.writes.is_empty());
+        assert!(matches!(out.events[..], [ChatEvent::Permission { .. }]));
     }
 }

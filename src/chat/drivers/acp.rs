@@ -1505,7 +1505,8 @@ impl Acp {
     }
 
     /// Whether a tool call is only the task step's report. Its input has the
-    /// whole command, which a title may shorten.
+    /// whole command, which a title may shorten. One in a turn the user is
+    /// stopping isn't to end its step.
     fn reports_step(&self, tool: &Value, kind: Option<&str>) -> bool {
         let input = &tool["rawInput"];
         let command = match self.flavor {
@@ -1514,6 +1515,7 @@ impl Acp {
         };
         // Agents there may use cmd.exe, whose quoting differs.
         !cfg!(windows)
+            && !self.cancelling
             && kind == Some("execute")
             && command
                 .as_str()
@@ -3993,6 +3995,20 @@ mod tests {
                 assert!(out.writes.is_empty(), "{name}: {request}");
                 assert!(matches!(out.events[..], [ChatEvent::Permission { .. }]));
             }
+            // The user stopped the turn.
+            let mut acp = Acp::new(
+                flavor,
+                Options {
+                    permissions: Permissions::Ask,
+                    ..Options::default()
+                },
+            );
+            acp.set_task_step(Some(2));
+            acp.cancelling = true;
+            let mut out = Out::default();
+            acp.receive(request, &mut out);
+            assert!(out.writes.is_empty(), "{name}");
+            assert!(matches!(out.events[..], [ChatEvent::Permission { .. }]));
         }
     }
 }

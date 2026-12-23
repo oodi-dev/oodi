@@ -704,9 +704,11 @@ impl Codex {
     }
 
     /// Whether a command approval is only for the task step's report, without
-    /// network or other access beside it.
+    /// network or other access beside it, in a turn the user isn't stopping.
     fn reports_step(&self, params: &Value) -> bool {
-        matches!(params["kind"].as_str(), None | Some("command"))
+        !self.halting
+            && self.interrupts.is_empty()
+            && matches!(params["kind"].as_str(), None | Some("command"))
             && [
                 "additionalPermissions",
                 "networkApprovalContext",
@@ -3662,5 +3664,13 @@ mod tests {
             assert!(out.writes.is_empty(), "{request}");
             assert!(matches!(out.events[..], [ChatEvent::Permission { .. }]));
         }
+        // The user stopped the turn.
+        let mut codex = Codex::new(Options::default());
+        codex.set_task_step(Some(2));
+        codex.interrupts.insert(1, "u".into());
+        let mut out = Out::default();
+        codex.receive(request, &mut out);
+        assert!(out.writes.is_empty());
+        assert!(matches!(out.events[..], [ChatEvent::Permission { .. }]));
     }
 }

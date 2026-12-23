@@ -339,7 +339,8 @@ arguments with quoting, which `shell_script` parses exactly, for `sh`, `bash`,
 and `zsh` in `/bin`, `/usr/bin`, or `$SHELL`. `unwrap_shell` is only for
 display. A Codex command that also asks for network or other permissions, and
 `item/permissions/requestApproval`, stay with the user. ACP agents on Windows
-keep asking, as cmd.exe quotes differently.
+keep asking, as cmd.exe quotes differently. So does a turn being interrupted,
+as its report would end the step the user stopped.
 
 The server tells the host its pane's step (`ServerToHost::TaskStep`) after the
 welcome, whenever it changes, and before a command, so a follow-up's prompt
