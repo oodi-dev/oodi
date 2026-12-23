@@ -14,6 +14,34 @@ export async function checkSurfaceNotifications(browser: Browser, url: string, t
     viewport: phone ? { width: 320, height: 568 } : { width: 1200, height: 800 },
     hasTouch: phone,
   });
+  // Once `holdRender` is set, React's scheduled renders wait from the first layout around a failure.
+  // So do socket messages, since a store update renders at once.
+  await context.addInitScript(() => {
+    const w = window as any;
+    const held: (() => void)[] = [];
+    w.releaseRender = () => {
+      w.holdRender = w.renderHeld = false;
+      for (const run of held.splice(0)) run();
+    };
+    for (const { prototype } of [MessagePort, WebSocket]) {
+      const { get, set } = Object.getOwnPropertyDescriptor(prototype, 'onmessage')!;
+      Object.defineProperty(prototype, 'onmessage', {
+        configurable: true,
+        get,
+        set(handler: ((event: MessageEvent) => void) | null) {
+          const receive = (event: MessageEvent) => {
+            if (w.renderHeld) held.push(() => handler!.call(this, event));
+            else handler!.call(this, event);
+          };
+          set!.call(this, handler && receive);
+        },
+      });
+    }
+    // It hears of the layout before React's next task.
+    new MutationObserver(() => {
+      if (w.holdRender && document.querySelector('.btm-toasts[data-surface-failure]')) w.renderHeld = true;
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-surface-failure'] });
+  });
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   const errors: string[] = [];
@@ -106,7 +134,7 @@ export async function checkSurfaceNotifications(browser: Browser, url: string, t
   const onRetry = () => waitForAsync(page, () => document.activeElement?.textContent === 'Retry');
   const inTerminal = (id: string) =>
     waitForAsync(page, (id) => !!document.activeElement?.closest(`[data-pane-id="${id}"] [data-pane-terminal]`), id);
-  const notify = (...messages: { message: string; body?: string; level?: string }[]) =>
+  const notify = (...messages: { id?: string; message: string; body?: string; level?: string }[]) =>
     page.evaluate(async (messages) => {
       const { showNotification } = await import('/src/lib/notifications.ts' as string);
       for (const message of messages) showNotification({ level: 'error', ...message });
@@ -263,6 +291,26 @@ export async function checkSurfaceNotifications(browser: Browser, url: string, t
         await pressBoth(surface, right, message, `one error over ${surface}`);
         await dismissAll();
       }
+    });
+    await step(`${engine}: a card left by a finger gives way to the newest`, async () => {
+      await queue();
+      const count = starts.vscode;
+      await show('vscode', right);
+      await poll(() => starts.vscode === count + 1, { message: 'a start' });
+      await settled(page);
+      const text = toasts.filter({ hasText: 'Error 2' }).locator('[data-btm-toast]');
+      await text.tap();
+      const state = await text.evaluate((el) => {
+        (el as HTMLElement).blur();
+        return { hovered: el.matches(':hover'), hovers: matchMedia('(hover: hover)').matches };
+      });
+      assert.deepEqual(state, { hovered: true, hovers: false }, engine);
+      assert.equal(await toasts.count(), 2);
+      await fail('vscode', 'It closed before it was ready.', count);
+      await clear('a tapped card');
+      assert.match(await toasts.innerText(), /Error 3/);
+      await show('vscode', null);
+      await dismissAll();
     });
     await step(`${engine}: a phone's queue stays in reach through Keys and rotation`, async () => {
       await open('browser', right, 'It closed before it was ready.');
@@ -428,6 +476,154 @@ export async function checkSurfaceNotifications(browser: Browser, url: string, t
         await dismissAll();
         await page.mouse.move(0, 0);
       }
+    });
+    await step('the card being read stays through layouts before React renders the shorter stack', async () => {
+      const errorCard = (n: number) => toasts.filter({ hasText: `Error ${n}` });
+      const visible = () => toasts.filter({ visible: true }).locator('[data-btm-toast]').allInnerTexts();
+      const shows = async (n: number, at: string) => {
+        const texts = await visible();
+        assert(texts.length === 1 && texts[0].includes(`Error ${n}`), `${at}: ${JSON.stringify(texts)}`);
+        for (const { free, overlap } of (await measure()).actions) assert(free === 100 && overlap === 0, at);
+      };
+      const top = () => page.locator('.btm-toasts').evaluate((el) => (el as HTMLElement).style.top);
+      /** Fails VS Code while Error `n` is read and runs `during` before React renders one card. */
+      const collapse = async (n: number, during: () => Promise<void>, hold: 'hover' | 'focus' = 'hover') => {
+        const count = starts.vscode;
+        await show('vscode', corner);
+        await poll(() => starts.vscode === count + 1, { message: 'a start' });
+        await settled(page);
+        const mounted = await toasts.count();
+        await errorCard(n).locator('[data-btm-toast]')[hold]();
+        await page.evaluate(() => ((window as any).holdRender = true));
+        await fail('vscode', 'It closed before it was ready.', count);
+        // The card has left the pointer behind.
+        await waitForAsync(page, () => (window as any).renderHeld && !document.querySelector('.astryx-toast:hover'));
+        assert.equal(await toasts.count(), mounted, 'React has yet to render');
+        await shows(n, 'the first layout');
+        await during();
+        await page.evaluate(() => (window as any).releaseRender());
+        await settled(page);
+      };
+      /** Lays out again, which moves the card. */
+      const again = async () => {
+        const was = await top();
+        const { width, height } = page.viewportSize()!;
+        await page.setViewportSize({ width, height: height === 800 ? 790 : 800 });
+        await poll(async () => (await top()) !== was, { message: 'another layout' });
+      };
+      const reset = async () => {
+        await show('vscode', null);
+        await dismissAll();
+        await page.mouse.move(0, 0);
+        await resize(1200, 800);
+      };
+
+      await queue();
+      await collapse(1, async () => {
+        for (const at of ['the second layout', 'the third layout']) {
+          await again();
+          assert.equal(await toasts.count(), 3, 'React has yet to render');
+          await shows(1, at);
+        }
+      });
+      await clear('rendered');
+      await shows(1, 'rendered');
+      await reset();
+
+      // The surface goes before the render. The next failure chooses again.
+      await queue();
+      await collapse(1, async () => {
+        await show('vscode', null);
+        await poll(async () => (await visible()).length === 3, { message: 'the whole stack' });
+      });
+      assert.equal((await visible()).length, 3, 'the usual stack');
+      await collapse(2, again);
+      await clear('another failure');
+      await shows(2, 'another failure');
+      await reset();
+
+      await queue();
+      await collapse(1, async () => {
+        await errorCard(1)
+          .getByRole('button', { name: /dismiss|close/i })
+          .click();
+        await errorCard(1).waitFor({ state: 'detached' });
+        await again();
+        await shows(3, 'dismissed');
+      });
+      await clear('dismissed');
+      await shows(3, 'dismissed and rendered');
+      const more = page.locator('[data-more-toasts]');
+      assert.match(await more.innerText(), /^\+1 more/);
+      await more.click();
+      await clear('browsed after dismissal');
+      await shows(2, 'browsed after dismissal');
+      await reset();
+
+      // A click makes React render at once. The card it leaves doesn't come back.
+      await queue(6);
+      await collapse(5, async () => {
+        await more.click();
+        await errorCard(5).waitFor({ state: 'detached' });
+        await again();
+        await shows(6, 'browsed');
+      });
+      await clear('browsed');
+      await shows(6, 'browsed and rendered');
+      await reset();
+
+      await notify(...[1, 2, 3].map((n) => ({ id: `error-${n}`, message: `Error ${n}`, body: TWO_LINES })));
+      await collapse(1, async () => {
+        await notify({ id: 'error-1', message: 'Error 1 again', body: TWO_LINES });
+        await again();
+        await shows(1, 'replaced');
+      });
+      await clear('replaced');
+      assert.match(await toasts.innerText(), /Error 1 again/);
+      await reset();
+
+      // As after the render, an arrival shows. Laying out again must not put it back in the queue.
+      await queue();
+      await collapse(1, async () => {
+        await notify({ message: 'Error 4', body: TWO_LINES });
+        await again();
+        await shows(1, 'an arrival waits for the render');
+      });
+      await clear('an arrival');
+      await shows(4, 'an arrival');
+      for (const n of [3, 2, 1]) {
+        await more.click();
+        await clear(`Error ${n} after an arrival`);
+        await shows(n, `Error ${n} after an arrival`);
+      }
+      await reset();
+
+      // Focus stays with its card, which holds arrivals back.
+      await queue();
+      await collapse(
+        1,
+        async () => {
+          await notify({ message: 'Error 4', body: TWO_LINES });
+          await again();
+        },
+        'focus',
+      );
+      await clear('an arrival during focus');
+      await shows(1, 'an arrival during focus');
+      assert(await errorCard(1).evaluate((el) => el.contains(document.activeElement)), 'it keeps the keyboard');
+      await reset();
+
+      // Unlike a click, this waits for the render too.
+      await notify(...[1, 2, 3].map((n) => ({ id: `error-${n}`, message: `Error ${n}`, body: TWO_LINES })));
+      await collapse(1, async () => {
+        await page.evaluate(async () => (await import('/src/lib/notifications.ts' as string)).dismissNotification('error-1'));
+        await again();
+      });
+      await clear('dismissed by its id');
+      await shows(3, 'dismissed by its id');
+      assert.match(await more.innerText(), /^\+1 more/);
+      await reset();
+
       await command(page, { type: 'select_pane', session_id: session, pane_id: corner });
       await open('neovim', corner, 'It closed before it was ready.');
       await queue();
