@@ -109,6 +109,7 @@ function tokensFor(scheme: string, phone: boolean) {
     fontFamily: CONFIG_DEFAULTS.terminal.fontFamily,
     animations: true,
   });
+  tokens['--oodi-font-weight'] = String(CONFIG_DEFAULTS.terminal.fontWeight);
   return phone ? { ...tokens, ...TOUCH_TOKENS } : tokens;
 }
 

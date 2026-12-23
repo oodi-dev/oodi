@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import type { Locator } from 'playwright';
 import { launchBrowser, step } from './browser-test-utils';
+import { CONFIG_DEFAULTS } from './src/state/configDefaults';
 import { contrastRatio } from './src/ui/color';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -144,6 +145,15 @@ try {
           await primary.click();
           await page.mouse.move(0, 0);
           await main.getByText('body, hovered', { exact: false }).first().waitFor();
+        }
+        if (name === 'Type') {
+          const identifier = main.getByText('type-body', { exact: true });
+          const [family, weight] = await identifier.evaluate((el) => {
+            const css = getComputedStyle(el);
+            return [css.fontFamily, css.fontWeight];
+          });
+          assert(family.includes(CONFIG_DEFAULTS.terminal.fontFamily));
+          assert.equal(weight, String(CONFIG_DEFAULTS.terminal.fontWeight));
         }
         if (name === 'States') {
           const fields = main.getByRole('textbox', { name: 'Session name', exact: true });

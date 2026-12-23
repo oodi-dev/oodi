@@ -113,7 +113,7 @@ export function Type({ tokens }: ScaleProps) {
         const weight = resolve(tokens[`--text-${name}-weight`]);
         return (
           <div key={role} className="flex flex-wrap items-baseline gap-x-6 gap-y-1 py-3">
-            <dt className="w-40 font-mono">{role}</dt>
+            <dt className="w-40 btm-mono">{role}</dt>
             <dd className="w-44 type-supporting text-secondary">
               {size} · {weight}
             </dd>
