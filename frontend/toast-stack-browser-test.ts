@@ -175,6 +175,15 @@ try {
       await dock.waitFor({ timeout: 30_000 });
       await page.locator(`[data-epic-page="${epic}"] [data-chat-header]`).getByText('Ready', { exact: true }).waitFor();
       await check(page, `an epic on ${size}`);
+      if (phone) {
+        const scrolled = await page.locator(`[data-epic-page="${epic}"]`).evaluate((el) => {
+          let node: Element | null = el;
+          while (node && (node.scrollTop = 150) && !node.scrollTop) node = node.parentElement;
+          return node?.scrollTop ?? 0;
+        });
+        assert(scrolled > 0, 'the epic scrolls');
+        await check(page, 'a scrolled epic on phone');
+      }
     });
     await step(`a chat stays put on ${size}`, async () => {
       const pane_id = await page.evaluate(async () => {
