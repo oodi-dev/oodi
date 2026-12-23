@@ -5,7 +5,8 @@
 @import "@astryxdesign/core/reset.css";
 @import "@astryxdesign/core/astryx.css";
 @import "./ui/theme.css";
-@import "tailwindcss/utilities.css" layer(utilities);
+/* Only classes in src/, not those in tests and scripts. */
+@import "tailwindcss/utilities.css" layer(utilities) source("./");
 
 @plugin "@tailwindcss/typography";
 @custom-variant dark (&:is([data-theme="dark"] *));
