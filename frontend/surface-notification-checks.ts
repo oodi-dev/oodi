@@ -51,7 +51,7 @@ export async function checkSurfaceNotifications(browser: Browser, url: string, t
   page.on('websocket', (ws) =>
     ws.on('framesent', ({ payload }) => {
       const text = String(payload);
-      if (ws.url().includes('/ws/pane/') ? !/"type":"(ping|resize)"/.test(text) : text.includes('"write_pane_input"'))
+      if (ws.url().includes('/ws/pane/') ? !/"type":"(ping|resize|claim)"/.test(text) : text.includes('"write_pane_input"'))
         typed.push(text);
     }),
   );

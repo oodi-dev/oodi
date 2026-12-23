@@ -1505,6 +1505,7 @@ async fn handle_socket(socket: WebSocket, scale: u32, client_mac: bool) {
             tracing::warn!(%message, "browser unavailable");
             let message = serde_json::to_string(&BrowserServerMessage::Error { message }).unwrap();
             let _ = ws_tx.send(Message::Text(message.into())).await;
+            crate::ws::close_drained(ws_tx, ws_rx).await;
             return;
         }
     };
