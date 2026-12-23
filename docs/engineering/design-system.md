@@ -35,6 +35,49 @@ Astryx component. Terminal and measured surfaces that need a value of their own
 go in its `EXCEPTIONS`, with the reason. An exception that nothing needs anymore
 fails the check.
 
+## Component gallery
+
+Run `just dev-frontend` after `just setup` and open
+[localhost:5173/gallery.html](http://localhost:5173/gallery.html). Vite serves
+this page separately from the app. It needs no backend, sign-in or session.
+The production build starts at `index.html` and its Tailwind scan excludes
+`src/ui/gallery/`. Keep examples there.
+
+**Entry** starts on Colors. Each sample shows the fill with the lowest
+contrast. Expand it for the ratios on each fill. **Scheme** switches between
+the bundled palettes. **Phone width** limits the preview iframe to 24rem
+(384px by default) and applies the touch type scale. Media queries, dialogs
+and portals see that viewport. The pointer still belongs to the actual device.
+
+To add a component, default-export its examples from
+`src/ui/gallery/Name.gallery.tsx`. Its filename supplies the menu entry.
+Use local data, give controls accessible names and show all variants and
+applicable states. For example, for a button that supports a disabled prop,
+
+```tsx
+import { Button } from '../Button';
+import { States } from './States';
+
+export default function Buttons() {
+  return (
+    <States states={['rest', 'hover', 'focus', 'pressed', 'disabled']}>
+      {(state) => <Button disabled={state === 'disabled'}>Save</Button>}
+    </States>
+  );
+}
+```
+
+`States` defaults to those five plus `loading` and `invalid`. Repeat it for
+each variant. The gallery pins Tailwind's `hover:`, `focus:`, `focus-visible:`
+and `active:` utilities, including `focus-ring`. Supply disabled, loading,
+invalid and component-specific states through the component's own props.
+See `States.gallery.tsx` for a native field. Exercise behavior such as opening
+a menu in the live example.
+
+`just test-browser-files gallery-browser-test.ts` visits each entry in dark
+and light, checks control names and measures text against its rendered fill.
+Add assertions for the component's specific roles and names as needed.
+
 ## Tokens
 
 `createTokens` computes every token from the palette, the terminal font, and
@@ -75,7 +118,8 @@ line heights are still there. `bg-white` is paper for QR codes and documents.
 To add a token, compute it in `tokens.ts` and map it in `theme.css`. Any
 new name but a color's also goes in `cn.ts`, or `cn` may keep both of two
 conflicting classes. Text and essential icons need contrast on every fill
-they are drawn on: add the pair to `frontend/tokens.test.ts`, which checks all
+they are drawn on. Add the pair to `checks` in `src/ui/gallery/contrast.ts`,
+shared by the gallery and `frontend/tokens.test.ts`. The tests check all
 bundled schemes and random palettes.
 
 Touch devices narrower than 1024px have a larger type scale (`TOUCH_TOKENS`):

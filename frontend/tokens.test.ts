@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { BaseTheme, Theme } from './src/generated/protocol';
+import { checks, parseScheme, type Check } from './src/ui/gallery/contrast';
 import { createAstryxTheme } from './src/lib/astryx-theme';
 import { contrastRatio, mix, readableColor } from './src/ui/color';
 import {
@@ -167,137 +168,7 @@ describe('readableColor', () => {
 });
 
 const COLORS = path.join(import.meta.dir, '..', 'extras', 'colors');
-const HUES = ['blue', 'cyan', 'green', 'orange', 'pink', 'purple', 'red', 'teal', 'yellow'];
-
-/** A base24 scheme's slots, and the palette the server maps them to (`BaseTheme::to_theme`). */
-function readScheme(file: string): { base: BaseTheme; palette: Theme } {
-  const slots = readFileSync(path.join(COLORS, file), 'utf8').matchAll(/^ +(base[0-9A-F]{2}): "(#[0-9a-f]{6})"/gim);
-  const base = Object.fromEntries([...slots].map(([, slot, color]) => [slot.toLowerCase(), color])) as BaseTheme;
-  expect(Object.keys(base)).toHaveLength(24);
-  return { base, palette: toPalette(base as unknown as Record<string, string>) };
-}
-
-const toPalette = (b: Record<string, string>): Theme => ({
-  foreground: b.base05,
-  background: b.base00,
-  cursor: b.base05,
-  cursorAccent: b.base00,
-  selectionBackground: b.base02,
-  black: b.base00,
-  red: b.base08,
-  green: b.base0b,
-  yellow: b.base0a,
-  blue: b.base0d,
-  magenta: b.base0e,
-  cyan: b.base0c,
-  white: b.base05,
-  brightBlack: b.base03,
-  brightRed: b.base12,
-  brightGreen: b.base14,
-  brightYellow: b.base13,
-  brightBlue: b.base16,
-  brightMagenta: b.base17,
-  brightCyan: b.base15,
-  brightWhite: b.base07,
-});
-
-type Fills = Record<string, string>;
-interface Check {
-  name: string;
-  color: string;
-  fills: Fills;
-  minimum: number;
-}
-
-/** Each text, icon, and control color with the fills it is drawn on, computed from the tokens as the browser does. */
-function checks(palette: Theme, base?: BaseTheme): Check[] {
-  const tokens = colorTokens(palette, base);
-  const token = (name: string) => tokens[`--color-${name}`];
-  /** `fills` under a translucent one. */
-  const under = (veil: string, fills: Fills): Fills => {
-    const [r, g, b, alpha] = veil.match(/[\d.]+/g)!.map(Number);
-    const hex = `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
-    return Object.fromEntries(Object.entries(fills).map(([name, fill]) => [name, mix(fill, hex, alpha)]));
-  };
-  const suffix = (text: string, fills: Fills): Fills =>
-    Object.fromEntries(Object.entries(fills).map(([name, fill]) => [`${name}${text}`, fill]));
-  const states = (fills: Fills, hover = token('overlay-hover'), pressed = token('overlay-pressed')): Fills => ({
-    ...fills,
-    ...suffix(', hovered', under(hover, fills)),
-    ...suffix(', pressed', under(pressed, fills)),
-  });
-  const surfaces: Fills = {
-    body: token('background-body'),
-    surface: token('background-surface'),
-    popover: token('background-popover'),
-    muted: token('background-muted'),
-  };
-  const neutral = suffix(', neutral', under(token('neutral'), surfaces));
-  const selected: Fills = { selected: token('accent-muted') };
-  const rows = { ...states(surfaces), ...selected };
-
-  const list: Check[] = [];
-  const check = (name: string, color: string, fills: Fills, minimum = 4.5) =>
-    list.push({ name, color, fills, minimum });
-  check('primary', token('text-primary'), { ...rows, ...states(neutral) });
-  check('secondary', token('text-secondary'), { ...states(surfaces), ...neutral });
-  check('gray', token('text-gray'), { ...surfaces, tint: token('background-gray') });
-  for (const name of ['accent', 'success', 'warning', 'error']) check(name, token(`text-${name}`), rows);
-  check('hovered link', mix(token('text-accent'), token('tint-hover'), 0.15), states(surfaces));
-  for (const hue of HUES) {
-    const color = token(`text-${hue}`);
-    // Diffs tint added and removed lines with their own text color.
-    const diff = ['green', 'red'].includes(hue)
-      ? Object.fromEntries(Object.entries(surfaces).map(([name, fill]) => [name, mix(fill, color, 0.15)]))
-      : {};
-    check(hue, color, { ...rows, tint: token(`background-${hue}`), ...suffix(', diff row', diff) });
-  }
-  check('on accent', token('on-accent'), states({ accent: token('accent') }));
-  for (const status of ['success', 'warning', 'error']) {
-    const muted = { muted: token(`${status}-muted`) };
-    check(`on ${status}`, token(`on-${status}`), { fill: token(status) });
-    // A destructive button has overlays of its own.
-    const button =
-      status === 'error' ? states(muted, token('error-overlay-hover'), token('error-overlay-pressed')) : {};
-    check(`on muted ${status}`, token(`on-${status}-muted`), { ...states(muted), ...suffix(', button', button) });
-  }
-  const onSelected = states(selected);
-  const keyCaps = states(suffix(', neutral', under(token('neutral'), selected)));
-  for (const name of SELECTED_TEXT) {
-    const color = tokens[`--on-selected-text-${name}`];
-    check(`selected ${name}`, color, name === 'primary' ? { ...onSelected, ...keyCaps } : onSelected);
-  }
-  check('segment', tokens['--on-neutral-text-secondary'], states(neutral));
-
-  check('accent control', token('accent'), surfaces, 3);
-  check('control border', token('border-emphasized'), surfaces, 3);
-  check('secondary icon', token('icon-secondary'), { ...rows, ...states(neutral) }, 3);
-  // State shapes cut a neutral StatusDot's plate with its ink.
-  check(
-    'state shape',
-    token('icon-secondary'),
-    { ink: token('background-surface'), 'gray token': token('background-gray') },
-    3,
-  );
-  // Amber in a blocked agent's yellow token.
-  check('needs you shape', token('text-warning'), { 'yellow token': token('background-yellow') }, 3);
-  // The bars shift 3% toward the text over the body (toolbar opacity 0) or a surface (1); tabs are hovered and pressed.
-  const frame = (fill: string) => mix(token(fill), token('text-primary'), 0.03);
-  check(
-    'active line',
-    activeLineColor(palette),
-    {
-      pane: token('background-body'),
-      ...states({ bar: frame('background-body'), 'opaque bar': frame('background-surface') }),
-      // Window thumbnails frame the active pane on a dialog and on the frame's 60% body fill.
-      dialog: token('background-surface'),
-      thumbnail: mix(token('background-surface'), token('background-body'), 0.6),
-    },
-    3,
-  );
-  check('slider thumb', token('thumb'), { track: token('track') }, 3);
-  return list;
-}
+const readScheme = (file: string) => parseScheme(readFileSync(path.join(COLORS, file), 'utf8'));
 
 const failures = (list: Check[]) =>
   list.flatMap(({ name, color, fills, minimum }) =>

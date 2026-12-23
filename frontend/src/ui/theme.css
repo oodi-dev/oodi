@@ -241,7 +241,7 @@
 
 /* The keyboard's focus outline, as Astryx draws it. */
 @utility focus-ring {
-  &:focus-visible {
+  @variant focus-visible {
     outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color);
     outline-offset: var(--focus-outline-offset);
   }
