@@ -152,9 +152,11 @@ export function useToastLayer(rows: readonly Notification[], keepCard: (key: num
       // The rest of a stack goes on the next render. Don't measure or show it until then.
       const stack = [...host.querySelectorAll<HTMLElement>('[data-toast-id]')];
       // Placing the card takes it from under the pointer, so choose only once until that render.
+      const previous = kept;
       kept = failed ? (stack.find((card) => card === kept) ?? currentCard(stack)) : undefined;
       for (const card of stack) card.style.display = kept && card !== kept ? 'none' : '';
-      if (kept && stack.length > 1) keepCard(Number(kept.dataset.toastId));
+      // Queue it once, or a notification arriving meanwhile would go behind it.
+      if (kept && kept !== previous && stack.length > 1) keepCard(Number(kept.dataset.toastId));
       // Trying five lines can clamp the reader's position near the end.
       const text = host.hasAttribute('data-tight') ? host.querySelector<HTMLElement>('[data-btm-toast]') : null;
       const offset = text?.scrollTop ?? 0;

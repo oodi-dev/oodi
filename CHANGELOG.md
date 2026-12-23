@@ -112,7 +112,7 @@ actions, saved state, and API types can change in any release.
   ([#618](https://github.com/oodi-dev/oodi/pull/618)).
 - The notification under the pointer stays when Neovim, VS Code or the browser
   doesn't start in another pane. Sometimes the newest one replaced it
-  ([T400](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A400-keep-hovered-notification)).
+  ([#623](https://github.com/oodi-dev/oodi/pull/623)).
 - Chat keeps your place in older messages when you switch sessions and
   come back, even if new replies arrived while you were away
   ([#614](https://github.com/oodi-dev/oodi/pull/614)).

@@ -582,6 +582,33 @@ export async function checkSurfaceNotifications(browser: Browser, url: string, t
       assert.match(await toasts.innerText(), /Error 1 again/);
       await reset();
 
+      // As after the render, an arrival shows. Laying out again must not put it back in the queue.
+      await queue();
+      await collapse(1, async () => {
+        await notify({ message: 'Error 4', body: TWO_LINES });
+        await again();
+        await shows(1, 'an arrival waits for the render');
+      });
+      await clear('an arrival');
+      await shows(4, 'an arrival');
+      for (const n of [3, 2, 1]) {
+        await more.click();
+        await clear(`Error ${n} after an arrival`);
+        await shows(n, `Error ${n} after an arrival`);
+      }
+      await reset();
+
+      // Unlike a click, this waits for the render too.
+      await notify(...[1, 2, 3].map((n) => ({ id: `error-${n}`, message: `Error ${n}`, body: TWO_LINES })));
+      await collapse(1, async () => {
+        await page.evaluate(async () => (await import('/src/lib/notifications.ts' as string)).dismissNotification('error-1'));
+        await again();
+      });
+      await clear('dismissed by its id');
+      await shows(3, 'dismissed by its id');
+      assert.match(await more.innerText(), /^\+1 more/);
+      await reset();
+
       await command(page, { type: 'select_pane', session_id: session, pane_id: corner });
       await open('neovim', corner, 'It closed before it was ready.');
       await queue();
