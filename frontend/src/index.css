@@ -894,6 +894,11 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   --focus-outline-offset: calc(-1 * var(--focus-outline-width));
 }
 
+/* Keeps the current window's underline apart from the active pane's top line. */
+[data-location-bar='window'] [data-location-tabs] .astryx-tab-indicator {
+  translate: 0 -3px;
+}
+
 /* A list clips its rows' sides, so their focus outline is drawn inside them. */
 .astryx-list-item {
   outline-offset: calc(-1 * var(--focus-outline-width));

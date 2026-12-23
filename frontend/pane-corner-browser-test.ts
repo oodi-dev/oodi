@@ -151,6 +151,35 @@ try {
     assert.deepEqual([...numbers].sort(), ['Pane 0', 'Pane 1', 'Pane 2', 'Pane 3']);
   });
 
+  await step('badges clear the active line and stay put as focus moves', async () => {
+    const panes = await shownPanes(4);
+    const rows = () =>
+      page.evaluate(
+        (panes) =>
+          panes.map((pane) => {
+            const root = [...document.querySelectorAll(`[data-pane-id="${pane}"]`)].find((el) =>
+              el.querySelector('[data-pane-terminal]'),
+            )!;
+            const row = root.querySelector('[aria-label^="Pane "]')!.parentElement!;
+            const line = root.querySelector('[data-pane-line]');
+            return {
+              inset: row.getBoundingClientRect().top - root.getBoundingClientRect().top,
+              line: line && line.getBoundingClientRect().bottom - root.getBoundingClientRect().top,
+            };
+          }),
+        panes,
+      );
+    for (const [active, pane] of panes.entries()) {
+      await page.locator(`[data-pane-id="${pane}"] [data-pane-terminal]`).click();
+      await page.locator(`[data-pane-id="${pane}"] [data-pane-line]`).waitFor();
+      await settled(page);
+      assert.deepEqual(
+        await rows(),
+        panes.map((_, index) => ({ inset: 4, line: index === active ? 2 : null })),
+      );
+    }
+  });
+
   await step('search leaves the number clear and keeps keyboard focus', async () => {
     for (const titles of [false, true]) {
       await command(page, { type: 'update_config', update: { show_pane_titles: titles } });
