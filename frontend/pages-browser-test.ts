@@ -464,8 +464,19 @@ try {
   await centered('Nothing needs you');
   assert.equal(await selectedView(), 'needs-you');
   await page.keyboard.press('Tab');
-  await page.getByRole('heading', { name: 'No epics yet' }).waitFor();
+  const noEpics = page.getByRole('heading', { name: 'No epics yet' });
+  await noEpics.waitFor();
   assert.equal(await selectedView(), 'epics');
+  // Until epics load, it doesn't say there are none.
+  const setLoaded = (epicsLoaded: boolean) =>
+    page.evaluate(async (epicsLoaded) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.setState({ epicsLoaded });
+    }, epicsLoaded);
+  await setLoaded(false);
+  await noEpics.waitFor({ state: 'detached' });
+  await setLoaded(true);
+  await noEpics.waitFor();
   await page.keyboard.press('Tab');
   await centered('No tasks yet');
   assert.equal(await selectedView(), 'tasks');
