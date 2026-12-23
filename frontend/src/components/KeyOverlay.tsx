@@ -241,7 +241,7 @@ function KeyCaps({ cap }: { cap: Cap }) {
       {[...cap.mods, cap.key].map((key, i) => (
         <kbd
           key={i}
-          className="btm-mono inline-flex h-8 min-w-8 select-none items-center justify-center rounded-md border-b-2 border-b-border-strong bg-neutral px-2 text-lg font-medium text-primary"
+          className="btm-mono inline-flex h-8 min-w-8 select-none items-center justify-center rounded-md border-b-2 border-b-border-strong bg-neutral px-2 text-lg text-primary"
         >
           {key}
         </kbd>

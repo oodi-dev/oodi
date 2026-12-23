@@ -218,6 +218,8 @@ try {
     const save = main.getByRole('button', { name: 'Save', exact: true });
     const finish = main.getByRole('button', { name: 'Finish', exact: true });
     assert.match((await save.getAttribute('title'))!, /^Save the draft \(.+\+Enter\)$/);
+    // A shortcut alone is a tooltip too.
+    assert.equal(await main.getByRole('button', { name: 'Close', exact: true }).getAttribute('title'), 'Esc');
     const width = () => save.evaluate((el) => el.getBoundingClientRect().width);
     const before = await width();
     await save.focus();
@@ -275,6 +277,15 @@ try {
       .getByText('feature/login', { exact: true })
       .evaluateAll((all) => all.map((el) => getComputedStyle(el).fontWeight));
     assert.deepEqual(weights, [String(CONFIG_DEFAULTS.terminal.fontWeight), '600']);
+    // A role with a weight of its own keeps it.
+    const look = (text: string) =>
+      main.getByText(text, { exact: true }).evaluate((el) => {
+        const { fontFamily, fontWeight } = getComputedStyle(el);
+        return { mono: fontFamily.includes('Mono'), weight: fontWeight };
+      });
+    assert.deepEqual(await look('feature/label'), { mono: true, weight: '500' });
+    assert.deepEqual(await look('feature/large'), { mono: true, weight: '600' });
+    assert.deepEqual(await look('Bold'), { mono: false, weight: '700' });
     const plain = main.getByText('Three tasks need you', { exact: true }).first();
     assert.equal(await plain.evaluate((el) => getComputedStyle(el).fontWeight), '400');
     // The same inside chrome that is mono as a whole.
@@ -283,6 +294,8 @@ try {
       await plain.evaluate((el) => getComputedStyle(el).fontWeight),
       String(CONFIG_DEFAULTS.terminal.fontWeight),
     );
+    await show('Heading');
+    assert.deepEqual(await look('feature/login'), { mono: true, weight: '700' });
   });
   await step('only animations stop with animations = false or reduced motion', async () => {
     const root = preview.locator('html');

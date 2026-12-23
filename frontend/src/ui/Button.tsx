@@ -63,7 +63,8 @@ function BaseButton({
   onClick,
   children,
   ...props
-}: BaseProps & { square?: boolean; tooltip?: string }) {
+}: BaseProps & { square?: boolean; tooltip?: string | false }) {
+  const key = shortcut && keyText(shortcut);
   const content = useId();
   const inactive = loading || disabled;
   // Not the native `disabled`, which drops focus and hides the tooltip. This also
@@ -79,7 +80,7 @@ function BaseButton({
       {...props}
       type={type}
       // Until the design system has its tooltip.
-      title={tooltip && shortcut ? `${tooltip} (${keyText(shortcut)})` : tooltip}
+      title={tooltip === false ? undefined : tooltip && key ? `${tooltip} (${key})` : tooltip || key}
       aria-busy={loading || undefined}
       aria-disabled={inactive || undefined}
       className={cn(button({ variant, size, square, disabled: disabled && !loading }), className)}
@@ -140,7 +141,7 @@ export interface IconButtonProps extends Omit<BaseProps, 'children' | 'aria-labe
 
 export function IconButton({ variant = 'ghost', icon, label, tooltip = label, ...props }: IconButtonProps) {
   return (
-    <BaseButton variant={variant} square tooltip={tooltip || undefined} {...props} aria-label={label}>
+    <BaseButton variant={variant} square tooltip={tooltip} {...props} aria-label={label}>
       {icon}
     </BaseButton>
   );

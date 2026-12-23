@@ -28,9 +28,16 @@ export default function Texts() {
       <div className="flex flex-wrap gap-4">
         <Text weight="medium">Medium</Text>
         <Text weight="semibold">Semibold</Text>
+        <Text weight="bold">Bold</Text>
         <Text mono>feature/login</Text>
         <Text mono weight="semibold">
           feature/login
+        </Text>
+        <Text variant="label" mono>
+          feature/label
+        </Text>
+        <Text variant="large" mono>
+          feature/large
         </Text>
       </div>
       <Text as="p">

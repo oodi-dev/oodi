@@ -159,22 +159,25 @@
   --ease-out: var(--ease-standard);
 }
 
-/* Code-like chrome (paths, keys, stats, Neovim) stays on the terminal font and
-   weight; the remaps reach Astryx components that set body font or weight. */
-.btm-mono {
-  --font-family-body: var(--font-family-code);
-  --font-weight-normal: var(--oodi-font-weight);
-  font-family: var(--font-family-code);
-  font-weight: var(--oodi-font-weight);
-  font-variant-numeric: tabular-nums;
-}
+/* In a layer, so that a utility on the same element, such as a role's weight, wins. */
+@layer components {
+  /* Code-like chrome (paths, keys, stats, Neovim) stays on the terminal font and
+     weight; the remaps reach Astryx components that set body font or weight. */
+  .btm-mono {
+    --font-family-body: var(--font-family-code);
+    --font-weight-normal: var(--oodi-font-weight);
+    font-family: var(--font-family-code);
+    font-weight: var(--oodi-font-weight);
+    font-variant-numeric: tabular-nums;
+  }
 
-/* Prose inside .btm-mono chrome, such as a toolbar popover. */
-.btm-sans {
-  --font-family-body: var(--font-family-heading);
-  --font-weight-normal: 400;
-  font-family: var(--font-family-heading);
-  font-weight: 400;
+  /* Prose inside .btm-mono chrome, such as a toolbar popover. */
+  .btm-sans {
+    --font-family-body: var(--font-family-heading);
+    --font-weight-normal: 400;
+    font-family: var(--font-family-heading);
+    font-weight: 400;
+  }
 }
 
 /* Text roles: size, weight, and line height together. The regular ones take the

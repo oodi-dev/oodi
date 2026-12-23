@@ -150,6 +150,10 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `StateDot` | The state of a task, epic, or agent, or a notification's level |
 | `StatusIcon` | How one step goes, such as a tool call: pending, running, done, or failed |
 
+**Identifiers.** `mono` text takes the terminal's font and weight in the regular
+roles. `label`, `large`, headings, and `weight` keep their own weight.
+`.btm-mono` is in the `components` layer, so utilities on the same element win.
+
 **Buttons.** `secondary` is the default for `Button`, `ghost` for `IconButton`.
 A toggle is a `ghost` with `aria-pressed`, which fills it, and `floating` is for
 buttons over content such as a terminal.
@@ -163,7 +167,8 @@ buttons over content such as a terminal.
   opens a popup on another event has to disable the popup's trigger too.
 - An `IconButton`'s tooltip is its `label`. Pass a shorter `tooltip` when the
   label names its row (`Remove MacBook`), `false` for none (the phone controls),
-  and the key that does the same as `shortcut`.
+  and the key that does the same as `shortcut`. On a `Button`, `shortcut` alone
+  shows just the key.
 - On touchscreens a button takes presses in 44px of height. Where that isn't
   enough, or a scroll area ends at the button, give it `pointer-coarse:min-h-11`.
 

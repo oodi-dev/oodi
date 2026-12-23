@@ -25,8 +25,7 @@ const text = cva('', {
       inherit: '',
     },
     color: COLORS,
-    // Over the terminal's weight that `mono` sets.
-    weight: { normal: 'font-normal!', medium: 'font-medium!', semibold: 'font-semibold!' },
+    weight: { normal: 'font-normal', medium: 'font-medium', semibold: 'font-semibold', bold: 'font-bold' },
     lines: LINES,
     mono: { true: 'btm-mono' },
     tabular: { true: 'tabular-nums' },
@@ -70,7 +69,8 @@ const heading = cva('', {
     },
     color: COLORS,
     lines: LINES,
-    mono: { true: 'btm-mono' },
+    // Not `btm-mono`, which has a weight.
+    mono: { true: 'font-mono tabular-nums' },
   },
 });
 

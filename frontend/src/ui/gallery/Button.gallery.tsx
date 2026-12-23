@@ -50,6 +50,9 @@ export default function Buttons() {
           Open the pull request
         </ButtonLink>
       </div>
+      <Button shortcut="esc" className="self-start">
+        Close
+      </Button>
       <Button disabled tooltip="E44 is closed: reopen it first" className="self-start">
         Start
       </Button>
