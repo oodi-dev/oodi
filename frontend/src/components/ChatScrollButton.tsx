@@ -13,6 +13,9 @@ const UNSETTLED = 100;
 // How much larger than its height LowestHeight's scroll range is (index.css).
 const LOWEST_SCALE = 8;
 
+// ChatLayout jumps to new text then. Our own setting doesn't reach it.
+const prefersReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 /** What the chat's resize guards share with the scroll button. */
 export type ChatFollow = {
   /** The position the scroll listeners last saw. */
@@ -100,6 +103,11 @@ export function ChatScrollButton({
     let width = 0;
     let height = 0;
     let gap = 0;
+    // The transcript's height then. Once it grows, ChatLayout is on its way to the new bottom.
+    const content = el.firstElementChild! as HTMLElement;
+    let contentHeight = 0;
+    const pane = el.closest<HTMLElement>('[data-chat-pane]')!;
+    let paneHeight = 0;
     // What a reader away from the bottom reads, to find again after a resize.
     let place: ReadingPlace | undefined;
     // The browser or a resize put the reader here, which says nothing about following, even at the bottom.
@@ -121,6 +129,8 @@ export function ChatScrollButton({
       follow.seenTop = el.scrollTop;
       width = el.clientWidth;
       height = el.clientHeight;
+      contentHeight = content.offsetHeight;
+      paneHeight = pane.offsetHeight;
       forget();
       gap = bottom - follow.seenTop;
     };
@@ -149,7 +159,39 @@ export function ChatScrollButton({
       el.dispatchEvent(new Event('scroll'));
       el.dispatchEvent(new Event('scrollend'));
     };
-    /** Whether the scroller's size changed. Keeps an away reader's line in place, and a return to the bottom going. */
+    /**
+     * Knows ChatLayout's position after its next frame. A spring under way goes on from its own, and otherwise
+     * nothing else takes a following chat to the bottom.
+     */
+    const afterSpring = () => {
+      const { scrollTop } = el;
+      cancelAnimationFrame(springFrame);
+      springFrame = requestAnimationFrame(() => {
+        // Hiding the chat can reset its position.
+        if (!el.clientHeight) return;
+        if (el.scrollTop === scrollTop && following() && !atBottom()) pin();
+        else follow.seenTop = el.scrollTop;
+      });
+    };
+    /** Shows the newest line, and tells both listeners before more output or a scroll. */
+    const pin = () => {
+      el.scrollTop = el.scrollHeight;
+      el.dispatchEvent(new Event('scroll'));
+      afterSpring();
+    };
+    /** Keeps the newest line of a following chat above the dock. ChatLayout only acts when the transcript grows. */
+    const keepUp = (rewrapped: boolean) => {
+      const lowered = el.scrollTop < follow.seenTop;
+      // A clamp to the bottom is recorded before a later layout takes the height again. Any other move up is a reader's.
+      if (atBottom() ? !lowered : lowered && !follow.clamped()) return;
+      const settled = !rewrapped && gap < 1 && el.scrollTop <= follow.seenTop && content.offsetHeight === contentHeight;
+      if (settled || prefersReducedMotion()) pin();
+      else afterSpring();
+    };
+    /**
+     * Whether the scroller's size changed. Keeps an away reader's line in place, a following chat at its newest line,
+     * and a return to the bottom going.
+     */
     const resized = () => {
       const rewrapped = el.clientWidth !== width;
       if (!rewrapped && el.clientHeight === height) return false;
@@ -158,7 +200,10 @@ export function ChatScrollButton({
       height = el.clientHeight;
       const { seenTop } = follow;
       const top = el.scrollTop;
-      if (following()) return true;
+      if (following()) {
+        keepUp(rewrapped);
+        return true;
+      }
       // At the same width the browser only moves up, onto a smaller bottom. Leave a reader's queued scroll to its event.
       const queued = !rewrapped && top < seenTop && !atBottom() && !follow.clamped();
       if (queued && !(away() && growth > 0 && gap < growth + UNSETTLED)) return true;
@@ -197,12 +242,15 @@ export function ChatScrollButton({
     });
     follow.clamped = () => {
       const now = lowest.map((box) => box.scrollTop);
-      // Moving or hiding the chat resets them.
-      if (now.includes(0)) return false;
+      // Moving or hiding the chat resets them. A reader's scroll is known to be queued.
+      if (now.includes(0) || bottom === Infinity) return false;
       // Not `seenTop`: ChatLayout's spring may have moved on since, so a lower position can still be news to it.
       const drop = now.reduce((sum, height, i) => sum + heights[i] - height, 0) / LOWEST_SCALE;
       // The browser rounds the position and both heights, a pixel in all. A reader's scroll up from there ends above it.
-      return drop > 0 && el.scrollTop > bottom - drop - 1.5;
+      if (drop > 0 && el.scrollTop > bottom - drop - 1.5) return true;
+      // WebKit clamps to a taller pane's bottom before its header and dock grow too.
+      const growth = pane.offsetHeight - paneHeight;
+      return growth > 0 && Math.abs(follow.seenTop + gap - growth - el.scrollTop) <= 1.5;
     };
     follow.readerScrolled = () => (bottom = Infinity);
     if (el.clientHeight) settle();
@@ -251,12 +299,7 @@ export function ChatScrollButton({
       // The reader was at the bottom until a resize and more output, or another resize, opened a gap.
       if (!atBottom() && following() && follow.clamped()) {
         el.scrollTop = el.scrollHeight;
-        // A spring under way goes on from its own position, before this frame paints.
-        cancelAnimationFrame(springFrame);
-        springFrame = requestAnimationFrame(() => {
-          // Hiding the chat can reset its position.
-          if (el.clientHeight) follow.seenTop = el.scrollTop;
-        });
+        afterSpring();
       }
       resized();
       setScrolledUp(dist() > BUTTON_THRESHOLD);
@@ -299,7 +342,6 @@ export function ChatScrollButton({
       last = now;
       if (!locked && !chasing) setNewMessages(true);
     });
-    const content = el.firstElementChild!;
     let contentWidth = 0;
     // Runs after layout and before paint, so a moved line never shows elsewhere.
     const layout = new ResizeObserver((entries) => {
@@ -344,8 +386,7 @@ export function ChatScrollButton({
       if (dist() <= LOCK_THRESHOLD) return following() ? lock() : finishReturn();
       held = false;
       chasing = true;
-      const reduce =
-        matchMedia('(prefers-reduced-motion: reduce)').matches || !getAnimations(useStore.getState().config);
+      const reduce = prefersReducedMotion() || !getAnimations(useStore.getState().config);
       el.scrollTo({ top: el.scrollHeight, behavior: reduce ? 'instant' : 'smooth' });
     };
     return () => {
