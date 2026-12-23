@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.263] - 2026-12-23
+
 ### Added
 
 - An epic's planner can delete a draft it created itself, for example when it
