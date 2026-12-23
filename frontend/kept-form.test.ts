@@ -30,6 +30,14 @@ test('an untouched form takes each opening’s defaults', () => {
   expect(reopenForm(undone, blank('/b'), '/b', repo)).toEqual(blank('/b'));
 });
 
+test('an untouched form stays while its submission is pending or failed', () => {
+  const form = blank('/a');
+  expect(reopenForm(form, blank('/a'), '/a', repo, true)).toEqual(form);
+  const asked = reopenForm(form, blank('/b'), '/b', repo, true);
+  expect(asked.values).toEqual(form.values);
+  expect(asked.pending).toBe('/b');
+});
+
 test('an unfinished form keeps its values, and asks only about a new, different preset', () => {
   const form = titled('/a');
   const reopen = (preset: string | null, from = form) => reopenForm(from, blank(preset ?? ''), preset, repo);

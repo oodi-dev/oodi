@@ -102,6 +102,11 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- If a task, epic or workspace can't be created after you leave its **New**
+  form, a notification says so and names the form to go back to. The form
+  keeps the error and your input. A task's failure no longer shows twice while
+  its form is open
+  ([#627](https://github.com/oodi-dev/oodi/pull/627)).
 - Find in the native editor no longer freezes large files while you type a
   query, edit, select or hold `Enter`. The count stays blank until the whole
   file has been searched

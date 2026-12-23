@@ -12,7 +12,7 @@ import { defaultAgent } from '../../lib/tasks';
 import { CheckboxField } from '../FormFields';
 import { AgentFields, RepoField, useAgentModels } from './NewTaskDialog';
 import { PLANNER_STARTS_TIP, PLANNER_TIP } from './EpicPage';
-import { RepoConflict, SubmitHint, submitKey, useKeptForm, type NewFormProps } from './newForm';
+import { RepoConflict, SubmitHint, submitKey, useFailureNotice, useKeptForm, type NewFormProps } from './newForm';
 
 interface Props extends NewFormProps {
   /** The primary repository to start from, such as the active pane's. */
@@ -53,8 +53,12 @@ const RULES = repoRules<Values>();
 /** An epic: a goal, which becomes its index.md, an optional primary repository, and its planner there. */
 export function NewEpicForm({ repo: initialRepo, onBusyChange, onCreated, ...opened }: Props) {
   const { isOpen, isActive, onDiscard } = opened;
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { isCurrent, notify } = useFailureNotice('epic', opened);
   const { values, baseline, pending, unfinished, rootRef, focusFirst, update, choose, discard, done } = useKeptForm({
     ...opened,
+    held: submitting || error !== null,
     preset: initialRepo || null,
     defaults: (): Values => ({
       title: '',
@@ -72,8 +76,6 @@ export function NewEpicForm({ repo: initialRepo, onBusyChange, onCreated, ...ope
   const agent = selection ?? defaultAgent(preferred?.value);
   const withPlanner = planner && repo.trim() !== '';
   const models = useAgentModels(isOpen && isActive && withPlanner, [agent.cli]);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   // The form started over.
   useLayoutEffect(() => setError(null), [baseline]);
   useEffect(() => onBusyChange?.(submitting), [submitting, onBusyChange]);
@@ -97,6 +99,10 @@ export function NewEpicForm({ repo: initialRepo, onBusyChange, onCreated, ...ope
     };
     setSubmitting(true);
     setError(null);
+    const fail = (message: string, unanswered = false) => {
+      setError(message);
+      notify({ verb: 'create the epic', doing: 'creating the epic' }, unanswered);
+    };
     try {
       const response = await fetch('/api/epics', {
         method: 'POST',
@@ -106,20 +112,21 @@ export function NewEpicForm({ repo: initialRepo, onBusyChange, onCreated, ...ope
       // Created, but its planner didn't start: its page can start one.
       const createdId = Number(response.headers.get('X-Oodi-Epic'));
       if (!response.ok && !createdId) {
-        setError((await response.text()) || response.statusText);
+        fail((await response.text()) || response.statusText);
         return;
       }
       const refused = response.ok ? null : (await response.text()) || response.statusText;
       const created = response.ok ? ((await response.json()) as EpicView).id : createdId;
       // Its page shows once the broadcast listing it arrives, which may follow the reply.
       await listed(created);
+      if (!isCurrent()) return;
       const { showToast } = useStore.getState();
       if (refused) showToast(refused, 'error', { persistent: true });
       else showToast(`Epic E${created} created: ${title.trim()}`, 'success');
       done(values);
       onCreated(created);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      fail(failure instanceof Error ? failure.message : String(failure), true);
     } finally {
       setSubmitting(false);
     }

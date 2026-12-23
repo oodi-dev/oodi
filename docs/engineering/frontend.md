@@ -1133,6 +1133,12 @@ its own, or it won't be restored or discarded.
 - Success resets the form only if its values are still the submitted ones, so a
   late reply never clears newer edits. It closes and navigates only within the
   opening it was submitted in.
+- A failed submission keeps its values and inline error, also in a form
+  submitted as it opened (`held`). `useFailureNotice` decides as the reply
+  arrives whether the user needs telling. A form in view, also under the
+  connection dialog, has only its error. Otherwise one notification names the
+  form, with no input or server text. Showing the form again dismisses it.
+  Once the form unmounts (sign-out, another member), replies tell nobody.
 - The values live in React state only. `sessionStorage` would be copied to
   duplicated tabs and outlive a sign-out. `NewDialog` remounts the forms when
   `teamMe` becomes another member, as a reconnect can sign the page in as
