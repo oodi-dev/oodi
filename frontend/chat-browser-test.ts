@@ -10,6 +10,7 @@ import {
   dismissNotifications,
   expectActionKeys,
   expectPageHints,
+  holdLimitResumes,
   launchBrowser,
   poll,
   section,
@@ -942,6 +943,7 @@ try {
   // when oodi prompts the agent to go on.
   const limitResumed = surface(page, claude).getByText('You said: Your usage limit has reset; continue where you left off.');
   const pauseBanner = surface(page, claude).locator('[data-chat-pause]');
+  const releaseResume = holdLimitResumes(agents);
   await say(page, claude, 'hit the limit');
   await pauseBanner.waitFor();
   assert.match(await pauseBanner.innerText(), /Usage limit reached · resumes at \d/);
@@ -953,14 +955,17 @@ try {
     }[]
   ).find((a) => a.pane_id === claude)?.status;
   assert.match(pausedStatus?.message ?? '', /^Usage limit reached · resumes at /, JSON.stringify(pausedStatus));
+  releaseResume();
   await limitResumed.waitFor({ timeout: 20_000 });
   await pauseBanner.waitFor({ state: 'detached' });
   await waitState(page, claude, 'done');
   // Don't resume cancels the pause; the agent stays waiting on the user.
+  const releaseCanceled = holdLimitResumes(agents);
   await say(page, claude, 'hit the limit');
   await pauseBanner.waitFor();
   await pauseBanner.getByRole('button', { name: "Don't resume", exact: true }).click();
   await pauseBanner.waitFor({ state: 'detached' });
+  releaseCanceled();
   // absence: past the reset and the resume delay, no resume comes.
   await page.waitForTimeout(5_000);
   assert.equal(await limitResumed.count(), 1, 'a canceled pause resumed');

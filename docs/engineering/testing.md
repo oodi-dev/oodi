@@ -151,6 +151,12 @@ slow page has to meet, such as a widget's `SHOW_TIMEOUT`. In the page,
 `import.meta.env.VITE_OODI_TEST` shortens the refresh of branch changes.
 Stack shells read `shrc` in the stack's config dir (`ENV`) if a test writes one.
 
+Before triggering a short usage limit, call `holdLimitResumes(agents)`. Call
+the returned function after checking the pause or canceling it. While
+`hold-limit-resumes` exists in the stack's fake agent directory, the debug
+backend rechecks due automatic resumes once a second. The reset time and
+manual controls stay unchanged.
+
 With more than one job, output is printed per file as it ends, so log times say
 nothing about steps. `step()` prints how long each took:
 `PASS <name> (1.2s)`. Where statements share variables with the rest of the

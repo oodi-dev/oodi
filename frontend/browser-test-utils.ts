@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, X509Certificate } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   chromium,
@@ -363,6 +363,13 @@ export async function command(page: Page, msg: { type: string; [key: string]: un
     msg,
   );
   if (error) throw new Error(`${msg.type} failed: ${error}`);
+}
+
+/** Defer automatic chat resumes until the test has inspected or canceled the pause. */
+export function holdLimitResumes(agents: string) {
+  const file = path.join(agents, 'hold-limit-resumes');
+  writeFileSync(file, '');
+  return () => rmSync(file);
 }
 
 /**
