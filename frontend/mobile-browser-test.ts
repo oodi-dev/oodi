@@ -1648,6 +1648,14 @@ try {
     const state = useStore.getState();
     return state.getActivePaneId(state.sessions[0].id);
   });
+  // At a shell prompt, it would end 3 seconds later, and close its dialog.
+  const type = (text: string, keys: string[] = []) =>
+    api(`/api/panes/${agentPane}/input`, { method: 'POST', body: JSON.stringify({ text, keys }) });
+  // Formatted, so the echoed command line doesn't match.
+  assert((await type("printf 'agent-%s\\n' started; sleep 99999", ['Enter'])).ok);
+  await poll(async () => (await (await api(`/api/panes/${agentPane}/capture`)).text()).includes('agent-started'), {
+    message: "the agent's program never started",
+  });
   for (const hook_event_name of ['PermissionRequest', 'Stop'])
     assert(
       (
@@ -1679,6 +1687,7 @@ try {
   await killDialog.waitFor();
   await killDialog.getByRole('button', { name: 'Back' }).tap();
   await killDialog.waitFor({ state: 'hidden' });
+  assert((await type('', ['C-c'])).ok);
   await page.setViewportSize(portrait);
   await page.evaluate(async (path) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
