@@ -254,7 +254,8 @@ Also change the height of the pane alone. WebKit then clamps differently than
 as the window resizes. Keep streamed text short: without reduced motion it
 shows at 10 characters a frame, and CI can draw as few as 12 frames a second.
 Wait for its last line too. With slow frames `settled` can return between two
-fades, before all the text shows.
+fades, before all the text shows. After a wheel, wait for the position it
+should reach: WebKit on Linux animates there over several frames.
 
 ## Workspace restarts
 

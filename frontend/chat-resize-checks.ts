@@ -205,7 +205,13 @@ export async function checkVisibleResize(
     await page.mouse.move(point.x, point.y);
     const before = await scroller.evaluate((el) => el.scrollTop);
     await page.mouse.wheel(0, y);
-    await poll(async () => (await scroller.evaluate((el) => el.scrollTop)) !== before, { message: `wheel ${y}` });
+    // WebKit on Linux gets there over several frames.
+    const left = () =>
+      scroller.evaluate(
+        (el, to) => Math.abs(Math.max(0, Math.min(to, el.scrollHeight - el.clientHeight)) - el.scrollTop),
+        before + y,
+      );
+    await poll(async () => (await left()) < 1, { message: `wheel ${y}` });
     await settled(page);
     await page.mouse.move(0, 0);
   };
