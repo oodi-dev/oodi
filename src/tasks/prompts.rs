@@ -179,7 +179,8 @@ const PUSHED: &str = "Don't rebase, amend, or reset commits already pushed: to u
 base, merge it.";
 
 const TAIL: &str = "Stay on the task's branch: don't create or switch to another. Use the T prefix for task numbers in commits and reports (for example, T12). Run `oodi` as `\"$OODI_BIN\"` if \
-it isn't on PATH. The report is how oodi knows you're finished, so always end with it, then \
+it isn't on PATH. Run the report as a command on its own, in the form shown, not chained with \
+others, so oodi can approve it for you. The report is how oodi knows you're finished, so always end with it, then \
 stop.";
 
 fn diff(task: &Placed) -> String {

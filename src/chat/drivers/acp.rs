@@ -1504,6 +1504,24 @@ impl Acp {
             })
     }
 
+    /// Whether a tool call is only the task step's report. Its input has the
+    /// whole command, which a title may shorten. One in a turn the user is
+    /// stopping isn't to end its step.
+    fn reports_step(&self, tool: &Value, kind: Option<&str>) -> bool {
+        let input = &tool["rawInput"];
+        let command = match self.flavor {
+            Flavor::Agy => &input["CommandLine"],
+            _ => &input["command"],
+        };
+        // Agents there may use cmd.exe, whose quoting differs.
+        !cfg!(windows)
+            && !self.cancelling
+            && kind == Some("execute")
+            && command
+                .as_str()
+                .is_some_and(|command| self.options.reports_step(command))
+    }
+
     fn approved_option(&self, params: &Value) -> Option<String> {
         let approve_all = self.flavor == Flavor::Opencode
             && matches!(
@@ -1516,11 +1534,13 @@ impl Acp {
             self.tool_kinds.get(id).map(String::as_str)
         });
         let edit = kind == Some("edit") && self.flavor.approves_edits(self.options.permissions);
-        if !approve_all && !edit && !self.copilot_path_access(tool) {
+        let report = self.reports_step(tool, kind);
+        if !approve_all && !edit && !report && !self.copilot_path_access(tool) {
             return None;
         }
         let options = params["options"].as_array()?;
         let kinds: &[&str] = match self.flavor {
+            _ if report => &["allow_once"],
             Flavor::Copilot => &["allow_once"],
             _ => &["allow_once", "allow_always"],
         };
@@ -1656,6 +1676,10 @@ fn usage(usage: &Value) -> Option<TurnUsage> {
 }
 
 impl Driver for Acp {
+    fn set_task_step(&mut self, step: Option<usize>) {
+        self.options.task_step = step;
+    }
+
     fn args(&self) -> Vec<String> {
         self.flavor.args(&self.options)
     }
@@ -3910,5 +3934,81 @@ mod tests {
         assert_eq!(outline(&out.events), ["start", "end Done", "start"]);
         assert!(out.writes.iter().any(|w| w["method"] == "session/prompt"));
         assert!(acp.deadline().is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_task_steps_report_needs_no_answer() {
+        for (flavor, name, key, once) in [
+            (Flavor::Agy, "agy", "CommandLine", "allow"),
+            (Flavor::Grok, "grok", "command", "allow-once"),
+            (Flavor::Opencode, "opencode", "command", "once"),
+            (Flavor::Copilot, "copilot", "command", "allow_once"),
+        ] {
+            let (_, request) = fixtures::load(&format!("{name}-task-report.jsonl")).remove(0);
+            let ask = |step, request: &Value| {
+                let mut acp = Acp::new(
+                    flavor,
+                    Options {
+                        permissions: Permissions::Ask,
+                        ..Options::default()
+                    },
+                );
+                acp.set_task_step(step);
+                let mut out = Out::default();
+                acp.receive(request.clone(), &mut out);
+                out
+            };
+            // As agy retries it outside its sandbox.
+            let mut bypass = request.clone();
+            bypass["params"]["toolCall"]["rawInput"]["BypassSandbox"] = json!(true);
+            for request in [&request, &bypass] {
+                let out = ask(Some(2), request);
+                assert!(out.events.is_empty(), "{name}: {:?}", out.events);
+                assert_eq!(
+                    out.writes,
+                    [json!({"jsonrpc": "2.0", "id": request["id"],
+                        "result": {"outcome": {"outcome": "selected", "optionId": once}}})]
+                );
+            }
+            let mut chained = request.clone();
+            chained["params"]["toolCall"]["rawInput"][key] =
+                json!("git status && oodi task report done x");
+            // The title alone isn't enough: it may be shortened.
+            let mut title_only = request.clone();
+            title_only["params"]["toolCall"]["title"] = json!("oodi task report done x");
+            title_only["params"]["toolCall"]["rawInput"] = json!({});
+            let mut edit = request.clone();
+            edit["params"]["toolCall"]["kind"] = json!("edit");
+            let mut lasting = request.clone();
+            lasting["params"]["options"] =
+                json!([{"optionId": "always", "name": "Always", "kind": "allow_always"}]);
+            for (step, request) in [
+                (None, &request),
+                (Some(1), &request),
+                (Some(2), &chained),
+                (Some(2), &title_only),
+                (Some(2), &edit),
+                (Some(2), &lasting),
+            ] {
+                let out = ask(step, request);
+                assert!(out.writes.is_empty(), "{name}: {request}");
+                assert!(matches!(out.events[..], [ChatEvent::Permission { .. }]));
+            }
+            // The user stopped the turn.
+            let mut acp = Acp::new(
+                flavor,
+                Options {
+                    permissions: Permissions::Ask,
+                    ..Options::default()
+                },
+            );
+            acp.set_task_step(Some(2));
+            acp.cancelling = true;
+            let mut out = Out::default();
+            acp.receive(request, &mut out);
+            assert!(out.writes.is_empty(), "{name}");
+            assert!(matches!(out.events[..], [ChatEvent::Permission { .. }]));
+        }
     }
 }

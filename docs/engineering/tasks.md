@@ -152,7 +152,14 @@ environment; it fetches its argv (`[tasks] *-args`, model, effort, the prompt
 from `prompts.rs`) from `GET /api/panes/{id}/task-agent` and execs through
 `agent_launch`; agy gets session-only trust in a worktree of a repository it
 trusts (`trust.rs`), as Claude Code, Codex, and Copilot CLI carry trust to worktrees
-themselves. In a member's home, a worktree is trusted when the member's agent
+themselves. For task steps, `agy_session` also adds a session rule that allows
+`command(oodi task report)`. A list in agy's `--settings` replaces the saved
+one, so it repeats the user's saved `allow` rules and leaves `deny` and `ask`
+unset, which keeps the saved ones in force. It merges into the user's own
+inline `--settings` JSON, while a settings file stays as it is, without the
+rule. agy asks for a non-literal command name (`"$OODI_BIN"`) whatever the
+rules. Chats approve the report [in the driver](chat.md#task-reports). In a
+member's home, a worktree is trusted when the member's agent
 doesn't trust it (itself, a folder holding it, or for Claude Code, Codex, and Copilot CLI
 the main worktree) and the account's trusts any worktree of its repository
 (`trust::for_member`): Codex by one `-c projects={...}` inline table (Codex

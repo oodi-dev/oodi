@@ -171,6 +171,9 @@ const taskStep = (text: string) => {
   return task !== undefined && /oodi task report/.test(text);
 };
 
+// The task's description has the agent ask before it reports each step.
+let asksToReport = false;
+
 // A task step that hit the usage limit, which the resume carries out.
 let limitedStep: string | null = null;
 
@@ -300,7 +303,17 @@ async function claude() {
         rmSync(limit);
         limitedStep = text;
         steps = [{ kind: 'limit' }];
-      } else steps.push({ kind: 'say', text: await taskTurn(text) });
+      } else {
+        asksToReport ||= text.includes('Ask before reporting.');
+        const report = /oodi task report done --step \d+ <<'EOF'\n[^]*?\nEOF/.exec(text)?.[0];
+        if (asksToReport && report) {
+          const request = id('req-');
+          send({ type: 'control_request', request_id: request, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: report }, tool_use_id: id('toolu_') } });
+          const reply = (await ask(request)) as { behavior?: string } | undefined;
+          if (reply?.behavior !== 'allow') return finish();
+        }
+        steps.push({ kind: 'say', text: await taskTurn(text) });
+      }
     } else if (limitedStep && /usage limit has reset/.test(text)) {
       steps = [{ kind: 'say', text: await taskTurn(limitedStep) }];
       limitedStep = null;

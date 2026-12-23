@@ -531,6 +531,19 @@ pub enum ReportCommand {
     },
 }
 
+/// The report `args` (after `oodi task report`) make, if they are valid.
+pub(crate) fn parse_report(args: &[String]) -> Option<ReportCommand> {
+    #[derive(clap::Parser)]
+    #[command(no_binary_name = true)]
+    struct Args {
+        #[command(subcommand)]
+        report: ReportCommand,
+    }
+    <Args as clap::Parser>::try_parse_from(args)
+        .ok()
+        .map(|args| args.report)
+}
+
 pub async fn run(profile: Option<&str>, command: &TaskCommand) -> i32 {
     let (id, action) = match command {
         TaskCommand::Create(args) => return create(profile, args).await,

@@ -78,6 +78,17 @@ pub struct Options {
     pub prompt_suggestions: bool,
     /// Directories outside `cwd` the agent may work in too.
     pub add_dirs: Vec<String>,
+    /// The number of the task step the chat runs now, whose report needs no
+    /// approval.
+    pub task_step: Option<usize>,
+}
+
+impl Options {
+    /// Whether `command` is the running task step's own report.
+    fn reports_step(&self, command: &str) -> bool {
+        self.task_step
+            .is_some_and(|step| super::report_command::reports(command, step))
+    }
 }
 
 impl Default for Options {
@@ -91,6 +102,7 @@ impl Default for Options {
             extra_args: Vec::new(),
             prompt_suggestions: true,
             add_dirs: Vec::new(),
+            task_step: None,
         }
     }
 }
@@ -128,6 +140,8 @@ pub trait Driver: Send {
     fn command(&mut self, command: HostCommand, out: &mut Out) -> Result<(), String> {
         self.host_command(command, false, out)
     }
+    /// The task step the chat runs changed.
+    fn set_task_step(&mut self, step: Option<usize>);
     fn running(&self) -> bool;
     /// When the driver wants `wake` called, if ever.
     fn deadline(&self) -> Option<std::time::Instant> {

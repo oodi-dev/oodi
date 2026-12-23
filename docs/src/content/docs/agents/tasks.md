@@ -563,6 +563,13 @@ Each agent ends its step by running `oodi task report`, which is how oodi
 knows the step is done; agents are told how in their prompt. Only a step's
 first report counts, and none once you mark the step done.
 
+In chats, oodi approves this command for the agent in every approval mode, so
+a finished step doesn't wait for you. On Windows, this only works for
+Claude Code when it uses Bash. In terminals, it does so for Antigravity
+CLI, unless `agy-args` in `[tasks]` gives `--settings` a file. In that case,
+add `command(oodi task report)` to `permissions.allow` in the file. Your own
+deny rules still apply, and any other command asks as usual.
+
 ## Steps
 
 A task's details list its steps, grouped by stage, in the stage's color, with

@@ -567,6 +567,8 @@ pub enum ServerToHost {
         #[serde(default)]
         automated: bool,
     },
+    /// The number of the task step the pane's agent runs now, if any.
+    TaskStep { step: Option<usize> },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]

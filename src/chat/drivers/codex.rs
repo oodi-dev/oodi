@@ -703,6 +703,28 @@ impl Codex {
         }
     }
 
+    /// Whether a command approval is only for the task step's report, without
+    /// network or other access beside it, in a turn the user isn't stopping.
+    fn reports_step(&self, params: &Value) -> bool {
+        !self.halting
+            && self.interrupts.is_empty()
+            && matches!(params["kind"].as_str(), None | Some("command"))
+            && [
+                "additionalPermissions",
+                "networkApprovalContext",
+                "proposedNetworkPolicyAmendments",
+            ]
+            .iter()
+            .all(|key| params[key].is_null())
+            && params["availableDecisions"]
+                .as_array()
+                .is_none_or(|decisions| decisions.iter().any(|d| d == "accept"))
+            && params["command"]
+                .as_str()
+                .and_then(crate::chat::report_command::shell_script)
+                .is_some_and(|script| self.options.reports_step(&script))
+    }
+
     fn on_request(&mut self, id: Value, method: &str, params: &Value, out: &mut Out) {
         let key = id.to_string();
         let item = params["itemId"].as_str().map(str::to_owned);
@@ -731,6 +753,9 @@ impl Codex {
             ]
         };
         match method {
+            "item/commandExecution/requestApproval" if self.reports_step(params) => {
+                out.write(json!({ "id": id, "result": { "decision": "accept" } }));
+            }
             "item/commandExecution/requestApproval" => {
                 let command = params["command"].as_str().unwrap_or("a command");
                 self.pending.insert(key.clone(), (id, Pending::Decision));
@@ -1663,6 +1688,10 @@ fn unwrap_shell(command: &str) -> &str {
 }
 
 impl Driver for Codex {
+    fn set_task_step(&mut self, step: Option<usize>) {
+        self.options.task_step = step;
+    }
+
     fn args(&self) -> Vec<String> {
         let mut args = vec!["app-server".to_string()];
         args.extend(self.options.extra_args.iter().cloned());
@@ -3574,5 +3603,74 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn a_task_steps_report_needs_no_answer() {
+        let (_, request) = fixtures::load("codex-task-report.jsonl").remove(0);
+        let ask = |step, request: &Value| {
+            let mut codex = Codex::new(Options::default());
+            codex.set_task_step(step);
+            let mut out = Out::default();
+            codex.receive(request.clone(), &mut out);
+            out
+        };
+        // A retry outside the sandbox has an ID of its own.
+        let mut retry = request.clone();
+        retry["params"]["approvalId"] = json!("retry");
+        for request in [&request, &retry] {
+            let out = ask(Some(2), request);
+            assert!(out.events.is_empty(), "{:?}", out.events);
+            assert_eq!(
+                out.writes,
+                [json!({"id": request["id"], "result": {"decision": "accept"}})]
+            );
+        }
+        let with = |key: &str, value: Value| {
+            let mut request = request.clone();
+            request["params"][key] = value;
+            request
+        };
+        let asked = [
+            with(
+                "command",
+                json!("/bin/zsh -lc 'git status && oodi task report done x'"),
+            ),
+            with(
+                "command",
+                json!("/bin/zsh -lc 'oodi task report done x' && rm x"),
+            ),
+            with("command", json!("/work/zsh -lc 'oodi task report done x'")),
+            with("command", json!("oodi task report done x")),
+            with("command", Value::Null),
+            with("kind", json!("stdin")),
+            with("availableDecisions", json!(["acceptForSession", "cancel"])),
+            with(
+                "additionalPermissions",
+                json!({"network": {"enabled": true}}),
+            ),
+            with("networkApprovalContext", json!({"host": "example.com"})),
+            // More access for longer than this command.
+            json!({"method": "item/permissions/requestApproval", "id": 1, "params": {
+                "itemId": "x", "permissions": {"network": {"enabled": true}},
+                "command": "/bin/zsh -lc 'oodi task report done x'"}}),
+        ];
+        let elsewhere = [(None, &request), (Some(1), &request)];
+        for (step, request) in elsewhere
+            .into_iter()
+            .chain(asked.iter().map(|request| (Some(2), request)))
+        {
+            let out = ask(step, request);
+            assert!(out.writes.is_empty(), "{request}");
+            assert!(matches!(out.events[..], [ChatEvent::Permission { .. }]));
+        }
+        // The user stopped the turn.
+        let mut codex = Codex::new(Options::default());
+        codex.set_task_step(Some(2));
+        codex.interrupts.insert(1, "u".into());
+        let mut out = Out::default();
+        codex.receive(request, &mut out);
+        assert!(out.writes.is_empty());
+        assert!(matches!(out.events[..], [ChatEvent::Permission { .. }]));
     }
 }

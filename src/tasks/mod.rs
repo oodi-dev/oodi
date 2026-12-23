@@ -2747,6 +2747,15 @@ impl Tasks {
         })
     }
 
+    /// The number of the step that runs in `pane_id` and has yet to report.
+    pub fn unreported_step(&self, pane_id: Uuid) -> Option<usize> {
+        let inner = self.inner.lock().unwrap();
+        inner.saved.tasks.iter().find_map(|task| {
+            let step = task.current_step()?;
+            (step.pane_id == Some(pane_id) && step.report.is_none()).then_some(task.steps.len())
+        })
+    }
+
     /// Whether an unfinished task's agent runs in this pane, as a chat or not.
     pub fn agent_pane(&self, pane_id: Uuid) -> bool {
         let inner = self.inner.lock().unwrap();

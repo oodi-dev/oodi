@@ -11,6 +11,7 @@ pub mod host;
 pub mod limit;
 pub(crate) mod opencode;
 pub mod render;
+mod report_command;
 pub mod resume;
 pub mod sockets;
 pub mod store;
