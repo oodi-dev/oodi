@@ -1,0 +1,54 @@
+import { Text } from '../Text';
+
+const VARIANTS = ['body', 'label', 'supporting', 'large', 'code'] as const;
+const COLORS = ['primary', 'secondary', 'accent', 'warning', 'error'] as const;
+const LONG =
+  'Waits for the checks, merges the pull request and removes the workspace. If a check fails, the agent hears about it and fixes it before the next review.';
+
+export default function Texts() {
+  return (
+    <>
+      <div className="flex flex-col gap-3">
+        {VARIANTS.map((variant) => (
+          <div key={variant} className="flex flex-wrap items-baseline gap-x-4">
+            <Text variant="supporting" mono className="w-24">
+              {variant}
+            </Text>
+            <Text variant={variant}>Three tasks need you</Text>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-4">
+        {COLORS.map((color) => (
+          <Text key={color} color={color}>
+            {color}
+          </Text>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-4">
+        <Text weight="medium">Medium</Text>
+        <Text weight="semibold">Semibold</Text>
+        <Text mono>feature/login</Text>
+        <Text mono weight="semibold">
+          feature/login
+        </Text>
+      </div>
+      <Text as="p">
+        In <Text variant="inherit" mono children="~/repos/oodi" />,{' '}
+        <Text variant="inherit" color="secondary" tabular children="T431" /> is part of another text.
+      </Text>
+      <div className="flex max-w-xs flex-col gap-3">
+        <Text lines={1}>{LONG}</Text>
+        <Text variant="supporting" lines={2}>
+          {LONG}
+        </Text>
+        <Text variant="supporting" lines={3}>
+          {LONG}
+        </Text>
+      </div>
+      <div className="rounded-md bg-accent-bg p-3 text-on-accent">
+        <Text color="inherit">Inherits the ink of its fill</Text>
+      </div>
+    </>
+  );
+}

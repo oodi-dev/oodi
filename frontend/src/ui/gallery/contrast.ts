@@ -102,7 +102,9 @@ export function checks(palette: Theme, base?: BaseTheme): Check[] {
   const keyCaps = states(suffix(', neutral', under(token('neutral'), selected)));
   for (const name of SELECTED_TEXT) {
     const color = tokens[`--on-selected-text-${name}`];
-    check(`selected ${name}`, color, name === 'primary' ? { ...onSelected, ...keyCaps } : onSelected);
+    // A category badge keeps its tint in a selected row.
+    const badge: Fills = HUES.includes(name) ? { tint: token(`background-${name}`) } : {};
+    check(`selected ${name}`, color, { ...onSelected, ...(name === 'primary' ? keyCaps : badge) });
   }
   check('segment', tokens['--on-neutral-text-secondary'], states(neutral));
 

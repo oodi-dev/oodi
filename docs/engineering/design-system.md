@@ -11,6 +11,8 @@ which to use where. The look is described in [Frontend](frontend.md).
 | `src/ui/color.ts` | Color math: blending, contrast, and chart colors |
 | `src/ui/theme.css` | The tokens as Tailwind utilities, text roles, and `on-selected` |
 | `src/ui/cn.ts` | `cn`, which joins class names |
+| `src/ui/keys.ts` | Reads key names such as `ctrl+p` and `C-p`, for key caps and tooltips |
+| `src/ui/*.tsx` | The [components](#components) |
 | `src/lib/astryx-theme.ts` | The same tokens as an Astryx theme, and Astryx's component overrides |
 | `scripts/lint-ui.ts` | The check of the rules below |
 
@@ -107,8 +109,9 @@ Components read tokens through the utilities of `theme.css`:
 | Density | `h-control-sm`, `h-control-md`, `h-control-lg` (28, 32, 36px) |
 | Radius | `rounded-sm` inside a control (2px), `rounded-md` for controls (4px), `rounded-lg` for panels (6px) |
 | Elevation | `shadow-sm`, `shadow-md`, `shadow-lg` |
-| Focus | `focus-ring` |
-| Motion | `duration-fast`, `duration-medium`, `duration-layout`; `ease-standard`, `ease-exit` |
+| Focus | `focus-ring`; `focus-ring-inset` where the container clips it, as in rows |
+| Touch | `touch-target` on a `relative` control: 44px of height for a finger, without taking the space |
+| Motion | `duration-fast`, `duration-medium`, `duration-layout`; `ease-standard`, `ease-exit`; `animate-turn` for a spinner, `animate-attention` for what needs the user now |
 
 `text-accent` is a readable text color and `bg-accent-bg` the fill. Don't use
 `bg-accent`: a Tailwind color applies to every property, so it is the text color
@@ -131,9 +134,65 @@ Touch devices narrower than 1024px have a larger type scale (`TOUCH_TOKENS`):
 body text and inputs are 16px, as iOS zooms into a focused field with less. Use
 the text roles, whose line heights change with it. With `animations = false`,
 durations are 5 ms, not 0, so `transitionend` still fires. They don't follow the
-system's reduced motion setting: put movement behind `motion-safe:`.
+system's reduced motion setting: put movement behind `motion-safe:`. The two
+`animate-*` utilities handle both themselves, so screens don't check the config.
 
 ## Components
+
+| Component | For |
+| --- | --- |
+| `Text`, `Heading` | Text in a role. `supporting` is secondary by default. `mono` is for identifiers, `lines` cuts text off, `color="inherit"` takes the ink of an accent fill |
+| `Button`, `IconButton`, `ButtonLink` | Actions, and a link that looks like one |
+| `Spinner` | Loading, fetching, and submitting |
+| `Badge` | What the user should notice or act on, category tags, and counts |
+| `KeyCap` | A key or chord, such as `esc` or `C-p` |
+| `List`, `ListRow` | Rows that open, have controls, or only show something |
+| `StateDot` | The state of a task, epic, or agent, or a notification's level |
+| `StatusIcon` | How one step goes, such as a tool call: pending, running, done, or failed |
+
+**Buttons.** `secondary` is the default for `Button`, `ghost` for `IconButton`.
+A toggle is a `ghost` with `aria-pressed`, which fills it, and `floating` is for
+buttons over content such as a terminal.
+
+- `loading` is for a button whose own request runs. It keeps its width, focus,
+  and name, and ignores presses. `disabled` is for other reasons, including a
+  request another button sent.
+- Neither sets the native `disabled` attribute, only `aria-disabled`. So a button
+  that becomes disabled doesn't drop the focus, and its `tooltip` can say why.
+  Playwright's `isDisabled` knows both. Only clicks are ignored: a button that
+  opens a popup on another event has to disable the popup's trigger too.
+- An `IconButton`'s tooltip is its `label`. Pass a shorter `tooltip` when the
+  label names its row (`Remove MacBook`), `false` for none (the phone controls),
+  and the key that does the same as `shortcut`.
+- On touchscreens a button takes presses in 44px of height. Where that isn't
+  enough, or a scroll area ends at the button, give it `pointer-coarse:min-h-11`.
+
+**Rows.** With `onClick` everything in a `ListRow` but `actions` is one button.
+The row's own controls go in `actions`, beside that button, so the row isn't
+clickable as a whole and no control is inside another. `meta` is for what isn't
+a control: an age, a badge, a key. `selected` sets `aria-current`, the fill, and
+`on-selected`. `wrap` gives `actions` a line of their own in a row narrower than
+42rem. Other props, such as `data-*`, go to the `li`.
+
+**Without a `label`**, `Spinner`, `StateDot`, and `StatusIcon` are hidden from
+screen readers, as the text beside them says it. Alone, they need one.
+
+### Layout
+
+There are no stack components: use Tailwind's flex utilities on the element that
+fits, `flex items-center gap-2` or `flex flex-col gap-3`. The steps are the same
+as those of Astryx's `gap`. In a component that comes from Astryx:
+
+| Astryx | Tailwind |
+| --- | --- |
+| `HStack`, `VStack` | `flex`, `flex flex-col` |
+| `gap={1.5}`, `padding={2}`, `paddingInline={3}` | `gap-1.5`, `p-2`, `px-3` |
+| `HStack`'s `vAlign`, `VStack`'s `hAlign` | `items-start`, `items-center`, `items-end` |
+| `HStack`'s `hAlign`, `VStack`'s `vAlign` | `justify-end`, `justify-between`, `justify-center` |
+| `wrap="wrap"`, `isScrollable` | `flex-wrap`, `overflow-auto` |
+| `as="span"` | the element itself |
+
+### Adding one
 
 Declare a component's variants with `cva` (`class-variance-authority`), once,
 beside the component, and derive the props' types from them. Join them with the
@@ -154,7 +213,11 @@ const button = cva('focus-ring inline-flex items-center rounded-md type-label ho
 Design the props from how oodi uses the component. Don't copy Astryx's or wrap
 its component: its API would become ours. shadcn/ui is source to adapt, from its
 Base UI variants, one component at a time; don't run `shadcn init`, which sets
-up its own theme.
+up its own theme. Add the component to `third-party/shadcn-ui/NOTICE`.
+
+Base UI's own `Button` isn't used. When it is disabled but focusable, it cancels
+every key but Tab, so Escape doesn't close the native dialog around it. Its
+triggers take ours through `render`.
 
 ## Until Astryx is gone
 
@@ -168,5 +231,7 @@ up its own theme.
 - Astryx also supplies the CSS reset, `data-theme` on the root (Tailwind's
   `dark:` uses it), its syntax colors, and its slow durations. oodi has no
   tokens for the last two, as nothing of its own uses them.
+- `lib/stateShapes.tsx` and `KeyHint.tsx` draw the state dots and key caps for
+  Astryx. They share the shapes' names and the key parsing with `src/ui/`.
 - `.btm-focus-ring` in `index.css` draws the outline without an offset, for
   plain buttons in screens that aren't migrated.
