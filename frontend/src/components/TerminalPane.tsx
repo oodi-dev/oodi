@@ -5,11 +5,11 @@ import { chatOver, editorShown, recentWindowsCover, useStore } from '../state/st
 import { AgentStatus, LayoutRect, ClientConfig } from '../state/types';
 import { ClientMessage } from '../protocol/messages';
 import { STARTUP_THEME } from '../state/startupTheme';
-import { activeLineColor } from '../lib/astryx-theme';
+import { activeLineColor } from '../ui/tokens';
 import { PANE_HAIRLINE, ZOOMED_Z, paneRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import { PANE_CORNER_INSET, PaneCorner, PaneTitleBar } from './PaneTitleBar';
-import { mix, withAlpha } from '../lib/chrome-colors';
+import { mix, withAlpha } from '../ui/color';
 import { findPaneBorderStyle } from '../lib/paneSwitchBorder';
 import { PaneBorderDraw } from './PaneBorderDraw';
 import { useLatexScan, type PaneLatexMatch } from '../lib/latexScan';

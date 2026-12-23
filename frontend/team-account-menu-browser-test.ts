@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { devices, type Page } from 'playwright';
-import { contrastRatio } from './src/lib/astryx-theme';
+import { contrastRatio } from './src/ui/color';
 import {
   command,
   fullRecentRows,

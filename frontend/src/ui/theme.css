@@ -1,0 +1,273 @@
+/* oodi's tokens (tokens.ts) as Tailwind utilities, instead of Tailwind's own
+   colors, type, radii, and shadows, which no longer exist: `text-red-500` and
+   `rounded-2xl` generate nothing, and `just lint-frontend` reports them.
+
+   `inline` puts the token's variable in each utility, so a subtree that sets
+   the variable (`on-selected`, `btm-mono`, `terminalTypeScale`) changes what is in
+   it. `reference` emits no variables here: some names mean another thing than the
+   token's (`text-accent` is `--color-text-accent`, not `--color-accent`). */
+@theme reference inline {
+  --color-*: initial;
+  --font-weight-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --text-*: initial;
+
+  /* Text */
+  --color-primary: var(--color-text-primary);
+  --color-secondary: var(--color-text-secondary);
+  --color-disabled: var(--color-text-disabled);
+  --color-accent: var(--color-text-accent);
+
+  /* Surfaces */
+  --color-body: var(--color-background-body);
+  --color-surface: var(--color-background-surface);
+  --color-card: var(--color-background-card);
+  --color-popover: var(--color-background-popover);
+  --color-muted: var(--color-background-muted);
+  --color-inverted: var(--color-background-inverted);
+  /* Paper, whatever the theme, for QR codes and documents. */
+  --color-white: #fff;
+
+  /* Fills of controls, and what is drawn on them */
+  --color-accent-bg: var(--color-accent);
+  --color-accent-muted: var(--color-accent-muted);
+  --color-on-accent: var(--color-on-accent);
+  --color-neutral: var(--color-neutral);
+  --color-overlay: var(--color-overlay);
+  --color-overlay-hover: var(--color-overlay-hover);
+  --color-overlay-pressed: var(--color-overlay-pressed);
+  --color-tint-hover: var(--color-tint-hover);
+  --color-skeleton: var(--color-skeleton);
+  --color-track: var(--color-track);
+  --color-thumb: var(--color-thumb);
+  --color-shadow: var(--color-shadow);
+
+  /* Borders */
+  --color-border: var(--color-border);
+  --color-border-strong: var(--color-border-emphasized);
+
+  /* Statuses: `bg-error` is the strong fill, `text-error` its text on surfaces,
+     `border-error` its line, and `bg-error-muted` a tint for `text-on-error-muted`. */
+  --color-success: var(--color-success);
+  --color-success-muted: var(--color-success-muted);
+  --color-on-success: var(--color-on-success);
+  --color-on-success-muted: var(--color-on-success-muted);
+  --text-color-success: var(--color-text-success);
+  --border-color-success: var(--color-border-success);
+  --outline-color-success: var(--color-border-success);
+  --color-warning: var(--color-warning);
+  --color-warning-muted: var(--color-warning-muted);
+  --color-on-warning: var(--color-on-warning);
+  --color-on-warning-muted: var(--color-on-warning-muted);
+  --text-color-warning: var(--color-text-warning);
+  --border-color-warning: var(--color-border-warning);
+  --outline-color-warning: var(--color-border-warning);
+  --color-error: var(--color-error);
+  --color-error-muted: var(--color-error-muted);
+  --color-on-error: var(--color-on-error);
+  --color-on-error-muted: var(--color-on-error-muted);
+  --text-color-error: var(--color-text-error);
+  --border-color-error: var(--color-border-error);
+  --outline-color-error: var(--color-border-error);
+
+  /* Hues for categories: `bg-blue-subtle` for a tint, `text-blue-vivid` for text
+     and icons on it or on a surface, `border-blue-ring` for a line. */
+  --color-blue-subtle: var(--color-background-blue);
+  --color-blue-ring: var(--color-border-blue);
+  --color-blue-vivid: var(--color-text-blue);
+  --color-cyan-subtle: var(--color-background-cyan);
+  --color-cyan-ring: var(--color-border-cyan);
+  --color-cyan-vivid: var(--color-text-cyan);
+  --color-gray-subtle: var(--color-background-gray);
+  --color-gray-ring: var(--color-border-gray);
+  --color-gray-vivid: var(--color-text-gray);
+  --color-green-subtle: var(--color-background-green);
+  --color-green-ring: var(--color-border-green);
+  --color-green-vivid: var(--color-text-green);
+  --color-orange-subtle: var(--color-background-orange);
+  --color-orange-ring: var(--color-border-orange);
+  --color-orange-vivid: var(--color-text-orange);
+  --color-pink-subtle: var(--color-background-pink);
+  --color-pink-ring: var(--color-border-pink);
+  --color-pink-vivid: var(--color-text-pink);
+  --color-purple-subtle: var(--color-background-purple);
+  --color-purple-ring: var(--color-border-purple);
+  --color-purple-vivid: var(--color-text-purple);
+  --color-red-subtle: var(--color-background-red);
+  --color-red-ring: var(--color-border-red);
+  --color-red-vivid: var(--color-text-red);
+  --color-teal-subtle: var(--color-background-teal);
+  --color-teal-ring: var(--color-border-teal);
+  --color-teal-vivid: var(--color-text-teal);
+  --color-yellow-subtle: var(--color-background-yellow);
+  --color-yellow-ring: var(--color-border-yellow);
+  --color-yellow-vivid: var(--color-text-yellow);
+
+  /* Spacing: `p-2` is 2 × 4px. Density: `h-control-md` is a button's height. */
+  --spacing: var(--spacing-1);
+  --spacing-control-sm: var(--size-element-sm);
+  --spacing-control-md: var(--size-element-md);
+  --spacing-control-lg: var(--size-element-lg);
+
+  /* Type. In src/ui/, prefer a role below (`type-label`) to a bare size. */
+  --font-sans: var(--font-family-body);
+  --font-heading: var(--font-family-heading);
+  --font-mono: var(--font-family-code);
+  --font-weight-normal: var(--font-weight-normal);
+  --font-weight-medium: var(--font-weight-medium);
+  --font-weight-semibold: var(--font-weight-semibold);
+  --font-weight-bold: var(--font-weight-bold);
+  --text-2xs: var(--font-size-2xs);
+  --text-xs: var(--font-size-xs);
+  --text-xs--line-height: calc(1 / 0.75);
+  --text-sm: var(--font-size-sm);
+  --text-sm--line-height: calc(1.25 / 0.875);
+  --text-base: var(--font-size-base);
+  --text-base--line-height: calc(1.5 / 1);
+  --text-lg: var(--font-size-lg);
+  --text-lg--line-height: calc(1.75 / 1.125);
+  --text-xl: var(--font-size-xl);
+  --text-xl--line-height: calc(1.75 / 1.25);
+  --text-2xl: var(--font-size-2xl);
+  --text-2xl--line-height: calc(2 / 1.5);
+
+  /* Radius: 2px inside a control, 4px controls, 6px panels, 14px sheets */
+  --radius-none: var(--radius-none);
+  --radius-sm: var(--radius-inner);
+  --radius-md: var(--radius-element);
+  --radius-lg: var(--radius-container);
+  --radius-xl: var(--radius-page);
+  --radius-full: var(--radius-full);
+
+  /* Elevation */
+  --shadow-sm: var(--shadow-low);
+  --shadow-md: var(--shadow-med);
+  --shadow-lg: var(--shadow-high);
+
+  /* Motion: `duration-fast` for feedback, `-medium` for what enters, `-layout`
+     for what makes room. 5 ms with `animations = false`. */
+  --transition-property-colors: color, background-color, border-color, text-decoration-color, fill, stroke;
+  --transition-property-opacity: opacity;
+  --transition-property-shadow: box-shadow;
+  --transition-property-transform: transform;
+  --transition-duration-fast: var(--duration-fast);
+  --transition-duration-medium: var(--duration-medium);
+  --transition-duration-layout: var(--duration-medium-min);
+  --ease-standard: var(--ease-standard);
+  --ease-exit: var(--ease-exit);
+  --ease-out: var(--ease-standard);
+}
+
+/* Text roles: size, weight, and line height together. */
+@utility type-body {
+  font-size: var(--text-body-size);
+  font-weight: var(--text-body-weight);
+  line-height: var(--text-body-leading);
+}
+@utility type-label {
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-leading);
+}
+@utility type-supporting {
+  font-size: var(--text-supporting-size);
+  font-weight: var(--text-supporting-weight);
+  line-height: var(--text-supporting-leading);
+}
+@utility type-large {
+  font-size: var(--text-large-size);
+  font-weight: var(--text-large-weight);
+  line-height: var(--text-large-leading);
+}
+@utility type-code {
+  font-family: var(--font-family-code);
+  font-size: var(--text-code-size);
+  font-weight: var(--text-code-weight);
+  line-height: var(--text-code-leading);
+}
+@utility type-heading-1 {
+  font-family: var(--font-family-heading);
+  font-size: var(--text-heading-1-size);
+  font-weight: var(--text-heading-1-weight);
+  line-height: var(--text-heading-1-leading);
+}
+@utility type-heading-2 {
+  font-family: var(--font-family-heading);
+  font-size: var(--text-heading-2-size);
+  font-weight: var(--text-heading-2-weight);
+  line-height: var(--text-heading-2-leading);
+}
+@utility type-heading-3 {
+  font-family: var(--font-family-heading);
+  font-size: var(--text-heading-3-size);
+  font-weight: var(--text-heading-3-weight);
+  line-height: var(--text-heading-3-leading);
+}
+@utility type-heading-4 {
+  font-family: var(--font-family-heading);
+  font-size: var(--text-heading-4-size);
+  font-weight: var(--text-heading-4-weight);
+  line-height: var(--text-heading-4-leading);
+}
+@utility type-heading-5 {
+  font-family: var(--font-family-heading);
+  font-size: var(--text-heading-5-size);
+  font-weight: var(--text-heading-5-weight);
+  line-height: var(--text-heading-5-leading);
+}
+@utility type-heading-6 {
+  font-family: var(--font-family-heading);
+  font-size: var(--text-heading-6-size);
+  font-weight: var(--text-heading-6-weight);
+  line-height: var(--text-heading-6-leading);
+}
+
+/* A control's hovered and pressed tint, drawn over its fill: `hover:veil-hover
+   active:veil-pressed`. `bg-overlay-hover` would replace the fill instead. */
+@utility veil-hover {
+  background-image: linear-gradient(var(--color-overlay-hover) 0 0);
+}
+@utility veil-pressed {
+  background-image: linear-gradient(var(--color-overlay-pressed) 0 0);
+}
+/* The same on `bg-error-muted`. */
+@utility veil-error-hover {
+  background-image: linear-gradient(var(--color-error-overlay-hover) 0 0);
+}
+@utility veil-error-pressed {
+  background-image: linear-gradient(var(--color-error-overlay-pressed) 0 0);
+}
+
+/* The keyboard's focus outline, as Astryx draws it. */
+@utility focus-ring {
+  &:focus-visible {
+    outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color);
+    outline-offset: var(--focus-outline-offset);
+  }
+}
+
+/* On a selected row (`bg-accent-muted`): text colors that read on its tint, also
+   hovered and pressed. */
+@utility on-selected {
+  --color-text-primary: var(--on-selected-text-primary);
+  --color-text-secondary: var(--on-selected-text-secondary);
+  --color-text-accent: var(--on-selected-text-accent);
+  --color-text-success: var(--on-selected-text-success);
+  --color-text-warning: var(--on-selected-text-warning);
+  --color-text-error: var(--on-selected-text-error);
+  --color-text-blue: var(--on-selected-text-blue);
+  --color-text-cyan: var(--on-selected-text-cyan);
+  --color-text-green: var(--on-selected-text-green);
+  --color-text-orange: var(--on-selected-text-orange);
+  --color-text-pink: var(--on-selected-text-pink);
+  --color-text-purple: var(--on-selected-text-purple);
+  --color-text-red: var(--on-selected-text-red);
+  --color-text-teal: var(--on-selected-text-teal);
+  --color-text-yellow: var(--on-selected-text-yellow);
+}
+
+/* On a neutral fill that is also hovered and pressed, such as a segmented control. */
+@utility on-neutral {
+  --color-text-secondary: var(--on-neutral-text-secondary);
+}

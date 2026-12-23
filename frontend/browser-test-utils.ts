@@ -707,7 +707,7 @@ export async function setColorScheme(page: Page, colorScheme: 'light' | 'dark') 
   await page.emulateMedia({ colorScheme });
   await waitForAsync(page, async (scheme) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    const { terminalColorMode } = await import('/src/lib/astryx-theme.ts' as string);
+    const { terminalColorMode } = await import('/src/ui/tokens.ts' as string);
     return terminalColorMode(useStore.getState().config.theme) === scheme;
   }, colorScheme);
   await settled(page);

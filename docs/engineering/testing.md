@@ -31,7 +31,8 @@ The recipe prints the selection, its reason and the commands it will run.
 | Frontend | `just check-frontend lint-frontend check-format-frontend test-frontend build-frontend` |
 | Full | `just check-format-backend check lint test test-verification check-format-frontend test-frontend build-frontend` |
 
-Both check TypeScript, lint browser tests, check Prettier formatting, verify
+Both check TypeScript, lint browser tests and the
+[design system's rules](design-system.md#rules), check Prettier formatting, verify
 shader metadata, run Bun unit tests and build production assets. Full adds
 `cargo fmt --check`, Cargo check, Clippy, Rust tests and verification policy
 tests. Keep running `just fmt` before commits. The original full commands
@@ -71,7 +72,7 @@ base before merging. A push to the PR branch triggers one.
 PR CI checks the event's base and head and the proposed merge against
 its first parent. A mismatch selects full checks. Selection happens inside
 the Rust job so oodi sees all checks from the start. That job always builds
-the frontend and lints browser tests. Frontend, Nix and all browser shards
+the frontend and lints it. Frontend, Nix and all browser shards
 still run. Main pushes and manual runs keep the full platform matrix.
 
 ## Test suites

@@ -101,7 +101,7 @@ import { cliLabel } from '../lib/agents';
 import { resumeTime, taskAgentPane } from '../lib/tasks';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
-import { activeLineColor } from '../lib/astryx-theme';
+import { activeLineColor } from '../ui/tokens';
 import type { ClientConfig, LayoutRect } from '../state/types';
 import type { ClientMessage } from '../protocol/messages';
 import { AGENTS } from './AgentIcon';

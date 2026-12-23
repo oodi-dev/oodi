@@ -3,7 +3,7 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
 import type { Extension } from '@codemirror/state';
 import type { Theme } from '../../generated/protocol';
-import { readableColor } from '../astryx-theme';
+import { readableColor } from '../../ui/color';
 import { POPUP_GLASS } from '../popupGlass';
 
 export interface EditorAppearance {

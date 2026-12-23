@@ -332,7 +332,7 @@ try {
       await page.keyboard.press('q');
       await page.locator('[data-display-pane][aria-current=true]').waitFor();
       const numbers = await page.evaluate(async () => {
-        const { contrastRatio } = await import('/src/lib/astryx-theme.ts' as string);
+        const { contrastRatio } = await import('/src/ui/color.ts' as string);
         const hex = (rgb: string) =>
           '#' +
           rgb

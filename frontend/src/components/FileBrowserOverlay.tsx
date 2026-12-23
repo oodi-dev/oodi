@@ -43,7 +43,7 @@ import { getParent, joinPath, stepIndex } from '@/lib/utils';
 import { getSmoothScrollDuration, getTerminalFontSize } from '@/state/configDefaults';
 import { usePressHint } from '@/hooks/usePressHint';
 import { smoothScrollBy } from '@/lib/smoothScroll';
-import { DEFAULT_TYPE_SCALE, terminalTypeScale } from '@/lib/astryx-theme';
+import { DEFAULT_TYPE_SCALE, terminalTypeScale } from '@/ui/tokens';
 import { CONNECTION_STATE_LABEL } from '@/lib/connectionState';
 import type {
   FileEntry,

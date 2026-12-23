@@ -2,7 +2,7 @@ import { IconButton } from '@astryxdesign/core/IconButton';
 import { HStack } from '@astryxdesign/core/Layout';
 import { X } from 'lucide-react';
 import { clsx } from 'clsx';
-import { DEFAULT_TYPE_SCALE } from '@/lib/astryx-theme';
+import { DEFAULT_TYPE_SCALE } from '@/ui/tokens';
 
 /** A request to open `path` with the server's default app. */
 export interface Launch {

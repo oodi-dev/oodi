@@ -39,7 +39,7 @@ import { getPrefix } from '../state/configDefaults';
 import { runAction } from '../hooks/useKeybindings';
 import { SYSTEM_SESSION_TIP } from '../state/sessionNavigation';
 import type { PageRoute } from '../lib/views';
-import { activeLineColor } from '../lib/astryx-theme';
+import { activeLineColor } from '../ui/tokens';
 import { useTerminalPalette } from './OodiTheme';
 import { KeyCap } from './KeyHint';
 import { RouterLink } from './RouterLink';

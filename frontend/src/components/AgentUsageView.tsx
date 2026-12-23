@@ -123,7 +123,7 @@ function UsageChart({
         role="img"
         aria-label={`${title}, running total`}
         tabIndex={0}
-        className="btm-usage-chart w-full rounded text-secondary"
+        className="btm-usage-chart w-full rounded-md text-secondary"
         onKeyDown={(event) => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
           event.preventDefault();

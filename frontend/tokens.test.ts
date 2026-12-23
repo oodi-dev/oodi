@@ -2,56 +2,151 @@ import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { BaseTheme, Theme } from './src/generated/protocol';
+import { createAstryxTheme } from './src/lib/astryx-theme';
+import { contrastRatio, mix, readableColor } from './src/ui/color';
 import {
   activeLineColor,
-  createOodiTheme,
-  readableColor,
-  contrastRatio,
+  colorTokens,
+  createTokens,
+  SELECTED_TEXT,
   terminalColorMode,
-} from './src/lib/astryx-theme';
-import { mix } from './src/lib/chrome-colors';
+  tokenStyleSheet,
+  TOUCH_MEDIA,
+  TOUCH_TOKENS,
+  type Tokens,
+} from './src/ui/tokens';
 import { FALLBACK_DARK_THEME, FALLBACK_LIGHT_THEME } from './src/state/startupTheme';
 
-describe('terminal-derived Astryx theme', () => {
-  test('uses the palette, sans for UI and headings, and the terminal font for code', () => {
-    const theme = createOodiTheme(FALLBACK_DARK_THEME, 'JetBrains Mono', true);
-    expect(theme.tokens['--color-background-body']).toBe(FALLBACK_DARK_THEME.background);
-    expect(theme.tokens['--color-accent']).toBe(FALLBACK_DARK_THEME.blue);
-    expect(theme.tokens['--font-family-body']).toContain('Geist Variable');
-    expect(theme.tokens['--font-family-heading']).toContain('Geist Variable');
-    expect(theme.tokens['--font-family-code']).toContain('JetBrains Mono');
-    expect(theme.localTokens?.['--astryx-theme-neutral-color-status-fill-error']).toBe(FALLBACK_DARK_THEME.red);
+const inputs = (palette: Theme, scheme?: BaseTheme) => ({
+  palette,
+  scheme,
+  fontFamily: 'JetBrains Mono',
+  animations: true,
+});
+
+describe('tokens', () => {
+  test('take the palette, sans for UI and headings, and the terminal font for code', () => {
+    const tokens = createTokens(inputs(FALLBACK_DARK_THEME));
+    expect(tokens['--color-background-body']).toBe(FALLBACK_DARK_THEME.background);
+    expect(tokens['--color-accent']).toBe(FALLBACK_DARK_THEME.blue);
+    expect(tokens['--font-family-body']).toStartWith('"Geist Variable", ');
+    expect(tokens['--font-family-heading']).toStartWith('"Geist Variable", ');
+    expect(tokens['--font-family-code']).toStartWith('"JetBrains Mono", ');
   });
 
-  test('adopts light palettes and maintains readable secondary and status text', () => {
+  test('replace malformed colors, which could end a declaration', () => {
+    const bad = [
+      '#fff; } body { display: none',
+      '#12;456',
+      '#gggggg',
+      'red',
+      '',
+      '#12345678',
+      undefined as unknown as string,
+    ];
+    for (const [fallback, mode] of [
+      [FALLBACK_DARK_THEME, 'dark'],
+      [FALLBACK_LIGHT_THEME, 'light'],
+    ] as const) {
+      const expected = createTokens(inputs(fallback));
+      for (const value of bad) {
+        // One of them, while the rest still says light or dark.
+        for (const name of Object.keys(fallback) as (keyof Theme)[]) {
+          const palette = { ...fallback, [name]: value };
+          expect(terminalColorMode(palette)).toBe(mode);
+          expect(activeLineColor(palette)).toBe(activeLineColor(fallback));
+          const tokens = createTokens(inputs(palette, { base09: value } as BaseTheme));
+          expect(tokens).toEqual(expected);
+          expect(createAstryxTheme(tokens, inputs(palette)).localTokens).toEqual(
+            createAstryxTheme(expected, inputs(fallback)).localTokens,
+          );
+        }
+      }
+    }
+    const all = Object.fromEntries(Object.keys(FALLBACK_DARK_THEME).map((name) => [name, bad[0]])) as unknown as Theme;
+    expect(createTokens(inputs(all))).toEqual(createTokens(inputs(FALLBACK_DARK_THEME)));
+  });
+
+  test('quote font names, but not generic ones', () => {
+    const code = (fontFamily: string) =>
+      createTokens({ ...inputs(FALLBACK_DARK_THEME), fontFamily })['--font-family-code'].split(', ')[0];
+    expect(code('monospace')).toBe('monospace');
+    expect(code('0xProto')).toBe('"0xProto"');
+    expect(code('a"; } b')).toBe('"a\\"; } b"');
+  });
+
+  test('keep durations above 0 without animations', () => {
+    const tokens = createTokens({ ...inputs(FALLBACK_DARK_THEME), animations: false });
+    const durations = Object.entries(tokens).filter(([name]) => name.startsWith('--duration-'));
+    expect(durations.length).toBeGreaterThan(0);
+    for (const [, value] of durations) expect(value).toBe('5ms');
+  });
+
+  test('are all set on the root, with the touch sizes in a media query', () => {
+    const tokens = createTokens(inputs(FALLBACK_LIGHT_THEME));
+    const [root, touch] = tokenStyleSheet(tokens, 'light').split(`@media ${TOUCH_MEDIA}`);
+    expect(root).toContain('color-scheme: light;');
+    for (const [name, value] of Object.entries(tokens)) expect(root).toContain(`\n${name}: ${value};`);
+    for (const [name, value] of Object.entries(TOUCH_TOKENS)) expect(touch).toContain(`\n${name}: ${value};`);
+    expect(Object.keys(tokens)).toContainValues(Object.keys(TOUCH_TOKENS));
+  });
+
+  test('adopt light palettes and maintain readable secondary and status text', () => {
     const palette = { ...FALLBACK_DARK_THEME, background: '#ffffff', foreground: '#333333' };
     expect(terminalColorMode(FALLBACK_DARK_THEME)).toBe('dark');
     expect(terminalColorMode(FALLBACK_LIGHT_THEME)).toBe('light');
     expect(terminalColorMode(palette)).toBe('light');
-    const theme = createOodiTheme(palette, 'Fira Code', true);
-    const background = theme.tokens['--color-background-popover'] as string;
-    for (const token of [
-      '--color-text-primary',
-      '--color-text-secondary',
-      '--color-text-accent',
-      '--color-error',
-      '--color-warning',
-      '--color-success',
-    ] as const) {
-      expect(contrastRatio(theme.tokens[token] as string, background)).toBeGreaterThanOrEqual(4.5);
+    const tokens = colorTokens(palette);
+    for (const token of ['text-primary', 'text-secondary', 'text-accent', 'error', 'warning', 'success'] as const) {
+      expect(contrastRatio(tokens[`--color-${token}`], tokens['--color-background-popover'])).toBeGreaterThanOrEqual(
+        4.5,
+      );
     }
   });
 
-  test('keeps avatar initials readable whatever the palette', () => {
+  test('keep avatar initials readable whatever the palette', () => {
     for (const palette of [FALLBACK_DARK_THEME, FALLBACK_LIGHT_THEME]) {
       for (const blue of [palette.blue, palette.background, '#808080']) {
-        const { tokens } = createOodiTheme({ ...palette, blue }, 'Fira Code', true);
-        const [ink, fill] = [tokens['--color-on-accent'] as string, tokens['--color-accent'] as string];
-        expect(contrastRatio(ink, fill)).toBeGreaterThanOrEqual(4.5);
+        const tokens = colorTokens({ ...palette, blue });
+        expect(contrastRatio(tokens['--color-on-accent'], tokens['--color-accent'])).toBeGreaterThanOrEqual(4.5);
       }
     }
   });
+});
 
+// Until the migration to src/ui/ ends.
+describe('the Astryx theme', () => {
+  const tokens = createTokens(inputs(FALLBACK_DARK_THEME));
+  const theme = createAstryxTheme(tokens, inputs(FALLBACK_DARK_THEME));
+
+  test('has the same values', () => {
+    for (const [name, value] of Object.entries(tokens)) expect((theme.tokens as Tokens)[name as '--']).toBe(value);
+    expect(theme.localTokens?.['--astryx-theme-neutral-color-status-fill-error']).toBe(FALLBACK_DARK_THEME.red);
+  });
+
+  test('has the same type sizes on touch devices', () => {
+    // The neutral theme's one adaptation, for `TOUCH_MEDIA`.
+    const [rule] = theme.__adaptationRules!;
+    expect(theme.__adaptationRules).toHaveLength(1);
+    expect(rule.tokens as Tokens).toMatchObject(TOUCH_TOKENS);
+  });
+
+  test('takes the text colors of selected rows and segments, and the slider thumb', () => {
+    const { item, slider, ...components } = theme.components!;
+    for (const name of SELECTED_TEXT)
+      expect((item!.selected as Tokens)[`--color-text-${name}`]).toBe(tokens[`--on-selected-text-${name}`]);
+    expect((components['segmented-control-item']!.base as Tokens)['--color-text-secondary']).toBe(
+      tokens['--on-neutral-text-secondary'],
+    );
+    expect((slider!.base as Tokens)['--color-accent']).toBe(tokens['--color-thumb']);
+    // Gray, from `activeLineColor`.
+    expect(components['tab-indicator']!.selected).toEqual({
+      backgroundColor: 'var(--btm-tab-line, var(--color-accent))',
+    });
+  });
+});
+
+describe('readableColor', () => {
   test('keeps sufficiently contrasted colors and repairs low contrast in either mode', () => {
     expect(readableColor('#ffffff', '#000000')).toBe('#ffffff');
     for (const background of ['#eeeeee', '#181818', '#808080']) {
@@ -114,10 +209,10 @@ interface Check {
   minimum: number;
 }
 
-/** Each text, icon, and control color with the fills it is drawn on, computed from the theme as the browser does. */
+/** Each text, icon, and control color with the fills it is drawn on, computed from the tokens as the browser does. */
 function checks(palette: Theme, base?: BaseTheme): Check[] {
-  const { tokens, components, localTokens } = createOodiTheme(palette, 'Fira Code', true, base);
-  const token = (name: string) => (tokens as Record<string, string>)[`--color-${name}`];
+  const tokens = colorTokens(palette, base);
+  const token = (name: string) => tokens[`--color-${name}`];
   /** `fills` under a translucent one. */
   const under = (veil: string, fills: Fills): Fills => {
     const [r, g, b, alpha] = veil.match(/[\d.]+/g)!.map(Number);
@@ -140,8 +235,6 @@ function checks(palette: Theme, base?: BaseTheme): Check[] {
   const neutral = suffix(', neutral', under(token('neutral'), surfaces));
   const selected: Fills = { selected: token('accent-muted') };
   const rows = { ...states(surfaces), ...selected };
-  const destructive = (state: string) =>
-    (localTokens as Fills)[`--astryx-theme-neutral-color-destructive-overlay-${state}`];
 
   const list: Check[] = [];
   const check = (name: string, color: string, fills: Fills, minimum = 4.5) =>
@@ -164,21 +257,28 @@ function checks(palette: Theme, base?: BaseTheme): Check[] {
     const muted = { muted: token(`${status}-muted`) };
     check(`on ${status}`, token(`on-${status}`), { fill: token(status) });
     // A destructive button has overlays of its own.
-    const button = status === 'error' ? states(muted, destructive('hover'), destructive('pressed')) : {};
+    const button =
+      status === 'error' ? states(muted, token('error-overlay-hover'), token('error-overlay-pressed')) : {};
     check(`on muted ${status}`, token(`on-${status}-muted`), { ...states(muted), ...suffix(', button', button) });
   }
   const onSelected = states(selected);
   const keyCaps = states(suffix(', neutral', under(token('neutral'), selected)));
-  for (const [name, color] of Object.entries(components!.item!.selected as Fills))
-    check(`selected ${name.slice(13)}`, color, name.endsWith('-primary') ? { ...onSelected, ...keyCaps } : onSelected);
-  const segment = components!['segmented-control-item']!.base as Fills;
-  check('segment', segment['--color-text-secondary'], states(neutral));
+  for (const name of SELECTED_TEXT) {
+    const color = tokens[`--on-selected-text-${name}`];
+    check(`selected ${name}`, color, name === 'primary' ? { ...onSelected, ...keyCaps } : onSelected);
+  }
+  check('segment', tokens['--on-neutral-text-secondary'], states(neutral));
 
   check('accent control', token('accent'), surfaces, 3);
   check('control border', token('border-emphasized'), surfaces, 3);
   check('secondary icon', token('icon-secondary'), { ...rows, ...states(neutral) }, 3);
   // State shapes cut a neutral StatusDot's plate with its ink.
-  check('state shape', token('icon-secondary'), { ink: token('background-surface'), 'gray token': token('background-gray') }, 3);
+  check(
+    'state shape',
+    token('icon-secondary'),
+    { ink: token('background-surface'), 'gray token': token('background-gray') },
+    3,
+  );
   // Amber in a blocked agent's yellow token.
   check('needs you shape', token('text-warning'), { 'yellow token': token('background-yellow') }, 3);
   // The bars shift 3% toward the text over the body (toolbar opacity 0) or a surface (1); tabs are hovered and pressed.
@@ -195,7 +295,7 @@ function checks(palette: Theme, base?: BaseTheme): Check[] {
     },
     3,
   );
-  check('slider thumb', (components!.slider!.base as Fills)['--color-accent'], { track: token('track') }, 3);
+  check('slider thumb', token('thumb'), { track: token('track') }, 3);
   return list;
 }
 
@@ -220,40 +320,33 @@ describe('contrast on every fill', () => {
   });
 
   test('keeps colors that already read', () => {
-    const { tokens, components } = createOodiTheme(FALLBACK_DARK_THEME, 'Fira Code', true);
-    expect(tokens['--color-text-primary']).toBe(FALLBACK_DARK_THEME.foreground);
-    expect(tokens['--color-text-green']).toBe(FALLBACK_DARK_THEME.green);
-    expect(tokens['--color-text-red']).toBe(FALLBACK_DARK_THEME.red);
-    const light = createOodiTheme(FALLBACK_LIGHT_THEME, 'Fira Code', true);
-    expect(light.tokens['--color-text-primary']).toBe(FALLBACK_LIGHT_THEME.foreground);
-    for (const [theme, { blue }] of [
-      [{ tokens, components }, FALLBACK_DARK_THEME],
+    const dark = colorTokens(FALLBACK_DARK_THEME);
+    expect(dark['--color-text-primary']).toBe(FALLBACK_DARK_THEME.foreground);
+    expect(dark['--color-text-green']).toBe(FALLBACK_DARK_THEME.green);
+    expect(dark['--color-text-red']).toBe(FALLBACK_DARK_THEME.red);
+    const light = colorTokens(FALLBACK_LIGHT_THEME);
+    expect(light['--color-text-primary']).toBe(FALLBACK_LIGHT_THEME.foreground);
+    for (const [tokens, { blue }] of [
+      [dark, FALLBACK_DARK_THEME],
       [light, FALLBACK_LIGHT_THEME],
     ] as const) {
-      expect(theme.tokens['--color-accent']).toBe(blue);
-      expect(theme.components!.slider!.base).toEqual({ '--color-accent': blue });
+      expect(tokens['--color-accent']).toBe(blue);
+      expect(tokens['--color-thumb']).toBe(blue);
     }
   });
 
-  test('draws the active line and tab underline gray, from the text color', () => {
+  test('draws the active line gray, from the text color', () => {
     for (const palette of [FALLBACK_DARK_THEME, FALLBACK_LIGHT_THEME]) {
       const line = activeLineColor(palette);
       expect(contrastRatio(line, palette.foreground)).toBeGreaterThan(1.5);
       expect(line).not.toBe(palette.blue);
     }
-    const { components } = createOodiTheme(FALLBACK_DARK_THEME, 'Fira Code', true);
-    expect(components!['tab-indicator']!.selected).toEqual({
-      backgroundColor: 'var(--btm-tab-line, var(--color-accent))',
-    });
   });
 
   test('keeps secondary text apart from primary', () => {
     for (const file of files) {
-      const { tokens } = createOodiTheme(readScheme(file).palette, 'Fira Code', true);
-      const [primary, secondary] = ['primary', 'secondary'].map(
-        (name) => (tokens as Record<string, string>)[`--color-text-${name}`],
-      );
-      expect(contrastRatio(primary, secondary)).toBeGreaterThan(1.1);
+      const tokens = colorTokens(readScheme(file).palette);
+      expect(contrastRatio(tokens['--color-text-primary'], tokens['--color-text-secondary'])).toBeGreaterThan(1.1);
     }
   });
 
@@ -267,19 +360,13 @@ describe('contrast on every fill', () => {
     const keys = Object.keys(FALLBACK_DARK_THEME);
     const fill = (next: () => string) => Object.fromEntries(keys.map((key) => [key, next()])) as unknown as Theme;
     for (const value of ['#000000', '#ffffff', '#808080', '#777', '#12345678', 'red', '']) {
-      expect(() =>
-        createOodiTheme(
-          fill(() => value),
-          'Fira Code',
-          true,
-        ),
-      ).not.toThrow();
+      expect(() => colorTokens(fill(() => value))).not.toThrow();
     }
     // Below the minimum only where black and white are too.
     const reads = (text: string, { fills, minimum }: Check) =>
       Object.values(fills).every((background) => contrastRatio(text, background) >= minimum);
     for (let round = 0; round < 50; round++) {
-      // Astryx blends a hovered link itself.
+      // The browser blends a hovered link itself.
       for (const check of checks(fill(color)).filter((check) => check.name !== 'hovered link')) {
         expect(check.color).toMatch(/^#[0-9a-f]{6}$/);
         const possible = reads('#000000', check) || reads('#ffffff', check);

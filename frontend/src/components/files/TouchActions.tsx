@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Button } from '@astryxdesign/core/Button';
-import { DEFAULT_TYPE_SCALE } from '@/lib/astryx-theme';
+import { DEFAULT_TYPE_SCALE } from '@/ui/tokens';
 import { canPull } from '@/lib/gitStatus';
 import { joinPath } from '@/lib/utils';
 import type { FileEntry } from '@/protocol/file-messages';
