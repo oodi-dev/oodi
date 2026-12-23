@@ -28,7 +28,7 @@ which to use where. The look is described in [Frontend](frontend.md).
 
 `just lint-frontend` checks 1, 3, and 4 with `scripts/lint-ui.ts`. It asks
 Tailwind which CSS a class generates, so it knows new utilities by itself, also
-in `@apply`. In a `style`, it reports a literal that is the value or a branch of
+in `@apply`. In a `style` or `CSSProperties`, it reports a literal that is the value or a branch of
 it, not one in a calculation. It checks `src/ui/` and the screens listed in its
 `MIGRATED`; add a file or directory there in the change that removes its last
 Astryx component. Terminal and measured surfaces that need a value of their own
@@ -72,9 +72,9 @@ here, so `text-red-500` or `rounded-2xl` generates nothing. The check reports
 them in the whole app. Its spacing multiples, breakpoints, container sizes, and
 line heights are still there. `bg-white` is paper for QR codes and documents.
 
-To add a token, compute it in `tokens.ts` and map it in `theme.css`. A new name
-in the type, duration, or easing scale also goes in `cn.ts`, or `cn` keeps both
-of two conflicting classes. Text and essential icons need contrast on every fill
+To add a token, compute it in `tokens.ts` and map it in `theme.css`. Any
+new name but a color's also goes in `cn.ts`, or `cn` may keep both of two
+conflicting classes. Text and essential icons need contrast on every fill
 they are drawn on: add the pair to `frontend/tokens.test.ts`, which checks all
 bundled schemes and random palettes.
 

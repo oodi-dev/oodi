@@ -46,7 +46,7 @@ const stock = await loadDesignSystem(tailwind + theme.replace(/^\s*--[\w-]+-\*: 
 
 /** What `src/ui/` decides for the screens: its properties, and the tokens a subtree can replace (`on-selected`). */
 const APPEARANCE =
-  /^(color|(accent|caret)-color|background(-\w+)*|border(?!-(collapse|spacing))(-\w+)*|box-shadow|fill|stroke|opacity|outline(-\w+)?|font(-\w+)*|line-height|letter-spacing|text-(decoration|transform|shadow)(-\w+)*|--(color|font|on|radius|shadow|text)-[\w-]+)$/;
+  /^(color|(accent|caret)-color|background(-\w+)*|border(?!-(collapse|spacing))(-\w+)*|box-shadow|fill|stroke|opacity|outline(-\w+)?|font(-\w+)*|line-height|letter-spacing|text-(decoration|transform|shadow)(-\w+)*|--(color|font|on|radius|shadow|text)-[\w-]+|--tw-(drop-shadow|gradient|(inset-)?(ring|shadow))[\w-]*)$/;
 
 /** The properties a class sets, or null if it is none of ours. */
 const properties = new Map<string, string[] | null>();
@@ -112,7 +112,8 @@ function checkClass(name: string, zone: Zone, isClass: boolean): string | null {
     return removed ? "Tailwind's own; use a token from src/ui/theme.css" : null;
   }
   if (zone === 'app') return null;
-  const appearance = properties.some((property) => APPEARANCE.test(property));
+  // Hiding text for screen readers sets a border width, but no look.
+  const appearance = !/(^|:)(not-)?sr-only$/.test(name) && properties.some((property) => APPEARANCE.test(property));
   for (const candidate of ours.parseCandidate(name)) {
     if (candidate.kind === 'arbitrary') {
       if (isArbitrary(candidate.property, candidate.value)) return ARBITRARY;
@@ -157,6 +158,14 @@ export function checkSource(source: string, zone: Zone): Problem[] {
     if (strict && /^@astryxdesign\//.test(from)) report(node.from, from, 'no Astryx here');
   }
 
+  /** In `style={{ … }}`, or a variable declared as `CSSProperties`. */
+  function isInStyle(node: SyntaxNode): boolean {
+    const attribute = enclosing(node, 'JSXAttribute');
+    if (attribute) return read(attribute.firstChild!) === 'style';
+    const type = enclosing(node, 'VariableDeclaration')?.getChild('TypeAnnotation');
+    return !!type && /\bCSSProperties\b/.test(read(type));
+  }
+
   /**
    * A literal in `style={{ … }}`, which is for measured values: the whole value,
    * a branch of it, or its fallback. Within a calculation it may be measured.
@@ -197,6 +206,8 @@ export function checkSource(source: string, zone: Zone): Problem[] {
     const name = attribute?.firstChild ? read(attribute.firstChild) : null;
     if (strict) {
       if (/(^|[\s.])astryx-/.test(text)) report(from, text.trim(), 'no Astryx here');
+      if (/^(fill|stroke|stopColor|floodColor)$/.test(name ?? '') && NAMED_COLOR.test(text))
+        report(from, text, ARBITRARY);
       // Classes are checked below, as Tailwind reads them.
       for (const word of text.split(/\s+/)) if (COLOR.test(word) && !propertiesOf(word)) report(from, word, ARBITRARY);
     }
@@ -215,8 +226,7 @@ export function checkSource(source: string, zone: Zone): Problem[] {
   tsParser.parse(source).iterate({
     enter({ node }) {
       if (node.name === 'Number') {
-        const attribute = strict && enclosing(node, 'JSXAttribute');
-        if (attribute && read(attribute).startsWith('style')) checkStyle(node);
+        if (strict && isInStyle(node)) checkStyle(node);
         return;
       }
       if (!/^(String|TemplateString|JSXAttributeValue)$/.test(node.name)) return;
@@ -226,10 +236,7 @@ export function checkSource(source: string, zone: Zone): Problem[] {
         return;
       }
       if (parent.name === 'LiteralType') return;
-      if (strict) {
-        const attribute = enclosing(node, 'JSXAttribute');
-        if (attribute && read(attribute).startsWith('style')) checkStyle(node);
-      }
+      if (strict && isInStyle(node)) checkStyle(node);
       // The text between `${…}`, whose own strings come later.
       let from = node.from + 1;
       for (let child = node.firstChild; child; child = child.nextSibling) {

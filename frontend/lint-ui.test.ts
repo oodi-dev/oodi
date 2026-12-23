@@ -94,6 +94,26 @@ describe('the design system check', () => {
     for (const zone of ['ui', 'migrated'] as const) expect(reported(style, zone)).toEqual(found);
   });
 
+  test('knows styles by their type, and colors of SVG shapes', () => {
+    expect(reported("const row: CSSProperties = { color: 'red', padding: 12, width };", 'ui')).toEqual([
+      'color: red',
+      'padding: 12',
+    ]);
+    expect(reported('const size: Size = { width: 12 };', 'ui')).toEqual([]);
+    expect(reported('<path fill="red" stroke="none" />', 'ui')).toEqual(['red']);
+    // A hue's name on a component.
+    expect(reported('<Badge color="red" />', 'ui')).toEqual([]);
+  });
+
+  test('counts rings, shadows, and gradients as appearance', () => {
+    const look = 'ring-accent shadow-accent from-accent inset-ring-accent';
+    expect(classes(look, 'ui')).toEqual([]);
+    expect(classes(look, 'migrated')).toEqual(look.split(' '));
+    const own = 'ring-accent/20 from-[red] shadow-[0_0_3px_red]';
+    expect(classes(own, 'ui')).toEqual(own.split(' '));
+    expect(classes('sr-only focus:not-sr-only', 'migrated')).toEqual([]);
+  });
+
   test('counts text colors for a tint as appearance', () => {
     expect(classes('on-selected on-neutral', 'ui')).toEqual([]);
     expect(classes('on-selected on-neutral', 'migrated')).toEqual(['on-selected', 'on-neutral']);
