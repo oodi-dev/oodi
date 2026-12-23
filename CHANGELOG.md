@@ -53,6 +53,9 @@ actions, saved state, and API types can change in any release.
   `oodi task report`. This applies to every agent in chats, and to
   Antigravity CLI in terminals
   ([T423](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A423-auto-approve-task-report)).
+- The current window's underline in the location bar no longer merges with the
+  active pane's top border, and pane badges keep a gap below that border
+  ([T428](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A428-separate-window-underline)).
 
 ## [0.0.262] - 2026-12-23
 

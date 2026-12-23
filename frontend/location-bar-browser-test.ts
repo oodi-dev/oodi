@@ -242,6 +242,22 @@ try {
     await windowTabs(page).getByRole('button', { name: /logs/ }).click();
     await page.waitForURL(/\/s\/alpha\/w\/logs$/);
     await expectCrumbs(page, ['alpha', '[tabs]', '.0']);
+    // Both windows' underlines clear the active pane's line, which keeps its place and 2px.
+    for (const name of [/dev/, /logs/]) {
+      const tab = windowTabs(page).getByRole('button', { name });
+      await tab.click();
+      await poll(async () => (await tab.getAttribute('aria-current')) === 'true');
+      await settled(page);
+      const underline = (await tab.locator('.astryx-tab-indicator').boundingBox())!;
+      const button = (await tab.boundingBox())!;
+      const line = (await page.locator('[data-pane-line]:visible').boundingBox())!;
+      const at = JSON.stringify({ underline, button, line });
+      console.log(at);
+      assert.equal(line.height, 2, at);
+      assert(line.y - underline.y - underline.height >= 3, `the underline meets the pane's line: ${at}`);
+      assert(underline.y >= button.y, `the underline leaves its tab: ${at}`);
+    }
+    await shot(page, 'tab-underline');
   });
 
   await step('the session menu lists sessions, with All sessions', async () => {

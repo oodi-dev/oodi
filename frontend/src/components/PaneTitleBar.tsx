@@ -204,7 +204,7 @@ export function PaneCorner({
       gap={1}
       vAlign="center"
       justify="end"
-      className="pointer-events-none @container absolute inset-x-3 top-0.5 z-3 h-5 *:flex-none"
+      className="pointer-events-none @container absolute inset-x-3 top-1 z-3 h-5 *:flex-none"
     >
       {onShowChat && <ShowChatButton onClick={onShowChat} isCompact />}
       {latexCount > 0 && (

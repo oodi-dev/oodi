@@ -41,7 +41,8 @@ surfaces over a pane repeat as their top border. It is gray, the text color
 toward the background at 3:1 on panes and on the bars at either toolbar
 opacity, hovered and pressed (`activeLineColor` in `astryx-theme.ts`), not the
 accent; the current window tab (location bar or status bar)
-underlines in it too (`--btm-tab-line`), and `WindowThumbnail` frames the
+underlines in it too (`--btm-tab-line`), raised 3px in the location bar so it
+doesn't merge with the pane's line, and `WindowThumbnail` frames the
 active pane in it (3:1 on dialogs too); with `activeIndicator="dim"`, as in
 Recent windows, it dims the other panes instead. Sessions have no color or
 icon of their own: their mono name identifies them, beside a neutral
@@ -294,7 +295,8 @@ labels are 11px at any size.
 Without pane titles, `PaneCorner` shows the pane's number, agent status, and
 other badges in a strip above the terminal (`PANE_CORNER_INSET`), so they
 cover no output. The strip is always there: badges coming and going mustn't
-resize the PTY. Keep them within its height. As panes narrow, status, owner,
+resize the PTY. Keep them within its height, 4px from the pane's top on every
+pane, so they clear the active pane's 2px line and stay put as focus moves. As panes narrow, status, owner,
 and pull request truncate first, and below 16rem the owner and pull request go,
 so Show chat, the LaTeX toggle, and the number stay inside the pane
 (`pane-corner-browser-test.ts`).
