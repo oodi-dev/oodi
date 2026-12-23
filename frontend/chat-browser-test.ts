@@ -946,7 +946,8 @@ try {
   const releaseResume = holdLimitResumes(agents);
   await say(page, claude, 'hit the limit');
   await pauseBanner.waitFor();
-  assert.match(await pauseBanner.innerText(), /Usage limit reached · resumes at \d/);
+  // A reset across local midnight includes the date before the time.
+  assert.match(await pauseBanner.innerText(), /Usage limit reached · resumes at (?:.+, )?\d{1,2}:\d{2}/);
   await waitState(page, claude, 'waiting');
   const pausedStatus = (
     (await (await page.request.get(`${url}/api/agents`)).json()) as {
