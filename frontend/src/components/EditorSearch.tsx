@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -14,6 +14,10 @@ export function EditorSearch({ handle }: { handle: SearchPanelHandle }) {
   const query = useSyncExternalStore(handle.subscribe, handle.query);
 
   const result = useSyncExternalStore(handle.subscribe, handle.result);
+  // A count's width stays while the next one is pending, so Replace doesn't jump.
+  const counting = useSyncExternalStore(handle.subscribe, handle.counting);
+  const [width, setWidth] = useState(0);
+  if (!counting && width !== result.length) setWidth(result.length);
 
   // CodeMirror focuses the `main-field` input when the panel is opened again.
   useEffect(() => {
@@ -128,7 +132,8 @@ export function EditorSearch({ handle }: { handle: SearchPanelHandle }) {
           role="status"
           aria-label="Search results"
           aria-atomic="true"
-          className="shrink-0 whitespace-nowrap text-sm tabular-nums"
+          className="shrink-0 whitespace-nowrap text-end text-sm tabular-nums"
+          style={{ minWidth: `${width}ch` }}
         >
           {result}
         </span>
