@@ -1,0 +1,22 @@
+@import "tailwindcss" source("../");
+@import "../theme.css";
+
+@custom-variant dark (&:is([data-theme="dark"] *));
+
+/* Pin the same utilities as real interaction, only in the gallery. */
+@custom-variant hover {
+  @media (hover: hover) {
+    &:hover { @slot; }
+  }
+  &:is([data-preview="hover"] *, [data-preview="pressed"] *) { @slot; }
+}
+@custom-variant active (&:is(:active, :where([data-preview="pressed"] *)));
+@custom-variant focus (&:is(:focus, :where([data-preview="focus"] *)));
+@custom-variant focus-within (&:is(:focus-within, :where([data-preview="focus"] *)));
+@custom-variant focus-visible (&:is(:focus-visible, :where([data-preview="focus"] *)));
+
+@layer base {
+  body {
+    @apply bg-body text-primary font-sans type-body;
+  }
+}

@@ -5,8 +5,9 @@
 @import "@astryxdesign/core/reset.css";
 @import "@astryxdesign/core/astryx.css";
 @import "./ui/theme.css";
-/* Only classes in src/, not those in tests and scripts. */
+/* Exclude tests, scripts and the development gallery. */
 @import "tailwindcss/utilities.css" layer(utilities) source("./");
+@source not "./ui/gallery";
 
 @plugin "@tailwindcss/typography";
 @custom-variant dark (&:is([data-theme="dark"] *));
@@ -34,27 +35,9 @@
   }
 }
 
-/* Code-like chrome (paths, keys, stats, Neovim) stays on the terminal font and
-   weight; the remaps reach Astryx components that set body font or weight. */
-.btm-mono {
-  --font-family-body: var(--font-family-code);
-  --font-weight-normal: var(--oodi-font-weight);
-  font-family: var(--font-family-code);
-  font-weight: var(--oodi-font-weight);
-  font-variant-numeric: tabular-nums;
-}
-
 /* Over an epic row's next button, the tooltip lets the pointer reach it. */
 [role="tooltip"]:has([data-epic-chip-tip]) {
   pointer-events: none;
-}
-
-/* Prose inside .btm-mono chrome, such as a toolbar popover. */
-.btm-sans {
-  --font-family-body: var(--font-family-heading);
-  --font-weight-normal: 400;
-  font-family: var(--font-family-heading);
-  font-weight: 400;
 }
 
 [data-chat-settings-toggle],
