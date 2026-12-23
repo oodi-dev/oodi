@@ -11,8 +11,8 @@ const pub = path.join(root, 'frontend/public');
 const tauriIcons = path.join(root, 'desktop/src-tauri/icons');
 const master = (name: string) => readFileSync(path.join(here, name), 'utf8');
 
+const appIcon = master('app-icon-light.svg');
 // Apple's icon grid: an 824 px tile, corner radius 185, centered on a transparent 1024 canvas.
-const appIcon = master('app-icon.svg');
 const macosIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
   <g clip-path="url(#tile)">${appIcon.replace('<svg ', '<svg x="100" y="100" width="824" height="824" ')}</g>
@@ -75,14 +75,15 @@ try {
   ] as const)
     writeFileSync(path.join(pub, name), await render(appIcon, size));
 
-  // Avatars (GitHub org and the like): light on dark, as the app icon, and inverted.
-  writeFileSync(path.join(here, 'avatar-dark.png'), await render(appIcon, 1024));
-  const inverted = appIcon.replace('#14110b', '#ink').replace('#efebe1', '#14110b').replace('#ink', '#efebe1');
-  writeFileSync(path.join(here, 'avatar-light.png'), await render(inverted, 1024));
-  // The outlined mark alone on a transparent square, in each ink.
-  const bare = appIcon.replace(/\s*<rect [^>]*\/>/, '');
-  writeFileSync(path.join(here, 'mark-white.png'), await render(bare, 1024));
-  writeFileSync(path.join(here, 'mark-black.png'), await render(bare.replace('#efebe1', '#14110b'), 1024));
+  // Both app icons as PNGs for uploads (GitHub org avatar and the like), and
+  // each one's outlined mark alone on a transparent square.
+  for (const [icon, name, mark] of [
+    [appIcon, 'app-icon-light.png', 'mark-black.png'],
+    [master('app-icon-dark.svg'), 'app-icon-dark.png', 'mark-white.png'],
+  ] as const) {
+    writeFileSync(path.join(here, name), await render(icon, 1024));
+    writeFileSync(path.join(here, mark), await render(icon.replace(/\s*<rect [^>]*\/>/, ''), 1024));
+  }
 
   // The desktop app's icons, from one master through the Tauri CLI.
   const scratch = mkdtempSync(path.join(tmpdir(), 'oodi-icons-'));
