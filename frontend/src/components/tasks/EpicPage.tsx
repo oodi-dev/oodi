@@ -591,6 +591,10 @@ function PlannerSection({
   );
 }
 
+function revealPlannerError(banner: HTMLDivElement | null) {
+  banner?.scrollIntoView({ block: 'nearest' });
+}
+
 function PlannerDialog({ epic, actions }: Pick<Props, 'epic' | 'actions'>) {
   const { label, tip } = plannerStartLabels(actions.planner);
   const narrow = useMediaQuery(NARROW_QUERY);
@@ -676,7 +680,15 @@ function PlannerDialog({ epic, actions }: Pick<Props, 'epic' | 'actions'>) {
                 value={starts}
                 onChange={setStarts}
               />
-              {error && <Banner status="error" title="Can't start the planner" description={error} />}
+              {error && (
+                <Banner
+                  ref={revealPlannerError}
+                  role="alert"
+                  status="error"
+                  title="Can't start the planner"
+                  description={error}
+                />
+              )}
             </VStack>
           </LayoutContent>
         }

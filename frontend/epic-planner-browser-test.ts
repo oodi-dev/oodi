@@ -155,6 +155,37 @@ try {
     assert.match(news, /The epic's tasks now/);
   });
 
+  await step('a refused planner start stays in view on a short touch screen', async () => {
+    const phone = await browser.newPage({
+      viewport: { width: 390, height: 450 },
+      hasTouch: true,
+      storageState: await context.storageState(),
+    });
+    await phone.goto(`${url}/epics/1`);
+    await phone.getByRole('button', { name: 'Start planner', exact: true }).tap();
+    const form = phone.getByRole('dialog', { name: 'Start planner' });
+    assert(!(await form.locator('[data-submit-hint]').isVisible()));
+    const input = form.getByRole('textbox', { name: 'Primary repository' });
+    await input.fill('proj');
+    await form.getByRole('button', { name: 'Start planner' }).tap();
+    const error = form.getByText(/neither an absolute path nor a URL/);
+    await error.waitFor();
+    await settled(phone);
+    const visible = await error.evaluate(
+      (node) =>
+        new Promise<number>((resolve) => {
+          const observer = new IntersectionObserver(([entry]) => {
+            observer.disconnect();
+            resolve(entry.intersectionRatio);
+          });
+          observer.observe(node);
+        }),
+    );
+    assert(visible > 0.99, `only ${visible * 100}% of the refusal is visible`);
+    assert.equal(await input.inputValue(), 'proj');
+    await phone.close();
+  });
+
   await step('a late planner refusal reaches the epic banner or a toast after Escape', async () => {
     const client = await context.newPage();
     let release: (() => void) | undefined;
