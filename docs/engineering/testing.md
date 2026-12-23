@@ -163,7 +163,13 @@ rather than `/` first. To check many elements or pixels, use one
 CI runners are busy with two files at once: WebKit can go 400 ms without a
 frame. When a check needs quick frames, such as leaving partway through a
 smooth scroll, detect that they were too slow and set the case up again.
-Don't loosen the check.
+Better, hold the page's timers until the steps are done. Don't loosen the
+check. Before Escape, keep the mouse off anything with a tooltip: one that
+opens takes the key.
+
+To look for timing assumptions, run a suite at macOS's background priority:
+`taskpolicy -b just test-browser --jobs 4`. It is slower than CI, so expect
+some timeouts that CI never reaches.
 
 Use `waitForAsync` (`browser-test-utils.ts`) for async page predicates.
 `page.waitForFunction` treats a returned Promise as truthy and doesn't wait.
