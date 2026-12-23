@@ -229,11 +229,15 @@ make them work together, so build new popups on `usePopup`:
   at their trigger. There is no swipe to dismiss. A sheet stops being modal as
   soon as it closes and only then slides out, so a quick second Back goes to the
   dialog below.
+- **Safe area.** Dialogs, sheets, and popups stay clear of a phone's notch and home
+  indicator, by the `--safe-*` variables of `theme.css`. `--safe-bottom` is 0 while
+  the on-screen keyboard is open.
 - **Escape, Back, and presses outside** go to the top layer only. `layers.ts`
   keeps the order, also of Astryx's popups, and decides as the key is pressed.
   So a tooltip closes before the menu under it that has the focus, and a
-  `Dialog`'s `onKeyDown` gets Escape only with no popup over the dialog. `modalGuard` still keeps a dialog open that refuses. On a page
-  without a dialog, only Chromium reports a Back to a popup (`CloseWatcher`).
+  `Dialog`'s `onKeyDown` gets Escape only with no popup over the dialog.
+  `modalGuard` still keeps a dialog open that refuses. On a page without a
+  dialog, only Chromium reports a Back to a popup (`CloseWatcher`).
 - **Focus** goes back to the trigger, or for a context menu to the control that
   was pressed or had it. If several dialogs close at once, it goes to what opened
   the first.

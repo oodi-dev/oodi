@@ -153,21 +153,21 @@ export function Dialog({
       }}
       style={
         {
-          '--dialog-width': `min(${DIALOG_WIDTHS[size]}, 100vw - 2rem)`,
+          '--dialog-width': `min(${DIALOG_WIDTHS[size]}, 100vw - 2rem - var(--safe-left) - var(--safe-right))`,
           '--dialog-height': isFixed ? DIALOG_HEIGHTS[size] : 'fit-content',
-          '--dialog-max-height': `min(${DIALOG_MAX_HEIGHT}, var(--btm-viewport-height, 100dvh) - 2rem)`,
+          '--dialog-max-height': `min(${DIALOG_MAX_HEIGHT}, var(--btm-viewport-height, 100dvh) - 2rem - var(--safe-top) - var(--safe-bottom))`,
         } as CSSProperties
       }
       className={cn(
-        // Centered in what the on-screen keyboard leaves.
-        'fixed inset-x-0 top-0 bottom-[calc(100dvh-var(--btm-viewport-height,100dvh))] m-auto p-0',
+        // Centered in what the on-screen keyboard and the safe area leave.
+        'fixed top-(--safe-top) right-(--safe-right) left-(--safe-left) m-auto p-0',
+        'bottom-[calc(100dvh-var(--btm-viewport-height,100dvh)+var(--safe-bottom))]',
         'h-(--dialog-height) max-h-(--dialog-max-height) w-(--dialog-width) max-w-none',
         'flex-col overflow-hidden rounded-lg bg-surface font-sans type-body text-start text-primary shadow-lg open:flex',
         'outline-none backdrop:bg-overlay forced-colors:border transition-opacity duration-medium ease-standard starting:open:opacity-0',
         fullscreen &&
-          'max-md:m-0 max-md:h-[var(--btm-viewport-height,100dvh)] max-md:max-h-none max-md:w-full max-md:rounded-none ' +
-            'max-md:pt-[env(safe-area-inset-top,0px)] max-md:pr-[env(safe-area-inset-right,0px)] ' +
-            'max-md:pb-[var(--btm-safe-bottom,env(safe-area-inset-bottom,0px))] max-md:pl-[env(safe-area-inset-left,0px)]',
+          'max-md:inset-x-0 max-md:top-0 max-md:m-0 max-md:h-[var(--btm-viewport-height,100dvh)] max-md:max-h-none max-md:w-full ' +
+            'max-md:rounded-none max-md:pt-(--safe-top) max-md:pr-(--safe-right) max-md:pb-(--safe-bottom) max-md:pl-(--safe-left)',
         className,
       )}
     >

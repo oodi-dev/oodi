@@ -169,6 +169,22 @@ function OwnKeys() {
   );
 }
 
+/** What a phone's notch could cover. */
+function Edges() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ marginLeft: 'var(--safe-left)' }}>
+      <Popover label="Edge" trigger={<Button>Edge</Button>} className="w-80">
+        <TextInput label="At the edge" value="" onChange={() => {}} />
+      </Popover>
+      <Button onClick={() => setOpen(true)}>Large</Button>
+      <Dialog open={open} onClose={() => setOpen(false)} size="L" title="Large" footer={<Button>Done</Button>}>
+        <div style={{ height: 2000 }} />
+      </Dialog>
+    </div>
+  );
+}
+
 const host = document.createElement('div');
 host.id = 'popups-fixture';
 Object.assign(host.style, {
@@ -184,5 +200,6 @@ createRoot(host).render(
     <Controls depth={0} />
     <Stubborn />
     <OwnKeys />
+    <Edges />
   </OodiTheme>,
 );

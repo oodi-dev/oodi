@@ -212,6 +212,29 @@ const animate = (page: Page, animations: boolean) =>
     useStore.setState({ config: { ...useStore.getState().config, animations } });
   }, animations);
 
+/** On a computer, and as a sheet. */
+async function inPopover(page: Page) {
+  const fixture = page.locator('#popups-fixture');
+  const popover = POPUPS.popover.popup(page);
+  const letter = popover.getByRole('combobox', { name: 'Inner letter' });
+  const list = page.getByRole('listbox', { name: 'Inner letter' });
+  await POPUPS.popover.trigger(fixture).click();
+  for (const pick of [true, false]) {
+    await letter.click();
+    await list.waitFor();
+    await settled(page);
+    if (pick) await list.getByRole('option', { name: 'Gamma' }).click();
+    else await page.keyboard.press('Escape');
+    await closed(list);
+    await focused(letter, 'the selector in the popover');
+    await settled(page);
+    assert(await popover.isVisible(), 'the popover stays');
+    assert.equal(await picked(fixture).textContent(), 'Gamma');
+  }
+  await page.keyboard.press('Escape');
+  await closed(popover);
+}
+
 /** Popups on a page without a dialog. */
 async function onPage(page: Page, chromium: boolean) {
   const fixture = page.locator('#popups-fixture');
@@ -352,6 +375,8 @@ async function onPage(page: Page, chromium: boolean) {
     await button(stubborn, 'Leave').click();
     await closed(stubborn);
   });
+
+  await step('a selector in a popover leaves it open', () => inPopover(page));
 
   await step('one library closes the other’s popup by a press outside', async () => {
     for (const [first, second] of [
@@ -687,6 +712,53 @@ async function onPhone(page: Page) {
       await settled(page);
     }
   });
+
+  await step('a selector in a popover opens as a sheet, and leaves it open', () => inPopover(page));
+
+  // Only Chromium can pretend to have a notch.
+  if (!isWebKit(page))
+    await step('dialogs, sheets, and popovers stay clear of a notch', async () => {
+      await css('--btm-safe-bottom', '');
+      const cdp = await page.context().newCDPSession(page);
+      const inset = (insets: { top?: number; right?: number; bottom?: number; left?: number }) =>
+        // Newer than Playwright's types.
+        cdp.send('Emulation.setSafeAreaInsetsOverride' as never, { insets } as never);
+      for (const { width, height, ...insets } of [
+        { width: 390, height: 664, top: 59, right: 0, bottom: SAFE, left: 0 },
+        { width: 844, height: 390, top: 0, right: 59, bottom: 21, left: 59 },
+      ]) {
+        await page.setViewportSize({ width, height });
+        await inset(insets);
+        await settled(page);
+        for (const [name, shown] of [
+          ['Large', dialog(page, 'Large')],
+          ['oodi dialog', dialog(page, 'oodi 1')],
+          ['Menu', tops(page)],
+          ['Edge', page.getByRole('dialog', { name: 'Edge' })],
+        ] as const) {
+          await button(fixture, name).tap();
+          await shown.waitFor();
+          await settled(page);
+          const controls = await shown.evaluate((el) =>
+            [...el.querySelectorAll('button, input, h2, [role="menuitem"]')]
+              .filter((control) => control.checkVisibility() && control.clientWidth > 1)
+              .map((control) => control.getBoundingClientRect().toJSON() as DOMRect),
+          );
+          assert(controls.length > 0, name);
+          for (const { left, right, top, bottom } of controls) {
+            const what = `${name} at ${width}px: ${[left, top, right, bottom]}`;
+            assert(left >= insets.left && right <= width - insets.right, what);
+            // The rest of a long dialog scrolls.
+            if (name !== 'oodi dialog') assert(top >= insets.top && bottom <= height - insets.bottom, what);
+          }
+          await page.keyboard.press('Escape');
+          await closed(shown);
+        }
+      }
+      await inset({});
+      await page.setViewportSize(PHONE.viewport!);
+      await settled(page);
+    });
 
   await step('a full screen dialog keeps its controls above the keyboard and safe area', async () => {
     await css('--btm-safe-bottom', `${SAFE}px`);

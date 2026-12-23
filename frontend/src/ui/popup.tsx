@@ -27,6 +27,15 @@ const IN_SHEET: CSSProperties = {
   flexDirection: 'column',
 };
 
+const NO_EDGES = { top: 8, right: 8, bottom: 8, left: 8 };
+
+/** How far a popup stays from the window's edges: 8px from what the safe area leaves. */
+function safeEdges(): typeof NO_EDGES {
+  const style = getComputedStyle(document.documentElement);
+  const edge = (side: string) => 8 + (parseFloat(style.getPropertyValue(`--safe-${side}`)) || 0);
+  return { top: edge('top'), right: edge('right'), bottom: edge('bottom'), left: edge('left') };
+}
+
 /** What Base UI says about a change. */
 interface Change {
   reason: string;
@@ -92,12 +101,17 @@ export function usePopup<T extends HTMLElement = HTMLButtonElement>({
   }, [inactive]);
 
   // As it opened, also while it closes.
-  const [shown, setShown] = useState({ open: false, sheet: false, visible: false });
+  const [shown, setShown] = useState({ open: false, sheet: false, visible: false, edges: NO_EDGES });
   if (shown.open !== open) {
     const phone = canBeSheet === 'always' || (canBeSheet && open && window.matchMedia(PHONE_QUERY).matches);
-    setShown({ open, sheet: open ? phone : shown.sheet, visible: shown.visible || open });
+    setShown({
+      open,
+      sheet: open ? phone : shown.sheet,
+      visible: shown.visible || open,
+      edges: open ? safeEdges() : shown.edges,
+    });
   }
-  const { sheet, visible } = shown;
+  const { sheet, visible, edges } = shown;
 
   const [container] = useState<RefObject<HTMLElement | null>>(() => ({
     get current() {
@@ -171,9 +185,8 @@ export function usePopup<T extends HTMLElement = HTMLButtonElement>({
           className={cn(
             // Also as it slides out, when it is no longer open. Only Chromium keeps it in the top layer then.
             visible && 'z-50 flex',
-            'fixed inset-x-0 top-auto bottom-[calc(100dvh-var(--btm-viewport-height,100dvh))] m-0 mx-auto max-h-[calc(var(--btm-viewport-height,100dvh)*0.85)] ' +
-              'w-full max-w-xl flex-col overflow-hidden rounded-t-xl bg-popover p-0 text-primary shadow-lg outline-none ' +
-              'pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pb-[var(--btm-safe-bottom,env(safe-area-inset-bottom,0px))] ' +
+            'fixed top-auto right-(--safe-right) left-(--safe-left) bottom-[calc(100dvh-var(--btm-viewport-height,100dvh))] m-0 mx-auto max-h-[calc(var(--btm-viewport-height,100dvh)*0.85)] ' +
+              'w-auto max-w-xl flex-col overflow-hidden rounded-t-xl bg-popover p-0 pb-(--safe-bottom) text-primary shadow-lg outline-none ' +
               // What a context menu puts over the page, which here is over the sheet.
               '[&>[role=presentation][data-base-ui-inert]]:hidden ' +
               'transition-[translate,overlay] transition-discrete duration-medium ease-standard backdrop:bg-overlay ' +
@@ -196,7 +209,7 @@ export function usePopup<T extends HTMLElement = HTMLButtonElement>({
       [POPUP]: '',
       popover: sheet ? undefined : ('manual' as const),
       positionMethod: 'fixed' as const,
-      collisionPadding: 8,
+      collisionPadding: edges,
       sideOffset: 4,
       style: sheet ? IN_SHEET : undefined,
       // Undoes the browser's own style of a popover.
