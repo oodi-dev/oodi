@@ -67,8 +67,6 @@
   --color-error-muted: var(--color-error-muted);
   --color-on-error: var(--color-on-error);
   --color-on-error-muted: var(--color-on-error-muted);
-  --color-error-overlay-hover: var(--color-error-overlay-hover);
-  --color-error-overlay-pressed: var(--color-error-overlay-pressed);
   --text-color-error: var(--color-text-error);
   --border-color-error: var(--color-border-error);
   --outline-color-error: var(--color-border-error);
@@ -223,6 +221,22 @@
   font-size: var(--text-heading-6-size);
   font-weight: var(--text-heading-6-weight);
   line-height: var(--text-heading-6-leading);
+}
+
+/* A control's hovered and pressed tint, drawn over its fill: `hover:veil-hover
+   active:veil-pressed`. `bg-overlay-hover` would replace the fill instead. */
+@utility veil-hover {
+  background-image: linear-gradient(var(--color-overlay-hover) 0 0);
+}
+@utility veil-pressed {
+  background-image: linear-gradient(var(--color-overlay-pressed) 0 0);
+}
+/* The same on `bg-error-muted`. */
+@utility veil-error-hover {
+  background-image: linear-gradient(var(--color-error-overlay-hover) 0 0);
+}
+@utility veil-error-pressed {
+  background-image: linear-gradient(var(--color-error-overlay-pressed) 0 0);
 }
 
 /* The keyboard's focus outline, as Astryx draws it. */

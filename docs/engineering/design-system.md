@@ -47,7 +47,7 @@ Components read tokens through the utilities of `theme.css`:
 | Text | `text-primary`, `text-secondary`, `text-disabled`, `text-accent`, `text-error` |
 | Surfaces | `bg-body`, `bg-surface`, `bg-popover`, `bg-muted` |
 | Fills | `bg-accent-bg` with `text-on-accent`, `bg-neutral`, `bg-error-muted` with `text-on-error-muted` |
-| Hover, press | `bg-overlay-hover`, `bg-overlay-pressed` over the fill; a destructive button's are `bg-error-overlay-hover` and `-pressed` |
+| Hover, press | `hover:veil-hover active:veil-pressed`, drawn over the fill; `veil-error-hover` and `-pressed` on `bg-error-muted` |
 | Selected row | `bg-accent-muted` with `on-selected`, which replaces the text colors inside |
 | Borders | `border-border`, `border-border-strong` for a control's edge |
 | Categories | `bg-blue-subtle` with `text-blue-vivid`, `border-blue-ring` |
@@ -61,7 +61,7 @@ Components read tokens through the utilities of `theme.css`:
 `text-accent` is a readable text color and `bg-accent-bg` the fill. Don't use
 `bg-accent`: a Tailwind color applies to every property, so it is the text color
 as a fill. shadcn's names clash too: its `primary` is our accent fill, and its
-`accent` our hover overlay. Translate them when adapting its source.
+`accent` our hover tint. Translate them when adapting its source.
 
 Tailwind's own colors, font sizes and weights, radii, and shadows don't exist
 here, so `text-red-500` or `rounded-2xl` generates nothing. The check reports
@@ -87,9 +87,9 @@ beside the component, and derive the props' types from them. Join them with the
 caller's classes with `cn`, whose last class wins:
 
 ```tsx
-const button = cva('focus-ring inline-flex items-center rounded-md type-label', {
+const button = cva('focus-ring inline-flex items-center rounded-md type-label hover:veil-hover active:veil-pressed', {
   variants: {
-    variant: { primary: 'bg-accent-bg text-on-accent', ghost: 'text-primary hover:bg-overlay-hover' },
+    variant: { primary: 'bg-accent-bg text-on-accent', ghost: 'text-primary' },
     size: { sm: 'h-control-sm px-2', md: 'h-control-md px-3' },
   },
   defaultVariants: { variant: 'ghost', size: 'md' },

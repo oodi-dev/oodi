@@ -34,7 +34,7 @@ describe('the design system check', () => {
     const fine =
       'type-label text-secondary bg-neutral hover:bg-overlay-hover rounded-md h-control-md p-2 w-1/2 size-[1em] ' +
       'max-h-(--available-height) max-w-[min(100%,80vw)] grid-cols-[auto_1fr] rounded-[inherit] [&>svg]:size-4 ' +
-      'data-[state=open]:rotate-90 duration-fast ease-standard focus-ring on-selected group/row';
+      'data-[state=open]:rotate-90 duration-fast ease-standard hover:veil-hover active:veil-error-pressed focus-ring on-selected group/row';
     expect(classes(fine, 'ui')).toEqual([]);
   });
 
