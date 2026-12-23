@@ -342,10 +342,6 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     showList,
     showDetail,
   };
-  const startPlanner = (ctx: EpicsCtx) => {
-    if (ctx.actions.canStartPlanner) void ctx.actions.startPlanner();
-    else sectionNamed('detail')?.querySelector<HTMLElement>('[data-epic-planner] input')?.focus();
-  };
   const table: PageKeyTable<EpicsCtx> = [
     {
       action: 'next-section',
@@ -386,7 +382,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       label: 'leave the field',
       hidden: true,
       inFields: true,
-      // A field in the detail (the planner's repository) gives the keyboard back to its section.
+      // The docs' Included switches give the keyboard back to their section.
       when: (ctx) => ctx.inDetail,
       run: (_ctx, e) => {
         const target = e?.target as Element | undefined;
@@ -795,32 +791,16 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     {
       action: 'epic-start-planner',
       keys: ['p'],
-      label: (ctx) =>
-        ctx.actions.needsRepo && !ctx.actions.repo.trim()
-          ? "planner's repository"
-          : ctx.actions.planner.state === 'none'
-            ? 'start planner'
-            : 'start new planner',
-      // A planner needing a repository first gets one typed. A failed setup is retried with r.
-      when: (ctx) =>
-        ctx.showDetail &&
-        ctx.actions.plannerStartable &&
-        ctx.actions.planner.state !== 'failed' &&
-        !ctx.actions.deleting &&
-        !ctx.actions.isBusy('start_planner'),
-      run: startPlanner,
+      label: (ctx) => (ctx.actions.planner.state === 'none' ? 'start planner' : 'start new agent'),
+      when: (ctx) => ctx.showDetail && ctx.actions.canStartPlanner && ctx.actions.planner.state !== 'failed',
+      run: (ctx) => ctx.actions.openPlannerDialog(),
     },
     {
       action: 'epic-planner-retry',
       keys: ['r'],
       label: 'retry planner setup',
-      when: (ctx) =>
-        ctx.showDetail &&
-        ctx.actions.plannerStartable &&
-        ctx.actions.planner.state === 'failed' &&
-        !ctx.actions.deleting &&
-        !ctx.actions.isBusy('start_planner'),
-      run: startPlanner,
+      when: (ctx) => ctx.showDetail && ctx.actions.canStartPlanner && ctx.actions.planner.state === 'failed',
+      run: (ctx) => ctx.actions.openPlannerDialog(),
     },
     {
       action: 'epic-planner-pane',

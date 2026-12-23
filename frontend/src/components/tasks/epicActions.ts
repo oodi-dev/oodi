@@ -5,7 +5,8 @@ import { useStore } from '../../state/store';
 import { epicStatus, epicTasks, plannerState, plannerWorkspace } from '../../lib/epics';
 import { isUnanswered } from '../../lib/connectionState';
 import { dismissNotification } from '../../lib/notifications';
-import { unfinished } from '../../lib/tasks';
+import { TASK_AGENTS } from '../../lib/agents';
+import { defaultAgent, unfinished } from '../../lib/tasks';
 import type { ConfirmSpec } from '../../lib/pageKeys';
 
 function closeError(message: string) {
@@ -54,6 +55,11 @@ function usePanes(): Map<string, PaneSnapshot> {
     () => new Map(allSessions.flatMap((s) => s.windows.flatMap((w) => w.panes.map((p) => [p.id, p] as const)))),
     [allSessions],
   );
+}
+
+export function useDefaultPlannerAgent() {
+  const cli = useStore((s) => s.config?.epics_agent ?? s.config?.chat_default_agent);
+  return defaultAgent(TASK_AGENTS.find((agent) => agent.value === cli)?.value);
 }
 
 /** The epic's planner's workspace and where the planner stands. */
@@ -115,13 +121,17 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
   const pending = useStore((s) => s.epicActionsPending);
 
   /** Runs an action on the epic once at a time per kind; true if it succeeded. */
-  const act = async (action: EpicAction, failure: string): Promise<boolean> => {
+  const act = async (
+    action: EpicAction,
+    failure: string,
+    showInline?: (message: string) => boolean,
+  ): Promise<boolean> => {
     if (id === undefined) return false;
     const { epicActionsPending, setEpicActionPending, showToast } = useStore.getState();
     const key = `${id}:${action.type}`;
     if (epicActionsPending.has(key)) return false;
     // Its refusal shows in one place, chosen when the reply arrives.
-    const placed = action.type === 'close' || action.type === 'delete';
+    const placed = action.type === 'close' || action.type === 'delete' || !!showInline;
     const toast = `epic-${key}`;
     const clear = (shown: EpicError | null) => (shown?.epic === id ? null : shown);
     if (placed) {
@@ -137,6 +147,7 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
         (show ?? setError)(clear);
         return true;
       }
+      if (showInline?.(refused)) return false;
       const { title, description } = refusal(id, action, refused, failure);
       if (!placed) setError({ epic: id, title, description });
       else if (show) show({ epic: id, title, description });
@@ -149,24 +160,14 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
   const isBusy = (type: EpicAction['type']) => pending.has(`${id}:${type}`);
   const deleting = isBusy('delete');
 
-  // The planner's form: a repository when it needs one, and whether it may start tasks, which follows the epic until changed.
-  const [form, setForm] = useState<{ epic: number | undefined; repo: string; starts: boolean | null }>({
-    epic: id,
-    repo: '',
-    starts: null,
-  });
-  if (form.epic !== id) setForm({ epic: id, repo: '', starts: null });
-  const repo = form.epic === id ? form.repo : '';
-  const starts = (form.epic === id ? form.starts : null) ?? epic?.planner_starts ?? false;
-  // A new planner needs a repository; one in a workspace starts there.
   const needsRepo = !planner.ws && !epic?.repo;
   const plannerStartable =
     !!epic && !closed && (planner.state === 'none' || planner.state === 'stopped' || planner.state === 'failed');
-  const startPlanner = () =>
-    act(
-      { type: 'start_planner', ...(needsRepo && { repo: repo.trim() }), planner_starts: starts },
-      "Can't start the planner",
-    );
+  const canStartPlanner = plannerStartable && !deleting && !isBusy('close') && !isBusy('start_planner');
+  // A different epic, workspace or setup state invalidates the open form.
+  const target = plannerStartable && !deleting ? JSON.stringify([id, planner.state, planner.ws?.id, epic.repo]) : null;
+  const [starting, setStarting] = useState<string | null>(null);
+  if (starting && starting !== target) setStarting(null);
 
   const tasksWord = (n: number) => (n === 1 ? 'task' : 'tasks');
   const confirmCancelAll = (): ConfirmSpec => ({
@@ -254,13 +255,10 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
     canDelete: !!epic && !deleteReason && !deleting,
     plannerStartable,
     needsRepo,
-    /** Startable as it is, with a repository when it needs one. */
-    canStartPlanner: plannerStartable && !deleting && !isBusy('start_planner') && (!needsRepo || !!repo.trim()),
-    repo,
-    setRepo: (value: string) => setForm((f) => ({ ...f, repo: value })),
-    starts,
-    setStarts: (value: boolean) => setForm((f) => ({ ...f, starts: value })),
-    startPlanner,
+    canStartPlanner,
+    plannerDialogOpen: starting !== null && starting === target,
+    openPlannerDialog: () => setStarting(target),
+    closePlannerDialog: () => setStarting((current) => (current === target ? null : current)),
     confirmCancelAll,
     confirmClose,
     confirmDelete,

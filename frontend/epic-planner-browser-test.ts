@@ -92,6 +92,15 @@ const context = await browser.newContext({ viewport: { width: 1400, height: 900 
 const page = await context.newPage();
 try {
   const errors: string[] = [];
+  const startsSent: { id: number; action: unknown }[] = [];
+  page.on('websocket', (socket) => {
+    if (new URL(socket.url()).pathname !== '/ws/control') return;
+    socket.on('framesent', ({ payload }) => {
+      if (typeof payload !== 'string' || !payload.includes('"start_planner"')) return;
+      const msg = JSON.parse(payload);
+      if (msg.type === 'epic_action' && msg.action.type === 'start_planner') startsSent.push(msg);
+    });
+  });
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(`${url}/s/0`);
   await page.getByLabel('Access token').fill(token);
@@ -144,6 +153,78 @@ try {
     const news = read('planner-news');
     assert.match(news, new RegExp(`## T${id} Planned: canceled`));
     assert.match(news, /The epic's tasks now/);
+  });
+
+  await step('a refused planner start stays in view on a short touch screen', async () => {
+    const phone = await browser.newPage({
+      viewport: { width: 390, height: 450 },
+      hasTouch: true,
+      storageState: await context.storageState(),
+    });
+    await phone.goto(`${url}/epics/1`);
+    await phone.getByRole('button', { name: 'Start planner', exact: true }).tap();
+    const form = phone.getByRole('dialog', { name: 'Start planner' });
+    assert(!(await form.locator('[data-submit-hint]').isVisible()));
+    const input = form.getByRole('textbox', { name: 'Primary repository' });
+    await input.fill('proj');
+    await form.getByRole('button', { name: 'Start planner' }).tap();
+    const error = form.getByText(/neither an absolute path nor a URL/);
+    await error.waitFor();
+    await settled(phone);
+    const visible = await error.evaluate(
+      (node) =>
+        new Promise<number>((resolve) => {
+          const observer = new IntersectionObserver(([entry]) => {
+            observer.disconnect();
+            resolve(entry.intersectionRatio);
+          });
+          observer.observe(node);
+        }),
+    );
+    assert(visible > 0.99, `only ${visible * 100}% of the refusal is visible`);
+    assert.equal(await input.inputValue(), 'proj');
+    await phone.close();
+  });
+
+  await step('a late planner refusal reaches the epic banner or a toast after Escape', async () => {
+    const client = await context.newPage();
+    let release: (() => void) | undefined;
+    await client.routeWebSocket(/\/ws\/control/, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((frame) => {
+        const msg = JSON.parse(frame.toString());
+        if (msg.type === 'epic_action' && msg.action.type === 'start_planner') {
+          release = () => server.send(frame);
+        } else server.send(frame);
+      });
+    });
+    await client.goto(`${url}/epics/1`);
+    const form = client.getByRole('dialog', { name: 'Start planner' });
+    const error = /neither an absolute path nor a URL/;
+    const toast = client.locator('.astryx-toast').filter({ hasText: error });
+    for (const leave of [false, true]) {
+      release = undefined;
+      await client.getByRole('button', { name: 'Start planner', exact: true }).click();
+      await form.getByRole('textbox', { name: 'Primary repository' }).fill('proj');
+      await form.getByRole('button', { name: 'Start planner' }).click();
+      const send = await poll(() => release, { message: 'no planner request' });
+      await pressKey(client, 'Escape');
+      await form.waitFor({ state: 'hidden' });
+      if (leave) {
+        await client.locator('[data-epic-row="2"]').getByText('Ship it').click();
+        await client.locator('[data-epic-page="2"]').waitFor();
+      }
+      send();
+      if (leave) {
+        await toast.waitFor();
+        assert.match(await toast.innerText(), /E1/);
+        assert.equal(await client.locator('[data-epic-error]').count(), 0);
+      } else {
+        await client.locator('[data-epic-error]').getByText(error).waitFor();
+        assert.equal(await toast.count(), 0);
+      }
+    }
+    await client.close();
   });
 
   await step('a late close refusal follows the user without leaving a hidden banner', async () => {
@@ -549,6 +630,13 @@ try {
     // No agent, no split.
     await page.locator('[data-epic-page="4"] [data-task-agent-panel]').waitFor({ state: 'detached' });
     await section.getByRole('button', { name: 'Start new agent' }).click();
+    const form = page.getByRole('dialog', { name: 'Start new agent' });
+    await form.getByText(`Workspace W${ws.id}`).waitFor();
+    assert.equal(await form.getByRole('textbox', { name: 'Primary repository' }).count(), 0);
+    await form.getByRole('combobox', { name: 'Planner agent' }).getByText('Claude Code').waitFor();
+    await form.getByRole('combobox', { name: 'Model' }).getByText('Fake Opus', { exact: true }).waitFor();
+    await form.getByRole('combobox', { name: 'Effort' }).getByText('max').waitFor();
+    await pressKey(page, 'ControlOrMeta+Enter');
     await poll(
       async () => {
         const pane = (await planner4())?.agent?.pane_id;
@@ -584,6 +672,13 @@ try {
     // Its pane is still there to go to.
     await section.locator(`[data-epic-planner-pane="${pane}"]`).waitFor();
     await section.getByRole('button', { name: 'Start new agent' }).click();
+    const form = page.getByRole('dialog', { name: 'Start new agent' });
+    await form.getByRole('combobox', { name: 'Model' }).click();
+    await page.getByRole('option', { name: /^Default/ }).click();
+    await form.getByRole('button', { name: 'Start new agent' }).click();
+    await form.waitFor({ state: 'hidden' });
+    assert.equal(((await rest('GET', '/api/epics/4')).body as EpicView).planner_agent?.model, null);
+
     await poll(() => existsSync(agentFile('epic-planner-pane')), {
       timeout: 30_000,
       message: 'no new planner agent',
@@ -596,26 +691,47 @@ try {
     assert.equal(created.status, 200, String(created.body));
     await page.goto(`${url}/epics/5`);
     const section = page.locator('[data-epic-page="5"] [data-epic-planner="none"]');
-    await section.waitFor();
-    const start = section.getByRole('button', { name: 'Start planner' });
+    await section.getByRole('button', { name: 'Start planner' }).click();
+    const form = page.getByRole('dialog', { name: 'Start planner' });
+    const start = form.getByRole('button', { name: 'Start planner' });
     assert(await start.isDisabled(), 'a planner needs a repository');
-    // Relative paths are refused.
-    await section.getByRole('textbox', { name: 'Primary repository' }).fill('proj');
+    const input = form.getByRole('textbox', { name: 'Primary repository' });
+    await input.fill('proj');
+    const agent = form.getByRole('combobox', { name: 'Planner agent' });
+    await agent.getByText('Codex').waitFor();
+    await agent.click();
+    await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
+    const model = form.getByRole('combobox', { name: 'Model' });
+    await model.getByText('Default (Fake Opus)').waitFor();
+    await model.click();
+    await page.getByRole('option', { name: /^Fake Opus/ }).click();
+    const effort = form.getByRole('combobox', { name: 'Effort' });
+    await effort.click();
+    await page.getByRole('option', { name: 'max', exact: true }).click();
+    const starts = form.getByRole('switch', { name: 'Planner may start tasks' });
+    await starts.click();
     await start.click();
-    await page
-      .locator('[data-epic-page="5"] [data-epic-error]')
-      .getByText(/neither an absolute path nor a URL/)
-      .waitFor();
-    // Its toast could cover the form until it hides.
-    const refusal = page.locator('.astryx-toast').filter({ hasText: /neither an absolute path/ });
-    await refusal.getByRole('button', { name: 'Dismiss notification' }).click();
-    await refusal.waitFor({ state: 'detached' });
-    await section.getByRole('textbox', { name: 'Primary repository' }).fill(repo);
-    await section.getByRole('switch', { name: 'Planner may start tasks' }).click();
+    await form.getByText(/neither an absolute path nor a URL/).waitFor();
+    assert.equal(await input.inputValue(), 'proj');
+    assert(await starts.isChecked());
+    assert.match(await model.innerText(), /Fake Opus/);
+    assert.match(await effort.innerText(), /max/);
+    await input.fill(repo);
     await start.click();
-    await page.locator('[data-epic-page="5"] [data-epic-error]').waitFor({ state: 'detached' });
+    await form.waitFor({ state: 'hidden' });
     await page.locator('[data-epic-page="5"] [data-epic-planner="running"]').waitFor({ timeout: 30_000 });
-    const epic = (await rest('GET', '/api/epics/5')).body as { repo: string; planner_starts: boolean };
+    const epic = (await rest('GET', '/api/epics/5')).body as EpicView;
+    const requests = startsSent.filter((msg) => msg.id === 5).map((msg) => msg.action);
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[1], {
+      type: 'start_planner',
+      agent: 'claude',
+      model: 'fake-opus',
+      effort: 'max',
+      repo,
+      planner_starts: true,
+    });
+    assert.deepEqual(epic.planner_agent, { cli: 'claude', model: 'fake-opus', effort: 'max' });
     assert.equal(epic.repo, repo);
     assert.equal(epic.planner_starts, true);
     // So the task it starts runs.
@@ -776,9 +892,13 @@ try {
   });
 
   await step('a closed epic starts no planner', async () => {
+    await page.goto(`${url}/epics/1`);
+    await page.getByRole('button', { name: 'Start planner', exact: true }).click();
+    const form = page.getByRole('dialog', { name: 'Start planner' });
+    await form.waitFor();
     const closed = await rest('POST', '/api/epics/1/action', { type: 'close' });
     assert.equal(closed.status, 200, String(closed.body));
-    await page.goto(`${url}/epics/1`);
+    await form.waitFor({ state: 'hidden' });
     const section = page.locator('[data-epic-page="1"] [data-epic-planner="none"]');
     await section.getByText('Reopen the epic to start a planner.').waitFor();
     assert.equal(await section.getByRole('button', { name: 'Start planner' }).count(), 0);
@@ -800,20 +920,12 @@ try {
     await settled(page);
     await expectPageHints(page, ['r: retry planner setup'], ['p:']);
     assert((await expectActionKeys(page)).includes('epic-planner-retry'));
-    // r sends the epic's start_planner action, which sets the workspace up again.
-    await page.evaluate(() => {
-      const sent: string[] = [];
-      (window as unknown as { sentFrames: string[] }).sentFrames = sent;
-      const send = WebSocket.prototype.send;
-      WebSocket.prototype.send = function (data) {
-        if (typeof data === 'string') sent.push(data);
-        return send.call(this, data);
-      };
-    });
     await pressKey(page, 'r');
-    await waitForAsync(page, () =>
-      (window as unknown as { sentFrames: string[] }).sentFrames.some((f) => f.includes('"start_planner"')),
-    );
+    const retry = page.getByRole('dialog', { name: 'Retry setup' });
+    await retry.getByText(`Workspace W${(await planner(id))!.id}`).waitFor();
+    await retry.getByRole('button', { name: 'Retry setup' }).click();
+    await retry.waitFor({ state: 'hidden' });
+    assert.equal(startsSent.filter((msg) => msg.id === id).length, 1);
     await section.waitFor({ timeout: 30_000 });
   });
 
