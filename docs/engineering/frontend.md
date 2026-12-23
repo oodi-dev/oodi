@@ -361,8 +361,13 @@ It tries five lines at any size, then two, then the bell. Hidden surfaces and
 windows are `inert` and don't count, nor does anything under a page or modal.
 Placement follows the surface's size, position and scrolling. A stack shrinks
 to the card with focus or under the pointer, else the newest. React removes
-the others a render later, so `useToastLayer` hides them at once. Without a
-failure in view, the usual stack returns.
+the others a render later, so `useToastLayer` hides them at once. Placement
+can run again before that render. Moving the card has already taken it from
+under the pointer, so keep the first choice while its card is mounted. Call
+`keepCard` only for a new choice, or a notification that arrives before the
+render goes behind it. Only a device that can hover (`(hover: hover)`) counts,
+since a tapped card stays `:hover`. Without a failure in view, the usual stack
+returns.
 
 F6 enters the stack. Focus and hover keep incoming cards from displacing
 the current ones. **+N more** cycles through hidden cards and counts hidden
@@ -373,11 +378,12 @@ modal, where the page is inert.
 
 ## Repeated Back in dialogs
 
-Android's Back, or an Escape the page didn't handle, reaches a dialog as a
-native `cancel` event. Chromium lets a page prevent one until there is other
-input, WebKit and Firefox two. The next closes the dialog natively although
-React still has it open: no backdrop or focus containment is left, and keys
-reach the terminal underneath.
+Android's Back or an unhandled Escape reaches a dialog as a native
+`cancel` event. An Escape handled by the app skips this path. In the tested
+Chromium, WebKit and Firefox builds, only the first native request was
+cancelable without intervening input. Without the guard, the second closed
+the dialog while React still had it open. The backdrop and focus containment
+disappeared, so typing could reach the terminal underneath.
 
 `guardModals` (`lib/modalGuard.ts`, called in `main.tsx`) covers every modal
 dialog, so none needs its own repair. On a `cancel` it can't prevent, it
@@ -403,10 +409,12 @@ request then goes to the dialog underneath or to the browser's history.
 
 `native-back-browser-test.ts` presses Back three or more times on each kind of
 dialog. To add one, hide Escape's keydown from the page so that the key makes
-the browser's request, and read the page only through CDP with
-`userGesture: false`. Playwright's `evaluate` and locators count as input,
-which makes the next request preventable. A synthetic `cancel` event always
-is. `Cdp.backs` queues several without a frame between them. Check `:modal`:
+the browser's request. Between presses, use only CDP with `userGesture: false`
+in Chromium. In WebKit, `popup-browser-test.ts` records native events and
+reads them before deliberate dismissal. Playwright's `evaluate` and locators
+can grant fresh activation. Dispatching a synthetic `cancel` skips the
+browser's close watcher. `Cdp.backs` queues several requests without a frame
+between them. Check `:modal` and watch for unexpected `close` events:
 `checkVisibility()` stays true for a dialog closed natively.
 
 ## Files and Git filters

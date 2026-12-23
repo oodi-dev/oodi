@@ -1,11 +1,10 @@
 /**
  * Keeps modal dialogs open when the browser won't let them refuse to close.
  *
- * Android's Back, or an Escape the page didn't handle, asks a dialog to close
- * with a `cancel` event. Without other input in between, only the first can be
- * prevented (WebKit and Firefox allow two). The next closes the dialog while
- * React still has it open, leaving it on the page without its backdrop, and
- * typing goes to what was underneath.
+ * Back or an unhandled Escape sends a native `cancel`. In tested Chromium,
+ * WebKit and Firefox builds, only the first request is cancelable without
+ * intervening input. Without the guard, the second closes the dialog while
+ * React still has it open, so typing can reach the terminal underneath.
  */
 
 /** Open modals, the topmost last. */

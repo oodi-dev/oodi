@@ -120,6 +120,9 @@ actions, saved state, and API types can change in any release.
 - Notifications no longer cover **Retry** and **Close** when Neovim, VS Code
   or the browser doesn't start, even in a small pane or on a phone
   ([#618](https://github.com/oodi-dev/oodi/pull/618)).
+- The notification under the pointer stays when Neovim, VS Code or the browser
+  doesn't start in another pane. Sometimes the newest one replaced it
+  ([#623](https://github.com/oodi-dev/oodi/pull/623)).
 - Chat keeps your place in older messages when you switch sessions and
   come back, even if new replies arrived while you were away
   ([#614](https://github.com/oodi-dev/oodi/pull/614)).
