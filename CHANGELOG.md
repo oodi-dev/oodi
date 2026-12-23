@@ -104,7 +104,7 @@ actions, saved state, and API types can change in any release.
 
 - A chat following live replies keeps its last lines above the message box when
   its pane gets shorter or its header wraps
-  ([T401](https://github.com/oodi-dev/oodi/tree/401-follow-height-shrink)).
+  ([#624](https://github.com/oodi-dev/oodi/pull/624)).
 - `F3` and `Shift+F3` step through matches from the native editor's Find
   field, not only from the text
   ([#621](https://github.com/oodi-dev/oodi/pull/621)).

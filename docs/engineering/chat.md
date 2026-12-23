@@ -229,13 +229,22 @@ keep its last lines behind the dock until more output. `keepUp` in
 `ChatScrollButton` handles every new scroller size while following, from the
 same `ResizeObserver` that keeps a reader's line:
 
-- If the chat was at the bottom and its text hasn't changed since, it goes to
-  the new bottom before paint (`pin`). It jumps with or without reduced
-  motion, as the text itself doesn't move. A scroll event tells both listeners.
-- Otherwise ChatLayout's spring may be under way. It follows the new bottom by
-  itself, and moving the chat too would make it jump back. `afterSpring` looks
-  once, after the spring's next frame, and pins the chat only if nothing moved
-  it. With reduced motion there is no spring, so it pins at once.
+- ChatLayout's spring starts when the message list changes size. If the list
+  is the size last measured and the chat was at the bottom then, no spring is
+  running, so the chat goes to the new bottom before paint (`pin`). It jumps
+  with or without reduced motion, as the text itself doesn't move. A scroll
+  event tells both listeners. `resting` covers a chat that follows again from
+  a few pixels above the bottom, where ChatLayout leaves it.
+- Otherwise the spring is under way or about to start, and it follows the new
+  bottom by itself. Moving the chat too would make it jump back. Don't infer a
+  spring from movement: its first and last steps can round to the same pixel for
+  several frames. With reduced motion there is no spring, so the chat is
+  always pinned.
+- The spring's last steps can be too small to show when `pin` runs. For those
+  frames `pin` puts the chat back before paint. It only restores the pinned
+  position, so text that arrives meanwhile still scrolls in.
+- A width change that wraps nothing starts a spring with nowhere to go, and no
+  scroll event follows. `keepUp` measures again after the next frame.
 - A position above the last one seen is a reader's queued scroll and is left
   to its event, unless `clamped` says the browser moved it.
 

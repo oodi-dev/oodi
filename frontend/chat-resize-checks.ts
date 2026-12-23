@@ -673,6 +673,112 @@ export async function checkVisibleResize(
       await staysAway(top);
     });
   });
+  /**
+   * Positions and gaps after each paint. `text` arrives first, `shrink` follows once `within` px are left, and
+   * `then` right after it. Sizes in px.
+   */
+  const frames = (options: { text?: string; within?: number; shrink: number; narrow?: number; then?: string }) =>
+    chat.evaluate(
+      async (root, { pane, text, within = Infinity, shrink, narrow = 0, then }) => {
+        const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+        const connection = chatConnection(pane);
+        const el = root.querySelector('[data-chat-scroller]')!;
+        const say = (text: string) => {
+          const seq = connection.state.view.lastSeq + 1;
+          const event = { seq, at: Date.now(), type: 'assistant_message', id: `resize-${seq}`, text };
+          connection.receive({ type: 'events', events: [event] });
+        };
+        const paint = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+        const read = () => ({ top: el.scrollTop, gap: el.scrollHeight - el.clientHeight - el.scrollTop });
+        if (text) say(text);
+        if (within < Infinity) {
+          await paint();
+          for (let i = 0; i < 300 && read().gap > within; i++) await paint();
+        }
+        const before = read();
+        root.style.height = `${root.offsetHeight - shrink}px`;
+        if (narrow) root.style.width = `${root.offsetWidth - narrow}px`;
+        if (then) {
+          // Pinned, but before the next frame.
+          await paint();
+          say(then);
+        }
+        const after: { top: number; gap: number }[] = [];
+        for (let i = 0; i < 30; i++) {
+          await paint();
+          after.push(read());
+        }
+        return { before, after };
+      },
+      { pane, ...options },
+    );
+  type Frames = Awaited<ReturnType<typeof frames>>;
+  /** The spring took the chat to the bottom without a step back. */
+  const smooth = async ({ before, after }: Frames, when: string) => {
+    const tops = [before, ...after].map(({ top }) => top);
+    assert(
+      tops.every((top, i) => !i || top >= tops[i - 1]),
+      `${when}: ${tops.join(', ')}`,
+    );
+    await latestShown(when);
+  };
+  const width = await chat.evaluate((el) => el.style.width);
+  await step(`${engine}: visible planner shrinks as the spring ends${motion}`, async () => {
+    await resize(wide);
+    await reply(SHORT);
+    await inPane(800, async (set) => {
+      const few = lines(4, (i) => `Tail ${i}.`);
+      // ChatLayout jumps with reduced motion.
+      for (const within of reduced ? [0.5] : [12, 5, 3, 1.5, 0.5]) {
+        await set(800);
+        await following(`before ${within}px`, 1);
+        await smooth(await frames({ text: few, within, shrink: 4 }), `${within}px before the end`);
+      }
+      for (const shrink of [4, 8, 12, 22]) {
+        await set(800);
+        await following(`before ${shrink}px`, 1);
+        await smooth(await frames({ text: 'One line.', shrink }), `a line and ${shrink}px`);
+        await set(800);
+        await following(`before ${shrink}px and narrower`, 1);
+        await smooth(await frames({ shrink, narrow: 1 }), `${shrink}px and narrower`);
+        await chat.evaluate((el, width) => (el.style.width = width), width);
+      }
+    });
+  });
+  await step(`${engine}: visible planner leaves a reply after a resize to the spring${motion}`, async () => {
+    await resize(wide);
+    await inPane(800, async () => {
+      await following('in the pane', 1);
+      const result = await frames({ shrink: 60, then: SHORT });
+      if (!reduced) assert(result.after[0].gap > 1000, `${result.after[0].gap}px left at first`);
+      await smooth(result, 'the reply');
+    });
+  });
+  await step(`${engine}: visible planner shows the last line without a spring${motion}`, async () => {
+    await resize(wide);
+    await inPane(800, async (set) => {
+      await following('in the pane', 1);
+      // Within the 10px that follow again, where it stays.
+      await wheel(-5);
+      await poll(follows, { message: 'follows again' });
+      assert((await at()).gap >= 1);
+      const nudged = await frames({ shrink: 60 });
+      assert(nudged.after[0].gap < 1, `${nudged.after[0].gap}px left after a nudge`);
+      // Most of these wrap no line, so nothing scrolls and no event tells.
+      for (let i = 0; i < 4; i++) {
+        await chat.evaluate((el) => (el.style.width = `${el.offsetWidth - 1}px`));
+        await latestShown('once narrower');
+        const narrowed = await frames({ shrink: 20 });
+        assert(narrowed.after[0].gap < 1, `${narrowed.after[0].gap}px left once narrower`);
+      }
+      await chat.evaluate((el, width) => (el.style.width = width), width);
+      // From a pane that shows everything.
+      await set(await scroller.evaluate((el) => el.scrollHeight + 1000));
+      assert.equal((await at()).top, 0);
+      await set(600);
+      await latestShown('once it scrolls');
+    });
+  });
   // WebKit has no box for most of a run of collapsed spaces.
   await step(`${engine}: visible planner keeps lines among runs of spaces${motion}`, async () => {
     await input.evaluate((el) => (el as HTMLElement).focus());
