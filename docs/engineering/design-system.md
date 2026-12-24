@@ -245,8 +245,8 @@ Other props, such as `data-*`, go to the `li`.
 Use `dense` for a single-line summary such as a changed file. The row uses
 supporting type with tight leading. A clickable row still has 44px of height
 on touchscreens.
-`cursor` adds an edge that marks the
-keyboard's place while the focus stays in a text field, as in `oodi pick`.
+`cursor` adds an edge that marks the keyboard's place while the focus stays in a
+text field, as in `oodi pick`.
 
 **Dialogs.** Sizes are those of `lib/dialogSize.ts`. L and XL fill the screen
 below 768px, and `fullscreen` changes that. `closedBy` says how the user can ask
@@ -261,7 +261,13 @@ windows. `clearBackdrop` leaves the page visible for live previews. Use
 `onCloseButton` when Close exits directly while Escape and Back go up a level.
 `ConfirmDialog` focuses Cancel, again if its `title` changes while it is open.
 Pass `confirmKeys` (`lib/confirmKeys.ts`) as `onKeyDown` for `y` and `n`, and
-`hints` to show such keys where there is room.
+`hints` to show such keys where there is room. `dismissible` adds a Close button
+and lets a press outside refuse, as on the pages.
+
+In a dialog that answers Enter or Space, leave them to a focused button such as
+Close, unless the event isn't trusted: then it is a tap on a hint. Ignore Enter
+while `isComposing` (`ui/keys.ts`), as Safari marks the one that ends a conversion
+only by its key code.
 
 `DialogBody` and `DialogFooter` are the scrolling part and the buttons, which
 `Dialog` uses itself. With `flush`, a form that has its own buttons renders both,
@@ -297,7 +303,8 @@ several controls that name themselves. On touchscreens, fields are 44px high.
 control: `label`, `tip`, `description`, `error`, `disabledReason`. A
 `SegmentedControl`'s options can't have descriptions, so explain them in its
 `tip`, and take a `Selector` for longer labels. Disabled ones keep the focus.
-A `Checkbox` with `end`, such as an agent's state, is a row that is pressed anywhere.
+A `Checkbox` with `end`, such as an agent's state, is a row that is pressed
+anywhere. A long `end` goes below the label.
 
 A `Switch` takes `checked`, `onChange`, and `tip` like a `Checkbox`. Use it for an
 immediate change such as including a document. While `loading` or `disabled` it

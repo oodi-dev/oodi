@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { webkit, type Locator, type Page } from 'playwright';
 import {
-  checkContrast, command, hasFocus, launchBrowser, schemes, setColorScheme, settled, signIn, step, testDevices,
+  checkContrast, command, hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, tabKey, testDevices,
   waitForAsync,
 } from './browser-test-utils';
 
@@ -153,6 +153,22 @@ for (const { name: device, phone, options } of testDevices) {
         await page.keyboard.press('y');
         await closed();
         assert.deepEqual(await page.evaluate(() => window.dialogs.log.splice(0)), ['confirm true 1']);
+        // Its Close button and a press outside refuse too, once, and the focus goes back.
+        const opener = page.getByRole('button', { name: 'Ask', exact: true });
+        for (const refuse of [
+          () => press(dialog.getByRole('button', { name: 'Close', exact: true })),
+          () => (phone ? page.touchscreen.tap(5, 5) : page.mouse.click(5, 5)),
+        ]) {
+          await opener.focus();
+          await page.evaluate(() => window.dialogs.show('confirm'));
+          await dialog.waitFor();
+          assert(await hasFocus(dialog.getByRole('button', { name: 'Back' })));
+          await settled(page);
+          await refuse();
+          await closed();
+          assert.deepEqual(await page.evaluate(() => window.dialogs.log.splice(0)), ['close']);
+          assert(await hasFocus(opener));
+        }
       });
       await step(on('broadcast'), async () => {
         await page.evaluate(() => window.dialogs.show('broadcast'));
@@ -163,10 +179,35 @@ for (const { name: device, phone, options } of testDevices) {
         assert(await first.isChecked());
         await pressAt(dialog.getByText('work › agent-1'));
         assert(!(await first.isChecked()));
+        await press(dialog.getByText('idle', { exact: true }));
+        assert(await first.isChecked(), 'the state counts as the row');
+        await press(dialog.getByText('idle', { exact: true }));
+        assert(!(await first.isChecked()));
+        await pressAt(dialog.getByText('blocked', { exact: true }));
         await pressAt(dialog.getByText('work › agent-3'));
         assert(!(await dialog.getByRole('checkbox', { name: 'Claude Code 3' }).isChecked()));
         await press(dialog.getByRole('button', { name: 'Select all' }));
         assert(await first.isChecked());
+        // A long state goes below the name, and a long place wraps.
+        const size = page.viewportSize()!;
+        for (const width of phone ? [390, 320] : [size.width]) {
+          await page.setViewportSize({ ...size, width });
+          await settled(page);
+          const row = dialog.getByRole('listitem').filter({ hasText: 'Claude Code 4' });
+          const { scrolls, name, inside } = await row.evaluate((row) => {
+            const text = [...row.querySelectorAll('span')].find((el) => el.textContent === 'Claude Code 4')!;
+            const box = row.getBoundingClientRect();
+            return {
+              scrolls: row.scrollWidth - row.clientWidth,
+              name: text.getBoundingClientRect().height / parseFloat(getComputedStyle(text).lineHeight),
+              inside: [...row.querySelectorAll('*')].every((el) => el.getBoundingClientRect().right <= box.right + 1),
+            };
+          });
+          assert(scrolls <= 0 && inside, `the row fits at ${width}px`);
+          assert(name < 1.5, `the name has one line at ${width}px, not ${name}`);
+          if (shots && phone) await page.screenshot({ path: `${shots}-${device}-${scheme}-broadcast-${width}.png` });
+        }
+        await page.setViewportSize(size);
         await page.keyboard.press('Escape');
         await closed();
       });
@@ -191,6 +232,23 @@ for (const { name: device, phone, options } of testDevices) {
         assert(await dialog.isVisible());
         await page.keyboard.press('Escape');
         await closed();
+        // Enter that ends an input method's conversion isn't an answer. Safari says so only by its code.
+        await show(page, { mode: 'prompt', value: '', action: 'new-worktree' });
+        const branch = dialog.getByRole('textbox', { name: 'Branch' });
+        await branch.waitFor();
+        for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+          const handled = await branch.evaluate(
+            (input, init) =>
+              !input.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init }),
+              ),
+            init,
+          );
+          await settled(page);
+          assert(!handled && (await dialog.isVisible()), JSON.stringify(init));
+        }
+        await branch.press('Enter');
+        await closed();
         await show(page, {
           mode: 'picker', title: 'Choose a font',
           items: ['JetBrains Mono', 'Fira Code', 'Cascadia Code'].map((label, i) => ({ id: label, label, active: !i })),
@@ -203,6 +261,47 @@ for (const { name: device, phone, options } of testDevices) {
         assert.equal(await row('Fira Code').getAttribute('aria-current'), 'true');
         await page.keyboard.press('Escape');
         await closed();
+
+        const ask = async (pickLabel?: string) => {
+          await page.evaluate(async (pickLabel) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            window.dialogs.log.length = 0;
+            const items = ['Cancel', 'Apply all changes', 'Later'].map((label) => ({ id: label, label }));
+            const onSelect = (id: string) => window.dialogs.log.push(id);
+            useStore.setState({ overlay: { mode: 'picker', title: 'Apply?', items, pickLabel, onSelect } });
+          }, pickLabel);
+          await dialog.waitFor();
+          await poll(() => hasFocus(row('Cancel')));
+        };
+        const picked = () => page.evaluate(() => window.dialogs.log);
+        for (const pickLabel of [undefined, 'choose']) {
+          // Enter picks the row with the focus, however it got there, and a new question starts at its first.
+          await ask(pickLabel);
+          await page.keyboard.press('ArrowDown');
+          await poll(() => hasFocus(row('Apply all changes')));
+          await page.keyboard.press(tabKey(page, true));
+          assert(await hasFocus(row('Cancel')));
+          await page.keyboard.press('Enter');
+          await closed();
+          assert.deepEqual(await picked(), ['Cancel']);
+          // Closing never picks.
+          for (const name of pickLabel ? ['Close'] : ['Close', 'Done'])
+            for (const key of ['Enter', 'Space']) {
+              await ask(pickLabel);
+              await page.keyboard.press('ArrowDown');
+              await poll(() => hasFocus(row('Apply all changes')));
+              await dialog.getByRole('button', { name, exact: true }).focus();
+              await page.keyboard.press(key);
+              await closed();
+              assert.deepEqual(await picked(), [], `${key} on ${name}`);
+            }
+          // A tap on a hint does, wherever the focus is.
+          await ask(pickLabel);
+          await dialog.getByRole('button', { name: 'Close', exact: true }).focus();
+          await press(dialog.getByRole('button', { name: /^enter: / }));
+          await closed();
+          assert.deepEqual(await picked(), ['Cancel']);
+        }
       });
       await step(on('config error'), async () => {
         const setError = (error: string | null) =>

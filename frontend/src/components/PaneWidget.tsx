@@ -4,6 +4,7 @@ import { isCancelKey, usePaneWidget, type PaneWidgetProps } from '../hooks/usePa
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { TextInput } from '../ui/Field';
+import { isComposing } from '../ui/keys';
 import { Text } from '../ui/Text';
 import { PanePicker } from './PanePicker';
 
@@ -87,7 +88,7 @@ function PaneInput(props: PaneWidgetProps) {
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     e.stopPropagation();
-    if (e.nativeEvent.isComposing) return;
+    if (isComposing(e.nativeEvent)) return;
     if (isCancelKey(e)) {
       e.preventDefault();
       widget.answer(null);

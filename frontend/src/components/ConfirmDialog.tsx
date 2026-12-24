@@ -64,6 +64,7 @@ export function ConfirmDialog({
       cancel="Back"
       harmless={spec?.actionVariant === 'primary'}
       disabled={waiting}
+      dismissible
       hints={
         <>
           {!waiting && <KeyHint keys={['y']} label="confirm" />}

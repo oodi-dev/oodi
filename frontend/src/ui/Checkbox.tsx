@@ -23,7 +23,10 @@ export interface CheckboxProps extends Omit<
   error?: string | null;
   /** Ignores presses, but keeps focus. */
   disabled?: boolean;
-  /** At the end of the row, such as a state. The checkbox then fills its container, and a press anywhere in it counts. */
+  /**
+   * At the end of the row, such as a state, or below the label where there is no room.
+   * The checkbox then fills its container, and a press anywhere in it counts.
+   */
   end?: ReactNode;
   /** Why it is disabled, as its tooltip. */
   disabledReason?: string;
@@ -49,6 +52,9 @@ export function Checkbox({
   ...native
 }: CheckboxProps) {
   const input = useRef<HTMLInputElement>(null);
+  const id = useId();
+  const inputId = native.id ?? id;
+  const labelId = useId();
   const messageId = useId();
   const message = error || description;
   const reason = disabled ? disabledReason : undefined;
@@ -61,7 +67,7 @@ export function Checkbox({
     <div
       className={cn(
         'flex min-w-0 flex-col gap-0.5',
-        isRow ? cn('flex-1 py-1', !disabled && 'cursor-pointer') : className,
+        isRow ? cn('flex-1 basis-36 py-1', !disabled && 'cursor-pointer') : className,
       )}
     >
       <div className="flex min-w-0 items-center gap-1">
@@ -77,7 +83,10 @@ export function Checkbox({
             <span className="relative flex shrink-0">
               <input
                 aria-describedby={message || reason ? messageId : undefined}
+                // Not `end`, whose label is only for presses.
+                aria-labelledby={isRow ? labelId : undefined}
                 {...native}
+                id={inputId}
                 ref={input}
                 type="checkbox"
                 checked={checked}
@@ -96,7 +105,9 @@ export function Checkbox({
               <Check aria-hidden className={cn(mark, 'peer-checked:not-peer-indeterminate:block')} />
               <Minus aria-hidden className={cn(mark, 'peer-indeterminate:block')} />
             </span>
-            <span className={cn('min-w-0 wrap-anywhere', hideLabel && 'sr-only')}>{label}</span>
+            <span id={labelId} className={cn('min-w-0 wrap-anywhere', hideLabel && 'sr-only')}>
+              {label}
+            </span>
           </label>
         </Tooltip>
         {tip != null && <InfoTip label={`About ${label}`}>{tip}</InfoTip>}
@@ -105,7 +116,12 @@ export function Checkbox({
         {/* The tooltip is on the label, and the focus on the input. */}
         {reason && <span className="sr-only">{reason}</span>}
         {message && (
-          <div className={cn('ps-6 type-supporting pointer-coarse:ps-7', error ? 'text-error' : 'text-secondary')}>
+          <div
+            className={cn(
+              'ps-6 type-supporting wrap-anywhere pointer-coarse:ps-7',
+              error ? 'text-error' : 'text-secondary',
+            )}
+          >
             {message}
           </div>
         )}
@@ -116,14 +132,22 @@ export function Checkbox({
   return (
     <div
       className={cn(
-        'relative flex min-w-0 items-center gap-2 rounded-md px-2 pointer-coarse:min-h-11',
+        'relative flex min-w-0 flex-wrap items-center gap-x-2 rounded-md px-2 pointer-coarse:min-h-11',
         !disabled && 'hover:veil-hover active:veil-pressed',
         className,
       )}
     >
       {box}
-      {/* Above the label, for its tooltip. */}
-      <div className="relative flex shrink-0 items-center gap-1">{end}</div>
+      {/* Above the label's area, for its tooltip, and a label itself, so that a press on it counts too. */}
+      <label
+        htmlFor={inputId}
+        className={cn(
+          'relative ms-auto flex max-w-full min-w-0 items-center gap-1 py-1',
+          !disabled && 'cursor-pointer',
+        )}
+      >
+        {end}
+      </label>
     </div>
   );
 }

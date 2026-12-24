@@ -94,3 +94,6 @@ export function hintKey(keys: string): { key: string; modifiers: KeyModifiers } 
     },
   };
 }
+
+/** The key belongs to an input method, such as Enter picking a conversion. Safari only says so by code 229. */
+export const isComposing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;

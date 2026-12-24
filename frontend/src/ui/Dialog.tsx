@@ -195,7 +195,7 @@ export function Dialog({
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {actions}
-            {closedBy !== 'none' && props.role !== 'alertdialog' && (
+            {(closedBy === 'any' || (closedBy === 'closerequest' && props.role !== 'alertdialog')) && (
               <IconButton
                 size="sm"
                 icon={<X />}
@@ -256,13 +256,15 @@ export interface ConfirmDialogProps extends Pick<DialogProps, 'open' | 'onClose'
   loading?: boolean;
   /** Can't be confirmed yet. */
   disabled?: boolean;
+  /** Can also be refused with a Close button and a press outside. */
+  dismissible?: boolean;
   /** `KeyHint`s for the keys that do the same as its buttons, where there is room. */
   hints?: ReactNode;
   /** Below the description, such as an option. */
   children?: ReactNode;
 }
 
-/** Asks before an action. Focus starts on Cancel, so Enter is safe, and a press outside does nothing. */
+/** Asks before an action. Focus starts on Cancel, so Enter is safe, and a press outside does nothing unless `dismissible`. */
 export function ConfirmDialog({
   title,
   description,
@@ -272,6 +274,7 @@ export function ConfirmDialog({
   harmless = false,
   loading = false,
   disabled = false,
+  dismissible = false,
   hints,
   onClose,
   children,
@@ -290,7 +293,7 @@ export function ConfirmDialog({
       role="alertdialog"
       aria-describedby={descriptionId}
       size="S"
-      closedBy="closerequest"
+      closedBy={dismissible ? 'any' : 'closerequest'}
       onClose={onClose}
       title={title}
       initialFocus={refuse}

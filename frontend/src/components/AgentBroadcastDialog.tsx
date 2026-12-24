@@ -5,6 +5,7 @@ import { Button } from '../ui/Button';
 import { Checkbox } from '../ui/Checkbox';
 import { Dialog } from '../ui/Dialog';
 import { TextArea } from '../ui/Field';
+import { isComposing } from '../ui/keys';
 import { Heading, Text } from '../ui/Text';
 import { AgentStatusBadge } from './PaneTitleBar';
 
@@ -158,7 +159,7 @@ export function AgentBroadcastDialog({ isOpen, targets, scope, onClose }: Props)
       title="Broadcast prompt"
       onKeyDown={(e) => {
         // Like an agent's own prompt; Cmd chords never reach dialogs. A focused button activates itself.
-        if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || (e.target as Element).closest('button'))
+        if (e.key !== 'Enter' || e.shiftKey || isComposing(e.nativeEvent) || (e.target as Element).closest('button'))
           return;
         e.preventDefault();
         void submit();

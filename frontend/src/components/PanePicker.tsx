@@ -9,6 +9,7 @@ import { Card } from '../ui/Card';
 import { TextInput } from '../ui/Field';
 import { KeyHint } from '../ui/KeyHint';
 import { List, ListRow } from '../ui/ListRow';
+import { isComposing } from '../ui/keys';
 import { Text } from '../ui/Text';
 
 /** Rows drawn; the count and a final row say when there are more. */
@@ -56,7 +57,7 @@ export function PanePicker(props: PaneWidgetProps) {
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     e.stopPropagation();
-    if (e.nativeEvent.isComposing) return;
+    if (isComposing(e.nativeEvent)) return;
     const step = (delta: number) => {
       e.preventDefault();
       setSelected((index) => stepIndex(index, delta, indices.length, true));

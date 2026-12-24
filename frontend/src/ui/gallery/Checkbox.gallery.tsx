@@ -67,6 +67,13 @@ export default function Checkboxes() {
           onChange={setOff}
           end={<Badge>Blocked</Badge>}
         />
+        <Checkbox
+          label="Gemini"
+          description="oodi › a-window-with-a-very-long-name-that-has-no-spaces-to-wrap-at"
+          checked={off}
+          onChange={setOff}
+          end={<Badge>Working, 2 shells, 1 monitor, 2 agents</Badge>}
+        />
       </div>
     </>
   );

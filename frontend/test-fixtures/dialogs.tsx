@@ -39,7 +39,15 @@ const target = (id: number, state: string, background?: string): BroadcastTarget
   place: `work › agent-${id}`,
   status: { state, agent: 'claude', message: null, background: background ?? null } as unknown as BroadcastTarget['status'],
 });
-const TARGETS = [target(1, 'idle'), target(2, 'working'), target(3, 'blocked')];
+const TARGETS = [
+  target(1, 'idle'),
+  target(2, 'working'),
+  target(3, 'blocked'),
+  {
+    ...target(4, 'waiting', '2 shells, 1 monitor, 2 agents'),
+    place: 'work › a-window-with-a-very-long-name-that-has-no-spaces-to-wrap-at',
+  },
+];
 
 type Shown = 'cards' | 'confirm' | 'broadcast' | null;
 declare global {
@@ -57,6 +65,10 @@ function Fixture() {
   const { log } = window.dialogs;
   return (
     <>
+      {/* Gets the focus back. */}
+      <button type="button" style={{ position: 'fixed', bottom: 0, opacity: 0 }}>
+        Ask
+      </button>
       {shown === 'cards' && (
         <section
           aria-label="Cards"

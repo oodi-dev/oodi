@@ -14,7 +14,7 @@ export default function ConfirmDialogs() {
   };
   return (
     <>
-      <Text as="p">Focus starts on Cancel, and a press outside doesn&apos;t close it.</Text>
+      <Text as="p">Focus starts on Cancel, and a press outside doesn&apos;t close it, except for Update.</Text>
       <div className="flex flex-wrap gap-2">
         <Button variant="destructive" onClick={() => setOpen('kill')}>
           Kill pane
@@ -42,6 +42,7 @@ export default function ConfirmDialogs() {
         description="It restarts, and your sessions stay."
         action="Update"
         harmless
+        dismissible
         loading={loading}
         onClose={close}
         onConfirm={() => setLoading(true)}

@@ -4,11 +4,12 @@ import { confirmKeys } from '../lib/confirmKeys';
 import type { ClientMessage } from '../protocol/messages';
 import { useStore } from '../state/store';
 import { PROMPT_TITLES } from '../state/types';
-import type { ClientConfig, NewSessionSandbox, Runtime, SessionState } from '../state/types';
+import type { ClientConfig, NewSessionSandbox, Overlay as OverlayState, Runtime, SessionState } from '../state/types';
 import { Button } from '../ui/Button';
 import { ConfirmDialog, Dialog, DialogBody } from '../ui/Dialog';
 import { TextInput } from '../ui/Field';
 import { KeyHint } from '../ui/KeyHint';
+import { isComposing } from '../ui/keys';
 import { List, ListRow } from '../ui/ListRow';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Selector } from '../ui/Selector';
@@ -57,28 +58,6 @@ export function Overlay({ sessionId, send, config }: Props) {
   useEffect(() => {
     if (targetId && !targetSession) setOverlay(null);
   }, [targetId, targetSession, setOverlay]);
-  const [pickerIndex, setPickerIndex] = useState(0);
-  const [applied, setApplied] = useState<string | null>(null);
-  const pickerRef = useRef<HTMLDivElement>(null);
-  // For hint taps.
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const pressHint = usePressHint(dialogRef);
-  const pickerTitle = overlay?.mode === 'picker' ? overlay.title : null;
-  useEffect(() => {
-    if (overlay?.mode !== 'picker') return;
-    setPickerIndex(
-      Math.max(
-        0,
-        overlay.items.findIndex((item) => item.active),
-      ),
-    );
-    setApplied(null);
-  }, [overlay?.mode, pickerTitle]);
-  useEffect(() => {
-    if (overlay?.mode === 'picker') {
-      pickerRef.current?.querySelector<HTMLElement>('button[aria-current="true"]')?.focus();
-    }
-  }, [pickerIndex, overlay?.mode, config]);
   if (!overlay || (targetId && !targetSession)) return null;
   const close = () => setOverlay(overlay.mode === 'confirm' ? (overlay.returnTo ?? null) : null);
   if (overlay.mode === 'info') return <InfoDialog initialTab={overlay.tab} onClose={close} />;
@@ -131,7 +110,7 @@ export function Overlay({ sessionId, send, config }: Props) {
       close();
     };
     const submitOnEnter = (event: KeyboardEvent) => {
-      if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+      if (event.key !== 'Enter' || isComposing(event.nativeEvent)) return;
       // Closing refocuses the pane before Enter's default action,
       // which would then type a newline into it.
       event.preventDefault();
@@ -205,88 +184,113 @@ export function Overlay({ sessionId, send, config }: Props) {
       </Dialog>
     );
   }
-  if (overlay.mode === 'picker') {
-    const select = (index: number, finish = false) => {
-      const item = overlay.items[index];
-      if (!item) return;
-      setPickerIndex(index);
-      overlay.onSelect(item.id);
-      setApplied(item.id);
-      if (finish) close();
-    };
-    return (
-      <Dialog
-        ref={dialogRef}
-        open
-        onClose={close}
-        flush
-        title={overlay.title}
-        onKeyDown={(event) => {
-          const count = overlay.items.length;
-          if (!count) return;
-          const direction =
-            event.key === 'ArrowDown' || event.key === 'j' || (event.ctrlKey && event.key === 'n')
-              ? 1
-              : event.key === 'ArrowUp' || event.key === 'k' || (event.ctrlKey && event.key === 'p')
-                ? -1
-                : 0;
-          if (direction) {
-            event.preventDefault();
-            setPickerIndex((pickerIndex + direction + count) % count);
-          }
-          if (event.key === ' ' && !overlay.pickLabel) {
-            event.preventDefault();
-            select(pickerIndex);
-          }
-          if (event.key === 'Enter' && (!overlay.pickLabel || !(event.target instanceof HTMLButtonElement))) {
-            event.preventDefault();
-            select(pickerIndex, true);
-          }
-        }}
-        footer={
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
-            <KeyHint keys={['up', 'down']} label="navigate" onPress={pressHint} />
-            {overlay.pickLabel ? (
-              <KeyHint keys={['enter']} label={overlay.pickLabel} onPress={() => select(pickerIndex, true)} />
-            ) : (
-              <>
-                <KeyHint keys={['space']} label="apply" onPress={pressHint} />
-                <KeyHint keys={['enter']} label="confirm" onPress={pressHint} />
-                <Button onClick={close} className="ms-auto">
-                  Done
-                </Button>
-              </>
-            )}
-          </div>
-        }
-      >
-        <DialogBody ref={pickerRef} className="p-2 pt-0">
-          {overlay.items.length ? (
-            // Focus follows the selection there, which already shows it.
-            <List aria-label={overlay.title} className={overlay.pickLabel ? '[--focus-outline-style:none]' : undefined}>
-              {overlay.items.map((item, index) => (
-                <ListRow
-                  key={item.id}
-                  title={item.label}
-                  selected={index === pickerIndex}
-                  onFocus={overlay.pickLabel ? () => setPickerIndex(index) : undefined}
-                  meta={
-                    (applied === null ? item.active : applied === item.id) ? (
-                      <Text color="secondary">Applied</Text>
-                    ) : undefined
-                  }
-                  onClick={() => select(index, !!overlay.pickLabel)}
-                />
-              ))}
-            </List>
-          ) : (
-            <Text as="p" color="secondary" className="px-2">
-              No items available.
-            </Text>
-          )}
-        </DialogBody>
-      </Dialog>
-    );
-  }
+  // Another question starts over.
+  if (overlay.mode === 'picker') return <Picker key={overlay.title} picker={overlay} config={config} onClose={close} />;
   return <KeysDialog title={overlay.title} view={overlay.view} config={config} onClose={close} />;
+}
+
+/** A list to choose from. Rows apply as they are pressed, or with `pickLabel` answer and close. */
+function Picker({
+  picker,
+  config,
+  onClose,
+}: {
+  picker: Extract<OverlayState, { mode: 'picker' }>;
+  config: ClientConfig | null;
+  onClose: () => void;
+}) {
+  // The row with the focus, or that had it last.
+  const [index, setIndex] = useState(() =>
+    Math.max(
+      0,
+      picker.items.findIndex((item) => item.active),
+    ),
+  );
+  const [applied, setApplied] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  // For hint taps.
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const pressHint = usePressHint(dialogRef);
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>('button[aria-current="true"]')?.focus();
+  }, [index, config]);
+  const select = (row: number, finish = false) => {
+    const item = picker.items[row];
+    if (!item) return;
+    setIndex(row);
+    picker.onSelect(item.id);
+    setApplied(item.id);
+    if (finish) onClose();
+  };
+  return (
+    <Dialog
+      ref={dialogRef}
+      open
+      onClose={onClose}
+      flush
+      title={picker.title}
+      onKeyDown={(event) => {
+        const count = picker.items.length;
+        if (!count) return;
+        const direction =
+          event.key === 'ArrowDown' || event.key === 'j' || (event.ctrlKey && event.key === 'n')
+            ? 1
+            : event.key === 'ArrowUp' || event.key === 'k' || (event.ctrlKey && event.key === 'p')
+              ? -1
+              : 0;
+        if (direction) {
+          event.preventDefault();
+          setIndex((index + direction + count) % count);
+        }
+        if (event.key !== 'Enter' && (event.key !== ' ' || picker.pickLabel)) return;
+        // Close and Done keep their own keys, though not a tap on a hint, which only sends one to what has the focus.
+        const button = (event.target as Element).closest('button');
+        if (event.nativeEvent.isTrusted && button && !listRef.current?.contains(button)) return;
+        event.preventDefault();
+        select(index, event.key === 'Enter');
+      }}
+      footer={
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
+          <KeyHint keys={['up', 'down']} label="navigate" onPress={pressHint} />
+          {picker.pickLabel ? (
+            <KeyHint keys={['enter']} label={picker.pickLabel} onPress={() => select(index, true)} />
+          ) : (
+            <>
+              <KeyHint keys={['space']} label="apply" onPress={pressHint} />
+              <KeyHint keys={['enter']} label="confirm" onPress={pressHint} />
+              <Button onClick={onClose} className="ms-auto">
+                Done
+              </Button>
+            </>
+          )}
+        </div>
+      }
+    >
+      <DialogBody ref={listRef} className="p-2 pt-0">
+        {picker.items.length ? (
+          // Focus follows the selection there, which already shows it.
+          <List aria-label={picker.title} className={picker.pickLabel ? '[--focus-outline-style:none]' : undefined}>
+            {picker.items.map((item, row) => (
+              <ListRow
+                key={item.id}
+                title={item.label}
+                selected={row === index}
+                onFocus={() => setIndex(row)}
+                meta={
+                  (applied === null ? item.active : applied === item.id) ? (
+                    <Text color="secondary">Applied</Text>
+                  ) : undefined
+                }
+                onClick={() => select(row, !!picker.pickLabel)}
+              />
+            ))}
+          </List>
+        ) : (
+          <Text as="p" color="secondary" className="px-2">
+            No items available.
+          </Text>
+        )}
+      </DialogBody>
+    </Dialog>
+  );
 }
