@@ -141,7 +141,7 @@ export function FileTree({ fileSend, onNavigate, onPreview, onActions }: FileTre
 
   return (
     <ScrollArea ref={viewportRef} label="Files" axis="y" data-preview-viewport className="flex-1">
-      <div className="flex min-h-full flex-col">
+      <div className="flex flex-1 flex-col">
         {visible.map((entry, i) => {
           const fullPath = joinPath(currentPath, entry.name);
           return (

@@ -200,14 +200,56 @@ try {
             await checkContrast(dialog, 'process details');
             await back.tap();
             await page.locator('[data-process-pid="1000"]').waitFor();
+            await page.keyboard.press('/');
+            const filter = page.getByRole('textbox', { name: 'Filter' });
+            await dialog
+              .locator('[data-field]')
+              .filter({ has: filter })
+              .tap({ position: { x: 4, y: 22 } });
+            assert(await filter.evaluate((el) => el === document.activeElement), 'filter padding focuses the input');
+            await page.keyboard.press('Escape');
+            await filter.waitFor({ state: 'hidden' });
           } else {
             await dialog.getByRole('group', { name: 'Process details' }).getByText('Command', { exact: true }).click();
             await page.keyboard.press('/');
             await page.keyboard.press('z');
             await dialog.getByText('Select a process').waitFor();
             await expectViewerFocus('empty process filter keeps navigation');
+            const list = dialog.getByRole('group', { name: 'Process list' });
+            const emptyOffset = await list.getByText('No processes', { exact: true }).evaluate((el) => {
+              const area = el.closest('[role="group"]')!.getBoundingClientRect();
+              const box = el.getBoundingClientRect();
+              return (box.top + box.bottom - area.top - area.bottom) / 2;
+            });
+            // The column headers take the first line.
+            assert(emptyOffset >= 0 && emptyOffset < 30, `empty process list offset by ${emptyOffset}px`);
             await page.keyboard.press('Escape');
             await page.locator('[data-process-pid="1000"]').waitFor();
+
+            // On a narrow desktop these panels are hidden in place, including the focused control.
+            await page.setViewportSize({ width: 600, height: 800 });
+            const details = dialog.getByRole('group', { name: 'Process details' });
+            const row = list.locator('[data-process-pid="1000"]');
+            await details.waitFor({ state: 'hidden' });
+            await row.click();
+            await details.waitFor();
+            await expectViewerFocus('opening details keeps navigation');
+            await page.keyboard.press('Escape');
+            await row.waitFor();
+            await row.click();
+            await back.click();
+            await row.waitFor();
+            await expectViewerFocus('Back to list keeps navigation');
+            await list.click();
+            await page.keyboard.press('Tab');
+            await dialog.getByRole('treegrid', { name: 'Pane usage' }).waitFor();
+            await expectViewerFocus('switching to pane usage keeps navigation');
+            await dialog.getByRole('group', { name: 'Pane usage list' }).click();
+            await page.keyboard.press('Tab');
+            await row.waitFor();
+            await expectViewerFocus('switching back to processes keeps navigation');
+            await page.setViewportSize({ width: 1440, height: 900 });
+            await details.waitFor();
           }
           const usage = dialog.getByRole('treegrid', { name: 'Pane usage' });
           const columns = () =>

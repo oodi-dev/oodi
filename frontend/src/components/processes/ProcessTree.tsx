@@ -137,7 +137,7 @@ export function ProcessTree({
           ))}
           <SortHeader label="COMMAND" mode="command" active={sortMode === 'command'} />
         </ColumnHeader>
-        <div role={treeMode ? 'tree' : 'list'} aria-label="Processes">
+        <div role={treeMode ? 'tree' : 'list'} aria-label="Processes" className="flex flex-1 flex-col">
           {rows.map(({ process, depth, hasChildren, match }) => {
             const collapsed = collapsedPids.has(process.pid);
             const selected = process.pid === focusedPid;

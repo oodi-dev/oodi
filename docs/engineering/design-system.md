@@ -389,7 +389,9 @@ scrolls without a `ScrollArea` is `relative`, or that text makes the page scroll
 
 **Scroll areas** need a `label`. They are a tab stop only while there is
 something to scroll to. Their `ref` is the element that scrolls. Give them a box
-with `className`, and the content its padding. The chat has a scroller of its own.
+with `className`, and the content its padding. The content is a flex column at
+least as tall as the viewport. Use `flex-1` on a list that should fill it to
+center an empty state. The chat has a scroller of its own.
 
 **Metadata lists** put the values below their labels where the list, not the
 window, is narrower than 28rem. So their container needs a width of its own.

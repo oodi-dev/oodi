@@ -184,7 +184,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
     return () => window.clearTimeout(id);
   }, [isActive]);
 
-  useViewerFocus(rootRef, isActive);
+  const onViewerMouseDown = useViewerFocus(rootRef, isActive, selectPane);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -441,10 +441,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
       tabIndex={-1}
       className="flex flex-col"
       fontSize={fontSize}
-      onMouseDown={() => {
-        if (!isActive) send({ type: 'select_pane', session_id: sessionId, pane_id: paneId });
-        rootRef.current?.focus();
-      }}
+      onMouseDown={onViewerMouseDown}
     >
       <ViewerPanel
         className={clsx(

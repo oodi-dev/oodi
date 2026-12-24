@@ -269,12 +269,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     if (narrow) store.getState().setPreviewFullscreen(false);
   }, [store, narrow]);
 
-  // Hiding a panel with focus would leave the browser without its keys.
-  useLayoutEffect(() => {
-    const active = document.activeElement;
-    if (rootRef.current?.contains(active) && !active?.checkVisibility()) rootRef.current.focus();
-  }, [narrow, previewShown, previewFullscreen]);
-
   // Keep display preferences and copied paths, but no rows or pending replies.
   useEffect(
     () => () => {
@@ -1020,7 +1014,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     }
   }, [isActive]);
 
-  useViewerFocus(rootRef, isActive);
+  const onViewerMouseDown = useViewerFocus(rootRef, isActive, selectPane);
 
   // Auto-focus on mount.
   useEffect(() => {
@@ -1859,10 +1853,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       tabIndex={-1}
       className="flex flex-col"
       fontSize={fontSize}
-      onMouseDown={(event) => {
-        selectPane();
-        if (!(event.target instanceof HTMLInputElement)) rootRef.current?.focus();
-      }}
+      onMouseDown={onViewerMouseDown}
       onPointerDownCapture={(event) => {
         // Dragging out of an input sends the click to a common ancestor.
         pressStartedInPrompt.current = !!(event.target as Element).closest('[data-file-hints]');

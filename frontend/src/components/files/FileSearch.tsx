@@ -169,7 +169,7 @@ export function FileSearch({ connected, fileSend, currentPath, focusedIndex, onP
       )}
       <ScrollArea label="Search results" axis="y" data-preview-viewport className="min-w-0 flex-1">
         <div
-          className="flex min-h-full flex-col"
+          className="flex flex-1 flex-col"
           ref={listRef}
           onClick={(event) => {
             const row = (event.target as Element).closest<HTMLElement>('[data-index]');

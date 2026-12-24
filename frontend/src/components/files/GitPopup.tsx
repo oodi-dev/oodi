@@ -963,7 +963,7 @@ function GitPopupDialog({
       subtitle={refs ? (refs.branch ?? 'detached HEAD') : undefined}
       footer={
         !running && confirmation ? (
-          <div className="flex gap-3 justify-end">
+          <>
             <Button aria-label="Cancel" icon={<KeyCap keys="esc" />} onClick={close}>
               Cancel
             </Button>
@@ -975,9 +975,9 @@ function GitPopupDialog({
             >
               {confirmation.label}
             </Button>
-          </div>
+          </>
         ) : !running && !prompt && isListKind(kind) ? (
-          <div className="flex gap-4 items-center flex-wrap gap-y-1">
+          <div className="flex w-full gap-4 items-center flex-wrap gap-y-1">
             {actions.map((action) => (
               <div key={action.key} className="flex flex-none">
                 <KeyHint
@@ -995,7 +995,7 @@ function GitPopupDialog({
             <KeyHint keys={['esc', 'q']} label="close" onPress={pressHint} />
           </div>
         ) : hints.length > 0 ? (
-          <div className="flex gap-4 flex-wrap">
+          <div className="flex w-full gap-4 flex-wrap">
             {hints.map((hint) => (
               <KeyHint key={hint.keys.join()} keys={hint.keys} label={hint.label} onPress={pressHint} />
             ))}

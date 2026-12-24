@@ -144,6 +144,15 @@ try {
   // Refreshed refs keep both selections on their branches.
   await page.keyboard.press('n');
   await page.getByRole('textbox', { name: 'Branch name', exact: true }).fill('aardvark');
+  const hintOffset = await page.getByRole('button', { name: 'enter: run' }).evaluate((button) => {
+    const footer = button.closest('footer')!;
+    return (
+      button.getBoundingClientRect().left -
+      footer.getBoundingClientRect().left -
+      parseFloat(getComputedStyle(footer).paddingLeft)
+    );
+  });
+  assert(Math.abs(hintOffset) <= 1, `prompt hints offset by ${hintOffset}px`);
   await page.keyboard.press('Enter');
   await localList.getByText('aardvark', { exact: true }).waitFor();
   assert.match(await selectedRemote(), /origin\/topic/);

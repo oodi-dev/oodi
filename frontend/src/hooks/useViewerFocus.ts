@@ -1,7 +1,7 @@
-import { useLayoutEffect, type RefObject } from 'react';
+import { useLayoutEffect, type MouseEvent, type RefObject } from 'react';
 
-/** A list or preview can replace its focused child without rendering the overlay again. */
-export function useViewerFocus(ref: RefObject<HTMLElement | null>, active: boolean) {
+/** Keep shortcuts working when a panel hides or replaces its focused child. */
+export function useViewerFocus(ref: RefObject<HTMLElement | null>, active: boolean, selectPane: () => void) {
   useLayoutEffect(() => {
     const root = ref.current;
     if (!active || !root) return;
@@ -17,11 +17,17 @@ export function useViewerFocus(ref: RefObject<HTMLElement | null>, active: boole
       )
         return;
       observer = new MutationObserver(() => {
-        if (focused.isConnected) return;
+        if (focused.isConnected && focused.checkVisibility()) return;
         observer?.disconnect();
-        if (document.activeElement === document.body) root.focus({ preventScroll: true });
+        // The browser may still be about to blur a hidden control.
+        if (document.activeElement === document.body || document.activeElement === focused)
+          root.focus({ preventScroll: true });
       });
-      observer.observe(root, { childList: true, subtree: true });
+      // Watch the path to the focused element, not every row in a live table.
+      for (let node: Element | null = focused; node; node = node.parentElement) {
+        observer.observe(node, { childList: true, attributeFilter: ['class', 'style', 'hidden'] });
+        if (node === root) break;
+      }
     };
     track();
     document.addEventListener('focusin', track);
@@ -30,4 +36,11 @@ export function useViewerFocus(ref: RefObject<HTMLElement | null>, active: boole
       observer?.disconnect();
     };
   }, [ref, active]);
+
+  return (event: MouseEvent<HTMLElement>) => {
+    selectPane();
+    // The field focuses its own input on a press on the icon or padding.
+    if (event.target instanceof Element && event.target.closest('[data-field], input, textarea')) return;
+    event.currentTarget.focus();
+  };
 }

@@ -404,8 +404,9 @@ between them. Check `:modal` and watch for unexpected `close` events:
 Files, Git, and Processes share a flush `Dialog` in `SessionPane`.
 Their `ViewerPanel` owns shortcuts while focus is inside it. A list, preview,
 or details panel can disappear while it has focus. `useViewerFocus` watches
-for removal of the focused child and returns focus to the viewer only if it
-fell to the document. Keep input and dialog focus intact. On phones,
+the focused child and its ancestors for removal or hiding. It returns focus
+to the viewer if it is still on the hidden child or fell to the document.
+Its mouse handler leaves presses inside a field to the field. On phones,
 `CodePreview` waits until the preview is visible before centering a search
 match. The file can load while the list still covers it.
 

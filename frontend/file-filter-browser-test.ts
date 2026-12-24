@@ -155,6 +155,14 @@ try {
   const content = page.getByPlaceholder('Search content…');
   const matches = page.getByRole('group', { name: 'Search results' });
   const longQuery = 'x'.repeat(200);
+  const expectCentered = async (message: Locator) => {
+    const offset = await message.evaluate((el) => {
+      const area = el.closest('[data-preview-viewport]')!.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return (box.top + box.bottom - area.top - area.bottom) / 2;
+    });
+    assert(Math.abs(offset) <= 1, `empty message off center by ${offset}px`);
+  };
   const checkWrap = async (message: Locator) => {
     await message.waitFor();
     await settled(page);
@@ -183,6 +191,7 @@ try {
     await rapidKeys(page, 'q', 'Enter');
     assert.deepEqual(actions.slice(before), []);
     assert.equal(await list.innerText(), 'No files match “alpq”.');
+    await expectCentered(list.getByText('No files match “alpq”.'));
     assert.equal(await page.locator('[data-launch-status]:not(:empty), .astryx-toast').count(), 0);
     await page.keyboard.press('Escape');
   });
@@ -395,6 +404,9 @@ try {
     const files = page.getByPlaceholder('Search files…');
     await files.waitFor();
     await neutral();
+    await expectCentered(matches.getByText('Type to search'));
+    await page.locator('[data-field]').filter({ has: files }).locator('svg').click();
+    assert(await files.evaluate((el) => el === document.activeElement), 'search icon focuses the input');
     await page.keyboard.type('nonexistent');
     await page.getByText('No files match “nonexistent”.').waitFor();
     await neutral();
