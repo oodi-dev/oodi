@@ -215,19 +215,24 @@ function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: 
       endContent: current && <Icon icon={Check} size="sm" />,
     };
     if (row.session !== null) {
-      const label = <RecentWindowLabel session={row.session} title={row.title} sharedPrefix={row.sharedPrefix} />;
-      return rail ? (
-        <DropdownMenuItem key={row.key} {...menuItem} label={label} />
-      ) : (
-        <SideNavItem
-          key={row.key}
-          {...link}
-          as={RouterLink}
-          isSelected={current}
-          icon={label}
-          label=""
-          className="gap-0!"
-        />
+      return (
+        <RecentWindowLabel key={row.key} session={row.session} title={row.title} sharedPrefix={row.sharedPrefix}>
+          {(label, ref) =>
+            rail ? (
+              <DropdownMenuItem {...menuItem} ref={ref} label={label} />
+            ) : (
+              <SideNavItem
+                {...link}
+                ref={ref}
+                as={RouterLink}
+                isSelected={current}
+                icon={label}
+                label=""
+                className="gap-0!"
+              />
+            )
+          }
+        </RecentWindowLabel>
       );
     }
     const tag = (

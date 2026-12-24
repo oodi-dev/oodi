@@ -426,6 +426,40 @@ try {
   await page.goto(`${url}/tasks/${task}`);
   await expanded(true);
   await expectRows(want, want[0]);
+  await step('the sidebar keeps the session and leaves room for a shared prefix or its ellipsis', async () => {
+    const rename = async (name: string, first: string, second: string) => {
+      await api(`windows/${win.id}/rename`, { name: first });
+      await api(`windows/${dev.id}/rename`, { name: second });
+      await command(page, { type: 'rename_session', session_id: alpha.id, name });
+      await row(want[1]).filter({ hasText: `${name}:${first}` }).waitFor();
+      await row(devWindow).filter({ hasText: `${name}:${second}` }).waitFor();
+      await settled(page);
+    };
+    for (const [name, first, second, prefix] of [
+      ['acme-production', 'T454-list-only-windows-not-panes', 'T453-replace-the-breadcrumbs', 'T45'],
+      ['customer-website', 'frontend-dev-server', 'frontend-tests-watch', 'frontend-'],
+    ]) {
+      await rename(name, first, second);
+      const labels = await nav.locator('[data-recent-tag]').evaluateAll(tags => tags.map(tag => {
+        const session = tag.querySelector<HTMLElement>('[data-recent-session]')!;
+        const prefix = tag.querySelector<HTMLElement>('[data-recent-prefix]')!;
+        const ending = tag.querySelector<HTMLElement>('[data-recent-distinct]')!;
+        const ch = session.getBoundingClientRect().width / session.textContent!.length;
+        return {
+          sessionFits: session.scrollWidth <= session.clientWidth,
+          prefix: prefix.textContent,
+          prefixFits: prefix.scrollWidth <= prefix.clientWidth,
+          roomForEllipsis: prefix.getBoundingClientRect().width >= 2 * ch - 0.5,
+          endingVisible: ending.getBoundingClientRect().width >= 2 * ch - 0.5,
+        };
+      }));
+      assert.deepEqual(labels, Array(2).fill({
+        sessionFits: true, prefix, prefixFits: prefix === 'T45', roomForEllipsis: true, endingVisible: true,
+      }), name);
+    }
+    await rename('alpha', long, reports);
+  });
+
   await step('Go to keeps pane numbers through truncation and matching', async () => {
     await page.keyboard.press('Control+a');
     await page.keyboard.press('s');
@@ -490,6 +524,10 @@ try {
 
   await step('the rail menu and sidebar identify the same seven places from old saved visits', async () => {
     await checkList(page);
+    await row(want[0]).focus();
+    await page.keyboard.press('Tab');
+    await row(want[1]).and(page.locator(':focus-visible')).waitFor();
+    await page.getByRole('tooltip').filter({ hasText: `alpha:${long}` }).waitFor();
     await expanded(false);
     assert.equal(await nav.locator('[data-nav-recent]').count(), 1);
     assert.equal(await nav.locator('[data-recent-item]:visible').count(), 0);
@@ -569,6 +607,7 @@ try {
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowUp');
     assert.equal(await focused.getAttribute('data-recent-item'), want[1]);
+    await page.getByRole('tooltip').filter({ hasText: `alpha:${long}` }).waitFor();
     await page.keyboard.press('Enter');
     await menu.waitFor({ state: 'hidden' });
     await terminalShows(`/s/alpha/w/${long}`);
