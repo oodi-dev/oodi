@@ -54,26 +54,29 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
       { pane, event },
     );
   /** Streams a reply until stopped. Its spring never rests for long. */
-  const stream = () =>
-    chat.evaluateHandle(async (_, pane) => {
-      const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
-      const connection = chatConnection(pane);
-      const id = `stream-${connection.state.view.lastSeq}`;
-      let text = '';
-      const send = (type: string, text: string) => {
-        const seq = connection.state.view.lastSeq + 1;
-        connection.receive({ type: 'events', events: [{ seq, at: Date.now(), type, id, text }] });
-      };
-      const timer = setInterval(() => {
-        const more = 'Another line of the reply.\n\n';
-        text += more;
-        send('assistant_delta', more);
-      }, 40);
-      return () => {
-        clearInterval(timer);
-        send('assistant_message', text);
-      };
-    }, pane);
+  const stream = (every = 40) =>
+    chat.evaluateHandle(
+      async (_, { pane, every }) => {
+        const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+        const connection = chatConnection(pane);
+        const id = `stream-${connection.state.view.lastSeq}`;
+        let text = '';
+        const send = (type: string, text: string) => {
+          const seq = connection.state.view.lastSeq + 1;
+          connection.receive({ type: 'events', events: [{ seq, at: Date.now(), type, id, text }] });
+        };
+        const timer = setInterval(() => {
+          const more = 'Another line of the reply.\n\n';
+          text += more;
+          send('assistant_delta', more);
+        }, every);
+        return () => {
+          clearInterval(timer);
+          send('assistant_message', text);
+        };
+      },
+      { pane, every },
+    );
   /** Where a finger or the pointer scrolls the transcript, not the composer. */
   const middle = async () => {
     const box = (await scroller.boundingBox())!;
@@ -107,12 +110,13 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
       }
     });
 
-  await check('one step up amid a reply leaves it', async () => {
+  const leaves = async (jumps = false) => {
     const { x, y } = await middle();
     if (!phone) await page.mouse.move(x, y);
     for (let attempt = 0; attempt < 4; attempt++) {
       await atBottom(`before step ${attempt}`);
-      const stop = await stream();
+      // Jumps in every frame would undo most steps in WebKit.
+      const stop = await stream(jumps ? 16 : undefined);
       // The spring's gap when the step comes, and where the chat was.
       const spring = await scroller.evaluateHandle((el) => {
         const seen = { gap: 0, top: 0 };
@@ -121,7 +125,9 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
         for (const type of ['wheel', 'touchmove']) el.addEventListener(type, note, { capture: true, once: true });
         return seen;
       });
-      await poll(async () => (await place()).gap > 5, { message: 'the spring' });
+      if (jumps)
+        await page.waitForTimeout(200 + 10 * attempt); // absence: nothing says when it is between two jumps.
+      else await poll(async () => (await place()).gap > 5, { message: 'the spring' });
       await stepUp();
       await poll(async () => !(await place()).follow, { message: `step ${attempt} up` });
       const at = await spring.jsonValue();
@@ -130,7 +136,7 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
       await atRest();
       const away = await place();
       const details = JSON.stringify({ at, away });
-      if (at.top) assert(at.gap > 0 && away.top >= at.top - (phone ? 300 : 100), details);
+      if (at.top) assert((jumps || at.gap > 0) && away.top >= at.top - (phone ? 300 : 100), details);
       // The reply goes on without the reader.
       await poll(async () => (await place()).gap > away.gap + 200, { message: 'more of the reply' });
       const later = await place();
@@ -141,6 +147,12 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
       await press();
     }
     await atBottom('after the button');
+  };
+  await check('one step up amid a reply leaves it', () => leaves());
+  await check('and with reduced motion, amid its jumps', async () => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await leaves(true);
+    await page.emulateMedia({ reducedMotion: null });
   });
 
   await check('the button says when a message arrives, and goes at the bottom', async () => {
@@ -234,6 +246,21 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
       assert.equal((await place()).top, top);
       await page.keyboard.press('End');
       await atBottom('after End');
+      for (const key of ['PageUp', 'Home']) {
+        // WebKit takes the focus away with a click on a button.
+        await chat.getByRole('log').evaluate((el) => el.focus({ preventScroll: true }));
+        const stop = await stream();
+        await poll(async () => (await place()).gap > 5, { message: 'the spring' });
+        const { top } = await place();
+        await page.keyboard.press(key, { delay: 80 });
+        await poll(async () => (await place()).top < top - 200, { message: `${key} amid a reply` });
+        await atRest();
+        assert(!(await place()).follow, key);
+        await stop.evaluate((stop) => stop());
+        await settled(page);
+        await press();
+        await atBottom(`after ${key}`);
+      }
     });
 
   await check('a reply with a new height springs', async () => {

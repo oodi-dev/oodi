@@ -190,7 +190,7 @@ follows, which tests read. Keep the content its first child and the dock its
 last, as `readingPlace.ts` and `index.css` go by that. A message is an
 `article` in the list: the newest one's identity decides **New messages**.
 
-`ChatScroll` sees four things:
+`ChatScroll` sees six things:
 
 - **Scroll events.** `seen` is the position and the sizes dealt with. While
   following, a position above it is a reader's scroll, so even 3px up stops
@@ -203,13 +203,17 @@ last, as `readingPlace.ts` and `index.css` go by that. A message is an
   model menus, pause and ended rows, plan and pane titles, compared by
   reference. Add new header inputs there. `PlanCard` has its own for its fold
   state. None may change per token, so streamed text reads no geometry.
-- **Wheels** up while the spring runs, which stop following at once. WebKit
-  scrolls on another thread, and the spring's writes undo a single step there
-  before its event comes. The last one still does so after leaving, so a step
-  that hasn't shown after 50ms is made again. Wheels with Ctrl and those that
+- **Wheels** up while the chat moves by itself, on the spring or by a jump in the
+  last 50ms, which stop following at once. WebKit scrolls on another thread, and
+  the chat's writes undo a single step there before its event comes. The last
+  one still does so after leaving, so a step that hasn't shown after 50ms is made
+  again. Until then the last write's `scrollend` doesn't follow again. Wheels with Ctrl and those that
   something inside the transcript takes don't count. A box with
   `overscroll-behavior: contain`, such as a request, takes them even if all of
   it fits. WebKit on a Mac still scrolls the transcript over one that fits.
+- **Keys** that scroll up (Page Up, Home, Up, Shift+Space) in the transcript, also
+  while the chat moves by itself. WebKit animates them, and any write ends that.
+  If nothing has scrolled after 50ms, the chat follows on.
 - **New messages**, by a `MutationObserver`. One can come between a reader's
   scroll up and its event, so `changed` looks for that scroll first. It does so
   once per message, not per token.

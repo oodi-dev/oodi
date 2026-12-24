@@ -288,7 +288,8 @@ What Playwright's browsers can't show:
 
 One step of a wheel amid a reply must leave it. Require the spring's gap when
 the event comes, then the new position, as WebKit can stop following and still
-lose the step. `settled` doesn't return while a reply streams.
+lose the step. Test it with reduced motion too, where output jumps. For keys, hold
+them (`delay`), as WebKit animates them. Playwright's doesn't scroll on Up at all. `settled` doesn't return while a reply streams.
 
 `chat-follow-browser-test.ts` holds the fake Claude's resumed turn at the
 chat socket and delivers it in chosen commits. The
