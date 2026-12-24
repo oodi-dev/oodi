@@ -32,7 +32,7 @@ const COMMAND =
 export default function CodeBlocks() {
   return (
     <>
-      <CodeBlock code={RUST} language="rust" title="src/owner.rs" />
+      <CodeBlock code={RUST} language="rust" collapsible title="src/owner.rs" />
       <CodeBlock code={HTML} language="html" />
       <Heading level={3}>Details, such as a tool call's</Heading>
       <CodeBlock size="sm" label="Command" code={COMMAND} wrap copy={false} />

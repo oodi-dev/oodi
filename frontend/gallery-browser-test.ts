@@ -173,6 +173,15 @@ try {
       }
     });
   }
+  await step('task checkboxes have names and Markdown links retain their text', async () => {
+    await show('MarkdownBody');
+    assert(await main.getByRole('checkbox', { name: 'Compile', exact: true }).isChecked());
+    assert(!(await main.getByRole('checkbox', { name: 'Test', exact: true }).isChecked()));
+    assert.equal(await main.locator('img').count(), 0);
+    const link = main.getByRole('link', { name: 'log image', exact: true });
+    assert.equal(await link.getAttribute('target'), '_blank');
+    assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+  });
   await step('diff signs and lines on every surface', async () => {
     await show('Diff');
     for (const mode of ['dark', 'light']) {
@@ -968,6 +977,13 @@ try {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await show('CodeBlock');
     const copied = () => page.evaluate(() => navigator.clipboard.readText());
+    const toggle = main.getByRole('button', { name: 'src/owner.rs', exact: true });
+    const source = main.getByRole('group', { name: 'src/owner.rs' });
+    await toggle.press('Space');
+    await source.waitFor({ state: 'hidden' });
+    assert(await hasFocus(toggle));
+    await toggle.press('Enter');
+    await source.waitFor();
     await main.getByRole('button', { name: 'Copy src/owner.rs' }).click();
     await main.getByText('Copied', { exact: true }).waitFor();
     // Reading needs the focus in this document, not in the preview's.

@@ -254,6 +254,16 @@ dependencies too.
   snapshot build get a plain `cargo build` in the worktree, honoring its Cargo
   target directory. CI jobs never share backends.
 
+## Chat messages
+
+`chat-browser-test.ts` covers Markdown, the LaTeX toggle and retry, permission
+clocks, line counts, diffs and opening a file by keyboard. `chat-markdown.test.ts`
+checks math inside quotes, prices, code and incomplete displays. Task reports
+share the renderer, so also run `report-tasks-browser-test.ts` and the gallery.
+`chat-scroll-browser-test.ts` checks the polite log and named articles, a
+pending call in an open and folded group, focus while new calls and code
+arrive, and wrapping and touch targets in both engines and schemes.
+
 ## Chat scrolling
 
 `chat-scroll.test.ts` checks the changes of state in `ChatScroll` against a
@@ -360,10 +370,8 @@ since a spring still closing the last pixels in WebKit overwrites it. After
 a resize a following chat must reach the bottom with no further output. Compare
 its last line with the dock, and check a pane-only change on its first frame.
 Also change the height of the pane alone. WebKit then clamps differently than
-as the window resizes. Keep streamed text short: without reduced motion it
-shows at 10 characters a frame, and CI can draw as few as 12 frames a second.
-Wait for its last line too. With slow frames `settled` can return between two
-fades, before all the text shows. After a wheel, wait for the position it
+as the window resizes. Markdown updates with each delta. Wait for the
+last line before measuring the reply. After a wheel, wait for the position it
 should reach: WebKit on Linux animates there over several frames.
 
 ## Workspace restarts

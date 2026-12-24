@@ -10,6 +10,11 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Chat messages and task reports use oodi’s Markdown and code styles.
+  Pending tool calls show a still clock, and file links in a call open the
+  editor directly from the keyboard
+  ([T444](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A444-chat-message-rows)).
+
 - The command palette and Go to match the rest. On phones their results are at
   least 44px tall
   ([#667](https://github.com/oodi-dev/oodi/pull/667)).

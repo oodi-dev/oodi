@@ -47,7 +47,6 @@ const WRAPS = lines(
   40,
   (i) => `Paragraph ${i}. ${'Words that take fewer lines in a wider chat. '.repeat(3 + (i % 5))}`,
 );
-// Streamed text shows at 10 characters a frame, unless motion is reduced. CI can draw 12 frames a second.
 const STREAMS = WRAPS.split('\n\n').slice(0, 13).join('\n\n');
 const drag = (from: number, by: number, steps = 24): Size[] =>
   Array.from({ length: steps + 1 }, (_, i) => [from + i * by, 800]);
@@ -174,7 +173,7 @@ async function checkVisibleResize(
       },
       { pane, id, text, type },
     );
-    // With slow frames, one piece has faded in before the next shows, which looks settled.
+    // Wait for the last line before taking the measurement.
     if (type === 'assistant_delta')
       await poll(async () => (await shown()) > before, { timeout: 60_000, message: `streaming ${end}` });
     await settled(page);
