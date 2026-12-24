@@ -11,6 +11,7 @@ import { SegmentedControl } from '../../ui/SegmentedControl';
 import type { Compaction, EpicView, Resolution } from '../../generated/protocol';
 import type { GitCommitDiffResult } from '../../protocol/file-messages';
 import { COMPACTION_PHASE_LABELS, compactionTotals, formatTokens } from '../../lib/epics';
+import { matchesKey } from '../../lib/pageKeys';
 import { chunkDiffs, DiffRows } from '../files/DiffRows';
 
 /** `GET /api/epics/{id}/compaction`. */
@@ -333,6 +334,10 @@ export function CompactionCard({ compaction, review: state, focused, run }: Prop
                       { value: 'compacted', label: 'Use compacted' },
                     ]}
                     data-page-action="epic-conflict-side"
+                    onKeyDown={(event) => {
+                      // Up and Down select a conflict on the page. Don't also change its side.
+                      if (matchesKey(event, 'up') || matchesKey(event, 'down')) event.preventDefault();
+                    }}
                     onChange={(value) =>
                       run('epic-conflict-side', {
                         section: 'compaction',

@@ -1228,6 +1228,16 @@ try {
     assert.equal(await side(order[0]), 'current');
     await pressOn(page, 'ArrowRight');
     assert.equal(await side(order[0]), 'compacted');
+    // Up and Down from a side move between conflicts without changing the resolution.
+    const conflict = (doc: string) => card.locator(`[data-compaction-conflict="${doc}"]`);
+    await conflict(order[0]).getByRole('radio', { checked: true }).focus();
+    await pressOn(page, 'ArrowDown');
+    assert.equal(await conflict(order[1]).getAttribute('aria-current'), 'true');
+    assert.equal(await side(order[0]), 'compacted');
+    await conflict(order[1]).getByRole('radio').first().focus();
+    await pressOn(page, 'ArrowUp');
+    assert.equal(await conflict(order[0]).getAttribute('aria-current'), 'true');
+    assert.equal(await side(order[1]), null);
     // With focus on the first's side (a click), j hands the keyboard back to the section for the second.
     await card.locator(`[data-compaction-conflict="${order[0]}"] [role="radio"]`).first().focus();
     await pressOn(page, 'j');

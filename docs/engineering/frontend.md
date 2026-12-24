@@ -753,6 +753,8 @@ epic from any tab. The docs editor replaces the detail controls with its own
 toolbar. A document name can wrap. Its first line stays on one line and
 shows in full on hover. Escape from Included focuses the selected document
 name. Changing Included moves the document and focuses its name in the new list.
+In compaction review, Up and Down move between conflicts without changing
+a side, even with focus on a choice. Left and Right choose a side.
 
 Epic Close includes the started and draft task IDs and planner workspace
 in the confirmation subject. A change dismisses the dialog and returns
