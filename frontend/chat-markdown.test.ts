@@ -105,3 +105,15 @@ test('code keeps literal Markdown while streaming', () => {
     expect(streamingMarkdown(input)).toBe(input);
   }
 });
+
+test('streaming leaves punctuation within completed spans alone', () => {
+  for (const text of [
+    'Open [docs](https://example.org/_docs)',
+    'The result is $a_{i}*b_{i}$.',
+    'Find _foo_bar_ here.',
+    'The grid is 2*3.',
+  ])
+    expect(streamingMarkdown(text)).toBe(text);
+  expect(streamingMarkdown('Press `')).toBe('Press ');
+  expect(streamingMarkdown('Press `Enter')).toBe('Press `Enter`');
+});

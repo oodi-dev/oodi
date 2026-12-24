@@ -122,10 +122,12 @@ export function streamingMarkdown(text: string) {
   const tail = line.replace(/!?\[[^\[\]`]*(?:\](?:\([^)]*)?)?$/, '');
   const open: string[] = [];
   let code = '';
-  for (const match of tail.matchAll(/\\.|`+|\*{1,3}|_{1,3}|~~/g)) {
-    const marker = match[0];
-    if (marker.startsWith('\\')) continue;
+  // Link destinations, formulas and escapes have their own punctuation.
+  for (const match of tail.matchAll(/\\.|\]\([^)`]*\)|\$\$?[^$`]+\$\$?|(`+|\*{1,3}|_{1,3}|~~)/g)) {
+    const marker = match[1];
+    if (!marker) continue;
     if (marker[0] === '`') {
+      if (!code && match.index + marker.length === tail.length) return prefix + tail.slice(0, match.index);
       if (!code) code = marker;
       else if (marker === code) code = '';
       continue;
@@ -133,6 +135,8 @@ export function streamingMarkdown(text: string) {
     if (code) continue;
     const before = tail[match.index - 1] ?? '';
     const after = tail[match.index + marker.length] ?? '';
+    if (marker[0] === '_' && /\w/.test(before) && /\w/.test(after)) continue;
+    if (marker === '*' && /\d/.test(before) && /\d/.test(after)) continue;
     const top = open[open.length - 1];
     if (top === marker && /\S/.test(before)) open.pop();
     else if (!after) {
