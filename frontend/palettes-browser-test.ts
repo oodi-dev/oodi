@@ -136,6 +136,7 @@ try {
         await step(on('command palette'), async () => {
           await openPalette();
           await dialog.getByRole('listbox', { name: 'Commands', exact: true }).waitFor();
+          assert.equal(await field.getAttribute('aria-autocomplete'), 'list');
           await capture('commands', dialog);
           await field.fill('window');
           await capture('commands-query', dialog);
@@ -253,6 +254,18 @@ try {
               await close.tap();
               await closed();
             }
+            // A name shows from its start, also where the whole option has no room.
+            await openPalette();
+            const index = (await options.allTextContents()).findIndex((text) => text.startsWith('create sessions'));
+            for (let i = 0; i <= index; i++) await page.keyboard.press('ArrowDown');
+            await page.keyboard.press('ArrowUp');
+            await settled(page);
+            assert.equal(await highlighted(), index);
+            const list = (await dialog.getByRole('listbox').boundingBox())!;
+            const row = (await options.nth(index).boundingBox())!;
+            assert(row.height > list.height && row.y >= list.y - 0.5, JSON.stringify({ list, row }));
+            await page.keyboard.press('Escape');
+            await closed();
             await page.setViewportSize(size);
           });
         if (!phone)
@@ -323,16 +336,27 @@ try {
           assert(await dialog.isVisible());
           assert.equal(await highlighted(), 0);
           // Results follow a conversion before it ends.
-          await field.evaluate((input: HTMLInputElement) => {
-            input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'about: s');
-            input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, inputType: 'insertCompositionText' }));
-          });
+          const compose = (text: string) =>
+            field.evaluate((input: HTMLInputElement, text) => {
+              input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+              Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text);
+              input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, inputType: 'insertCompositionText' }));
+            }, text);
+          await compose('about: s');
           await poll(async () => (await options.count()) === 1);
           assert.equal(await field.inputValue(), 'about: s');
           await field.dispatchEvent('compositionend');
           await page.keyboard.press('Enter');
           await page.getByRole('tabpanel', { name: 'System' }).waitFor();
+          await page.keyboard.press('Escape');
+          await closed();
+          // A hint pressed during one changes the level and the text together.
+          await openGoTo();
+          await compose('s ');
+          await dialog.getByText('sessions', { exact: true }).waitFor();
+          await dialog.getByRole('button', { name: 'tab: children' }).click();
+          await dialog.getByRole('button', { name: 'backspace: every level' }).waitFor();
+          assert.equal(await field.inputValue(), '');
           await page.keyboard.press('Escape');
           await closed();
         });

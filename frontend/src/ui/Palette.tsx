@@ -135,10 +135,13 @@ export function Palette<T extends { id: string }>({
   });
 
   const showHighlight = () => {
-    const option = results.current?.querySelector('[data-highlighted]');
+    const list = results.current;
+    const option = list?.querySelector('[data-highlighted]');
+    if (!option) return;
     // With what is above the first.
-    if (latest.current.highlight.index === 0) results.current?.scrollTo({ top: 0 });
-    option?.scrollIntoView({ block: 'nearest' });
+    if (latest.current.highlight.index === 0) list!.scrollTo({ top: 0 });
+    // From its start where it is taller than the list, as above a phone's keyboard.
+    option.scrollIntoView({ block: option.clientHeight > list!.clientHeight ? 'start' : 'nearest' });
   };
   useLayoutEffect(() => {
     if (!pointed.current) showHighlight();
@@ -226,9 +229,13 @@ export function Palette<T extends { id: string }>({
             spellCheck={false}
             // The list isn't there without results.
             aria-expanded={hasResults}
+            // The parent filters, which Base UI doesn't know.
+            aria-autocomplete="list"
             aria-activedescendant={highlighted ? idOf(highlighted) : undefined}
-            // Not `onValueChange`, which waits for the end of a conversion.
+            // Not `onValueChange`, which also hears of a press on an option.
             onInput={(event) => onQuery(event.currentTarget.value)}
+            // Base UI would show its own text until a conversion ends, also after `query` changed.
+            onCompositionStart={(event) => event.preventBaseUIHandler()}
             onKeyDown={(event) => {
               event.preventBaseUIHandler();
               handleKeyDown(event);
