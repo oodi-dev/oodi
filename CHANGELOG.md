@@ -8,15 +8,6 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
-### Added
-
-- Report tasks can accept their report automatically once their work is done,
-  so tasks that depend on them and an epic's planner go on while you're away.
-  Choose **Accept once the work is done** under **Acceptance**, or use
-  `--report --auto-accept` or `oodi task set-accept ID auto`. If accepting
-  would discard work or stop programs, the task asks you instead
-  ([T455](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A455-auto-accept-reports)).
-
 ### Changed
 
 - Needs you, Tasks, Workspaces, and Live agents match the New dialog. A task's
@@ -33,15 +24,6 @@ actions, saved state, and API types can change in any release.
   on oodi's own components. On phones a draft fills the screen, and menus open
   as sheets at the bottom
   ([T433](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A433-new-dialog-design-system)).
-- The desktop location bar shows a searchable session menu and numbered tabs
-  for every window. Workspace windows link to their epic, task and workspace.
-  Pages show their title and actions. The `>` prefix action is now
-  `session-menu` (formerly `location-menu`)
-  ([#650](https://github.com/oodi-dev/oodi/pull/650)).
-- **Recent** and **Go to** with an empty search list each window once as
-  `session:window`, such as `oodi:main`. Switching panes leaves the list
-  unchanged. Type `s ` or `p ` in **Go to** to find sessions or panes
-  ([T454](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A454-recent-windows)).
 
 ### Fixed
 
@@ -58,6 +40,32 @@ actions, saved state, and API types can change in any release.
 - A chat agent can report a follow-up step immediately without getting stuck
   waiting for approval of its own report
   ([T449](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A449-browser-races)).
+
+## [0.0.264] - 2026-12-24
+
+### Added
+
+- Report tasks can accept their report automatically once their work is done,
+  so tasks that depend on them and an epic's planner go on while you're away.
+  Choose **Accept once the work is done** under **Acceptance**, or use
+  `--report --auto-accept` or `oodi task set-accept ID auto`. If accepting
+  would discard work or stop programs, the task asks you instead
+  ([T455](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A455-auto-accept-reports)).
+
+### Changed
+
+- The desktop location bar shows a searchable session menu and numbered tabs
+  for every window. Workspace windows link to their epic, task and workspace.
+  Pages show their title and actions. The `>` prefix action is now
+  `session-menu` (formerly `location-menu`)
+  ([#650](https://github.com/oodi-dev/oodi/pull/650)).
+- **Recent** and **Go to** with an empty search list each window once as
+  `session:window`, such as `oodi:main`. Switching panes leaves the list
+  unchanged. Type `s ` or `p ` in **Go to** to find sessions or panes
+  ([T454](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A454-recent-windows)).
+
+### Fixed
+
 - Opening a task's branch or step changes no longer leaves **Connecting…**
   in the Files header
   ([T458](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A458-files-idle-status)).

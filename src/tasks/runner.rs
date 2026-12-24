@@ -3663,7 +3663,6 @@ mod tests {
         (runner, state, task, pane)
     }
 
-    #[cfg(unix)]
     async fn set_state(state: &AppState, pane: Uuid, agent_state: AgentState) {
         let status = crate::session::AgentStatus {
             state: agent_state,
