@@ -411,6 +411,10 @@ try {
       await menu.waitFor({ state: 'detached' });
     }
     const menu = await open('alpha');
+    await page.keyboard.press('Tab');
+    await poll(async () => !(await hasFocus(filterSessions(page))));
+    await page.keyboard.press('Shift+Tab');
+    await poll(() => hasFocus(filterSessions(page)), { message: 'Shift+Tab back to the filter' });
     await page.keyboard.type('no such session');
     await menu.getByText('No matching sessions').waitFor();
     await page.keyboard.press('Enter');

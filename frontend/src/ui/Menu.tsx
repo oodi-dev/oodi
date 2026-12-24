@@ -7,7 +7,6 @@ import {
   useRef,
   type ComponentProps,
   type FocusEvent,
-  type KeyboardEvent,
   type ReactElement,
   type ReactNode,
   type Ref,
@@ -105,15 +104,23 @@ function Panel({
   return (
     <Base.Popup
       ref={element}
-      // Base UI closes the menu on Shift+Tab. A header that scrolls is a tab stop before the items.
+      {...filtering?.popup}
+      // Base UI closes the menu on Shift+Tab. A header that scrolls is a tab stop, then the filter, then the items.
       onKeyDown={(event) => {
-        const stop = event.key === 'Tab' && event.shiftKey && top.current?.querySelector<HTMLElement>('[tabindex="0"]');
-        if (!stop || top.current?.contains(event.target as Node)) return;
+        if (event.key !== 'Tab') return;
+        const from = event.target as HTMLElement;
+        const stop =
+          event.shiftKey &&
+          !top.current?.contains(from) &&
+          !filtering?.fromItem(from) &&
+          top.current?.querySelector<HTMLElement>('[tabindex="0"]');
+        if (!stop && !filtering) return;
         event.preventDefault();
         event.preventBaseUIHandler();
-        stop.focus();
+        if (stop) return stop.focus();
+        event.stopPropagation();
+        filtering?.tab(from);
       }}
-      {...filtering?.popup}
       aria-label={label}
       className={cn(
         popup.panel,
@@ -162,14 +169,9 @@ function useFilter(filter: MenuFilter | undefined) {
       onFocus: ({ target }: FocusEvent) => {
         if (!used.current && target !== input.current) input.current?.focus();
       },
-      onKeyDown: (event: KeyboardEvent) => {
-        if (event.key !== 'Tab') return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.target === input.current) intoItems(input.current!);
-        else input.current?.focus();
-      },
     },
+    fromItem: (from: HTMLElement) => from.closest('[role^="menuitem"]') !== null,
+    tab: (from: HTMLElement) => (from === input.current ? intoItems(from) : input.current?.focus()),
     field: (
       <TextInput
         ref={input}
