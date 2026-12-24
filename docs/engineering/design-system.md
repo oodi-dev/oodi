@@ -505,8 +505,11 @@ page, and `lg`, with the spinner above, for a pane or dialog that loads as a
 whole. `Spinner` with a `label` is for places without room for them.
 
 **Tooltips** don't show on touchscreens, except with `onPress`, for an element that
-does nothing else when pressed. Use an `InfoTip`, or text in the page,
-for what users need there. `Text` with `lines`, button labels, and a `ListRow`'s
+does nothing else when pressed. A click, tap, Enter or Space toggles that tooltip.
+After a press, hover can only open it again once the pointer leaves and returns.
+Another press or returning keyboard focus can still open it.
+Use an `InfoTip`, or text in the page, for what users need on touchscreens.
+`Text` with `lines`, button labels, and a `ListRow`'s
 strings show in full on hover when they are cut off (`CutOff.tsx`). Among small
 targets that wrap, such as a task's chips, `passThrough` lets the pointer go through
 a tooltip to the target it covers (`tooltipProps` on a button).
