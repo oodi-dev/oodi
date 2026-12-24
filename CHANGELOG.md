@@ -31,6 +31,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Opening a task's branch or step changes no longer leaves **Connecting…**
+  in the Files header
+  ([T458](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A458-files-idle-status)).
 - When a chat's agent can't start, the chat says why and what to do, for
   example that the Claude Code it found is older than chats support. It could
   say only "The agent isn't running". **Try again** starts the agent in the
