@@ -1,15 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { HStack, Layout, LayoutContent, LayoutFooter, VStack } from '@astryxdesign/core/Layout';
-import { Button } from '@astryxdesign/core/Button';
-import { Text } from '@astryxdesign/core/Text';
-import { Checkbox } from '../ui/Checkbox';
-import { KeyHint } from './KeyHint';
-import { dialogSize } from '../lib/dialogSize';
-import { layerTakesEscape } from '../lib/layerEscape';
+import { useEffect, useRef, useState } from 'react';
+import type { RunningProgram } from '../generated/protocol';
+import { confirmKeys } from '../lib/confirmKeys';
 import type { ConfirmSpec } from '../lib/pageKeys';
 import { describeProgram } from '../lib/workspaces';
-import type { RunningProgram } from '../generated/protocol';
+import { Checkbox } from '../ui/Checkbox';
+import { ConfirmDialog as Dialog } from '../ui/Dialog';
+import { KeyHint } from '../ui/KeyHint';
+import { Text } from '../ui/Text';
 
 /**
  * The pages' confirmation: `y` confirms, `n` and `esc` refuse, and
@@ -30,8 +27,6 @@ export function ConfirmDialog({
   onClose: () => void;
 }) {
   const [on, setOn] = useState(false);
-  const refuse = useRef<HTMLButtonElement>(null);
-  const descriptionId = useId();
   const isOpen = spec !== null;
   const title = spec?.title;
   const lookup = spec?.lookup;
@@ -56,91 +51,48 @@ export function ConfirmDialog({
     };
   }, [isOpen, title]);
   useEffect(() => {
-    if (!isOpen) return;
-    setOn(false);
-    // After the dialog takes focus itself.
-    const id = requestAnimationFrame(() => refuse.current?.focus());
-    return () => cancelAnimationFrame(id);
+    if (isOpen) setOn(false);
   }, [isOpen, title]);
   return (
     <Dialog
-      isOpen={isOpen}
-      onOpenChange={(value) => {
-        if (!value) onClose();
-      }}
-      role="alertdialog"
-      aria-describedby={descriptionId}
-      {...dialogSize('S')}
-      onKeyDown={(e: React.KeyboardEvent) => {
-        if (layerTakesEscape(e)) return;
-        // React bubbles portal events to the pages' handler.
-        e.stopPropagation();
-        if (e.metaKey || e.ctrlKey || e.altKey) return;
-        if (e.key === 'Escape' || e.key === 'n') {
-          e.preventDefault();
-          onClose();
-        } else if (e.key === 'y') {
-          e.preventDefault();
-          confirm();
-        }
-      }}
-      data-page-confirm
+      open={isOpen}
+      onClose={onClose}
+      onConfirm={confirm}
+      title={title ?? ''}
+      description={spec?.description}
+      action={spec?.actionLabel ?? ''}
+      cancel="Back"
+      harmless={spec?.actionVariant === 'primary'}
+      disabled={waiting}
+      dismissible
+      hints={
+        <>
+          {!waiting && <KeyHint keys={['y']} label="confirm" />}
+          <KeyHint keys={['n']} label="back" />
+        </>
+      }
+      onKeyDown={(e) => confirmKeys(e, confirm, onClose)}
     >
-      <Layout
-        header={<DialogHeader title={spec?.title ?? ''} onOpenChange={(value) => !value && onClose()} />}
-        content={
-          <LayoutContent padding={4}>
-            <VStack gap={3} data-epic-confirm>
-              <Text id={descriptionId} className="[overflow-wrap:anywhere]">
-                {spec?.description}
-              </Text>
-              {lookup && (
-                <div role="status" className="[overflow-wrap:anywhere]" data-confirm-lookup>
-                  {!found && (
-                    <Text type="supporting" color="secondary">
-                      {lookup.pending}
-                    </Text>
-                  )}
-                  {found && 'error' in found && <Text>Can&apos;t check what it stops: {found.error}</Text>}
-                  {!!items?.length && (
-                    <>
-                      <Text type="label">{lookup.label}</Text>
-                      <ul className="list-disc pl-5">
-                        {items.map((item, i) => (
-                          <li className="btm-mono" key={i}>
-                            {describeProgram(item)}
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                </div>
-              )}
-              {children}
-              {spec?.option && (
-                <Checkbox label={spec.option.label} tip={spec.option.tip} checked={on} onChange={setOn} />
-              )}
-            </VStack>
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter hasDivider>
-            <HStack gap={2} hAlign="end" vAlign="center" wrap="wrap">
-              <HStack gap={3} vAlign="center" className="mr-auto max-sm:hidden">
-                {!waiting && <KeyHint keys={['y']} label="confirm" />}
-                <KeyHint keys={['n']} label="back" />
-              </HStack>
-              <Button ref={refuse} label="Back" variant="secondary" onClick={onClose} />
-              <Button
-                label={spec?.actionLabel ?? ''}
-                variant={spec?.actionVariant ?? 'destructive'}
-                isDisabled={waiting}
-                onClick={confirm}
-              />
-            </HStack>
-          </LayoutFooter>
-        }
-      />
+      {lookup && (
+        <div role="status" data-confirm-lookup>
+          {!found && <Text variant="supporting">{lookup.pending}</Text>}
+          {found && 'error' in found && <Text>Can&apos;t check what it stops: {found.error}</Text>}
+          {!!items?.length && (
+            <>
+              <Text variant="label">{lookup.label}</Text>
+              <ul className="list-disc pl-5">
+                {items.map((item, i) => (
+                  <li key={i}>
+                    <Text mono>{describeProgram(item)}</Text>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+      {children}
+      {spec?.option && <Checkbox label={spec.option.label} tip={spec.option.tip} checked={on} onChange={setOn} />}
     </Dialog>
   );
 }

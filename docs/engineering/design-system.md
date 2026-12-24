@@ -181,6 +181,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Banner` | A message in the page about what is around it |
 | `Divider` | A line between the parts of a page. Rows have `List divided` |
 | `Card` | A box around things that belong together. With `onClick`, one of several to open or select |
+| `CenteredPage` | A page of its own with one thing in its middle, such as signing in |
 | `Link` | A link in or beside text |
 | `Token` | A short fact in a toolbar or beside a name: a mode, a scope, a branch, a state with its dot |
 | `Table` and its parts | Rows with the same columns |
@@ -244,6 +245,8 @@ Other props, such as `data-*`, go to the `li`.
 Use `dense` for a single-line summary such as a changed file. The row uses
 supporting type with tight leading. A clickable row still has 44px of height
 on touchscreens.
+`cursor` adds an edge that marks the keyboard's place while the focus stays in a
+text field, as in `oodi pick`.
 
 **Dialogs.** Sizes are those of `lib/dialogSize.ts`. L and XL fill the screen
 below 768px, and `fullscreen` changes that. `closedBy` says how the user can ask
@@ -256,7 +259,15 @@ children that scroll themselves, `keepMounted` for a form that outlives closing.
 Use `fullscreen="always"` for a compact layout that includes short landscape
 windows. `clearBackdrop` leaves the page visible for live previews. Use
 `onCloseButton` when Close exits directly while Escape and Back go up a level.
-`ConfirmDialog` focuses Cancel.
+`ConfirmDialog` focuses Cancel, again if its `title` changes while it is open.
+Pass `confirmKeys` (`lib/confirmKeys.ts`) as `onKeyDown` for `y` and `n`, and
+`hints` to show such keys where there is room. `dismissible` adds a Close button
+and lets a press outside refuse, as on the pages.
+
+In a dialog that answers Enter or Space, leave them to a focused button such as
+Close, unless the event isn't trusted: then it is a tap on a hint. Ignore Enter
+while `isComposing` (`ui/keys.ts`), as Safari marks the one that ends a conversion
+only by its key code.
 
 `DialogBody` and `DialogFooter` are the scrolling part and the buttons, which
 `Dialog` uses itself. With `flush`, a form that has its own buttons renders both,
@@ -292,6 +303,8 @@ several controls that name themselves. On touchscreens, fields are 44px high.
 control: `label`, `tip`, `description`, `error`, `disabledReason`. A
 `SegmentedControl`'s options can't have descriptions, so explain them in its
 `tip`, and take a `Selector` for longer labels. Disabled ones keep the focus.
+A `Checkbox` with `end`, such as an agent's state, is a row that is pressed
+anywhere. A long `end` goes below the label.
 
 A `Switch` takes `checked`, `onChange`, and `tip` like a `Checkbox`. Use it for an
 immediate change such as including a document. While `loading` or `disabled` it
@@ -357,7 +370,11 @@ for counts. A `Token` is a square label for a fact. Its colors are categories, a
 in a forge's states, and amber (`yellow`) is still only for what needs the user.
 It can be a link (`to`, `href`) or have `onRemove`, not both.
 
-**Cards** with `onClick` take a `label`, and `selected` sets `aria-current`.
+**Cards** over a terminal take an `elevation`, and `glass` follows `popup-opacity`
+and `popup-blur`. A `CopyButton`'s `text` can be a function for a value made on each
+press, such as a one-time link.
+
+Cards with `onClick` take a `label`, and `selected` sets `aria-current`.
 Their button lies over the content, and `lift-controls` puts the controls inside
 above it, so a press on one is only that control's. Three things follow:
 

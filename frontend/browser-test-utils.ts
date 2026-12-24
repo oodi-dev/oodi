@@ -890,3 +890,23 @@ export async function checkContrast(root: Locator, context: string) {
     assert(ratio >= 4.5, `${context} "${text}" ${ink} on ${fill}: ${ratio.toFixed(2)} < 4.5`);
   }
 }
+
+/** What takes a press at the edges of the 44px around each control's middle, unless it is the control. */
+export const touchMisses = (controls: Locator) =>
+  controls.evaluateAll((all) =>
+    all.flatMap((el) => {
+      if (!el.checkVisibility()) return [];
+      el.scrollIntoView({ block: 'center' });
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      const middle = (top + bottom) / 2;
+      // A field's box and a checkbox's labels count too.
+      const area = el.matches('input:not([type="checkbox"]), textarea') ? el.parentElement! : el;
+      return [left + 2, (left + right) / 2, right - 2].flatMap((x) =>
+        [middle - 21, middle + 21].flatMap((y) => {
+          const hit = document.elementFromPoint(x, y);
+          if (hit && (area.contains(hit) || hit.closest('label')?.control === el)) return [];
+          return [`${el.ariaLabel ?? el.textContent}: ${hit?.closest('button, a')?.ariaLabel ?? hit?.tagName}`];
+        }),
+      );
+    }),
+  );

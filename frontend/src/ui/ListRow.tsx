@@ -41,6 +41,8 @@ export interface ListRowProps extends Omit<ComponentProps<'li'>, 'title' | 'chil
   /** Single-line summaries. Clickable rows keep their touch height. */
   dense?: boolean;
   selected?: boolean;
+  /** Marks the keyboard's place, for a list whose keys go to a text field. */
+  cursor?: boolean;
   /** Ignores presses, but keeps focus. */
   disabled?: boolean;
   /** `start` puts the rest on the first line of a longer text. */
@@ -67,6 +69,7 @@ export function ListRow({
   actionLabel,
   dense = false,
   selected = false,
+  cursor = false,
   disabled = false,
   align = 'center',
   wrap = false,
@@ -101,6 +104,7 @@ export function ListRow({
       className={cn(
         'rounded-md group-data-divided/list:rounded-none',
         selected && 'bg-accent-muted on-selected',
+        cursor && 'keyboard-cursor',
         wrap && '@container',
         // A press on the text at the end is on the row's button too (below), but not one on a control.
         extended && 'lift-controls relative isolate',

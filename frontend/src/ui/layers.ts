@@ -1,4 +1,5 @@
 import { openModals } from '../lib/modalGuard';
+import { isComposing } from './keys';
 
 /**
  * The open dialogs and popups of `src/ui/`, and who answers Escape, Android's
@@ -80,8 +81,6 @@ export function hasEscape(e: Event, element: Element | null): boolean {
 /** Whether Escape is for one of Astryx's popups. */
 export const isForeignEscape = (e: Event) => escapes.get(e) === 'foreign';
 
-const composing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;
-
 /** Gives Escape to the top layer. Returns whether that took it. */
 export function takeEscape(e: KeyboardEvent): boolean {
   if (e.key !== 'Escape' || e.defaultPrevented) return false;
@@ -90,7 +89,7 @@ export function takeEscape(e: KeyboardEvent): boolean {
   // Unhandled, the browser would ask the dialog to close next.
   e.preventDefault();
   // This one ends the composition.
-  if (!composing(e)) top.close();
+  if (!isComposing(e)) top.close();
   return true;
 }
 

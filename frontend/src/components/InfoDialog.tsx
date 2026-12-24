@@ -1,23 +1,20 @@
-import { Button } from '@astryxdesign/core/Button';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ServerInfo, UpdateStatus } from '../generated/protocol';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { dialogSize } from '../lib/dialogSize';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Link } from '@astryxdesign/core/Link';
-import { Text } from '@astryxdesign/core/Text';
-import { Icon } from '@astryxdesign/core/Icon';
-import { HStack } from '@astryxdesign/core/HStack';
-import { CircleArrowUp, CircleCheck } from 'lucide-react';
 import { useStore } from '../state/store';
 import { useDesktopVersion } from '../hooks/useDesktopVersion';
 import { desktopVersionMismatch } from '../lib/desktopApp';
-import { Layout, LayoutContent, LayoutHeader, VStack } from '@astryxdesign/core/Layout';
-import { TabList, Tab } from '@astryxdesign/core/TabList';
-import { HealthPanel } from './HealthPanel';
-import { LoadingText } from './LoadingText';
-import { SystemInfoPanel } from './SystemInfoPanel';
 import { cycleTabs, enterTabPanel } from '../lib/tabKeys';
+import { Banner } from '../ui/Banner';
+import { Button } from '../ui/Button';
+import { Dialog, DialogBody } from '../ui/Dialog';
+import { Link } from '../ui/Link';
+import { LoadingText } from '../ui/LoadingText';
+import { MetadataItem, MetadataList } from '../ui/MetadataList';
+import { StateDot } from '../ui/StateDot';
+import { Tab, TabList, TabPanel, Tabs } from '../ui/Tabs';
+import { Text } from '../ui/Text';
+import { HealthPanel } from './HealthPanel';
+import { SystemInfoPanel } from './SystemInfoPanel';
 
 type UpdateResult = UpdateStatus | { state: 'unreachable' };
 
@@ -48,6 +45,7 @@ function checkFailed(update: UpdateResult | null) {
 
 const INFO_TABS = ['about', 'system', 'health'] as const;
 type InfoTab = (typeof INFO_TABS)[number];
+const TAB_LABELS: Record<InfoTab, string> = { about: 'About', system: 'System', health: 'Health' };
 
 export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: InfoTab; onClose: () => void }) {
   const [tab, setTab] = useState<InfoTab>(initialTab);
@@ -108,10 +106,10 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
   }, [attempt, showUpdate]);
 
   const updateFeedback = (
-    <div ref={updateLine} tabIndex={-1} className="wrap-anywhere">
+    <div ref={updateLine} tabIndex={-1} className="flex flex-col items-start gap-1">
       <div role="status">
         {checking && attempt > 0 ? (
-          <LoadingText isStatus={false}>Checking for updates…</LoadingText>
+          <LoadingText announce={false}>Checking for updates…</LoadingText>
         ) : update?.state === 'disabled' && attempt > 0 ? (
           <Text>Update checks are disabled.</Text>
         ) : (
@@ -121,13 +119,14 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
       {checkFailed(update) && (
         <Button
           size="sm"
-          label="Retry update check"
-          isLoading={checking}
+          loading={checking}
           onClick={() => {
             setChecking(true);
             setAttempt((value) => value + 1);
           }}
-        />
+        >
+          Retry update check
+        </Button>
       )}
     </div>
   );
@@ -147,105 +146,83 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
       ]
     : [];
 
-  const changeOpen = (open: boolean) => {
-    if (!open) onClose();
-  };
   return (
     <Dialog
-      isOpen
-      onOpenChange={changeOpen}
-      // A fixed height, so switching tabs doesn't resize the dialog.
-      {...dialogSize('M', { fixed: true })}
-      // Clicking text keeps focus here, so Tab still reaches the handler.
-      tabIndex={-1}
+      open
+      onClose={onClose}
+      // One height, so switching tabs doesn't resize the dialog.
+      fixed
+      flush
+      title="oodi"
       onKeyDown={(e) => {
         if (!cycleTabs(e, INFO_TABS, tab, setTab)) enterTabPanel(e);
       }}
     >
-      <Layout
-        header={<DialogHeader title="oodi" hasDivider={false} onOpenChange={changeOpen} />}
-        content={
-          <Layout
-            header={
-              <LayoutHeader paddingBlockEnd={0}>
-                <TabList
-                  value={tab}
-                  onChange={(value) => setTab(value as InfoTab)}
-                  role="tablist"
-                  hasDivider
-                  isFullBleed
-                >
-                  <Tab value="about" label="About" panelId="info-about" />
-                  <Tab value="system" label="System" panelId="info-system" />
-                  <Tab value="health" label="Health" panelId="info-health" />
-                </TabList>
-              </LayoutHeader>
-            }
-            content={
-              <LayoutContent padding={4}>
-                {tab === 'health' ? (
-                  <VStack id="info-health" role="tabpanel" aria-label="Health">
-                    <HealthPanel />
-                  </VStack>
-                ) : tab === 'system' ? (
-                  <VStack id="info-system" role="tabpanel" aria-label="System">
-                    <SystemInfoPanel desktopVersion={desktopVersion} />
-                  </VStack>
-                ) : (
-                  <VStack id="info-about" role="tabpanel" aria-label="About">
-                    {error ? (
-                      <>
-                        <Banner status="error" title={error} />
-                        {updateFeedback}
-                      </>
-                    ) : !info ? (
-                      <LoadingText size="base">Loading server information…</LoadingText>
-                    ) : (
-                      <VStack gap={4}>
-                        {desktopVersionMismatch(desktopVersion, info.version) && (
-                          <Banner
-                            status="warning"
-                            title={`Version mismatch: app ${desktopVersion}, server ${info.version}`}
-                          />
-                        )}
-                        {rows.map(([label, value]) => (
-                          <VStack key={label} gap={1}>
-                            <Text color="secondary">{label}</Text>
-                            <HStack gap={1.5} vAlign="center">
-                              <Text type="code" className="wrap-anywhere select-text">
-                                {value ?? 'Unavailable'}
-                              </Text>
-                              {label === 'Version' && <VersionIcon update={update} />}
-                            </HStack>
-                            {label === 'Version' && updateFeedback}
-                          </VStack>
-                        ))}
-                      </VStack>
-                    )}
-                  </VStack>
+      <Tabs value={tab} onChange={setTab} className="flex min-h-0 flex-1 flex-col">
+        <TabList label="oodi" divided className="px-1">
+          {INFO_TABS.map((id) => (
+            <Tab key={id} value={id}>
+              {TAB_LABELS[id]}
+            </Tab>
+          ))}
+        </TabList>
+        {/* Keyed so each panel starts at the top. */}
+        <DialogBody key={tab}>
+          <TabPanel value="health">
+            <HealthPanel />
+          </TabPanel>
+          <TabPanel value="system">
+            <SystemInfoPanel desktopVersion={desktopVersion} />
+          </TabPanel>
+          <TabPanel value="about" className="flex flex-col gap-4">
+            {error ? (
+              <>
+                <Banner status="error" title={error} />
+                {updateFeedback}
+              </>
+            ) : !info ? (
+              <LoadingText size="md">Loading server information…</LoadingText>
+            ) : (
+              <>
+                {desktopVersionMismatch(desktopVersion, info.version) && (
+                  <Banner status="warning" title={`Version mismatch: app ${desktopVersion}, server ${info.version}`} />
                 )}
-              </LayoutContent>
-            }
-          />
-        }
-      />
+                <MetadataList aria-label="Server">
+                  {rows.map(([label, value]) => (
+                    <MetadataItem key={label} label={label}>
+                      <span className="flex items-center gap-1.5">
+                        <Text variant="code" className="min-w-0 select-text">
+                          {value ?? 'Unavailable'}
+                        </Text>
+                        {label === 'Version' && <VersionDot update={update} />}
+                      </span>
+                      {label === 'Version' && updateFeedback}
+                    </MetadataItem>
+                  ))}
+                </MetadataList>
+              </>
+            )}
+          </TabPanel>
+        </DialogBody>
+      </Tabs>
     </Dialog>
   );
 }
 
-function VersionIcon({ update }: { update: UpdateResult | null }) {
+function VersionDot({ update }: { update: UpdateResult | null }) {
+  if (update?.state !== 'current' && update?.state !== 'available') return null;
   // Decorative: the line below says the same.
-  if (update?.state === 'current')
-    return <Icon icon={CircleCheck} size="sm" color="success" data-update-state="current" />;
-  if (update?.state === 'available')
-    return <Icon icon={CircleArrowUp} size="sm" color="warning" data-update-state="available" />;
-  return null;
+  return (
+    <span className="flex" data-update-state={update.state}>
+      <StateDot shape={update.state === 'current' ? 'success' : 'attention'} />
+    </span>
+  );
 }
 
 function UpdateLine({ update }: { update: UpdateResult | null }) {
   if (!update)
     return (
-      <LoadingText isStatus={false} size="base">
+      <LoadingText announce={false} size="md">
         Checking for updates…
       </LoadingText>
     );
@@ -257,10 +234,7 @@ function UpdateLine({ update }: { update: UpdateResult | null }) {
     case 'available':
       return (
         <Text>
-          oodi {update.latest} is available.{' '}
-          <Link href={update.url} isExternalLink>
-            Release notes
-          </Link>
+          oodi {update.latest} is available. <Link href={update.url}>Release notes</Link>
         </Text>
       );
     case 'unreachable':

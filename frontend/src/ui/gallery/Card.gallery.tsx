@@ -72,6 +72,14 @@ export default function Cards() {
           Over it and in the way, such as a question
         </Card>
       </div>
+      <div className="relative">
+        <Text variant="code" className="absolute inset-0 p-2">
+          What is below shows through, as much as `popup-opacity` and `popup-blur` say.
+        </Text>
+        <Card elevation="md" glass className="m-3 p-3">
+          Over the editor, such as its next keys
+        </Card>
+      </div>
       <Heading level={3}>Around a list</Heading>
       <Card className="px-3">
         <List divided aria-label="Tasks">

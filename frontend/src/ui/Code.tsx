@@ -102,7 +102,12 @@ export function CodeBlock({
       {...props}
     >
       {title !== undefined && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-border py-0.5 ps-3 pe-1">
+        <div
+          className={cn(
+            'flex shrink-0 items-center gap-2 border-b border-border py-0.5 ps-3 pe-1',
+            copy && 'pointer-coarse:min-h-11',
+          )}
+        >
           <Text variant="supporting" mono lines={1} className="flex-1">
             {title}
           </Text>
@@ -121,7 +126,7 @@ export function CodeBlock({
             <code>{diff ? <Diff code={code} /> : isPlain ? code : <Highlighted code={code} language={known} />}</code>
           </pre>
         </ScrollArea>
-        {title === undefined && button && <div className="shrink-0 p-1">{button}</div>}
+        {title === undefined && button && <div className="shrink-0 p-1 pointer-coarse:py-2">{button}</div>}
       </div>
     </div>
   );

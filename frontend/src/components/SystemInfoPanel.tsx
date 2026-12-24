@@ -1,20 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { SystemInfo, Theme, Usage } from '../generated/protocol';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
-import { Banner } from '@astryxdesign/core/Banner';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { ProgressBar } from '@astryxdesign/core/ProgressBar';
-import { Text } from '@astryxdesign/core/Text';
 import { useStore } from '../state/store';
-import { LoadingText } from './LoadingText';
 import { CONFIG_DEFAULTS } from '../state/configDefaults';
 import { collectClientInfo, type ClientInfo } from '../lib/clientInfo';
-
-const LABEL_BESIDE = { position: 'start', width: 132 } as const;
-const LABEL_ABOVE = { position: 'top' } as const;
-/** Where the dialog leaves values beside their labels too little room. */
-const STACK_QUERY = '(max-width: 560px)';
+import { Banner } from '../ui/Banner';
+import { LoadingText } from '../ui/LoadingText';
+import { MetadataItem, MetadataList } from '../ui/MetadataList';
+import { ProgressBar } from '../ui/ProgressBar';
+import { Heading, Text } from '../ui/Text';
 
 /** A fastfetch-style report of the server host and this browser. */
 export function SystemInfoPanel({ desktopVersion }: { desktopVersion: string | null }) {
@@ -22,7 +15,6 @@ export function SystemInfoPanel({ desktopVersion }: { desktopVersion: string | n
   const [error, setError] = useState<string | null>(null);
   const [client, setClient] = useState<ClientInfo | null>(null);
   const config = useStore((s) => s.config);
-  const label = useMediaQuery(STACK_QUERY) ? LABEL_ABOVE : LABEL_BESIDE;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -48,13 +40,13 @@ export function SystemInfoPanel({ desktopVersion }: { desktopVersion: string | n
 
   const terminal = config?.terminal;
   return (
-    <VStack gap={6} className="btm-mono select-text">
+    <div className="btm-mono flex flex-col gap-6 select-text">
       {error ? (
         <Banner status="error" title={error} />
       ) : !host ? (
-        <LoadingText size="base">Collecting host information…</LoadingText>
+        <LoadingText size="md">Collecting host information…</LoadingText>
       ) : (
-        <MetadataList title={<Title user={host.user} host={host.host_name} />} label={label}>
+        <Facts title={<Owner user={host.user} host={host.host_name} />}>
           <Item label="OS" value={[host.os, host.arch].filter(Boolean).join(' ')} />
           <Item label="Host" value={host.model} />
           <Item label="Kernel" value={host.kernel} />
@@ -78,26 +70,26 @@ export function SystemInfoPanel({ desktopVersion }: { desktopVersion: string | n
             />
           ))}
           {host.addresses.length > 0 && (
-            <MetadataListItem label={host.addresses.length > 1 ? 'Local IPs' : 'Local IP'}>
-              <VStack gap={1}>
+            <MetadataItem label={host.addresses.length > 1 ? 'Local IPs' : 'Local IP'}>
+              <div className="flex flex-col gap-1">
                 {host.addresses.map((address) => (
                   <Text key={`${address.interface} ${address.address}`}>
                     {address.address}{' '}
-                    <Text type="inherit" color="secondary">
+                    <Text variant="inherit" color="secondary">
                       ({address.interface})
                     </Text>
                   </Text>
                 ))}
-              </VStack>
-            </MetadataListItem>
+              </div>
+            </MetadataItem>
           )}
           {host.load && <Item label="Load" value={host.load.map((n) => n.toFixed(2)).join(', ')} />}
           <Item label="Processes" value={String(host.processes)} />
           <Item label="Locale" value={host.locale} />
-        </MetadataList>
+        </Facts>
       )}
       {client ? (
-        <MetadataList title={<Text type="large">This browser</Text>} label={label}>
+        <Facts title="This browser">
           <Item label="Browser" value={client.browser} />
           <Item label="OS" value={client.os} />
           <Item label="Display" value={client.display} />
@@ -106,54 +98,62 @@ export function SystemInfoPanel({ desktopVersion }: { desktopVersion: string | n
           <Item label="Locale" value={client.locale} />
           <Item label="Time zone" value={client.timeZone} />
           <Item label="Input" value={client.input} />
-        </MetadataList>
+        </Facts>
       ) : (
         // One spinner at a time: after the host's.
-        (host || error) && <LoadingText size="base">Collecting browser information…</LoadingText>
+        (host || error) && <LoadingText size="md">Collecting browser information…</LoadingText>
       )}
       {config && <Palette theme={config.theme} />}
-    </VStack>
+    </div>
   );
 }
 
-function Title({ user, host }: { user: string | null; host: string | null }) {
+function Facts({ title, children }: { title: ReactNode; children: ReactNode }) {
+  const id = useId();
   return (
-    <Text type="large">
-      <Text type="inherit" color="accent">
+    <section className="flex flex-col gap-2">
+      <Heading level={3} size={4} mono id={id}>
+        {title}
+      </Heading>
+      <MetadataList aria-labelledby={id}>{children}</MetadataList>
+    </section>
+  );
+}
+
+function Owner({ user, host }: { user: string | null; host: string | null }) {
+  return (
+    <>
+      <Text variant="inherit" color="accent">
         {user ?? '?'}
       </Text>
       @
-      <Text type="inherit" color="accent">
+      <Text variant="inherit" color="accent">
         {host ?? 'unknown'}
       </Text>
-    </Text>
+    </>
   );
 }
 
 function Item({ label, value }: { label: string; value: string | null | undefined }) {
-  return (
-    <MetadataListItem label={label}>
-      <Text>{value || 'Unavailable'}</Text>
-    </MetadataListItem>
-  );
+  return <MetadataItem label={label}>{value || 'Unavailable'}</MetadataItem>;
 }
 
 function UsageItem({ label, usage, suffix }: { label: string; usage: Usage; suffix?: string }) {
   const percent = usage.total ? Math.round((usage.used / usage.total) * 100) : 0;
   return (
-    <MetadataListItem label={label}>
-      <VStack gap={1}>
+    <MetadataItem label={label}>
+      <div className="flex flex-col gap-1">
         <Text>
           {bytes(usage.used)} / {bytes(usage.total)} ({percent}%){suffix ? ` – ${suffix}` : ''}
         </Text>
         <ProgressBar
           label={`${label} usage`}
-          isLabelHidden
+          hideLabel
           value={percent}
           variant={percent >= 90 ? 'error' : percent >= 70 ? 'warning' : 'success'}
         />
-      </VStack>
-    </MetadataListItem>
+      </div>
+    </MetadataItem>
   );
 }
 
@@ -173,15 +173,15 @@ const ANSI: (keyof Theme)[][] = [
 
 function Palette({ theme }: { theme: Theme }) {
   return (
-    <VStack gap={0} aria-label="Terminal palette" role="img">
+    <div role="img" aria-label="Terminal palette" className="flex flex-col">
       {ANSI.map((row) => (
-        <HStack key={row[0]} gap={0}>
+        <div key={row[0]} className="flex">
           {row.map((name) => (
             <span key={name} title={name} className="h-6 w-9" style={{ background: theme[name] }} />
           ))}
-        </HStack>
+        </div>
       ))}
-    </VStack>
+    </div>
   );
 }
 

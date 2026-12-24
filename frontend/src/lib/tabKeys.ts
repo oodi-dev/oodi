@@ -42,7 +42,7 @@ export function cycleTabs<T extends string>(
   const index = stepIndex(tabs.indexOf(value), e.shiftKey ? -1 : 1, tabs.length, true);
   // Focus left on the old tab would reselect it on Enter.
   const tablist = target.closest(TABLIST);
-  if (tablist) tablist.querySelectorAll<HTMLElement>('[data-tab-value]')[index]?.focus();
+  if (tablist) tablist.querySelectorAll<HTMLElement>('[role="tab"], [data-tab-value]')[index]?.focus();
   // The panel may unmount, which would drop focus out of the dialog.
   else if (inPanel) e.currentTarget.focus();
   onChange(tabs[index]);

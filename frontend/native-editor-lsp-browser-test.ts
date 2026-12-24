@@ -347,12 +347,12 @@ try {
   const splits: string[] = [];
   for (let i = 0; i < 2; i++)
     splits.push((await api(`/api/panes/${paneId}/split`, 'POST', { direction: 'right', select: false })).pane_id);
-  // The card and its status indicator, the first labeled element.
+  // The card and its status indicator.
   const inside = () =>
     page.evaluate((id) => {
       const p = document.querySelector(`[data-editor-pane="${id}"]`)!.getBoundingClientRect();
       const card = document.querySelector(`[data-editor-pane="${id}"] [data-lsp-progress] > *`);
-      const status = card?.querySelector('[aria-label]');
+      const status = card?.querySelector('[data-spinner], [data-state-shape]');
       return (
         p.width < 400 &&
         !!card &&

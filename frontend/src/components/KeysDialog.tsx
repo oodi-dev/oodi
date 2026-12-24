@@ -1,15 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { dialogSize } from '../lib/dialogSize';
-import { Heading } from '@astryxdesign/core/Heading';
-import { Text } from '@astryxdesign/core/Text';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Layout, LayoutContent, LayoutHeader, HStack, VStack, Section } from '@astryxdesign/core/Layout';
-import { TabList, Tab } from '@astryxdesign/core/TabList';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Bind, ClientConfig, KeyView } from '../state/types';
 import { viewBinds } from '../lib/viewKeys';
 import { getPrefix, getSmoothScrollDuration, getVscodeKeys } from '../state/configDefaults';
-import { KeyCap } from './KeyHint';
 import { EditorKeys } from './EditorKeys';
 import { actionLabel } from '../lib/actionLabel';
 import { actionAvailable } from '../lib/actionAvailable';
@@ -18,6 +10,11 @@ import { cmKeyCap, editorKeyRows } from '../lib/nativeEditor/keyHelp';
 import { OPEN_SETTINGS, workbenchKeys } from '../lib/workbenchKeys';
 import { smoothScrollBy } from '../lib/smoothScroll';
 import { cycleTabs, enterTabPanel } from '../lib/tabKeys';
+import { Dialog, DialogBody } from '../ui/Dialog';
+import { KeyCap } from '../ui/KeyCap';
+import { List, ListRow } from '../ui/ListRow';
+import { Tab, TabList, TabPanel, Tabs } from '../ui/Tabs';
+import { Heading, Text } from '../ui/Text';
 
 /** The page actions. */
 const PAGE_ACTIONS = ['page-needs-you', 'page-epics', 'page-tasks', 'page-workspaces', 'page-live', 'page-usage'];
@@ -183,25 +180,24 @@ function KeySectionList({
   binds: Bind[];
   config: ClientConfig | null;
 }) {
+  const id = useId();
   return (
-    <Section variant="transparent" data-key-section={section.title}>
-      <Heading level={4}>{section.title}</Heading>
-      <List density="compact" hasDividers>
+    <section className="flex flex-col gap-1" data-key-section={section.title}>
+      <Heading level={4} id={id}>
+        {section.title}
+      </Heading>
+      <List divided aria-labelledby={id}>
         {sectionBinds(section.actions, binds).map(({ action, keys }) => (
-          <ListItem
+          <ListRow
             key={action}
-            label={actionLabel(action, config?.popups)}
-            endContent={
-              <HStack gap={1}>
-                {keys.map((key) => (
-                  <KeyCap key={key} keys={key} />
-                ))}
-              </HStack>
-            }
+            title={actionLabel(action, config?.popups)}
+            meta={keys.map((key) => (
+              <KeyCap key={key} keys={key} />
+            ))}
           />
         ))}
       </List>
-    </Section>
+    </section>
   );
 }
 
@@ -216,21 +212,23 @@ function ViewKeys({ view, config }: { view: KeyView; config: ClientConfig | null
         {VIEW_NAMES[view]}, press {getPrefix(config)}, then a key.
       </Text>
       {own.length ? (
-        <VStack gap={0} data-key-group="own">
+        <div className="flex flex-col gap-4" data-key-group="own">
           <Heading level={3}>{VIEW_NAMES[view]}</Heading>
           {own.map((section) => (
             <KeySectionList key={section.title} section={section} binds={binds} config={config} />
           ))}
-        </VStack>
+        </div>
       ) : null}
       {shared.length ? (
-        <VStack gap={0} data-key-group="shared">
-          <Heading level={3}>Shared actions</Heading>
-          <Text color="secondary">Actions of windows and pages. Each tab shows the keys they have there.</Text>
+        <div className="flex flex-col gap-4" data-key-group="shared">
+          <div className="flex flex-col gap-1">
+            <Heading level={3}>Shared actions</Heading>
+            <Text color="secondary">Actions of windows and pages. Each tab shows the keys they have there.</Text>
+          </div>
           {shared.map((section) => (
             <KeySectionList key={section.title} section={section} binds={binds} config={config} />
           ))}
-        </VStack>
+        </div>
       ) : null}
     </>
   );
@@ -266,21 +264,17 @@ export function KeysDialog({
     const dialog = dialogRef.current;
     if (dialog && !dialog.contains(document.activeElement)) dialog.querySelector<HTMLElement>('[role="tab"]')?.focus();
   });
-  const changeOpen = (open: boolean) => {
-    if (!open) onClose();
-  };
-  const panel = (id: KeysTab) => ({ id: `keys-${id}`, role: 'tabpanel', 'aria-label': TAB_LABELS[id] });
   return (
     <Dialog
       ref={dialogRef}
-      isOpen
-      onOpenChange={changeOpen}
-      // A fixed height, so switching tabs doesn't resize the dialog.
-      {...dialogSize('L', { fixed: true })}
-      // Clicking text keeps focus here, so Tab still reaches the handler.
-      tabIndex={-1}
+      open
+      onClose={onClose}
+      size="L"
+      // One height, so switching tabs doesn't resize the dialog.
+      fixed
+      flush
+      title={title}
       onKeyDown={(event) => {
-        event.stopPropagation();
         if (cycleTabs(event, tabs, shown, setTab) || enterTabPanel(event)) return;
         const direction = !event.ctrlKey ? 0 : event.key === 'd' ? 1 : event.key === 'u' ? -1 : 0;
         const viewport = keysRef.current;
@@ -290,91 +284,71 @@ export function KeysDialog({
         }
       }}
     >
-      <Layout
-        header={<DialogHeader title={title} hasDivider={false} onOpenChange={changeOpen} />}
-        content={
-          <Layout
-            header={
-              <LayoutHeader paddingBlockEnd={0}>
-                <TabList
-                  value={shown}
-                  onChange={(value) => setTab(value as KeysTab)}
-                  role="tablist"
-                  hasDivider
-                  isFullBleed
-                >
-                  {tabs.map((id) => (
-                    <Tab key={id} value={id} label={TAB_LABELS[id]} panelId={`keys-${id}`} />
+      <Tabs value={shown} onChange={setTab} className="flex min-h-0 flex-1 flex-col">
+        <TabList label={title} divided className="px-1">
+          {tabs.map((id) => (
+            <Tab key={id} value={id}>
+              {TAB_LABELS[id]}
+            </Tab>
+          ))}
+        </TabList>
+        {/* Keyed so each panel starts at the top. */}
+        <DialogBody key={shown} ref={keysRef}>
+          {config && (
+            <TabPanel value="root" className="flex flex-col gap-2" data-root-key-help>
+              <Text color="secondary">
+                Without the prefix, from config.toml's [root-keys], while a terminal or popup has focus.
+              </Text>
+              <List divided aria-label={TAB_LABELS.root}>
+                {config.root_binds
+                  .filter(({ action }) => actionAvailable(action, config))
+                  .map(({ action, key }) => (
+                    <ListRow key={action} title={actionLabel(action, config.popups)} meta={<KeyCap keys={key} />} />
                   ))}
-                </TabList>
-              </LayoutHeader>
-            }
-            content={
-              // Keyed so each panel starts at the top.
-              <LayoutContent key={shown} ref={keysRef} padding={4}>
-                {shown === 'root' && config ? (
-                  <VStack gap={2} {...panel('root')} data-root-key-help>
-                    <Text color="secondary">
-                      Without the prefix, from config.toml's [root-keys], while a terminal or popup has focus.
-                    </Text>
-                    <List density="compact" hasDividers>
-                      {config.root_binds
-                        .filter(({ action }) => actionAvailable(action, config))
-                        .map(({ action, key }) => (
-                          <ListItem
-                            key={action}
-                            label={actionLabel(action, config.popups)}
-                            endContent={<KeyCap keys={key} />}
-                          />
-                        ))}
-                    </List>
-                  </VStack>
-                ) : shown === 'vscode' ? (
-                  <VStack gap={2} {...panel('vscode')} data-workbench-key-help>
-                    <Text color="secondary">As in VS Code, in the focused pane or popup.</Text>
-                    <List density="compact" hasDividers>
-                      {workbenchKeys()
-                        // Quick open is the native editor's.
-                        .filter(
-                          ({ action }) =>
-                            actionAvailable(action, config ?? null) &&
-                            (action !== 'editor-quick-open' || (config?.editor ?? 'native') === 'native'),
-                        )
-                        .map(({ action, key, terminal }) => (
-                          <ListItem
-                            key={action}
-                            label={
-                              (action === OPEN_SETTINGS ? 'Settings' : actionLabel(action, config?.popups)) +
-                              (terminal ? ' (in a terminal)' : '')
-                            }
-                            endContent={<KeyCap keys={cmKeyCap(key)} />}
-                          />
-                        ))}
-                    </List>
-                  </VStack>
-                ) : shown === 'editor' && config ? (
-                  <VStack gap={2} {...panel('editor')} data-editor-key-help>
-                    <Text color="secondary">
-                      {config.vim_mode
-                        ? 'In the native editor. Vim mode is on.'
-                        : 'In the native editor. Vim mode is off.'}
-                    </Text>
-                    <List density="compact" hasDividers>
-                      {editorKeyRows(config).map((row, i) => (
-                        <ListItem key={i} label={row.label} endContent={<EditorKeys keys={row.keys} />} />
-                      ))}
-                    </List>
-                  </VStack>
-                ) : (
-                  <VStack gap={4} {...panel(shown as KeyView)} data-view-key-help={shown}>
-                    <ViewKeys view={shown as KeyView} config={config} />
-                  </VStack>
-                )}
-              </LayoutContent>
-            }
-          />
-        }
-      />
+              </List>
+            </TabPanel>
+          )}
+          <TabPanel value="vscode" className="flex flex-col gap-2" data-workbench-key-help>
+            <Text color="secondary">As in VS Code, in the focused pane or popup.</Text>
+            <List divided aria-label={TAB_LABELS.vscode}>
+              {workbenchKeys()
+                // Quick open is the native editor's.
+                .filter(
+                  ({ action }) =>
+                    actionAvailable(action, config ?? null) &&
+                    (action !== 'editor-quick-open' || (config?.editor ?? 'native') === 'native'),
+                )
+                .map(({ action, key, terminal }) => (
+                  <ListRow
+                    key={action}
+                    title={
+                      (action === OPEN_SETTINGS ? 'Settings' : actionLabel(action, config?.popups)) +
+                      (terminal ? ' (in a terminal)' : '')
+                    }
+                    meta={<KeyCap keys={cmKeyCap(key)} />}
+                  />
+                ))}
+            </List>
+          </TabPanel>
+          {config && (
+            <TabPanel value="editor" className="flex flex-col gap-2" data-editor-key-help>
+              <Text color="secondary">
+                {config.vim_mode ? 'In the native editor. Vim mode is on.' : 'In the native editor. Vim mode is off.'}
+              </Text>
+              <List divided aria-label={TAB_LABELS.editor}>
+                {editorKeyRows(config).map((row, i) => (
+                  <ListRow key={i} title={row.label} meta={<EditorKeys keys={row.keys} />} />
+                ))}
+              </List>
+            </TabPanel>
+          )}
+          {(['windows', 'pages'] as const).map((id) => (
+            <TabPanel key={id} value={id} className="flex flex-col gap-4" data-view-key-help={id}>
+              <ViewKeys view={id} config={config} />
+            </TabPanel>
+          ))}
+        </DialogBody>
+      </Tabs>
     </Dialog>
   );
 }

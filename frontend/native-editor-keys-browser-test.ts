@@ -113,7 +113,7 @@ try {
     await page.keyboard.type('?');
     /** The shown panel's scroll offset. */
     const scrolled = () =>
-      page.locator('[id^="keys-"][role="tabpanel"]').evaluate((panel) => {
+      page.getByRole('dialog').getByRole('tabpanel').evaluate((panel) => {
         let el = panel as HTMLElement | null;
         while (el && !/auto|scroll/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
         return el?.scrollTop ?? -1;

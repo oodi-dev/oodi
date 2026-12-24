@@ -245,9 +245,9 @@ try {
   console.log('PASS the process viewer shows one spinner while it connects');
 
   // Info dialog.
-  for (const [tab, api, text] of [
-    ['about', '**/api/info', 'Loading server information…'],
-    ['system', '**/api/system', 'Collecting host information…'],
+  for (const [tab, name, api, text] of [
+    ['about', 'About', '**/api/info', 'Loading server information…'],
+    ['system', 'System', '**/api/system', 'Collecting host information…'],
   ]) {
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
@@ -259,7 +259,7 @@ try {
       const { useStore } = await import('/src/state/store.tsx' as string);
       useStore.getState().setOverlay({ mode: 'info', title: 'oodi', tab });
     }, tab);
-    const panel = page.locator(`#info-${tab}`);
+    const panel = page.getByRole('tabpanel', { name });
     const loading = panel.getByRole('status').getByText(text, { exact: true });
     await loading.waitFor();
     assert.equal(await spinners(panel).count(), 1, `${tab} shows one spinner`);

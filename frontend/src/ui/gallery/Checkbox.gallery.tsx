@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Badge } from '../Badge';
 import { Checkbox } from '../Checkbox';
 import { Heading, Text } from '../Text';
 import { States } from './States';
@@ -48,6 +49,31 @@ export default function Checkboxes() {
           onChange={(checked) => setSome(checked ? 'all' : 'none')}
         />
         <Checkbox label="Select this row" hideLabel checked={off} onChange={setOff} />
+      </div>
+      <Heading level={3}>Rows, pressed anywhere</Heading>
+      <div className="flex max-w-sm flex-col">
+        <Checkbox
+          label="Claude Code"
+          description="oodi › task-450"
+          checked={on}
+          onChange={setOn}
+          end={<Badge>Idle</Badge>}
+        />
+        <Checkbox
+          label="Codex"
+          description="Waiting for a decision; answer it in its pane first"
+          disabled
+          checked={false}
+          onChange={setOff}
+          end={<Badge>Blocked</Badge>}
+        />
+        <Checkbox
+          label="Gemini"
+          description="oodi › a-window-with-a-very-long-name-that-has-no-spaces-to-wrap-at"
+          checked={off}
+          onChange={setOff}
+          end={<Badge>Working, 2 shells, 1 monitor, 2 agents</Badge>}
+        />
       </div>
     </>
   );

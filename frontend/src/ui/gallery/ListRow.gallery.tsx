@@ -115,6 +115,12 @@ export default function ListRows() {
         <ListRow title="Search" meta={<KeyCap keys="/" />} />
         <ListRow title="Command palette" meta={<KeyCap keys="ctrl+p" />} />
       </List>
+      <Heading level={3}>With the keyboard&apos;s place, while the focus is in a filter</Heading>
+      <List aria-label="Matches">
+        {['main', 'design-system'].map((name, index) => (
+          <ListRow key={name} title={name} selected={!index} cursor={!index} onClick={() => {}} />
+        ))}
+      </List>
       <Heading level={3}>Dense summary</Heading>
       <List aria-label="Changed files" mono>
         <ListRow dense title="src/main.ts" meta="+4" onClick={() => {}} />

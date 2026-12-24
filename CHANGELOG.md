@@ -10,6 +10,11 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Sign-in and the smaller dialogs match the rest: **About**, **Key bindings**,
+  confirmations, prompts, pickers, **Broadcast prompt**, config errors, popups,
+  and the Multipass and Tailnet panels. On phones **Key bindings** fills the
+  screen and rows and fields are 44px tall
+  ([#662](https://github.com/oodi-dev/oodi/pull/662)).
 - Files, Git, and the process viewer use the same controls as the New dialog.
   Git additions and deletions keep their signs as readable as their text
   in light and dark themes

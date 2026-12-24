@@ -1066,6 +1066,8 @@ try {
   await page.locator('[data-pages-view]').waitFor({ state: 'detached', timeout: 5000 });
   assert.equal(await page.evaluate(() => document.querySelectorAll(':modal').length), 0, 'no modal is left');
   await page.locator(`[data-pane-id="${closedAgent.id}"]`).click({ timeout: 5000 });
+  // Recent, checked below, takes a window after a moment on it.
+  await page.waitForFunction(() => localStorage.getItem('oodi-recent') !== null);
 
   // `b` sends one prompt to the agents ticked, and closes back to the grid.
   await setOpen(page, true);
@@ -1851,10 +1853,7 @@ try {
       const dot = box(button.closest('nav')!.querySelector('[data-tailscale-dot]')!);
       // The footer row: the sidebar toggle's parent.
       const toggle = [...row].find((b) => / sidebar$/.test(b.getAttribute('aria-label') ?? ''))!;
-      // Less the tailnet popover's close button, kept mounted while closed.
-      const icons = [...toggle.parentElement!.querySelectorAll('button')].filter(
-        (b) => !b.closest('[data-astryx-popover-fallback-close]'),
-      );
+      const icons = [...toggle.parentElement!.querySelectorAll('button')];
       return {
         around: names.slice(at - 1, at + 2),
         neighbors,
@@ -1892,6 +1891,8 @@ try {
   await setTailscale({ state: 'serving', url });
   await nav.getByRole('button', { name: 'Tailnet', exact: true }).click();
   await page.getByRole('dialog', { name: 'Tailnet' }).getByText(url, { exact: true }).waitFor();
+  await page.getByRole('dialog', { name: 'Tailnet' }).getByRole('img', { name: 'QR code' }).waitFor();
+  await settled(page);
   const popover = (await page.getByRole('dialog', { name: 'Tailnet' }).boundingBox())!;
   const trigger = (await nav.getByRole('button', { name: 'Tailnet', exact: true }).boundingBox())!;
   assert(popover.y + popover.height <= trigger.y + 1, 'the popover opens above the button');

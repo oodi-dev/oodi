@@ -14,6 +14,7 @@ export default function CopyButtons() {
         <CopyButton text="oodi connect-enroll" label="Copy command" showLabel />
         <CopyButton text="" disabled label="Copy preview" />
         <CopyButton text="oodi connect-enroll" label="Copy link" showLabel variant="primary" />
+        <CopyButton text={() => Promise.resolve('One-time code')} label="Copy new code" showLabel />
       </div>
     </>
   );
