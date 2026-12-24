@@ -784,7 +784,7 @@ function RequestPanel({
       data-expanded={!collapsed || undefined}
       className="flex flex-col mb-1 min-w-0 min-h-0"
     >
-      <div className="flex items-center gap-1 shrink-0">
+      <div className="flex flex-wrap items-center gap-1 shrink-0">
         <IconButton
           label={toggle}
           aria-expanded={!collapsed}
@@ -822,7 +822,7 @@ function RequestPanel({
           </Dialog>
         )}
         {pending.length > 1 && (
-          <>
+          <div className="ml-auto flex items-center gap-1">
             <IconButton
               label="Previous request"
               className={TOUCH_BUTTON}
@@ -842,7 +842,7 @@ function RequestPanel({
               icon={<ChevronRight />}
               onClick={() => select(pending[(index + 1) % pending.length].key)}
             />
-          </>
+          </div>
         )}
       </div>
       {/* Keep drafts and selections mounted until the request resolves. */}

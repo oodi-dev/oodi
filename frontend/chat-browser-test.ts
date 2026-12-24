@@ -2597,6 +2597,28 @@ try {
   const before = chatLog('codex').filter((entry) => entry.args).length;
   await chatMenu.getByRole('menuitem', { name: 'Codex', exact: true }).tap();
   await until('a chat from the phone dock', () => chatLog('codex').filter((entry) => entry.args).length > before);
+  await phoneChat.waitFor({ state: 'hidden' });
+  const codex = page.locator('[data-chat-pane]:visible');
+  const message = codex.getByRole('combobox', { name: 'Message' });
+  await message.fill('async question pair');
+  await message.press('Enter');
+  const requests = codex.locator('[data-chat-requests]');
+  await requests.getByText('1 of 2').waitFor();
+  await atChatSize(codex, 173, 480, async () => {
+    await settled(page);
+    const arrows = requests.getByRole('button', { name: /^(Previous|Next) request$/ });
+    await checkTapTargets(arrows);
+    await requests.getByRole('button', { name: 'Next request' }).tap();
+    await requests.getByText('2 of 2').waitFor();
+    await requests.getByRole('button', { name: 'Previous request' }).tap();
+    await requests.getByText('1 of 2').waitFor();
+  });
+  await atChatSize(codex, 173, 300, async () => {
+    await settled(page);
+    const red = requests.getByRole('button', { name: 'Red', exact: true });
+    await red.scrollIntoViewIfNeeded();
+    await checkTapTargets(red);
+  });
   await context.close();
   section();
 } finally {

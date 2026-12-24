@@ -66,6 +66,16 @@
       max-height: clamp(44px, 100cqh - 100px, 76px);
     }
   }
+  @container (width < 16rem) and (height < 310px) {
+    /* The request arrows can wrap onto a second row. Scroll the header with
+       the card if the two rows would leave less than one button and its border. */
+    [data-chat-requests] {
+      overflow-y: auto;
+    }
+    [data-chat-requests] > [data-chat-row] {
+      min-height: 46px;
+    }
+  }
   @container (height >= 420px) {
     /* Keep a single question and its header readable. Long choices scroll. */
     [data-chat-row="question"] [data-request-text] {

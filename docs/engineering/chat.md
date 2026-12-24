@@ -554,7 +554,8 @@ denial reason. `onAnswer` gets the answer fields and the panel supplies the
 request ID. Enter in a single question submits a write-in, except during
 input method conversion, including Safari's key code 229.
 Navigate with the arrows or activate a one-line transcript marker to expand
-and focus its card. New requests leave focus alone. Cards stay mounted by
+and focus its card. Keep both arrows and the count together when the
+header wraps in a narrow pane. New requests leave focus alone. Cards stay mounted by
 event sequence until resolved so navigating, collapsing and streaming
 preserve drafts and selections. Agents can reuse request IDs. Match pending
 events by sequence on reconnect to avoid reopening an old card.

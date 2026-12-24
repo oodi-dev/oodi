@@ -69,7 +69,8 @@ actions, saved state, and API types can change in any release.
 ### Fixed
 
 - Pinned chat requests keep their choices and permission text reachable
-  in short panes with draft images ([#672](https://github.com/oodi-dev/oodi/pull/672)).
+  in short panes with draft images. The request arrows wrap together in
+  narrow panes ([#672](https://github.com/oodi-dev/oodi/pull/672)).
 - Chat can display agent questions with field names such as `constructor`
   ([#672](https://github.com/oodi-dev/oodi/pull/672)).
 - In Safari, confirming an input method conversion in a chat answer no longer
