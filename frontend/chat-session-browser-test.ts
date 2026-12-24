@@ -1,8 +1,8 @@
 /** Chat keeps a reader’s place, or keeps following, across switches to another session and back. */
 import assert from 'node:assert/strict';
-import { chromium, webkit, type Locator } from 'playwright';
+import type { Locator } from 'playwright';
 import type { SessionSnapshot } from './src/generated/protocol';
-import { command, launchBrowser, poll, settled, step } from './browser-test-utils';
+import { command, engines, launchBrowser, poll, settled, step } from './browser-test-utils';
 import { openFollowingChat } from './chat-browser-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -113,7 +113,7 @@ async function checkSessionTrips(
             line: Number(match[1]),
             offset: rect.top - top,
             top: el.scrollTop,
-            follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+            follow: el.hasAttribute('data-chat-following'),
           };
       }
       throw new Error('no visible fixture line');
@@ -164,7 +164,7 @@ async function checkSessionTrips(
         await settled(page);
         await atBottom('before scrolling away');
         await scroller.evaluate((el) => (el.scrollTop -= 550));
-        await poll(() => scroller.evaluate((el) => !el.hasAttribute('data-astryx-scroll-anchoring')), {
+        await poll(() => scroller.evaluate((el) => !el.hasAttribute('data-chat-following')), {
           message: 'scrolled away before returning',
         });
         await reply();
@@ -333,7 +333,7 @@ async function checkSessionTrips(
   await identity();
 }
 
-for (const type of [chromium, webkit]) {
+for (const type of engines) {
   const trials: SessionTrial[] = [{ reduced: false, scenario: 'smooth' }];
   for (const reduced of [false, true]) {
     for (const scenario of ['wheel', 'quiet', 'output'] as const) trials.push({ reduced, scenario });

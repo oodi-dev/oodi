@@ -20,6 +20,14 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- In Safari, turning the wheel up one step while a chat reply streams in stops
+  following it. The chat could scroll straight back down
+  ([T442](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A442-chat-scroller)).
+- A chat reply that arrives as the chat changes its height scrolls in smoothly
+  instead of jumping
+  ([T442](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A442-chat-scroller)).
+- An empty chat says **Send a message to start**
+  ([T442](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A442-chat-scroller)).
 - A chat agent can report a follow-up step immediately without getting stuck
   waiting for approval of its own report
   ([T449](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A449-browser-races)).

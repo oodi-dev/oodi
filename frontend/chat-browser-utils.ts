@@ -125,7 +125,10 @@ export async function openFollowingChat(page: Page, url: string, token: string) 
   const { pane_id: pane } = (await created.json()) as { pane_id: string };
   const chat = page.locator(`[data-chat-pane="${pane}"]`);
   const scroller = chat.locator('[data-chat-scroller]');
-  const input = chat.getByRole('combobox', { name: 'Message', exact: true });
+  // A phone's is a plain text box.
+  const input = chat
+    .getByRole('combobox', { name: 'Message', exact: true })
+    .or(chat.getByRole('textbox', { name: 'Message', exact: true }));
   const ready = chat.locator('[data-chat-header]').getByText('Ready', { exact: true });
   const newMessages = chat.getByRole('button', { name: 'New messages', exact: true });
   const terminal = await page.locator(`[data-pane-id="${pane}"] [data-pane-terminal]`).elementHandle();
@@ -135,7 +138,7 @@ export async function openFollowingChat(page: Page, url: string, token: string) 
     scroller.evaluate((el) => ({
       top: el.scrollTop,
       gap: el.scrollHeight - el.clientHeight - el.scrollTop,
-      follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+      follow: el.hasAttribute('data-chat-following'),
     }));
   const following = async (when: string, details: unknown = null) => {
     let last: unknown;
@@ -164,7 +167,7 @@ export async function openFollowingChat(page: Page, url: string, token: string) 
       () =>
         scroller.evaluate(async (el) => {
           for (let i = 0; i < 5; i++) {
-            if (!el.hasAttribute('data-astryx-scroll-anchoring')) return false;
+            if (!el.hasAttribute('data-chat-following')) return false;
             if (el.scrollHeight - el.clientHeight - el.scrollTop >= 1) return false;
             await new Promise(requestAnimationFrame);
           }
@@ -179,10 +182,13 @@ export async function openFollowingChat(page: Page, url: string, token: string) 
     await settled(page);
   };
 
+  const empty = chat.getByRole('log').getByText('Send a message to start.');
+  await empty.waitFor();
   await say('a long reply');
   await chat.getByText('Line 59 of a long reply.').waitFor();
   await ready.waitFor({ state: 'attached' });
   await following('the long reply');
+  assert.equal(await empty.count(), 0);
 
   const identity = async () => {
     assert(await terminal.evaluate((el) => el.isConnected), 'the same terminal');

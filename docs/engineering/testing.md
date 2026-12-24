@@ -247,11 +247,30 @@ dependencies too.
 
 ## Chat scrolling
 
-Three files cover it, each in Chromium and WebKit.
+`chat-scroll.test.ts` checks the changes of state in `ChatScroll` against a
+fake layout, frame by frame. Four browser test files run in Chromium and WebKit.
 `chat-follow-browser-test.ts` has header and width changes,
-`chat-session-browser-test.ts` switches between sessions, and
-`chat-resize-browser-test.ts` a visible epic planner. The first two open their
-chat with `openFollowingChat` (`chat-browser-utils.ts`).
+`chat-session-browser-test.ts` switches between sessions,
+`chat-resize-browser-test.ts` a visible epic planner, and
+`chat-scroll-browser-test.ts` leaving a reply and coming back, on a desktop and
+a phone, in light and dark. All but the planner's open their chat with
+`openFollowingChat` (`chat-browser-utils.ts`). `data-chat-following` on the
+scroller says whether it follows.
+
+Following is sensitive to timing. After changing it, run them all in each engine
+and color scheme, a few times (`--repeat`):
+
+```sh
+OODI_TEST_ENGINE=webkit OODI_TEST_SCHEME=dark just test-browser-files --repeat 3 chat-follow-browser-test.ts
+```
+
+`OODI_TEST_ENGINE` limits files that loop over `engines` to one of them, so both
+can run at once. `OODI_TEST_SCHEME` sets the color scheme of contexts that don't
+choose one.
+
+One step of a wheel amid a reply must leave it. Require the spring's gap when
+the event comes, then the new position, as WebKit can stop following and still
+lose the step. `settled` doesn't return while a reply streams.
 
 `chat-follow-browser-test.ts` holds the fake Claude's resumed turn at the
 chat socket and delivers it in chosen commits. The

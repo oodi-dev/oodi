@@ -1,0 +1,647 @@
+import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
+import type { ChatScrollElements, ChatScrollState } from './src/lib/chat/scroll';
+
+/** The reader's line, at `y` in the content. `readingPlace` itself needs a real layout, as in the browser tests. */
+type Line = { node: { isConnected: boolean }; y: number; line: number };
+let chat: Chat;
+mock.module('./src/lib/chat/readingPlace', () => ({
+  readingPlace: (): Line => ({ node: { isConnected: true }, y: chat.top, line: 0 }),
+  // Reads as if text above it had grown by `chat.above`.
+  readingShift: (_: unknown, { y, line }: Line) => y + chat.above - chat.top - line,
+}));
+const { ChatScroll } = await import('./src/lib/chat/scroll');
+
+/** An element with the geometry that a getter gives it. Scrolls clamp as a browser's do. */
+class Box extends EventTarget {
+  position = 0;
+  attributes = new Set<string>();
+  style: Record<string, string> = {};
+  parentElement: Box | null = null;
+  firstElementChild: Box | null = null;
+  lastElementChild: Box | null = null;
+  constructor(
+    readonly size: () => { width?: number; height: number; scroll?: number },
+    readonly onWrite: () => void = () => {},
+  ) {
+    super();
+  }
+  get clientWidth() {
+    return this.size().width ?? 0;
+  }
+  get offsetWidth() {
+    return this.clientWidth;
+  }
+  get clientHeight() {
+    return this.size().height;
+  }
+  get offsetHeight() {
+    return this.clientHeight;
+  }
+  get scrollHeight() {
+    return Math.max(this.size().scroll ?? 0, this.clientHeight);
+  }
+  clamp() {
+    this.position = Math.max(0, Math.min(this.position, this.scrollHeight - this.clientHeight));
+  }
+  get scrollTop() {
+    return this.position;
+  }
+  set scrollTop(top: number) {
+    this.position = top;
+    this.clamp();
+    this.onWrite();
+  }
+  scrollTo({ top }: { top: number }) {
+    chat.smooth = top;
+  }
+  toggleAttribute(name: string, on: boolean) {
+    if (on) this.attributes.add(name);
+    else this.attributes.delete(name);
+  }
+  getBoundingClientRect() {
+    return { top: 0, bottom: this.clientHeight };
+  }
+  querySelectorAll() {
+    return [];
+  }
+}
+
+/** A chat 400px wide and 500px high, with a header of 40px, a dock of 100px and 1,000px of messages. */
+class Chat {
+  width = 400;
+  pane = 540;
+  header = 40;
+  dock = 100;
+  text = 1000;
+  /** How much of the text's growth is above the reader. */
+  above = 0;
+  /** Where a smooth scroll is headed. */
+  smooth?: number;
+  writes = 0;
+  states: ChatScrollState[] = [];
+  readonly articles = [{}];
+  frames: FrameRequestCallback[] = [];
+  now = 0;
+  resized!: (entries: { target: unknown }[]) => void;
+  mutated!: () => void;
+
+  readonly list = new Box(() => ({ width: this.width, height: this.text }));
+  readonly content = new Box(() => ({ width: this.width, height: this.text }));
+  readonly dockBox = new Box(() => ({ width: this.width, height: this.dock }));
+  readonly paneBox = new Box(() => ({ height: this.pane }));
+  readonly viewport: Box = new Box(
+    () => ({ width: this.width, height: this.pane && this.pane - this.header, scroll: this.text + this.dock }),
+    () => this.writes++,
+  );
+  /** As index.css sizes them: eight times the transcript below the viewport's height, and eight times the dock. */
+  readonly lowest = [() => 8 * (this.text - (this.pane - this.header) + 10_000), () => 8 * this.dock].map(
+    (height) => new Box(() => ({ height: height(), scroll: 2 * height() })),
+  );
+  scroll!: InstanceType<typeof ChatScroll>;
+  private last = { width: 0, height: 0, text: 0, dock: 0 };
+
+  start() {
+    this.viewport.firstElementChild = this.content;
+    this.viewport.lastElementChild = this.dockBox;
+    Object.assign(this.list, { getElementsByTagName: () => this.articles });
+    const elements = { viewport: this.viewport, list: this.list, pane: this.paneBox, lowest: this.lowest };
+    this.scroll = new ChatScroll(elements as unknown as ChatScrollElements, {
+      onState: (state) => this.states.push(state),
+      animations: () => true,
+    });
+    this.frame();
+    this.writes = 0;
+    return this;
+  }
+  get top() {
+    return this.viewport.position;
+  }
+  get bottom() {
+    return this.viewport.scrollHeight - this.viewport.clientHeight;
+  }
+  get gap() {
+    return this.bottom - this.top;
+  }
+  get following() {
+    return this.viewport.attributes.has('data-chat-following');
+  }
+  get state() {
+    return this.states.at(-1) ?? { scrolledUp: false, unread: false };
+  }
+
+  read() {
+    const { following, top, gap, writes, smooth, state } = this;
+    return { following, top, gap, writes, smooth, state, springs: this.frames.length > 0 };
+  }
+
+  /** What the browser does as it lays the page out, before any event. */
+  change(size: Partial<Pick<Chat, 'width' | 'pane' | 'header' | 'dock' | 'text' | 'above'>>) {
+    Object.assign(this, size);
+    this.viewport.clamp();
+    for (const box of this.lowest) box.clamp();
+  }
+  private seenTop = 0;
+  private boxTops: number[] = [];
+  /** The next frame's scroll events, callbacks, and observers, in the order that a browser runs them. */
+  frame() {
+    this.now += 1000 / 60;
+    this.lowest.forEach((box, i) => {
+      if (box.position === this.boxTops[i]) return;
+      this.boxTops[i] = box.position;
+      const event = new Event('scroll');
+      box.dispatchEvent(event);
+    });
+    if (this.top !== this.seenTop) {
+      this.seenTop = this.top;
+      this.viewport.dispatchEvent(new Event('scroll'));
+    }
+    const frames = this.frames;
+    this.frames = [];
+    for (const callback of frames) callback(this.now);
+    const now = { width: this.width, height: this.viewport.clientHeight, text: this.text, dock: this.dock };
+    const targets = [
+      (now.width !== this.last.width || now.height !== this.last.height) && this.viewport,
+      (now.width !== this.last.width || now.text !== this.last.text) && this.content,
+      (now.width !== this.last.width || now.dock !== this.last.dock) && this.dockBox,
+    ].filter(Boolean);
+    this.last = now;
+    if (targets.length) this.resized(targets.map((target) => ({ target })));
+  }
+  settle() {
+    for (let i = 0; i < 300; i++) this.frame();
+  }
+  /** The reader's scroll, whose event comes with the next frame. */
+  drag(by: number) {
+    this.viewport.position += by;
+    this.viewport.clamp();
+  }
+  end() {
+    this.viewport.dispatchEvent(new Event('scrollend'));
+  }
+  wheel(deltaY: number, target: Box = this.list, ctrlKey = false) {
+    const event = new Event('wheel');
+    Object.defineProperties(event, {
+      target: { value: target },
+      deltaY: { value: deltaY },
+      ctrlKey: { value: ctrlKey },
+    });
+    // Only the listener's own, as `target` is read-only once dispatched.
+    this.wheelListener(event);
+  }
+  wheelListener!: (event: Event) => void;
+  message(height: number) {
+    this.articles.push({});
+    this.change({ text: this.text + height });
+    this.mutated();
+  }
+}
+
+let reduced = false;
+const originals = new Map<string, unknown>();
+const stub = (name: string, value: unknown) => {
+  originals.set(name, Reflect.get(globalThis, name));
+  Reflect.set(globalThis, name, value);
+};
+
+beforeEach(() => {
+  reduced = false;
+  chat = new Chat();
+  stub('matchMedia', () => ({ matches: reduced }));
+  stub('requestAnimationFrame', (callback: FrameRequestCallback) => chat.frames.push(callback) && callback);
+  stub('cancelAnimationFrame', (id: unknown) => (chat.frames = chat.frames.filter((frame) => frame !== id)));
+  stub('getComputedStyle', (box: Box) => box.style);
+  stub(
+    'ResizeObserver',
+    class {
+      constructor(callback: Chat['resized']) {
+        chat.resized = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  stub(
+    'MutationObserver',
+    class {
+      constructor(callback: () => void) {
+        chat.mutated = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const listen = chat.viewport.addEventListener.bind(chat.viewport);
+  chat.viewport.addEventListener = (type: string, listener: unknown, options?: unknown) => {
+    if (type === 'wheel') chat.wheelListener = listener as (event: Event) => void;
+    listen(type, listener as EventListener, options as AddEventListenerOptions);
+  };
+  chat.start();
+});
+afterEach(() => {
+  chat.scroll.destroy();
+  for (const [name, value] of originals) Reflect.set(globalThis, name, value);
+});
+
+/** Scrolls up, away from the bottom. */
+const away = (by = 300) => {
+  chat.drag(-by);
+  chat.frame();
+  chat.end();
+  expect(chat.following).toBe(false);
+  chat.writes = 0;
+};
+
+test('starts at the bottom and follows', () => {
+  expect(chat.read()).toMatchObject({ following: true, top: 600, gap: 0, state: { scrolledUp: false, unread: false } });
+  expect(chat.viewport.style.overflowAnchor).toBe('none');
+});
+
+test('output springs to the bottom, only ever down', () => {
+  chat.message(200);
+  chat.frame();
+  const tops = [chat.top];
+  expect(chat.gap).toBe(200);
+  while (chat.frames.length) {
+    chat.frame();
+    tops.push(chat.top);
+    expect(tops.length).toBeLessThan(200);
+  }
+  expect(tops.length).toBeGreaterThan(20);
+  expect(tops).toEqual([...tops].sort((a, b) => a - b));
+  expect(chat.read()).toMatchObject({ following: true, gap: 0 });
+});
+
+test('output jumps with reduced motion, and until the transcript first fills the viewport', () => {
+  reduced = true;
+  chat.message(200);
+  chat.frame();
+  expect(chat.gap).toBe(0);
+  chat.scroll.destroy();
+  reduced = false;
+  chat = Object.assign(chat, { text: 100, position: 0 });
+  chat.viewport.position = 0;
+  chat.start();
+  chat.message(900);
+  chat.frame();
+  expect(chat.read()).toMatchObject({ gap: 0, springs: false });
+});
+
+test('a new size corrects at once', () => {
+  for (const size of [{ pane: 480 }, { dock: 160 }, { header: 80 }, { width: 300, text: 1300 }, { pane: 700 }]) {
+    chat.change(size);
+    chat.frame();
+    expect(chat.read()).toMatchObject({ following: true, gap: 0 });
+  }
+});
+
+test('a reply that comes with a new height springs, after the height is corrected', () => {
+  // In one layout, in the frame after, and with a dock that grows.
+  chat.change({ pane: 480 });
+  chat.message(400);
+  chat.frame();
+  expect(chat.read()).toMatchObject({ gap: 400, top: 660 });
+  chat.settle();
+  expect(chat.gap).toBe(0);
+
+  chat.change({ pane: 420 });
+  chat.frame();
+  expect(chat.gap).toBe(0);
+  chat.message(400);
+  chat.frame();
+  expect(chat.gap).toBeGreaterThan(350);
+  chat.settle();
+
+  chat.change({ dock: 200 });
+  chat.message(400);
+  chat.frame();
+  expect(chat.gap).toBe(400);
+  chat.settle();
+
+  // Taller, the browser moves the chat up first, and its event comes with the text already in.
+  chat.change({ pane: 500 });
+  chat.message(400);
+  chat.frame();
+  expect(chat.gap).toBeGreaterThan(350);
+  chat.settle();
+  expect(chat.read()).toMatchObject({ following: true, gap: 0 });
+});
+
+test('a 3px scroll up leaves, and output leaves the reader there', () => {
+  chat.drag(-3);
+  chat.message(50);
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: false, top: 597 });
+  expect(chat.viewport.style.overflowAnchor).toBe('');
+  chat.writes = 0;
+  chat.message(200);
+  chat.frame();
+  expect(chat.read()).toMatchObject({ top: 597, writes: 0, state: { scrolledUp: true, unread: true } });
+});
+
+test('a scroll up during the spring leaves', () => {
+  chat.message(400);
+  for (let i = 0; i < 8; i++) chat.frame();
+  chat.drag(-3);
+  const { top } = chat;
+  chat.settle();
+  expect(chat.read()).toMatchObject({ following: false, top });
+});
+
+test('a wheel up stops the spring before its scroll comes', () => {
+  chat.message(400);
+  for (let i = 0; i < 8; i++) chat.frame();
+  chat.wheel(-60);
+  const { top } = chat;
+  chat.frame();
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: false, top });
+  // The browser gets to it only now.
+  chat.drag(-60);
+  chat.settle();
+  expect(chat.read()).toMatchObject({ following: false, top: top - 60 });
+});
+
+test('a wheel up that the browser lost scrolls after all', async () => {
+  chat.message(400);
+  for (let i = 0; i < 8; i++) chat.frame();
+  chat.wheel(-60);
+  const { top } = chat;
+  await Bun.sleep(80);
+  chat.settle();
+  expect(chat.read()).toMatchObject({ following: false, top: top - 60 });
+});
+
+test('a wheel up is not made twice', async () => {
+  for (const before of [true, false]) {
+    chat.scroll.toBottom();
+    chat.settle();
+    chat.message(400);
+    for (let i = 0; i < 8; i++) chat.frame();
+    const { top } = chat;
+    // Its scroll can come before the event or after it.
+    if (before) chat.drag(-60);
+    chat.wheel(-60);
+    if (!before) chat.drag(-60);
+    await Bun.sleep(80);
+    chat.settle();
+    expect(chat.read()).toMatchObject({ following: false, top: top - 60 });
+  }
+});
+
+test('other wheel turns leave the spring alone', () => {
+  const code = new Box(() => ({ height: 100, scroll: 300 }));
+  code.style = { overflowY: 'auto', overscrollBehaviorY: 'auto' };
+  code.position = 50;
+  const contained = new Box(() => ({ height: 100, scroll: 300 }));
+  contained.style = { overflowY: 'auto', overscrollBehaviorY: 'contain' };
+  chat.message(400);
+  for (let i = 0; i < 8; i++) chat.frame();
+  chat.wheel(60);
+  chat.wheel(-60, chat.list, true);
+  // A code block, and an answer that keeps the wheel to itself.
+  chat.wheel(-60, code);
+  chat.wheel(-60, contained);
+  expect(chat.following).toBe(true);
+  // At its top, the code block passes the wheel on.
+  code.position = 0;
+  chat.wheel(-60, code);
+  expect(chat.following).toBe(false);
+});
+
+test('a wheel up at rest waits for the scroll', () => {
+  chat.wheel(-60);
+  expect(chat.following).toBe(true);
+});
+
+test('a smaller bottom that the browser moved the chat to is no scroll up', () => {
+  // The transcript gets shorter, and text opens a gap before the scroll event.
+  chat.change({ text: 900 });
+  expect(chat.top).toBe(500);
+  chat.change({ text: 1100 });
+  chat.frame();
+  chat.settle();
+  expect(chat.read()).toMatchObject({ following: true, gap: 0 });
+  // Wider and back within a frame.
+  chat.change({ width: 600, text: 800 });
+  chat.change({ width: 400, text: 1100 });
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: true, gap: 0 });
+});
+
+test('a scroll up from a smaller bottom leaves', () => {
+  chat.change({ text: 900 });
+  chat.drag(-3);
+  chat.change({ text: 1100 });
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: false, top: 497 });
+});
+
+test('one box that shrinks as the other grows says nothing about a later scroll', () => {
+  chat.change({ text: 950, dock: 150 });
+  chat.frame();
+  chat.frame();
+  chat.drag(-35);
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: false, top: 565 });
+});
+
+test('a scroll that ends within 10px of the bottom follows, and stays where it is', () => {
+  away();
+  expect(chat.state.scrolledUp).toBe(true);
+  chat.drag(288);
+  chat.frame();
+  chat.end();
+  expect(chat.following).toBe(false);
+  chat.drag(7);
+  chat.frame();
+  expect(chat.following).toBe(false);
+  chat.end();
+  expect(chat.read()).toMatchObject({ following: true, gap: 5, state: { scrolledUp: false, unread: false } });
+  // Another resize then goes to the bottom.
+  chat.change({ pane: 480 });
+  chat.frame();
+  expect(chat.gap).toBe(0);
+});
+
+test('output before the end of the scroll to the bottom follows', () => {
+  away();
+  chat.drag(300);
+  chat.frame();
+  chat.message(200);
+  chat.frame();
+  expect(chat.following).toBe(true);
+  chat.settle();
+  expect(chat.read()).toMatchObject({ gap: 0, state: { scrolledUp: false, unread: false } });
+});
+
+test('the button scrolls smoothly, and follows at its end or once output overtakes it', () => {
+  away();
+  chat.message(50);
+  chat.frame();
+  expect(chat.state).toEqual({ scrolledUp: true, unread: true });
+  chat.scroll.toBottom();
+  expect(chat.read()).toMatchObject({ following: false, smooth: 1150, state: { scrolledUp: true, unread: false } });
+  chat.drag(200);
+  chat.frame();
+  chat.message(100);
+  chat.frame();
+  // Short of the new bottom.
+  chat.drag(150);
+  chat.frame();
+  expect(chat.gap).toBe(100);
+  chat.end();
+  expect(chat.read()).toMatchObject({ following: true, gap: 0, state: { scrolledUp: false, unread: false } });
+});
+
+test('a scroll up cancels a return', () => {
+  away();
+  chat.scroll.toBottom();
+  chat.drag(100);
+  chat.frame();
+  chat.drag(-20);
+  chat.frame();
+  chat.end();
+  chat.message(50);
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: false, top: 380, state: { scrolledUp: true, unread: true } });
+});
+
+test('the button jumps with reduced motion', () => {
+  away();
+  reduced = true;
+  chat.scroll.toBottom();
+  expect(chat.read()).toMatchObject({ following: true, gap: 0 });
+});
+
+test('a resize finishes a return at once', () => {
+  away();
+  chat.scroll.toBottom();
+  chat.drag(100);
+  chat.frame();
+  chat.change({ pane: 480 });
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: true, gap: 0 });
+});
+
+test('away, a taller pane holds the reader at the bottom without following', () => {
+  away(50);
+  // Their line would need 50px more below it.
+  chat.change({ pane: 700 });
+  chat.frame();
+  chat.end();
+  expect(chat.read()).toMatchObject({ following: false, gap: 0 });
+  chat.frame();
+  chat.message(200);
+  chat.frame();
+  const { top } = chat;
+  chat.settle();
+  expect(chat.read()).toMatchObject({ following: false, top, state: { unread: true } });
+  // Down again is the reader's.
+  chat.drag(200);
+  chat.frame();
+  chat.end();
+  expect(chat.read()).toMatchObject({ following: true, gap: 0 });
+});
+
+test('away, the line returns once a pane shrinks again', () => {
+  away(50);
+  chat.change({ pane: 700 });
+  chat.frame();
+  expect(chat.top).toBe(440);
+  chat.change({ pane: 540 });
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: false, top: 550 });
+});
+
+test('away, rewrapped text above moves the position with the line', () => {
+  away();
+  chat.change({ width: 300, text: 1300, above: 200 });
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: false, top: 500 });
+});
+
+test('away, a reply that ends shorter holds the reader', () => {
+  away(50);
+  chat.change({ text: 900 });
+  chat.frame();
+  chat.end();
+  expect(chat.read()).toMatchObject({ following: false, gap: 0 });
+});
+
+test('a commit that shortens the transcript keeps following', () => {
+  chat.scroll.beforeCommit();
+  chat.change({ header: 10 });
+  chat.scroll.afterCommit();
+  expect(chat.read()).toMatchObject({ top: 570, gap: 0 });
+  // Text before the scroll event.
+  chat.message(100);
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: true, gap: 100 });
+  chat.settle();
+  expect(chat.gap).toBe(0);
+});
+
+test('WebKit’s clamp between the removed and the new row is undone, and the rest springs', () => {
+  chat.scroll.beforeCommit();
+  chat.change({ text: 900 });
+  chat.message(150);
+  expect(chat.top).toBe(500);
+  chat.scroll.afterCommit();
+  expect(chat.read()).toMatchObject({ following: true, top: 600, gap: 50 });
+  chat.frame();
+  expect(chat.gap).toBeGreaterThan(40);
+  chat.settle();
+  expect(chat.gap).toBe(0);
+});
+
+test('a scroll up queued before a commit is the reader’s', () => {
+  chat.drag(-3);
+  chat.scroll.beforeCommit();
+  chat.change({ text: 1050 });
+  chat.scroll.afterCommit();
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: false, top: 597 });
+});
+
+/** Hides the pane as `display: none` does, and shows it again. */
+const trip = (meanwhile: () => void = () => {}) => {
+  const { pane } = chat;
+  chat.scroll.hide();
+  chat.change({ pane: 0 });
+  chat.viewport.position = 0;
+  chat.viewport.dispatchEvent(new Event('scroll'));
+  chat.end();
+  chat.frame();
+  meanwhile();
+  chat.frame();
+  chat.change({ pane });
+  chat.scroll.restore();
+};
+
+test('a hidden chat comes back as it was', () => {
+  trip(() => chat.message(100));
+  expect(chat.read()).toMatchObject({ following: true, gap: 0, state: { unread: false } });
+  away();
+  const { top } = chat;
+  trip(() => chat.message(100));
+  expect(chat.read()).toMatchObject({ following: false, top, state: { unread: true } });
+});
+
+test('hiding finishes a return, also one whose events are still queued', () => {
+  away();
+  chat.scroll.toBottom();
+  chat.drag(100);
+  chat.frame();
+  trip();
+  expect(chat.read()).toMatchObject({ following: true, gap: 0 });
+  away();
+  chat.drag(300);
+  trip();
+  expect(chat.read()).toMatchObject({ following: true, gap: 0 });
+  away();
+  chat.drag(265);
+  const { top } = chat;
+  trip();
+  expect(chat.read()).toMatchObject({ following: false, top });
+});

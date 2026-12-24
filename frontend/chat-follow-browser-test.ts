@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, webkit, type BrowserType } from 'playwright';
+import { chromium, type BrowserType } from 'playwright';
 import type { SeqEvent } from './src/generated/protocol';
-import { command, launchBrowser, poll, settled, step } from './browser-test-utils';
+import { command, engines, launchBrowser, poll, settled, step } from './browser-test-utils';
 import { atChatSize, openFollowingChat } from './chat-browser-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -67,7 +67,7 @@ async function checkFollowing(type: BrowserType) {
               height: el.scrollHeight,
               client: el.clientHeight,
               header: Number(header.getBoundingClientRect().height.toFixed(2)),
-              follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+              follow: el.hasAttribute('data-chat-following'),
             });
           };
           const onScroll = (event: Event) => event.isTrusted && event.target === el && note('scroll');
@@ -286,11 +286,13 @@ async function checkFollowing(type: BrowserType) {
           );
           await settled(page);
           const away = await place();
-          assert(!away.follow && away.top === text.top, JSON.stringify({ away, log }));
+          // Where the resize left them, or back at their own line once the text makes room for it.
+          const places = [text.top, at(log, 'reader').top];
+          assert(!away.follow && places.includes(away.top), JSON.stringify({ away, log }));
           // Later replies, a hidden pane and an inactive session leave the reader's place.
           await wait();
           await newMessages.waitFor();
-          assert.equal((await place()).top, text.top);
+          assert.equal((await place()).top, away.top);
           if (reader === 'before resize') await showChat(false);
           else await chat.evaluate((el) => (el.style.display = 'none'));
           await resume('before scroll');
@@ -299,9 +301,9 @@ async function checkFollowing(type: BrowserType) {
           await newMessages.waitFor();
           await settled(page);
           const back = await place();
-          assert(!back.follow, JSON.stringify({ back, text }));
+          assert(!back.follow, JSON.stringify({ back, away }));
           // WebKit forgets the scroll position of an element with display: none.
-          if (reader === 'before resize' || type === chromium) assert.equal(back.top, text.top);
+          if (reader === 'before resize' || type === chromium) assert.equal(back.top, away.top);
           // Until the reader returns.
           await newMessages.click();
           await following('the reader’s return');
@@ -327,7 +329,7 @@ async function checkFollowing(type: BrowserType) {
                 event,
                 top: el.scrollTop,
                 gap: el.scrollHeight - el.clientHeight - el.scrollTop,
-                follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+                follow: el.hasAttribute('data-chat-following'),
               });
             const click = async (target: HTMLElement) => {
               target.click();
@@ -525,7 +527,7 @@ async function checkFollowing(type: BrowserType) {
               height: el.scrollHeight,
               client: el.clientHeight,
               header: Number(header.getBoundingClientRect().height.toFixed(2)),
-              follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+              follow: el.hasAttribute('data-chat-following'),
             });
           // Before the chat's own listeners, which are on the scroller.
           const onScroll = (event: Event) => event.isTrusted && event.target === el && note('scroll');
@@ -658,7 +660,7 @@ async function checkFollowing(type: BrowserType) {
                   stream('Words before the scroll event. '.repeat(3));
                 }
                 await new Promise(requestAnimationFrame);
-                if (!el.hasAttribute('data-astryx-scroll-anchoring')) away++;
+                if (!el.hasAttribute('data-chat-following')) away++;
               }
               return { clamps, away };
             },
@@ -669,7 +671,7 @@ async function checkFollowing(type: BrowserType) {
           await laterReplies('after the stream', []);
         });
 
-        // ChatLayout jumps to the text as it's laid out. The width changes before that scroll's event.
+        // The chat jumps to the text as it's laid out. The width changes before that scroll's event.
         if (reduced) {
           await check('a width change right after a jump keeps following', async () => {
             await chat.evaluate((el) => (el.style.width = '300px'));
@@ -708,7 +710,7 @@ async function checkFollowing(type: BrowserType) {
             await laterReplies('after the jump', []);
           });
         } else {
-          // The spring moves on after the scroll listeners run, so ChatLayout knows a later position than the button.
+          // The spring moves on in the frame callbacks after the scroll event.
           await check('a clamp within the spring’s last step keeps following', async () => {
             await chat.evaluate((el) => (el.style.width = '300px'));
             await atBottom('before the spring');
@@ -784,4 +786,4 @@ async function checkFollowing(type: BrowserType) {
   }
 }
 
-for (const type of [chromium, webkit]) await checkFollowing(type);
+for (const type of engines) await checkFollowing(type);

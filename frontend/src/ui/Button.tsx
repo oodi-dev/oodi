@@ -54,7 +54,8 @@ interface BaseProps extends Omit<ComponentProps<'button'>, 'title'>, Look {
   shortcut?: string;
 }
 
-function BaseButton({
+/** For the components in here whose content is neither a label nor an icon alone. */
+export function BaseButton({
   variant,
   size = 'md',
   square = false,

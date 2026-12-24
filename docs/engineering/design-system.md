@@ -184,6 +184,8 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Code`, `CodeBlock` | A command or value in a sentence, and code, output, or a diff of its own |
 | `CopyButton` | Copies text, and shows how that went |
 | `ScrollArea` | Content that scrolls, also by keyboard |
+| `MessageList` | The messages of a chat, as a `log` for screen readers |
+| `JumpToLatest` | The button above a chat's composer that goes back to the newest message |
 | `LoadingText` | A loading or connection state in words |
 | `Thumbnail` | A small preview of an image, with a button that removes it |
 | `FormSection` | A titled part of a long form, with an icon and a rail in a category color |
@@ -344,7 +346,11 @@ rows that open or hold controls are 44px high, and so is a header that sorts.
 
 **Scroll areas** need a `label`. They are a tab stop only while there is
 something to scroll to. Their `ref` is the element that scrolls. Give them a box
-with `className`, and the content its padding. The chat has a scroller of its own.
+with `className`, and the content its padding. The chat has a [scroller of its own](chat.md#following-live-replies).
+
+**Chats.** Each message in a `MessageList` is an `article` with a name. Set `busy`
+while one is written, so that screen readers read it once it is complete. Keep
+`JumpToLatest` mounted and give it `visible`, as it reserves its place.
 
 **Metadata lists** put the values below their labels where the list, not the
 window, is narrower than 28rem. So their container needs a width of its own. The heading goes before the list, as for `List`.

@@ -18,6 +18,7 @@ import { __unstable__loadDesignSystem as loadDesignSystem } from 'tailwindcss';
  * Astryx. Add a screen when its migration lands.
  */
 export const MIGRATED: string[] = [
+  'components/ChatScroller.tsx',
   'components/tasks/AddReviewDialog.tsx',
   'components/tasks/DependencyPicker.tsx',
   'components/tasks/NewDialog.tsx',
