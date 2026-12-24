@@ -48,6 +48,8 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
+    // Prebundle fixture dependencies so importing a fixture after sign-in won't trigger a reload.
+    entries: ['index.html', 'gallery.html', 'test-fixtures/**/*.tsx'],
     exclude: ['@wterm/ghostty'],
   },
   build: {
