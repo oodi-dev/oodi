@@ -1469,7 +1469,7 @@ try {
     assert(box.top >= area.top && box.bottom <= area.bottom + 1, `${what}: the agent spans ${box.top}-${box.bottom}px, outside the area's ${area.top}-${area.bottom}px`);
   };
   await showTask(1, chatAgent);
-  await page.locator(`[data-task-agent="${chatAgent}"]`).getByRole('textbox', { name: 'Message' }).waitFor();
+  await page.locator(`[data-task-agent="${chatAgent}"]`).getByRole('combobox', { name: 'Message' }).waitFor();
   const chatGeometry = await agentGeometry(chatAgent);
   checkFills(chatGeometry, 'chat');
   const { messages, box: chatBox } = chatGeometry;
@@ -1513,7 +1513,7 @@ try {
     assert(hit, `${what}: the composer is covered: ${JSON.stringify(geometry)}`);
     assert(messages! >= 40, `${what}: the chat's messages get ${messages}px`);
   };
-  const composer = page.locator(`[data-task-agent="${chatAgent}"]`).getByRole('textbox', { name: 'Message' });
+  const composer = page.locator(`[data-task-agent="${chatAgent}"]`).getByRole('combobox', { name: 'Message' });
   await composer.tap();
   assert(await composer.evaluate((input) => input === document.activeElement), 'the composer has focus');
   await keyboardSteps([600, 550, 500, 450]);

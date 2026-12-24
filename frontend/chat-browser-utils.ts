@@ -114,7 +114,7 @@ export async function checkChatSizes(chat: Locator, buttons: string[]) {
 }
 
 /** Signs `page` in and opens a Claude chat that follows a 60-line reply. */
-export async function openFollowingChat(page: Page, url: string, token: string) {
+export async function openFollowingChat(page: Page, url: string, token: string, { cwd }: { cwd?: string } = {}) {
   // While set, the host's events wait here for the test to deliver.
   const gate: { held: SeqEvent[] | null } = { held: null };
   const sockets: string[] = [];
@@ -134,16 +134,13 @@ export async function openFollowingChat(page: Page, url: string, token: string) 
     return [...useStore.getState().terminals.keys()][0] as string;
   });
   const created = await page.request.post(`${url}/api/chats`, {
-    data: { pane_id: shell, window: true, agent: 'claude' },
+    data: { pane_id: shell, window: true, agent: 'claude', cwd },
   });
   assert(created.ok(), await created.text());
   const { pane_id: pane } = (await created.json()) as { pane_id: string };
   const chat = page.locator(`[data-chat-pane="${pane}"]`);
   const scroller = chat.locator('[data-chat-scroller]');
-  // A phone's is a plain text box.
-  const input = chat
-    .getByRole('combobox', { name: 'Message', exact: true })
-    .or(chat.getByRole('textbox', { name: 'Message', exact: true }));
+  const input = chat.getByRole('combobox', { name: 'Message', exact: true });
   const ready = chat.locator('[data-chat-header]').getByText('Ready', { exact: true });
   const newMessages = chat.getByRole('button', { name: 'New messages', exact: true });
   const terminal = await page.locator(`[data-pane-id="${pane}"] [data-pane-terminal]`).elementHandle();

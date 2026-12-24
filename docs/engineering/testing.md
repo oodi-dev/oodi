@@ -284,6 +284,11 @@ part in a dark WebKit, unless `OODI_TEST_ENGINE` or `OODI_TEST_SCHEME` choose
 others. On a phone `chat-follow-browser-test.ts` runs without reduced motion
 only, unless `OODI_TEST_DEVICE` is set.
 
+`chat-composer-browser-test.ts` covers the message box: suggestions, its height,
+sent messages, and dictation over a fake `SpeechRecognition`. It runs in the
+same engines, devices, and schemes. Read the draft with `inputValue()`, as a
+`<textarea>` has no text content.
+
 What Playwright's browsers can't show:
 
 - Mobile WebKit has neither a wheel nor swipes, so tests set `scrollTop` there.
@@ -294,6 +299,8 @@ What Playwright's browsers can't show:
 - WebKit on a Mac skips buttons with Tab, so use `tabKey`. A click doesn't focus
   them either.
 - WebKit's `innerText` leaves out text that is scrolled out of view.
+- WebKit undoes all edits in a text box at once. Only Chromium shows what one
+  undo takes back.
 - The planner's split needs a wide window, so `chat-resize-browser-test.ts` is
   desktop only. `chat-scroll-browser-test.ts` turns a phone on its side.
 

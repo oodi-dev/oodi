@@ -806,6 +806,32 @@ try {
       await focused(opener);
     }
   });
+  await step('a composer: suggestions, sent texts, and focus', async () => {
+    await show('Composer');
+    const message = main.getByRole('combobox', { name: 'Message', exact: true });
+    await message.focus();
+    await page.keyboard.type('@c');
+    const files = body.getByRole('listbox', { name: 'Files' });
+    await files.waitFor();
+    await checkNames(files, 'files');
+    await checkContrast(files, 'files');
+    assert(await files.evaluate((el) => el.scrollWidth <= el.clientWidth), 'long names are cut off');
+    await page.keyboard.press('Enter');
+    assert.equal(await message.inputValue(), '@docs/engineering/chat.md ');
+    await page.keyboard.press('Enter');
+    assert.equal(await message.inputValue(), '');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await message.inputValue(), '@docs/engineering/chat.md ');
+    // A press beside the text focuses it.
+    await message.blur();
+    const box = main.locator('[data-composer]').first();
+    const { height } = (await box.boundingBox())!;
+    await box.click({ position: { x: 8, y: height - 8 } });
+    await focused(message);
+    const off = main.getByRole('combobox', { name: 'Draft, disabled' });
+    await off.focus();
+    await focused(off);
+  });
   await step('options: a press runs one, but not a disabled one', async () => {
     await show('ListRow');
     const option = (name: RegExp) => main.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name });

@@ -343,11 +343,9 @@ export function paneEditor(s: AppStore, paneId: string | null | undefined): Edit
 /** Whether this tab shows the pane's chat over it. */
 export const chatOver = (s: AppStore, paneId: string | null | undefined) => paneSurface(s, paneId) === 'chat';
 
-/** The chat's message input over the pane: an editable field, or a phone's textarea. */
-export const chatInput = (paneId: string) => {
-  const pane = `[data-chat-pane="${CSS.escape(paneId)}"]`;
-  return document.querySelector(`${pane} [contenteditable="true"], ${pane} textarea`);
-};
+/** The chat's message input over the pane. */
+export const chatInput = (paneId: string) =>
+  document.querySelector(`[data-chat-pane="${CSS.escape(paneId)}"] [data-chat-input] textarea`);
 
 /** Whether this tab shows the native editor over the pane. */
 export const nativeEditorOver = (s: AppStore, paneId: string | null | undefined) => paneSurface(s, paneId) === 'native';

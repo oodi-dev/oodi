@@ -155,7 +155,7 @@ function sendPrefixToTaskAgent(target: EventTarget | null, p: ParsedKey, send: (
   if (!surface || !paneId) return false;
   // The terminal under a chat is its host's, so it never gets the prefix.
   if (surface.querySelector('[data-chat-pane]')) {
-    const input = surface.querySelector('[data-chat-pane] [contenteditable="true"], [data-chat-pane] textarea');
+    const input = surface.querySelector('[data-chat-input] textarea');
     if (input) forwardPrefix(input, p);
     return true;
   }

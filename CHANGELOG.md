@@ -10,6 +10,14 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- A chat's message box is now a plain text box on every device. On phones it
+  grows with the text up to ten lines and suggests commands for `/` and files
+  for `@`, as on desktops, and its buttons are 44px tall. In a short pane, a
+  long draft leaves half of the space to the chat
+  ([T445](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A445-chat-textarea-dictation)).
+- Chat dictation shows what it hears below the text and types it at the caret.
+  It no longer plays sounds or capitalizes, and it says why it couldn't start
+  ([T445](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A445-chat-textarea-dictation)).
 - The command palette and Go to match the rest. On phones their results are at
   least 44px tall
   ([#667](https://github.com/oodi-dev/oodi/pull/667)).
@@ -42,6 +50,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- A chat message keeps its text and images if it can't be sent while oodi
+  reconnects
+  ([T445](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A445-chat-textarea-dictation)).
 - In the command palette and Go to, a mouse at rest no longer takes the highlight
   from the best match as results change under it
   ([#667](https://github.com/oodi-dev/oodi/pull/667)).

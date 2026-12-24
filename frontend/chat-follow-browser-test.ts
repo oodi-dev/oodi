@@ -477,10 +477,9 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
           const details = JSON.stringify(resized);
           console.log(`  ${details}`);
           const { before, narrow, scrolls } = resized;
-          // A phone's composer doesn't grow with the draft, so the bottom does drop.
-          assert((phone || narrow.top === before.top) && narrow.box < before.box, details);
+          assert(narrow.top === before.top && narrow.box < before.box, details);
           // WebKit's own layout passes move the chat and back.
-          if (type === chromium && !phone) assert.equal(scrolls, 0, details);
+          if (type === chromium) assert.equal(scrolls, 0, details);
           await atBottom('after the resize');
           // Less than the header's fold.
           await wheel(-35);
