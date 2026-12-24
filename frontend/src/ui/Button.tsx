@@ -22,14 +22,17 @@ const button = cva(
         /** Over content, such as a terminal. */
         floating: 'bg-popover text-primary shadow-md',
       },
-      size: { sm: 'min-h-control-sm', md: 'min-h-control-md', lg: 'min-h-control-lg' },
+      /** `xs` is only for a button on something small, such as a thumbnail. */
+      size: { xs: 'min-h-5', sm: 'min-h-control-sm', md: 'min-h-control-md', lg: 'min-h-control-lg' },
       square: { true: '', false: '' },
       disabled: { true: 'opacity-50' },
     },
     compoundVariants: [
+      { square: false, size: 'xs', className: 'px-1' },
       { square: false, size: 'sm', className: 'px-2' },
       { square: false, size: 'md', className: 'px-3' },
       { square: false, size: 'lg', className: 'px-4' },
+      { square: true, size: 'xs', className: "min-w-5 [&_svg:not([class*='size-'])]:size-3" },
       { square: true, size: 'sm', className: 'min-w-control-sm' },
       { square: true, size: 'md', className: 'min-w-control-md' },
       { square: true, size: 'lg', className: 'min-w-control-lg' },

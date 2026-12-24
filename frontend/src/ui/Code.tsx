@@ -1,0 +1,128 @@
+import { memo, useMemo, type ComponentProps } from 'react';
+import { Light as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { buildSyntaxStyle, syntaxLanguage } from '../lib/syntax';
+import { cn } from './cn';
+import { CopyButton } from './CopyButton';
+import { ScrollArea } from './ScrollArea';
+import { Text } from './Text';
+
+/** A command, key, or value in a sentence. An identifier alone is `Text` with `mono`. */
+export function Code({ className, ...props }: ComponentProps<'code'>) {
+  return (
+    <code
+      className={cn('btm-mono rounded-sm bg-neutral box-decoration-clone px-1 wrap-anywhere', className)}
+      {...props}
+    />
+  );
+}
+
+/** `lib/syntax.ts` decides what gets which color. These tokens of the same palette also read on every surface. */
+const SYNTAX = {
+  ...buildSyntaxStyle({
+    background: 'var(--color-background-body)',
+    foreground: 'var(--color-text-primary)',
+    brightBlack: 'var(--color-text-gray)',
+    red: 'var(--color-text-red)',
+    brightRed: 'var(--color-text-orange)',
+    yellow: 'var(--color-text-yellow)',
+    green: 'var(--color-text-green)',
+    cyan: 'var(--color-text-cyan)',
+    blue: 'var(--color-text-blue)',
+    magenta: 'var(--color-text-pink)',
+    brightMagenta: 'var(--color-text-purple)',
+  }),
+  // The block's own.
+  hljs: {},
+};
+
+/** Longer code stays plain, as highlighting it would block the page. */
+const MAX_HIGHLIGHTED = 100_000;
+
+const LINES = { '+': 'bg-green-subtle text-green-vivid', '-': 'bg-red-subtle text-red-vivid', ' ': '' };
+
+/** Each line starts with `+`, `-`, or a space. */
+function Diff({ code }: { code: string }) {
+  return code.split('\n').map((line, index) => {
+    const look = LINES[line[0] as keyof typeof LINES] ?? '';
+    return (
+      <span key={index} className={cn('-mx-3 block px-3', look)}>
+        {/* Keeps the height of an empty line. */}
+        {line || '\u200b'}
+      </span>
+    );
+  });
+}
+
+const Highlighted = memo(function Highlighted({ code, language }: { code: string; language: string }) {
+  return (
+    <SyntaxHighlighter language={language} style={SYNTAX} PreTag="span" CodeTag="span" codeTagProps={{}}>
+      {code}
+    </SyntaxHighlighter>
+  );
+});
+
+export interface CodeBlockProps extends Omit<ComponentProps<'div'>, 'title' | 'children'> {
+  code: string;
+  /** A fence's name or a file's extension. Without a known one, the code is plain. */
+  language?: string;
+  /** In a line above the code: its file, or its language. */
+  title?: string;
+  /** What it is, for screen readers, if there is no title: `Output`. */
+  label?: string;
+  /** Tints lines that start with `+` and `-`. It has no syntax colors. */
+  diff?: boolean;
+  /** Wraps long lines instead of scrolling to them. */
+  wrap?: boolean;
+  /** Shows a button that copies the code. */
+  copy?: boolean;
+  /** `sm` is for details, such as a tool call's. */
+  size?: 'sm' | 'md';
+}
+
+/** Code or output. It scrolls inside a height such as `max-h-80`. */
+export function CodeBlock({
+  code: given,
+  language,
+  title,
+  label = title ?? 'Code',
+  diff = false,
+  wrap = false,
+  copy = true,
+  size = 'md',
+  className,
+  ...props
+}: CodeBlockProps) {
+  const code = useMemo(() => given.replace(/\n$/, ''), [given]);
+  const known = language ? syntaxLanguage(language) : 'plaintext';
+  const isPlain = known === 'plaintext' || code.length > MAX_HIGHLIGHTED;
+  const button = copy && <CopyButton text={code} label={title ? `Copy ${title}` : 'Copy code'} size="sm" />;
+  return (
+    <div
+      className={cn('flex min-w-0 flex-col overflow-hidden rounded-md border border-border bg-body', className)}
+      {...props}
+    >
+      {title !== undefined && (
+        <div className="flex shrink-0 items-center gap-2 border-b border-border py-0.5 ps-3 pe-1">
+          <Text variant="supporting" mono lines={1} className="flex-1">
+            {title}
+          </Text>
+          {button}
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1">
+        <ScrollArea label={label} axis={wrap ? 'y' : 'both'} className="min-w-0 flex-1">
+          <pre
+            className={cn(
+              'px-3 py-2 text-primary',
+              size === 'sm' ? 'btm-mono type-supporting' : 'type-code',
+              wrap ? 'wrap-anywhere whitespace-pre-wrap' : 'whitespace-pre',
+            )}
+          >
+            <code>{diff ? <Diff code={code} /> : isPlain ? code : <Highlighted code={code} language={known} />}</code>
+          </pre>
+        </ScrollArea>
+        {title === undefined && button && <div className="shrink-0 p-1">{button}</div>}
+      </div>
+    </div>
+  );
+}

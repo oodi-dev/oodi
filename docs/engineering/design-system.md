@@ -12,6 +12,7 @@ which to use where. The look is described in [Frontend](frontend.md).
 | `src/ui/theme.css` | The tokens as Tailwind utilities, text roles, and `on-selected` |
 | `src/ui/cn.ts` | `cn`, which joins class names |
 | `src/ui/keys.ts` | Reads key names such as `ctrl+p` and `C-p`, for key caps and tooltips |
+| `src/ui/time.ts` | Relative times and dates, for `Timestamp` |
 | `src/ui/layers.ts`, `src/ui/popup.tsx` | What dialogs and popups [share](#popups-and-layers) |
 | `src/ui/*.tsx` | The [components](#components) |
 | `src/lib/astryx-theme.ts` | The same tokens as an Astryx theme, and Astryx's component overrides |
@@ -165,8 +166,20 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `SegmentedControl` | One of two to four options with short labels, all in view |
 | `Tabs`, `TabList`, `Tab`, `TabPanel` | Views in one place |
 | `Banner` | A message in the page about what is around it |
-| `Card` | A box around things that belong together |
+| `Card` | A box around things that belong together. With `onClick`, one of several to open or select |
 | `Link` | A link in or beside text |
+| `Token` | A short fact in a toolbar or beside a name: a mode, a scope, a branch, a state with its dot |
+| `Table` and its parts | Rows with the same columns |
+| `MetadataList`, `MetadataItem` | Facts about one thing, as names and values |
+| `EmptyState` | What a list or page shows without content |
+| `Breadcrumbs`, `Breadcrumb` | Where the user is, with links, buttons, or menus to the steps above |
+| `Timestamp` | A relative time that keeps up with the clock, or a date |
+| `Avatar` | A person's photo or initials |
+| `Code`, `CodeBlock` | A command or value in a sentence, and code, output, or a diff of its own |
+| `CopyButton` | Copies text, and shows how that went |
+| `ScrollArea` | Content that scrolls, also by keyboard |
+| `LoadingText` | A loading or connection state in words |
+| `Thumbnail` | A small preview of an image, with a button that removes it |
 | `FormSection` | A titled part of a long form, with an icon and a rail in a category color |
 
 **Identifiers.** `mono` text takes the terminal's font and weight in the regular
@@ -180,6 +193,7 @@ buttons over content such as a terminal.
 - `loading` is for a button whose own request runs. It keeps its width, focus,
   and name, and ignores presses. `disabled` is for other reasons, including a
   request another button sent.
+- `size="xs"` is only for a button on something small, such as a thumbnail.
 - Neither sets the native `disabled` attribute, only `aria-disabled`. So a button
   that becomes disabled doesn't drop the focus, and its `tooltip` can say why.
   Playwright's `isDisabled` knows both.
@@ -249,6 +263,51 @@ text where there is no room.
 
 **Links.** `to` is a page of oodi and `href` another site, which opens in a new
 tab and says so. Links are underlined on hover, and always in a `Banner`.
+
+**Tokens and badges.** A `Badge` is a pill for what the user should notice, and
+for counts. A `Token` is a square label for a fact. Its colors are categories, as
+in a forge's states, and amber (`yellow`) is still only for what needs the user.
+It can be a link (`to`, `href`) or have `onRemove`, not both.
+
+**Cards** with `onClick` take a `label`, and `selected` sets `aria-current`. A
+press on a control inside is that control's. The focus ring is outside, so don't
+clip the card, only what is in it.
+
+**Tables** never scroll by themselves. Put one in a `ScrollArea`, with
+`axis="x"` in a page and `both` in a panel, where `TableHeader` can be `sticky`.
+Each column says how it gets its width, in its `TableHead` and its cells:
+
+- `wrap`, the default, shares the width and wraps.
+- `fit` is as wide as its content, for numbers and states.
+- `truncate` shares the width and cuts text off, down to 6rem. Then the table
+  stops shrinking, and the area scrolls. Strings show in full on hover; other
+  content needs `Text` with `lines`.
+
+`align="end"` is for numbers. `onSort` makes a column's name a button, and
+`sorted` sets `aria-sort` on the one column that the table is sorted by. A row
+takes `selected`, or `selected="inactive"` while the keyboard is in another
+part of the screen. The cell that names its row is a `header`.
+
+**Scroll areas** need a `label`. They are a tab stop only while there is
+something to scroll to. Their `ref` is the element that scrolls. Give them a box
+with `className`, and the content its padding. The chat has a scroller of its own.
+
+**Metadata lists** put the values below their labels where the list, not the
+window, is narrower than 28rem. The heading goes before the list, as for `List`.
+
+**Times** are in seconds, as the server sends them. `auto` is for the past: it is
+relative for a week, then the date and time. `relative` is for what is still to
+come, such as an expiry. Hovering shows the time in full.
+
+**Code.** `CodeBlock` takes its colors from `lib/syntax.ts`, as file previews do,
+but from the tokens of the same palette, so that they read on it. Limit its height
+with `max-h-*`. `title` is its file or language; without one, pass a `label` such
+as `Output`. With `diff`, lines that start with `+` and `-` are tinted, without
+syntax colors. An identifier in text is `Text` with `mono`, not `Code`.
+
+**Loading.** Use `LoadingText` where there are words: `sm` in toolbars, `md` in a
+page, and `lg`, with the spinner above, for a pane or dialog that loads as a
+whole. `Spinner` with a `label` is for places without room for them.
 
 **Tooltips** don't show on touchscreens. Use an `InfoTip`, or text in the page,
 for what users need there. `Text` with `lines`, button labels, and a `ListRow`'s
@@ -348,7 +407,7 @@ triggers take ours through `render`.
   drop it, when Astryx goes.
 - Astryx also supplies the CSS reset, `data-theme` on the root (Tailwind's
   `dark:` uses it), its syntax colors, and its slow durations. oodi has no
-  tokens for the last two, as nothing of its own uses them.
+  tokens for the last two: `CodeBlock` uses the hues' text colors.
 - `lib/stateShapes.tsx` and `KeyHint.tsx` draw the state dots and key caps for
   Astryx. They share the shapes' names and the key parsing with `src/ui/`.
 - `.btm-focus-ring` in `index.css` draws the outline without an offset, for
