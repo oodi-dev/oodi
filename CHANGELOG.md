@@ -54,6 +54,9 @@ actions, saved state, and API types can change in any release.
 - Enter or Escape that ends an input method's conversion no longer steps through or
   closes the editor's Find and scrollback search, or leaves the browser's address bar
   ([#666](https://github.com/oodi-dev/oodi/pull/666)).
+- **Close epic** no longer counts the last consent to cancel tasks for a moment when
+  its confirmation opens again
+  ([#666](https://github.com/oodi-dev/oodi/pull/666)).
 - In the command palette and Go to, a mouse at rest no longer takes the highlight
   from the best match as results change under it
   ([#667](https://github.com/oodi-dev/oodi/pull/667)).

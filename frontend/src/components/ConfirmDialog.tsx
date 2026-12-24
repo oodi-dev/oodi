@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { RunningProgram } from '../generated/protocol';
 import { confirmKeys } from '../lib/confirmKeys';
 import type { ConfirmSpec } from '../lib/pageKeys';
@@ -50,7 +50,8 @@ export function ConfirmDialog({
       setFound(null);
     };
   }, [isOpen, title]);
-  useEffect(() => {
+  // Before it shows: the last consent must not count for a moment.
+  useLayoutEffect(() => {
     if (isOpen) setOn(false);
   }, [isOpen, title]);
   return (
