@@ -362,9 +362,7 @@ try {
       });
     const expectSelected = async (id: number, title: string) => {
       assert.equal(new URL(page.url()).pathname, `${list}/${id}`);
-      // Wide, the location bar names an epic rather than its detail.
-      const named = [await detail.innerText(), ...(await page.locator('[data-location-bar] nav').allInnerTexts())];
-      assert(named.join('\n').includes(title), `${title} detail`);
+      assert((await detail.innerText()).includes(title), `${title} detail`);
     };
     const filterList = async () => {
       await press('/');

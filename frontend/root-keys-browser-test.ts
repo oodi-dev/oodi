@@ -232,7 +232,7 @@ try {
     assert.equal(await path(), '/tasks');
     const filter = page.locator('[data-page-filter] input');
     await filter.focus();
-    const noMenu = page.locator('[data-btm-toast]', { hasText: 'No location menu here' });
+    const noMenu = page.locator('[data-btm-toast]', { hasText: 'No session menu here' });
     await prefixKey('Backspace');
     assert.equal(await path(), '/tasks');
     assert.equal(await noMenu.count(), 0);
@@ -287,7 +287,7 @@ try {
     await pageKeys.locator('[data-key-group="shared"] li', { hasText: 'Command palette' }).waitFor();
     // The page and window toggle is under Navigation, not Other.
     const sharedNavigation = pageKeys.locator('[data-key-group="shared"] [data-key-section="Navigation"]');
-    await sharedNavigation.getByText('Location menu for last step', { exact: true }).waitFor();
+    await sharedNavigation.getByText('Open session menu', { exact: true }).waitFor();
     await sharedNavigation
       .locator('li', { hasText: 'Toggle last page and window' })
       .locator('kbd', { hasText: /^a$/ })

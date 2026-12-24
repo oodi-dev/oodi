@@ -7,7 +7,7 @@ import type { SessionSnapshot } from './src/generated/protocol';
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
 assert(token, 'OODI_AUTH_TOKEN is required');
-writeConfig('[keys]\npage-sessions = "F2"\n');
+writeConfig('session-sort = "alphabetical"\n[keys]\npage-sessions = "F2"\n');
 
 const browser = await launchBrowser();
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -26,15 +26,16 @@ const go = async (path: string) => {
 };
 const sessionLink = (nav: Locator) => nav.locator('a[data-nav-page="sessions"]');
 const nav = page.locator('nav.btm-side-nav');
-const trigger = (p: Page) => p.locator('[data-location-crumb^="session:"] button');
+const trigger = (p: Page) => p.locator('[data-session-menu]');
 const terminal = (p: Page) => p.locator('[aria-label="Terminal"]:focus');
 const menuItem = (p: Page, name: string) => p.getByRole('menuitem', { name, exact: true });
 const openAction = async (p: Page, action: string, method: 'click' | 'tap' | 'keyboard') => {
   if (method === 'keyboard') {
     await trigger(p).press('Enter');
-    await p.locator('[role="menu"]:focus-within').waitFor();
+    await poll(() => p.getByRole('textbox', { name: 'Filter sessions' }).evaluate((el) => el === document.activeElement));
+    await p.keyboard.press('ArrowDown');
     await p.keyboard.press('End');
-    for (let i = ['Kill', 'Rename', 'New session', 'All sessions…'].indexOf(action); i > 0; i--)
+    for (let i = ['Kill', 'Rename', 'New session'].indexOf(action); i > 0; i--)
       await p.keyboard.press('ArrowUp');
     assert(await menuItem(p, action).evaluate((el) => el === document.activeElement));
     await p.keyboard.press('Enter');
@@ -209,31 +210,78 @@ try {
     await page.keyboard.press('Escape');
     await go(original);
   });
-  await step('All sessions keeps the current one in twelve and starts Go to with s and a space', async () => {
-    for (let i = 1; i <= 13; i++) await command(page, { type: 'create_session', name: 'test' + i });
-    await go('/s/test13');
+  await step('all sessions scroll, filter immediately and open by keyboard', async () => {
+    for (let i = 1; i <= 25; i++) await command(page, { type: 'create_session', name: 'test' + i });
+    await go('/s/test9');
     await terminal(page).waitFor();
-    await trigger(page).click();
+    const current = page.url();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('>');
     const rows = page.getByRole('menuitemradio');
-    await rows.first().waitFor();
-    assert.equal(await rows.count(), 12);
-    assert.match(await page.getByRole('menuitemradio', { checked: true }).innerText(), /test13/);
+    const filter = page.getByRole('textbox', { name: 'Filter sessions' });
+    await filter.waitFor();
+    const focused = () => filter.evaluate((el) => el === document.activeElement);
+    await poll(focused);
+    assert.equal(await rows.count(), (await sessions()).length);
+    const checked = page.getByRole('menuitemradio', { checked: true });
+    assert.match(await checked.innerText(), /test9/);
+    const menu = page.getByRole('menu');
+    const group = menu.getByRole('group', { name: 'Sessions' });
+    assert(await group.evaluate((el) => el.scrollHeight > el.clientHeight));
+    const inView = (item: Locator) => item.evaluate((el) => {
+      const bounds = el.closest('[role="group"], [role="menu"]')!.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return box.top >= bounds.top && box.bottom <= bounds.bottom;
+    });
+    assert(await inView(checked), 'current session is visible on open');
+    for (const name of ['New session', 'Rename', 'Kill']) {
+      assert(await inView(menu.getByRole('menuitem', { name, exact: true })), name);
+    }
+    await page.setViewportSize({ width: 1280, height: 350 });
+    await settled(page);
+    await poll(() => inView(checked), { message: 'the shorter menu hid the current session' });
+    assert(await focused());
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.keyboard.press('Enter');
+    await menu.waitFor({ state: 'hidden' });
+    await settled(page);
+    assert.equal(page.url(), current);
+    await trigger(page).click();
+    await poll(focused);
+    await page.keyboard.press('ArrowDown');
+    assert(await checked.evaluate((el) => el === document.activeElement));
+    await page.keyboard.press('ArrowUp');
+    const previous = menu.getByRole('menuitemradio', { name: /^test8\b/ });
+    assert(await previous.evaluate((el) => el === document.activeElement));
+    await command(page, { type: 'kill_session', id: (await named('test8'))!.id });
+    await previous.waitFor({ state: 'hidden' });
+    await poll(focused, { message: 'removing the focused session lost menu focus' });
+    await page.keyboard.press('ArrowDown');
+    assert(await checked.evaluate((el) => el === document.activeElement));
+    await page.keyboard.press('End');
+    assert(await menuItem(page, 'Kill').evaluate((el) => el === document.activeElement));
+    await page.keyboard.press('Tab');
+    assert(await focused());
+    await page.keyboard.type('TEST2');
+    assert.equal(await rows.count(), 7);
+    await page.keyboard.press('ArrowDown');
+    assert(await rows.first().evaluate((el) => el === document.activeElement));
+    await page.keyboard.press('End');
+    assert(await menuItem(page, 'Kill').evaluate((el) => el === document.activeElement));
     await page.keyboard.press('Escape');
-    await openAction(page, 'All sessions…', 'keyboard');
-    const dialog = page.getByRole('dialog', { name: 'Go to', exact: true });
-    const input = dialog.getByRole('combobox');
-    await input.waitFor();
-    assert.equal(await input.inputValue(), 's ');
-    await dialog.locator('[data-go-to-row^="session:"]').nth(12).waitFor();
-    await input.fill('s test12');
-    await dialog.locator(`[data-go-to-row="session:${(await named('test12'))!.id}"]`).click();
+    await menu.waitFor({ state: 'hidden' });
+    await poll(() => trigger(page).evaluate((el) => el === document.activeElement));
+    await trigger(page).press('Enter');
+    await poll(focused);
+    assert.equal(await filter.inputValue(), '');
+    await filter.fill('absent');
+    await menu.getByText('No matching sessions').waitFor();
+    await page.keyboard.press('Enter');
+    assert(await focused());
+    await filter.fill('test12');
+    assert.equal(await rows.count(), 1);
+    await page.keyboard.press('Enter');
     await page.waitForURL(/\/s\/test12\/w\//);
-    await terminal(page).waitFor();
-    await nav.getByRole('button', { name: 'Go to', exact: true }).click();
-    await input.waitFor();
-    assert.equal(await input.inputValue(), '');
-    await page.keyboard.press('Escape');
-    await dialog.waitFor({ state: 'detached' });
     await terminal(page).waitFor();
   });
   for (const method of ['keyboard', 'tap'] as const) {
@@ -242,13 +290,12 @@ try {
         hasTouch: true, viewport: { width: 1024, height: 768 }, storageState: await context.storageState(),
       });
       if (p !== page) await p.goto(url + original);
-      for (const action of ['New session', 'Rename', 'Kill', 'All sessions…']) {
+      for (const action of ['New session', 'Rename', 'Kill']) {
         await openAction(p, action, method);
         const dialog = p.getByRole(action === 'Kill' ? 'alertdialog' : 'dialog', {
-          name: action === 'Kill' ? /^Kill session/ : action === 'Rename' ? 'Rename session' : action === 'New session' ? action : 'Go to',
+          name: action === 'Kill' ? /^Kill session/ : action === 'Rename' ? 'Rename session' : action,
         });
         await dialog.waitFor();
-        if (action === 'All sessions…') assert.equal(await dialog.getByRole('combobox').inputValue(), 's ');
         await p.keyboard.press('Escape');
         await dialog.waitFor({ state: 'hidden' });
       }

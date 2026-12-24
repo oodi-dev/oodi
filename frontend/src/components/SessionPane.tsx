@@ -25,6 +25,7 @@ import { ClientMessage } from '../protocol/messages';
 import { forgeKey, recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { recordWindowMruVisit } from '../state/windowMru';
+import { sessionMenuOpen } from '../lib/location';
 import { useWindowAttended } from '../lib/windowAttention';
 import { NARROW_QUERY, PHONE_QUERY } from '../lib/touch';
 import { DIVIDER_TOUCH_TARGET } from '../hooks/useSidebarResize';
@@ -177,7 +178,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
       send({ type: 'acknowledge_pane', pane_id: focusId });
     }
     // A visible chat acknowledges the pane but keeps keyboard focus.
-    if (chatOverFocused) return;
+    if (chatOverFocused || sessionMenuOpen()) return;
     registryRef.current.get(focusId)?.focus();
     if (dialogClosed) {
       const id = window.setTimeout(() => registryRef.current.get(focusId)?.focus(), 0);
