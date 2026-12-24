@@ -109,11 +109,13 @@ export function streamingMarkdown(text: string) {
   if (fence || /^\s*(`{3,}|~{3,})/.test(line)) return text;
   const previous = lines[last - 1] ?? '';
   const header = (row: string) => /(?:^|\s)\|(?!\|)/.test(row) && !row.includes('`');
+  // A header without a leading pipe has already shown its first cell.
+  const firstCell = (row: string) => row.slice(0, row.indexOf('|'));
   if (header(previous) && !lines[last - 2]?.includes('|') && /^[ |:\t-]*$/.test(line)) {
     const columns = cells(line);
     if (columns.length !== cells(previous).length || !columns.every((cell) => /^:?-+:?$/.test(cell.trim())))
-      return prefix.slice(0, -previous.length - 1);
-  } else if (header(line) && !previous.includes('|')) return prefix;
+      return prefix.slice(0, -previous.length - 1) + firstCell(previous);
+  } else if (header(line) && !previous.includes('|')) return prefix + firstCell(line);
 
   // A bare dash would turn the previous paragraph into a setext heading.
   if (/^\s*(?:-+|=+|[+*]|\d+[.)])\s*$/.test(line)) return prefix;

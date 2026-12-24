@@ -98,6 +98,15 @@ test('partial links and tables wait for a destination and a separator', () => {
   expect(render(streamingMarkdown(link))).toContain('href="https://example.com"');
 });
 
+test('a possible table separator never erases the text before the first pipe', () => {
+  const start = 'Summary\n\nThe two choices are **before** and after ';
+  for (const tail of ['|', '| Timing', '| Timing\n', '| Timing\n--', '| Timing\n-- |']) {
+    expect(streamingMarkdown(start + tail)).toBe(start);
+  }
+  const prose = start + '| Timing\nNext paragraph';
+  expect(streamingMarkdown(prose)).toBe(prose);
+});
+
 test('code keeps literal Markdown while streaming', () => {
   for (const text of ['a || b', 'Run `a | b`', 'Inline `[label]`']) expect(streamingMarkdown(text)).toBe(text);
   for (const line of ['-', 'a **b', '[unfinished', '| only |', '1.']) {
