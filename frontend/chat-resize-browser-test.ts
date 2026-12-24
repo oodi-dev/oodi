@@ -568,16 +568,26 @@ async function checkVisibleResize(
       await latestShown('in the pane');
       for (const height of [560, 480, 400, 330, 600, 420]) {
         const focused = await page.evaluateHandle(() => document.activeElement);
-        // By the first paint at the new size.
-        const painted = await chat.evaluate(async (root, height) => {
+        // Measure after the app's observer on each layout. A timer can catch the
+        // plan expanding after paint, before the next layout's observers run.
+        const gaps = await chat.evaluateHandle((root, height) => {
           const el = root.querySelector('[data-chat-scroller]')!;
+          const samples: number[] = [];
+          const observer = new ResizeObserver(() => {
+            samples.push(el.scrollHeight - el.clientHeight - el.scrollTop);
+          });
+          observer.observe(el);
           root.style.height = `${height}px`;
-          await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
-          return el.scrollHeight - el.clientHeight - el.scrollTop;
+          return () => {
+            observer.disconnect();
+            return samples;
+          };
         }, height);
-        assert(painted < 1, `${painted}px left at the first ${height}px frame`);
         await settled(page);
         await latestShown(`at ${height}px`);
+        const painted = await gaps.evaluate((read) => read());
+        assert(painted.length > 0, `no layout at ${height}px`);
+        for (const gap of painted) assert(gap < 1, `${gap}px left at ${height}px`);
         assert(await focused.evaluate((el) => el === document.activeElement), 'the focus stays');
       }
       await reply('Output in the shorter pane.');

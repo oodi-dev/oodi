@@ -19,6 +19,7 @@ import {
   step,
   teamMembers,
   testBinary,
+  waitForAsync,
 } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -106,14 +107,19 @@ try {
 
     const made = await run(token, 'split-window', '-t', pane);
     assert.equal(made.code, 0, made.out);
-    const owner = await bob.evaluate(async (id) => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      type Session = { windows: { panes: { id: string; owner?: string }[] }[] };
-      return (useStore.getState().allSessions as Session[])
-        .flatMap((s) => s.windows.flatMap((w) => w.panes))
-        .find((p) => p.id === id)?.owner;
-    }, made.out.trim());
-    assert.equal(owner, bobId);
+    // The CLI reply can beat the state broadcast to Bob's tab.
+    const split = await waitForAsync(
+      bob,
+      async (id) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        type Session = { windows: { panes: { id: string; owner?: string }[] }[] };
+        return (useStore.getState().allSessions as Session[])
+          .flatMap((s) => s.windows.flatMap((w) => w.panes))
+          .find((p) => p.id === id);
+      },
+      made.out.trim(),
+    );
+    assert.equal(split?.owner, bobId);
   });
 
   await step("commands run in the server's environment, not the laptop's", async () => {

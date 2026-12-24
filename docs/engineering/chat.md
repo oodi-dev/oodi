@@ -344,7 +344,10 @@ as its report would end the step the user stopped.
 
 The server tells the host its pane's step (`ServerToHost::TaskStep`) after the
 welcome, whenever it changes, and before a command, so a follow-up's prompt
-comes after its step's number. It is `None` in ordinary chats and once the
+comes after its step's number. `chat_prompt` holds the manager write lock
+from queuing the command through recording a successful launch. Otherwise
+the socket's `tell_step` can read the previous step before the runner
+assigns the pane to the new one. The number is `None` in ordinary chats and once the
 step has reported. The host forgets it when the link drops, as the step may
 end meanwhile, and asks until the server names it again.
 

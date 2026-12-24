@@ -1827,12 +1827,13 @@ try {
   await api(`/api/panes/${pickPane}/input`, {
     method: 'POST',
     body: JSON.stringify({
-      text: `clear; "$OODI_BIN" popup sh -c 'echo popup-ready; od -An -c; read x'; echo "rc=$?"`,
+      text: `clear; "$OODI_BIN" popup -T 'Key bar' sh -c 'echo popup-ready; od -An -c; read x'; echo "rc=$?"`,
       keys: ['Enter'],
     }),
   });
   const popup = page.locator('[data-popup]');
-  await popup.getByText('popup-ready').waitFor();
+  await popup.locator('[data-pane-terminal]').getByText('popup-ready').waitFor();
+  await page.waitForFunction(() => document.activeElement?.closest('[data-popup] [data-pane-terminal]'));
   const popupBox = (await page.locator('dialog[open]').boundingBox())!;
   assert.equal(Math.round(popupBox.width), page.viewportSize()!.width, 'the popup fills the screen');
   const popupKeys = (name: string) => popup.getByRole('button', { name, exact: true });
