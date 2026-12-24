@@ -1,4 +1,4 @@
-import { recentRows } from './src/lib/recent';
+import { recentPlaces, recentRows, type RecentItem } from './src/lib/recent';
 import { windowCrumbs } from './src/lib/location';
 import { describe, expect, test } from 'bun:test';
 import { createLadder, type LadderState } from './src/lib/ladder';
@@ -110,7 +110,7 @@ const state: LadderState = {
 
 const ladder = createLadder(state);
 const data: GoToData = { ...state, sessions: state.allSessions, memberNames: new Map([['u-bob', 'Bob']]) };
-const list = (query: string, scope: GoToScope = null, recent = [] as { kind: 'task' | 'epic'; id: number }[]) =>
+const list = (query: string, scope: GoToScope = null, recent: RecentItem[] = []) =>
   goToList(ladder, data, recent, scope, query);
 const ids = (query: string, scope: GoToScope = null) => list(query, scope).results.map((r) => r.entry.id);
 
@@ -247,9 +247,6 @@ describe('results', () => {
     const places = tree.children({ kind: 'window', id: 'w' }).map((s) => s.place);
     const titles = ['', '', 'Demo', 'client', ''];
     expect(places.map(({ id }) => windowCrumbs(tree, String(id)).at(-1)?.title)).toEqual(titles);
-    expect(recentRows(places, tree, snapshot).map((row) => row.context)).toEqual(
-      ['demo', 'demo', 'demo · Demo', 'demo · client', 'demo'],
-    );
     const { results } = goToList(tree, snapshot, [], null, 'p demo:ui.2');
     expect(results.map(({ entry }) => entry.path)).toEqual(titles);
     expect(results[1].entry.kindLabel).toBe(':ui.2.1');
@@ -277,10 +274,10 @@ describe('results', () => {
     const sessions = [session('s', 'alpha', endings.map((end) => win(end, prefix + end, [pane(end)])))];
     const tree = createLadder({ ...state, allSessions: sessions });
     const snapshot = { ...data, sessions };
-    const places = endings.map((id) => ({ kind: 'pane' as const, id }));
+    const places = endings.map((id) => ({ kind: 'window' as const, id }));
     const recent = recentRows(places, tree, snapshot);
     const { results } = goToList(tree, snapshot, places, null, '');
-    const expected = ['dashboard.0', 'preview.0', 'staging.0', 'reports.0'];
+    const expected = ['dashboard', 'preview', 'staging', 'reports'];
     expect(recent.map((row) => row.title.slice(row.sharedPrefix?.length))).toEqual(expected);
     expect(results.map((row) => row.entry.title.slice(row.sharedPrefix?.length))).toEqual(expected);
   });
@@ -300,13 +297,17 @@ describe('results', () => {
   });
 
   test('an empty query lists Recent', () => {
-    const recent = list('', null, [
+    const recent = list('', null, recentPlaces([
+      { kind: 'session', id: 's-sandbox' },
+      { kind: 'pane', id: 'p-nav0' },
+      { kind: 'window', id: 'w-nav' },
       { kind: 'task', id: 212 },
       { kind: 'task', id: 999 },
       { kind: 'epic', id: 38 },
-    ]);
+    ], ladder, state.workspaces));
     expect(recent.heading).toBe('Recent');
-    expect(recent.results.map((r) => r.entry.id)).toEqual(['task:212', 'epic:38']);
+    expect(recent.results.map((r) => r.entry.id)).toEqual(['window:w-nav', 'task:212', 'epic:38']);
+    expect(recent.results[0].entry).toMatchObject({ title: 'sandbox:nav-demo', kindLabel: null });
     expect(list('').results).toEqual([]);
   });
 });

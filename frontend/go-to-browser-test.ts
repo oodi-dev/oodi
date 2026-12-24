@@ -158,6 +158,9 @@ try {
     await openGoTo();
     await poll(async () => (await rows())[0] === alphaWindow, { message: 'the window shown is not recent' });
     await expectSelected(alphaWindow);
+    const windowRow = dialog.locator(`[data-go-to-row="${alphaWindow}"]`);
+    assert.equal(await windowRow.locator('[data-go-to-title]').textContent(), `alpha:${shown.windows[shown.active_window].name}`);
+    assert.equal(await windowRow.locator('[data-go-to-kind]').count(), 0);
     assert.equal(await context(), 'all kinds');
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });

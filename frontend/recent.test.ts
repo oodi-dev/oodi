@@ -1,19 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { createLadder, type LadderState, type Place } from './src/lib/ladder';
 import {
-  currentPlaces,
+  currentPlace,
+  type RecentItem,
   navPlaces,
-  openedSession,
-  openedSessionShows,
   recentPlaces,
   recentRows,
-  recentWindowName,
   visitedPlace,
-  visitRecorder,
   withCurrent,
   RECENT_SHOWN,
-  SETTLE_MS,
-  type Shown,
 } from './src/lib/recent';
 import { placeOfPath, type GoToData } from './src/lib/goTo';
 import type { EpicView, Layout, SessionSnapshot, TaskView, Workspace } from './src/generated/protocol';
@@ -98,41 +93,42 @@ describe('visits', () => {
     expect(visitedPlace(ladder, { kind: 'window', id: 'w-264' })).toEqual({ kind: 'task', id: 264 });
     expect(visitedPlace(ladder, { kind: 'window', id: 'w-planner' })).toEqual({ kind: 'workspace', id: 280 });
     expect(visitedPlace(ladder, { kind: 'window', id: 'w-dev' })).toEqual({ kind: 'window', id: 'w-dev' });
-    expect(visitedPlace(ladder, { kind: 'pane', id: 'p-264-shell' })).toEqual({ kind: 'pane', id: 'p-264-shell' });
+    expect(visitedPlace(ladder, { kind: 'pane', id: 'p-264-shell' })).toEqual({ kind: 'task', id: 264 });
+    expect(visitedPlace(ladder, { kind: 'pane', id: 'p-plan' })).toEqual({ kind: 'workspace', id: 280 });
+    expect(visitedPlace(ladder, { kind: 'pane', id: 'p-dev0' })).toEqual({ kind: 'window', id: 'w-dev' });
+    expect(visitedPlace(ladder, { kind: 'session', id: 's-api' })).toBeNull();
+    expect(visitedPlace(ladder, { kind: 'workspace', id: 281 })).toEqual({ kind: 'workspace', id: 281 });
     expect(visitedPlace(ladder, { kind: 'window', id: 'w-gone' })).toBeNull();
   });
 
-  test('a URL is its page’s place, or its window’s with its active pane first and its session last', () => {
-    expect(currentPlaces(ladder, '/tasks/264', state.allSessions)).toEqual({
-      candidates: [{ kind: 'task', id: 264 }],
-      here: { kind: 'task', id: 264 },
-    });
-    expect(currentPlaces(ladder, '/sessions/acme-api', state.allSessions).here).toBeNull();
-    // A task's window: the task, or its session if opened as such.
-    expect(currentPlaces(ladder, '/s/oodi/w/task-264', state.allSessions).candidates).toEqual([
-      { kind: 'pane', id: 'p-264' },
-      { kind: 'task', id: 264 },
-      { kind: 'session', id: 's-oodi' },
-    ]);
-    expect(currentPlaces(ladder, '/s/acme-api/w/dev', state.allSessions).candidates).toEqual([
-      { kind: 'pane', id: 'p-dev1' },
-      { kind: 'window', id: 'w-dev' },
-      { kind: 'session', id: 's-api' },
-    ]);
-    expect(currentPlaces(ladder, '/usage', state.allSessions)).toEqual({ candidates: [], here: null });
+  test('the current place follows the window or page, including a session’s active window', () => {
+    const at = (path: string) => currentPlace(ladder, path, state.allSessions);
+    expect(at('/tasks/264')).toEqual({ kind: 'task', id: 264 });
+    expect(at('/s/oodi/w/task-264')).toEqual({ kind: 'task', id: 264 });
+    expect(at('/s/acme-api')).toEqual({ kind: 'window', id: 'w-dev' });
+    expect(at('/s/acme-api/w/dev')).toEqual({ kind: 'window', id: 'w-dev' });
+    expect(at('/s/acme-api/w/gone')).toBeNull();
+    expect(at('/usage')).toBeNull();
   });
 
   test('malformed escapes name nothing; escaped names resolve', () => {
     expect(placeOfPath('/s/acme-api/w/%', state.allSessions)).toBeNull();
     expect(placeOfPath('/s/%E0%A4%A/w/dev', state.allSessions)).toBeNull();
     expect(placeOfPath('/s/a%20b/w/x%2Fy', state.allSessions)).toEqual({ kind: 'window', id: 'w-esc' });
-    expect(currentPlaces(ladder, '/s/acme-api/w/%', state.allSessions).here).toBeNull();
+    expect(currentPlace(ladder, '/s/acme-api/w/%', state.allSessions)).toBeNull();
   });
 });
 
 describe('list', () => {
   test('drops gone and cleaned-up places and lists a window recorded before its task once', () => {
     const items: Place[] = [
+      { kind: 'session', id: 's-api' },
+      { kind: 'pane', id: 'p-dev1' },
+      { kind: 'pane', id: 'p-264' },
+      { kind: 'pane', id: 'p-plan' },
+      { kind: 'window', id: 'w-dev' },
+      { kind: 'pane', id: 'p-dev0' },
+      { kind: 'workspace', id: 280 },
       { kind: 'task', id: 999 },
       { kind: 'window', id: 'w-264' },
       { kind: 'workspace', id: 282 },
@@ -141,27 +137,18 @@ describe('list', () => {
       { kind: 'session', id: 's-api' },
     ];
     expect(recentPlaces(items, ladder, state.workspaces)).toEqual([
+      { kind: 'window', id: 'w-dev' },
       { kind: 'task', id: 264 },
-      { kind: 'session', id: 's-api' },
+      { kind: 'workspace', id: 280 },
     ]);
   });
 
-  test('the nav selects the most recent of the window’s place, its pane, and its session, and keeps it among 7', () => {
-    const task264: Place = { kind: 'task', id: 264 };
-    const shell: Place = { kind: 'pane', id: 'p-264-shell' };
-    const current = currentPlaces(ladder, '/s/oodi/w/task-264', state.allSessions);
-    expect(navPlaces([task264, shell], current).selected).toEqual(task264);
-    // The window's active pane, focused since.
-    const focused: Place = { kind: 'pane', id: 'p-264' };
-    expect(navPlaces([focused, task264], current).selected).toEqual(focused);
-    // A session opened as such stands for its plain window, until the window is visited.
-    const dev = currentPlaces(ladder, '/s/acme-api/w/dev', state.allSessions);
-    const api: Place = { kind: 'session', id: 's-api' };
-    const devWindow: Place = { kind: 'window', id: 'w-dev' };
-    expect(navPlaces([api, devWindow], dev).selected).toEqual(api);
-    expect(navPlaces([devWindow, api], dev).selected).toEqual(devWindow);
+  test('the nav keeps the current place selected among seven', () => {
+    const task264: RecentItem = { kind: 'task', id: 264 };
+    const current = currentPlace(ladder, '/s/oodi/w/task-264', state.allSessions);
+    expect(navPlaces([task264], current)).toEqual({ places: [task264], selected: task264 });
     // Never recorded: listed first.
-    const fillers: Place[] = Array.from({ length: 10 }, (_, i) => ({ kind: 'epic', id: 100 + i }));
+    const fillers: RecentItem[] = Array.from({ length: 10 }, (_, i) => ({ kind: 'epic', id: 100 + i }));
     const listed = navPlaces(fillers, current);
     expect(listed.places).toHaveLength(RECENT_SHOWN);
     expect(listed.places[0]).toEqual(task264);
@@ -174,129 +161,31 @@ describe('list', () => {
     const late = navPlaces([...fillers, task264], current);
     expect(late.places).toHaveLength(RECENT_SHOWN);
     expect(late.places[RECENT_SHOWN - 1]).toEqual(task264);
-    expect(navPlaces(fillers, { candidates: [], here: null }).selected).toBeNull();
-  });
-});
-
-describe('opened sessions', () => {
-  test('only the window a session opened stands for it, once', () => {
-    openedSession('s-api', 'w-dev');
-    // Another window of it, picked directly, is itself.
-    expect(openedSessionShows('w-long')).toBe(false);
-    expect(openedSessionShows('w-dev')).toBe(false);
-    openedSession('s-api', 'w-dev');
-    expect(openedSessionShows('w-dev')).toBe(true);
-    expect(openedSessionShows('w-dev')).toBe(false);
-    openedSession('s-api', null);
-    expect(openedSessionShows(null)).toBe(false);
-  });
-});
-
-describe('recorder', () => {
-  const setup = (exists = (_id: string) => true) => {
-    let now = 0;
-    const pending = new Map<number, { at: number; run: () => void }>();
-    let next = 0;
-    const recorded: Place[] = [];
-    const recorder = visitRecorder((place) => recorded.push(place), exists, {
-      set: (run, ms) => {
-        pending.set(++next, { at: now + ms, run });
-        return next;
-      },
-      clear: (id) => pending.delete(id as number),
-    });
-    const advance = (ms: number) => {
-      now += ms;
-      for (const [id, timer] of [...pending].sort((a, b) => a[1].at - b[1].at))
-        if (timer.at <= now) {
-          pending.delete(id);
-          timer.run();
-        }
-    };
-    return { recorder, recorded, advance };
-  };
-  const win = (id: string, pane: string, visible = true): Shown => ({
-    visit: { kind: 'window', id },
-    window: id,
-    pane,
-    visible,
-  });
-
-  test('a place counts once it has stayed; a pane once focused in the window shown', () => {
-    const { recorder, recorded, advance } = setup();
-    recorder.update(win('a', 'a0'));
-    advance(SETTLE_MS - 1);
-    // Passed through.
-    recorder.update(win('b', 'b0'));
-    advance(SETTLE_MS);
-    expect(recorded).toEqual([{ kind: 'window', id: 'b' }]);
-    recorder.update(win('b', 'b1'));
-    advance(SETTLE_MS);
-    expect(recorded[recorded.length - 1]).toEqual({ kind: 'pane', id: 'b1' });
-    // Arriving on a window's last pane is the window alone.
-    recorder.update(win('a', 'a1'));
-    advance(SETTLE_MS);
-    expect(recorded[recorded.length - 1]).toEqual({ kind: 'window', id: 'a' });
-    expect(recorded).toHaveLength(3);
-  });
-
-  test('a pane its focus fell to, as the one it left closed, isn’t a visit', () => {
-    const { recorder, recorded, advance } = setup((id) => id !== 'a1');
-    recorder.update(win('a', 'a1'));
-    advance(SETTLE_MS);
-    recorder.update(win('a', 'a0'));
-    advance(SETTLE_MS);
-    expect(recorded).toEqual([{ kind: 'window', id: 'a' }]);
-  });
-
-  test('a hidden tab records nothing, cancels what’s pending, and records its place on return', () => {
-    const { recorder, recorded, advance } = setup();
-    recorder.update(win('a', 'a0'));
-    advance(SETTLE_MS);
-    // Hidden while a pane's focus is pending.
-    recorder.update(win('a', 'a1'));
-    recorder.update(win('a', 'a1', false));
-    advance(SETTLE_MS);
-    // Another client switches the window, and its pane, while hidden.
-    recorder.update(win('b', 'b0', false));
-    recorder.update(win('b', 'b1', false));
-    advance(SETTLE_MS * 3);
-    expect(recorded).toEqual([{ kind: 'window', id: 'a' }]);
-    // Shown again: its place, not the pane focused while hidden.
-    recorder.update(win('b', 'b1'));
-    advance(SETTLE_MS);
-    expect(recorded).toEqual([
-      { kind: 'window', id: 'a' },
-      { kind: 'window', id: 'b' },
-    ]);
-    recorder.dispose();
+    expect(navPlaces(fillers, null).selected).toBeNull();
   });
 });
 
 describe('rows', () => {
-  test('shared prefixes compare window names without pane numbers', () => {
+  test('shared prefixes keep distinct window endings', () => {
     const sessions = [session('s', 'project', [
       win('w1', 'project.1-dashboard', [pane('p1')]),
       win('w2', 'project.1-reports', [pane('p2')]),
     ])];
     const ladder = createLadder({ ...state, allSessions: sessions });
-    const places: Place[] = [{ kind: 'window', id: 'w1' }, { kind: 'pane', id: 'p1' }, { kind: 'pane', id: 'p2' }];
+    const places: RecentItem[] = [{ kind: 'window', id: 'w1' }, { kind: 'window', id: 'w2' }];
     const rows = recentRows(places, ladder, { ...data, sessions });
-    expect(rows.map(recentWindowName)).toEqual([':project.1-dashboard', ':project.1-dashboard', ':project.1-reports']);
-    expect(rows.map((row) => row.sharedPrefix)).toEqual(Array(3).fill(':project.1-'));
-    expect(recentRows(places.slice(0, 2), ladder, { ...data, sessions }).every((row) => !row.sharedPrefix)).toBe(true);
+    expect(rows.map((row) => row.title)).toEqual(['project:project.1-dashboard', 'project:project.1-reports']);
+    expect(rows.map((row) => row.sharedPrefix)).toEqual(Array(2).fill('project:project.1-'));
+    expect(recentRows(places.slice(0, 1), ladder, { ...data, sessions })[0].sharedPrefix).toBeUndefined();
   });
 
-  test('window and pane names lead their session context', () => {
+  test('windows have one session:window label alongside numbered places', () => {
     const rows = recentRows(
       [
         { kind: 'epic', id: 38 },
         { kind: 'task', id: 264 },
         { kind: 'workspace', id: 280 },
-        { kind: 'session', id: 's-api' },
         { kind: 'window', id: 'w-dev' },
-        { kind: 'pane', id: 'p-dev1' },
-        { kind: 'pane', id: 'p-264' },
       ],
       ladder,
       data,
@@ -305,20 +194,13 @@ describe('rows', () => {
       ['E38', 'Revamp UI navigation', false],
       ['T264', 'Unified navigation frame', false],
       ['W280', 'epic-38-planner', false],
-      [null, 'acme-api', true],
-      [null, ':dev', true],
-      [null, ':dev.1', true],
-      [null, ':task-264.0', true],
+      [null, 'acme-api:dev', true],
     ]);
     // Names end with the state, if any: amber's needs you included, though no dot shows it.
     expect(rows[0].name).toBe('E38 Revamp UI navigation, Needs you');
     expect(rows[1].name).toMatch(/^T264 Unified navigation frame, \S/);
-    expect(rows[3].name).toBe('acme-api session');
-    expect(rows.slice(4).map((row) => row.context)).toEqual(['acme-api', 'acme-api · claude', 'oodi · claude']);
-    expect(rows[4].name).toBe(':dev acme-api');
-    expect(rows[6].state?.shape).toBe('working');
+    expect(rows[3].name).toBe('acme-api:dev');
+    expect(rows[3].route).toBe('/s/acme-api/w/dev');
     expect(recentRows([{ kind: 'task', id: 266 }], ladder, data)[0].name).toBe('T266 Go to, Needs you');
-    // A pane's route is its window's.
-    expect(rows[5].route).toBe('/s/acme-api/w/dev');
   });
 });
