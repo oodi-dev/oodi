@@ -32,7 +32,7 @@ export interface BadgeProps extends ComponentProps<'span'>, VariantProps<typeof 
  */
 export function Badge({ variant, icon, className, children, ...props }: BadgeProps) {
   return (
-    <span className={cn(badge({ variant }), className)} {...props}>
+    <span data-badge={variant ?? 'neutral'} className={cn(badge({ variant }), className)} {...props}>
       {icon}
       <span className="truncate">{children}</span>
     </span>

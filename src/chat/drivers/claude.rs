@@ -6,7 +6,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde_json::{json, Value};
 
-use super::{headline, report_context, text_of, Driver, Options, Out, Permissions};
+use super::{
+    headline, report_context, text_of, Driver, Options, Out, Permissions, StartError, Startup,
+};
 use crate::chat::event::{
     Answer, BackgroundKind, BackgroundTask, ChatEvent, ContextUsage, Delivery, FileEdit,
     HostCommand, Location, ModeInfo, OptionKind, PermissionOption, PlanEntry, PlanStatus,
@@ -83,6 +85,9 @@ pub struct Claude {
     /// A `rate_limit_event` refused this turn, and when its limit resets
     /// (Unix seconds), if it said.
     rate_limited: Option<Option<u64>>,
+    /// `initialize` answered, or a turn ran.
+    ready: bool,
+    failed: Option<StartError>,
     /// The clock a limit's text resolves against; fixed in tests.
     now: fn() -> jiff::Timestamp,
 }
@@ -127,6 +132,8 @@ impl Claude {
             applied_model: None,
             context: None,
             rate_limited: None,
+            ready: false,
+            failed: None,
             now: jiff::Timestamp::now,
             context_model: None,
             windows: HashMap::new(),
@@ -1003,6 +1010,7 @@ impl Driver for Claude {
             && matches!(message["subtype"].as_str(), Some("init" | "status")))
         {
             self.owed_until = None;
+            self.ready = true;
         }
         match message["type"].as_str() {
             Some("stream_event") => self.on_stream(&message["event"], out),
@@ -1038,6 +1046,9 @@ impl Driver for Claude {
                     self.on_settings(response, asked, out);
                 } else if response["subtype"] == "error" {
                     let error = response["error"].as_str().unwrap_or("request failed");
+                    if id == "oodi-init" {
+                        self.failed = Some(format!("Claude refused to start: {error}").into());
+                    }
                     out.event(ChatEvent::Error {
                         message: error.into(),
                     });
@@ -1048,6 +1059,7 @@ impl Driver for Claude {
                         .unwrap_or(requested);
                     self.show_mode(&mode, out);
                 } else if response["request_id"] == "oodi-init" {
+                    self.ready = true;
                     let reply = &response["response"];
                     self.info.commands = reply["commands"]
                         .as_array()
@@ -1170,6 +1182,14 @@ impl Driver for Claude {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn startup(&self) -> Startup {
+        match &self.failed {
+            Some(error) => Startup::Failed(error.clone()),
+            None if self.ready => Startup::Ready,
+            None => Startup::Starting,
         }
     }
 

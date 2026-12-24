@@ -18,7 +18,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Layout, LayoutContent, LayoutFooter, HStack, VStack, Section } from '@astryxdesign/core/Layout';
-import { SegmentedField } from './FormFields';
+import { SegmentedControl } from '../ui/SegmentedControl';
 import { InfoDialog } from './InfoDialog';
 import { ConfigErrorDialog } from './ConfigErrorBanner';
 import { useStore } from '../state/store';
@@ -423,9 +423,9 @@ export function Overlay({ sessionId, send, config }: Props) {
                   onKeyDown={keepEnter}
                 />
                 {canSandbox && (
-                  <SegmentedField
+                  <SegmentedControl
                     label="Runs on"
-                    labelTooltip="The sandbox is a shared Ubuntu VM in Multipass that sees only the directory you mount."
+                    tip="The sandbox is a shared Ubuntu VM in Multipass that sees only the directory you mount."
                     value={sandbox.enabled ? 'multipass' : 'local'}
                     options={[
                       { value: 'local', label: 'This machine' },

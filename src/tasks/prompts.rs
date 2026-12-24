@@ -1,7 +1,7 @@
 //! What agents are told at each step. They end every step with
 //! `oodi task report`, which is how the runner knows a step is done.
 
-use super::{task_ref, trimmed, Placed, Questions, Reviser, Step, StepKind};
+use super::{task_ref, trimmed, Placed, Questions, Reviser, Step, StepKind, Task};
 pub use crate::epics::context::Context;
 use crate::forge::Forge;
 
@@ -42,8 +42,11 @@ fn header(task: &Placed, role: &str, epic: &Context) -> String {
         text.push_str(&task.body);
         text.push('\n');
     }
-    if task.outcome == super::Outcome::Report && matches!(role, "planner" | "plan reviewer") {
-        text.push_str("\nThe deliverable is a Markdown report. Worktree changes are discarded. Don't commit, push, or open a pull request.\n");
+    if task.outcome.is_report() && matches!(role, "planner" | "plan reviewer") {
+        text.push_str(&format!(
+            "\nThe deliverable is a Markdown report. {} Don't commit, push, or open a pull request.\n",
+            leftovers(task)
+        ));
     }
     if let Some(block) = &epic.block {
         text.push('\n');
@@ -229,7 +232,7 @@ pub fn launch(task: &Placed, step: &Step, mut context: Context, mut reports: Str
 
 /// The prompt that starts `step`'s agent, with `epic`'s block.
 fn start(task: &Placed, step: &Step, epic: &Context) -> String {
-    if task.outcome == super::Outcome::Report && !step.kind.plans() {
+    if task.outcome.is_report() && !step.kind.plans() {
         let role = if step.kind == StepKind::Review {
             "report reviewer"
         } else {
@@ -276,7 +279,7 @@ fn start(task: &Placed, step: &Step, epic: &Context) -> String {
 /// What a follow-up step sends the implementer (or planner), with the
 /// epic's context or its changes.
 pub fn follow_up(task: &Placed, step: &Step, epic: &Context) -> String {
-    if task.outcome == super::Outcome::Report && !step.kind.plans() {
+    if task.outcome.is_report() && !step.kind.plans() {
         return with_epic(epic, research(task, step));
     }
     if step.adopted {
@@ -429,6 +432,18 @@ When you're finished, report how you resolved the conflicts:\n\n{done}\n\n{TAIL}
     )
 }
 
+/// What becomes of changes in a report task's worktree. oodi doesn't discard
+/// any by itself, so leftovers would keep it from accepting the report.
+fn leftovers(task: &Task) -> &'static str {
+    if task.outcome == super::Outcome::AUTO_REPORT {
+        "oodi accepts the report by itself only if the worktree is clean: before you report, remove \
+the files you made there and stop the programs you started. If the user should keep any, leave them \
+and say so in the report."
+    } else {
+        "Worktree changes are discarded."
+    }
+}
+
 fn research(task: &Placed, step: &Step) -> String {
     let instruction = match step.kind {
         StepKind::Implement => "Investigate the task and write a self-contained Markdown report. Support conclusions with evidence and explain uncertainties.",
@@ -438,7 +453,7 @@ fn research(task: &Placed, step: &Step) -> String {
         StepKind::Fix => "Check the reviewer's findings, resolve questions, and revise the report where warranted.",
         _ => unreachable!("report task step"),
     };
-    let mut text = format!("Task {} delivers a Markdown report. Worktree changes are discarded. Don't commit, push, or open a pull request.\n\n{instruction}\n\n", task_ref(task.id));
+    let mut text = format!("Task {} delivers a Markdown report. {} Don't commit, push, or open a pull request.\n\n{instruction}\n\n", task_ref(task.id), leftovers(task));
     if step.kind == StepKind::Implement {
         if let Some(plan) = plan_block(task) {
             text.push_str(&format!("Follow this plan:\n{plan}\n\n"));
@@ -565,7 +580,7 @@ fn plan(task: &Placed, step: &Step, epic: &Context) -> String {
         }
         None => String::new(),
     };
-    let research = task.outcome == super::Outcome::Report;
+    let research = task.outcome.is_report();
     let scope = if research {
         format!("Plan the investigation. Work out {RESEARCH_CRITERIA}.")
     } else {
@@ -594,7 +609,7 @@ fn plan_review(task: &Placed, step: &Step, epic: &Context) -> String {
     let mut text = header(task, "plan reviewer", epic);
     text.push('\n');
     text.push_str(&place(task, step));
-    let scope = if task.outcome == super::Outcome::Report {
+    let scope = if task.outcome.is_report() {
         format!("Review the research plan independently against the task. Check that it explains {RESEARCH_CRITERIA}.")
     } else {
         format!("A planner planned the task; nothing is implemented yet. Review its plan carefully and \
@@ -901,7 +916,7 @@ mod tests {
     #[test]
     fn report_reminders_request_the_complete_text_only_for_deliveries() {
         let mut task = task(Fixer::Reviewer);
-        task.outcome = Outcome::Report;
+        task.outcome = Outcome::REPORT;
         task.reviewer_questions = Questions::Decide;
         task.implementer_questions = Questions::Decide;
         for kind in [
@@ -933,11 +948,20 @@ mod tests {
     #[test]
     fn report_reviewers_revise_or_pass_on_findings() {
         let mut task = task(Fixer::Reviewer);
-        task.task.outcome = Outcome::Report;
+        task.task.outcome = Outcome::REPORT;
         let mut research = Step::new(StepKind::Implement, None, task.implementer.clone());
         let text = start(&task, &research);
         assert!(text.contains("whole Markdown report") && text.contains("changes are discarded"));
         assert!(!text.contains("git branch -m"));
+        // oodi doesn't discard changes by itself.
+        task.task.outcome = Outcome::AUTO_REPORT;
+        let plan = Step::new(StepKind::Plan, None, task.implementer.clone());
+        for step in [&research, &plan] {
+            let text = start(&task, step);
+            assert!(text.contains("only if the worktree is clean"), "{text}");
+            assert!(!text.contains("are discarded"), "{text}");
+        }
+        task.task.outcome = Outcome::REPORT;
         research.report = Some(Report {
             kind: ReportKind::Done,
             summary: "    example\n\n# Research".into(),
@@ -966,7 +990,7 @@ mod tests {
             })
             .into();
         let mut source = super::super::tests::task(1, Phase::Canceled);
-        source.outcome = Outcome::Report;
+        source.outcome = Outcome::REPORT;
         let mut research = Step::new(StepKind::Implement, None, source.implementer.clone());
         research.report = Some(Report {
             kind: ReportKind::Done,
@@ -1288,7 +1312,7 @@ mod tests {
     #[test]
     fn research_plans_cover_evidence_and_handoff() {
         let mut task = planned(Some(Reviser::Planner), false);
-        task.outcome = Outcome::Report;
+        task.outcome = Outcome::REPORT;
         let plan = &task.steps[0];
         let text = start(&task, plan);
         assert!(text.contains("researcher") && text.contains("complete and self-contained"));

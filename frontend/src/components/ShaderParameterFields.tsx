@@ -1,15 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Button } from '@astryxdesign/core/Button';
-import { InfoTip } from '@astryxdesign/core/InfoTip';
-import { InputGroup, InputGroupText } from '@astryxdesign/core/InputGroup';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { NumberInput } from '@astryxdesign/core/NumberInput';
-import { Selector } from '@astryxdesign/core/Selector';
-import { Slider } from '@astryxdesign/core/Slider';
-import { Switch } from '@astryxdesign/core/Switch';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { TextArea } from '@astryxdesign/core/TextArea';
 import type { ShaderValue } from '../generated/protocol';
 import { randomizeShaderParams } from '../lib/wallpaperRandomize';
 import {
@@ -19,7 +8,15 @@ import {
   type WallpaperParameter,
   type WallpaperShader,
 } from '../lib/wallpaperCatalog';
-import { ColorSwatch } from './ColorSwatch';
+import { ColorSwatch } from '../ui/ColorSwatch';
+import { Button } from '../ui/Button';
+import { TextInput, TextArea } from '../ui/Field';
+import { InfoTip } from '../ui/InfoTip';
+import { NumberInput } from '../ui/NumberInput';
+import { Selector } from '../ui/Selector';
+import { Slider } from '../ui/Slider';
+import { Switch } from '../ui/Switch';
+import { Text } from '../ui/Text';
 
 function ParameterText({
   param,
@@ -49,33 +46,32 @@ function ParameterText({
       setError(true);
     }
   };
-  const status = error
-    ? {
-        type: 'error' as const,
-        message: param.kind === 'json' ? 'Enter a valid parameter as JSON.' : 'Enter a valid color.',
-      }
-    : undefined;
   if (param.kind === 'color')
     return (
-      <InputGroup label={param.label} labelTooltip={param.description || undefined} status={status}>
-        <InputGroupText>
-          <ColorSwatch label={`Pick ${param.label}`} value={text} onChange={change} />
-        </InputGroupText>
-        <TextInput label="value" value={text} onChange={change} />
-      </InputGroup>
+      <TextInput
+        label={param.label}
+        aria-label={`${param.label} value`}
+        tip={param.description || undefined}
+        value={text}
+        onChange={change}
+        mono
+        error={error ? 'Enter a valid color.' : undefined}
+        icon={<ColorSwatch label={`Pick ${param.label}`} value={text} onChange={change} />}
+      />
     );
   const stops = param.name === 'stops' && Array.isArray(value) ? value : [];
   return (
-    <VStack gap={2}>
+    <div className="flex flex-col gap-2">
       <TextArea
         label={param.label}
-        labelTooltip={param.description || undefined}
         value={text}
         onChange={change}
-        status={status}
+        mono
+        error={error ? 'Enter a valid parameter as JSON.' : undefined}
+        tip={param.description || undefined}
       />
       {stops.length > 0 && (
-        <HStack gap={2} wrap="wrap">
+        <div className="flex flex-wrap gap-2">
           {stops.map((stop, index) =>
             stop && typeof stop === 'object' && !Array.isArray(stop) && typeof stop.color === 'string' ? (
               <ColorSwatch
@@ -88,9 +84,9 @@ function ParameterText({
               />
             ) : null,
           )}
-        </HStack>
+        </div>
       )}
-    </VStack>
+    </div>
   );
 }
 
@@ -106,12 +102,12 @@ export function ShaderParameterFields({
   const values = wallpaperUniformValues(shader, params, 1);
   const set = (key: string, value: ShaderValue) => onChange({ ...params, [key]: value });
   return (
-    <VStack gap={4}>
+    <div className="flex flex-col gap-4">
       {shader.params.length === 0 && <Text color="secondary">{shader.label} has no parameters.</Text>}
       {shader.params.map((param) => {
         const value = values[param.name];
         const paramKey = `${shader.id}:${param.key}`;
-        const common = { label: param.label, labelTooltip: param.description || undefined };
+        const common = { label: param.label, tip: param.description || undefined };
         if (param.kind === 'number') {
           if (param.min !== undefined && param.max !== undefined)
             return (
@@ -122,7 +118,6 @@ export function ShaderParameterFields({
                 min={param.min}
                 max={param.max}
                 step={param.step ?? 0.01}
-                valueDisplay="text"
                 onChange={(value: number) => set(param.key, value)}
               />
             );
@@ -139,7 +134,7 @@ export function ShaderParameterFields({
         }
         if (param.kind === 'boolean')
           return (
-            <Switch key={paramKey} {...common} value={value as boolean} onChange={(value) => set(param.key, value)} />
+            <Switch key={paramKey} {...common} onChange={(value) => set(param.key, value)} checked={value as boolean} />
           );
         if (param.kind === 'select')
           return (
@@ -152,18 +147,17 @@ export function ShaderParameterFields({
                 const option = param.options?.find((option) => String(option.value) === value);
                 if (option) set(param.key, option.value);
               }}
-              presentation="adaptive"
             />
           );
         if (param.kind === 'position') {
           const position = value as { x: number; y: number };
           return (
-            <VStack key={paramKey} gap={2}>
-              <HStack gap={1} vAlign="center">
+            <div key={paramKey} className="flex flex-col gap-2">
+              <div className="flex items-center gap-1">
                 <Text>{param.label}</Text>
-                {param.description && <InfoTip label={`About ${param.label}`} content={param.description} />}
-              </HStack>
-              <HStack gap={2}>
+                {param.description && <InfoTip label={`About ${param.label}`}>{param.description}</InfoTip>}
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
                 <NumberInput
                   label={`${param.label} X`}
                   value={position.x}
@@ -184,18 +178,20 @@ export function ShaderParameterFields({
                     if (y !== null) set(param.key, { ...position, y });
                   }}
                 />
-              </HStack>
-            </VStack>
+              </div>
+            </div>
           );
         }
         return <ParameterText key={paramKey} param={param} value={value} onChange={(value) => set(param.key, value)} />;
       })}
       {shader.params.length > 0 && (
-        <HStack gap={2}>
-          <Button label="Randomize parameters" onClick={() => onChange(randomizeShaderParams(shader, params))} />
-          <Button label="Reset parameters" variant="ghost" onClick={() => onChange({})} />
-        </HStack>
+        <div className="flex flex-wrap gap-3">
+          <Button onClick={() => onChange(randomizeShaderParams(shader, params))}>Randomize parameters</Button>
+          <Button variant="ghost" onClick={() => onChange({})}>
+            Reset parameters
+          </Button>
+        </div>
       )}
-    </VStack>
+    </div>
   );
 }

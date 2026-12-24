@@ -1015,7 +1015,7 @@ try {
     const dialog = panel.closest('dialog')!;
     return panel.getBoundingClientRect().left - dialog.getBoundingClientRect().left;
   });
-  assert(spacing >= 16, 'settings groups must retain Astryx container padding');
+  assert(spacing >= 16, 'settings groups need padding');
   await toastIsOnTop('Toast before settings');
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -1204,8 +1204,12 @@ try {
   const wallpaper = dialog.getByRole('textbox', { name: 'Wallpaper URL or path', exact: true });
   const wallpaperStatus = async (value: string, status: string, message?: string) => {
     await wallpaper.fill(value);
-    await wallpaper.locator(`xpath=parent::*[@data-status="${status}"]`).waitFor();
-    if (message) await dialog.locator('.astryx-field-status').getByText(message, { exact: true }).waitFor();
+    const field = dialog.locator('[data-field]').filter({ has: page.getByRole('textbox', { name: 'Wallpaper URL or path' }) });
+    if (status === 'success') await field.getByRole('img', { name: 'Valid' }).waitFor();
+    else {
+      await field.getByText(message!, { exact: true }).waitFor();
+      assert.equal(await wallpaper.getAttribute('aria-invalid'), 'true');
+    }
   };
   await wallpaperStatus(path.join(repo, 'missing.png'), 'error', 'File not found');
   await wallpaperStatus(path.join(repo, 'README'), 'error', 'Not an image file');

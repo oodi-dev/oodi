@@ -11,6 +11,7 @@ import type {
   Dependency,
   Fixer,
   ProfileTaskSpec,
+  AcceptMode,
   MergeMode,
   PlanReview,
   PlanStage,
@@ -45,6 +46,8 @@ import {
   taskRef,
   EFFORTS,
   MAX_STAGES,
+  ACCEPT_OPTIONS,
+  ACCEPT_TIP,
   MERGE_OPTIONS,
   MERGE_TIP,
   PERMISSIONS_TIP,
@@ -181,6 +184,7 @@ function describeProfile(profile: TaskProfile): string {
     ...(profile.outcome.type === 'pull_request' && profile.outcome.merge !== 'manual'
       ? [profile.outcome.merge === 'auto' ? 'merges itself' : 'merges itself without waiting for checks']
       : []),
+    ...(profile.outcome.type === 'report' && profile.outcome.accept === 'auto' ? ['accepted automatically'] : []),
   ];
   const repo = profile.repo?.split(/[\\/]/).filter(Boolean).pop();
   return [...(repo ? [repo] : []), parts.join(', ')].join(' · ');
@@ -788,20 +792,23 @@ export function NewTaskForm({
   ];
   const models = useAgentModels(isOpen && isActive, agents);
 
-  // Turned off and on again, planning and its review come back as they were, as does merging.
+  // Turned off and on again, planning and its review come back as they were, as do merging and acceptance.
   const lastPlan = useRef<PlanStage>({ planner: defaultAgent(), review: null });
   const lastReview = useRef<PlanReview>({ reviewer: defaultAgent('codex'), reviser: 'reviewer' });
   const lastMerge = useRef<MergeMode>('manual');
+  const lastAccept = useRef<AcceptMode>('manual');
   // Before the next effect, which has the form's own.
   useLayoutEffect(() => {
     lastPlan.current = { planner: defaultAgent(), review: null };
     lastReview.current = { reviewer: defaultAgent('codex'), reviser: 'reviewer' };
     const { outcome } = loadDefaults();
     lastMerge.current = outcome.type === 'pull_request' ? outcome.merge : 'manual';
+    lastAccept.current = 'manual';
     setError(null);
   }, [baseline]);
   useLayoutEffect(() => {
     if (spec.outcome.type === 'pull_request') lastMerge.current = spec.outcome.merge;
+    else lastAccept.current = spec.outcome.accept;
   }, [spec.outcome]);
   useEffect(() => onBusyChange?.(!!submitting), [submitting, onBusyChange]);
 
@@ -1034,7 +1041,10 @@ export function NewTaskForm({
             value={spec.outcome.type}
             onChange={(type) =>
               update({
-                outcome: type === 'report' ? { type: 'report' } : { type: 'pull_request', merge: lastMerge.current },
+                outcome:
+                  type === 'report'
+                    ? { type: 'report', accept: lastAccept.current }
+                    : { type: 'pull_request', merge: lastMerge.current },
               })
             }
           />
@@ -1298,6 +1308,22 @@ export function NewTaskForm({
               options={MERGE_OPTIONS}
               value={spec.outcome.merge}
               onChange={(merge) => update({ outcome: { type: 'pull_request', merge: merge as MergeMode } })}
+            />
+          </StageSection>
+        )}
+        {spec.outcome.type === 'report' && (
+          <StageSection
+            stage="report"
+            title="Report"
+            tip="The report is ready after the last step. Accepting it ends the task and removes the worktree, its window, and the branch."
+          >
+            <Selector
+              label="Acceptance"
+              tip={ACCEPT_TIP}
+              className="w-80 max-w-full max-md:w-full"
+              options={ACCEPT_OPTIONS}
+              value={spec.outcome.accept}
+              onChange={(accept) => update({ outcome: { type: 'report', accept: accept as AcceptMode } })}
             />
           </StageSection>
         )}

@@ -1,4 +1,5 @@
 import type {
+  AcceptMode,
   AgentCli,
   AgentUsage,
   AgentSpec,
@@ -29,7 +30,17 @@ import type { StateShape } from './stateShapes';
 const FORGE_NAMES: Record<Forge, string> = { github: 'GitHub', gitlab: 'GitLab', gitea: 'Gitea' };
 
 export type TaskGroup =
-  'attention' | 'draft' | 'blocked' | 'running' | 'checks' | 'merging' | 'ready' | 'accept' | 'cleanup' | 'finished';
+  | 'attention'
+  | 'draft'
+  | 'blocked'
+  | 'running'
+  | 'checks'
+  | 'merging'
+  | 'accepting'
+  | 'ready'
+  | 'accept'
+  | 'cleanup'
+  | 'finished';
 
 export const TASK_GROUP_LABELS: Record<TaskGroup, string> = {
   attention: 'Needs you',
@@ -38,6 +49,7 @@ export const TASK_GROUP_LABELS: Record<TaskGroup, string> = {
   running: 'Running',
   checks: 'Running checks',
   merging: 'Merging',
+  accepting: 'Accepting',
   ready: 'Ready to merge',
   accept: 'Ready to accept',
   cleanup: 'Ready to clean up',
@@ -52,6 +64,7 @@ export const GROUP_SHAPE: Record<TaskGroup, StateShape> = {
   running: 'working',
   checks: 'working',
   merging: 'working',
+  accepting: 'working',
   ready: 'ready',
   accept: 'ready',
   cleanup: 'done',
@@ -76,6 +89,7 @@ const GROUP_ORDER: TaskGroup[] = [
   'ready',
   'accept',
   'merging',
+  'accepting',
   'checks',
   'running',
   'blocked',
@@ -93,6 +107,23 @@ export const MERGE_OPTIONS: { value: MergeMode; label: string }[] = [
 
 export const MERGE_TIP =
   'Merge without waiting for checks: oodi merges as soon as the last step is done. CI still runs, but checks may fail after the merge, when the task is already cleaned up and nobody is assigned to fix it. Tasks that depend on this one start as soon as it merges. Rules on the forge, such as required checks, still apply.';
+
+/** Who accepts a report. */
+export const ACCEPT_OPTIONS: { value: AcceptMode; label: string }[] = [
+  { value: 'manual', label: 'I accept the report' },
+  { value: 'auto', label: 'Accept once the work is done' },
+];
+
+export const ACCEPT_TIP =
+  'Accept once the work is done: oodi accepts the report after the last step and removes the worktree, so tasks that depend on it can start and an epic’s planner hears of it while you’re away. The report stays readable. If that would lose changes or commits, or stop a program, oodi leaves the report for you. It waits while an agent has a request for you.';
+
+/** Whether oodi accepts the ready report by itself, as `Task::accepts_itself` judges it. */
+const acceptsItself = (task: Task): boolean =>
+  task.phase === 'ready' &&
+  task.outcome?.type === 'report' &&
+  task.outcome.accept === 'auto' &&
+  !task.attention &&
+  !!reportText(task);
 
 /** Whether oodi waits for the pull request's checks, as `Outcome::waits_for_checks` judges it. */
 export const waitsForChecks = (task: Pick<Task, 'outcome'>): boolean =>
@@ -175,6 +206,7 @@ export function taskGroup(task: Task): TaskGroup {
       return 'merging';
     case 'ready':
       if (task.readiness === 'report' && !reportText(task)) return 'attention';
+      if (acceptsItself(task)) return 'accepting';
       return task.readiness ? READINESS_GROUPS[task.readiness] : 'checks';
     case 'done':
     case 'canceled':
@@ -415,7 +447,7 @@ export function taskIsActive(task: Task): boolean {
     case 'running':
       return !!task.steps[task.steps.length - 1]?.launched;
     case 'ready':
-      return taskGroup(task) === 'checks' || taskGroup(task) === 'merging';
+      return ['checks', 'merging', 'accepting'].includes(taskGroup(task));
     default:
       return false;
   }
@@ -728,6 +760,7 @@ export function taskStatus(task: Task): string {
       const round = currentRound(task);
       switch (task.readiness) {
         case 'report':
+          if (acceptsItself(task)) return 'Accepting the report';
           if (reportText(task)) return 'Ready to accept';
           return task.stages.length < MAX_STAGES
             ? 'No report yet · add a review or cancel'

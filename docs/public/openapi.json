@@ -8426,6 +8426,14 @@
   },
   "components": {
     "schemas": {
+      "AcceptMode": {
+        "type": "string",
+        "description": "Who accepts a report task's report.",
+        "enum": [
+          "manual",
+          "auto"
+        ]
+      },
       "Account": {
         "type": "object",
         "description": "The signed-in member's own account.",
@@ -9705,6 +9713,45 @@
           },
           {
             "type": "object",
+            "description": "The agent couldn't start. Not a turn's end, so a usage-limit pause\ngoes on.",
+            "required": [
+              "message",
+              "type"
+            ],
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "unsent": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The messages it never got, for the next start."
+              },
+              "model": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What the chat was started with, for the next start."
+              },
+              "effort": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "start_failed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "required": [
               "message",
               "type"
@@ -9873,6 +9920,17 @@
               "$ref": "#/components/schemas/BackgroundTask"
             },
             "description": "The agent's background work, as last reported; a new host's agent\nhas none."
+          },
+          "start_failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StartFailure",
+                "description": "Why the agent couldn't start, until one does."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -13889,6 +13947,9 @@
               "type"
             ],
             "properties": {
+              "accept": {
+                "$ref": "#/components/schemas/AcceptMode"
+              },
               "type": {
                 "type": "string",
                 "enum": [
@@ -15951,6 +16012,50 @@
           }
         }
       },
+      "StartFailure": {
+        "type": "object",
+        "description": "Why the agent couldn't start, and what its next start needs.",
+        "required": [
+          "message",
+          "seq",
+          "at"
+        ],
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "unsent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The messages the agent never got, sent once it starts."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effort": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix milliseconds.",
+            "minimum": 0
+          }
+        }
+      },
       "Step": {
         "type": "object",
         "required": [
@@ -16416,7 +16521,7 @@
           },
           "accepted": {
             "type": "boolean",
-            "description": "Set only when the user accepts a ready report."
+            "description": "Set only when a ready report is accepted, by the user or automatically."
           },
           "outcome": {
             "$ref": "#/components/schemas/Outcome"
@@ -16897,6 +17002,25 @@
                 "type": "string",
                 "enum": [
                   "set_merge"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Switch between accepting the report by hand and once every step is done.",
+            "required": [
+              "accept",
+              "type"
+            ],
+            "properties": {
+              "accept": {
+                "$ref": "#/components/schemas/AcceptMode"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set_accept"
                 ]
               }
             }

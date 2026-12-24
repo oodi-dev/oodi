@@ -115,6 +115,11 @@ try {
           await page.mouse.move(0, 0);
           await main.getByText('body, hovered', { exact: false }).first().waitFor();
         }
+        if (name === 'QrCode') {
+          const code = main.getByRole('img', { name: 'QR code' });
+          assert.equal(await code.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)');
+          assert.equal(await code.locator('path').evaluate((el) => getComputedStyle(el).fill), 'rgb(0, 0, 0)');
+        }
         if (name === 'Slider') await sliderContrast(main, context);
         if (name === 'Type') {
           const identifier = main.getByText('type-body', { exact: true });
@@ -437,6 +442,21 @@ try {
     await count.fill('30');
     await count.press('Tab');
     assert.equal(await count.inputValue(), '24');
+    const deferred = main.getByRole('textbox', { name: 'Recent windows on Enter or blur' });
+    await deferred.fill('0');
+    assert.equal(await count.inputValue(), '24');
+    await deferred.press('Enter');
+    assert(await hasFocus(deferred));
+    assert.equal(await deferred.inputValue(), '1');
+    assert.equal(await count.inputValue(), '1');
+    await deferred.press('ArrowUp');
+    assert.equal(await count.inputValue(), '2');
+    await main.getByRole('button', { name: 'Increase Recent windows on Enter or blur' }).click();
+    assert.equal(await count.inputValue(), '3');
+    await deferred.fill('99');
+    assert.equal(await count.inputValue(), '3');
+    await deferred.press('Tab');
+    assert.equal(await count.inputValue(), '24');
     await count.fill('');
     assert.equal(await messageOf(count), 'Enter a window count.');
     assert.equal(await count.getAttribute('aria-invalid'), 'true');
@@ -497,7 +517,8 @@ try {
     const ring = (name: string) => field(name).evaluate((el) => getComputedStyle(el.parentElement!).outlineStyle);
     assert.equal(await ring('Session name, focus'), 'solid');
     assert.equal(await ring('Session name, rest'), 'none');
-    const color = field('Layer color');
+    const color = field('Layer color value');
+    await main.getByRole('img', { name: 'Valid' }).waitFor();
     const swatch = main.getByLabel('Pick layer color');
     await swatch.focus();
     await page.keyboard.press('Tab');

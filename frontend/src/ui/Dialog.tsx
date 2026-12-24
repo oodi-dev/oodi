@@ -30,7 +30,11 @@ export interface DialogProps extends Omit<ComponentProps<'dialog'>, 'title' | 'o
   /** One height, however much it shows, for tabs and lists that change. XL always has one. */
   fixed?: boolean;
   /** Fills the screen below 768px. By default L and XL do. */
-  fullscreen?: boolean;
+  fullscreen?: boolean | 'always';
+  /** Keep a live preview visible behind the dialog. */
+  clearBackdrop?: boolean;
+  /** Close directly when Escape and Back go up a level. */
+  onCloseButton?: () => void;
   /** Names it, in a header with a Close button. Without one, pass `aria-label`. */
   title?: ReactNode;
   subtitle?: ReactNode;
@@ -58,6 +62,8 @@ export function Dialog({
   closedBy = 'any',
   size = 'M',
   fixed = false,
+  clearBackdrop,
+  onCloseButton,
   fullscreen = size === 'L' || size === 'XL',
   title,
   subtitle,
@@ -135,7 +141,7 @@ export function Dialog({
   const isFixed = fixed || size === 'XL';
   return (
     <dialog
-      aria-labelledby={title != null ? titleId : undefined}
+      aria-labelledby={title != null && !props['aria-label'] ? titleId : undefined}
       {...props}
       ref={dialog}
       tabIndex={-1}
@@ -165,9 +171,12 @@ export function Dialog({
         'h-(--dialog-height) max-h-(--dialog-max-height) w-(--dialog-width) max-w-none',
         'flex-col overflow-hidden rounded-lg bg-surface font-sans type-body text-start text-primary shadow-lg open:flex',
         'outline-none backdrop:bg-overlay forced-colors:border transition-opacity duration-medium ease-standard starting:open:opacity-0',
-        fullscreen &&
-          'max-md:inset-x-0 max-md:top-0 max-md:m-0 max-md:h-[var(--btm-viewport-height,100dvh)] max-md:max-h-none max-md:w-full ' +
-            'max-md:rounded-none max-md:pt-(--safe-top) max-md:pr-(--safe-right) max-md:pb-(--safe-bottom) max-md:pl-(--safe-left)',
+        clearBackdrop && 'btm-clear-backdrop',
+        fullscreen === 'always'
+          ? 'inset-x-0 top-0 m-0 h-[var(--btm-viewport-height,100dvh)] max-h-none w-full rounded-none pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)'
+          : fullscreen &&
+              'max-md:inset-x-0 max-md:top-0 max-md:m-0 max-md:h-[var(--btm-viewport-height,100dvh)] max-md:max-h-none max-md:w-full ' +
+                'max-md:rounded-none max-md:pt-(--safe-top) max-md:pr-(--safe-right) max-md:pb-(--safe-bottom) max-md:pl-(--safe-left)',
         className,
       )}
     >
@@ -187,7 +196,13 @@ export function Dialog({
           <div className="flex shrink-0 items-center gap-1">
             {actions}
             {closedBy !== 'none' && props.role !== 'alertdialog' && (
-              <IconButton size="sm" icon={<X />} label="Close" shortcut="esc" onClick={onClose} />
+              <IconButton
+                size="sm"
+                icon={<X />}
+                label="Close"
+                shortcut={onCloseButton ? undefined : 'esc'}
+                onClick={onCloseButton ?? onClose}
+              />
             )}
           </div>
         </header>
@@ -201,7 +216,7 @@ export function Dialog({
 
 /** What scrolls. For a `flush` dialog whose content has a footer of its own, such as one form of several. */
 export function DialogBody({ className, ...props }: ComponentProps<'div'>) {
-  return <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain p-4', className)} {...props} />;
+  return <div className={cn('relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-4', className)} {...props} />;
 }
 
 /** The same dialog's buttons, at the end. */

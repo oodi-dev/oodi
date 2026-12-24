@@ -8,8 +8,20 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Report tasks can accept their report automatically once their work is done,
+  so tasks that depend on them and an epic's planner go on while you're away.
+  Choose **Accept once the work is done** under **Acceptance**, or use
+  `--report --auto-accept` or `oodi task set-accept ID auto`. If accepting
+  would discard work or stop programs, the task asks you instead
+  ([T455](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A455-auto-accept-reports)).
+
 ### Changed
 
+- Settings, including Account, Members, and Connect, now matches the New
+  dialog. Touch fields are 44px tall and selectors open as sheets on phones
+  ([#654](https://github.com/oodi-dev/oodi/pull/654)).
 - **Start planner** now matches **New epic**, including a checkbox for
   **Planner may start tasks**. The choice takes effect when you start the planner
   ([#649](https://github.com/oodi-dev/oodi/pull/649)).
@@ -17,6 +29,10 @@ actions, saved state, and API types can change in any release.
   on oodi's own components. On phones a draft fills the screen, and menus open
   as sheets at the bottom
   ([T433](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A433-new-dialog-design-system)).
+- **Recent** and **Go to** with an empty search list each window once as
+  `session:window`, such as `oodi:main`. Switching panes leaves the list
+  unchanged. Type `s ` or `p ` in **Go to** to find sessions or panes
+  ([T454](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A454-recent-windows)).
 
 ### Fixed
 
@@ -31,6 +47,12 @@ actions, saved state, and API types can change in any release.
 - A chat agent can report a follow-up step immediately without getting stuck
   waiting for approval of its own report
   ([T449](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A449-browser-races)).
+- When a chat's agent can't start, the chat says why and what to do, for
+  example that the Claude Code it found is older than chats support. It could
+  say only "The agent isn't running". **Try again** starts the agent in the
+  same chat and sends the message it never got. Tasks, epics and workspaces
+  show the reason too, and Health warns about agents too old for chats
+  ([T456](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A456-chat-agent-start-failure)).
 - When Neovim or the browser can't start, the pane reliably says why. It could
   say only that the connection closed
   ([T427](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A427-speed-up-browser-ci)).

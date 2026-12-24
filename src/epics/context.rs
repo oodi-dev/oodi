@@ -285,7 +285,7 @@ fn standing(task: &Task) -> String {
         Phase::Merged | Phase::Done if merged => "merged",
         Phase::Merged => "merged",
         Phase::Done if task.accepted => "accepted",
-        Phase::Done if task.outcome == Outcome::Report => "canceled",
+        Phase::Done if task.outcome.is_report() => "canceled",
         Phase::Done => "done",
         Phase::Canceled => "canceled",
         Phase::Draft => "draft",
@@ -295,9 +295,10 @@ fn standing(task: &Task) -> String {
             .steps
             .last()
             .map_or("starting", |s| doing(s.kind, task.outcome)),
-        Phase::Ready if task.outcome == Outcome::Report && task.report_text().is_none() => {
+        Phase::Ready if task.outcome.is_report() && task.report_text().is_none() => {
             "missing report"
         }
+        Phase::Ready if task.accepts_itself() => "report being accepted",
         Phase::Ready => task.readiness().map_or("ready to merge", waiting_on),
     };
     // A merged task still needs the user if its cleanup failed.
@@ -334,8 +335,8 @@ fn waiting_on(readiness: Readiness) -> &'static str {
 /// What a task is doing in a step of `kind`, after the Tasks page's labels.
 fn doing(kind: StepKind, outcome: Outcome) -> &'static str {
     match kind {
-        StepKind::Implement if outcome == Outcome::Report => "researching",
-        StepKind::Fix if outcome == Outcome::Report => "revising the report",
+        StepKind::Implement if outcome.is_report() => "researching",
+        StepKind::Fix if outcome.is_report() => "revising the report",
         StepKind::Plan => "planning",
         StepKind::PlanReview => "plan in review",
         StepKind::Revise => "revising the plan",
@@ -449,7 +450,7 @@ pub async fn quote_for(
     let mgr = state.read().await;
     let dependencies = mgr.tasks.with_tasks(|tasks| {
         task.direct_dependencies(tasks)
-            .filter(|t| t.outcome != Outcome::Report)
+            .filter(|t| !t.outcome.is_report())
             .filter_map(|t| {
                 Some(QuotedEntry {
                     task: t.id,
@@ -785,7 +786,7 @@ mod tests {
     #[test]
     fn report_tasks_name_the_research_and_revision_steps() {
         let mut task = at(Phase::Running, &[StepKind::Implement]);
-        task.outcome = crate::tasks::Outcome::Report;
+        task.outcome = crate::tasks::Outcome::REPORT;
         assert_eq!(standing(&task), "researching");
         task.steps.push(Step::new(StepKind::Fix, Some(0), agent()));
         assert_eq!(standing(&task), "revising the report");

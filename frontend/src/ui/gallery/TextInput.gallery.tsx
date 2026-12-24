@@ -1,3 +1,4 @@
+import { ColorSwatch } from '../ColorSwatch';
 import { Search } from 'lucide-react';
 import { useState } from 'react';
 import { FALLBACK_DARK_THEME } from '../../state/startupTheme';
@@ -50,19 +51,13 @@ export default function TextInputs() {
         />
         <TextInput
           label="Layer color"
+          aria-label="Layer color value"
           mono
           value={color}
           onChange={setColor}
-          icon={
-            <input
-              type="color"
-              aria-label="Pick layer color"
-              className="size-5 cursor-pointer focus-ring"
-              value={/^#[0-9a-f]{6}$/i.test(color) ? color : FALLBACK_DARK_THEME.blue}
-              onChange={(event) => setColor(event.target.value)}
-            />
-          }
+          icon={<ColorSwatch label="Pick layer color" value={color} onChange={setColor} />}
         />
+        <TextInput label="Verified path" value={name} onChange={setName} success />
         <TextInput label="Small" size="sm" value={name} onChange={setName} />
         <TextInput label="Large" size="lg" value={name} onChange={setName} />
         <TextInput label="Read only" readOnly clearable value={name} onChange={setName} />

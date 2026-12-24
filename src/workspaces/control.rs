@@ -1037,6 +1037,38 @@ async fn retry(state: &AppState, ws: &Workspace) -> Result<(), ActError> {
             Ok(())
         }
         WorkspacePhase::Active if ws.agent.as_ref().is_some_and(|a| a.error.is_some()) => {
+            if let Some(pane) = ws.agent.as_ref().and_then(|a| a.pane_id) {
+                let recorded = ws.agent.as_ref().and_then(|a| a.chat_id);
+                let shown = {
+                    let mgr = state.read().await;
+                    mgr.find_pane(pane).and_then(|pane| pane.chat.clone())
+                };
+                if let Some(chat) = shown {
+                    // A new agent would replace the user's.
+                    if Some(chat.id) != recorded {
+                        return Err(ActError::conflict(format!(
+                            "W{}'s pane shows another chat; end it first",
+                            ws.id
+                        )));
+                    }
+                    // Its chat couldn't start its agent, and has the prompt,
+                    // unless its transcript is lost.
+                    crate::chat::sockets::load(state, pane, &chat).await;
+                    let mgr = state.read().await;
+                    if mgr.chats.live(pane) || mgr.chats.start_failure(pane).is_some() {
+                        drop(mgr);
+                        return crate::chat::sockets::resume(state, pane)
+                            .await
+                            .map_err(ActError::conflict);
+                    }
+                }
+                // Its pane closed, or its chat ended.
+                state.read().await.workspaces.update(ws.id, |w| {
+                    if let Some(agent) = w.agent.as_mut().filter(|a| a.pane_id == Some(pane)) {
+                        agent.pane_id = None;
+                    }
+                });
+            }
             launch_agent_in(state, ws.id, None, Unsaved::Undo)
                 .await
                 .map_err(ActError::conflict)
@@ -1577,6 +1609,103 @@ mod tests {
             .ok()
             .unwrap();
         assert!(state.read().await.workspaces.get(ws.id).is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn retrying_goes_on_with_the_agents_own_chat_only() {
+        use crate::chat::event::{ChatEvent, SeqEvent};
+        use crate::chat::store::PaneChat;
+        let (state, repo) = repo().await;
+        let ws = standalone(&state, &repo, |_| {}).await;
+        let pane = ws.shell_pane.unwrap();
+        let chats = crate::epics::Scratch::new();
+        // Shows a chat whose agent couldn't start, which has `unsent`.
+        let failed = async |unsent: &str| {
+            let chat = PaneChat {
+                id: Uuid::new_v4(),
+                agent: AgentCli::Claude,
+                session_id: None,
+                limit: None,
+            };
+            let mut mgr = state.write().await;
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let (_, conn, _) = mgr.chats.attach(pane, chat.clone(), true, tx);
+            let event = SeqEvent {
+                seq: 1,
+                at: 0,
+                event: ChatEvent::StartFailed {
+                    message: "Too old".into(),
+                    unsent: Some(unsent.into()),
+                    model: None,
+                    effort: None,
+                },
+            };
+            mgr.chats.host_events(pane, conn, vec![event]);
+            mgr.chats.detach(pane, conn);
+            mgr.find_pane_mut(pane).unwrap().chat = Some(chat.clone());
+            chat
+        };
+        let retry = async || {
+            act(&state, ws.id, WorkspaceAction::Retry, Caller::default())
+                .await
+                .map(drop)
+                .map_err(|error| error.message())
+        };
+        state
+            .read()
+            .await
+            .chats
+            .set_dir(chats.path().to_path_buf(), None);
+        let ours = failed("ours").await;
+        state.read().await.workspaces.update(ws.id, |w| {
+            w.agent = Some(WorkspaceAgent {
+                interface: WorkspaceInterface::Chat,
+                cli: AgentCli::Claude,
+                model: None,
+                effort: None,
+                prompt: Some("ours".into()),
+                pane_id: Some(pane),
+                chat_id: Some(ours.id),
+                error: Some("Too old".into()),
+                launched_at: None,
+            });
+        });
+        let before = state.read().await.workspaces.get(ws.id).unwrap();
+        // As after a restart: saved, but not loaded yet.
+        {
+            let mgr = state.read().await;
+            mgr.chats.save_all();
+            mgr.chats.pane_closed(pane, Some(ours.id), |_| true);
+            assert!(mgr.chats.start_failure(pane).is_none());
+        }
+
+        // Another chat there is the user's.
+        failed("theirs").await;
+        let error = retry().await.unwrap_err();
+        assert!(error.contains("another chat"), "{error}");
+        assert_eq!(state.read().await.chats.take_launch(pane), None);
+        assert!(state.read().await.workspaces.get(ws.id).unwrap() == before);
+
+        {
+            let mut mgr = state.write().await;
+            let theirs = mgr.chats.info(pane).unwrap().id;
+            mgr.chats.pane_closed(pane, Some(theirs), |_| true);
+            mgr.find_pane_mut(pane).unwrap().chat = Some(ours.clone());
+        }
+        retry().await.unwrap();
+        // Once at a time, before and after its host asked for it.
+        assert!(retry().await.unwrap_err().contains("already starting"));
+        let launch = state.read().await.chats.take_launch(pane).unwrap();
+        assert_eq!(launch.chat, Some(ours.id));
+        assert_eq!(launch.prompt.as_deref(), Some("ours"));
+        assert!(retry().await.is_err());
+        // Its host links, and its agent is starting.
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        state.read().await.chats.attach(pane, ours, true, tx);
+        let error = retry().await.unwrap_err();
+        assert!(error.contains("already running"), "{error}");
+        assert!(state.read().await.workspaces.get(ws.id).unwrap() == before);
     }
 
     #[tokio::test]

@@ -33,8 +33,10 @@ const compareTokens = (page: Page) =>
 const browser = await launchBrowser();
 try {
   const page = await browser.newPage({ colorScheme: 'dark' });
+  let paneSockets = 0;
   let resets = 0;
   page.on('websocket', (socket) => {
+    if (socket.url().includes('/ws/pane/')) paneSockets++;
     if (!socket.url().includes('/ws/control')) return;
     socket.on('framesent', ({ payload }) => {
       if (JSON.parse(String(payload)).type === 'reset_config') resets++;
@@ -93,6 +95,39 @@ try {
     await settled(page);
     assert.deepEqual(await state(), { current: original, preview: undefined, overrides: false });
     assert(await page.evaluate(() => !!document.activeElement?.closest('[data-pane-terminal]')));
+  });
+
+  await step('typing scrollback rebuilds the terminal only on Enter or blur', async () => {
+    await settings.click();
+    await view('Terminal');
+    const lines = dialog.getByRole('textbox', { name: 'Scrollback lines' });
+    const preview = () =>
+      page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return useStore.getState().configPreview?.terminal.scrollback;
+      });
+    await poll(() => paneSockets > 0);
+    for (const [value, key] of [['50000', 'Enter'], ['60000', 'Tab']]) {
+      const previous = await preview();
+      const before = paneSockets;
+      await lines.fill('');
+      await lines.pressSequentially(value);
+      await settled(page);
+      assert.equal(paneSockets, before, 'a new pane socket while typing');
+      assert.equal(await preview(), previous);
+      await lines.press(key);
+      await poll(() => paneSockets > before);
+      assert.equal(await preview(), Number(value));
+      assert.equal(paneSockets, before + 1);
+      assert.equal(await lines.evaluate((el) => el === document.activeElement), key === 'Enter');
+    }
+    await lines.fill('');
+    await lines.press('Tab');
+    assert.equal(await lines.inputValue(), '60000');
+    assert.equal(await preview(), 60000);
+    await button('Close').first().click();
+    await alert.getByRole('button', { name: 'Discard changes' }).click();
+    await dialog.waitFor({ state: 'hidden' });
   });
 
   await step('server updates, Apply and reset keep pending edits separate', async () => {

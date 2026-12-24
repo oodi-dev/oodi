@@ -25,7 +25,8 @@ The [side nav](../agents/index.md#side-nav-and-pages) starts with **Go
 to** and **Commands**. Below them are six pages, **Needs you**, **Epics**,
 **Tasks**, **Workspaces**, **Live agents**, and **Usage**. **Sessions**
 returns to your last session's active window in this tab. **Recent** lists
-the places you visited last. At its bottom are the server's CPU, memory, disk, and
+your latest epics, tasks, workspaces, and windows. A window shows its
+session first, as in `oodi:main`. At the bottom of the nav are the server's CPU, memory, disk, and
 network use (hover one for its numbers), a reconnecting spinner and the
 [tailnet](../features/remote-access.mdx) button when they apply, and buttons
 for appearance, settings, key bindings, and About. Its arrow button collapses
@@ -100,8 +101,8 @@ opens **Go to** with the sessions and windows filter.
 **Go to** finds any place by name: epics, tasks, workspaces, sessions,
 windows, and panes running an agent. Type a few letters of a name, branch, or
 repository; each result shows where it sits, such as the task above a
-workspace, and its state. With nothing typed, it lists the places you were
-recently, as the nav's **Recent** does.
+workspace, and its state. With nothing typed, it shows the full **Recent** list
+with your current place selected.
 
 - Start with `e`, `t`, `w`, `s`, or `p` and a space for only epics, tasks,
   workspaces, sessions and their windows, or panes (all of them). For

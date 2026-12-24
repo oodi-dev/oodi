@@ -189,8 +189,8 @@ reduced motion, and only if `getAnimations(config)`.
 A choice that a button applies later is a `Checkbox`, as in **Start planner**.
 Use a `Switch` for what applies at once. Two options with short labels are a
 `SegmentedControl`. Options can't have descriptions, so explain them in the
-field's `tip`. Screens still on Astryx use `CheckboxInput`, `CheckboxField`
-or `SegmentedField` and `labelTooltip`. Segment labels truncate when they lack room:
+field's `tip`. Screens still on Astryx also take `Checkbox` and `SegmentedControl`
+from `src/ui/` when they need a tip. Segment labels truncate when they lack room.
 `expectSegmentsFit` checks them in a browser test at phone width. Two long
 labels stay a `Selector`.
 
@@ -376,7 +376,7 @@ as they are, and no `close` event fires. Don't replace this with `close()` and
 entrance and cover open tips. `closedby="none"` doesn't work either: the
 request then goes to the dialog underneath or to the browser's history.
 
-- Astryx's own `cancel` handler then answers as it does the first request, so
+- Each library's `cancel` handler answers as it does the first request, so
   each dialog keeps its policy. A busy or required one stays, Settings goes
   up a level, and others close once.
 - One request goes on from the top dialog to those opened without input of
@@ -634,38 +634,33 @@ browser MRU, then server order. `/sessions` replaces itself with that path
 even with `start-view = "page"`. A retired page in storage fails the usual
 page checks, so it cannot enter the page cycle or become the start page.
 
-Recent (`lib/recent.ts`, `hooks/useRecordVisits.ts`) is per browser: ladder
-places by stable ID (`{ kind, id }`; window and pane IDs, not names) in
-`localStorage` (`oodi-recent`, up to 30), most recent first, read across
-tabs. `useRecordVisits` (in `App`) feeds `visitRecorder`, which records the
-URL's place once it has stayed 300ms, since opening a window passes through
-its session's active one. It records an epic, task, or workspace page,
-or a window, which `visitedPlace` maps to its task (a
-task's workspace) or its workspace, so one place isn't listed twice. A pane
-counts when the active pane of the shown window changes while it stays
-shown, unless the pane it left is gone. Only a visible tab records: hiding
-cancels what's pending, and showing it again records its place. Opening a
-session from Go to, Recent, or the location menu records the session at once (`openedSession`), and the
-visit of the window it opened, within 3s, counts as the session's (another
-window picked meanwhile is itself). Recording
-drops items a loaded slice no longer has; `recentPlaces` also drops gone and
-cleaned-up places on reading and maps windows recorded before their
-workspace was known. `withCurrent` adds the current place (`currentPlaces`:
-the URL's place, its window's active pane, and its window's session,
-whichever is most recent, else the URL's place, listed first until
-recorded); the nav lists 7 of that (`navPlaces`) with the current one
-selected, and Go to's empty query all of it, opening on the same one. Windows and
-panes lead with the mono window name. The pane's `.N` stays visible when
-the name truncates. When window names share a long prefix, Recent truncates
-that part first so the differing text stays visible. Inline, the window
-label takes up to 65% of the row
-and its `Tooltip` shows the full label. The session context beside it can
-also truncate. In the rail menu, the context sits below the label. If either
-line truncates, one `Tooltip` shows both in full. Session rows say “session”.
-Epics, tasks, and workspaces keep their aligned IDs and titles. Rows have
-no state dot; names end with the state (Go to's `entryBuilder`). A row opens
-through `lib/openPlace.ts`, as Go to does: a window's URL alone doesn't switch
-a shown session's window. Pages keep their own key table
+Recent (`lib/recent.ts`, `hooks/useRecordVisits.ts`) keeps up to 30 places
+by stable ID in `localStorage` (`oodi-recent`), newest first, shared across
+tabs. A visible tab records `currentPlace` after 300ms. This lets a session
+open on its active window and switch to the requested one. Hiding the tab
+cancels the timer. Showing it starts another visit. Pane focus leaves the
+place unchanged. A visit can be an epic, task or workspace page, or a
+window. `visitedPlace` resolves a window to its task, its workspace if it
+has no task, or the window itself. Older saved panes follow the same rule
+through their parent. Skip saved sessions. Only a loaded slice proves an
+item gone when recording. On display, `recentPlaces` resolves the IDs
+again and drops duplicates, missing places and cleaned-up workspaces.
+
+`withCurrent` includes the current place before its visit settles.
+`navPlaces` keeps it selected among at most seven rows. Go to opens on
+the same place in the full list. Both use `recentResults` and
+`RecentWindowLabel` for a single mono `session:window` label with a full
+tooltip on truncation. In the nav the link triggers it on hover or keyboard
+focus. Shorten the window first. Keep up to three characters of shared
+prefix space so a clipped prefix can show its ellipsis, and reserve up
+to five characters for the distinct ending before shortening the session.
+When several windows in a session would show the same ending, compare them
+again to keep the distinguishing part, as in `…api-logs` and `…web-logs`.
+Epics, tasks and workspaces retain aligned IDs and titles. Nav rows include
+the state in their accessible name and have no state dot.
+
+Recent and Go to open rows through `lib/openPlace.ts`. A window's URL alone
+doesn't switch a shown session's window. Pages keep their own key table
 (`page_binds`, `[page-keys]`) and windows theirs (`[keys]`); `prefix + a`
 (`toggle-page`) toggles between the last page and the last window
 (`lastPagePath`, `lastWindowPath`), and `return-to-window` only goes back.

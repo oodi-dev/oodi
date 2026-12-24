@@ -6,7 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use base64::Engine as _;
 use serde_json::{json, Value};
 
-use super::{headline, Driver, Options, Out, Permissions};
+use super::{headline, Driver, Options, Out, Permissions, StartError, Startup};
 use crate::chat::event::{
     Answer, BackgroundKind, BackgroundTask, ChatEvent, ContextUsage, Delivery, FileEdit,
     HostCommand, Location, ModeInfo, OptionKind, PermissionOption, PlanEntry, PlanStatus, Question,
@@ -41,8 +41,8 @@ pub struct Codex {
     waiting: VecDeque<Vec<Value>>,
     /// A halt came before the running turn's ID: interrupt it once known.
     halting: bool,
-    /// Why no thread opened: prompts are refused with it.
-    failed: Option<String>,
+    /// Why no thread opened.
+    failed: Option<StartError>,
     /// Steers by request id, until Codex commits their input to the turn
     /// (a `userMessage` item with their client id): a turn may end first.
     steering: HashMap<u64, Steer>,
@@ -565,6 +565,9 @@ impl Codex {
                 .unwrap_or("request failed")
                 .to_string();
             match method {
+                "initialize" => {
+                    self.failed = Some(format!("Codex refused to start: {text}").into());
+                }
                 "thread/start" | "thread/resume" => {
                     let unsent = std::mem::take(&mut self.waiting).len();
                     let message = match unsent {
@@ -579,7 +582,7 @@ impl Codex {
                     out.event(ChatEvent::Error {
                         message: message.clone(),
                     });
-                    self.failed = Some(message);
+                    self.failed = Some(message.into());
                 }
                 "turn/start" if self.running => {
                     self.running = false;
@@ -612,6 +615,10 @@ impl Codex {
             "thread/start" | "thread/resume" => {
                 let thread = &result["thread"];
                 self.thread = thread["id"].as_str().map(str::to_owned);
+                if self.thread.is_none() {
+                    self.failed = Some("Codex opened no thread".to_string().into());
+                    return;
+                }
                 self.info.session_id = self.thread.clone();
                 if let Some(model) = result["model"].as_str().or(thread["model"].as_str()) {
                     self.info.model = Some(model.into());
@@ -1747,6 +1754,15 @@ impl Driver for Codex {
         }
     }
 
+    fn startup(&self) -> Startup {
+        match &self.failed {
+            Some(error) => Startup::Failed(error.clone()),
+            // A mode picked meanwhile needs the config.
+            None if self.thread.is_some() && self.config_read => Startup::Ready,
+            None => Startup::Starting,
+        }
+    }
+
     fn host_command(
         &mut self,
         command: HostCommand,
@@ -1759,9 +1775,6 @@ impl Driver for Codex {
                 images,
                 delivery,
             } => {
-                if let Some(error) = &self.failed {
-                    return Err(super::refused(error));
-                }
                 let input = self.input(&text, &images)?;
                 let now = self.running && delivery == Delivery::Now;
                 self.queue_prompt(text, images.len() as u32, input, now, automated, out);
@@ -2877,7 +2890,7 @@ mod tests {
     }
 
     #[test]
-    fn prompts_are_refused_once_no_thread_opens() {
+    fn a_refused_thread_fails_the_start() {
         let mut codex = Codex::new(Options::default());
         let mut out = Out::default();
         codex.start(&mut out);
@@ -2897,8 +2910,10 @@ mod tests {
             event,
             ChatEvent::Error { message } if message.contains("A message wasn't sent")
         )));
-        let error = codex.command(prompt(), &mut out).unwrap_err();
-        assert!(error.contains("no rollout"), "{error}");
+        let Startup::Failed(error) = codex.startup() else {
+            panic!("{:?}", codex.startup())
+        };
+        assert!(error.message.contains("no rollout") && !error.model);
     }
 
     #[test]

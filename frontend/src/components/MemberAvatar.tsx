@@ -1,4 +1,4 @@
-import { Avatar } from '@astryxdesign/core/Avatar';
+import { Avatar } from '../ui/Avatar';
 import { useStore } from '../state/store';
 
 /**
@@ -12,9 +12,6 @@ export function MemberAvatar({ id, name }: { id: string | null; name: string }) 
       name={name}
       // The version makes a new photo load.
       src={photo && `/api/team/members/${id}/avatar?v=${photo}`}
-      size="sm"
-      tooltip={false}
-      aria-hidden
       data-member-avatar
     />
   );

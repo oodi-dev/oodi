@@ -44,6 +44,19 @@ Copilot sends no completion signal for these runs, so oodi ends the turn
 after eight seconds without updates. The turn stays open while a tool
 runs or waits for approval.
 
+### When the agent can't start
+
+If the agent's CLI is too old or missing, exits right after it starts, or
+can't open a session, the chat says why above the message box. For an old version it names the version
+found, the one needed and the path of the program it ran, as an older copy
+can come first on the pane's `PATH`. A task whose agent can't start asks for
+attention with the same reason, and **Health** in Settings warns about
+agents too old for chats.
+
+Fix the problem, then select **Try again**. The agent starts in the same chat
+and gets the message it hasn't received yet. Images sent with that message
+aren't kept, so attach them again.
+
 ## Using a chat
 
 Type in the message box and press Enter; Shift+Enter starts a new line. Paste

@@ -294,6 +294,24 @@ impl SessionManager {
             .map(AgentLifecycle::shown)
     }
 
+    /// Whether the pane's agent has a request for the user. One an upgrade
+    /// handed off counts until the agent's state is known again.
+    pub fn agent_awaits_answer(&self, pane_id: Uuid) -> bool {
+        let status = self.agent_status(pane_id).map(|status| status.state);
+        match status {
+            Some(AgentState::Blocked) => true,
+            None | Some(AgentState::Unknown) => {
+                let handed = self.handed_since.get(&pane_id).map(|(state, _)| state);
+                let handed = handed.or_else(|| self.agents.get(&pane_id)?.handed_state());
+                handed == Some(&AgentState::Blocked)
+                    && self
+                        .handed_until
+                        .is_some_and(|until| Instant::now() <= until)
+            }
+            Some(_) => false,
+        }
+    }
+
     /// What the pane's agent's last turn failed with, while it is done or idle.
     pub fn agent_failure(&self, pane_id: Uuid) -> Option<String> {
         self.agents
@@ -3786,7 +3804,12 @@ mod agent_tests {
             mgr.handed_until = Some(Instant::now() + HANDED_SINCE_WAIT);
         };
         hand_off(&mut mgr, AgentState::Blocked);
+        // Its request counts before the agent shows, and once it does.
+        assert!(mgr.agent_awaits_answer(pane_id));
+        mgr.set_agent_status(pane_id, status(AgentState::Unknown));
+        assert!(mgr.agent_awaits_answer(pane_id));
         mgr.set_agent_status(pane_id, status(AgentState::Blocked));
+        assert!(mgr.agent_awaits_answer(pane_id));
         assert_eq!(since(&mgr), Some(5));
         // A repeated report is a new instance in the same state.
         mgr.set_agent_status(pane_id, status(AgentState::Blocked));
@@ -3805,6 +3828,7 @@ mod agent_tests {
         mgr.set_agent_status(pane_id, AgentStatus::default());
         hand_off(&mut mgr, AgentState::Blocked);
         mgr.handed_until = Some(Instant::now() - Duration::from_secs(1));
+        assert!(!mgr.agent_awaits_answer(pane_id));
         mgr.set_agent_status(pane_id, status(AgentState::Blocked));
         assert!(since(&mgr).unwrap() > 5);
     }

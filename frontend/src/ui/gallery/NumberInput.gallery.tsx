@@ -17,6 +17,16 @@ export default function NumberInputs() {
         onChange={setPosition}
         className="max-w-48"
       />
+      <NumberInput
+        label="Recent windows on Enter or blur"
+        className="max-w-xs"
+        min={1}
+        max={24}
+        integer
+        deferTyping
+        value={windows}
+        onChange={setWindows}
+      />
       <States states={['rest', 'hover', 'focus', 'pressed', 'disabled', 'invalid']}>
         {(state) => (
           <NumberInput
