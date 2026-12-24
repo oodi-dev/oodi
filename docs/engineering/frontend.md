@@ -653,6 +653,8 @@ tooltip on truncation. In the nav the link triggers it on hover or keyboard
 focus. Shorten the window first. Keep up to three characters of shared
 prefix space so a clipped prefix can show its ellipsis, and reserve up
 to five characters for the distinct ending before shortening the session.
+When several windows in a session would show the same ending, compare them
+again to keep the distinguishing part, as in `…api-logs` and `…web-logs`.
 Epics, tasks and workspaces retain aligned IDs and titles. Nav rows include
 the state in their accessible name and have no state dot.
 

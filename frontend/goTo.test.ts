@@ -282,6 +282,23 @@ describe('results', () => {
     expect(results.map((row) => row.entry.title.slice(row.sharedPrefix?.length))).toEqual(expected);
   });
 
+  test('Recent keeps the group when similar windows repeat the same endings', () => {
+    const prefix = 'customer-onboarding-preview-';
+    const endings = ['api-logs', 'api-tests', 'web-logs', 'web-tests'];
+    const sessions = [
+      session('s', 'store', endings.map((end) => win(end, prefix + end, [pane(end)]))),
+      session('t', 'other', ['logs', 'tests'].map((end) => win(end, prefix + end, [pane(end)]))),
+    ];
+    const tree = createLadder({ ...state, allSessions: sessions });
+    const snapshot = { ...data, sessions };
+    const expected = [...endings, 'logs', 'tests'];
+    const places = expected.map((id) => ({ kind: 'window' as const, id }));
+    const rows = recentRows(places, tree, snapshot);
+    const { results } = goToList(tree, snapshot, places, null, '');
+    expect(rows.map((row) => row.title.slice(row.sharedPrefix?.length))).toEqual(expected);
+    expect(results.map((row) => row.entry.title.slice(row.sharedPrefix?.length))).toEqual(expected);
+  });
+
   test('a prefix alone lists its kind, named at the input’s end', () => {
     const tasks = list('t ');
     expect(tasks.context).toBe('tasks');

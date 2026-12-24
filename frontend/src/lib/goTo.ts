@@ -387,7 +387,24 @@ export function recentResults(ladder: Ladder, data: GoToData, places: RecentItem
     if (place.kind === 'window') entry.kindLabel = null;
     return [entry];
   });
-  return rank(entries, '');
+  const results = rank(entries, '');
+  // Nearest neighbors can leave the same ending in different groups,
+  // e.g. api-{logs,tests} and web-{logs,tests}. Compare those rows again.
+  const endings = new Map<string, GoToResult[]>();
+  for (const result of results) {
+    const { entry, sharedPrefix } = result;
+    if (!sharedPrefix) continue;
+    const key = JSON.stringify([entry.step.title, entry.title.slice(sharedPrefix.length)]);
+    const group = endings.get(key) ?? [];
+    group.push(result);
+    endings.set(key, group);
+  }
+  for (const group of endings.values()) {
+    if (group.length < 2) continue;
+    const prefixes = sharedWindowPrefixes(group.map(({ entry }) => entry.title));
+    for (const row of group) row.sharedPrefix = prefixes.get(row.entry.title);
+  }
+  return results;
 }
 
 /** The list for a query in a scope. */
