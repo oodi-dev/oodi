@@ -504,23 +504,24 @@ export function TasksView({
   // The timeline shows a task only once one is chosen; the list on wide screens, the first shown.
   const fallback = narrow || timeline ? undefined : visible[0];
   const selected = tasks.find((task) => task.id === selectedId) ?? fallback;
-  const nothing = listed.length === 0 && !inbox?.agents.length;
   const navigate = useNavigate();
   const tasksLoaded = useStore((s) => s.tasksLoaded);
+  const hasItems = listed.length > 0 || !!inbox?.agents.length;
+  const nothing = tasksLoaded && !hasItems;
   // The section with focus, and whether the filter has it.
   const [section, setSection] = useState<string | null>(null);
   const [inFilter, setInFilter] = useState(false);
   // On phones keep an empty query editable until blur.
   const keepToolbar = !narrow || filtering || (section === 'list' && inFilter);
-  const showList = !timeline && (!nothing || keepToolbar) && (!narrow || !selected);
+  const showList = !timeline && (hasItems || keepToolbar) && (!narrow || !selected);
   // The timeline keeps its toolbar with no tasks: narrow screens switch the layout back there.
   const showTimeline = timeline && !selected;
-  const noResults = !nothing && !shown.length && !agents.length;
+  const noResults = tasksLoaded && hasItems && !shown.length && !agents.length;
   const missInDetail = showList && !narrow && !selected && listed.length > 0 && noResults;
-  // Keep the column beside a miss or folded groups. Agents alone use the full width.
+  // Reserve the detail column while loading. Agents alone use the full width.
   const showDetail = timeline
     ? !!selected
-    : !showList || missInDetail || (!narrow && (!!selected || (!needsYou && shown.length > 0)));
+    : !showList || missInDetail || (!narrow && (!tasksLoaded || !!selected || (!needsYou && shown.length > 0)));
   const nav = showTimeline && shown.length > 0 ? timelineNav : null;
   // Narrow screens show the list without a selection: a cursor marks the row keys act on.
   const [cursorId, setCursorId] = useState<number | null>(() => host?.restored()?.cursor ?? null);

@@ -207,7 +207,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   );
   const narrow = useMediaQuery(NARROW_QUERY);
   const selected = workspaces.find((ws) => ws.id === selectedId) ?? (narrow ? undefined : ordered[0]);
-  const nothing = workspaces.length === 0;
+  const workspacesLoaded = useStore((s) => s.workspacesLoaded);
+  const nothing = workspacesLoaded && workspaces.length === 0;
   const showList = !nothing && (!narrow || !selected);
   const showDetail = !!selected || nothing || !narrow;
   const epicState = (ws: Workspace | undefined) => {
@@ -795,7 +796,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     </VStack>
   );
 
-  const noMatch = !nothing && shown.length === 0 && (
+  const noMatch = workspacesLoaded && !nothing && shown.length === 0 && (
     <FilterMiss
       title="No workspaces match the filter."
       onClear={() => {
