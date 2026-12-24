@@ -334,6 +334,18 @@ try {
   await page.keyboard.press('q');
   await branches.waitFor({ state: 'hidden' });
 
+  await page.keyboard.press('z');
+  const stash = page.getByRole('dialog', { name: 'Stash', exact: true });
+  const flags = stash.getByRole('list', { name: 'Arguments' });
+  for (const label of ['Also save untracked files', 'Also save untracked and ignored files']) {
+    const text = flags.getByText(label, { exact: true });
+    assert(await text.evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth), `cut off ${label}`);
+  }
+  await flags.getByText('Also save untracked files', { exact: true }).click();
+  await flags.getByText('--include-untracked: on', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await stash.waitFor({ state: 'hidden' });
+
   assert.deepEqual(errors, []);
 } catch (error) {
   console.error('Open dialogs:', await page.locator('dialog[open]').allTextContents());

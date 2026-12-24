@@ -1085,15 +1085,20 @@ function GitPopupDialog({
                       return (
                         <ListRow
                           key={sw.flag}
-                          title={sw.label}
+                          title={<Text className="block wrap-anywhere">{sw.label}</Text>}
                           media={
                             <span className="flex gap-1">
                               <KeyCap keys="-" />
                               <KeyCap keys={sw.key} />
                             </span>
                           }
-                          meta={
-                            <Text mono variant="supporting" color={active ? 'cyan' : 'secondary'}>
+                          description={
+                            <Text
+                              mono
+                              variant="supporting"
+                              color={active ? 'cyan' : 'secondary'}
+                              className="wrap-anywhere"
+                            >
                               {sw.flag}: {active ? 'on' : 'off'}
                             </Text>
                           }
@@ -1112,7 +1117,13 @@ function GitPopupDialog({
                       key={action.key}
                       title={action.label}
                       media={<KeyCap keys={action.key} />}
-                      meta={action.description ? <Text variant="supporting">{action.description}</Text> : undefined}
+                      description={
+                        action.description && (
+                          <Text variant="supporting" className="wrap-anywhere">
+                            {action.description}
+                          </Text>
+                        )
+                      }
                       disabled={action.isDisabled}
                       onClick={() => choose(action)}
                     />
