@@ -13,6 +13,11 @@ export default function Documents() {
           <code>git diff --no-ext-diff --ignore-all-space --stat HEAD</code>
         </pre>
       </Prose>
+      <Prose dense>
+        <p>
+          In a popup, beside <code>source.ts</code>.
+        </p>
+      </Prose>
       <DocumentFrame sandbox="" title="HTML document" srcDoc="<p>A page in the preview</p>" />
     </>
   );

@@ -59,6 +59,7 @@
   "sessions-browser-test.ts": 42,
   "settings-browser-test.ts": 14,
   "settings-layout-browser-test.ts": 48,
+  "surfaces-browser-test.ts": 70,
   "svg-preview-browser-test.ts": 12,
   "task-dots-browser-test.ts": 19,
   "task-pages-browser-test.ts": 220,

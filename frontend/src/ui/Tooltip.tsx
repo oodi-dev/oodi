@@ -1,6 +1,6 @@
 // Adapted from shadcn/ui's tooltip; see third-party/shadcn-ui/NOTICE.
 import { Tooltip as Base } from '@base-ui/react/tooltip';
-import { useId, type ReactElement, type ReactNode } from 'react';
+import { useId, useRef, type ReactElement, type ReactNode } from 'react';
 import { KeyCap } from './KeyCap';
 import { keyText } from './keys';
 import { movesFocus } from './layers';
@@ -19,6 +19,8 @@ export interface TooltipProps extends Placement {
   isLabel?: boolean;
   /** Among small targets, which it can cover: the pointer goes through it. */
   passThrough?: boolean;
+  /** A press opens it too, also a tap, for an element that does nothing else. */
+  onPress?: boolean;
   /** For content that is only worth rendering while it shows. */
   onOpenChange?: (open: boolean) => void;
   /** One element, which takes a ref and the pointer's events. */
@@ -26,7 +28,7 @@ export interface TooltipProps extends Placement {
 }
 
 /**
- * More about an element, on hover and on keyboard focus. Touchscreens don't show it,
+ * More about an element, on hover and on keyboard focus. Touchscreens don't show it without `onPress`,
  * so what users need there goes in an `InfoTip` or in the page. Buttons have a
  * `tooltip` of their own.
  */
@@ -35,6 +37,7 @@ export function Tooltip({
   shortcut,
   isLabel = false,
   passThrough = false,
+  onPress = false,
   onOpenChange,
   side = 'top',
   align = 'center',
@@ -43,6 +46,8 @@ export function Tooltip({
   const id = useId();
   const empty = (content == null || content === '' || content === false) && !shortcut;
   const popup = usePopup<HTMLElement>({ inactive: empty, onOpenChange });
+  /** Whether it was open before the press, which closes it. */
+  const wasOpen = useRef(false);
   const text = isLabel ? '' : typeof content === 'string' ? content : undefined;
   const key = shortcut && keyText(shortcut);
   return (
@@ -60,7 +65,17 @@ export function Tooltip({
       <Base.Trigger
         ref={popup.trigger as never}
         delay={TOOLTIP_DELAY}
+        closeOnClick={!onPress}
         render={children}
+        {...(onPress && {
+          onPointerDown: () => {
+            wasOpen.current = popup.open;
+          },
+          onClick: (event) => {
+            // Not Enter: the focus has opened it.
+            if (event.detail > 0) popup.change(!wasOpen.current);
+          },
+        })}
         {...(!empty && {
           'aria-description': (text && key ? `${text} (${key})` : text || key) || undefined,
           'aria-describedby': text === undefined && content != null && popup.open ? id : undefined,

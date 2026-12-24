@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Spinner } from '@astryxdesign/core/Spinner';
-import { Text } from '@astryxdesign/core/Text';
 import { focusAfterMenus } from '../lib/openMenus';
 import type { PaneSurface } from '../state/store';
+import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { Cover } from '../ui/Cover';
+import { LoadingText } from '../ui/LoadingText';
+import { Text } from '../ui/Text';
 
 export interface SurfaceFailure {
   title: string;
@@ -82,11 +82,11 @@ export function SurfaceStatus({
 
   const [message, ...output] = failure?.message.split('\n') ?? [];
   return (
-    <div
+    <Cover
       ref={rootRef}
       data-surface-status={surface}
       tabIndex={-1}
-      className="btm-sans absolute inset-0 z-50 overflow-auto bg-body/90 outline-none"
+      className="z-50 overflow-auto"
       onKeyDown={onKeyDown}
       onMouseDown={(event) => {
         // The surface would focus its own input.
@@ -97,7 +97,7 @@ export function SurfaceStatus({
       {/* Short panes scroll the text and keep the buttons in view. */}
       <div className="flex h-full min-h-32 items-center justify-center p-2">
         {failure ? (
-          <Card padding={4} elevation="high" maxWidth={560} className="flex max-h-full min-w-0 flex-col">
+          <Card elevation="lg" className="flex max-h-full max-w-xl flex-col p-4">
             <div
               role="group"
               aria-labelledby={titleId}
@@ -105,7 +105,7 @@ export function SurfaceStatus({
               className="flex min-h-0 flex-col gap-3"
             >
               <div ref={textRef} role="alert" className="min-h-0 overflow-y-auto wrap-anywhere">
-                <VStack gap={1}>
+                <div className="flex flex-col gap-1">
                   <Text id={titleId} weight="semibold">
                     {failure.title}
                   </Text>
@@ -113,33 +113,26 @@ export function SurfaceStatus({
                     {message}
                   </Text>
                   {output.length > 0 && (
-                    <Text color="secondary" size="sm" className="btm-mono whitespace-pre-wrap">
+                    <Text variant="supporting" mono className="whitespace-pre-wrap">
                       {output.join('\n')}
                     </Text>
                   )}
-                </VStack>
+                </div>
               </div>
-              <HStack gap={2} vAlign="center" className="shrink-0">
-                <Button
-                  ref={retryRef}
-                  label="Retry"
-                  variant="primary"
-                  className="pointer-coarse:min-h-11"
-                  onClick={act(onRetry)}
-                />
-                <Button
-                  label="Close"
-                  aria-keyshortcuts="Escape"
-                  className="pointer-coarse:min-h-11"
-                  onClick={act(onClose)}
-                />
-              </HStack>
+              <div className="flex shrink-0 items-center gap-2">
+                <Button ref={retryRef} variant="primary" className="pointer-coarse:min-h-11" onClick={act(onRetry)}>
+                  Retry
+                </Button>
+                <Button aria-keyshortcuts="Escape" className="pointer-coarse:min-h-11" onClick={act(onClose)}>
+                  Close
+                </Button>
+              </div>
             </div>
           </Card>
         ) : (
-          children || <Spinner size="xl" label={loading} />
+          children || <LoadingText size="lg">{loading}</LoadingText>
         )}
       </div>
-    </div>
+    </Cover>
   );
 }

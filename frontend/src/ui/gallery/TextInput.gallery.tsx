@@ -10,6 +10,7 @@ export default function TextInputs() {
   const [name, setName] = useState('work');
   const [query, setQuery] = useState('oodi');
   const [color, setColor] = useState(FALLBACK_DARK_THEME.blue);
+  const [pattern, setPattern] = useState('(');
   const [empty, setEmpty] = useState('');
   return (
     <>
@@ -56,6 +57,16 @@ export default function TextInputs() {
           value={color}
           onChange={setColor}
           icon={<ColorSwatch label="Pick layer color" value={color} onChange={setColor} />}
+        />
+        <TextInput
+          label="Find"
+          hideLabel
+          mono
+          size="sm"
+          value={pattern}
+          onChange={setPattern}
+          error={pattern === '(' ? 'Not a valid regular expression' : null}
+          errorInside
         />
         <TextInput label="Verified path" value={name} onChange={setName} success />
         <TextInput label="Small" size="sm" value={name} onChange={setName} />

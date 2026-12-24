@@ -1,4 +1,5 @@
 import { cva, type VariantProps } from 'class-variance-authority';
+import { Circle, X } from 'lucide-react';
 import {
   createContext,
   useContext,
@@ -7,6 +8,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
 } from 'react';
@@ -129,13 +131,97 @@ export interface TabProps extends Omit<ComponentProps<'button'>, 'value'>, Varia
   end?: ReactNode;
   /** Ignores presses. Arrows skip it. */
   disabled?: boolean;
+  /** Adds a ×. The middle button and Delete do the same. False if the tab stays, such as to ask first. */
+  onClose?: () => boolean;
+  /** Its content has unsaved changes: a dot, until the pointer comes for the ×. */
+  unsaved?: boolean;
+}
+
+/** A button can't hold a button, so it isn't one: Delete is the keyboard's way. */
+function Close({
+  name,
+  unsaved,
+  selected,
+  onClose,
+}: Record<'unsaved' | 'selected', boolean> & { name: string; onClose: () => void }) {
+  // `inherit`, as what the tabs are in may be hidden itself. Touchscreens have no hover: the × of others always shows, or the dot.
+  const hidden = 'invisible group-hover/tab:[visibility:inherit]';
+  return (
+    <span
+      data-tab-close
+      title={`Close ${name} (Delete)`}
+      className="touch-target relative -me-1 grid size-4 place-items-center rounded-sm hover:veil-hover active:veil-pressed pointer-coarse:w-8"
+      // The focus stays where it is.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => {
+        // Not a press on the tab.
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
+    >
+      {unsaved && (
+        <Circle
+          role="img"
+          aria-label="Unsaved"
+          fill="currentColor"
+          className="col-start-1 row-start-1 size-2 group-hover/tab:invisible"
+        />
+      )}
+      <X
+        aria-hidden
+        className={cn(
+          'col-start-1 row-start-1 size-3',
+          unsaved ? hidden : !selected && [hidden, 'pointer-coarse:[visibility:inherit]'],
+        )}
+      />
+    </span>
+  );
 }
 
 /** Other props, such as `data-*` and `onAuxClick`, go to the button. */
-export function Tab({ value, size, icon, end, disabled = false, className, onClick, children, ...props }: TabProps) {
+export function Tab({
+  value,
+  size,
+  icon,
+  end,
+  disabled = false,
+  onClose,
+  unsaved = false,
+  className,
+  onClick,
+  onMouseDown,
+  onAuxClick,
+  onKeyDown,
+  children,
+  ...props
+}: TabProps) {
   const tabs = useTabs();
   const id = idOf(tabs, 'tab', value);
   const selected = tabs.value === value;
+  const closing = onClose && {
+    'aria-keyshortcuts': 'Delete',
+    'aria-description': 'Delete closes it',
+    onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
+      onKeyDown?.(event);
+      if (event.key !== 'Delete' || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      const { currentTarget } = event;
+      const all = [...currentTarget.closest('[role="tablist"]')!.querySelectorAll<HTMLElement>('[role="tab"]')];
+      const at = all.indexOf(currentTarget);
+      // The focus stays in the row once this one goes.
+      if (onClose()) (all[at + 1] ?? all[at - 1])?.focus();
+    },
+    onMouseDown: (event: MouseEvent<HTMLButtonElement>) => {
+      onMouseDown?.(event);
+      // Else it scrolls.
+      if (event.button === 1) event.preventDefault();
+    },
+    onAuxClick: (event: MouseEvent<HTMLButtonElement>) => {
+      onAuxClick?.(event);
+      if (event.button === 1) onClose();
+    },
+  };
   return (
     <button
       type="button"
@@ -146,17 +232,25 @@ export function Tab({ value, size, icon, end, disabled = false, className, onCli
       // The others' panels may not be in the page.
       aria-controls={selected ? idOf(tabs, 'panel', value) : undefined}
       tabIndex={tabs.stop === id ? 0 : -1}
-      className={cn(tab({ size }), className)}
+      className={cn(tab({ size }), onClose && 'group/tab', className)}
       onClick={(event: MouseEvent<HTMLButtonElement>) => {
         if (disabled) return;
         onClick?.(event);
         if (!event.defaultPrevented && !selected) tabs.onChange(value);
       }}
+      {...(closing ?? { onKeyDown, onMouseDown, onAuxClick })}
       {...props}
     >
       {icon}
       {children}
       {end}
+      {onClose && (
+        <Close
+          name={typeof children === 'string' ? children : 'the tab'}
+          {...{ unsaved, selected }}
+          onClose={() => onClose()}
+        />
+      )}
     </button>
   );
 }

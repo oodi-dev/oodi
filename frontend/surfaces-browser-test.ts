@@ -1,0 +1,342 @@
+/**
+ * Run with `bun browser-test-stack.ts surfaces-browser-test.ts`. `OODI_TEST_SCHEME` and `OODI_TEST_DEVICE` run a
+ * part of it, and `OODI_SURFACE_SCREENSHOTS` saves each view at that path prefix.
+ */
+// The controls of what covers a pane (the editors, the browser, VS Code, search), in both color schemes, in
+// Chromium on a desktop and WebKit on a phone: names, contrast, touch areas, keys and focus.
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { webkit, type Locator, type WebSocketRoute } from 'playwright';
+import {
+  checkContrast, command, hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, testDevices,
+  touchMisses, waitForAsync, writeConfig,
+} from './browser-test-utils';
+import type { SurfaceName } from './test-fixtures/surfaces';
+
+const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+const token = process.env.OODI_AUTH_TOKEN;
+const lspDir = process.env.OODI_TEST_LSP;
+assert(token && lspDir, 'run through browser-test-stack.ts');
+mkdirSync(lspDir, { recursive: true });
+const shots = process.env.OODI_SURFACE_SCREENSHOTS;
+const before = !!process.env.OODI_SURFACE_BEFORE;
+
+const api = async (route: string, method = 'GET', body?: unknown) => {
+  const response = await fetch(`${url}${route}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  assert(response.ok, `${route}: ${response.status}`);
+  const text = await response.text();
+  return text ? JSON.parse(text) : null;
+};
+
+writeConfig(
+  [
+    ...['fake', 'missing'].flatMap((name) => [
+      `[language-server.${name}]`,
+      `command = "${name === 'fake' ? 'fake-lsp' : 'oodi-missing-lsp'}"`,
+    ]),
+    '[[language]]',
+    'name = "fake"',
+    'file-types = ["fake"]',
+    'language-servers = ["fake", "missing"]',
+    '',
+  ].join('\n'),
+);
+
+/** A page as the server's Chromium sends it. */
+const frame = async (locator: Locator) => {
+  const { data, width, height } = await locator.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [800, 600];
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 800, 600);
+    ctx.fillStyle = '#245';
+    ctx.font = '32px sans-serif';
+    ctx.fillText('Example page', 40, 80);
+    return { data: canvas.toDataURL('image/jpeg').split(',')[1], width: canvas.width, height: canvas.height };
+  });
+  const header = Buffer.alloc(4);
+  header.writeUInt16BE(width, 0);
+  header.writeUInt16BE(height, 2);
+  return Buffer.concat([header, Buffer.from(data, 'base64')]);
+};
+
+for (const { name: device, phone, options } of testDevices) {
+  const browser = await launchBrowser(phone ? webkit : undefined);
+  try {
+    for (const scheme of schemes) {
+      const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-surfaces-')));
+      const file = (name: string, text: string) => {
+        const target = path.join(dir, name);
+        writeFileSync(target, text);
+        return target;
+      };
+      const main = file('main.fake', 'let bad = 1;\nuse thing;\nmore thing\nthing again\n');
+      const notes = file('notes.md', '# Notes\n\nA thing to do.\n');
+      file('other.fake', 'thing defined here\n');
+      const session: { id: string; name: string } = await api('/api/sessions', 'POST', {
+        name: `surfaces-${device}-${scheme}`,
+        cwd: dir,
+      });
+      const page = await browser.newPage({ ...options, colorScheme: scheme });
+      page.setDefaultTimeout(10_000);
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      const press = (target: Locator) => (phone ? target.tap() : target.click());
+      const on = (name: string) => `${name}, ${scheme}, on a ${device}`;
+      /** `controls` is false where they don't take touches, such as a program's own. */
+      const capture = async (name: string, target: Locator, controls = true) => {
+        await target.waitFor();
+        await settled(page);
+        await page.evaluate(() => document.fonts.ready);
+        if (shots) await page.screenshot({ path: `${shots}-${device}-${scheme}-${name}.png`, animations: 'disabled' });
+        if (before) return;
+        // Not the editor's text, whose colors are the terminal's.
+        const parts = (await target.getAttribute('data-editor-pane'))
+          ? await target.locator('[role="tablist"], .cm-panels, [data-status], [data-editor-status]').all()
+          : [target];
+        for (const part of parts) {
+          await checkContrast(part, on(name));
+          // Nor links in a sentence, nor a language server's dot, whose state wider panes write out.
+          const pressed = part.locator('button:not([data-info-tip], [data-lsp-state]), input');
+          if (phone && controls) assert.deepEqual(await touchMisses(pressed), [], on(name));
+        }
+      };
+      // The browser's Chromium.
+      let chromium: WebSocketRoute | undefined;
+      let connections = 0;
+      await page.routeWebSocket(/\/ws\/browser(\?|$)/, (ws) => {
+        chromium = ws;
+        connections++;
+        ws.onMessage((message) => {
+          sent.push(JSON.parse(String(message)));
+        });
+      });
+      const sent: { type: string; url?: string }[] = [];
+      let vscode: object = { state: 'license' };
+      await page.route('**/api/vscode', (route) => route.fulfill({ json: vscode }));
+      await page.route('**/api/editors', (route) => route.fulfill({ json: { running: ['neovim'] } }));
+
+      // A cold Vite takes a while.
+      page.setDefaultNavigationTimeout(30_000);
+      await signIn(page, `${url}/s/${encodeURIComponent(session.name)}`);
+      await waitForAsync(page, async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return useStore.getState().terminals.size > 0 && useStore.getState().config !== null;
+      });
+      await setColorScheme(page, scheme);
+      const pane: string = await page.evaluate(async (id) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return useStore.getState().getActivePaneId(id);
+      }, session.id);
+      const openFile = (path: string) =>
+        api(`/api/panes/${pane}/open-editor`, 'POST', { path, line: 1, editor: 'native' });
+      const setOpen = (surface: 'Browser' | 'Vscode', open: boolean) =>
+        page.evaluate(
+          async ({ surface, open, pane }) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            useStore.getState()[`set${surface}Open`](open, pane);
+          },
+          { surface, open, pane },
+        );
+      const editor = page.locator(`[data-editor-pane="${pane}"]`);
+      const text = page.locator(`[data-native-editor][data-pane-id="${pane}"]`);
+      const tab = (name: string) => editor.getByRole('tab', { name });
+      const menu = page.getByRole('menu').filter({ visible: true });
+      const dialog = page.getByRole('dialog').filter({ visible: true });
+      const openTabMenu = async (target: Locator) => {
+        if (!phone) return target.click({ button: 'right' });
+        // Playwright has no long press.
+        await target.evaluate((el) => {
+          const { x, y } = el.getBoundingClientRect();
+          const at = { clientX: x + 20, clientY: y + 10 };
+          el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, ...at }));
+        });
+      };
+
+      await step(on('editor'), async () => {
+        await openFile(notes);
+        await openFile(main);
+        await text.getByText('let bad = 1;').waitFor();
+        await editor.locator('[data-lsp-state="ready"]').waitFor();
+        await editor.locator('[data-lsp-state="failed"]').waitFor();
+        await editor.locator('.cm-lsp-code-lens').first().waitFor();
+        await capture('editor', editor);
+      });
+      await step(on('find and replace'), async () => {
+        await text.focus();
+        await page.keyboard.press('ControlOrMeta+f');
+        const find = editor.getByRole('textbox', { name: 'Find', exact: true });
+        await poll(() => hasFocus(find));
+        await find.fill('thing');
+        await editor.getByRole('status', { name: 'Search results' }).getByText('1 of 3').waitFor();
+        await press(editor.getByRole('button', { name: 'Match case' }));
+        await editor.getByRole('button', { name: 'Match case', pressed: true }).waitFor();
+        await capture('find', editor);
+        await press(editor.getByRole('button', { name: 'Use regular expression' }));
+        await find.fill('(');
+        await capture('find-invalid', editor);
+        await find.fill('');
+        await press(editor.getByRole('button', { name: 'Use regular expression' }));
+        await find.press('Escape');
+        await find.waitFor({ state: 'detached' });
+        await poll(() => hasFocus(text));
+      });
+      await step(on('tabs'), async () => {
+        await openTabMenu(tab('notes.md'));
+        await capture('tab-menu', menu);
+        await page.keyboard.press('Escape');
+        await menu.waitFor({ state: 'hidden' });
+        await text.focus();
+        await page.keyboard.press('ControlOrMeta+End');
+        await page.keyboard.type('mine');
+        await tab('main.fake').locator('[aria-label="Unsaved"]').waitFor();
+        await tab('main.fake').focus();
+        await page.keyboard.press('Delete');
+        await capture('save', dialog);
+        await press(dialog.getByRole('button', { name: 'Cancel' }));
+        await dialog.waitFor({ state: 'hidden' });
+      });
+      await step(on('changed on disk'), async () => {
+        file('main.fake', `${readFileSync(main, 'utf8')}theirs\n`);
+        await editor.getByText('Changed on disk', { exact: true }).waitFor();
+        await capture('changed', editor);
+        await press(editor.getByRole('button', { name: 'Reload', exact: true }));
+        await editor.getByText('Changed on disk', { exact: true }).waitFor({ state: 'detached' });
+        await poll(() => hasFocus(text));
+      });
+      await step(on('other unsaved files'), async () => {
+        // Renaming a word changes the file that isn't open too.
+        await text.focus();
+        await page.keyboard.press('ControlOrMeta+Home');
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('End');
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('F2');
+        await page.getByLabel('New name').fill('item');
+        await page.keyboard.press('Enter');
+        await press(editor.getByRole('button', { name: 'Other unsaved files' }));
+        await capture('unsaved', menu);
+        await page.keyboard.press('Escape');
+        await menu.waitFor({ state: 'hidden' });
+      });
+      await step(on('no open files'), async () => {
+        for (const path of [main, notes])
+          await command(page, { type: 'editor_view', pane_id: pane, op: { kind: 'close', path } });
+        await command(page, { type: 'editor_view', pane_id: pane, op: { kind: 'show' } });
+        await editor.getByText('No open files').first().waitFor();
+        await capture('empty', editor.getByRole('tabpanel'));
+        await command(page, { type: 'editor_view', pane_id: pane, op: { kind: 'hide' } });
+      });
+      await step(on('search'), async () => {
+        const terminal = page.locator(`[data-pane-id="${pane}"] [data-pane-terminal]`);
+        await api(`/api/panes/${pane}/input`, 'POST', { text: 'clear; echo needle one; echo needle two', keys: ['Enter'] });
+        await terminal.getByText('needle two').last().waitFor();
+        await page.evaluate(async (pane) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().setSearchPaneId(pane);
+        }, pane);
+        const bar = page.locator('[data-pane-search]');
+        const field = bar.getByLabel('Search scrollback');
+        await poll(() => hasFocus(field));
+        await field.fill('needle');
+        await bar.getByText(/^\d\/\d$/).waitFor();
+        await capture('search', bar);
+        await press(bar.getByRole('button', { name: 'Newer match' }));
+        assert(await hasFocus(field));
+        await field.press('Escape');
+        await bar.waitFor({ state: 'detached' });
+      });
+      await step(on('browser'), async () => {
+        await setOpen('Browser', true);
+        await poll(() => chromium !== undefined);
+        await capture('browser-starting', page.getByText('Starting the browser…').last());
+        const address = page.getByRole('textbox', { name: 'Address' });
+        await poll(() => hasFocus(address));
+        chromium!.send(JSON.stringify({ type: 'page', url: 'https://example.com/', title: 'Example', loading: false }));
+        chromium!.send(await frame(address));
+        await page.getByLabel('Example', { exact: true }).waitFor();
+        await poll(() => sent.some(({ type }) => type === 'ack'));
+        await poll(() => hasFocus(page.getByLabel('Browser input')));
+        await capture('browser', address);
+        await address.fill('oodi.dev');
+        await address.press('Enter');
+        await poll(() => sent.some(({ type, url }) => type === 'navigate' && url === 'https://oodi.dev'));
+        await poll(() => hasFocus(page.getByLabel('Browser input')));
+        const last = connections;
+        await chromium!.close();
+        await capture('browser-reconnecting', page.getByText('Reconnecting…').last());
+        await poll(() => connections > last);
+        chromium!.send(JSON.stringify({ type: 'error', message: 'Chromium exited (signal: 9).\nFATAL: out of memory' }));
+        await capture('browser-failed', page.locator('[data-surface-status="browser"]'));
+        await setOpen('Browser', false);
+      });
+      await step(on('VS Code'), async () => {
+        await setOpen('Vscode', true);
+        const status = page.locator('[data-surface-status="vscode"]');
+        await status.getByRole('button', { name: 'Accept' }).waitFor();
+        await capture('vscode-license', status);
+        await setOpen('Vscode', false);
+      });
+
+      await page.evaluate(() => import('/test-fixtures/surfaces.tsx' as string));
+      await page.waitForFunction(() => window.surfaces !== undefined);
+      const surface = page.getByRole('region', { name: 'Surface' });
+      const show = (what: SurfaceName | null, pumblend = 0) =>
+        page.evaluate(({ what, pumblend }) => window.surfaces.show(what, pumblend), { what, pumblend });
+      const log = () => page.evaluate(() => window.surfaces.log.splice(0));
+      await step(on("Neovim's widgets"), async () => {
+        for (const name of ['completion', 'signature', 'cmdline', 'messages', 'floats'] as const) {
+          await show(name);
+          await surface.locator('*').first().waitFor();
+          await capture(`nvim-${name}`, surface, name === 'messages');
+          if (name === 'completion') {
+            // A signature gives way to the word.
+            const word = surface.getByRole('list').getByText('open_pane', { exact: true });
+            assert(await word.evaluate((el) => el.clientWidth > el.scrollWidth / 2), on('a cut off word'));
+            await press(surface.getByText('open_panes', { exact: true }));
+            assert.deepEqual(await log(), ['select 1']);
+          }
+          if (name === 'messages') {
+            await press(surface.getByRole('button', { name: 'Dismiss output' }));
+            assert.deepEqual(await log(), ['dismiss']);
+          }
+        }
+      });
+      await step(on("an editor's menu"), async () => {
+        await show('menu');
+        if (before && phone) {
+          await press(surface.getByRole('button', { name: 'Neovim' }));
+          await capture('menu', dialog);
+          return show(null);
+        }
+        await press(surface.getByRole('button', { name: 'Neovim' }));
+        await menu.getByRole('menuitem', { name: 'Shut down Neovim' }).waitFor();
+        await poll(async () => !(await menu.getByRole('menuitem', { name: 'Shut down Neovim' }).isDisabled()));
+        await capture('menu', menu);
+        await press(menu.getByRole('menuitem', { name: 'Show Neovim' }));
+        assert.deepEqual(await log(), ['toggle']);
+        await press(surface.getByRole('button', { name: 'Editor', pressed: true }));
+        await menu.getByText('Not running').waitFor();
+        assert(await menu.getByRole('menuitem', { name: /^Shut down VS Code/ }).isDisabled());
+        await capture('menu-shown', menu);
+        await press(menu.getByRole('menuitem', { name: 'Hide editor' }));
+        assert.deepEqual(await log(), ['hide']);
+        await show(null);
+      });
+      assert.deepEqual(errors, []);
+      await page.close();
+      await api(`/api/sessions/${session.id}`, 'DELETE');
+      rmSync(dir, { recursive: true, force: true });
+    }
+  } finally {
+    await browser.close();
+  }
+}

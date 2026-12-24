@@ -1,13 +1,10 @@
 import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { ArrowDown, ArrowUp, CaseSensitive, Regex, Replace, ReplaceAll, TextSelect, WholeWord, X } from 'lucide-react';
 import type { SearchPanelHandle } from '../lib/nativeEditor/searchPanel';
-import { IS_MAC } from '../lib/nvimKeys';
-
-const MOD = IS_MAC ? 'Cmd' : 'Ctrl';
+import { IconButton } from '../ui/Button';
+import { TextInput } from '../ui/Field';
+import { isComposing } from '../ui/keys';
+import { Text } from '../ui/Text';
 
 /** The native editor's find and replace panel, in CodeMirror's panel (`searchPanel`). */
 export function EditorSearch({ handle }: { handle: SearchPanelHandle }) {
@@ -34,7 +31,7 @@ export function EditorSearch({ handle }: { handle: SearchPanelHandle }) {
       e.preventDefault();
       return;
     }
-    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+    if (e.key !== 'Enter' || isComposing(e.nativeEvent)) return;
     e.preventDefault();
     if (field === 'search') {
       if (e.altKey) handle.selectAll();
@@ -46,114 +43,94 @@ export function EditorSearch({ handle }: { handle: SearchPanelHandle }) {
 
   const invalid = query.search !== '' && !query.valid;
   return (
-    <VStack gap={1} className="btm-sans p-1.5">
-      <HStack gap={1} vAlign="center">
+    <div className="btm-sans flex flex-col gap-1 p-1.5">
+      <div className="flex items-center gap-1">
         <TextInput
           label="Find"
-          isLabelHidden
+          hideLabel
           placeholder="Find"
           size="sm"
-          htmlName="search"
+          mono
+          name="search"
           value={query.search}
           onChange={(search) => handle.set({ search })}
           onKeyDown={keyDown('search')}
-          status={invalid ? { type: 'error', message: 'Not a valid regular expression' } : undefined}
-          statusVariant="tooltip"
-          containerClassName="min-w-0 flex-1"
-          controlClassName="btm-mono"
+          error={invalid ? 'Not a valid regular expression' : null}
+          errorInside
+          className="flex-1"
         />
-        <ToggleButton
+        <IconButton
           label="Match case"
-          tooltip="Match case"
           icon={<CaseSensitive />}
-          isIconOnly
           size="sm"
-          isPressed={query.caseSensitive}
-          onPressedChange={(caseSensitive) => handle.set({ caseSensitive })}
+          aria-pressed={query.caseSensitive}
+          onClick={() => handle.set({ caseSensitive: !query.caseSensitive })}
         />
-        <ToggleButton
+        <IconButton
           label="Match whole word"
-          tooltip="Match whole word"
           icon={<WholeWord />}
-          isIconOnly
           size="sm"
-          isPressed={query.wholeWord}
-          onPressedChange={(wholeWord) => handle.set({ wholeWord })}
+          aria-pressed={query.wholeWord}
+          onClick={() => handle.set({ wholeWord: !query.wholeWord })}
         />
-        <ToggleButton
+        <IconButton
           label="Use regular expression"
-          tooltip="Use regular expression"
           icon={<Regex />}
-          isIconOnly
           size="sm"
-          isPressed={query.regexp}
-          onPressedChange={(regexp) => handle.set({ regexp })}
+          aria-pressed={query.regexp}
+          onClick={() => handle.set({ regexp: !query.regexp })}
         />
         <IconButton
           label="Previous match"
-          tooltip="Previous match (Shift+Enter)"
+          shortcut="shift+enter"
           icon={<ArrowUp />}
           size="sm"
-          variant="ghost"
           onClick={handle.previous}
         />
-        <IconButton
-          label="Next match"
-          tooltip="Next match (Enter)"
-          icon={<ArrowDown />}
-          size="sm"
-          variant="ghost"
-          onClick={handle.next}
-        />
+        <IconButton label="Next match" shortcut="enter" icon={<ArrowDown />} size="sm" onClick={handle.next} />
         <IconButton
           label="Select all matches"
-          tooltip="Select all matches (Alt+Enter)"
+          shortcut="alt+enter"
           icon={<TextSelect />}
           size="sm"
-          variant="ghost"
           onClick={handle.selectAll}
         />
-        <IconButton label="Close" tooltip="Close (Esc)" icon={<X />} size="sm" variant="ghost" onClick={handle.close} />
-      </HStack>
-      <HStack gap={1} vAlign="center">
+        <IconButton label="Close" shortcut="esc" icon={<X />} size="sm" onClick={handle.close} />
+      </div>
+      <div className="flex items-center gap-1">
         <TextInput
           label="Replace"
-          isLabelHidden
+          hideLabel
           placeholder="Replace"
           size="sm"
-          htmlName="replace"
+          mono
+          name="replace"
           value={query.replace}
           onChange={(replace) => handle.set({ replace })}
           onKeyDown={keyDown('replace')}
-          containerClassName="min-w-0 flex-1"
-          controlClassName="btm-mono"
+          className="flex-1"
         />
-        <span
+        <Text
+          variant="supporting"
+          color="primary"
+          tabular
           role="status"
           aria-label="Search results"
           aria-atomic="true"
-          className="shrink-0 whitespace-nowrap text-end text-sm tabular-nums"
+          className="shrink-0 text-end whitespace-nowrap"
           style={{ minWidth: `${width}ch` }}
         >
           {result}
-        </span>
-        <IconButton
-          label="Replace"
-          tooltip="Replace (Enter)"
-          icon={<Replace />}
-          size="sm"
-          variant="ghost"
-          onClick={handle.replace}
-        />
+        </Text>
+        <IconButton label="Replace" shortcut="enter" icon={<Replace />} size="sm" onClick={handle.replace} />
         <IconButton
           label="Replace all"
-          tooltip={`Replace all (${MOD}+Alt+Enter)`}
+          shortcut="mod+alt+enter"
           icon={<ReplaceAll />}
           size="sm"
-          variant="ghost"
           onClick={handle.replaceAll}
         />
-      </HStack>
-    </VStack>
+      </div>
+    </div>
   );
 }

@@ -115,6 +115,11 @@ function frameFills({ background, surface, foreground, states }: ReturnType<type
 
 const activeLines = new WeakMap<Theme, string>();
 
+const BACKDROP = 0.9;
+/** A pane's cover at its darkest and lightest, as what it covers can have any color. */
+export const covered = (background: string) =>
+  ['#000000', '#ffffff'].map((content) => mix(content, background, BACKDROP));
+
 /**
  * The active pane's top line, the current window tab's underline, and the
  * active pane's frame in window thumbnails: the text color, quieter, at 3:1 on
@@ -157,7 +162,7 @@ export function colorTokens(source: Theme, scheme?: BaseTheme | null): Tokens {
   } = baseColors(palette);
   // Passes on a neutral fill only at rest. Passing hovered and pressed would make it
   // almost the primary color, which controls with that fill use instead.
-  const secondary = readableColor(mix(foreground, background, 0.25), states(surfaces));
+  const secondary = readableColor(mix(foreground, background, 0.25), [...states(surfaces), ...covered(background)]);
   const disabled = mix(foreground, background, 0.5);
   const ink = (fill: string) => readableColor(background, states([fill]));
   const accent = readableColor(palette.blue, surfaces, 3);
@@ -195,6 +200,8 @@ export function colorTokens(source: Theme, scheme?: BaseTheme | null): Tokens {
     '--color-data-categorical-orange': chartColor(palette.yellow, background, 0.5),
     '--color-neutral': withAlpha(veil, NEUTRAL),
     '--color-overlay': withAlpha(background, 0.7),
+    // Over a pane's content that waits or failed, which stays just visible.
+    '--color-backdrop': withAlpha(background, BACKDROP),
     '--color-overlay-hover': withAlpha(veil, HOVER),
     '--color-overlay-pressed': withAlpha(veil, PRESSED),
     // A destructive button's own, over `--color-error-muted`.

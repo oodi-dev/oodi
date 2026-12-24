@@ -1,6 +1,6 @@
 import type { BaseTheme, Theme } from '../../state/types';
 import { mix } from '../color';
-import { activeLineColor, colorTokens, SELECTED_TEXT } from '../tokens';
+import { activeLineColor, colorTokens, covered, SELECTED_TEXT } from '../tokens';
 
 const HUES = ['blue', 'cyan', 'green', 'orange', 'pink', 'purple', 'red', 'teal', 'yellow'];
 
@@ -80,6 +80,9 @@ export function checks(palette: Theme, base?: BaseTheme): Check[] {
   check('secondary', token('text-secondary'), { ...states(surfaces), ...neutral });
   check('gray', token('text-gray'), { ...surfaces, tint: token('background-gray') });
   for (const name of ['accent', 'success', 'warning', 'error']) check(name, token(`text-${name}`), rows);
+  const [darkest, lightest] = covered(token('background-body'));
+  for (const name of ['primary', 'secondary'])
+    check(`${name} on a cover`, token(`text-${name}`), { darkest, lightest });
   check('hovered link', mix(token('text-accent'), token('tint-hover'), 0.15), states(surfaces));
   for (const hue of HUES) {
     const color = token(`text-${hue}`);

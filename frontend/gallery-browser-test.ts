@@ -637,6 +637,40 @@ try {
     await opened.waitFor();
     assert.equal(await last.getAttribute('aria-controls'), await opened.getAttribute('id'));
   });
+  await step('tabs that close: ×, the middle button, and Delete, which keeps the focus in the row', async () => {
+    const edited = main.getByRole('tablist', { name: 'Edited files' });
+    const names = () => edited.getByRole('tab').allInnerTexts();
+    const close = (name: string) => edited.getByRole('tab', { name }).locator('[data-tab-close]');
+    // One with unsaved changes stays.
+    await edited.getByRole('tab', { name: 'draft.md' }).focus();
+    await page.keyboard.press('Delete');
+    await focused(edited.getByRole('tab', { name: 'draft.md' }));
+    await edited.getByRole('tab', { name: 'main.rs' }).focus();
+    await page.keyboard.press('Delete');
+    await focused(edited.getByRole('tab', { name: 'notes.md' }));
+    assert.deepEqual(await names(), ['notes.md', 'draft.md']);
+    const dot = close('draft.md').getByRole('img', { name: 'Unsaved' });
+    await dot.waitFor();
+    await edited.getByRole('tab', { name: 'draft.md' }).hover();
+    await dot.waitFor({ state: 'hidden' });
+    await edited.getByRole('tab', { name: 'draft.md' }).click({ button: 'middle' });
+    await close('notes.md').click();
+    assert.deepEqual(await names(), ['draft.md']);
+  });
+  await step('an error inside a field: named, and shown by a press that keeps the focus', async () => {
+    await show('TextInput');
+    const find = main.getByRole('textbox', { name: 'Find', exact: true });
+    const icon = main.getByRole('button', { name: 'Not a valid regular expression' });
+    const tooltip = preview.getByRole('tooltip').filter({ hasText: 'Not a valid regular expression' });
+    await find.focus();
+    await icon.click();
+    await tooltip.waitFor();
+    await focused(find);
+    await icon.click();
+    await tooltip.waitFor({ state: 'hidden' });
+    await find.fill('a');
+    await icon.waitFor({ state: 'detached' });
+  });
   await step('segmented controls: arrows choose, and a shown default can be picked', async () => {
     await show('SegmentedControl');
     const control = (name: string) => main.getByRole('radiogroup', { name, exact: true });
