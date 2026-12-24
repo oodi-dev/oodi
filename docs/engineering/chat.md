@@ -232,7 +232,8 @@ last, as `readingPlace.ts` and `index.css` go by that. A message is an
   Any native movement cancels this fallback.
   WebKit can leave the caret in Message when Shift+Tab focuses the log or
   a link inside it. Then Home and End still act on the draft. In that case
-  the log handles plain Home and End, leaving the selection alone. Fields
+  the log handles plain Home and End, leaving the selection alone. End
+  keeps an active spring following the growing reply. Fields
   and nested boxes that can scroll in that direction keep their keys.
 - **New messages**, by a `MutationObserver`. One can come between a reader's
   scroll up and its event, so `changed` looks for that scroll first. It does so

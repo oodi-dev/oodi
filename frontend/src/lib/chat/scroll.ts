@@ -471,7 +471,10 @@ export class ChatScroll {
       !takesScroll(target, this.el, key === 'Home' ? 'up' : 'down')
     ) {
       event.preventDefault();
-      if (key === 'End') return this.toBottom();
+      if (key === 'End') {
+        if (!this.is('following')) this.toBottom();
+        return;
+      }
       if (!this.bottom()) return;
       this.el.scrollTop = 0;
       return this.leave();

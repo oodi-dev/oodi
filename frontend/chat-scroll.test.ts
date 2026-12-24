@@ -764,6 +764,16 @@ test('a swipe can start with a wobble or a pause before scrolling', async () => 
   }
 });
 
+test('End with a caret in the dock leaves the spring following the reply', () => {
+  Object.assign(document, { getSelection: () => ({ anchorNode: chat.dockBox }) });
+  springing();
+  expect(chat.key('End')).toBe(true);
+  expect(chat.read()).toMatchObject({ following: true, smooth: undefined, springs: true });
+  chat.message(48);
+  chat.settle();
+  expect(chat.read()).toMatchObject({ following: true, gap: 0 });
+});
+
 test('horizontal, upward, nested and multi-finger gestures leave the spring alone', async () => {
   springing();
   const nested = new Box(() => ({ height: 50, scroll: 100 }));
