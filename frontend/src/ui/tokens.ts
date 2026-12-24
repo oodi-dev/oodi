@@ -225,6 +225,8 @@ export function colorTokens(source: Theme, scheme?: BaseTheme | null): Tokens {
     tokens[`--color-on-${status}-muted`] = readableColor(TEXT_ON_MUTED[mode][status], [
       ...states([muted]),
       ...states([muted], color),
+      // A banner's neutral buttons.
+      ...states(over([muted], NEUTRAL)),
     ]);
   }
   const hues = {

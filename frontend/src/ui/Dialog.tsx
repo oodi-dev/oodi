@@ -39,7 +39,7 @@ export interface DialogProps extends Omit<ComponentProps<'dialog'>, 'title' | 'o
   actions?: ReactNode;
   /** Its buttons, at the end. */
   footer?: ReactNode;
-  /** The children lay themselves out over the whole width, and scroll themselves. */
+  /** The children lay themselves out over the whole width, and scroll themselves, for example in a `DialogBody`. */
   flush?: boolean;
   /** Keeps the children while it is closed, such as a form whose request still runs. */
   keepMounted?: boolean;
@@ -192,19 +192,27 @@ export function Dialog({
           </div>
         </header>
       )}
-      {flush ? (
-        children
-      ) : (
-        <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4', title == null && 'pt-4')}>
-          {children}
-        </div>
-      )}
-      {footer != null && (
-        <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3">
-          {footer}
-        </footer>
-      )}
+      {flush ? children : <DialogBody className={title == null ? undefined : 'pt-0'}>{children}</DialogBody>}
+      {footer != null && <DialogFooter>{footer}</DialogFooter>}
     </dialog>
+  );
+}
+
+/** What scrolls. For a `flush` dialog whose content has a footer of its own, such as one form of several. */
+export function DialogBody({ className, ...props }: ComponentProps<'div'>) {
+  return <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain p-4', className)} {...props} />;
+}
+
+/** The same dialog's buttons, at the end. */
+export function DialogFooter({ className, ...props }: ComponentProps<'footer'>) {
+  return (
+    <footer
+      className={cn(
+        'flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3',
+        className,
+      )}
+      {...props}
+    />
   );
 }
 

@@ -1,0 +1,104 @@
+// Adapted from shadcn/ui's checkbox; see third-party/shadcn-ui/NOTICE.
+import { Check, Minus } from 'lucide-react';
+import { useId, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react';
+import { cn } from './cn';
+import { InfoTip } from './InfoTip';
+import { Tooltip } from './Tooltip';
+
+export interface CheckboxProps extends Omit<
+  ComponentProps<'input'>,
+  'type' | 'checked' | 'defaultChecked' | 'value' | 'onChange' | 'size' | 'style' | 'children'
+> {
+  label: string;
+  /** Where the row already says it. */
+  hideLabel?: boolean;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  /** Some of what it stands for is checked. */
+  indeterminate?: boolean;
+  /** Longer than a description: opens from a button after the label. */
+  tip?: ReactNode;
+  description?: ReactNode;
+  /** What is wrong, instead of the description. */
+  error?: string | null;
+  /** Ignores presses, but keeps focus. */
+  disabled?: boolean;
+  /** Why it is disabled, as its tooltip. */
+  disabledReason?: string;
+  /** For layout. */
+  className?: string;
+}
+
+/** A choice that is on or off, the browser's own. Other native attributes go to the input. */
+export function Checkbox({
+  label,
+  hideLabel = false,
+  checked,
+  onChange,
+  indeterminate = false,
+  tip,
+  description,
+  error,
+  disabled = false,
+  disabledReason,
+  className,
+  onClick,
+  ...native
+}: CheckboxProps) {
+  const input = useRef<HTMLInputElement>(null);
+  const messageId = useId();
+  const message = error || description;
+  useLayoutEffect(() => {
+    // A press resets it.
+    input.current!.indeterminate = indeterminate;
+  }, [indeterminate, checked]);
+  return (
+    <div className={cn('flex min-w-0 flex-col gap-0.5', className)}>
+      <div className="flex min-w-0 items-center gap-1">
+        <Tooltip content={disabled ? disabledReason : undefined}>
+          <label
+            className={cn(
+              'touch-target relative inline-flex min-h-control-sm min-w-0 items-center gap-2 type-label text-primary select-none',
+              disabled ? 'opacity-50' : 'cursor-pointer',
+            )}
+          >
+            <span className="relative flex shrink-0">
+              <input
+                aria-describedby={message ? messageId : undefined}
+                {...native}
+                ref={input}
+                type="checkbox"
+                checked={checked}
+                aria-disabled={disabled || undefined}
+                aria-invalid={error ? true : undefined}
+                className={cn(
+                  'peer relative z-1 focus-ring size-4 appearance-none rounded-sm border border-border-strong bg-surface pointer-coarse:size-5',
+                  'checked:border-transparent checked:bg-accent-bg indeterminate:border-transparent indeterminate:bg-accent-bg',
+                  'aria-invalid:border-error',
+                  disabled ? 'cursor-default' : 'cursor-pointer hover:veil-hover active:veil-pressed',
+                )}
+                // Not the native `disabled`, which drops the focus.
+                onClick={(event) => (disabled ? event.preventDefault() : onClick?.(event))}
+                onChange={(event) => onChange(event.target.checked)}
+              />
+              <Check aria-hidden className={cn(mark, 'peer-checked:not-peer-indeterminate:block')} />
+              <Minus aria-hidden className={cn(mark, 'peer-indeterminate:block')} />
+            </span>
+            <span className={cn('min-w-0 wrap-anywhere', hideLabel && 'sr-only')}>{label}</span>
+          </label>
+        </Tooltip>
+        {tip != null && <InfoTip label={`About ${label}`}>{tip}</InfoTip>}
+      </div>
+      {message && (
+        <div
+          id={messageId}
+          className={cn('ps-6 type-supporting pointer-coarse:ps-7', error ? 'text-error' : 'text-secondary')}
+        >
+          {message}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const mark = 'pointer-events-none absolute inset-0 z-1 m-auto hidden size-3.5 text-on-accent';

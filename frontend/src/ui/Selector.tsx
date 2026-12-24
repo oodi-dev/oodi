@@ -1,7 +1,7 @@
 // Adapted from shadcn/ui's select; see third-party/shadcn-ui/NOTICE.
 import { Select as Base } from '@base-ui/react/select';
 import { Check, ChevronsUpDown, Search } from 'lucide-react';
-import type { ComponentProps, ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 import { cn } from './cn';
 import { control, Field, type FieldProps } from './Field';
 import { usePopup, type OpenState, type Placement } from './popup';
@@ -31,7 +31,7 @@ export interface SelectorProps<T extends string> extends FieldProps, OpenState, 
   /** Called for the current value too, which sets a default that was only shown. */
   onChange: (value: T) => void;
   placeholder?: string;
-  /** Filters the options, for long lists. */
+  /** Filters the options, for long lists. Constant, as a change drops the focus. */
   search?: boolean | string;
   /** Without options. */
   emptyText?: string;
@@ -77,6 +77,7 @@ export function Selector<T extends string>({
 }: SelectorProps<T>) {
   const inactive = disabled || loading;
   const popup = usePopup({ open, onOpenChange, label: field.label, sheet: true, inactive });
+  const [query, setQuery] = useState('');
   const all = options.flatMap((entry) => (isGroup(entry) ? entry.options : [entry]));
   const current = all.find((entry) => entry.value === value);
 
@@ -85,9 +86,20 @@ export function Selector<T extends string>({
       ref={popup.trigger}
       aria-disabled={inactive || undefined}
       aria-busy={loading || undefined}
+      onKeyDown={(event) => {
+        // Typing opens it and filters, also until the search field has the focus. Base UI would pick a match.
+        if (!search || inactive || event.key.length !== 1 || (event.key === ' ' && !query)) return;
+        if (event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.preventBaseUIHandler();
+        setQuery((query) => query + event.key);
+        popup.change(true);
+      }}
       className={cn(
         control({ size, disabled }),
         'focus-ring touch-target relative type-body select-none not-aria-disabled:cursor-pointer',
+        // As high as the text fields beside it.
+        size !== 'sm' && 'pointer-coarse:min-h-11',
         variant === 'button' && 'border-transparent bg-neutral type-label',
       )}
     >
@@ -174,7 +186,17 @@ export function Selector<T extends string>({
       </Base.Portal>
     </Base.Root>
   );
-  return <Field {...field}>{search ? <Base.FilterProvider autoHighlight>{root}</Base.FilterProvider> : root}</Field>;
+  return (
+    <Field {...field}>
+      {search ? (
+        <Base.FilterProvider autoHighlight value={query} onValueChange={setQuery}>
+          {root}
+        </Base.FilterProvider>
+      ) : (
+        root
+      )}
+    </Field>
+  );
 }
 
 function Label({ icon, label, content }: Pick<SelectorOption, 'icon' | 'label' | 'content'>) {

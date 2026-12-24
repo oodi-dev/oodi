@@ -1,0 +1,52 @@
+import { useState } from 'react';
+import { Checkbox } from '../Checkbox';
+import { Heading } from '../Text';
+import { States } from './States';
+
+export default function Checkboxes() {
+  const [on, setOn] = useState(true);
+  const [off, setOff] = useState(false);
+  const [some, setSome] = useState<'some' | 'all' | 'none'>('some');
+  return (
+    <>
+      <States states={['rest', 'hover', 'focus', 'pressed', 'disabled', 'invalid']}>
+        {(state) => (
+          <div className="flex flex-wrap gap-6">
+            <Checkbox
+              label={`Plan first, ${state}`}
+              checked={on}
+              onChange={setOn}
+              disabled={state === 'disabled'}
+              disabledReason="The task runs already"
+              error={state === 'invalid' ? 'This agent can’t plan.' : null}
+            />
+            <Checkbox
+              label={`Review the plan, ${state}`}
+              checked={off}
+              onChange={setOff}
+              disabled={state === 'disabled'}
+              error={state === 'invalid' ? 'Choose a reviewer first.' : null}
+            />
+          </div>
+        )}
+      </States>
+      <Heading level={3}>Variations</Heading>
+      <div className="flex flex-col gap-3">
+        <Checkbox label="Start a planner" tip="It splits the epic into tasks." checked={on} onChange={setOn} />
+        <Checkbox
+          label="Keep the workspace"
+          description="Its branch and worktree stay until you delete them."
+          checked={off}
+          onChange={setOff}
+        />
+        <Checkbox
+          label="All files"
+          indeterminate={some === 'some'}
+          checked={some === 'all'}
+          onChange={(checked) => setSome(checked ? 'all' : 'none')}
+        />
+        <Checkbox label="Select this row" hideLabel checked={off} onChange={setOff} />
+      </div>
+    </>
+  );
+}

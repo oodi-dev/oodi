@@ -1,79 +1,10 @@
 /** Run with `just test-browser-files gallery-browser-test.ts` or Vite alone. */
 import assert from 'node:assert/strict';
 import type { Locator } from 'playwright';
-import { hasFocus, launchBrowser, poll, step } from './browser-test-utils';
+import { checkContrast, hasFocus, launchBrowser, poll, step } from './browser-test-utils';
 import { CONFIG_DEFAULTS } from './src/state/configDefaults';
-import { contrastRatio } from './src/ui/color';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
-
-// Composite two pixels side by side, one with ink and one without. The browser
-// resolves CSS colors (including color-mix) into the canvas's sRGB space.
-async function checkContrast(root: Locator, context: string) {
-  const samples = await root.evaluate(async (root) => {
-    // Popups fade in, from the frame after they open.
-    while (document.querySelector('[data-starting-style]')) await new Promise(requestAnimationFrame);
-    const fades = document.getAnimations().filter((animation) => animation instanceof CSSTransition);
-    await Promise.allSettled(fades.map(({ finished }) => finished));
-    const canvas = document.createElement('canvas');
-    canvas.width = 2;
-    canvas.height = 1;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-    const paint = (color: string, width = 2) => {
-      ctx.fillStyle = color;
-      ctx.fillRect(0, 0, width, 1);
-    };
-    const samples = [];
-    for (const el of [root, ...root.querySelectorAll('*')]) {
-      if (!el.checkVisibility({ visibilityProperty: true }) || el.closest(':disabled, [aria-disabled="true"]'))
-        continue;
-      const field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
-      if (el.matches('input:is([type=checkbox], [type=radio], [type=range], [type=color])')) continue;
-      const placeholder = field && el.matches(':placeholder-shown');
-      const text = placeholder
-        ? el.placeholder
-        : field || el instanceof HTMLSelectElement
-          ? el.value
-          : Array.from(el.childNodes)
-              .filter((n) => n.nodeType === Node.TEXT_NODE)
-              .map((n) => n.textContent)
-              .join('')
-              .trim();
-      if (!text) continue;
-      const ink = getComputedStyle(el, placeholder ? '::placeholder' : null);
-      ctx.clearRect(0, 0, 2, 1);
-      ctx.globalCompositeOperation = 'destination-over';
-      ctx.globalAlpha = placeholder ? Number(ink.opacity) : 1;
-      paint(ink.color, 1);
-      ctx.globalAlpha = 1;
-      for (let node: Element | null = el; node; node = node.parentElement) {
-        const css = getComputedStyle(node);
-        const veil = css.backgroundImage.match(/^linear-gradient\(([\w-]+\([^)]+\))/);
-        if (veil) paint(veil[1]);
-        paint(css.backgroundColor);
-        // Opacity applies to the whole subtree, including its own fill.
-        if (css.opacity !== '1') {
-          ctx.globalCompositeOperation = 'destination-in';
-          ctx.globalAlpha = Number(css.opacity);
-          paint('black');
-          ctx.globalAlpha = 1;
-          ctx.globalCompositeOperation = 'destination-over';
-        }
-      }
-      paint('white');
-      const pixels = ctx.getImageData(0, 0, 2, 1).data;
-      const hex = (start: number) =>
-        '#' + Array.from(pixels.slice(start, start + 3), (n) => n.toString(16).padStart(2, '0')).join('');
-      samples.push({ text, ink: hex(0), fill: hex(4) });
-    }
-    return samples;
-  });
-  assert(samples.length, context);
-  for (const { text, ink, fill } of samples) {
-    const ratio = contrastRatio(ink, fill);
-    assert(ratio >= 4.5, `${context} "${text}" ${ink} on ${fill}: ${ratio.toFixed(2)} < 4.5`);
-  }
-}
 
 async function checkNames(root: Locator, context: string) {
   for (const role of [
@@ -380,6 +311,15 @@ try {
     await repository.click();
     await focused(search);
     assert.equal(await search.inputValue(), '');
+    await page.keyboard.press('Escape');
+    // Typing on the closed one opens and filters it, and picks nothing.
+    await search.waitFor({ state: 'hidden' });
+    await focused(repository);
+    await page.keyboard.type('repo-17');
+    await list.getByRole('option', { name: 'repo-16' }).waitFor({ state: 'detached' });
+    assert.equal(await search.inputValue(), 'repo-17');
+    assert.match(await repository.innerText(), /repo-42/);
+    await search.fill('');
     await page.keyboard.type('nothing like it');
     await body.getByText('Nothing found').waitFor();
     await page.keyboard.press('Escape');
@@ -464,6 +404,99 @@ try {
       await notes.fill(text);
       assert.equal(Math.round((await lines()) * 10) / 10, count, `${count} lines`);
     }
+  });
+  await step('tabs: arrows move, Enter opens, and the row scrolls to the open one', async () => {
+    await show('Tabs');
+    const list = main.getByRole('tablist', { name: 'What to create' });
+    const tab = (name: string) => list.getByRole('tab', { name });
+    const panel = (name: string) => main.getByRole('tabpanel', { name });
+    await tab('Task').focus();
+    // Arrows only move, and go around.
+    await page.keyboard.press('ArrowRight');
+    await focused(tab('Epic'));
+    await panel('Task').getByText('The form for a new task.').waitFor();
+    assert.equal(await tab('Epic').getAttribute('aria-selected'), 'false');
+    await page.keyboard.press('Enter');
+    await panel('Epic').getByText('The form for a new epic.').waitFor();
+    assert.equal(await tab('Epic').getAttribute('aria-controls'), await panel('Epic').getAttribute('id'));
+    await page.keyboard.press('End');
+    await focused(tab('Workspace'));
+    await page.keyboard.press('ArrowRight');
+    await focused(tab('Task'));
+    await page.keyboard.press('ArrowLeft');
+    await focused(tab('Workspace'));
+    await page.keyboard.press('Home');
+    await focused(tab('Task'));
+    // One tab stop: the open one.
+    assert.equal(await list.locator('[tabindex="0"]').innerText(), 'Epic\n2');
+    const files = main.getByRole('tablist', { name: 'Open files' });
+    const last = files.getByRole('tab').last();
+    await last.evaluate((el: HTMLElement) => el.click());
+    const isInView = () =>
+      last.evaluate((el) => el.getBoundingClientRect().right <= el.parentElement!.getBoundingClientRect().right + 1);
+    await poll(isInView);
+  });
+  await step('segmented controls: arrows choose, and a shown default can be picked', async () => {
+    await show('SegmentedControl');
+    const control = (name: string) => main.getByRole('radiogroup', { name, exact: true });
+    const picks = main.getByRole('status').filter({ hasText: 'picked' });
+    const [first, second] = ['Pull request', 'Report'].map((name) =>
+      control('Outcome, rest').getByRole('radio', { name }),
+    );
+    await first.click();
+    assert.equal(await picks.innerText(), '1 picked');
+    await page.keyboard.press('ArrowRight');
+    await focused(second);
+    assert.equal(await second.getAttribute('aria-checked'), 'true');
+    await page.keyboard.press('ArrowDown');
+    await focused(first);
+    await page.keyboard.press('End');
+    await focused(second);
+    assert.equal(await picks.innerText(), '4 picked');
+    const disabled = control('Outcome, disabled').getByRole('radio');
+    await disabled.first().click({ force: true });
+    await page.keyboard.press('ArrowRight');
+    await focused(disabled.first());
+    assert.equal(await picks.innerText(), '4 picked');
+    assert.equal(await describes(control('Outcome, disabled')), 'The task runs already');
+    // Without a choice, the first is the tab stop, and nothing is checked.
+    const side = control('Side');
+    assert.equal(await side.getByRole('radio', { checked: true }).count(), 0);
+    assert.equal(await side.locator('[tabindex="0"]').innerText(), 'Pull request');
+  });
+  await step('checkboxes: label, Space, messages, and what keeps them as they are', async () => {
+    await show('Checkbox');
+    const box = (name: string) => main.getByRole('checkbox', { name, exact: true });
+    const planner = box('Start a planner');
+    assert(await planner.isChecked());
+    await main.getByText('Start a planner').click();
+    assert(!(await planner.isChecked()));
+    await page.keyboard.press('Space');
+    assert(await planner.isChecked());
+    const disabled = box('Plan first, disabled');
+    await disabled.click({ force: true });
+    await page.keyboard.press('Space');
+    assert(await disabled.isChecked());
+    assert(await hasFocus(disabled));
+    const described = (name: string) =>
+      box(name).evaluate((el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent);
+    assert.equal(await described('Keep the workspace'), 'Its branch and worktree stay until you delete them.');
+    assert.equal(await described('Plan first, invalid'), 'This agent can’t plan.');
+    assert.equal(await box('Plan first, invalid').getAttribute('aria-invalid'), 'true');
+    const all = box('All files');
+    const mixed = () => all.evaluate((el: HTMLInputElement) => el.indeterminate);
+    assert(await mixed());
+    await all.click();
+    assert(!(await mixed()) && (await all.isChecked()));
+  });
+  await step('links say when they leave oodi, and banners go away', async () => {
+    await show('Link');
+    const away = main.getByRole('link', { name: 'its Subscriber Agreement (opens in a new tab)' });
+    assert.equal(await away.getAttribute('target'), '_blank');
+    assert.equal(await main.getByRole('link', { name: 'T432', exact: true }).getAttribute('target'), null);
+    await show('Banner');
+    await main.getByRole('button', { name: 'Dismiss' }).click();
+    await main.getByText('It can be dismissed').waitFor({ state: 'detached' });
   });
   await step('dialogs: names, contrast, and focus', async () => {
     await show('Dialog');

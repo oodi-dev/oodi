@@ -1,0 +1,44 @@
+import { ExternalLink } from 'lucide-react';
+import type { ComponentProps } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
+import { cn } from './cn';
+
+type Native = Omit<ComponentProps<'a'>, 'href'>;
+export type LinkProps = Native &
+  (
+    | {
+        /** A page of oodi, without reloading. `target="_blank"` opens it beside this one. */
+        to: string;
+        href?: never;
+      }
+    | {
+        /** Another site, in a new tab, with an icon that says so. */
+        href: string;
+        to?: never;
+      }
+  );
+
+const link =
+  'focus-ring rounded-sm text-accent underline-offset-2 hover:underline [&_svg]:ms-0.5 [&_svg]:inline [&_svg]:size-3';
+
+/** A link in text, in its size and weight. A page beside buttons is a `ButtonLink`. */
+export function Link({ to, href, className, children, ...props }: LinkProps) {
+  if (to !== undefined)
+    return (
+      <RouterLink
+        to={to}
+        rel={props.target === '_blank' ? 'noopener' : undefined}
+        className={cn(link, className)}
+        {...props}
+      >
+        {children}
+      </RouterLink>
+    );
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={cn(link, className)} {...props}>
+      {children}
+      <ExternalLink aria-hidden />
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+}
