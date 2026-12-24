@@ -271,7 +271,11 @@ inside the message on phones. The gallery checks nested task checkbox names.
 `chat-browser-test.ts` exercises the settings and actions, menu focus, pinned
 requests, image previews and the phone sheet. Check menus by `menuitem` on
 both desktop and phone. `checkChatLayout` hit-tests dock controls before
-Playwright scrolls them into view. Use a window of its own when sizing a chat
+Playwright scrolls them into view. The touch check measures the header and
+request buttons and tests their top and bottom edges. WebKit's scrollbar can
+intercept the right edge. On a thumbnail, check all four corners of the
+44px target around the smaller Remove button.
+Use a window of its own when sizing a chat
 wider than a split. A neighbor could otherwise intercept the press.
 `chat-permission-alerts-browser-test.ts` checks both alerts and long commands
 beside the actions. The gallery tests `RequestCard` with a denial reason,

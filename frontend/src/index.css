@@ -24,6 +24,11 @@
   }
 }
 
+/* Size with the container queries. In WebKit a planner switching to a split
+   can otherwise lose a header line before the lowest-height probe sees it. */
+[data-chat-header] {
+  width: 100cqw;
+}
 [data-chat-start-failure] {
   max-height: min(30cqh, max(3.5rem, 100cqh - 256px));
 }

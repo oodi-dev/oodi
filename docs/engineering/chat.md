@@ -177,6 +177,10 @@ phones each opens a sheet. Keep the same triggers across resizes. The
 state is a `Token` with a `StateDot` or a `LoadingText` while reconnecting.
 In a compact header let the state shrink before the actions wrap. A change
 in header height can move a reader, so keep its inputs on `CommitGuard`.
+Size the header with `100cqw` from the same container as its breakpoints.
+In WebKit, stretching it to the available width can drop a line before
+the split layout takes effect. The browser then moves the transcript
+up by more than the lowest-height probe records and following stops.
 
 ## Transcript rows
 
