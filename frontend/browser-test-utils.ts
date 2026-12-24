@@ -910,3 +910,14 @@ export const touchMisses = (controls: Locator) =>
       );
     }),
   );
+
+/** Whether anything takes a key that ends a conversion in an input method. Safari says that only by its code. */
+export const takesConversion = (field: Locator, init: KeyboardEventInit = {}) =>
+  field.evaluate(
+    (el, init) =>
+      [{ isComposing: true }, { keyCode: 229 }]
+        .map((sign) => new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init, ...sign }))
+        .map((event) => !el.dispatchEvent(event))
+        .some(Boolean),
+    init,
+  );

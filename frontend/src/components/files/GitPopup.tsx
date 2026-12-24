@@ -12,6 +12,7 @@ import { LoadingText } from '@/ui/LoadingText';
 import { clsx } from 'clsx';
 import { useStore } from '@/state/store';
 import { KeyHint, type Hint } from '@/ui/KeyHint';
+import { isComposing } from '@/ui/keys';
 import { usePressHint } from '@/hooks/usePressHint';
 import { NARROW_QUERY } from '@/lib/touch';
 import type { GitBranchInfo, GitOp, GitRefsResult, GitWorktreeInfo, WorktreeOp } from '@/protocol/file-messages';
@@ -780,7 +781,7 @@ function GitPopupDialog({
 
   const onKeyDown = (event: KeyboardEvent) => {
     event.stopPropagation();
-    if (running || event.nativeEvent.isComposing) return;
+    if (running || isComposing(event.nativeEvent)) return;
 
     if (confirmation) {
       if (event.key === 'y' && !event.metaKey && !event.ctrlKey && !event.altKey) {

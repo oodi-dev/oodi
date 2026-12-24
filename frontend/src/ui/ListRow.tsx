@@ -34,8 +34,11 @@ export interface ListRowProps extends Omit<ComponentProps<'li'>, 'title' | 'chil
   actions?: ReactNode;
   /** A column at the row's end, beside the text also with `wrap`: an age, above a link of the row's. */
   end?: ReactNode;
-  /** Opens the row. Everything but `actions` and `end` is one button, so no control is inside another. */
-  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
+  /**
+   * Opens the row. Everything but `actions` and `end` is one button, so no control is inside another.
+   * With `role="option"` the row itself takes it, as the keyboard is in a field.
+   */
+  onClick?: (event: MouseEvent<HTMLElement>) => void;
   /** The action's name when the content alone doesn't name it. */
   actionLabel?: string;
   /** Single-line summaries. Clickable rows keep their touch height. */
@@ -65,7 +68,7 @@ export function ListRow({
   meta,
   actions,
   end,
-  onClick,
+  onClick: onPress,
   actionLabel,
   dense = false,
   selected = false,
@@ -77,6 +80,8 @@ export function ListRow({
   ...props
 }: ListRowProps) {
   const start = align === 'start';
+  const option = props.role === 'option';
+  const onClick = option ? undefined : onPress;
   const slot = cn('flex shrink-0 items-center gap-1', start && 'min-h-lh');
   const current = selected || undefined;
   const body = cn(
@@ -85,6 +90,7 @@ export function ListRow({
     start ? 'items-start' : 'items-center',
     disabled && 'opacity-50',
     wrap && end == null && 'narrow-row:basis-full',
+    option && 'cursor-pointer rounded-md hover:veil-hover active:veil-pressed pointer-coarse:min-h-11',
   );
   // The button reaches over `end` too. The text is above that, so it still shows in full on hover.
   const extended = end != null && !!onClick;
@@ -100,7 +106,8 @@ export function ListRow({
   );
   return (
     <li
-      aria-current={onClick ? undefined : current}
+      aria-current={onClick || option ? undefined : current}
+      onClick={option ? onPress : undefined}
       className={cn(
         'rounded-md group-data-divided/list:rounded-none',
         selected && 'bg-accent-muted on-selected',

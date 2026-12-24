@@ -3,6 +3,7 @@ import { Button } from '@/ui/Button';
 import { Dialog } from '@/ui/Dialog';
 import { TextInput } from '@/ui/Field';
 import { Banner } from '@/ui/Banner';
+import { isComposing } from '@/ui/keys';
 
 interface CreateEntryModalProps {
   open: boolean;
@@ -67,7 +68,7 @@ export function CreateEntryModal({ open, onOpenChange, onCreate }: CreateEntryMo
           value={name}
           onChange={setName}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            if (event.key === 'Enter' && !isComposing(event.nativeEvent)) {
               event.preventDefault();
               void create();
             }

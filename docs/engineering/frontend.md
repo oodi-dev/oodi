@@ -61,8 +61,9 @@ XL `min(1440px, 94vw)` × 88dvh; `fixed` keeps tabbed ones one height), and
 fill the screen on narrow ones. The command palette keeps a fixed 480px
 height, capped by the visual viewport (`--btm-viewport-height`) less 2rem and
 centered in it, so its input stays put and the results scroll.
-The footer uses the palette's selectable items to show navigation, cycling,
-and run hints only when a command matches. Escape always closes the palette.
+The footer shows navigation, cycling, and run hints only when a command
+matches. Escape always closes the palette. Go to is the same `Palette`
+(`src/ui/`), but wide.
 `Badge` is for what the user should notice or act on, in semantic colors
 (warnings, errors, "needs you", ready to review), for category tags in
 non-semantic ones (`blue` for an epic's number or the Admin role), and for
@@ -595,8 +596,8 @@ drags, and the one-pane view (`useOnePane`) don't animate; entering it
 cancels running motions. A motion's `box()` is null once it finishes or is
 canceled, so the next one starts from layout, not from the new rect.
 
-Go to (`go-to`, `prefix + s`, `GoTo.tsx`, `lib/goTo.ts`) is Astryx's
-`CommandPalette` over every level of the ladder: epics, tasks, live
+Go to (`go-to`, `prefix + s`, `GoTo.tsx`, `lib/goTo.ts`) is a wide `Palette`
+(`src/ui/`) over every level of the ladder: epics, tasks, live
 workspaces, sessions and their plain windows, and agent panes. A result shows
 its step's mono label (a session gets lucide `Terminal`), its title with
 fuzzy matches (smart case, per code point, substrings and word starts first) in bold, its path
@@ -619,11 +620,10 @@ switching to its window and pane first. It has no window previews or row
 actions: the palette is 720px wide, and the field takes typing.
 
 Go to mounts on each opening with no query, every level, and the current
-place selected as Recent has it. It keeps the query and level itself and
-hands the palette a new `SearchSource` for each, so it knows when results are
-the current ones (`TrackedInput`): a new query or level selects its first row
-(or the place Shift+Tab went to); a live change keeps the selected result by
-ID, or the row in its position, or the last; with no rows, nothing is
+place selected as Recent has it. It keeps the query and level itself, and both
+name the palette's `list`: a new query or level selects its first row
+(or the place Shift+Tab went to, its `start`); a live change keeps the selected
+result by ID, or the row in its position, or the last; with no rows, nothing is
 selected.
 
 Pages and windows share one frame (`AppFrame.tsx`). `/needs-you`,

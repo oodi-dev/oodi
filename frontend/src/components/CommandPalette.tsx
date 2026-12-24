@@ -1,21 +1,14 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import {
-  CommandPalette as Palette,
-  CommandPaletteFooter,
-  CommandPaletteInput,
-  useCommandPaletteContext,
-} from '@astryxdesign/core/CommandPalette';
-import { createStaticSource } from '@astryxdesign/core/Typeahead';
-import { Text } from '@astryxdesign/core/Text';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { keyText, viewBinds } from '../lib/viewKeys';
 import { isPagePath } from '../lib/views';
 import { useStore } from '../state/store';
 import type { ClientMessage } from '../protocol/messages';
 import type { ClientConfig, Command, KeyView, Overlay } from '../state/types';
 import { getPrefix, getVscodeKeys } from '../state/configDefaults';
-import { KeyHint } from './KeyHint';
+import { KeyHint } from '../ui/KeyHint';
+import { Palette, type PaletteRow } from '../ui/Palette';
+import { Text } from '../ui/Text';
 import { actionLabel, capitalize } from '../lib/actionLabel';
 import { actionAvailable } from '../lib/actionAvailable';
 import { runAction } from '../hooks/useKeybindings';
@@ -26,7 +19,6 @@ import { EditorKeys } from './EditorKeys';
 import { KEY_SECTIONS } from './KeysDialog';
 import { usePressHint } from '../hooks/usePressHint';
 import { smartCase } from '../lib/smartCase';
-import { plainTextInput } from '../lib/touch';
 import { isDesktopApp, openDesktopWindow, switchDesktopServer } from '../lib/desktopApp';
 
 interface Props {
@@ -37,9 +29,6 @@ interface Props {
 }
 
 const ACTION_ID_PREFIX = 'action:';
-
-/** 480px, within the visual viewport less a gutter on each side. */
-const PALETTE_HEIGHT = 'min(480px, calc(var(--btm-viewport-height, 100dvh) - 2rem))';
 
 // Desktop app only, where just macOS has a menu for them.
 const SWITCH_SERVER: Command = {
@@ -98,54 +87,11 @@ function actionCommands(commands: Command[], config: ClientConfig | null, view: 
     });
 }
 
-/**
- * Palette input that keeps the first result highlighted whenever the query or results change,
- * and cycles through the results with Ctrl-N/P.
- */
-function TopHighlightedInput() {
-  const palette = useCommandPaletteContext();
-  // The palette clears its highlight on every keystroke, even if the results stay the same.
-  const search = palette?.search;
-  const resultsKey = palette?.selectableItems.map((item) => item.value).join('\n') ?? '';
-  const count = palette?.selectableItems.length ?? 0;
-  const setHighlightedIndex = palette?.setHighlightedIndex;
-  useEffect(() => {
-    setHighlightedIndex?.(count > 0 ? 0 : -1);
-  }, [search, resultsKey, count, setHighlightedIndex]);
-  return (
-    <CommandPaletteInput
-      ref={plainTextInput}
-      onKeyDown={(event) => {
-        if (!palette || !count || !event.ctrlKey || (event.key !== 'n' && event.key !== 'p')) return;
-        event.preventDefault();
-        const step = event.key === 'n' ? 1 : -1;
-        setHighlightedIndex?.((Math.max(palette.highlightedIndex, step > 0 ? -1 : 0) + step + count) % count);
-      }}
-    />
-  );
-}
-
-/** Names the query that found nothing. */
-function NoCommandsFound() {
-  const search = useCommandPaletteContext()?.search.trim();
-  return search ? <>No commands match “{search}”.</> : <>No commands</>;
-}
-
-function CommandHints({ pressHint }: { pressHint: (keys: string) => void }) {
-  const palette = useCommandPaletteContext();
-  return (
-    <>
-      {!!palette?.selectableItems.length && (
-        <>
-          <KeyHint keys={['up', 'down']} label="navigate" onPress={pressHint} />
-          <KeyHint keys={['ctrl+n', 'ctrl+p']} label="cycle" onPress={pressHint} />
-          <KeyHint keys={['enter']} label="run" onPress={pressHint} />
-        </>
-      )}
-      <KeyHint keys={['esc']} label="close" onPress={pressHint} />
-    </>
-  );
-}
+const commandRow = (item: PaletteItem): PaletteRow => ({
+  title: <Text mono>{item.label}</Text>,
+  description: item.description || undefined,
+  meta: !!item.editorKeys?.length && <EditorKeys keys={item.editorKeys} />,
+});
 
 export function CommandPalette({ overlay, sessionId, send, config }: Props) {
   const setOverlay = useStore((state) => state.setOverlay);
@@ -163,112 +109,106 @@ export function CommandPalette({ overlay, sessionId, send, config }: Props) {
     ],
     [overlay, config, view],
   );
-  const source = useMemo(() => {
-    const base = createStaticSource(commands);
-    return {
-      ...base,
-      // Smart case, unlike `createStaticSource`.
-      search: (query: string) => {
-        const q = query.trim();
-        if (!q) return commands;
-        const matches = smartCase(q);
-        return commands.filter((command) => matches(command.label));
-      },
-    };
-  }, [commands]);
+  const [query, setQuery] = useState('');
+  const search = query.trim();
+  const found = useMemo(() => {
+    const matches = smartCase(search);
+    return search ? commands.filter((command) => matches(command.label)) : commands;
+  }, [commands, search]);
+  const close = () => {
+    // Not what the command opened in its place.
+    if (useStore.getState().overlay === overlay) setOverlay(null);
+  };
+
+  const run = (command: PaletteItem) => {
+    const { id } = command;
+    const state = useStore.getState();
+    if (id.startsWith(ACTION_ID_PREFIX)) {
+      // Close first: actions may open their own overlay.
+      setOverlay(null);
+      runAction(id.slice(ACTION_ID_PREFIX.length), sessionId, send, (name) =>
+        navigate(`/s/${encodeURIComponent(name)}`),
+      );
+      return;
+    }
+    if (id === 'open-config') {
+      setOverlay(null);
+      state.setSettingsOpen(true);
+      return;
+    }
+    if (id === SWITCH_SERVER.id) {
+      setOverlay(null);
+      switchDesktopServer();
+      return;
+    }
+    if (id === NEW_WINDOW.id) {
+      setOverlay(null);
+      openDesktopWindow();
+      return;
+    }
+    if (id === 'about') {
+      setOverlay({ mode: 'info', title: 'About oodi' });
+      return;
+    }
+    if (id === 'system-info') {
+      setOverlay({ mode: 'info', title: 'About oodi', tab: 'system' });
+      return;
+    }
+    if (id === 'health') {
+      setOverlay({ mode: 'info', title: 'About oodi', tab: 'health' });
+      return;
+    }
+    if (id === 'toggle-latex') {
+      const pane = state.getActivePaneId(sessionId);
+      if (pane) state.toggleLatex(pane);
+      setOverlay(null);
+      return;
+    }
+    const start = () => send({ type: 'run_command', command: id, session_id: sessionId });
+    if (command.confirm) {
+      const label = capitalize(command.label);
+      setOverlay({
+        mode: 'confirm',
+        title: `${label}?`,
+        description: command.confirm,
+        actionLabel: label,
+        onConfirm: start,
+      });
+    } else {
+      start();
+      setOverlay(null);
+    }
+  };
+
   return (
     <Palette
       ref={dialogRef}
-      isOpen
       label={overlay.title}
-      // Fixed height keeps the input still while results change; it shrinks
-      // to the visual viewport, centered in it, and the results scroll.
-      maxHeight={PALETTE_HEIGHT}
-      style={{ height: PALETTE_HEIGHT, insetBlock: '0 calc(100% - var(--btm-viewport-height, 100%))' }}
-      searchSource={source}
-      input={<TopHighlightedInput />}
-      emptySearchText={<NoCommandsFound />}
+      fieldLabel="Search commands"
+      listLabel="Commands"
+      placeholder="Search…"
+      query={query}
+      onQuery={setQuery}
+      items={found}
+      row={commandRow}
+      empty={search ? <>No commands match “{search}”.</> : <>No commands</>}
+      onPick={(command) => {
+        run(command);
+        close();
+      }}
+      onClose={close}
       footer={
-        <CommandPaletteFooter>
-          <CommandHints pressHint={pressHint} />
-        </CommandPaletteFooter>
-      }
-      onOpenChange={(open) => {
-        if (!open && useStore.getState().overlay === overlay) setOverlay(null);
-      }}
-      onValueChange={(id) => {
-        const command = commands.find((item) => item.id === id);
-        if (!command) return;
-        const state = useStore.getState();
-        if (id.startsWith(ACTION_ID_PREFIX)) {
-          // Close first: actions may open their own overlay.
-          setOverlay(null);
-          runAction(id.slice(ACTION_ID_PREFIX.length), sessionId, send, (name) =>
-            navigate(`/s/${encodeURIComponent(name)}`),
-          );
-          return;
-        }
-        if (id === 'open-config') {
-          setOverlay(null);
-          state.setSettingsOpen(true);
-          return;
-        }
-        if (id === SWITCH_SERVER.id) {
-          setOverlay(null);
-          switchDesktopServer();
-          return;
-        }
-        if (id === NEW_WINDOW.id) {
-          setOverlay(null);
-          openDesktopWindow();
-          return;
-        }
-        if (id === 'about') {
-          setOverlay({ mode: 'info', title: 'About oodi' });
-          return;
-        }
-        if (id === 'system-info') {
-          setOverlay({ mode: 'info', title: 'About oodi', tab: 'system' });
-          return;
-        }
-        if (id === 'health') {
-          setOverlay({ mode: 'info', title: 'About oodi', tab: 'health' });
-          return;
-        }
-        if (id === 'toggle-latex') {
-          const pane = state.getActivePaneId(sessionId);
-          if (pane) state.toggleLatex(pane);
-          setOverlay(null);
-          return;
-        }
-        const run = () => send({ type: 'run_command', command: id, session_id: sessionId });
-        if (command.confirm) {
-          const label = capitalize(command.label);
-          setOverlay({
-            mode: 'confirm',
-            title: `${label}?`,
-            description: command.confirm,
-            actionLabel: label,
-            onConfirm: run,
-          });
-        } else {
-          run();
-          setOverlay(null);
-        }
-      }}
-      renderItem={(item) => (
-        <HStack gap={2} vAlign="center" className="w-full">
-          <VStack gap={0.5} className="min-w-0 flex-1">
-            <Text className="btm-mono">{item.label}</Text>
-            {item.description && <Text color="secondary">{item.description}</Text>}
-          </VStack>
-          {!!item.editorKeys?.length && (
-            <span className="flex-none">
-              <EditorKeys keys={item.editorKeys} />
-            </span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pointer-coarse:gap-y-0">
+          {found.length > 0 && (
+            <>
+              <KeyHint keys={['up', 'down']} label="navigate" onPress={pressHint} />
+              <KeyHint keys={['ctrl+n', 'ctrl+p']} label="cycle" onPress={pressHint} />
+              <KeyHint keys={['enter']} label="run" onPress={pressHint} />
+            </>
           )}
-        </HStack>
-      )}
+          <KeyHint keys={['esc']} label="close" onPress={pressHint} />
+        </div>
+      }
     />
   );
 }

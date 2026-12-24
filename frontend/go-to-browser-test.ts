@@ -327,12 +327,12 @@ try {
     const measure = (palette: Locator) =>
       palette.evaluate((el) => {
         const box = el.getBoundingClientRect();
-        const footer = el.querySelector('[data-go-to-hints]')!.parentElement!;
+        const footer = el.querySelector('footer')!;
         const help = el.querySelector('[data-go-to-help]')!;
         const top = el.querySelector('[role="combobox"]')!.getBoundingClientRect().bottom;
         const bottom = footer.getBoundingClientRect().top;
         const current = el.querySelector('[role="option"][data-highlighted]')!.getBoundingClientRect();
-        const hints = [...el.querySelectorAll('[data-go-to-hints] > button')].map((hint) => {
+        const hints = [...el.querySelectorAll('[data-go-to-hints] button')].map((hint) => {
           const label = hint.lastElementChild!;
           const l = label.getBoundingClientRect();
           const cap = hint.firstElementChild!.getBoundingClientRect();
