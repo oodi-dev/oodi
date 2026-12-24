@@ -55,7 +55,8 @@ export function Checkbox({
   return (
     <div className={cn('flex min-w-0 flex-col gap-0.5', className)}>
       <div className="flex min-w-0 items-center gap-1">
-        <Tooltip content={disabled ? disabledReason : undefined}>
+        {/* The input has the description, as it has the focus. */}
+        <Tooltip content={disabled ? disabledReason : undefined} isLabel>
           <label
             className={cn(
               // A row of its own for a finger: with a `touch-target`, one below another would take its presses.
@@ -65,6 +66,7 @@ export function Checkbox({
           >
             <span className="relative flex shrink-0">
               <input
+                aria-description={disabled ? disabledReason : undefined}
                 aria-describedby={message ? messageId : undefined}
                 {...native}
                 ref={input}

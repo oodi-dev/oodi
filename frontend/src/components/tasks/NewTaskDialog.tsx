@@ -449,7 +449,14 @@ export function StageFields({
           value={stage.reviewer ? stage.fixer : 'implementer'}
           onChange={(fixer) => onChange({ fixer: fixer as Fixer })}
         />
-        {onRemove && <IconButton label={`Remove stage ${index + 1}`} icon={<X />} onClick={onRemove} />}
+        {onRemove && (
+          <IconButton
+            label={`Remove stage ${index + 1}`}
+            icon={<X />}
+            className="pointer-coarse:min-h-11"
+            onClick={onRemove}
+          />
+        )}
       </div>
     </div>
   );
@@ -482,7 +489,7 @@ export function RepoField({
     return [...roots].sort();
   }, [allSessions]);
   return (
-    <div className="flex flex-wrap items-start gap-x-2 gap-y-3">
+    <div className="flex flex-wrap items-end gap-x-2 gap-y-3">
       <TextInput
         label={label}
         required={required}
@@ -982,6 +989,7 @@ export function NewTaskForm({
               <IconButton
                 label={`Delete profile ${pickedProfile}`}
                 icon={<Trash2 />}
+                className="pointer-coarse:min-h-11"
                 onClick={() => void deleteProfile(pickedProfile)}
               />
             )}

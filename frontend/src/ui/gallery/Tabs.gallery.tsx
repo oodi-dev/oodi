@@ -14,6 +14,7 @@ const FILES = [
   'theme.css',
   'layers.ts',
   'popup.tsx',
+  'notes/open questions.md',
 ];
 
 export default function TabsGallery() {

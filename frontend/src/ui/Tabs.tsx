@@ -22,6 +22,9 @@ interface State {
   setStop: (id: string | null) => void;
 }
 
+/** A value may have spaces, such as a path, which would split a reference to the id. */
+const idOf = (tabs: State, part: 'tab' | 'panel', value: string) => `${tabs.id}-${part}-${encodeURIComponent(value)}`;
+
 const Context = createContext<State | null>(null);
 function useTabs(): State {
   const state = useContext(Context);
@@ -131,7 +134,7 @@ export interface TabProps extends Omit<ComponentProps<'button'>, 'value'>, Varia
 /** Other props, such as `data-*` and `onAuxClick`, go to the button. */
 export function Tab({ value, size, icon, end, disabled = false, className, onClick, children, ...props }: TabProps) {
   const tabs = useTabs();
-  const id = `${tabs.id}-tab-${value}`;
+  const id = idOf(tabs, 'tab', value);
   const selected = tabs.value === value;
   return (
     <button
@@ -141,7 +144,7 @@ export function Tab({ value, size, icon, end, disabled = false, className, onCli
       aria-disabled={disabled || undefined}
       aria-selected={selected}
       // The others' panels may not be in the page.
-      aria-controls={selected ? `${tabs.id}-panel-${value}` : undefined}
+      aria-controls={selected ? idOf(tabs, 'panel', value) : undefined}
       tabIndex={tabs.stop === id ? 0 : -1}
       className={cn(tab({ size }), className)}
       onClick={(event: MouseEvent<HTMLButtonElement>) => {
@@ -171,8 +174,8 @@ export function TabPanel({ value, keepMounted = false, className, ...props }: Ta
   return (
     <div
       role="tabpanel"
-      id={`${tabs.id}-panel-${value}`}
-      aria-labelledby={`${tabs.id}-tab-${value}`}
+      id={idOf(tabs, 'panel', value)}
+      aria-labelledby={idOf(tabs, 'tab', value)}
       className={cn(className, !shown && 'hidden')}
       {...props}
     />

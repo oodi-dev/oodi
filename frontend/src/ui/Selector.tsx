@@ -1,9 +1,10 @@
 // Adapted from shadcn/ui's select; see third-party/shadcn-ui/NOTICE.
 import { Select as Base } from '@base-ui/react/select';
 import { Check, ChevronsUpDown, Search } from 'lucide-react';
-import { useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { cn } from './cn';
 import { control, Field, type FieldProps } from './Field';
+import { POPUP } from './layers';
 import { usePopup, type OpenState, type Placement } from './popup';
 import { Spinner } from './Spinner';
 import { option, optionGroup } from './surface';
@@ -83,6 +84,20 @@ export function Selector<T extends string>({
   const [filters, setFilters] = useState(!!search);
   if (popup.open && !held) setHeld(true);
   if (!held && !popup.open && filters !== !!search) setFilters(!!search);
+  // After a press outside its popup, the focus is on another control beside it, and no blur follows. Until it is back,
+  // it is in the popup or nowhere.
+  const { open: isOpen, trigger: element } = popup;
+  useEffect(() => {
+    if (!held || isOpen) return;
+    const release = () => {
+      const active = document.activeElement;
+      if (!active || active === document.body || active === element.current) return;
+      if (active.closest(`[${POPUP}]`) === element.current!.closest(`[${POPUP}]`)) setHeld(false);
+    };
+    release();
+    document.addEventListener('focusin', release);
+    return () => document.removeEventListener('focusin', release);
+  }, [held, isOpen, element]);
   const all = options.flatMap((entry) => (isGroup(entry) ? entry.options : [entry]));
   const current = all.find((entry) => entry.value === value);
 

@@ -464,6 +464,10 @@ try {
     const isInView = () =>
       last.evaluate((el) => el.getBoundingClientRect().right <= el.parentElement!.getBoundingClientRect().right + 1);
     await poll(isInView);
+    // A path with a space still names its panel.
+    const opened = panel('notes/open questions.md');
+    await opened.waitFor();
+    assert.equal(await last.getAttribute('aria-controls'), await opened.getAttribute('id'));
   });
   await step('segmented controls: arrows choose, and a shown default can be picked', async () => {
     await show('SegmentedControl');
@@ -521,6 +525,8 @@ try {
       assert.equal(await disabled.isChecked(), checked);
       assert(await hasFocus(disabled));
     }
+    assert.equal(await describes(box('Plan first, disabled')), 'The task runs already');
+    assert.equal(await describes(main.locator('label').filter({ hasText: 'Plan first, disabled' })), null);
     await box('Plan first, rest').click();
     assert.equal(await changes.innerText(), '1 changed');
     await box('Plan first, rest').click();

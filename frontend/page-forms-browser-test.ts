@@ -644,7 +644,7 @@ try {
       const width = small.viewportSize()!.width;
       assert(field.left >= 0 && field.right <= width && box.x >= 0 && box.x + box.width <= width, detail);
       if (side === 'below') assert(box.y >= field.bottom, detail);
-      else assert(box.x >= field.right && box.y < field.bottom, detail);
+      else assert(box.x >= field.right && Math.abs(box.y + box.height / 2 - (field.top + field.bottom) / 2) <= 2, detail);
     };
     const epicPage = small.locator(`[data-epic-page="${id}"]`);
     const docs = epicPage.locator('[data-epic-doc]');

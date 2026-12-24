@@ -914,6 +914,30 @@ try {
     await own.close();
   });
 
+  await step('a field that was left by a press outside its menu gets its search', async () => {
+    const own = await context.newPage();
+    const model = (i: number) => ({ id: `model-${i}`, label: `Model ${i}`, description: null, efforts: [] });
+    await own.route('**/api/agent-models/*', (route) => {
+      const count = route.request().url().endsWith('/claude') ? 3 : 12;
+      return route.fulfill({ json: { models: Array.from({ length: count }, (_, i) => model(i)), default: null, error: null } });
+    });
+    await connect(own);
+    await request({ kind: 'task' }, own);
+    const models = picker('task', 'Model', own).first();
+    await choose(picker('task', 'Implementer agent', own), 'Claude Code');
+    await models.click();
+    await own.getByRole('option', { name: 'Model 2' }).waitFor();
+    assert.equal(await own.getByRole('searchbox', { name: 'Search Model' }).count(), 0, 'a short list has no search');
+    await field('task', 'Title', own).click();
+    await own.getByRole('option').first().waitFor({ state: 'hidden' });
+    await focused(field('task', 'Title', own), 'the title');
+    await choose(picker('task', 'Implementer agent', own), 'Codex');
+    await models.click();
+    await own.getByRole('searchbox', { name: 'Search Model' }).waitFor();
+    await pressKey(own, 'Escape');
+    await own.close();
+  });
+
   await step('on phones, a tap near an edge stays with its control', async () => {
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     const small = await phone.newPage();
@@ -959,6 +983,14 @@ try {
     await form('task', small).locator(`[data-task-dependency="${id}"]`).waitFor();
     await settled(small);
     assert.deepEqual(await strays('task'), []);
+    // A row's button is level with its field.
+    const middle = async (target: Locator) => {
+      const box = (await target.boundingBox())!;
+      return box.y + box.height / 2;
+    };
+    const remove = form('task', small).getByRole('button', { name: 'Remove stage 1' });
+    const apart = (await middle(remove)) - (await middle(picker('task', 'Fixes', small).first()));
+    assert(Math.abs(apart) <= 1, `the remove button is ${apart}px off`);
     await discard('task', small);
     await tab('Epic', small).click();
     await field('epic', 'Primary repository', small).fill(repo);
