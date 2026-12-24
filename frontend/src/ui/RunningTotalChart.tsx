@@ -15,6 +15,7 @@ function lineStyle(stroke: Stroke) {
 
 export interface ChartLine {
   label: string;
+  /** Unique within a chart, even when two agents use the same model name. */
   stroke: Stroke;
   values: number[];
 }
@@ -113,7 +114,7 @@ export function RunningTotalChart({
         ))}
         {lines.map((line) => (
           <polyline
-            key={line.label}
+            key={line.stroke}
             data-line={line.label}
             points={line.values.map((value, i) => `${x(i)},${y(value)}`).join(' ')}
             fill="none"
@@ -136,7 +137,7 @@ export function RunningTotalChart({
         <Text variant="supporting">{timeLabel(timestamps[index])}</Text>
         {lines.length === 0 && <Text variant="supporting">None in this range</Text>}
         {lines.map((line) => (
-          <div key={line.label} className="flex gap-1 items-center min-w-0">
+          <div key={line.stroke} className="flex gap-1 items-center min-w-0">
             <LineKey stroke={line.stroke} />
             <Text variant="supporting" color="primary" mono>
               {format(line.values[index])}

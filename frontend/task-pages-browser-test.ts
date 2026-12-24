@@ -301,6 +301,24 @@ try {
       await expectFullLabels(page.getByRole('radio'));
       await press(page.getByRole('radio', { name: 'Output' }));
       await page.getByRole('radio', { name: 'Output', checked: true }).waitFor();
+      // A model name can occur under two agents. Filtering must remove the other line and its key.
+      await page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const state = useStore.getState();
+        const pane = state.allSessions[0].windows[0].panes[0].id;
+        const telemetry = state.agentTelemetry[pane];
+        const model = telemetry.models[0];
+        useStore.setState({ agentTelemetry: { [pane]: { ...telemetry, models: [model, { ...model, agent: 'copilot' }] } } });
+      });
+      const chart = page.locator('[data-agent-chart="Tokens"]');
+      const lines = chart.locator('polyline');
+      const labels = chart.getByText('gpt-5', { exact: true });
+      await labels.nth(1).waitFor();
+      assert.equal(await lines.count(), 3, 'two models and their total');
+      await press(page.getByRole('button', { name: 'gpt-5' }).last());
+      await page.getByRole('button', { name: 'All models' }).waitFor();
+      assert.equal(await lines.count(), 1);
+      assert.equal(await labels.count(), 1);
     });
 
     await step(`${scheme} ${device.name}: a task's list and links`, async () => {

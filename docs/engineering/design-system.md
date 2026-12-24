@@ -373,6 +373,7 @@ document. It wraps long names and takes `mono` for paths.
 
 **Running totals.** Give `RunningTotalChart` two or more equally spaced Unix
 timestamps in seconds and a cumulative value per timestamp for each line.
+Use a different `stroke` for each line. Labels may repeat across agents.
 `format` prints values in the key. Use `formatAxis` when labels need to be
 shorter, as with costs. The pointer and Left and Right move through time.
 `LineKey` draws the same color and dash pattern beside a name in a table.
