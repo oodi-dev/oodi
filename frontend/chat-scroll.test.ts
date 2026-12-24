@@ -743,6 +743,27 @@ test('a finger moving down stops jumps before the first scroll and leaves moment
   expect(chat.read()).toMatchObject({ following: false, top: top - 97, writes });
 });
 
+test('a swipe can start with a wobble or a pause before scrolling', async () => {
+  for (const [x, y] of [[1, 100], [0, 102], [0, 110]] as const) {
+    springing();
+    chat.touch('touchstart', 100);
+    chat.touch('touchmove', y, x);
+    if (y < 104) expect(chat.following).toBe(true);
+    await Bun.sleep(80);
+    chat.frame();
+    expect(chat.following).toBe(true);
+    chat.touch('touchmove', 130);
+    expect(chat.following).toBe(false);
+    const { top, writes } = chat;
+    chat.message(28);
+    chat.frame();
+    chat.drag(-60);
+    chat.frame();
+    chat.end();
+    expect(chat.read()).toMatchObject({ following: false, top: top - 60, writes });
+  }
+});
+
 test('horizontal, upward, nested and multi-finger gestures leave the spring alone', async () => {
   springing();
   const nested = new Box(() => ({ height: 50, scroll: 100 }));

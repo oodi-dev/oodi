@@ -219,9 +219,11 @@ last, as `readingPlace.ts` and `index.css` go by that. A message is an
   something inside the transcript takes don't count. A box with
   `overscroll-behavior: contain`, such as a request, takes them even if all of
   it fits. WebKit on a Mac still scrolls the transcript over one that fits.
-- **Touch.** A single finger moving down stops a spring or a jump before
-  it can take back part of the swipe. The listeners are passive. The browser
-  handles the distance and momentum. If nothing scrolls, resume after 50ms.
+- **Touch.** Wait for 4px of travel before deciding the direction. A single
+  finger moving down stops a spring or a jump before it can take back part
+  of the swipe. If nothing scrolls, resume after 50ms. Further downward
+  movement of the same finger can stop it again. The listeners are passive.
+  The browser handles distance and momentum.
 - **Keys** that scroll up (Page Up, Home, Up, Shift+Space) in the transcript, also
   while the chat moves by itself. WebKit animates them, and any write ends that.
   During a reply, if nothing has scrolled after 50ms, the chat follows on, except for plain

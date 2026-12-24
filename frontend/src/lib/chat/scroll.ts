@@ -82,7 +82,7 @@ export class ChatScroll {
   private lowestFrame = 0;
   /** WebKit can roll a jump back to its starting position around a wheel event. */
   private lastJump?: { from: number; reported?: number };
-  private finger?: { x: number; y: number };
+  private finger?: { x: number; y: number; swiping: boolean };
   /** Positions that don't yet show the reader's scroll. */
   private awaiting?: { top: number; rollback?: number };
   private inputTimer?: ReturnType<typeof setTimeout>;
@@ -427,15 +427,30 @@ export class ChatScroll {
 
   private onTouchStart = ({ touches }: TouchEvent) => {
     const touch = touches.length === 1 && touches[0];
-    this.finger = touch ? { x: touch.clientX, y: touch.clientY } : undefined;
+    this.finger = touch ? { x: touch.clientX, y: touch.clientY, swiping: false } : undefined;
   };
 
   private onTouchMove = ({ touches, target, timeStamp }: TouchEvent) => {
-    const start = this.finger;
-    this.finger = undefined;
-    if (!start || touches.length !== 1 || !this.is('following')) return;
+    const finger = this.finger;
+    if (!finger || touches.length !== 1) {
+      this.finger = undefined;
+      return;
+    }
     const { clientX, clientY } = touches[0];
-    if (clientY - start.y <= Math.abs(clientX - start.x) || takesScroll(target, this.el)) return;
+    const dy = clientY - finger.y;
+    if (!finger.swiping) {
+      // A finger can wobble before it picks a direction.
+      const dx = Math.abs(clientX - finger.x);
+      if (Math.max(dx, Math.abs(dy)) < 4) return;
+      if (dy <= dx || takesScroll(target, this.el)) {
+        this.finger = undefined;
+        return;
+      }
+      finger.swiping = true;
+    }
+    // A pause can outlast the input check. Protect further movement of the same finger.
+    finger.y = clientY;
+    if (dy <= 0 || !this.is('following')) return;
     // A jump between touchmove and scroll takes back part of the swipe. Leave the distance to the browser.
     if (!this.moving(timeStamp)) return this.waitAtRest();
     if (!this.readerLeft()) this.leaveForScroll();
