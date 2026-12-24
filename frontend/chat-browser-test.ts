@@ -1,6 +1,6 @@
 /** Chats (`oodi agent-host` and the chat surface) against the fake agents on an isolated stack. */
 import assert from 'node:assert/strict';
-import { atChatSize, checkChatLayout, checkChatSizes } from './chat-browser-utils';
+import { atChatSize, checkChatLayout, checkChatSizes, scrollDetails } from './chat-browser-utils';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, devices, webkit, type Locator, type Page, type WebSocketRoute } from 'playwright';
@@ -816,7 +816,7 @@ async function checkSplitRequest(page: Page, pane: string) {
     }),
     'Send was clipped',
   );
-  await send.click();
+  await clickInPlace(send, false);
   await shows(page, pane, 'Received continue');
 }
 
@@ -1409,9 +1409,12 @@ try {
   await say(page, claude, 'and steer it');
   await shows(page, claude, 'Sent during a turn');
   await until('the steer written', () => chatLog('claude').some((e) => e.prompt === 'and steer it'));
-  await surface(page, claude).getByRole('button', { name: 'Stop', exact: true }).first().click();
+  await clickInPlace(surface(page, claude).getByRole('button', { name: 'Stop', exact: true }).first(), false);
   await shows(page, claude, 'You said: and steer it');
   await waitState(page, claude, 'done');
+  const scroller = surface(page, claude).locator('[data-chat-scroller]');
+  const afterStop = await scroller.evaluate(scrollDetails);
+  assert(afterStop.follow, `following after Stop: ${JSON.stringify(afterStop)}`);
 
   // Ctrl+Enter during a turn sends now: the turn ends, and the message is answered.
   await say(page, claude, 'something slow once more');
@@ -1532,14 +1535,16 @@ try {
   await surface(page, claude).waitFor({ state: 'visible' });
 
   // A reply while scrolled up shows New messages, which goes once scrolled back down.
-  const scroller = surface(page, claude).locator('[data-chat-scroller]');
   const newMessages = surface(page, claude).getByRole('button', { name: 'New messages', exact: true });
   await until('a scrollable chat', () => scroller.evaluate((el) => el.scrollHeight > el.clientHeight + 200));
   // It starts out following the newest message.
-  await until('following the newest', () =>
-    scroller.evaluate(
-      (el) => el.hasAttribute('data-chat-following') && el.scrollHeight - el.scrollTop - el.clientHeight < 10,
-    ),
+  let latest: ReturnType<typeof scrollDetails>;
+  await poll(
+    async () => {
+      latest = await scroller.evaluate(scrollDetails);
+      return latest.follow && latest.gap < 10;
+    },
+    { timeout: 20_000, interval: 100, message: () => `following the newest: ${JSON.stringify(latest)}` },
   );
   assert(!(await newMessages.isVisible()), 'New messages while following');
   // Scrolled directly: under the pointer, a code block or formula may take the wheel.
@@ -1679,7 +1684,7 @@ try {
 
   section('a reload and a server restart');
   // A draft survives reload in its own tab.
-  await composer(page, claude).click();
+  await clickInPlace(composer(page, claude));
   await page.keyboard.type('unsent draft');
   const secondTab = await context.newPage();
   await secondTab.goto(page.url());
@@ -1766,14 +1771,14 @@ try {
   await say(page, codex, 'and also this');
   await shows(page, codex, 'Sent during a turn');
   await until('the steer', () => chatLog('codex').some((e) => e.steer === 'and also this'));
-  await surface(page, codex).getByRole('button', { name: 'Stop', exact: true }).first().click();
+  await clickInPlace(surface(page, codex).getByRole('button', { name: 'Stop', exact: true }).first(), false);
   await shows(page, codex, 'Interrupted');
   // Send now, as touch screens do: Codex's turn is interrupted, then the message starts one.
   await say(page, codex, 'something slow');
   await surface(page, codex).getByRole('button', { name: 'Stop', exact: true }).waitFor();
   await clickInPlace(composer(page, codex));
   await page.keyboard.type('now please');
-  await surface(page, codex).getByRole('button', { name: 'Send now', exact: true }).click();
+  await clickInPlace(surface(page, codex).getByRole('button', { name: 'Send now', exact: true }), false);
   await shows(page, codex, 'Stopped for the next message');
   await shows(page, codex, 'You said: now please');
   await waitState(page, codex, 'done');

@@ -3,6 +3,21 @@ import { webkit, type Locator, type Page } from 'playwright';
 import type { ChatServerMessage, SeqEvent } from './src/generated/protocol';
 import { poll, settled, waitForAsync } from './browser-test-utils';
 
+/** Read the scroller and focus in the same layout, even for a hidden chat. */
+export function scrollDetails(el: Element) {
+  const { scrollTop, scrollHeight, clientHeight } = el;
+  const active = document.activeElement;
+  return {
+    mode: el.getAttribute('data-chat-scroll-mode'),
+    follow: el.hasAttribute('data-chat-following'),
+    top: scrollTop,
+    gap: scrollHeight - clientHeight - scrollTop,
+    scrollHeight,
+    clientHeight,
+    focus: active && [active.tagName, active.getAttribute('role'), active.getAttribute('aria-label')].filter(Boolean),
+  };
+}
+
 // Measure before Playwright scrolls a target into view.
 export async function checkChatLayout(chat: Locator, buttons: string[], minTranscript = 120) {
   await settled(chat.page());

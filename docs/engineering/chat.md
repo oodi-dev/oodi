@@ -190,7 +190,7 @@ follows, which tests read. Keep the content its first child and the dock its
 last, as `readingPlace.ts` and `index.css` go by that. A message is an
 `article` in the list: the newest one's identity decides **New messages**.
 
-`ChatScroll` sees six things:
+`ChatScroll` sees seven things:
 
 - **Scroll events.** `seen` is the position and the sizes dealt with. While
   following, a position above it is a reader's scroll, so even 3px up stops
@@ -204,8 +204,9 @@ last, as `readingPlace.ts` and `index.css` go by that. A message is an
   reference. Add new header inputs there. `PlanCard` has its own for its fold
   state. None may change per token, so streamed text reads no geometry.
 - **Wheels** up stop following on the spring, while output waits for layout,
-  or when a jump is pending or within 50ms of the input. Use the wheel's
-  timestamp, as delivery can take longer. WebKit scrolls on another thread.
+  or until 50ms after the browser reports a jump. A busy layout can take
+  longer than that to deliver the jump's scroll event. Use the wheel's
+  timestamp, as its delivery can take time too. WebKit scrolls on another thread.
   It can lose the step and undo the last jump, either before or after the
   wheel event. Remember both positions. After 50ms, finish a missing pixel
   step from where the wheel turned if the chat is still there or has only
@@ -215,12 +216,22 @@ last, as `readingPlace.ts` and `index.css` go by that. A message is an
   something inside the transcript takes don't count. A box with
   `overscroll-behavior: contain`, such as a request, takes them even if all of
   it fits. WebKit on a Mac still scrolls the transcript over one that fits.
+- **Touch.** A single finger moving down stops a spring or a jump before
+  it can take back part of the swipe. The listeners are passive. The browser
+  handles the distance and momentum. If nothing scrolls, resume after 50ms.
+  At rest, both a swipe and a wheel up hold back new output for the native
+  scroll or the same 50ms check. That way a reply starting between input
+  and scroll can't move the reader down.
 - **Keys** that scroll up (Page Up, Home, Up, Shift+Space) in the transcript, also
   while the chat moves by itself. WebKit animates them, and any write ends that.
-  If nothing has scrolled after 50ms, the chat follows on.
-  WebKit can leave the caret in Message when Shift+Tab focuses the log.
-  Then Home and End still act on the draft. In that case the log handles
-  unmodified Home and End itself, leaving the selection alone.
+  If nothing has scrolled after 50ms, the chat follows on, except for plain
+  Page Up in the log. Restarting the spring can cancel that key before it
+  moves, so in that case scroll up by the height visible above the dock.
+  Any native movement cancels this fallback.
+  WebKit can leave the caret in Message when Shift+Tab focuses the log or
+  a link inside it. Then Home and End still act on the draft. In that case
+  the log handles plain Home and End, leaving the selection alone. Fields
+  and nested boxes that can scroll in that direction keep their keys.
 - **New messages**, by a `MutationObserver`. One can come between a reader's
   scroll up and its event, so `changed` looks for that scroll first. It does so
   once per message, not per token.
