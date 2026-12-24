@@ -371,6 +371,9 @@ bottom without following. Wait for the bottom within 1px before a wheel up,
 since a spring still closing the last pixels in WebKit overwrites it. After
 a resize a following chat must reach the bottom with no further output. Compare
 its last line with the dock, and check a pane-only change on its first frame.
+For a reply sent just after a resize, check the spring gap on the first
+frame containing the new row. React can commit it after a paint of the old
+transcript. Still check every frame for a step back.
 Also change the height of the pane alone. WebKit then clamps differently than
 as the window resizes. Markdown updates with each delta, but the last line
 can still be waiting for a closing marker. Wait for the

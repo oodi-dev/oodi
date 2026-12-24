@@ -709,17 +709,22 @@ async function checkVisibleResize(
         const before = read();
         root.style.height = `${root.offsetHeight - shrink}px`;
         if (narrow) root.style.width = `${root.offsetWidth - narrow}px`;
+        let previous: Element | null = null;
         if (then) {
           // Pinned, but before the next frame.
           await paint();
+          previous = el.querySelector('[data-chat-row]:last-child');
           say(then);
         }
+        let firstReplyFrame = -1;
         const after: { top: number; gap: number }[] = [];
         for (let i = 0; i < 30; i++) {
           await paint();
+          // React may commit the new row after the first paint.
+          if (firstReplyFrame < 0 && previous?.nextElementSibling) firstReplyFrame = i;
           after.push(read());
         }
-        return { before, after };
+        return { before, after, firstReplyFrame };
       },
       { pane, ...options },
     );
@@ -761,7 +766,11 @@ async function checkVisibleResize(
     await inPane(800, async () => {
       await following('in the pane', 1);
       const result = await frames({ shrink: 60, then: SHORT });
-      if (!reduced) assert(result.after[0].gap > 1000, `${result.after[0].gap}px left at first`);
+      const first = result.firstReplyFrame;
+      assert(first >= 0, 'the reply appeared within 30 frames');
+      const { gap } = result.after[first];
+      console.log(`  first reply frame ${first}, gap ${gap}px`);
+      if (!reduced) assert(gap > 1000, `${gap}px left at the first reply frame (${first})`);
       await smooth(result, 'the reply');
     });
   });
