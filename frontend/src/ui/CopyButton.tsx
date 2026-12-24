@@ -1,30 +1,43 @@
 import { Check, CircleAlert, Copy } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Button, IconButton, type ButtonProps } from './Button';
 
-/** Without HTTPS, browsers have no `navigator.clipboard`, only the command. */
-function copyByCommand(text: string): boolean {
-  let copied = false;
-  const write = (event: ClipboardEvent) => {
-    event.clipboardData?.setData('text/plain', text);
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    copied = true;
-  };
-  window.addEventListener('copy', write, true);
+/**
+ * Without HTTPS, browsers have no `navigator.clipboard`, only the command, which copies the selection.
+ * The text is selected beside the button, as a dialog takes the focus back from outside it.
+ */
+function copyByCommand(text: string, button: Element): boolean {
+  const focused = document.activeElement;
+  const selection = document.getSelection();
+  const range = selection?.isCollapsed === false ? selection.getRangeAt(0) : undefined;
+  const field = document.createElement('textarea');
+  field.value = text;
+  field.readOnly = true;
+  // Not `sr-only`, whose `nowrap` copies runs of spaces as one.
+  field.className = 'fixed opacity-0';
+  button.after(field);
   try {
-    return document.execCommand('copy') && copied;
+    field.focus({ preventScroll: true });
+    field.select();
+    return document.execCommand('copy');
   } finally {
-    window.removeEventListener('copy', write, true);
+    field.remove();
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+    if (range) {
+      selection!.removeAllRanges();
+      selection!.addRange(range);
+    }
   }
 }
 
-async function copyText(text: string): Promise<boolean> {
+async function copyText(text: string, button: Element): Promise<boolean> {
+  // The command only works during the press, so not after waiting for a missing API.
+  if (!navigator.clipboard?.writeText) return copyByCommand(text, button);
   try {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
-    return copyByCommand(text);
+    return copyByCommand(text, button);
   }
 }
 
@@ -45,8 +58,8 @@ export function CopyButton({ text, label = 'Copy', showLabel = false, ...props }
   const [state, setState] = useState<keyof typeof ICONS>('idle');
   const timer = useRef(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
-  const copy = async () => {
-    const copied = await copyText(text);
+  const copy = async (event: MouseEvent<HTMLElement>) => {
+    const copied = await copyText(text, event.currentTarget);
     setState(copied ? 'copied' : 'failed');
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setState('idle'), 2000);
@@ -55,11 +68,11 @@ export function CopyButton({ text, label = 'Copy', showLabel = false, ...props }
   return (
     <>
       {showLabel ? (
-        <Button icon={<Icon aria-hidden />} onClick={() => void copy()} {...props}>
+        <Button icon={<Icon aria-hidden />} onClick={(event) => void copy(event)} {...props}>
           {label}
         </Button>
       ) : (
-        <IconButton icon={<Icon aria-hidden />} label={label} onClick={() => void copy()} {...props} />
+        <IconButton icon={<Icon aria-hidden />} label={label} onClick={(event) => void copy(event)} {...props} />
       )}
       <span aria-live="polite" className="sr-only">
         {MESSAGES[state]}

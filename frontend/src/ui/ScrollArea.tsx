@@ -20,7 +20,7 @@ export interface ScrollAreaProps extends Omit<ComponentProps<'div'>, 'role' | 't
 export function ScrollArea({ label, axis = 'y', className, ref, children, ...props }: ScrollAreaProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
-  useImperativeHandle(ref, () => viewport.current!);
+  useImperativeHandle(ref, () => viewport.current!, []);
   useLayoutEffect(() => {
     const element = viewport.current!;
     const measure = () =>

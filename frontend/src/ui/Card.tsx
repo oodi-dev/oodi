@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from 'class-variance-authority';
-import type { ComponentProps, MouseEvent } from 'react';
+import type { ComponentProps } from 'react';
 import { cn } from './cn';
 
 const card = cva('min-w-0 rounded-lg border border-border type-body text-primary', {
@@ -22,12 +22,10 @@ type Choice =
 
 export type CardProps = Omit<ComponentProps<'div'>, 'onClick'> & VariantProps<typeof card> & Choice;
 
-/** Presses on these are theirs. */
-const CONTROLS = 'button, a, input, select, textarea, summary, [contenteditable], [role="button"]';
-
 /**
  * A bordered panel. It has no padding: add `p-3`, or `px-3` around a divided `List`. Don't clip one with
- * `onClick`, as its focus ring is outside: clip its content instead.
+ * `onClick`, as its focus ring is outside: clip its content instead. Nor put its controls in something with
+ * a stacking context of its own (`z-*`, `opacity-*`, a transform), as they would end up below its button.
  */
 export function Card({ elevation, onClick, label, selected = false, className, children, ...props }: CardProps) {
   const look = card({ elevation });
@@ -37,24 +35,20 @@ export function Card({ elevation, onClick, label, selected = false, className, c
         {children}
       </div>
     );
-  const press = (event: MouseEvent<HTMLDivElement>) => {
-    const control = (event.target as Element).closest(CONTROLS);
-    if (!control || control === event.currentTarget.lastElementChild) onClick();
-  };
   return (
     <div
-      className={cn(look, 'relative isolate cursor-pointer hover:veil-hover active:veil-pressed', className)}
+      className={cn(look, 'lift-controls relative isolate hover:veil-hover active:veil-pressed', className)}
       {...props}
-      onClick={press}
     >
       {children}
-      {/* For the keyboard and screen readers. It lies over the content for its outline, but lets presses through. */}
+      {/* Over the content, so any press is on it, except on the controls that `lift-controls` puts above. */}
       <button
         type="button"
         aria-label={label}
         aria-current={selected || undefined}
+        onClick={() => onClick()}
         className={cn(
-          'focus-ring pointer-events-none absolute -inset-px z-10 rounded-lg',
+          'focus-ring absolute -inset-px z-10 cursor-pointer rounded-lg',
           selected && 'border-2 border-accent-bg',
         )}
       />

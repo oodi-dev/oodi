@@ -1,7 +1,10 @@
 import { useState } from 'react';
-import { Button } from '../Button';
+import { Ellipsis } from 'lucide-react';
+import { Button, IconButton } from '../Button';
 import { Card } from '../Card';
+import { Checkbox } from '../Checkbox';
 import { List, ListRow } from '../ListRow';
+import { Menu, MenuItem } from '../Menu';
 import { Heading, Text } from '../Text';
 import { States } from './States';
 
@@ -10,6 +13,7 @@ const WINDOWS = ['oodi › task-435', 'oodi › task-436', 'notes › main'];
 function Choices() {
   const [selected, setSelected] = useState(WINDOWS[0]);
   const [muted, setMuted] = useState(0);
+  const [followed, setFollowed] = useState<string[]>([]);
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-3">
@@ -19,7 +23,7 @@ function Choices() {
             label={name}
             selected={name === selected}
             onClick={() => setSelected(name)}
-            className="flex h-32 flex-col gap-2 p-2"
+            className="flex h-44 flex-col gap-2 p-2"
           >
             <div className="flex items-center gap-2">
               <Text mono lines={1} className="flex-1">
@@ -28,12 +32,24 @@ function Choices() {
               <Button size="sm" aria-label={`Mute ${name}`} onClick={() => setMuted(muted + 1)}>
                 Mute
               </Button>
+              <Menu
+                label={`Actions for ${name}`}
+                align="end"
+                trigger={<IconButton size="sm" label={`Actions for ${name}`} icon={<Ellipsis />} />}
+              >
+                <MenuItem onClick={() => setMuted(0)}>Unmute</MenuItem>
+              </Menu>
             </div>
             <div className="relative flex-1 overflow-hidden rounded-md bg-muted">
               <Text variant="code" className="absolute inset-0 p-2">
                 $ just dev
               </Text>
             </div>
+            <Checkbox
+              label="Follow"
+              checked={followed.includes(name)}
+              onChange={(on) => setFollowed(on ? [...followed, name] : followed.filter((other) => other !== name))}
+            />
           </Card>
         ))}
       </div>

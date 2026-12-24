@@ -269,9 +269,15 @@ for counts. A `Token` is a square label for a fact. Its colors are categories, a
 in a forge's states, and amber (`yellow`) is still only for what needs the user.
 It can be a link (`to`, `href`) or have `onRemove`, not both.
 
-**Cards** with `onClick` take a `label`, and `selected` sets `aria-current`. A
-press on a control inside is that control's. The focus ring is outside, so don't
-clip the card, only what is in it.
+**Cards** with `onClick` take a `label`, and `selected` sets `aria-current`.
+Their button lies over the content, and `lift-controls` puts the controls inside
+above it, so a press on one is only that control's. Three things follow:
+
+- Don't put controls in something with a stacking context of its own (`z-*`,
+  `opacity-*`, a transform). They would stay below the button.
+- Text that is cut off shows no tooltip, and areas inside don't scroll. Say what
+  matters in the card's `label`.
+- The focus ring is outside, so don't clip the card, only what is in it.
 
 **Tables** never scroll by themselves. Put one in a `ScrollArea`, with
 `axis="x"` in a page and `both` in a panel, where `TableHeader` can be `sticky`.
@@ -286,7 +292,8 @@ Each column says how it gets its width, in its `TableHead` and its cells:
 `align="end"` is for numbers. `onSort` makes a column's name a button, and
 `sorted` sets `aria-sort` on the one column that the table is sorted by. A row
 takes `selected`, or `selected="inactive"` while the keyboard is in another
-part of the screen. The cell that names its row is a `header`.
+part of the screen. The cell that names its row is a `header`. On touchscreens,
+rows that open or hold controls are 44px high, and so is a header that sorts.
 
 **Scroll areas** need a `label`. They are a tab stop only while there is
 something to scroll to. Their `ref` is the element that scrolls. Give them a box

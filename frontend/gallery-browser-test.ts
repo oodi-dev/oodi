@@ -695,16 +695,26 @@ try {
     await show('Card');
     const card = (name: string) => main.getByRole('button', { name, exact: true });
     const status = main.getByRole('status');
-    // Content that is positioned lies over the card's own button.
-    await main.getByText('$ just dev').nth(1).click();
-    assert.match(await status.innerText(), /^oodi › task-436 is selected/);
+    const says = async (text: string) => assert.equal(await status.innerText(), text);
+    await card('notes › main').click();
+    await says('notes › main is selected, muted 0×');
+    // On content that is positioned too, which its button covers.
+    const { x, y } = (await main.getByText('$ just dev').nth(1).boundingBox())!;
+    await page.mouse.click(x + 20, y + 15);
+    await says('oodi › task-436 is selected, muted 0×');
     assert.equal(await card('oodi › task-436').getAttribute('aria-current'), 'true');
+    assert.equal(await card('notes › main').getAttribute('aria-current'), null);
     await main.getByRole('button', { name: 'Mute notes › main' }).click();
-    assert.equal(await status.innerText(), 'oodi › task-436 is selected, muted 1×');
+    await says('oodi › task-436 is selected, muted 1×');
+    await main.getByRole('button', { name: 'Actions for notes › main' }).click();
+    await body.getByRole('menuitem', { name: 'Unmute' }).click();
+    await says('oodi › task-436 is selected, muted 0×');
+    await main.getByText('Follow', { exact: true }).nth(2).click();
+    assert(await main.getByRole('checkbox', { name: 'Follow' }).nth(2).isChecked());
+    await says('oodi › task-436 is selected, muted 0×');
     await card('notes › main').focus();
     await page.keyboard.press('Enter');
-    assert.match(await status.innerText(), /^notes › main is selected/);
-    assert.equal(await card('oodi › task-436').getAttribute('aria-current'), null);
+    await says('notes › main is selected, muted 0×');
   });
   await step('code: copies as given, scrolls, and says how it went', async () => {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -718,8 +728,10 @@ try {
     assert(code.startsWith("/// A pane's owner") && code.endsWith('}\n}'), code);
     // Without the API, as over plain HTTP.
     await main.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }));
-    await main.getByRole('button', { name: 'Copy frontend/src/lib/drafts.ts' }).click();
+    const copy = main.getByRole('button', { name: 'Copy frontend/src/lib/drafts.ts' });
+    await copy.click();
     await main.getByText('Copied', { exact: true }).last().waitFor();
+    assert(await hasFocus(copy), 'copying gives the focus back');
     await entry.focus();
     assert.match(await copied(), /^ export function save\(\) \{\n- {2}write\(draft\);\n\+/);
     await main.evaluate(() => Reflect.deleteProperty(navigator, 'clipboard'));
@@ -779,6 +791,8 @@ try {
     assert.equal(await member('Grace Hopper').getByText('GH', { exact: true }).count(), 0);
     await member('Ada Lovelace').getByText('AL', { exact: true }).waitFor();
     await member('linus').getByText('L', { exact: true }).waitFor();
+    assert.equal(await main.locator('[data-member-avatar="Edsger"]').innerText(), 'E');
+    assert.equal(await member('Edsger').locator('img').count(), 0);
     await page.clock.install();
     await show('Timestamp');
     const now = main.locator('time').first();
@@ -930,6 +944,26 @@ try {
       });
       assert.deepEqual(misses, [], list);
     }
+    // Nor to the row below a table's header, or the next row's button.
+    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Table');
+    const ports = frame.getByRole('table', { name: 'Ports', exact: true });
+    await ports.waitFor();
+    const taken = await ports.evaluate((el) => {
+      const area = el.closest('[role="group"]')!;
+      area.scrollIntoView({ block: 'center' });
+      const middle = area.getBoundingClientRect().x + area.clientWidth / 2;
+      const rows = [...el.querySelectorAll('tr')].slice(0, 4);
+      return rows.flatMap((row) => {
+        const { y, height } = row.getBoundingClientRect();
+        // At the sort button or a row's own, where its reach is, and beside it.
+        const button = row.querySelector('button')!.getBoundingClientRect();
+        const hits = [button.x + button.width / 2, middle].flatMap((at) =>
+          [y + 1, y + height - 1].map((edge) => document.elementFromPoint(at, edge)),
+        );
+        return height >= 44 && hits.every((hit) => row.contains(hit)) ? [] : [`${height}: ${row.textContent}`];
+      });
+    });
+    assert.deepEqual(taken, []);
     // Nor to the crumbs on the line above or below.
     await touch.setViewportSize({ width: 360, height: 720 });
     await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Breadcrumbs');

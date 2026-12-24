@@ -52,7 +52,9 @@ export function TableRow({ selected, className, ...props }: TableRowProps) {
     <tr
       aria-selected={selected === undefined ? undefined : !!selected}
       className={cn(
-        props.onClick && 'cursor-pointer hover:veil-hover active:veil-pressed',
+        // Else presses reach the row above or below.
+        'pointer-coarse:has-[button,a,input]:h-11',
+        props.onClick && 'cursor-pointer hover:veil-hover active:veil-pressed pointer-coarse:h-11',
         selected === true && 'bg-accent-muted on-selected',
         selected === 'inactive' && 'veil-hover',
         className,

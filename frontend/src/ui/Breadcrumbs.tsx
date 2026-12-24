@@ -46,7 +46,11 @@ export function Breadcrumb({ current = false, to, onClick, menu, className, chil
   const text = typeof children === 'string' ? <CutOff className="truncate">{children}</CutOff> : children;
   const look = {
     'aria-current': current ? ('page' as const) : undefined,
-    className: cn(crumb, current ? 'font-medium text-primary' : 'text-secondary', (to || onClick || menu) && control),
+    className: cn(
+      crumb,
+      current ? 'font-medium text-primary' : 'text-secondary',
+      (to !== undefined || onClick || menu) && control,
+    ),
   };
   return (
     <li
