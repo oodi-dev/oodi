@@ -47,7 +47,8 @@ import {
   waitingSummary,
 } from './src/lib/tasks';
 import { blockedAgentRows, needsYouByEpic, needsYouItems, paneOwner } from './src/lib/needsYou';
-import { recentRows } from './src/lib/recent';
+import { recentResults } from './src/lib/goTo';
+import { recentRows, type RecentItem } from './src/lib/recent';
 import { createLadder } from './src/lib/ladder';
 import type { EpicView } from './src/generated/protocol';
 
@@ -1017,19 +1018,25 @@ test('recent rows name their state, also where two share a shape', () => {
     allSessions: [],
     agentPanes: new Set<string>(),
   };
-  const rows = recentRows(
-    [
-      { kind: 'task', id: 1 },
-      { kind: 'task', id: 2 },
-      { kind: 'task', id: 9 },
-      { kind: 'epic', id: 1 },
-      { kind: 'epic', id: 2 },
-      { kind: 'epic', id: 3 },
-    ],
-    createLadder(state),
-    { ...state, sessions: [], memberNames: new Map() },
-  );
-  expect(rows.map(({ label, state }) => [label, state?.shape, state?.label])).toEqual([
+  const places: RecentItem[] = [
+    { kind: 'task', id: 1 },
+    { kind: 'task', id: 2 },
+    { kind: 'task', id: 9 },
+    { kind: 'epic', id: 1 },
+    { kind: 'epic', id: 2 },
+    { kind: 'epic', id: 3 },
+  ];
+  const ladder = createLadder(state);
+  const data = { ...state, sessions: [], memberNames: new Map() };
+  expect(recentRows(places, ladder, data).map(row => row.name)).toEqual([
+    'T1 Task T1, Draft',
+    'T2 Task T2, Blocked',
+    'E1 Epic 1, Open',
+    'E2 Epic 2, Idle',
+    'E3 Epic 3, Closed',
+  ]);
+  const results = recentResults(ladder, data, places);
+  expect(results.map(({ entry }) => [entry.kindLabel, entry.state?.shape, entry.state?.label])).toEqual([
     ['T1', 'pending', 'Draft'],
     ['T2', 'pending', 'Blocked'],
     ['E1', 'working', 'Open'],

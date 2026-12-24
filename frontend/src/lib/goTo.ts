@@ -5,6 +5,7 @@ import { EPIC_SHAPE, EPIC_STATUS_LABELS, epicStatus, epicTasks, sortEpics } from
 import { groupTasks, TASK_GROUP_LABELS, taskState, unfinished, waitsOnUser } from './tasks';
 import type { StateShape } from './stateShapes';
 import { LIST_PAGE_TITLES, samePlace, windowContext, type Ladder, type Place, type Step } from './ladder';
+import type { RecentItem } from './recent';
 import { sharedWindowPrefixes } from './windowLabels';
 import { matchesCase } from './smartCase';
 import { windowWorktrees, worktreeLabel } from './gitIdentity';
@@ -60,7 +61,7 @@ export interface GoToEntry {
   /** Unique per place: `task:264`. */
   id: string;
   step: Step;
-  /** The mono kind label, or null for a session (its glyph instead). */
+  /** The mono kind label, or null for a session or recent window. */
   kindLabel: string | null;
   title: string;
   /** Whether the title is an identifier, in mono. */
@@ -377,16 +378,48 @@ export interface GoToList {
   context: string;
 }
 
+// In Recent the title already includes the window name. Don't repeat it as a kind label.
+export function recentResults(ladder: Ladder, data: GoToData, places: RecentItem[]) {
+  const build = entryBuilder(ladder, data);
+  const entries = places.flatMap((place) => {
+    const entry = build(place);
+    if (!entry) return [];
+    if (place.kind === 'window') entry.kindLabel = null;
+    return [entry];
+  });
+  const results = rank(entries, '');
+  // Nearest neighbors can leave the same ending in different groups,
+  // e.g. api-{logs,tests} and web-{logs,tests}. Compare those rows again.
+  const endings = new Map<string, GoToResult[]>();
+  for (const result of results) {
+    const { entry, sharedPrefix } = result;
+    if (!sharedPrefix) continue;
+    const key = JSON.stringify([entry.step.title, entry.title.slice(sharedPrefix.length)]);
+    const group = endings.get(key) ?? [];
+    group.push(result);
+    endings.set(key, group);
+  }
+  for (const group of endings.values()) {
+    if (group.length < 2) continue;
+    const prefixes = sharedWindowPrefixes(group.map(({ entry }) => entry.title));
+    for (const row of group) row.sharedPrefix = prefixes.get(row.entry.title);
+  }
+  return results;
+}
+
 /** The list for a query in a scope. */
 export function goToList(
   ladder: Ladder,
   data: GoToData,
   /** Recent places (`recentPlaces`). */
-  recent: Place[],
+  recent: RecentItem[],
   scope: GoToScope,
   raw: string,
 ): GoToList {
   const { kind, text } = parseQuery(raw);
+  if (!scope && !kind && !text) {
+    return { heading: 'Recent', results: recentResults(ladder, data, recent), context: 'all kinds' };
+  }
   const build = entryBuilder(ladder, data);
   const narrow = (places: Place[]) =>
     places.flatMap((place) => {
@@ -414,9 +447,6 @@ export function goToList(
       results: rank(narrow(places), text),
       context: [kindName, `in ${name}`].filter(Boolean).join(' '),
     };
-  }
-  if (!kind && !text) {
-    return { heading: 'Recent', results: rank(narrow(recent), ''), context: 'all kinds' };
   }
   const results = rank(narrow(candidates(ladder, data, kind)), text);
   return {
@@ -482,5 +512,5 @@ export function placeOfPath(pathname: string, sessions: SessionSnapshot[]): Plac
     windowName !== undefined
       ? session.windows.find((w) => w.name === windowName)
       : session.windows[session.active_window];
-  return win ? { kind: 'window', id: win.id } : { kind: 'session', id: session.id };
+  return win ? { kind: 'window', id: win.id } : null;
 }
