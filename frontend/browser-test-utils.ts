@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   chromium,
+  webkit,
   type Browser,
   type BrowserContext,
   type BrowserType,
@@ -392,6 +393,11 @@ const traceDir = process.env.OODI_TEST_TRACES;
 const traceName = path.basename(process.argv[1] ?? 'test', '.ts');
 let traces = 0;
 
+/** For tests that run in both, or only in `OODI_TEST_ENGINE`. */
+export const engines = [chromium, webkit].filter(
+  (type) => type.name() === (process.env.OODI_TEST_ENGINE ?? type.name()),
+);
+
 /**
  * Launch a browser (headless; Chromium honors `OODI_TEST_BROWSER`) whose
  * contexts record a Playwright trace, including those `newPage` makes. Each
@@ -422,8 +428,9 @@ export async function launchBrowser(type: BrowserType = chromium, options: Launc
     return saving;
   };
   const newContext = browser.newContext.bind(browser);
-  browser.newContext = async (...args) => {
-    const context = await newContext(...args);
+  const colorScheme = process.env.OODI_TEST_SCHEME as 'light' | 'dark' | undefined;
+  browser.newContext = async (options) => {
+    const context = await newContext(colorScheme ? { colorScheme, ...options } : options);
     // DOM snapshots break mobile-browser-test.ts in WebKit (its minimap never shows).
     const snapshots = type.name() !== 'webkit';
     await context.tracing.start({ screenshots: true, snapshots, title: traceName });
