@@ -1,14 +1,13 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { Layout, LayoutContent, LayoutFooter, HStack, VStack } from '@astryxdesign/core/Layout';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { TextArea } from '@astryxdesign/core/TextArea';
-import { Button } from '@astryxdesign/core/Button';
-import { Banner } from '@astryxdesign/core/Banner';
 import type { AgentSpec, EpicView, NewEpic } from '../../generated/protocol';
 import { useStore } from '../../state/store';
 import { useDefaultPlannerAgent } from './epicActions';
 import { repoRules } from '../../lib/keptForm';
-import { CheckboxField } from '../FormFields';
+import { Banner } from '../../ui/Banner';
+import { Button } from '../../ui/Button';
+import { Checkbox } from '../../ui/Checkbox';
+import { DialogBody, DialogFooter } from '../../ui/Dialog';
+import { TextArea, TextInput } from '../../ui/Field';
 import { AgentFields, RepoField, useAgentModels } from './NewTaskDialog';
 import { PLANNER_STARTS_TIP, PLANNER_TIP } from './EpicPage';
 import { RepoConflict, SubmitHint, submitKey, useFailureNotice, useKeptForm, type NewFormProps } from './newForm';
@@ -131,89 +130,79 @@ export function NewEpicForm({ repo: initialRepo, onBusyChange, onCreated, ...ope
   };
 
   return (
-    <VStack ref={rootRef} className="h-full min-h-0" onKeyDownCapture={submitKey(submit)}>
-      <Layout
-        content={
-          <LayoutContent padding={4}>
-            <VStack gap={4}>
-              {pending !== null && <RepoConflict kind="epic" current={repo} wanted={pending} onChoose={choose} />}
-              <VStack data-first-field>
-                <TextInput
-                  label="Title"
-                  isRequired
-                  labelTooltip="A short name for the outcome its tasks work toward."
-                  value={title}
-                  onChange={(title) => update({ title })}
-                  placeholder="Workspaces"
-                />
-              </VStack>
-              <TextArea
-                label="Goal"
-                isOptional
-                labelTooltip="Becomes index.md, the first doc of the epic's shared context, which every prompt of its tasks' agents quotes. Link other docs from it."
-                value={body}
-                onChange={(body) => update({ body })}
-                rows={8}
-              />
-              <RepoField
-                value={repo}
-                onChange={(repo) => update({ repo })}
-                label="Primary repository"
-                tooltip="Optional. Where the epic's planner will work. Its tasks may be in any repository."
-                isRequired={false}
-              />
-              <HStack gap={4} vAlign="center" wrap="wrap">
-                <CheckboxField
-                  label="Start a planner"
-                  labelTooltip={`${PLANNER_TIP} Needs a primary repository.`}
-                  value={withPlanner}
-                  isDisabled={!repo.trim()}
-                  onChange={(planner) => update({ planner })}
-                />
-                {withPlanner && (
-                  <CheckboxField
-                    label="Planner may start tasks"
-                    labelTooltip={PLANNER_STARTS_TIP}
-                    value={plannerStarts}
-                    onChange={(plannerStarts) => update({ plannerStarts })}
-                  />
-                )}
-              </HStack>
-              {withPlanner && (
-                <AgentFields
-                  label="Planner"
-                  agent={agent}
-                  models={models[agent.cli]}
-                  onChange={(selection) => update({ selection })}
-                />
-              )}
-              {error && <Banner status="error" title="Can't create the epic" description={error} />}
-            </VStack>
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter hasDivider>
-            <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap" data-form-footer>
-              <SubmitHint label="create epic" />
-              <HStack gap={2} className="ml-auto">
-                <Button
-                  label="Discard"
-                  variant="ghost"
-                  isDisabled={submitting || !unfinished}
-                  onClick={() => onDiscard?.(discard)}
-                />
-                <Button
-                  label="Create epic"
-                  variant="primary"
-                  isDisabled={!canSubmit}
-                  isLoading={submitting}
-                  onClick={() => void submit()}
-                />
-              </HStack>
-            </HStack>
-          </LayoutFooter>
-        }
-      />
-    </VStack>
+    <div ref={rootRef} className="flex h-full min-h-0 flex-col" onKeyDownCapture={submitKey(submit)}>
+      <DialogBody className="flex flex-col gap-4">
+        {pending !== null && <RepoConflict kind="epic" current={repo} wanted={pending} onChoose={choose} />}
+        <div data-first-field>
+          <TextInput
+            label="Title"
+            required
+            tip="A short name for the outcome its tasks work toward."
+            value={title}
+            onChange={(title) => update({ title })}
+            placeholder="Workspaces"
+          />
+        </div>
+        <TextArea
+          label="Goal"
+          optional
+          tip="Becomes index.md, the first doc of the epic's shared context, which every prompt of its tasks' agents quotes. Link other docs from it."
+          value={body}
+          onChange={(body) => update({ body })}
+          rows={8}
+        />
+        <RepoField
+          value={repo}
+          onChange={(repo) => update({ repo })}
+          label="Primary repository"
+          tip="Optional. Where the epic's planner will work. Its tasks may be in any repository."
+          required={false}
+        />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <Checkbox
+            label="Start a planner"
+            tip={`${PLANNER_TIP} Needs a primary repository.`}
+            checked={withPlanner}
+            disabled={!repo.trim()}
+            onChange={(planner) => update({ planner })}
+          />
+          {withPlanner && (
+            <Checkbox
+              label="Planner may start tasks"
+              tip={PLANNER_STARTS_TIP}
+              checked={plannerStarts}
+              onChange={(plannerStarts) => update({ plannerStarts })}
+            />
+          )}
+        </div>
+        {withPlanner && (
+          <AgentFields
+            label="Planner"
+            agent={agent}
+            models={models[agent.cli]}
+            onChange={(selection) => update({ selection })}
+          />
+        )}
+        {error && (
+          <Banner role="alert" status="error" title="Can't create the epic">
+            {error}
+          </Banner>
+        )}
+      </DialogBody>
+      <DialogFooter data-form-footer>
+        <SubmitHint label="create epic" />
+        <Button
+          variant="ghost"
+          disabled={submitting || !unfinished}
+          className="ml-auto"
+          onClick={() => onDiscard?.(discard)}
+        >
+          Discard
+        </Button>
+        <Button variant="primary" disabled={!canSubmit} loading={submitting} onClick={() => void submit()}>
+          Create epic
+        </Button>
+      </DialogFooter>
+    </div>
   );
 }

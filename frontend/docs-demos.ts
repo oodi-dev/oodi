@@ -572,14 +572,14 @@ const scripts: Record<Demo, () => Promise<void>> = {
     await click(form.getByRole('textbox', { name: 'Description' }));
     await type('GET /orders returns every order at once. Page it with ?limit= and ?cursor=.');
     await pace(0.8);
-    await click(form.getByRole('button', { name: /^Known repositories/ }));
+    await click(form.getByRole('combobox', { name: 'Known repositories' }));
     await pace(0.8);
     await click(page.getByRole('option', { name: /acme-api/ }).first());
     await pace(0.8);
     await click(form.getByRole('checkbox', { name: 'Plan first' }));
     await pace(1.2);
     // Down to the review stage and merging.
-    await wheel(form.getByRole('group', { name: 'Content' }), 480);
+    await wheel(form.locator('[data-new-form="task"]'), 480);
     await pace(1);
     await click(form.getByRole('combobox', { name: 'Merging' }));
     await pace(0.8);

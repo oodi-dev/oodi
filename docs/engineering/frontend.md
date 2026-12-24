@@ -189,7 +189,8 @@ reduced motion, and only if `getAnimations(config)`.
 A choice that a button applies later is a `CheckboxInput`, or `CheckboxField`
 (`FormFields.tsx`) with a `labelTooltip`. `Switch` is for what applies at once.
 Two options with short labels are a `SegmentedField`, which puts Astryx's
-`SegmentedControl` under a visible label. Options can't have descriptions, so
+`SegmentedControl` under a visible label. In screens on the design system these
+are `Checkbox` and `SegmentedControl` from `src/ui/`. Options can't have descriptions, so
 explain them in its `labelTooltip`. Its labels truncate when it lacks room:
 `expectSegmentsFit` checks them in a browser test at phone width. Two long
 labels stay a `Selector`.

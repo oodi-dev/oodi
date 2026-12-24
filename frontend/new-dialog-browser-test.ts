@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { command, focusName, hasFocus, launchBrowser, poll, pressKey, settled, step, watchNotifications } from './browser-test-utils';
+import { checkContrast, command, focusName, hasFocus, launchBrowser, poll, pressKey, setColorScheme, settled, step, watchNotifications } from './browser-test-utils';
 import type { EpicView, TaskView, Workspace } from './src/generated/protocol';
 import type { NewKind, NewRequest } from './src/lib/newItem';
 
@@ -223,7 +223,7 @@ try {
     await form('task').getByRole('radio', { name: 'Terminals' }).click();
     await choose(picker('task', 'Approval mode'), 'Ask');
     await choose(picker('task', 'Epic'), 'E1 Alpha');
-    await form('task').locator('[data-dependency-add] [aria-haspopup]').click();
+    await form('task').locator('[data-dependency-add] [role="combobox"]').click();
     await page.getByRole('option', { name: `T${upstream} Upstream` }).click();
     await choose(picker('task', `If T${upstream} is canceled`), 'start anyway');
     await form('task').getByRole('checkbox', { name: 'Plan first' }).click();
@@ -828,6 +828,59 @@ try {
     await own.close();
   });
 
+  await step('arrows move between the tabs, and Enter opens one', async () => {
+    await request({ kind: 'task' });
+    await tab('Task').focus();
+    await pressKey(page, 'ArrowLeft');
+    await focused(tab('Workspace'), 'the last tab');
+    assert(await form('task').isVisible(), 'moving shows no other form');
+    await pressKey(page, 'Enter');
+    await form('workspace').waitFor();
+    await dismiss();
+  });
+
+  await step('every form fits and reads in light and dark, on a desktop and a phone', async () => {
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const small = await phone.newPage();
+    await connect(small);
+    // The server follows the last tab whose scheme changed, so end on what a new tab has.
+    for (const [on, size] of [
+      [page, 'desktop'],
+      [small, 'phone'],
+    ] as const) {
+      await request({ kind: 'task' }, on);
+      await form('task', on).getByRole('checkbox', { name: 'Plan first' }).check();
+      await choose(picker('task', 'Approval mode', on), 'Bypass');
+      await tab('Epic', on).click();
+      await field('epic', 'Primary repository', on).fill(repo);
+      await form('epic', on).getByRole('checkbox', { name: 'Start a planner' }).check();
+      for (const scheme of ['dark', 'light'] as const) {
+        await setColorScheme(on, scheme);
+        for (const kind of ['task', 'epic', 'workspace'] as const) {
+          await tab(kind[0].toUpperCase() + kind.slice(1), on).click();
+          await form(kind, on).waitFor();
+          const what = `${kind}, ${size}, ${scheme}`;
+          await checkContrast(dialogOf(on), what);
+          const wide = await dialogOf(on).evaluate((el) =>
+            [el, ...el.querySelectorAll('*')]
+              .filter((part) => /auto|scroll|hidden/.test(getComputedStyle(part).overflowX) && part.checkVisibility())
+              .filter(
+                (part) => !part.matches('.truncate, .sr-only, input, textarea') && part.scrollWidth > part.clientWidth,
+              )
+              .map((part) => part.className),
+          );
+          assert.deepEqual(wide, [], `${what}: wider than the dialog`);
+        }
+      }
+      await tab('Epic', on).click();
+      await discard('epic', on);
+      await tab('Task', on).click();
+      await discard('task', on);
+      await dismiss(on);
+    }
+    await phone.close();
+  });
+
   await step('on phones, the choice, Discard, and its question fit and take taps', async () => {
     const phone = await browser.newContext({ viewport: { width: 320, height: 650 }, hasTouch: true, isMobile: true });
     const small = await phone.newPage();
@@ -841,7 +894,7 @@ try {
           const { left, right, top, bottom, width, height } = el.getBoundingClientRect();
           return {
             fits: left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight,
-            whole: el.scrollWidth <= el.clientWidth,
+            whole: [el, ...el.querySelectorAll('*')].every((part) => part.scrollWidth <= part.clientWidth || part.matches('svg *')),
             top: el.contains(document.elementFromPoint(left + width / 2, top + height / 2)),
           };
         });
@@ -852,7 +905,7 @@ try {
       await small.setViewportSize({ width, height: 650 });
       await settled(small);
       for (const [kind, first, second, choices, submit] of [
-        ['task', { epic: beta.id }, { epic: null, fromReport: { id: upstream, repo, base: 'main' } }, ['Keep as is', `Use T${upstream}`], ['Discard', 'Save as draft', 'Create task']],
+        ['task', { epic: beta.id }, { epic: null, fromReport: { id: upstream, repo, base: 'main' } }, ['Keep as is', `Use T${upstream}`], ['Save as profile', 'Discard', 'Save as draft', 'Create task']],
         ['epic', { repo: missing('first') }, { repo }, ['Keep repository', 'Switch repository'], ['Discard', 'Create epic']],
         ['workspace', { repo: missing('first') }, { repo }, ['Keep repository', 'Switch repository'], ['Discard', 'Create workspace']],
       ] as const) {

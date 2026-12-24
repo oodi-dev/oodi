@@ -8,6 +8,13 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- The New dialog, drafts, and **Add review** have a new look, the first screens
+  on oodi's own components. On phones a draft fills the screen, and menus open
+  as sheets at the bottom
+  ([T433](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A433-new-dialog-design-system)).
+
 ### Fixed
 
 - When Neovim or the browser can't start, the pane reliably says why. It could
