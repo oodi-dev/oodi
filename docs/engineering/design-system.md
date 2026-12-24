@@ -630,7 +630,6 @@ triggers take ours through `render`.
   `dark:` uses it), its syntax colors, and its slow durations. oodi has no
   tokens for the last two: `CodeBlock` uses the hues' text colors.
 - The chat, `PhoneDock`, and `PaneMinimap` still use Astryx. For them,
-  `lib/stateShapes.tsx` draws the state dots with the shapes of `src/ui/`, and
-  `components/LoadingText.tsx` the loading states.
+  `lib/stateShapes.tsx` draws the state dots with the shapes of `src/ui/`.
 - `.btm-focus-ring` in `index.css` draws the outline without an offset, for
   the Timeline's rows.
