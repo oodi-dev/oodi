@@ -1,6 +1,6 @@
 /** Run with `just test-browser-files gallery-browser-test.ts` or Vite alone. */
 import assert from 'node:assert/strict';
-import type { Locator } from 'playwright';
+import { webkit, type Locator } from 'playwright';
 import { checkContrast, hasFocus, launchBrowser, poll, step } from './browser-test-utils';
 import { CONFIG_DEFAULTS } from './src/state/configDefaults';
 
@@ -760,6 +760,30 @@ try {
       ),
     );
     assert.notEqual(comment, keyword);
+  });
+  await step('code: copies without HTTPS in WebKit, which needs a selection for it', async () => {
+    const other = await launchBrowser(webkit);
+    try {
+      const page = await other.newPage();
+      page.setDefaultTimeout(10_000);
+      await page.goto(`${url}/gallery.html?entry=CodeBlock`);
+      const main = page.getByTitle('Preview').contentFrame().locator('#root > main');
+      const copy = main.getByRole('button', { name: 'Copy frontend/src/lib/drafts.ts' });
+      await copy.waitFor();
+      const copied = main.evaluate((el) => {
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+        return new Promise<string>((resolve) =>
+          el.ownerDocument.addEventListener('copy', (event) => resolve((event.target as HTMLTextAreaElement).value), {
+            once: true,
+          }),
+        );
+      });
+      await copy.click();
+      await main.getByText('Copied', { exact: true }).waitFor();
+      assert.match(await copied, /^ export function save\(\) \{\n- {2}write\(draft\);\n\+/);
+    } finally {
+      await other.close();
+    }
   });
   await step('breadcrumbs: links, buttons, menus, and where the user is', async () => {
     await show('Breadcrumbs');
