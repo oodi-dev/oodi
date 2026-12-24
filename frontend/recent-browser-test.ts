@@ -642,6 +642,8 @@ try {
     const active = current.windows[current.active_window];
     assert.equal(active.id, dev.id);
     assert.equal(active.panes[active.active_pane].id, dev.panes[1].id);
+    // Else a quick runner leaves before it counts, and the order in Recent varies.
+    await poll(async () => (await storedFirst()) === devWindow, { message: 'the opened window is not recorded' });
     await recent.click();
     await menu.waitFor();
     await row(`task:${task}`).click();
@@ -706,6 +708,12 @@ try {
     assert.equal(await focused.getAttribute('data-recent-item'), remaining[index]);
     await page.keyboard.press('ArrowUp');
     assert.equal(await focused.getAttribute('data-recent-item'), remaining[index - 1]);
+    // Its name is cut off, so Escape closes its tooltip first.
+    assert.equal(remaining[index - 1], devWindow);
+    const tooltip = page.getByRole('tooltip');
+    await tooltip.waitFor();
+    await page.keyboard.press('Escape');
+    await tooltip.waitFor({ state: 'hidden' });
     await page.keyboard.press('Escape');
     await page.locator('[data-nav-recent]:focus').waitFor();
   });
