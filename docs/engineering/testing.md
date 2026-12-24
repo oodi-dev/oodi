@@ -108,10 +108,14 @@ Files run up to 4 at once by core count (`--jobs N` or `OODI_TEST_JOBS`). In CI
 each of the six `--shard I/N` jobs runs two at once, set by `OODI_TEST_JOBS` in
 `ci.yml`. Set that to 1 to go back to one at a time. Stacks start with Vite's dependency cache built
 first (`vite optimize`) so concurrent stacks don't race to build it, and output
-printed per file as it ends. Put pages imported by browser tests in
-`frontend/test-fixtures/` as `.tsx` files. Vite scans them alongside the app
-and gallery so discovering a fixture's dependencies can't reload the page
-during the import.
+printed per file as it ends.
+
+Put pages imported by browser tests in `frontend/test-fixtures/` as `.tsx`
+files. When building its cache, Vite scans them alongside the app and gallery
+to avoid reloading the page during a fixture import. Vite can reuse an old
+cache after the scan entries or fixture imports change. If a stack's
+`vite.log` says `optimized dependencies changed. reloading` during the import,
+run `(cd frontend && bunx vite optimize --force)` once before the next run.
 
 Stacks put a fake
 `multipass` (`frontend/test-bin`) first on the server's `PATH`, logging its calls
