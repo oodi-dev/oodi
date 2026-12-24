@@ -2293,7 +2293,7 @@ try {
 
   await step('an epic route naming no epic says so', async () => {
     await go(page, '/epics/99');
-    await page.locator('[data-epic-missing]').getByText('No epic E99').waitFor();
+    await page.locator('[data-epic-missing]').getByRole('heading', { name: 'No epic E99', exact: true }).waitFor();
     assert.equal(await page.locator('[data-epic-page]').count(), 0);
     await page.locator('[data-epic-missing]').getByRole('button', { name: 'All epics' }).click();
     await page.waitForURL(/\/epics$/);

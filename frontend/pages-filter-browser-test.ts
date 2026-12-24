@@ -682,7 +682,7 @@ try {
         state.setTasks(state.tasks.filter((t: TaskView) => t.epic !== alpha));
         return state.tasks as TaskView[];
       }, alpha);
-      await detail.getByText('No tasks yet', { exact: true }).waitFor();
+      await detail.getByRole('heading', { name: 'No tasks yet', exact: true }).waitFor();
       await press('1');
       assert(await focusMatches(page, '[data-page-section="tasks"]'));
       await page.evaluate(async (tasks) => {
