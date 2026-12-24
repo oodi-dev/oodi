@@ -1,8 +1,10 @@
+import { GitMerge } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '../Button';
 import { List, ListRow } from '../ListRow';
 import { ScrollArea } from '../ScrollArea';
 import { Heading, Text } from '../Text';
+import { Token } from '../Token';
 
 export default function ScrollAreas() {
   const [count, setCount] = useState(3);
@@ -16,7 +18,15 @@ export default function ScrollAreas() {
       <ScrollArea label="Branches" className="h-40 rounded-md border border-border">
         <List aria-label="Branches">
           {Array.from({ length: count }, (_, i) => (
-            <ListRow key={i} title={`feature/${i + 1}`} />
+            <ListRow
+              key={i}
+              title={`feature/${i + 1}`}
+              meta={
+                <Token color="purple" icon={<GitMerge aria-hidden />} hideLabel>
+                  Merged
+                </Token>
+              }
+            />
           ))}
         </List>
       </ScrollArea>

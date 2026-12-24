@@ -679,8 +679,11 @@ try {
     const stop = (index: string) =>
       poll(async () => (await area.getAttribute('tabindex')) === index, { message: `tabindex ${index}` });
     await stop('-1');
+    const height = () => main.evaluate(() => document.scrollingElement!.scrollHeight);
+    const before = await height();
     await main.getByRole('button', { name: 'Fill' }).click();
     await stop('0');
+    assert.equal(await height(), before, 'hidden text in it adds nothing to the page');
     await main.getByRole('button', { name: 'Empty' }).focus();
     await page.keyboard.press('Tab');
     assert(await hasFocus(area));
