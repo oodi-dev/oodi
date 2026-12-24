@@ -1,7 +1,7 @@
 // Adapted from shadcn/ui's collapsible. See third-party/shadcn-ui/NOTICE.
 import { Collapsible as Base } from '@base-ui/react/collapsible';
 import { ChevronRight } from 'lucide-react';
-import type { ReactNode, Ref } from 'react';
+import { useCallback, useRef, type ReactNode, type Ref } from 'react';
 import { cn } from './cn';
 
 export interface CollapsibleProps {
@@ -17,9 +17,18 @@ export interface CollapsibleProps {
 }
 
 export function Collapsible({ label, children, disabled, className, ...props }: CollapsibleProps) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  // An action inside the panel can close it while it still has keyboard focus.
+  const panel = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    return () => {
+      if (node.contains(node.ownerDocument.activeElement)) trigger.current?.focus();
+    };
+  }, []);
   return (
     <Base.Root {...props} className={cn('min-w-0', className)}>
       <Base.Trigger
+        ref={trigger}
         aria-disabled={disabled || undefined}
         onClick={(event) => {
           if (disabled) event.preventBaseUIHandler();
@@ -32,7 +41,7 @@ export function Collapsible({ label, children, disabled, className, ...props }: 
         <ChevronRight aria-hidden className="size-4 shrink-0 group-aria-expanded/disclosure:rotate-90" />
         <span className="min-w-0 wrap-anywhere">{label}</span>
       </Base.Trigger>
-      <Base.Panel>{children}</Base.Panel>
+      <Base.Panel ref={panel}>{children}</Base.Panel>
     </Base.Root>
   );
 }

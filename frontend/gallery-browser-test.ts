@@ -456,6 +456,10 @@ try {
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Space');
     assert.equal(await closed.getAttribute('aria-expanded'), 'false');
+    await closed.press('Enter');
+    await main.getByRole('button', { name: 'Hide closed epics' }).press('Enter');
+    await focused(closed);
+    assert.equal(await closed.getAttribute('aria-expanded'), 'false');
     const disabled = main.getByRole('button', { name: 'Plan, disabled' });
     await disabled.press('Enter');
     assert.equal(await disabled.getAttribute('aria-expanded'), 'true');

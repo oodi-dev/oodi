@@ -273,7 +273,8 @@ The minus and plus buttons work by touch and pointer without extra Tab stops.
 
 **Disclosures and progress.** Give `Collapsible` a `label` without interactive
 children. Space or Enter toggles it. Use `defaultOpen` for the initial state,
-or `open` and `onOpenChange` when the page also controls it.
+or `open` and `onOpenChange` when the page also controls it. If focus is
+inside a panel when it closes, it returns to the trigger.
 
 `Stepper` is an ordered list with a label. Each `Step` takes a `status`
 (`pending`, `working`, `done`, `attention`, or `error`) and shows a `StateDot`.
