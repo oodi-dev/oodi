@@ -1971,6 +1971,7 @@ try {
     for (const part of ['2.1.336 or newer', '/claude', 'Not sent yet: hello old version'])
       assert(text.includes(part), text);
     await tryAgain.waitFor();
+    assert.equal(await surface(page, old).getByText('Send a message to start.').count(), 0);
   };
   await tooOld();
   await page.reload();

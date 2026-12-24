@@ -789,9 +789,12 @@ function Transcript({
         empty={
           !grouped.length &&
           (loaded ? (
-            <Text color="secondary" className="p-4">
-              Send a message to start.
-            </Text>
+            // The header says why it isn't running.
+            view?.live && (
+              <Text color="secondary" className="p-4">
+                Send a message to start.
+              </Text>
+            )
           ) : (
             <LoadingText size="base" isStatus={false} className="p-4">
               Loading…
