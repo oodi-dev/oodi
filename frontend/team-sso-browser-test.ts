@@ -221,7 +221,7 @@ for (const type of [chromium, webkit]) {
       // One oodi doesn't take leaves the initials, and the sign-in works.
       await signInAgain(svg);
       await image.waitFor({ state: 'detached' });
-      await first.locator('[data-account-menu] .astryx-avatar-fallback').waitFor();
+      await first.locator('[data-account-menu] [data-member-avatar]').filter({ hasText: /\S/ }).waitFor();
       await signInAgain(photos[0]);
       await drawn(after);
       assert(await first.evaluate(() => (window as { kept?: boolean }).kept), 'the tab was reloaded');

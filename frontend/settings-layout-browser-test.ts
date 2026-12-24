@@ -5,6 +5,7 @@ import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, devices, webkit, type Locator, type Page } from 'playwright';
 import {
+  checkContrast,
   command,
   dismissNotifications,
   fetchModules,
@@ -12,6 +13,7 @@ import {
   launchBrowser,
   openSettingsSection,
   poll,
+  setColorScheme,
   settingsSection,
   settled,
   signInAs,
@@ -106,8 +108,7 @@ async function expectSectionsPressable(settings: Locator, what: string, scroll =
   return rows;
 }
 /**
- * The same after scrolling to it, for what a short screen can't fit. In one
- * call, as Astryx enlarges a touch control's hit area once it is on screen.
+ * The same after scrolling to it, for what a short screen can't fit.
  */
 const expectReachable = (target: Locator, what: string) => expectPressable(target, what, true);
 
@@ -162,6 +163,14 @@ try {
     await page.keyboard.press('Shift+Tab');
     await expectFocus(page, 'BUTTON:Logging');
     assert.equal(await shown(), 'Logging');
+  });
+
+  await step('Down enters the number itself from search', async () => {
+    for (const label of ['Scrollback lines', 'Recent windows shown']) {
+      await search.fill(label);
+      await search.press('ArrowDown');
+      assert(await hasFocus(settings.getByRole('textbox', { name: label, exact: true })), label);
+    }
   });
 
   await step('a search counts matches by section and finds the config file', async () => {
@@ -269,7 +278,7 @@ try {
   });
 
   await step('repeated system Back keeps the draft and Settings on screen', async () => {
-    // Hidden from Astryx, Escape reaches Chromium's close watcher, as Android's Back does.
+    // Hidden from the page, Escape reaches Chromium's close watcher, as Android's Back does.
     await page.evaluate(() => {
       const hide = (e: KeyboardEvent) => e.key === 'Escape' && e.stopImmediatePropagation();
       window.addEventListener('keydown', hide, true);
@@ -337,9 +346,6 @@ try {
   await load();
   const form = settingsOf(phone);
   const phoneAlert = phone.getByRole('alertdialog');
-  /** Astryx holds touch input until a prompt has entered, which can outlast its animations. */
-  const alertTakesTouch = () =>
-    phoneAlert.locator(':scope > [popover="manual"][aria-hidden="true"]').waitFor({ state: 'detached' });
   const tapSection = async (name: string) => {
     const back = button(form, 'All settings');
     if (await back.isVisible()) await back.tap();
@@ -350,6 +356,67 @@ try {
     await phone.setViewportSize({ width, height });
     await settled(phone);
   };
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await settled(page);
+  for (const target of [page, phone]) {
+    const dialog = settingsOf(target);
+    const width = target.viewportSize()!.width;
+    for (const scheme of ['light', 'dark'] as const) {
+      await step(`Settings at ${width}px in ${scheme} previews the palette and font`, async () => {
+        await setColorScheme(target, scheme);
+        await openSettings(target);
+        await openSettingsSection(dialog, 'General');
+        const pick = async (name: string, option: string) => {
+          const trigger = dialog.getByRole('combobox', { name, exact: true });
+          await trigger.click();
+          await target.getByRole('option', { name: option, exact: true }).click();
+          await settled(target);
+          assert(await hasFocus(trigger), name);
+        };
+        const surface = () => dialog.evaluate((el) => getComputedStyle(el).backgroundColor);
+        const original = await surface();
+        await checkContrast(dialog, 'General');
+        await pick(scheme === 'light' ? 'Light color scheme' : 'Dark color scheme', `kauz-${scheme}`);
+        assert.notEqual(await surface(), original);
+        await pick('Terminal font', 'Fira Code');
+        await dialog.getByText('2 pending changes', { exact: true }).waitFor();
+        for (const section of ['Terminal', 'Members', 'Account', 'Connect', 'Wallpaper', 'Config file']) {
+          await openSettingsSection(dialog, section);
+          if (section === 'Members') await button(dialog, 'Manage Bob').waitFor();
+          if (section === 'Account') await button(dialog, 'Create token').waitFor();
+          if (section === 'Wallpaper') {
+            await pick('Add shader layer', 'Aurora');
+            await dialog.getByRole('textbox', { name: 'Color A value', exact: true }).waitFor();
+            await pick('Add shader layer', 'Grid');
+            await dialog.getByRole('switch', { name: 'Layer 2 enabled' }).waitFor();
+            const overflow = await dialog.locator('footer').evaluate((footer) => {
+              const column = footer.parentElement!;
+              return column.scrollHeight - column.clientHeight;
+            });
+            assert.equal(overflow, 0, 'the footer should stay pinned while the shader controls scroll');
+          }
+          if (section === 'Config file') {
+            const file = dialog.getByRole('textbox', { name: 'Generated TOML' });
+            await poll(async () => (await file.inputValue()).includes('aurora'));
+            assert.match(await file.evaluate((el) => getComputedStyle(el).fontFamily), /^"?Fira Code/);
+          }
+          await settled(target);
+          await checkContrast(dialog, section);
+          const panel = dialog.getByRole('group', { name: section, exact: true });
+          assert(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), section);
+        }
+        await button(dialog, 'Close').first().click();
+        await button(target.getByRole('alertdialog'), 'Discard changes').click();
+        await dialog.waitFor({ state: 'hidden' });
+        await settled(target);
+        await openSettings(target);
+        assert.equal(await surface(), original);
+        await button(dialog, 'Close').first().click();
+        await dialog.waitFor({ state: 'hidden' });
+      });
+    }
+  }
 
   await step('a phone lists the sections and Back returns to the one left', async () => {
     await openSettings(phone);
@@ -394,7 +461,6 @@ try {
     await button(form, 'Reset shared settings').tap();
     await phoneAlert.waitFor();
     await settled(phone);
-    await alertTakesTouch();
     await expectPressable(button(phoneAlert, 'Reset shared settings'), 'the reset confirmation');
     await button(phoneAlert, 'Cancel').tap();
     await phoneAlert.waitFor({ state: 'hidden' });
@@ -413,7 +479,7 @@ try {
     await button(form, 'All settings').tap();
     await settingsSection(form, 'Config file').tap();
     await failure.waitFor({ state: 'hidden' });
-    await button(form, 'Copy TOML').and(form.locator(':enabled')).waitFor();
+    await button(form, 'Copy TOML').and(form.locator(':not([aria-disabled=true])')).waitFor();
   });
 
   await step('a failed mixed save keeps focus and both drafts', async () => {
@@ -475,7 +541,6 @@ try {
       await button(form, 'Close').tap();
       await phoneAlert.waitFor();
       await settled(phone);
-      await alertTakesTouch();
       for (const name of ['Discard changes', 'Keep editing']) await expectReachable(button(phoneAlert, name), name + at);
       await button(phoneAlert, 'Keep editing').tap();
       await phoneAlert.waitFor({ state: 'hidden' });

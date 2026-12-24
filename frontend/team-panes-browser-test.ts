@@ -163,13 +163,13 @@ try {
     await dialog.locator('[data-home-path]', { hasText: /homes\/bob$/ }).waitFor();
     const claude = dialog.locator('[data-agent="claude"]');
     await claude.getByText('Set up', { exact: true }).waitFor();
-    assert.equal(await claude.locator('.astryx-badge').count(), 0);
+    assert.equal(await claude.locator('[data-badge]').count(), 0);
     // Setting up again restores a removed hook.
     const settings = path.join(process.env.OODI_TEST_CONFIG_HOME!, '..', 'homes', 'bob', '.claude', 'settings.json');
     rmSync(settings);
     await openSettingsSection(dialog, 'General');
     await openSettingsSection(dialog, 'Account');
-    await claude.locator('.astryx-badge[data-variant="warning"]', { hasText: 'Needs setup' }).waitFor();
+    await claude.locator('[data-badge="warning"]', { hasText: 'Needs setup' }).waitFor();
     const setUp = bob.waitForResponse((r) => r.url().endsWith('/api/team/account/agents/setup'));
     await dialog.getByRole('button', { name: 'Set up agents' }).click();
     const response = await setUp;

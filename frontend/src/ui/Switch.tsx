@@ -31,7 +31,7 @@ export function Switch({
   const id = useId();
   const inactive = disabled || loading;
   return (
-    <div className={cn('flex min-h-control-sm min-w-0 items-center gap-1 pointer-coarse:min-h-11', className)}>
+    <div className={cn('relative flex min-h-control-sm min-w-0 items-center gap-1 pointer-coarse:min-h-11', className)}>
       <label
         htmlFor={id}
         className={cn(

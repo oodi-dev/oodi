@@ -28,6 +28,7 @@
   --color-inverted: var(--color-background-inverted);
   /* Paper, whatever the theme, for QR codes and documents. */
   --color-white: #fff;
+  --color-ink: #000;
 
   /* Fills of controls, and what is drawn on them */
   --color-accent-bg: var(--color-accent);
@@ -403,4 +404,21 @@
 /* On a neutral fill that is also hovered and pressed, such as a segmented control. */
 @utility on-neutral {
   --color-text-secondary: var(--on-neutral-text-secondary);
+}
+
+.btm-color-swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.btm-color-swatch::-webkit-color-swatch {
+  border: var(--border-width) solid var(--color-border-emphasized);
+  border-radius: var(--radius-inner);
+}
+.btm-color-swatch::-moz-color-swatch {
+  border: var(--border-width) solid var(--color-border-emphasized);
+  border-radius: var(--radius-inner);
+}
+
+.btm-clear-backdrop::backdrop {
+  background: transparent !important;
+  backdrop-filter: none !important;
 }

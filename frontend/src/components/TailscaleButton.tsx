@@ -7,7 +7,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import type { TailscaleStatus } from '../generated/protocol';
 import { useStore } from '../state/store';
-import { QrCode } from './QrCode';
+import { QrCode } from '../ui/QrCode';
 
 // Tailscale's nine-dot mark. Sized in em: WebKit collapses an unsized SVG flex item to 0x0.
 function TailscaleGlyph(props: SVGProps<SVGSVGElement>) {

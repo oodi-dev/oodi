@@ -10,8 +10,14 @@ export function QrCode({ text }: { text: string }) {
     return { size, path };
   }, [text]);
   return (
-    <svg viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" className="size-48 rounded-md bg-white">
-      <path d={path} fill="black" />
+    <svg
+      role="img"
+      aria-label="QR code"
+      viewBox={`0 0 ${size} ${size}`}
+      shapeRendering="crispEdges"
+      className="size-48 rounded-md bg-white"
+    >
+      <path d={path} className="fill-ink" />
     </svg>
   );
 }

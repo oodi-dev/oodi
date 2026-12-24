@@ -189,8 +189,8 @@ reduced motion, and only if `getAnimations(config)`.
 A choice that a button applies later is a `Checkbox`, as in **Start planner**.
 Use a `Switch` for what applies at once. Two options with short labels are a
 `SegmentedControl`. Options can't have descriptions, so explain them in the
-field's `tip`. Screens still on Astryx use `CheckboxInput`, `CheckboxField`
-or `SegmentedField` and `labelTooltip`. Segment labels truncate when they lack room:
+field's `tip`. Screens still on Astryx also take `Checkbox` and `SegmentedControl`
+from `src/ui/` when they need a tip. Segment labels truncate when they lack room.
 `expectSegmentsFit` checks them in a browser test at phone width. Two long
 labels stay a `Selector`.
 
@@ -376,7 +376,7 @@ as they are, and no `close` event fires. Don't replace this with `close()` and
 entrance and cover open tips. `closedby="none"` doesn't work either: the
 request then goes to the dialog underneath or to the browser's history.
 
-- Astryx's own `cancel` handler then answers as it does the first request, so
+- Each library's `cancel` handler answers as it does the first request, so
   each dialog keeps its policy. A busy or required one stays, Settings goes
   up a level, and others close once.
 - One request goes on from the top dialog to those opened without input of

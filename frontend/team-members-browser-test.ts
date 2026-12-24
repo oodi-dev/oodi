@@ -10,6 +10,7 @@ import type { Page, WebSocket } from 'playwright';
 import {
   addAuthenticator,
   expectSegmentsFit,
+  hasFocus,
   launchBrowser,
   openSettingsSection,
   poll,
@@ -247,17 +248,53 @@ try {
     // An unsaved name survives the passkey changes.
     const name = dialog.getByRole('textbox', { name: 'Name', exact: true });
     await name.fill('Bobby');
-    await dialog.getByRole('button', { name: 'Add a passkey' }).click();
+    const add = dialog.getByRole('button', { name: 'Add a passkey' });
+    await add.click();
     await passkeys.getByRole('listitem').nth(1).waitFor();
     assert.equal(await name.inputValue(), 'Bobby');
     const added = passkeys.getByRole('listitem').nth(1);
-    await added.getByRole('button', { name: /^Rename / }).click();
-    await passkeys.getByRole('textbox', { name: 'Passkey name' }).fill('Backup key');
+    const rename = added.getByRole('button', { name: /^Rename / });
+    const editor = passkeys.getByRole('textbox', { name: 'Passkey name' });
+    await rename.click();
+    assert(await hasFocus(editor));
+    await bob.keyboard.press('Escape');
+    assert(await hasFocus(rename));
+    await bob.keyboard.press('Enter');
+    await editor.fill('Backup key');
     await passkeys.getByRole('button', { name: 'Save' }).click();
     await passkeys.getByText('Backup key').waitFor();
-    await dialog.getByRole('button', { name: 'Remove Backup key' }).click();
+    assert(await hasFocus(rename));
+
+    // Keep typing or move to another field while the server handles the rename.
+    const saveWhile = async (edit: () => Promise<void>) => {
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await bob.route('**/api/team/account/passkeys/*', async (route) => {
+        await held;
+        await route.continue();
+      }, { times: 1 });
+      await editor.press('Enter');
+      await poll(() => add.isDisabled());
+      try {
+        await edit();
+      } finally {
+        release();
+      }
+      await poll(() => add.isEnabled());
+    };
+    await rename.click();
+    await editor.fill('Spare');
+    await saveWhile(() => editor.fill('Travel key'));
+    assert(await editor.isVisible(), 'a late save closed a newer edit');
+    assert(await hasFocus(editor));
+    assert.equal(await editor.inputValue(), 'Travel key');
+    await saveWhile(() => name.focus());
+    await passkeys.getByText('Travel key').waitFor();
+    assert(await hasFocus(name));
+
+    await dialog.getByRole('button', { name: 'Remove Travel key' }).click();
     await bob.getByRole('alertdialog').getByRole('button', { name: 'Remove passkey' }).click();
-    await passkeys.getByText('Backup key').waitFor({ state: 'detached' });
+    await passkeys.getByText('Travel key').waitFor({ state: 'detached' });
     assert.equal(await passkeys.getByRole('listitem').count(), 1);
     assert.equal(await name.inputValue(), 'Bobby');
     assert.equal(await status(bob, '/api/sessions'), 200);

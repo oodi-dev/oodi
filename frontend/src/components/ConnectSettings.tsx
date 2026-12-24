@@ -1,54 +1,39 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Trash2 } from 'lucide-react';
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
-import { useAlertWidth } from '../lib/dialogSize';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Heading } from '@astryxdesign/core/Heading';
-import { useClipboard } from '@astryxdesign/core/hooks';
-import { Icon } from '@astryxdesign/core/Icon';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { InfoTip } from '@astryxdesign/core/InfoTip';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Link } from '@astryxdesign/core/Link';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Timestamp } from '@astryxdesign/core/Timestamp';
+import { ExternalLink, Trash2 } from 'lucide-react';
 import type { ConnectStatus, PasskeySummary } from '../generated/protocol';
 import { useStore } from '../state/store';
 import { needsPasskey } from './AuthGate';
 import type { SettingsExit } from './ConfigPage';
-import { QrCode } from './QrCode';
+import { QrCode } from '../ui/QrCode';
+import { Banner } from '../ui/Banner';
+import { Button, IconButton, ButtonLink } from '../ui/Button';
+import { Checkbox } from '../ui/Checkbox';
+import { CopyButton } from '../ui/CopyButton';
+import { ConfirmDialog } from '../ui/Dialog';
+import { TextInput } from '../ui/Field';
+import { InfoTip } from '../ui/InfoTip';
+import { Link } from '../ui/Link';
+import { ListRow, List } from '../ui/ListRow';
+import { MetadataList, MetadataItem } from '../ui/MetadataList';
+import { StateDot } from '../ui/StateDot';
+import { Text, Heading } from '../ui/Text';
+import { Timestamp } from '../ui/Timestamp';
+import { EmptyState } from '../ui/EmptyState';
 
-const LABEL = { position: 'start', width: 152 } as const;
-
-type Dot = 'success' | 'neutral' | 'warning' | 'error';
+type Dot = 'success' | 'working' | 'attention' | 'error';
 
 function Row({ label, dot, text, detail }: { label: string; dot: Dot; text: string; detail?: ReactNode }) {
   return (
-    <MetadataListItem label={label}>
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center">
-          <StatusDot variant={dot} label={text} />
+    <MetadataItem label={label}>
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          <StateDot shape={dot} />
           <Text>{text}</Text>
-        </HStack>
+        </div>
         {detail}
-      </VStack>
-    </MetadataListItem>
+      </div>
+    </MetadataItem>
   );
-}
-
-/**
- * A relative time that keeps up with the clock. Timestamp compares with the
- * clock it read when mounted, so a new value remounts it.
- */
-function LiveTimestamp({ value, format }: { value: number; format: 'relative' | 'auto' }) {
-  return <Timestamp key={value} value={value} format={format} isLive type="inherit" color="inherit" />;
 }
 
 function Tunnel({ status }: { status: ConnectStatus }) {
@@ -57,12 +42,12 @@ function Tunnel({ status }: { status: ConnectStatus }) {
     case 'up':
       return <Row label="Tunnel" dot="success" text={`Connected through ${relay}`} />;
     case 'connecting':
-      return <Row label="Tunnel" dot="neutral" text={`Connecting to ${relay}…`} />;
+      return <Row label="Tunnel" dot="working" text={`Connecting to ${relay}…`} />;
     case 'replaced':
       return (
         <Row
           label="Tunnel"
-          dot="warning"
+          dot="attention"
           text="Replaced by another connection"
           detail={<Text color="secondary">Is this registration in use on another machine?</Text>}
         />
@@ -89,12 +74,12 @@ function Certificate({ status }: { status: ConnectStatus }) {
   const certificateRow = !certificate ? (
     <Row
       label="Certificate"
-      dot="warning"
+      dot="attention"
       text="No usable certificate"
       detail={<Text color="secondary">{pending}</Text>}
     />
   ) : certificate.self_signed ? (
-    <Row label="Certificate" dot="warning" text="Self-signed" detail={<Text color="secondary">{pending}</Text>} />
+    <Row label="Certificate" dot="attention" text="Self-signed" detail={<Text color="secondary">{pending}</Text>} />
   ) : (
     <Row
       label="Certificate"
@@ -102,7 +87,7 @@ function Certificate({ status }: { status: ConnectStatus }) {
       text={`Issued by ${certificate.issuer}`}
       detail={
         <Text color="secondary">
-          Expires <Timestamp value={certificate.not_after} format="date" type="inherit" color="inherit" />
+          Expires <Timestamp value={certificate.not_after} format="date" />
         </Text>
       }
     />
@@ -113,7 +98,7 @@ function Certificate({ status }: { status: ConnectStatus }) {
       {acme && (
         <Row
           label="Renewal"
-          dot={acme.stopped || acme.error ? 'warning' : 'success'}
+          dot={acme.stopped || acme.error ? 'attention' : 'success'}
           text={acme.directory}
           detail={
             acme.stopped ? (
@@ -122,7 +107,7 @@ function Certificate({ status }: { status: ConnectStatus }) {
               <Text color="secondary">{acme.error}</Text>
             ) : acme.renews_at !== null ? (
               <Text color="secondary">
-                Renews <LiveTimestamp value={acme.renews_at} format="relative" />
+                Renews <Timestamp value={acme.renews_at} format="relative" />
               </Text>
             ) : null
           }
@@ -133,58 +118,46 @@ function Certificate({ status }: { status: ConnectStatus }) {
 }
 
 function Address({ url }: { url: string }) {
-  const { copy, isCopied } = useClipboard({ announce: 'Copied' });
   return (
-    <MetadataListItem label="Address">
-      <HStack gap={1} vAlign="center">
-        <Text type="code" className="break-all select-text">
+    <MetadataItem label="Address">
+      <div className="flex items-center gap-1">
+        <Text className="break-all select-text" variant="code">
           {url}
         </Text>
-        <IconButton
-          label={isCopied ? 'Copied' : 'Copy address'}
-          tooltip="Copy address"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={isCopied ? 'check' : 'copy'} size="sm" color="inherit" />}
-          onClick={() => void copy(url)}
-        />
-      </HStack>
-    </MetadataListItem>
+        <CopyButton label="Copy address" text={url} size="sm" />
+      </div>
+    </MetadataItem>
   );
 }
 
 /** A one-time enrollment link, as `oodi connect-enroll` prints it. */
 function EnrollmentLink({ url, expires, onExpired }: { url: string; expires: number; onExpired: () => void }) {
-  const { copy, isCopied } = useClipboard({ announce: 'Copied' });
   useEffect(() => {
     const timer = setTimeout(onExpired, Math.max(0, expires * 1000 - Date.now()));
     return () => clearTimeout(timer);
   }, [expires, onExpired]);
   return (
-    <VStack gap={2} hAlign="start">
+    <div className="flex flex-col items-start gap-2">
       <QrCode text={url} />
-      <Text type="code" className="break-all select-text">
+      <Text className="break-all select-text" variant="code">
         {url}
       </Text>
-      <HStack gap={2}>
-        <Button
-          label={isCopied ? 'Copied' : 'Copy link'}
-          icon={<Icon icon={isCopied ? 'check' : 'copy'} />}
-          onClick={() => void copy(url)}
-        />
-        <Button label="Open" icon={<Icon icon="externalLink" />} href={url} target="_blank" />
-      </HStack>
+      <div className="flex flex-wrap gap-3">
+        <CopyButton label="Copy link" text={url} showLabel />
+        <ButtonLink icon={<ExternalLink aria-hidden />} href={url} target="_blank">
+          Open
+        </ButtonLink>
+      </div>
       <Text color="secondary">
         Open it on the device that gets the passkey, or scan it there. It works once and expires{' '}
-        <LiveTimestamp value={expires} format="relative" />. Anyone with this link gets a shell on this machine.
+        <Timestamp value={expires} format="relative" />. Anyone with this link gets a shell on this machine.
       </Text>
-    </VStack>
+    </div>
   );
 }
 
 /** oodi connect: this machine's address, tunnel, certificate, and passkeys. */
 export function ConnectSettings({ status, exit }: { status: ConnectStatus; exit: SettingsExit }) {
-  const alertWidth = useAlertWidth();
   const relayed = useStore((s) => s.config?.relayed ?? false);
   const teamUrl = useStore((s) => s.config?.team_url ?? null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -247,72 +220,78 @@ export function ConnectSettings({ status, exit }: { status: ConnectStatus; exit:
       (exit.warning ? ' Signing out discards pending changes in Settings.' : '')
     : '';
   return (
-    <VStack gap={6}>
-      <MetadataList title={<Text type="large">This machine</Text>} label={LABEL}>
-        <Address url={status.public_url} />
-        <Tunnel status={status} />
-        <Certificate status={status} />
-      </MetadataList>
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-3">
+        <Heading level={3} id="connect-machine">
+          This machine
+        </Heading>
+        <MetadataList aria-labelledby="connect-machine">
+          <Address url={status.public_url} />
+          <Tunnel status={status} />
+          <Certificate status={status} />
+        </MetadataList>
+      </div>
 
       {teamUrl ? (
         // Members' own passkeys sign in there; the machine's aren't used.
-        <Text type="supporting" color="secondary">
+        <Text variant="supporting" className="wrap-anywhere">
           Team mode is on: members sign in at {teamUrl} with their own passkeys.
         </Text>
       ) : (
-        <VStack gap={3}>
-          <HStack gap={1} vAlign="center">
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-1">
             <Heading level={3}>Passkeys</Heading>
-            <InfoTip
-              label="About passkeys"
-              content="Browsers reaching this machine through the relay sign in with one of these."
-            />
-          </HStack>
+            <InfoTip label="About passkeys">
+              Browsers reaching this machine through the relay sign in with one of these.
+            </InfoTip>
+          </div>
           {reauth && (
             <Banner
               status="warning"
               title="Sign in again to change passkeys"
-              description="Over the relay, changes take a sign-in from the last 5 minutes."
-              endContent={
-                <Button
-                  label="Sign in again"
+              actions={
+                <ButtonLink
+                  size="sm"
                   href={reauthUrl}
                   onClick={(event) => {
                     if (!exit.warning || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                     event.preventDefault();
                     exit.requestClose(() => location.assign(reauthUrl), 'Discard and continue');
                   }}
-                />
+                >
+                  Sign in again
+                </ButtonLink>
               }
-            />
+            >
+              Over the relay, changes take a sign-in from the last 5 minutes.
+            </Banner>
           )}
-          {error && <Banner status="error" title={error} />}
+          {error && <Banner status="error" title={error} role="alert" />}
           {status.passkeys.length ? (
-            <List hasDividers edge="flush">
+            <List divided aria-label="Passkeys">
               {status.passkeys.map((passkey) => (
-                <ListItem
+                <ListRow
                   key={passkey.id}
-                  label={passkey.label}
                   description={
-                    <Text type="supporting" color="secondary">
-                      Added <Timestamp value={passkey.created} format="date" type="inherit" color="inherit" />
+                    <Text variant="supporting">
+                      Added <Timestamp value={passkey.created} format="date" />
                       {passkey.last_used !== null && (
                         <>
                           {' · last used '}
-                          <LiveTimestamp value={passkey.last_used} format="auto" />
+                          <Timestamp value={passkey.last_used} format="auto" />
                         </>
                       )}
                     </Text>
                   }
-                  endContent={
+                  title={passkey.label}
+                  actions={
                     <IconButton
                       label={`Remove ${passkey.label}`}
                       tooltip="Remove"
-                      variant="ghost"
                       size="sm"
                       icon={<Trash2 />}
-                      isDisabled={!!busy}
                       onClick={() => setRemoving(passkey)}
+                      disabled={!!busy}
                     />
                   }
                 />
@@ -320,50 +299,42 @@ export function ConnectSettings({ status, exit }: { status: ConnectStatus; exit:
             </List>
           ) : (
             <EmptyState
-              isCompact
               title="No passkeys yet"
               description="Add one to sign in to this machine from anywhere."
+              compact
             />
           )}
-          <HStack gap={2}>
-            <Button
-              label="Add a passkey"
-              variant="primary"
-              isLoading={busy === 'enroll'}
-              onClick={() => void enroll()}
-            />
-            <Button
-              label="Sign out everywhere"
-              variant="destructive"
-              isDisabled={!!busy}
-              onClick={() => setSigningOut(true)}
-            />
-          </HStack>
+          <div className="flex flex-wrap gap-3">
+            <Button variant="primary" onClick={() => void enroll()} loading={busy === 'enroll'}>
+              Add a passkey
+            </Button>
+            <Button variant="destructive" onClick={() => setSigningOut(true)} disabled={!!busy}>
+              Sign out everywhere
+            </Button>
+          </div>
           {link && <EnrollmentLink url={link.url} expires={link.expires} onExpired={() => setLink(null)} />}
-        </VStack>
+        </div>
       )}
 
-      <AlertDialog
-        isOpen={removing !== null}
-        onOpenChange={(open) => !open && setRemoving(null)}
-        width={alertWidth}
+      <ConfirmDialog
         title="Remove this passkey?"
         description={`${removing?.label ?? 'It'} can no longer sign in, and browsers signed in with it are signed out.${thisBrowser}`}
-        actionLabel="Remove passkey"
-        isActionLoading={busy === 'remove'}
-        onAction={() => removing && void remove(removing)}
+        open={removing !== null}
+        loading={busy === 'remove'}
+        action="Remove passkey"
+        onConfirm={() => removing && void remove(removing)}
+        onClose={() => setRemoving(null)}
       />
-      <AlertDialog
-        isOpen={signingOut}
-        onOpenChange={setSigningOut}
-        width={alertWidth}
+      <ConfirmDialog
         title="Sign out everywhere?"
         description={`Every browser signed in through the relay is signed out and its terminals close.${relayed ? ' This browser too.' : ''} Passkeys stay enrolled.${relayed ? exit.warning : ''}`}
-        actionLabel="Sign out everywhere"
-        isActionLoading={busy === 'sign-out'}
-        onAction={() => void signOut()}
+        open={signingOut}
+        loading={busy === 'sign-out'}
+        action="Sign out everywhere"
+        onConfirm={() => void signOut()}
+        onClose={() => setSigningOut(false)}
       />
-    </VStack>
+    </div>
   );
 }
 
@@ -408,53 +379,49 @@ export function ConnectSetup() {
     }
   };
   return (
-    <VStack gap={4}>
-      <VStack gap={1}>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
         <Heading level={3}>oodi connect</Heading>
         <Text color="secondary">
           Reach this server from anywhere at its own address, signed in with a passkey. The relay passes connections
           through without decrypting them.
         </Text>
-      </VStack>
+      </div>
       {!available && (
-        <Banner
-          status="info"
-          title="Sign-up needs a state directory"
-          description="oodi found none (XDG_STATE_HOME or HOME) to keep this server's registration in."
-        />
+        <Banner status="info" title="Sign-up needs a state directory">
+          oodi found none (XDG_STATE_HOME or HOME) to keep this server's registration in.
+        </Banner>
       )}
-      {error && <Banner status="error" title={error} />}
+      {error && <Banner status="error" title={error} role="alert" />}
       <TextInput
         label="Invite code"
         placeholder="btmi_…"
         value={invite}
         onChange={(value) => setInvite(value)}
-        isDisabled={busy || !available}
+        disabled={busy || !available}
       />
-      <VStack gap={1}>
-        <CheckboxInput
+      <div className="flex flex-col gap-1">
+        <Checkbox
           label="I agree to Let's Encrypt's Subscriber Agreement"
-          value={agreed}
           onChange={(checked) => setAgreed(checked)}
-          isDisabled={busy || !available}
+          disabled={busy || !available}
+          checked={agreed}
         />
-        <Text type="supporting" color="secondary">
+        <Text variant="supporting">
           Let&apos;s Encrypt issues this machine&apos;s certificate:{' '}
-          <Link href={LETS_ENCRYPT_TERMS} isExternalLink>
-            its Subscriber Agreement
-          </Link>
-          .
+          <Link href={LETS_ENCRYPT_TERMS}>its Subscriber Agreement</Link>.
         </Text>
-      </VStack>
-      <HStack>
+      </div>
+      <div className="flex">
         <Button
-          label="Connect"
           variant="primary"
-          isLoading={busy}
-          isDisabled={!invite.trim() || !agreed || !available}
           onClick={() => void connect()}
-        />
-      </HStack>
-    </VStack>
+          disabled={!invite.trim() || !agreed || !available}
+          loading={busy}
+        >
+          Connect
+        </Button>
+      </div>
+    </div>
   );
 }

@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Settings, including Account, Members, and Connect, now matches the New
+  dialog. Touch fields are 44px tall and selectors open as sheets on phones
+  ([#654](https://github.com/oodi-dev/oodi/pull/654)).
 - **Start planner** now matches **New epic**, including a checkbox for
   **Planner may start tasks**. The choice takes effect when you start the planner
   ([#649](https://github.com/oodi-dev/oodi/pull/649)).

@@ -1,7 +1,7 @@
 // Adapted from shadcn/ui's field, input, and textarea; see third-party/shadcn-ui/NOTICE.
 import { Field as Base } from '@base-ui/react/field';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import {
   useRef,
   type ChangeEvent,
@@ -162,18 +162,22 @@ export interface TextInputProps extends TextProps, Native<'input'> {
   icon?: ReactNode;
   /** Shows a button that empties it. */
   clearable?: boolean;
+  /** The value passed a check. */
+  success?: boolean;
 }
 
 /** One line of text. Native attributes and events, such as `autoComplete` and `onKeyDown`, go to the input. */
 export function TextInput(props: TextInputProps) {
   const { field, rest } = splitField(props);
-  const { value, onChange, size, mono, icon, clearable, autoFocus, disabled = false, ref, ...native } = rest;
+  const { value, onChange, size, mono, icon, success, clearable, autoFocus, disabled = false, ref, ...native } = rest;
   const element = useRef<HTMLInputElement>(null);
   return (
     <Field {...field}>
       <span className={cn(control({ size, disabled }), box)} onMouseDown={focusInput}>
         {icon && <span className="flex shrink-0 text-secondary">{icon}</span>}
         <Base.Control
+          // Otherwise the field's generated labelledby wins over an explicit name.
+          {...(native['aria-label'] && { 'aria-labelledby': undefined })}
           {...native}
           ref={(node: HTMLInputElement | null) => {
             element.current = node;
@@ -187,6 +191,7 @@ export function TextInput(props: TextInputProps) {
           data-autofocus={autoFocus || undefined}
           className={cn(input, mono ? 'type-code' : 'type-body')}
         />
+        {success && !field.error && <Check role="img" aria-label="Valid" className="shrink-0 text-success" />}
         {clearable && value && !disabled && !native.readOnly && (
           <IconButton
             size="sm"
@@ -205,23 +210,41 @@ export function TextInput(props: TextInputProps) {
   );
 }
 
-export interface TextAreaProps extends TextProps, Native<'textarea'> {
-  /** Its height in lines, or the least with `grow`. */
-  rows?: number;
-  /** Grows with its text, up to the height that `className` or its container leaves. */
-  grow?: boolean;
-}
+export type TextAreaProps = Omit<TextProps, 'onChange'> &
+  Native<'textarea'> &
+  ({ readOnly: true; onChange?: TextProps['onChange'] } | { onChange: TextProps['onChange'] }) & {
+    /** Its height in lines, or the least with `grow`. */
+    rows?: number;
+    /** Grows with its text, up to the height that `className` or its container leaves. */
+    grow?: boolean;
+    /** Fills the available height, with room for an optional action inside. */
+    fill?: boolean;
+    action?: ReactNode;
+  };
 
 export function TextArea(props: TextAreaProps) {
   const { field, rest } = splitField(props);
-  const { value, onChange, size, mono, autoFocus, rows = 3, grow = false, disabled = false, ref, ...native } = rest;
+  const {
+    value,
+    onChange,
+    size,
+    mono,
+    autoFocus,
+    rows = 3,
+    fill,
+    action,
+    grow = false,
+    disabled = false,
+    ref,
+    ...native
+  } = rest;
   return (
     <Field {...field}>
-      <span className={cn(control({ size, disabled }), box, 'px-0')} onMouseDown={focusInput}>
+      <span className={cn(control({ size, disabled }), box, 'px-0', fill && 'flex-1')} onMouseDown={focusInput}>
         <Base.Control
           render={<textarea rows={rows} {...native} ref={ref} style={{ '--rows': rows } as CSSProperties} />}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => onChange?.(event.target.value)}
           required={field.required}
           disabled={disabled}
           autoFocus={autoFocus}
@@ -229,10 +252,13 @@ export function TextArea(props: TextAreaProps) {
           className={cn(
             input,
             'resize-y px-2 py-1.5',
+            fill && 'min-h-0 resize-none',
+            action && 'pe-12',
             mono ? 'type-code' : 'type-body',
             grow && 'field-sizing-content min-h-[calc(var(--rows)*1lh+--spacing(3))] resize-none',
           )}
         />
+        {action && <span className="absolute top-2 end-2">{action}</span>}
       </span>
     </Field>
   );

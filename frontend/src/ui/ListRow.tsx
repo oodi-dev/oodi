@@ -33,6 +33,8 @@ export interface ListRowProps extends Omit<ComponentProps<'li'>, 'title' | 'chil
   actions?: ReactNode;
   /** Opens the row. Everything but `actions` is one button, so no control is inside another. */
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
+  /** The action's name when the content alone doesn't name it. */
+  actionLabel?: string;
   selected?: boolean;
   /** Ignores presses, but keeps focus. */
   disabled?: boolean;
@@ -56,6 +58,7 @@ export function ListRow({
   meta,
   actions,
   onClick,
+  actionLabel,
   selected = false,
   disabled = false,
   align = 'center',
@@ -105,6 +108,7 @@ export function ListRow({
         {onClick ? (
           <button
             type="button"
+            aria-label={actionLabel}
             aria-current={current}
             aria-disabled={disabled || undefined}
             className={cn(
