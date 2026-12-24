@@ -49,11 +49,13 @@ export function Tooltip({
   /** Whether it was open before the press, which closes it. */
   const wasOpen = useRef(false);
   const ignoreHover = useRef(false);
+  const actions = useRef<Base.Root.Actions>(null);
   const text = isLabel ? '' : typeof content === 'string' ? content : undefined;
   const key = shortcut && keyText(shortcut);
   return (
     <Base.Root
       open={popup.open}
+      actionsRef={onPress ? actions : undefined}
       disableHoverablePopup={passThrough}
       onOpenChange={(open, details) => {
         // A pending hover can finish during the close, or restart on a small movement.
@@ -74,6 +76,8 @@ export function Tooltip({
           onMouseEnter: (event) => {
             // Space or the mouse button may still be down on entry.
             ignoreHover.current = event.currentTarget.matches(':active');
+            // Finish a pending close before its cleanup cancels the new hover.
+            if (!popup.open) actions.current?.unmount();
           },
           onMouseLeave: () => {
             ignoreHover.current = false;

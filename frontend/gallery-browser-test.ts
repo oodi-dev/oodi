@@ -121,7 +121,7 @@ async function tooltipPresses(browser: Browser) {
   await closed();
   await leave();
 
-  // Dragging off cancels the press. A fresh hover and returning focus still open it.
+  // Dragging off cancels the press.
   await button.hover();
   await page.mouse.down();
   await leave();
@@ -130,7 +130,19 @@ async function tooltipPresses(browser: Browser) {
   await page.clock.runFor(delay);
   await ready.waitFor();
   await button.click();
+  await closed();
+
+  // Returning during the closing animation still starts a fresh hover delay.
+  await page.mouse.move(0, 0);
+  await button.hover();
+  await page.clock.runFor(delay - 1);
+  assert.equal(await ready.count(), 0);
+  await page.clock.runFor(1);
+  await ready.waitFor();
+  await button.click();
   await staysClosed('hover');
+
+  // Returning keyboard focus opens it even while the pointer stays on the button.
   await preview.getByRole('button', { name: '3', exact: true }).focus();
   await page.keyboard.press(tabKey(page));
   await focused(button);
