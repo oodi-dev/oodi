@@ -56,8 +56,16 @@ function Full({
   return (
     <Base.Root open onOpenChange={popup.change}>
       <Base.Portal {...popup.portal}>
-        {/* Screen readers have the text already. */}
-        <Base.Positioner {...popup.positioner} anchor={anchor} role="tooltip" aria-hidden side="top" align="start">
+        {/* Screen readers have the text already, and Tab its links. */}
+        <Base.Positioner
+          {...popup.positioner}
+          anchor={anchor}
+          role="tooltip"
+          aria-hidden
+          inert
+          side="top"
+          align="start"
+        >
           <Base.Popup className={tip}>{children}</Base.Popup>
         </Base.Positioner>
       </Base.Portal>

@@ -20,7 +20,7 @@ export default function SegmentedControls() {
   const [picks, setPicks] = useState(0);
   return (
     <>
-      <States states={['rest', 'hover', 'focus', 'pressed', 'disabled']}>
+      <States states={['rest', 'hover', 'focus', 'pressed', 'disabled', 'invalid']}>
         {(state) => (
           <SegmentedControl
             label={`Outcome, ${state}`}
@@ -30,6 +30,7 @@ export default function SegmentedControls() {
             onChange={(value) => (setOutcome(value), setPicks(picks + 1))}
             disabled={state === 'disabled'}
             disabledReason="The task runs already"
+            error={state === 'invalid' ? 'Choose what the task delivers.' : null}
           />
         )}
       </States>

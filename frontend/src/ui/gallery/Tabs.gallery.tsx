@@ -49,6 +49,19 @@ export default function TabsGallery() {
           </TabPanel>
         ))}
       </Tabs>
+      <Heading level={3}>Disabled, and without an open one</Heading>
+      <Tabs value={null} onChange={() => {}}>
+        <TabList label="Report">
+          <Tab value="diff" disabled>
+            Diff
+          </Tab>
+          <Tab value="summary">Summary</Tab>
+          <Tab value="log" disabled>
+            Log
+          </Tab>
+          <Tab value="files">Files</Tab>
+        </TabList>
+      </Tabs>
       <Heading level={3}>Small, and more than fit</Heading>
       <Tabs value={file} onChange={setFile} className="max-w-md">
         <TabList label="Open files">

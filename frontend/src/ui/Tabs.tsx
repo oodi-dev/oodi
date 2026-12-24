@@ -5,6 +5,7 @@ import {
   useId,
   useLayoutEffect,
   useRef,
+  useState,
   type ComponentProps,
   type MouseEvent,
   type ReactNode,
@@ -16,6 +17,9 @@ interface State {
   id: string;
   value: string | null;
   onChange: (value: string) => void;
+  /** The id of the one tab that Tab reaches. */
+  stop: string | null;
+  setStop: (id: string | null) => void;
 }
 
 const Context = createContext<State | null>(null);
@@ -34,8 +38,9 @@ export interface TabsProps<T extends string> extends Omit<ComponentProps<'div'>,
 /** Around a `TabList` and its `TabPanel`s, which may be anywhere inside. */
 export function Tabs<T extends string>({ value, onChange, ...props }: TabsProps<T>) {
   const id = useId();
+  const [stop, setStop] = useState<string | null>(null);
   return (
-    <Context value={{ id, value, onChange: onChange as State['onChange'] }}>
+    <Context value={{ id, value, onChange: onChange as State['onChange'], stop, setStop }}>
       <div {...props} />
     </Context>
   );
@@ -49,9 +54,21 @@ export interface TabListProps extends ComponentProps<'div'> {
 }
 
 /** `Tab`s in a row that scrolls if they don't fit. Arrows move the focus, and Enter or Space opens. */
-export function TabList({ label, divided = false, className, onKeyDown, ...props }: TabListProps) {
-  const { value } = useTabs();
+export function TabList({ label, divided = false, className, onKeyDown, onFocus, onBlur, ...props }: TabListProps) {
+  const { value, setStop } = useTabs();
   const list = useRef<HTMLDivElement>(null);
+  /** The focused tab, so Tab leaves the row from there. Else the open one, or the first that can open. */
+  const place = () => {
+    const tabs = [...list.current!.querySelectorAll<HTMLElement>('[role="tab"]')];
+    const enabled = tabs.filter((tab) => !tab.matches(':disabled, [aria-disabled="true"]'));
+    const stop =
+      tabs.find((tab) => tab === document.activeElement) ??
+      enabled.find((tab) => tab.ariaSelected === 'true') ??
+      enabled[0];
+    setStop(stop?.id ?? null);
+  };
+  // After each render, as tabs come, go, and become disabled.
+  useLayoutEffect(place);
   useLayoutEffect(() => {
     // Not `scrollIntoView`, which also scrolls what is around the list.
     const strip = list.current!;
@@ -75,14 +92,23 @@ export function TabList({ label, divided = false, className, onKeyDown, ...props
         onKeyDown?.(event);
         moveFocus(event, 'tab');
       }}
+      onFocus={(event) => {
+        onFocus?.(event);
+        place();
+      }}
+      onBlur={(event) => {
+        onBlur?.(event);
+        place();
+      }}
       {...props}
     />
   );
 }
 
 const tab = cva(
-  'focus-ring-inset relative inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md type-label whitespace-nowrap ' +
-    'text-secondary select-none hover:text-primary aria-selected:text-primary ' +
+  'focus-ring-inset relative inline-flex shrink-0 items-center gap-1.5 rounded-md type-label whitespace-nowrap ' +
+    'text-secondary select-none not-aria-disabled:cursor-pointer not-aria-disabled:hover:text-primary ' +
+    'aria-selected:text-primary aria-disabled:opacity-50 ' +
     'after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 aria-selected:after:bg-accent-bg ' +
     // A system color, as forced colors drop the fill.
     'forced-colors:aria-selected:after:bg-[Highlight] ' +
@@ -98,23 +124,28 @@ export interface TabProps extends Omit<ComponentProps<'button'>, 'value'>, Varia
   icon?: ReactNode;
   /** After the label: a state, or a count. No controls. */
   end?: ReactNode;
+  /** Ignores presses. Arrows skip it. */
+  disabled?: boolean;
 }
 
 /** Other props, such as `data-*` and `onAuxClick`, go to the button. */
-export function Tab({ value, size, icon, end, className, onClick, children, ...props }: TabProps) {
+export function Tab({ value, size, icon, end, disabled = false, className, onClick, children, ...props }: TabProps) {
   const tabs = useTabs();
+  const id = `${tabs.id}-tab-${value}`;
   const selected = tabs.value === value;
   return (
     <button
       type="button"
       role="tab"
-      id={`${tabs.id}-tab-${value}`}
+      id={id}
+      aria-disabled={disabled || undefined}
       aria-selected={selected}
       // The others' panels may not be in the page.
       aria-controls={selected ? `${tabs.id}-panel-${value}` : undefined}
-      tabIndex={selected || tabs.value === null ? 0 : -1}
+      tabIndex={tabs.stop === id ? 0 : -1}
       className={cn(tab({ size }), className)}
       onClick={(event: MouseEvent<HTMLButtonElement>) => {
+        if (disabled) return;
         onClick?.(event);
         if (!event.defaultPrevented && !selected) tabs.onChange(value);
       }}

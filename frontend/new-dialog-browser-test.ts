@@ -881,6 +881,103 @@ try {
     await phone.close();
   });
 
+  await step('a field keeps the focus as its options arrive', async () => {
+    const own = await context.newPage();
+    let answer!: () => void;
+    const asked = new Promise<void>((resolve) => (answer = resolve));
+    const models = Array.from({ length: 10 }, (_, i) => ({ id: `model-${i}`, label: `Model ${i}`, description: null, efforts: [] }));
+    await own.route('**/api/agent-models/*', async (route) => {
+      await asked;
+      await route.fulfill({ json: { models, default: null, error: null } });
+    });
+    await connect(own);
+    await request({ kind: 'task' }, own);
+    const model = picker('task', 'Model', own).first();
+    await own.waitForFunction((el) => el!.ariaBusy === 'true', await model.elementHandle());
+    await model.focus();
+    answer();
+    await poll(async () => (await model.getAttribute('aria-busy')) === null);
+    await settled(own);
+    await focused(model, 'the model');
+    // They work from there, and once left they get their search.
+    await pressKey(own, 'ArrowDown');
+    await own.getByRole('option', { name: 'Model 9' }).waitFor();
+    await pressKey(own, 'Escape');
+    await own.getByRole('option').first().waitFor({ state: 'hidden' });
+    await focused(model, 'the model after its menu');
+    await pressKey(own, 'Tab');
+    await pressKey(own, 'Shift+Tab');
+    await focused(model, 'the model again');
+    await pressKey(own, 'ArrowDown');
+    await own.getByRole('searchbox', { name: 'Search Model' }).waitFor();
+    await pressKey(own, 'Escape');
+    await own.close();
+  });
+
+  await step('on phones, a tap near an edge stays with its control', async () => {
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const small = await phone.newPage();
+    await connect(small);
+    const long = 'A title that is much longer than the row it is in on a phone, so it is cut off';
+    const { id } = await post<{ id: number }>('tasks', {
+      title: long,
+      body: '',
+      repo: missing('long'),
+      implementer: { cli: 'claude', model: null, effort: null },
+      draft: true,
+    });
+    /** What a tap 2px inside the top and bottom of each control of the form reaches instead. */
+    const strays = (kind: NewKind) =>
+      form(kind, small).evaluate((form) => {
+        const controls = form.querySelectorAll<HTMLElement>(
+          'a, button, label:has(input), [role="combobox"], input:not([type]), input[type="text"], textarea',
+        );
+        const missed: string[] = [];
+        for (const control of controls) {
+          // Base UI's inputs for forms are hidden.
+          if (!control.checkVisibility() || control.ariaHidden === 'true') continue;
+          control.scrollIntoView({ block: 'center' });
+          const { left, width, top, bottom } = control.getBoundingClientRect();
+          for (const y of [top + 2, bottom - 2]) {
+            const hit = document.elementFromPoint(left + width / 2, y);
+            // An input's box takes its presses too.
+            if (hit && !control.contains(hit) && !(control.matches('input, textarea') && hit.contains(control)))
+              missed.push(`${control.ariaLabel ?? (control.textContent || control.tagName)}: ${hit.outerHTML.slice(0, 200)}`);
+          }
+        }
+        return missed;
+      });
+    await request({ kind: 'task' }, small);
+    await form('task', small).getByRole('checkbox', { name: 'Plan first' }).check();
+    await form('task', small).locator('[data-dependency-add] [role="combobox"]').click();
+    await small.getByRole('option', { name: long }).click();
+    await form('task', small).locator(`[data-task-dependency="${id}"]`).waitFor();
+    await settled(small);
+    assert.deepEqual(await strays('task'), []);
+    await discard('task', small);
+    await tab('Epic', small).click();
+    await field('epic', 'Primary repository', small).fill(repo);
+    const planner = form('epic', small).getByRole('checkbox', { name: 'Start a planner' });
+    const starts = form('epic', small).getByRole('checkbox', { name: 'Planner may start tasks' });
+    await planner.check();
+    await settled(small);
+    assert.deepEqual(await strays('epic'), []);
+    const label = (await form('epic', small).locator('label').filter({ hasText: 'Start a planner' }).boundingBox())!;
+    await small.touchscreen.tap(label.x + label.width / 2, label.y + label.height - 2);
+    await poll(async () => !(await planner.isChecked()), { message: 'the tap missed its checkbox' });
+    await planner.check();
+    assert(!(await starts.isChecked()), 'the planner may not start tasks');
+    await discard('epic', small);
+    // Disabled without a repository, it changes nothing.
+    assert(await planner.isDisabled());
+    await planner.click({ force: true });
+    assert(await button('epic', 'Discard', small).isDisabled(), 'the form is still untouched');
+    await field('epic', 'Primary repository', small).fill(repo);
+    assert(!(await planner.isChecked()), 'nor later');
+    await discard('epic', small);
+    await phone.close();
+  });
+
   await step('on phones, the choice, Discard, and its question fit and take taps', async () => {
     const phone = await browser.newContext({ viewport: { width: 320, height: 650 }, hasTouch: true, isMobile: true });
     const small = await phone.newPage();

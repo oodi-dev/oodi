@@ -33,7 +33,8 @@ export const control = cva(
 );
 
 /** Around an input. A press beside the text reaches it. */
-const box = 'focus-ring-field cursor-text pointer-coarse:min-h-11';
+// `relative`, over what a tip at the label takes for a finger.
+const box = 'relative focus-ring-field cursor-text pointer-coarse:min-h-11';
 const focusInput = (event: MouseEvent<HTMLElement>) => {
   if (event.target instanceof Element && event.target.closest('input, textarea, button')) return;
   event.preventDefault();
@@ -67,7 +68,8 @@ export interface FieldProps {
 
 /**
  * A label, a control, and what to say about it. The control is one that takes Base UI's field,
- * as those in `src/ui/` do, or with `group` several, which name themselves.
+ * as those in `src/ui/` do, or with `group` several, which name
+ * themselves. `messageId` is for these too: the id of what is said below, which their element refers to.
  */
 export function Field({
   label,
@@ -79,9 +81,10 @@ export function Field({
   required = false,
   optional = false,
   group = false,
+  messageId,
   className,
   children,
-}: FieldProps & { group?: boolean; children: ReactNode }) {
+}: FieldProps & { group?: boolean; messageId?: string; children: ReactNode }) {
   const name = cn('type-label text-primary', hideLabel && 'sr-only');
   return (
     <Base.Root data-field invalid={!!error} className={cn('flex min-w-0 flex-col gap-1', className)}>
@@ -102,18 +105,20 @@ export function Field({
         {tip != null && <InfoTip label={`About ${label}`}>{tip}</InfoTip>}
       </div>
       {children}
-      {error ? (
-        <Base.Error match className="type-supporting text-error">
-          {error}
-        </Base.Error>
-      ) : (
-        <>
-          {warning && <Base.Description className="type-supporting text-warning">{warning}</Base.Description>}
-          {description != null && (
-            <Base.Description className="type-supporting text-secondary">{description}</Base.Description>
-          )}
-        </>
-      )}
+      <div id={messageId} className="contents">
+        {error ? (
+          <Base.Error match className="type-supporting text-error">
+            {error}
+          </Base.Error>
+        ) : (
+          <>
+            {warning && <Base.Description className="type-supporting text-warning">{warning}</Base.Description>}
+            {description != null && (
+              <Base.Description className="type-supporting text-secondary">{description}</Base.Description>
+            )}
+          </>
+        )}
+      </div>
     </Base.Root>
   );
 }

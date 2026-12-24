@@ -31,7 +31,7 @@ export interface SelectorProps<T extends string> extends FieldProps, OpenState, 
   /** Called for the current value too, which sets a default that was only shown. */
   onChange: (value: T) => void;
   placeholder?: string;
-  /** Filters the options, for long lists. Constant, as a change drops the focus. */
+  /** Filters the options, for long lists. A change waits until the field is closed and left, as it replaces the field. */
   search?: boolean | string;
   /** Without options. */
   emptyText?: string;
@@ -78,6 +78,11 @@ export function Selector<T extends string>({
   const inactive = disabled || loading;
   const popup = usePopup({ open, onOpenChange, label: field.label, sheet: true, inactive });
   const [query, setQuery] = useState('');
+  // Held from the first focus or opening until the focus is elsewhere, so an answer with many options doesn't drop it.
+  const [held, setHeld] = useState(false);
+  const [filters, setFilters] = useState(!!search);
+  if (popup.open && !held) setHeld(true);
+  if (!held && !popup.open && filters !== !!search) setFilters(!!search);
   const all = options.flatMap((entry) => (isGroup(entry) ? entry.options : [entry]));
   const current = all.find((entry) => entry.value === value);
 
@@ -86,9 +91,12 @@ export function Selector<T extends string>({
       ref={popup.trigger}
       aria-disabled={inactive || undefined}
       aria-busy={loading || undefined}
+      onFocus={() => setHeld(true)}
+      // It stays the active element while another browser window has the focus.
+      onBlur={(event) => !popup.open && event.currentTarget !== document.activeElement && setHeld(false)}
       onKeyDown={(event) => {
         // Typing opens it and filters, also until the search field has the focus. Base UI would pick a match.
-        if (!search || inactive || event.key.length !== 1 || (event.key === ' ' && !query)) return;
+        if (!filters || inactive || event.key.length !== 1 || (event.key === ' ' && !query)) return;
         if (event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing) return;
         event.preventDefault();
         event.preventBaseUIHandler();
@@ -100,7 +108,7 @@ export function Selector<T extends string>({
         'focus-ring touch-target relative type-body select-none not-aria-disabled:cursor-pointer',
         // As high as the text fields beside it.
         size !== 'sm' && 'pointer-coarse:min-h-11',
-        variant === 'button' && 'border-transparent bg-neutral type-label',
+        variant === 'button' && 'border-transparent bg-neutral type-label on-neutral',
       )}
     >
       <Base.Value className="flex min-w-0 flex-1 items-center gap-1.5 text-start">
@@ -156,15 +164,15 @@ export function Selector<T extends string>({
         <Base.Positioner {...popup.positioner} side={side} align={align} alignItemWithTrigger={false}>
           <Base.Popup
             // Without a search, only the list has a role.
-            aria-label={search ? field.label : undefined}
-            render={search && popup.sheet ? asPlainElement : undefined}
+            aria-label={filters ? field.label : undefined}
+            render={filters && popup.sheet ? asPlainElement : undefined}
             className={cn(
               popup.panel,
               'flex min-w-(--anchor-width) flex-col overflow-hidden',
-              search && popup.sheet && 'h-dvh',
+              filters && popup.sheet && 'h-dvh',
             )}
           >
-            {search && (
+            {filters && (
               <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 text-secondary">
                 <Search aria-hidden className="size-4 shrink-0" />
                 <Base.Input
@@ -174,12 +182,12 @@ export function Selector<T extends string>({
                 />
               </div>
             )}
-            {search && <Base.Empty>{empty}</Base.Empty>}
+            {filters && <Base.Empty>{empty}</Base.Empty>}
             <Base.List
               aria-label={field.label}
               className="min-h-0 overflow-y-auto overscroll-contain p-1 outline-none empty:p-0"
             >
-              {all.length || search ? items : empty}
+              {all.length || filters ? items : empty}
             </Base.List>
           </Base.Popup>
         </Base.Positioner>
@@ -188,7 +196,7 @@ export function Selector<T extends string>({
   );
   return (
     <Field {...field}>
-      {search ? (
+      {filters ? (
         <Base.FilterProvider autoHighlight value={query} onValueChange={setQuery}>
           {root}
         </Base.FilterProvider>

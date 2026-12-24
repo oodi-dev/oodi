@@ -35,6 +35,10 @@ async function checkNames(root: Locator, context: string) {
 
 /** What a tooltip adds for screen readers. */
 const describes = (locator: Locator) => locator.getAttribute('aria-description');
+/** What `aria-describedby` refers to. */
+const messageOf = (locator: Locator) =>
+  locator.evaluate((el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent);
+const isWithin = (locator: Locator) => locator.evaluate((el) => el.contains(document.activeElement));
 const focused = (locator: Locator) => poll(() => hasFocus(locator), { message: `focus on ${locator}` });
 
 const browser = await launchBrowser();
@@ -427,8 +431,33 @@ try {
     await focused(tab('Workspace'));
     await page.keyboard.press('Home');
     await focused(tab('Task'));
-    // One tab stop: the open one.
-    assert.equal(await list.locator('[tabindex="0"]').innerText(), 'Epic\n2');
+    // Tab leaves the row from the focused tab, either way, without opening it. Back in, it goes to the open one.
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await focused(tab('Workspace'));
+    await page.keyboard.press('Shift+Tab');
+    assert(!(await isWithin(list)), 'Shift+Tab leaves the row');
+    await page.keyboard.press('Tab');
+    await focused(tab('Epic'));
+    await page.keyboard.press('ArrowLeft');
+    await focused(tab('Task'));
+    await page.keyboard.press('Tab');
+    assert(!(await isWithin(list)), 'Tab leaves the row');
+    await page.keyboard.press('Shift+Tab');
+    await focused(tab('Epic'));
+    // Without an open one, the first that can open. Disabled ones are skipped, and don't open.
+    const report = main.getByRole('tablist', { name: 'Report' });
+    const reportTab = (name: string) => report.getByRole('tab', { name });
+    assert.deepEqual(await report.locator('[tabindex="0"]').allInnerTexts(), ['Summary']);
+    await reportTab('Summary').focus();
+    await page.keyboard.press('ArrowRight');
+    await focused(reportTab('Files'));
+    await page.keyboard.press('ArrowRight');
+    await focused(reportTab('Summary'));
+    await page.keyboard.press('End');
+    await focused(reportTab('Files'));
+    await page.keyboard.press('Home');
+    await focused(reportTab('Summary'));
     const files = main.getByRole('tablist', { name: 'Open files' });
     const last = files.getByRole('tab').last();
     await last.evaluate((el: HTMLElement) => el.click());
@@ -461,6 +490,11 @@ try {
     assert.equal(await describes(control('Outcome, disabled')), 'The task runs already');
     // Without a choice, the first is the tab stop, and nothing is checked.
     const side = control('Side');
+    assert.equal(await messageOf(side), 'Which version to keep.');
+    assert.equal(await side.getAttribute('aria-invalid'), null);
+    assert.equal(await control('Outcome, rest').getAttribute('aria-describedby'), null);
+    assert.equal(await messageOf(control('Outcome, invalid')), 'Choose what the task delivers.');
+    assert.equal(await control('Outcome, invalid').getAttribute('aria-invalid'), 'true');
     assert.equal(await side.getByRole('radio', { checked: true }).count(), 0);
     assert.equal(await side.locator('[tabindex="0"]').innerText(), 'Pull request');
   });
@@ -473,13 +507,24 @@ try {
     assert(!(await planner.isChecked()));
     await page.keyboard.press('Space');
     assert(await planner.isChecked());
-    const disabled = box('Plan first, disabled');
-    await disabled.click({ force: true });
-    await page.keyboard.press('Space');
-    assert(await disabled.isChecked());
-    assert(await hasFocus(disabled));
-    const described = (name: string) =>
-      box(name).evaluate((el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent);
+    // The parent hears nothing, as its state may differ from what the box shows.
+    const changes = main.getByRole('status').filter({ hasText: 'changed' });
+    for (const [name, checked] of [
+      ['Plan first', true],
+      ['Review the plan', false],
+    ] as const) {
+      const disabled = box(`${name}, disabled`);
+      await disabled.click({ force: true });
+      assert.equal(await changes.innerText(), '0 changed', `${name}: a click`);
+      await page.keyboard.press('Space');
+      assert.equal(await changes.innerText(), '0 changed', `${name}: Space`);
+      assert.equal(await disabled.isChecked(), checked);
+      assert(await hasFocus(disabled));
+    }
+    await box('Plan first, rest').click();
+    assert.equal(await changes.innerText(), '1 changed');
+    await box('Plan first, rest').click();
+    const described = (name: string) => messageOf(box(name));
     assert.equal(await described('Keep the workspace'), 'Its branch and worktree stay until you delete them.');
     assert.equal(await described('Plan first, invalid'), 'This agent can’t plan.');
     assert.equal(await box('Plan first, invalid').getAttribute('aria-invalid'), 'true');
@@ -494,6 +539,16 @@ try {
     const away = main.getByRole('link', { name: 'its Subscriber Agreement (opens in a new tab)' });
     assert.equal(await away.getAttribute('target'), '_blank');
     assert.equal(await main.getByRole('link', { name: 'T432', exact: true }).getAttribute('target'), null);
+    // Cut off, hovering shows it in full, without another link for Tab.
+    const cut = main.getByRole('link', { name: 'A link that is cut off' });
+    await cut.hover();
+    const full = body.getByRole('tooltip', { includeHidden: true }).filter({ hasText: 'A link that is cut off' });
+    await full.waitFor();
+    await cut.focus();
+    await page.keyboard.press('Tab');
+    assert(await full.isVisible(), 'the full title still shows');
+    assert(!(await isWithin(full)), 'Tab skips the full title');
+    await page.mouse.move(0, 0);
     await show('Banner');
     await main.getByRole('button', { name: 'Dismiss' }).click();
     await main.getByText('It can be dismissed').waitFor({ state: 'detached' });

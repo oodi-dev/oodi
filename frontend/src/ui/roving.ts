@@ -4,23 +4,21 @@ const STEPS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: 
 
 /**
  * Moves the focus among the controls with `role` in the pressed element, which are one
- * tab stop: arrows go around, Home and End to the ends. Returns the new one.
+ * tab stop: arrows go around, Home and End to the ends, past disabled ones. Returns the new one.
  */
 export function moveFocus(event: KeyboardEvent<HTMLElement>, role: 'tab' | 'radio'): HTMLElement | null {
   if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return null;
   // Up and Down scroll the page around tabs.
   if (role === 'tab' && /^Arrow(Up|Down)$/.test(event.key)) return null;
-  const all = [...event.currentTarget.querySelectorAll<HTMLElement>(`[role="${role}"]:not([aria-disabled="true"])`)];
+  const all = [...event.currentTarget.querySelectorAll<HTMLElement>(`[role="${role}"]`)];
   const at = all.indexOf(document.activeElement as HTMLElement);
   const step = STEPS[event.key];
-  const last = all.length - 1;
-  const next =
-    event.key === 'Home'
-      ? all[0]
-      : event.key === 'End'
-        ? all[last]
-        : step && all[(at + step + all.length) % all.length];
-  if (at < 0 || !next) return null;
+  if (at < 0 || !(step || event.key === 'Home' || event.key === 'End')) return null;
+  // Those after the focused one, around to it, in the key's direction.
+  const from = step ? [...all.slice(at + 1), ...all.slice(0, at)] : all;
+  if (step < 0 || event.key === 'End') from.reverse();
+  const next = from.find((control) => !control.matches(':disabled, [aria-disabled="true"]'));
+  if (!next) return null;
   event.preventDefault();
   next.focus();
   return next;

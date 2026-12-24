@@ -58,7 +58,8 @@ export function Checkbox({
         <Tooltip content={disabled ? disabledReason : undefined}>
           <label
             className={cn(
-              'touch-target relative inline-flex min-h-control-sm min-w-0 items-center gap-2 type-label text-primary select-none',
+              // A row of its own for a finger: with a `touch-target`, one below another would take its presses.
+              'inline-flex min-h-control-sm min-w-0 items-center gap-2 type-label text-primary select-none pointer-coarse:min-h-11',
               disabled ? 'opacity-50' : 'cursor-pointer',
             )}
           >
@@ -77,9 +78,9 @@ export function Checkbox({
                   'aria-invalid:border-error',
                   disabled ? 'cursor-default' : 'cursor-pointer hover:veil-hover active:veil-pressed',
                 )}
-                // Not the native `disabled`, which drops the focus.
+                // Not the native `disabled`, which drops the focus. React reports a change also after `preventDefault`.
                 onClick={(event) => (disabled ? event.preventDefault() : onClick?.(event))}
-                onChange={(event) => onChange(event.target.checked)}
+                onChange={(event) => !disabled && onChange(event.target.checked)}
               />
               <Check aria-hidden className={cn(mark, 'peer-checked:not-peer-indeterminate:block')} />
               <Minus aria-hidden className={cn(mark, 'peer-indeterminate:block')} />

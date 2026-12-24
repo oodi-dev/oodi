@@ -35,7 +35,7 @@ export interface FormSectionProps extends Omit<ComponentProps<'div'>, 'title'>, 
 export function FormSection({ hue, icon, title, tip, actions, className, children, ...props }: FormSectionProps) {
   return (
     <div role="group" aria-label={title} className={cn('flex min-w-0 flex-col gap-2', className)} {...props}>
-      <div className="flex min-h-control-sm items-center gap-2">
+      <div className="flex min-h-control-sm items-center gap-2 pointer-coarse:min-h-11">
         <span aria-hidden className={cn('flex shrink-0 [&_svg]:size-4', HUES[hue])}>
           {icon}
         </span>

@@ -68,7 +68,8 @@ function DependencyRow({
         <span className="flex flex-wrap items-center gap-x-1.5">
           <span data-task-dependency-status>{status.label}</span>
           {/* The separator leads the rule, so a wrapped rule doesn't leave it dangling. */}
-          <span className="flex items-center gap-1">
+          {/* On touchscreens as high as the picker takes presses, so it leaves the title its own. */}
+          <span className={onRule ? 'flex items-center gap-1 pointer-coarse:min-h-11' : 'flex items-center gap-1'}>
             <span>
               <span aria-hidden>·&nbsp;</span>If canceled:
             </span>
@@ -185,7 +186,7 @@ export function DependencyPicker({
           hideLabel={links.length > 0}
           tip={links.length > 0 ? undefined : WAIT_TIP}
           placeholder="Add a task to wait for"
-          // Typing filters, rather than picking the first match. Also without candidates, as switching drops the focus.
+          // Typing filters, rather than picking the first match. Also without candidates, so it keeps the focus after the last.
           search
           emptyText="No unfinished tasks"
           className="w-80 max-w-full max-md:w-full"

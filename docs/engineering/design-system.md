@@ -190,6 +190,8 @@ buttons over content such as a terminal.
 - On touchscreens a button takes presses in 44px of height. Where that isn't
   enough, or a scroll area ends at the button, give it `pointer-coarse:min-h-11`.
   Stacked small buttons need 16px between them there, which `ListRow` sees to.
+  The same goes for anything with `touch-target` above or below another control,
+  such as a small `Selector` under a link: give its line `pointer-coarse:min-h-11`.
 - Buttons and badges keep their width beside text, which needs `lines` or a wrap.
   A long one beside other content takes `className="shrink"`.
 
@@ -224,7 +226,8 @@ Native attributes such as `autoComplete` go to the input. `Selector` calls
 `onChange` for the current value too, which can turn a shown default into a
 choice. Its search uses Base UI's `Select.FilterProvider`, marked as a preview
 in 1.10.0. Check it when updating. Typing on the closed field opens it and
-filters. Keep `search` constant: switching it drops the focus.
+filters. If `search` changes with the number of options, the field switches once
+it is closed and the focus has left it.
 
 Fields fill their container, so give them a width: `w-80 max-w-full`, and
 `max-md:w-full` where a phone has a line for each. `Field` with `group` is for
@@ -236,7 +239,8 @@ control: `label`, `tip`, `description`, `error`, `disabledReason`. A
 `tip`, and take a `Selector` for longer labels. Disabled ones keep the focus.
 
 **Tabs.** `TabList` needs a `label`. Arrows, Home, and End move the focus, and
-Enter or Space opens the tab, as opening one can load or move things. With
+Enter or Space opens the tab, as opening one can load or move things. Tab leaves
+the row from the focused tab. With
 `keepMounted`, a `TabPanel` keeps its content while another shows. For a few
 filters of one list, use a `SegmentedControl`.
 

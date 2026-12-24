@@ -60,6 +60,19 @@ export default function Selectors() {
           onChange={setBranch}
         />
       </div>
+      <States states={['rest', 'hover', 'focus', 'pressed']}>
+        {(state) => (
+          <Selector
+            label={`Known branches, ${state}`}
+            hideLabel
+            variant="button"
+            placeholder="Known branches"
+            options={BRANCHES}
+            value={null}
+            onChange={() => {}}
+          />
+        )}
+      </States>
       <Heading level={3}>Required in a form</Heading>
       <form aria-label="Task" className="grid gap-4 sm:grid-cols-2">
         <Selector label="Profile" required options={BRANCHES} value={profile} onChange={setProfile} />

@@ -1,5 +1,6 @@
 import { cva, type VariantProps } from 'class-variance-authority';
-import type { ComponentProps, ReactNode } from 'react';
+import { useId, type ComponentProps, type ReactNode } from 'react';
+import { cn } from './cn';
 import { Field, splitField, type FieldProps } from './Field';
 import { moveFocus } from './roving';
 import { Tooltip } from './Tooltip';
@@ -38,17 +39,21 @@ export interface SegmentedControlProps<T extends string>
 export function SegmentedControl<T extends string>(props: SegmentedControlProps<T>) {
   const { field, rest } = splitField(props);
   const { options, value, onChange, size = 'md', disabled = false, disabledReason, onKeyDown, ...native } = rest;
+  const messageId = useId();
+  const said = !!(field.error || field.warning) || field.description != null;
   // With no choice yet, the first is the tab stop.
   const stop = options.some((option) => option.value === value) ? value : options[0]?.value;
   return (
-    <Field {...field} group>
+    <Field {...field} group messageId={messageId}>
       <Tooltip content={disabled ? disabledReason : undefined}>
         <div
+          aria-describedby={said ? messageId : undefined}
           {...native}
           role="radiogroup"
           aria-label={field.label}
           aria-disabled={disabled || undefined}
-          className={track({ size, disabled })}
+          aria-invalid={field.error ? true : undefined}
+          className={cn(track({ size, disabled }), field.error && 'border-error')}
           onKeyDown={(event) => {
             onKeyDown?.(event);
             // Arrows also choose, as with native radio buttons.
