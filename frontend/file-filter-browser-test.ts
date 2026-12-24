@@ -617,6 +617,23 @@ try {
     await results.locator('[aria-current="true"]').filter({ hasText: 'beta body' }).waitFor();
     chmodSync(locked, 0o700);
 
+    writeFileSync(join(dir, 'long.txt'), 'filler\n'.repeat(80) + 'deep match\n' + 'filler\n'.repeat(80));
+    await search.fill('deep match');
+    const line = touch.locator('.file-preview-content [data-line="81"]');
+    await line.waitFor({ state: 'attached' });
+    await results.getByText('deep match').tap();
+    await line.waitFor();
+    await poll(
+      () =>
+        line.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const area = el.closest('[data-preview-viewport]')!.getBoundingClientRect();
+          return box.top >= area.top && box.bottom <= area.bottom;
+        }),
+      { message: 'opening the hidden preview reveals the search result' },
+    );
+    await button('Back to list').tap();
+
     await search.fill('alpha body');
     const disconnected = touch.getByRole('status').filter({ hasText: 'Connection lost.' });
     await disconnected.waitFor();

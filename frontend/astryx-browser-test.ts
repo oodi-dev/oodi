@@ -311,7 +311,7 @@ try {
     await tcpRow.click();
     assert.equal(await tcpRow.count(), 1, 'listener and connections share one port/PID row');
     assert.equal(await tcpRow.locator('td').nth(3).innerText(), 'LISTEN');
-    // Short columns fit their values; addresses and names truncate inside theirs.
+    // Addresses fit in full. Only process names truncate.
     const clippedPorts = await viewer
       .locator('tr[data-port-focused] > td')
       .evaluateAll((cells) =>

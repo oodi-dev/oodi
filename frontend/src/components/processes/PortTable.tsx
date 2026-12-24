@@ -19,7 +19,7 @@ import type { RowScroll } from '@/hooks/useSelectedRowInView';
 const COLUMNS: Array<{ label: string; mode: PortSortMode; fit?: boolean }> = [
   { label: 'PORT', mode: 'port', fit: true },
   { label: 'PROTO', mode: 'protocol', fit: true },
-  { label: 'ADDRESS', mode: 'address' },
+  { label: 'ADDRESS', mode: 'address', fit: true },
   { label: 'STATE', mode: 'state', fit: true },
   { label: 'PID', mode: 'pid', fit: true },
   { label: 'PROCESS', mode: 'command' },
@@ -131,13 +131,11 @@ export function PortTable({
                     </div>
                   </TableCell>
                   <TableCell column="fit">{port.protocol}</TableCell>
-                  <TableCell column="truncate">
+                  <TableCell column="fit">
                     {/* A group's addresses, one per line. */}
                     <div className="flex flex-col">
                       {port.local_address.split(', ').map((address) => (
-                        <Text key={address} variant="inherit" color="inherit" lines={1}>
-                          {address}
-                        </Text>
+                        <span key={address}>{address}</span>
                       ))}
                     </div>
                   </TableCell>

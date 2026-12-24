@@ -127,7 +127,7 @@ export function CodeBlock({
   );
 }
 
-/** Source in a file preview. The preview owns both scroll axes and centers the matching line. */
+/** Numbered source with an optional highlighted line. CodePreview scrolls to the match. */
 export const NumberedCode = memo(function NumberedCode({
   code,
   language,

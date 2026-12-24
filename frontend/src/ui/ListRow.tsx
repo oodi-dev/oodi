@@ -38,6 +38,8 @@ export interface ListRowProps extends Omit<ComponentProps<'li'>, 'title' | 'chil
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   /** The action's name when the content alone doesn't name it. */
   actionLabel?: string;
+  /** Single-line summaries. Clickable rows keep their touch height. */
+  dense?: boolean;
   selected?: boolean;
   /** Ignores presses, but keeps focus. */
   disabled?: boolean;
@@ -63,6 +65,7 @@ export function ListRow({
   end,
   onClick,
   actionLabel,
+  dense = false,
   selected = false,
   disabled = false,
   align = 'center',
@@ -74,7 +77,8 @@ export function ListRow({
   const slot = cn('flex shrink-0 items-center gap-1', start && 'min-h-lh');
   const current = selected || undefined;
   const body = cn(
-    'flex min-w-0 flex-1 gap-2 px-2 py-1.5 text-start type-body text-primary',
+    'flex min-w-0 flex-1 gap-2 px-2 text-start text-primary',
+    dense ? 'type-supporting leading-tight' : 'py-1.5 type-body',
     start ? 'items-start' : 'items-center',
     disabled && 'opacity-50',
     wrap && end == null && 'narrow-row:basis-full',

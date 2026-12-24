@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { fileSyntaxLanguage } from '@/lib/syntax';
 import { NumberedCode } from '@/ui/Code';
 import { Text } from '@/ui/Text';
@@ -6,7 +6,8 @@ import { useFileStore } from '@/state/fileStore';
 
 const MAX_LINES = 5000;
 
-export function CodePreview() {
+export function CodePreview({ visible }: { visible: boolean }) {
+  const content = useRef<HTMLDivElement>(null);
   const fileContent = useFileStore((s) => s.fileContent);
   const selectedFile = useFileStore((s) => s.selectedFile);
   const searchMode = useFileStore((s) => s.searchMode);
@@ -37,10 +38,10 @@ export function CodePreview() {
     return result.line ?? null;
   }, [searchMode, contentSearchResults, focusedIndex, selectedFile]);
 
-  // Scroll target line into the centre of the preview viewport
-  useEffect(() => {
-    if (targetLine == null) return;
-    const scrollArea = document.querySelector('.file-preview-scroll [data-preview-viewport]');
+  // A phone can load the match while the preview is still hidden.
+  useLayoutEffect(() => {
+    if (!visible || targetLine == null) return;
+    const scrollArea = content.current?.closest('[data-preview-viewport]');
     if (!scrollArea) return;
     // SyntaxHighlighter renders one <span> block per line, or we can use the
     // data-line attribute injected via lineProps. Fall back to a rough estimate.
@@ -55,10 +56,10 @@ export function CodePreview() {
       const offset = (targetLine - 1) * lineHeight;
       scrollArea.scrollTop = Math.max(0, offset - scrollArea.clientHeight / 2);
     }
-  }, [targetLine, text]);
+  }, [visible, targetLine, text]);
 
   return (
-    <div>
+    <div ref={content}>
       <NumberedCode code={text} language={language} wrap={wrapLines} targetLine={targetLine} />
       {(lineTruncated || fileContent.truncated) && (
         <Text as="div" variant="supporting" className="mt-2 px-3 py-1.5">

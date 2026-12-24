@@ -142,7 +142,7 @@ export default function Tables() {
             <TableRow>
               <TableHead>Model</TableHead>
               {['Tokens', 'Share', 'Reported cost'].map((label) => (
-                <TableHead key={label} align="end">
+                <TableHead key={label} align="end" digits={7}>
                   {label}
                 </TableHead>
               ))}
@@ -155,7 +155,7 @@ export default function Tables() {
                   <Text mono>{name}</Text>
                 </TableCell>
                 {values.map((value, index) => (
-                  <TableCell key={index} align="end">
+                  <TableCell key={index} align="end" digits={7}>
                     {value}
                   </TableCell>
                 ))}

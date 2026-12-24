@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { launchBrowser, waitForAsync } from './browser-test-utils';
 
-// The row holding the current marker: Astryx puts it on a row's focusable part.
+// The marker is on the row's button.
 const CURRENT_ROW = ':is(li, [role="listitem"]):is([aria-current="true"], :has([aria-current="true"]))';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -66,9 +66,15 @@ try {
     .evaluate((button) => (button.closest('[tabindex="-1"]') as HTMLElement).focus());
   await page.keyboard.press('b');
   const branches = page.getByRole('dialog', { name: 'Branches', exact: true });
+  const expectListFocus = async () => {
+    const target = page.locator('[data-git-popup-body]:focus');
+    await target.waitFor();
+    assert.equal(await target.evaluate((el) => getComputedStyle(el).outlineStyle), 'none');
+  };
   const localList = branches.getByRole('list', { name: 'Local branches', exact: true });
   const remoteList = branches.getByRole('list', { name: 'Remote branches', exact: true });
   await localList.getByText('main', { exact: true }).waitFor();
+  await expectListFocus();
   assert.equal(await localList.getByRole('listitem').count(), 3);
   assert.match(await localList.innerText(), /\[origin\/main\] Initial/);
   const selectedBranch = () => localList.locator(CURRENT_ROW).innerText();
@@ -160,6 +166,7 @@ try {
   await page.keyboard.press('D');
   const forceDelete = page.getByRole('dialog', { name: 'Force delete unmerged?', exact: true });
   await forceDelete.waitFor();
+  await expectListFocus();
   console.log('PASS force delete confirmation opens after safe delete fails');
   await page.keyboard.press('D');
   assert.equal(git('branch', '--list', 'unmerged').toString().trim(), 'unmerged');

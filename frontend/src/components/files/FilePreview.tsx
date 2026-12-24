@@ -128,6 +128,7 @@ function previewTypeOf(path: string, mimeType: string): PreviewType {
 }
 
 interface FilePreviewProps {
+  visible: boolean;
   fileSend: (type: string, payload: Record<string, unknown>) => Promise<ServerFileMessage>;
   /** Whether the list shows beside it, with the spinner while it loads. */
   isListShown: boolean;
@@ -144,7 +145,7 @@ export function ServerOpenNote() {
   );
 }
 
-export function FilePreview({ fileSend, isListShown, opensOnServer }: FilePreviewProps) {
+export function FilePreview({ visible, fileSend, isListShown, opensOnServer }: FilePreviewProps) {
   const fileContent = useFileStore((s) => s.fileContent);
   const selectedFile = useFileStore((s) => s.selectedFile);
   const isLoading = useFileStore((s) => s.isLoading);
@@ -240,10 +241,10 @@ export function FilePreview({ fileSend, isListShown, opensOnServer }: FilePrevie
     >
       <div className="p-4">
         {searchMode === 'content' ? (
-          <CodePreview />
+          <CodePreview visible={visible} />
         ) : (
           <>
-            {previewType === 'code' && <CodePreview />}
+            {previewType === 'code' && <CodePreview visible={visible} />}
             {previewType === 'markdown' && <MarkdownPreview />}
             {previewType === 'json' && <JsonPreview />}
             {previewType === 'csv' && <CsvPreview />}

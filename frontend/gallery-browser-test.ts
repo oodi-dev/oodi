@@ -1223,6 +1223,8 @@ try {
     await touch.getByRole('combobox', { name: 'Entry' }).selectOption('ListRow');
     const row = frame.getByRole('list', { name: 'Rows that open' }).getByRole('button').first();
     assert((await row.boundingBox())!.height >= 44);
+    const denseRow = frame.getByRole('list', { name: 'Changed files' }).getByRole('button').first();
+    assert((await denseRow.boundingBox())!.height >= 44, 'dense rows keep the touch target');
     // Presses at a small control's edge don't reach the next row's, or the next line's.
     // A wide tablet has the smaller type, and so the lowest rows.
     for (const [list, count, width, type] of [

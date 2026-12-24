@@ -12,11 +12,11 @@ import { useProcessStore } from '@/state/processStore';
 import { Placeholder } from '../files/Placeholder';
 
 const COLUMNS = [
-  { label: 'CPU%', title: 'Sum over the processes; 100% is one core' },
-  { label: 'MEM', title: 'Sum of resident memory; shared pages count once per process' },
-  { label: 'READ/s', title: 'Disk bytes read per second' },
-  { label: 'WRITE/s', title: 'Disk bytes written per second' },
-  { label: 'PORTS', title: 'Listening TCP sockets, and UDP sockets below the ephemeral range' },
+  { label: 'CPU%', digits: 7, title: 'Sum over the processes; 100% is one core' },
+  { label: 'MEM', digits: 7, title: 'Sum of resident memory; shared pages count once per process' },
+  { label: 'READ/s', digits: 7, title: 'Disk bytes read per second' },
+  { label: 'WRITE/s', digits: 8, title: 'Disk bytes written per second' },
+  { label: 'PORTS', digits: 6, title: 'Listening TCP sockets, and UDP sockets below the ephemeral range' },
 ];
 
 const INDENT = ['', 'pl-4', 'pl-8', 'pl-12'];
@@ -82,8 +82,8 @@ export function PaneUsageTable({ rows }: { rows: UsageRow[] }) {
           <TableHeader sticky>
             <TableRow>
               <TableHead column="truncate">PANE</TableHead>
-              {COLUMNS.map(({ label, title }) => (
-                <TableHead key={label} column="fit" align="end">
+              {COLUMNS.map(({ label, title, digits }) => (
+                <TableHead key={label} column="fit" digits={digits} align="end">
                   <Tooltip content={title}>
                     <Text variant="inherit" color="inherit">
                       {label}
@@ -153,7 +153,7 @@ export function PaneUsageTable({ rows }: { rows: UsageRow[] }) {
                       rate(usage.diskWrite),
                       portsError ? '?' : usage.ports || '—',
                     ].map((value, column) => (
-                      <TableCell key={column} column="fit" align="end">
+                      <TableCell key={column} column="fit" digits={COLUMNS[column].digits} align="end">
                         {value}
                       </TableCell>
                     ))}

@@ -85,7 +85,10 @@ const cell = cva('px-2 py-1 align-middle', {
   },
   defaultVariants: { column: 'wrap', align: 'start' },
 });
-type Cell = VariantProps<typeof cell>;
+type Cell = VariantProps<typeof cell> & {
+  /** Reserve this many digits for values that update in place. */
+  digits?: number;
+};
 
 /** Text in a `truncate` column. Other content cuts itself off, as `Text` with `lines` does. */
 const contentOf = (children: ReactNode, column: Cell['column']) =>
@@ -107,7 +110,17 @@ export interface TableHeadProps extends Omit<ComponentProps<'th'>, 'align'>, Cel
 }
 
 /** A column's name. */
-export function TableHead({ column, align, onSort, sortLabel, sorted, className, children, ...props }: TableHeadProps) {
+export function TableHead({
+  column,
+  align,
+  digits,
+  onSort,
+  sortLabel,
+  sorted,
+  className,
+  children,
+  ...props
+}: TableHeadProps) {
   const Arrow = sorted === 'ascending' ? ArrowUp : ArrowDown;
   return (
     <th
@@ -115,11 +128,13 @@ export function TableHead({ column, align, onSort, sortLabel, sorted, className,
       aria-sort={sorted}
       className={cn(
         cell({ column, align }),
+        digits && 'box-content',
         'type-supporting font-medium text-secondary',
         sorted && 'text-primary',
         className,
       )}
       {...props}
+      style={digits ? { minWidth: `${digits}ch`, ...props.style } : props.style}
     >
       {onSort ? (
         <button
@@ -144,14 +159,15 @@ export interface TableCellProps extends Omit<ComponentProps<'td'>, 'align'>, Cel
   header?: boolean;
 }
 
-export function TableCell({ column, align, header = false, className, children, ...props }: TableCellProps) {
+export function TableCell({ column, align, digits, header = false, className, children, ...props }: TableCellProps) {
   // They differ only in their `ref`'s type.
   const Element = (header ? 'th' : 'td') as 'td';
   return (
     <Element
       {...(header && { scope: 'row' })}
-      className={cn(cell({ column, align }), header && 'font-normal', className)}
+      className={cn(cell({ column, align }), digits && 'box-content', header && 'font-normal', className)}
       {...props}
+      style={digits ? { minWidth: `${digits}ch`, ...props.style } : props.style}
     >
       {contentOf(children, column)}
     </Element>

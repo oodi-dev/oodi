@@ -14,6 +14,7 @@ import { getTerminalFontSize } from '@/state/configDefaults';
 import { clsx } from 'clsx';
 import { stepIndex } from '@/lib/utils';
 import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
+import { useViewerFocus } from '@/hooks/useViewerFocus';
 import { usePressHint } from '@/hooks/usePressHint';
 import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY } from '@/lib/touch';
 import { buildUsageRows, isUsageFolded, usageParentIndex, usageScope, type UsageRow } from '@/lib/paneUsage';
@@ -183,11 +184,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
     return () => window.clearTimeout(id);
   }, [isActive]);
 
-  // Switching views unmounts the list, which a click may have focused (a
-  // scroll area takes focus); keep keys on the viewer.
-  useEffect(() => {
-    if (isActive && document.activeElement === document.body) rootRef.current?.focus();
-  }, [viewMode, isActive]);
+  useViewerFocus(rootRef, isActive);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {

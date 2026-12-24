@@ -41,6 +41,7 @@ import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY } from '@/lib/touch';
 import { clsx } from 'clsx';
 import { getParent, joinPath, stepIndex } from '@/lib/utils';
 import { getSmoothScrollDuration, getTerminalFontSize } from '@/state/configDefaults';
+import { useViewerFocus } from '@/hooks/useViewerFocus';
 import { usePressHint } from '@/hooks/usePressHint';
 import { smoothScrollBy } from '@/lib/smoothScroll';
 import { CONNECTION_STATE_LABEL } from '@/lib/connectionState';
@@ -1019,10 +1020,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     }
   }, [isActive]);
 
-  // Switching views can remove the scroll area that held focus.
-  useLayoutEffect(() => {
-    if (isActive && document.activeElement === document.body) rootRef.current?.focus();
-  }, [isActive, isGitMode, gitView, searchMode]);
+  useViewerFocus(rootRef, isActive);
 
   // Auto-focus on mount.
   useEffect(() => {
@@ -2067,7 +2065,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
               {opensOnServer && <ServerOpenNote />}
             </Placeholder>
           ) : (
-            <FilePreview fileSend={fileSend} isListShown={listBeside} opensOnServer={opensOnServer} />
+            <FilePreview
+              visible={!narrow || previewShown}
+              fileSend={fileSend}
+              isListShown={listBeside}
+              opensOnServer={opensOnServer}
+            />
           )}
         </div>
       </div>

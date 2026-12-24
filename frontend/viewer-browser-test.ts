@@ -60,6 +60,8 @@ try {
           });
           const errors: string[] = [];
           page.on('pageerror', (e) => errors.push(e.message));
+          let updateSnapshot!: () => void;
+          const ipv6 = '2001:0db8:85a3:0000:0000:8a2e:0370:7334';
           await page.routeWebSocket(/\/ws\/processes$/, (socket) => {
             const processes = ['node', 'cargo', 'bun', 'fish', 'git', 'vite', 'sh', 'rg'].map((name, i) => ({
               pid: 1000 + i,
@@ -86,19 +88,31 @@ try {
               remote_address: null,
               state: 'LISTEN',
             }));
-            socket.send(
-              JSON.stringify({
-                type: 'snapshot',
-                processes,
-                ports,
-                ports_error: null,
-                uncounted_panes: [],
-                cpu_count: 4,
-                mem_total: 1 << 30,
-                mem_used: 1 << 28,
-                load_average: [0, 0, 0],
-              }),
-            );
+            const send = () =>
+              socket.send(
+                JSON.stringify({
+                  type: 'snapshot',
+                  processes,
+                  ports,
+                  ports_error: null,
+                  uncounted_panes: [],
+                  cpu_count: 4,
+                  mem_total: 1 << 30,
+                  mem_used: 1 << 28,
+                  load_average: [0, 0, 0],
+                }),
+              );
+            send();
+            updateSnapshot = () => {
+              for (const process of processes) {
+                process.cpu = 1;
+                process.memory = 1024;
+                process.disk_read = 100_000_000;
+                process.disk_write = 100_000_000;
+              }
+              ports.push({ ...ports[1], local_address: '192.168.178.24' }, { ...ports[2], local_address: ipv6 });
+              send();
+            };
           });
           await signIn(page, `${url}/s/demo`);
           await waitForAsync(
@@ -126,6 +140,8 @@ try {
               await dialog.screenshot({ path: `${shots}-${touch ? 'phone' : 'desktop'}-${scheme}-${name}.png` });
             await checkContrast(dialog, name);
           };
+          const expectViewerFocus = async (name: string) =>
+            assert(await dialog.evaluate((el) => el.contains(document.activeElement)), name);
           const close = async () => {
             await page.getByRole('button', { name: /^Close (file browser|process viewer)$/ }).click();
             await dialog.waitFor({ state: 'hidden' });
@@ -137,15 +153,25 @@ try {
           const back = dialog.getByRole('button', { name: 'Back to list' });
           const files = dialog.getByRole('group', { name: 'Files', exact: true });
           if (touch) await files.getByText('src', { exact: true }).tap();
-          else await page.keyboard.press('l');
+          else await files.getByText('src', { exact: true }).click();
           const source = files.getByText('main.ts', { exact: true });
           await source.waitFor();
           if (touch) await source.tap();
+          else await expectViewerFocus('folder click keeps navigation');
           await dialog.locator('code.language-typescript').waitFor();
           await checkContrast(dialog, 'source');
           if (touch) {
             await back.tap();
             await source.waitFor();
+          } else {
+            await page.keyboard.press('h');
+            await files.getByText('README.md').click();
+            await dialog.getByRole('group', { name: 'File preview' }).getByText('new lines').click();
+            await page.keyboard.press('k');
+            await dialog.getByText('main.ts', { exact: true }).waitFor();
+            await expectViewerFocus('file preview change keeps navigation');
+            await page.keyboard.press('j');
+            await files.locator('[aria-current="true"]').filter({ hasText: 'README.md' }).waitFor();
           }
           await close();
           await open('git');
@@ -156,6 +182,14 @@ try {
           else await file.click();
           await dialog.getByText('console.log(host, port);', { exact: true }).waitFor();
           await capture('diff');
+          if (!touch) {
+            await dialog.getByText('console.log(host, port);', { exact: true }).click();
+            await page.keyboard.press('j');
+            await dialog.getByText('Select a file to view diff').waitFor();
+            await expectViewerFocus('status diff change keeps navigation');
+            await page.keyboard.press('k');
+            await dialog.getByText('console.log(host, port);', { exact: true }).waitFor();
+          }
           await close();
           await open('process');
           await page.locator('[data-process-pid="1000"]').waitFor();
@@ -166,10 +200,46 @@ try {
             await checkContrast(dialog, 'process details');
             await back.tap();
             await page.locator('[data-process-pid="1000"]').waitFor();
+          } else {
+            await dialog.getByRole('group', { name: 'Process details' }).getByText('Command', { exact: true }).click();
+            await page.keyboard.press('/');
+            await page.keyboard.press('z');
+            await dialog.getByText('Select a process').waitFor();
+            await expectViewerFocus('empty process filter keeps navigation');
+            await page.keyboard.press('Escape');
+            await page.locator('[data-process-pid="1000"]').waitFor();
           }
+          const usage = dialog.getByRole('treegrid', { name: 'Pane usage' });
+          const columns = () =>
+            usage
+              .getByRole('columnheader')
+              .evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().left));
           await page.keyboard.press('p');
           await page.locator('[data-port-list]').waitFor();
           await capture('ports');
+          const ports = dialog.getByRole('table', { name: 'Ports', exact: true });
+          if (touch) await page.keyboard.press('Tab');
+          await usage.getByText('144.0%', { exact: true }).waitFor();
+          const before = await columns();
+          updateSnapshot();
+          await usage.getByText('8.00%', { exact: true }).waitFor();
+          assert.deepEqual(await columns(), before, 'pane usage columns stay put across snapshots');
+          if (touch) await page.keyboard.press('Tab');
+          await ports.getByText(ipv6, { exact: true }).waitFor();
+          for (const [port, addresses] of [
+            [4000, ['127.0.0.1']],
+            [4001, ['127.0.0.1', '192.168.178.24']],
+            [4002, ['127.0.0.1', ipv6]],
+          ] as const) {
+            const row = ports.getByRole('row').filter({ has: page.getByText(String(port), { exact: true }) });
+            for (const address of addresses) {
+              const line = row.getByText(address, { exact: true });
+              assert(
+                await line.evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth),
+                `cut off ${address}`,
+              );
+            }
+          }
           const sort = dialog.getByRole('button', { name: 'Sort by port', exact: true });
           if (touch) await sort.tap();
           else await sort.click();

@@ -402,9 +402,12 @@ between them. Check `:modal` and watch for unexpected `close` events:
 ## Files and Git filters
 
 Files, Git, and Processes share a flush `Dialog` in `SessionPane`.
-Their `ViewerPanel` owns shortcuts while focus is inside it. Switching lists
-can remove a focused `ScrollArea`. Return focus to the viewer in that case
-so the next key, such as `m` in Git history, still works.
+Their `ViewerPanel` owns shortcuts while focus is inside it. A list, preview,
+or details panel can disappear while it has focus. `useViewerFocus` watches
+for removal of the focused child and returns focus to the viewer only if it
+fell to the document. Keep input and dialog focus intact. On phones,
+`CodePreview` waits until the preview is visible before centering a search
+match. The file can load while the list still covers it.
 
 Read filter activation, query and selection from the file store on each
 keydown. A filter can open, change and receive Enter before the next
@@ -498,8 +501,11 @@ Pause and end notices sit above the transcript with their resume actions.
 
 Process rows use the same keyboard cursor as Files. Ports and pane usage use
 `Table` with active and inactive selections. The port sort buttons keep their
-full action names and the sorted heading exposes `aria-sort`. The three grid
-templates in `ProcessTree` are exceptions in `lint-ui.ts`. They match the
+full action names and the sorted heading exposes `aria-sort`. Give each
+address a full line, even if reaching its end requires horizontal scrolling.
+Pane usage reserves digit widths so the columns stay put between snapshots.
+The three grid templates in `ProcessTree` are exceptions in `lint-ui.ts`.
+They match the
 header and rows to the measured list width and use character widths for
 percentages at larger terminal font sizes.
 

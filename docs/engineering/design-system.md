@@ -239,6 +239,9 @@ does in a row narrower than 42rem or a window narrower than 768px. Content that
 adapts to that takes the `narrow-row:` variant. `selected` sets `aria-current`,
 the fill, and `on-selected`. `actionLabel` names the button when its contents would give it a longer name.
 Other props, such as `data-*`, go to the `li`.
+Use `dense` for a single-line summary such as a changed file. The row uses
+supporting type with tight leading. A clickable row still has 44px of height
+on touchscreens.
 
 **Dialogs.** Sizes are those of `lib/dialogSize.ts`. L and XL fill the screen
 below 768px, and `fullscreen` changes that. `closedBy` says how the user can ask
@@ -372,7 +375,9 @@ Each column says how it gets its width, in its `TableHead` and its cells:
   stops shrinking, and the area scrolls. Text shows in full on hover; other
   content needs `Text` with `lines`.
 
-`align="end"` is for numbers. `onSort` makes a column's name a button.
+`align="end"` is for numbers. For live values, give both the heading and the
+cells `digits` to reserve that many digit widths before padding. Longer values
+still fit. `onSort` makes a column's name a button.
 Give it a `sortLabel` when the heading is abbreviated.
 `sorted` sets `aria-sort` on the one column that the table is sorted by. A row
 takes `selected`, or `selected="inactive"` while the keyboard is in another

@@ -58,23 +58,29 @@ const ChangedFiles = memo(function ChangedFiles({
       {files.map((file) => (
         <ListRow
           key={`${file.old_path ?? ''}:${file.path}`}
-          className="py-0"
+          dense
           onClick={() => onJump(file.path)}
           title={
-            <Text mono variant="supporting" color="primary" lines={1}>
-              {file.uncommitted && <Text variant="supporting">Uncommitted · </Text>}
+            <Text mono variant="inherit" color="primary" lines={1}>
+              {file.uncommitted && (
+                <Text variant="inherit" color="secondary">
+                  Uncommitted ·{' '}
+                </Text>
+              )}
               {fileLabel(file)}
             </Text>
           }
           meta={
             file.is_binary ? (
-              <Text variant="supporting">Binary</Text>
+              <Text variant="inherit" color="secondary">
+                Binary
+              </Text>
             ) : (
               <span className="flex gap-2 items-center flex-none">
-                <Text variant="supporting" color="green" tabular>
+                <Text variant="inherit" color="green" tabular>
                   +{file.additions}
                 </Text>
-                <Text variant="supporting" color="red" tabular>
+                <Text variant="inherit" color="red" tabular>
                   −{file.deletions}
                 </Text>
               </span>
