@@ -252,6 +252,15 @@ try {
     const full = body.locator('[role="tooltip"][aria-hidden="true"]').filter({ hasText: title });
     await full.waitFor();
     await checkContrast(body, 'a tooltip');
+    // Among small buttons, one that covers the next lets the pointer through.
+    const [pane, covered] = [1, 3].map((n) => body.getByRole('button', { name: `Pane ${n}`, exact: true }));
+    await pane.hover();
+    const covering = tooltip.filter({ hasText: 'Switch to pane 1' });
+    await covering.waitFor();
+    const [over, at] = await Promise.all([covering, covered].map(async (el) => (await el.boundingBox())!));
+    assert(over.y < at.y + at.height && over.y + over.height > at.y, 'the tooltip covers the next line');
+    await covered.hover();
+    await tooltip.filter({ hasText: 'Switch to pane 3' }).waitFor();
     await page.mouse.move(0, 0);
     await full.waitFor({ state: 'detached' });
   });
@@ -769,6 +778,30 @@ try {
     const wide = await Promise.all([open, chat].map(async (el) => (await el.boundingBox())!));
     assert(wide[1].x >= wide[0].x + wide[0].width);
     await phone.click();
+    // Its text shows in full on hover, though the row's button reaches over its end.
+    const linked = main.getByRole('list', { name: 'With a link below their age' });
+    const cutOff = linked.getByText('Dialogs, menus, selectors, tooltips and text fields');
+    assert(await cutOff.evaluate((el) => el.scrollWidth > el.clientWidth), 'the title is cut off');
+    await cutOff.hover();
+    await preview.locator('[role="tooltip"]').filter({ hasText: 'Dialogs, menus' }).waitFor();
+    await page.mouse.move(0, 0);
+    // The age at a row's end opens the row, the link below it doesn't, and both stay beside the text.
+    const last = linked.getByRole('listitem').filter({ hasText: 'Investigate chat scrolling' });
+    // `force`: the row's button lies over it.
+    await last.getByText('1d', { exact: true }).click({ force: true });
+    assert.equal(await last.locator('[aria-current="true"]').count(), 1);
+    await linked.getByRole('listitem').filter({ hasText: 'Dialogs, menus' }).getByRole('link').click();
+    assert.equal(await last.locator('[aria-current="true"]').count(), 1);
+    const first = linked.getByRole('listitem').filter({ hasText: 'Core components' });
+    const [title, age, below] = await Promise.all(
+      [
+        first.getByText('Core components'),
+        first.getByText('3m', { exact: true }),
+        first.getByRole('button', { name: 'Go to pane' }),
+      ].map(async (el) => (await el.boundingBox())!),
+    );
+    assert(age.x >= title.x + title.width && age.y < title.y + title.height, 'the age is beside the title');
+    assert(below.y >= title.y + title.height, 'the controls are below');
   });
   await step('tables: the area around them scrolls, and only some columns truncate', async () => {
     await show('Table');

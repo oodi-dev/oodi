@@ -254,6 +254,8 @@ try {
   // Models come from each CLI, with the efforts each takes.
   const [implementerModel, reviewerModel] = [0, 1].map((i) => form.getByRole('combobox', { name: 'Model' }).nth(i));
   const implementerEffort = form.getByRole('combobox', { name: 'Effort' }).first();
+  // The Model list may still be closing beside it.
+  const efforts = page.getByRole('listbox', { name: 'Effort' });
   const implementerAgent = form.getByRole('combobox', { name: 'Implementer agent' });
   await implementerAgent.click();
   await page.getByRole('option', { name: 'OpenCode', exact: true }).click();
@@ -276,8 +278,8 @@ try {
   await implementerModel.click();
   await page.getByRole('option', { name: 'Copilot test', exact: true }).click();
   await implementerEffort.click();
-  await page.getByRole('option').first().waitFor();
-  assert.deepEqual(await page.getByRole('option').allInnerTexts(), ['Default', 'low', 'high']);
+  await efforts.getByRole('option').first().waitFor();
+  assert.deepEqual(await efforts.getByRole('option').allInnerTexts(), ['Default', 'low', 'high']);
   await page.getByRole('option', { name: 'high', exact: true }).click();
   await implementerAgent.click();
   await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
@@ -285,8 +287,8 @@ try {
   await implementerModel.click();
   await page.getByRole('option', { name: /^Fake Haiku/ }).click();
   await implementerEffort.click();
-  await page.getByRole('option').first().waitFor();
-  assert.deepEqual(await page.getByRole('option').allInnerTexts(), ['Default'], 'Fake Haiku takes no effort');
+  await efforts.getByRole('option').first().waitFor();
+  assert.deepEqual(await efforts.getByRole('option').allInnerTexts(), ['Default'], 'Fake Haiku takes no effort');
   // Escape closes the menu, not the form.
   await page.keyboard.press('Escape');
   await page.getByRole('option').first().waitFor({ state: 'hidden' });
@@ -1041,10 +1043,7 @@ try {
   const waitBar = ownRow.locator('[data-timeline-track] [data-timeline-segment="waiting"]');
   assert.equal(await waitBar.getAttribute('aria-label'), 'Waiting on you, Waiting for a decision');
   // Its tooltip describes it: when, and how long.
-  const waitTip = await waitBar.evaluate(
-    (el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent ?? '',
-  );
-  assert.match(waitTip, /^(\d+s|\d+m \d+s), from /);
+  assert.match((await waitBar.getAttribute('aria-description'))!, /^(\d+s|\d+m \d+s), from /);
   // The wait is the widest segment: the fake agents are quick.
   await ownRow.locator('[data-timeline-track] [data-timeline-segment="waiting"]').click();
   await waitForAsync(page, async () => document.activeElement?.getAttribute('data-task-step-index') === '1');
@@ -1067,7 +1066,7 @@ try {
   assert(await timelineAll.getByRole('button', { name: 'Next day', exact: true }).isDisabled());
   // Its tooltip names its key, also while disabled.
   await timelineAll.getByRole('button', { name: 'Next day', exact: true }).hover();
-  await page.getByRole('tooltip').filter({ hasText: 'Next day (→)' }).waitFor();
+  await page.getByRole('tooltip').filter({ hasText: 'Next day' }).filter({ hasText: '→' }).waitFor();
   await page.mouse.move(0, 0);
   assert.equal(await timelineAll.getByRole('button', { name: 'Latest', exact: true }).count(), 0);
   if (oneDay) {
@@ -1481,7 +1480,7 @@ try {
   };
   await setAnimations(true);
   const planStatus = planned.locator('.btm-task-shimmer').filter({ hasText: /^Plan: working$/ });
-  const planRing = planned.locator('[data-task-stage="plan"] .astryx-step-indicator[data-progress="in-progress"]');
+  const planRing = planned.locator('[data-task-stage="plan"] [aria-current="step"] [data-state-shape="working"]');
   await planStatus.waitFor();
   const animation = (locator: typeof planStatus) => locator.evaluate((el) => getComputedStyle(el).animationName);
   assert.equal(await animation(planStatus), 'btm-agent-shimmer');

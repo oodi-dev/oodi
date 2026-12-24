@@ -17,6 +17,10 @@ export interface TooltipProps extends Placement {
   shortcut?: string;
   /** The element's name says the content already, so it isn't read twice. */
   isLabel?: boolean;
+  /** Among small targets, which it can cover: the pointer goes through it. */
+  passThrough?: boolean;
+  /** For content that is only worth rendering while it shows. */
+  onOpenChange?: (open: boolean) => void;
   /** One element, which takes a ref and the pointer's events. */
   children: ReactElement;
 }
@@ -30,18 +34,21 @@ export function Tooltip({
   content,
   shortcut,
   isLabel = false,
+  passThrough = false,
+  onOpenChange,
   side = 'top',
   align = 'center',
   children,
 }: TooltipProps) {
   const id = useId();
   const empty = (content == null || content === '' || content === false) && !shortcut;
-  const popup = usePopup<HTMLElement>({ inactive: empty });
+  const popup = usePopup<HTMLElement>({ inactive: empty, onOpenChange });
   const text = isLabel ? '' : typeof content === 'string' ? content : undefined;
   const key = shortcut && keyText(shortcut);
   return (
     <Base.Root
       open={popup.open}
+      disableHoverablePopup={passThrough}
       onOpenChange={(open, details) => {
         // Not when a closing menu or dialog gives focus back: Escape would then close this first.
         if (open && details.reason === 'trigger-focus' && !movesFocus()) return;

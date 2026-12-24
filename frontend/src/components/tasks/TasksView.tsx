@@ -12,31 +12,12 @@ import {
   type ReactNode,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { ListItem } from '@astryxdesign/core/List';
 import { FilterMiss } from './FilterMiss';
-import { Button } from '@astryxdesign/core/Button';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { Text, useTruncation } from '@astryxdesign/core/Text';
-import { Banner } from '@astryxdesign/core/Banner';
-import { InfoTip } from '@astryxdesign/core/InfoTip';
-import { Link } from '@astryxdesign/core/Link';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Icon } from '@astryxdesign/core/Icon';
-import { Stepper, Step as StepperStep } from '@astryxdesign/core/Stepper';
-import { Badge } from '@astryxdesign/core/Badge';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { shapeDot } from '../../lib/stateShapes';
-import { Selector } from '@astryxdesign/core/Selector';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { ArrowLeft, ChevronDown, ChevronUp, CircleAlert, ListTodo, Plus, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, CircleAlert, ListTodo, Plus, Search, X } from 'lucide-react';
 import clsx from 'clsx';
 import { NARROW_QUERY } from '../../lib/touch';
 import { getAnimations } from '../../state/configDefaults';
 import type {
-  ChecksRound,
   CleanupReason,
   RunningProgram,
   FailedCheck,
@@ -146,7 +127,23 @@ import { EpicBadge, useRemember } from './References';
 import { blockedAgentRows, needsYouItems } from '../../lib/needsYou';
 import { BlockedAgents } from './BlockedAgents';
 import { TaskGroups, useFoldedGroups } from './TaskGroups';
-import { RouterLink } from '../RouterLink';
+import { Badge } from '../../ui/Badge';
+import { Banner } from '../../ui/Banner';
+import { Button, IconButton } from '../../ui/Button';
+import { Divider } from '../../ui/Divider';
+import { EmptyState } from '../../ui/EmptyState';
+import { TextInput } from '../../ui/Field';
+import { HueIcon } from '../../ui/HueIcon';
+import { InfoTip } from '../../ui/InfoTip';
+import { Link } from '../../ui/Link';
+import { ListRow } from '../../ui/ListRow';
+import { MetadataItem, MetadataList } from '../../ui/MetadataList';
+import { SegmentedControl } from '../../ui/SegmentedControl';
+import { Selector } from '../../ui/Selector';
+import { StateDot } from '../../ui/StateDot';
+import { Step as StepperStep, Stepper, type StepProps } from '../../ui/Stepper';
+import { Text } from '../../ui/Text';
+import { useMediaQuery } from '../../ui/useMediaQuery';
 import { epicPath, taskPath, workspacePath } from '../../lib/views';
 import { EpicTokens } from './EpicPage';
 import { formatTokens } from '../../lib/epics';
@@ -190,19 +187,16 @@ interface Props {
 export type TasksLayout = 'list' | 'timeline';
 const LAYOUT_KEY = 'oodi.tasks.layout';
 
-/** The list or the timeline, remembered per browser tab. */
 /** A Draft or Blocked badge, with the dashed ring both share; the label says which. */
 function PendingBadge({ label }: { label: string }) {
   return (
-    <Badge
-      label={label}
-      variant="neutral"
-      icon={<StatusDot {...shapeDot('pending')} label={label} aria-hidden />}
-      data-task-state-badge={label}
-    />
+    <Badge icon={<StateDot shape="pending" />} data-task-state-badge={label}>
+      {label}
+    </Badge>
   );
 }
 
+/** The list or the timeline, remembered per browser tab. */
 export function useTasksLayout() {
   const [layout, setLayout] = useState<TasksLayout>(() => {
     try {
@@ -231,17 +225,18 @@ export function TasksLayoutSwitch({
   onChange: (layout: TasksLayout) => void;
 }) {
   return (
-    <span className="contents" data-page-action="tasks-layout">
-      <SegmentedControl
-        label="Tasks layout"
-        value={layout}
-        onChange={(value) => onChange(value as TasksLayout)}
-        size="sm"
-      >
-        <SegmentedControlItem value="list" label="List" />
-        <SegmentedControlItem value="timeline" label="Timeline" />
-      </SegmentedControl>
-    </span>
+    <SegmentedControl
+      label="Tasks layout"
+      hideLabel
+      size="sm"
+      options={[
+        { value: 'list', label: 'List' },
+        { value: 'timeline', label: 'Timeline' },
+      ]}
+      value={layout}
+      onChange={onChange}
+      data-page-action="tasks-layout"
+    />
   );
 }
 
@@ -296,20 +291,20 @@ function TasksFilter({
     <div
       data-page-filter
       onClick={(e) => {
-        // Astryx refocuses the input after its clear button runs.
+        // The clear button gives focus back to the input first.
         if ((e.target as Element).closest('button')) onDismiss?.();
       }}
     >
       <TextInput
         type="search"
         label={needsYou ? 'Filter tasks and agents' : 'Filter tasks'}
-        isLabelHidden
+        hideLabel
         placeholder={
           needsYou ? 'Filter tasks and agents' : 'Filter by title, T number, E number, repository, or branch'
         }
         size="sm"
-        startIcon="search"
-        hasClear
+        icon={<Search />}
+        clearable
         value={filter}
         onChange={onChange}
         onKeyDown={(e) => {
@@ -1567,7 +1562,7 @@ export function TasksView({
     />
   );
   const toolbar = (
-    <VStack gap={2} className="shrink-0">
+    <div className="flex shrink-0 flex-col gap-2">
       {(narrow || toolbarInPage) && (
         <TasksLayoutSwitch
           layout={layout}
@@ -1584,33 +1579,28 @@ export function TasksView({
         onChange={setFilter}
         onDismiss={nothing && !timeline && narrow ? host?.focusView : undefined}
       />
-    </VStack>
+    </div>
   );
 
-  const empty = (
-    <VStack hAlign="center" vAlign="center" className="h-full">
-      {needsYou ? (
-        <EmptyState
-          icon={<Icon icon={CircleAlert} size="lg" color="secondary" />}
-          title="Nothing needs you"
-          description="Tasks waiting for your decision and agents asking for input appear here."
-        />
-      ) : (
-        <EmptyState
-          icon={<Icon icon={ListTodo} size="lg" color="secondary" />}
-          title="No tasks yet"
-          description="Agents work in a dedicated worktree and deliver a pull request or a Markdown report."
-          actions={
-            <Button
-              label="New task"
-              icon={<Plus />}
-              data-page-action="task-new"
-              onClick={() => onNew({ kind: 'task' })}
-            />
-          }
-        />
-      )}
-    </VStack>
+  const empty = needsYou ? (
+    <EmptyState
+      className="flex-1"
+      icon={<CircleAlert />}
+      title="Nothing needs you"
+      description="Tasks waiting for your decision and agents asking for input appear here."
+    />
+  ) : (
+    <EmptyState
+      className="flex-1"
+      icon={<ListTodo />}
+      title="No tasks yet"
+      description="Agents work in a dedicated worktree and deliver a pull request or a Markdown report."
+      actions={
+        <Button icon={<Plus />} data-page-action="task-new" onClick={() => onNew({ kind: 'task' })}>
+          New task
+        </Button>
+      }
+    />
   );
 
   const taskRow = (task: Task) => (
@@ -1628,14 +1618,14 @@ export function TasksView({
   const blocked = agents.length > 0 && (
     <div
       data-page-section="agents"
-      className={timeline ? clsx('min-h-0 overflow-auto', shown.length && 'max-h-[40%] shrink-0') : undefined}
+      className={timeline ? clsx('relative min-h-0 overflow-auto', shown.length && 'max-h-[40%] shrink-0') : undefined}
     >
       <BlockedAgents rows={agents} onOpen={onGoToPane} />
     </div>
   );
 
   const list = (
-    <VStack gap={3}>
+    <div className="flex flex-col gap-3">
       {toolbar}
       <TaskGroups
         groups={groups}
@@ -1653,11 +1643,11 @@ export function TasksView({
           onClick={() => keys.run('tasks-show-more', { showMore: true })}
         />
       )}
-    </VStack>
+    </div>
   );
 
   return (
-    <HStack ref={rootRef} gap={0} className="h-full min-h-0" vAlign="stretch" data-task-view>
+    <div ref={rootRef} className="flex h-full min-h-0" data-task-view>
       {keys.confirm}
       <NewTaskDialog
         isOpen={!!editing}
@@ -1716,13 +1706,11 @@ export function TasksView({
         }
       />
       {showList && (
-        <VStack
-          className={
-            narrow || !showDetail
-              ? 'min-w-0 flex-1 overflow-auto p-4'
-              : 'w-80 shrink-0 overflow-auto border-e border-border p-4'
-          }
-          gap={3}
+        <div
+          className={clsx(
+            'relative flex flex-col gap-3 overflow-auto p-4',
+            narrow || !showDetail ? 'min-w-0 flex-1' : 'w-80 shrink-0',
+          )}
           tabIndex={-1}
           data-task-list
           onMouseDown={(e) => {
@@ -1742,12 +1730,12 @@ export function TasksView({
           {list}
           {!missInDetail && noMatch}
           {nothing && empty}
-        </VStack>
+        </div>
       )}
+      {showList && !narrow && showDetail && <Divider vertical />}
       {showTimeline && (
-        <VStack
-          className="min-w-0 flex-1 p-4"
-          gap={3}
+        <div
+          className="flex min-w-0 flex-1 flex-col gap-3 p-4"
           tabIndex={-1}
           data-page-section="timeline"
           data-page-section-tabs
@@ -1777,7 +1765,7 @@ export function TasksView({
           )}
           {blocked}
           {nothing && empty}
-        </VStack>
+        </div>
       )}
       {showDetail && (
         // The container the detail's split measures: the list or timeline may take part of the width. A size
@@ -1816,26 +1804,27 @@ export function TasksView({
               back={
                 (narrow || timeline) && (
                   <Button
-                    label={timeline ? 'Timeline' : needsYou ? 'Needs you' : 'All tasks'}
                     icon={<ArrowLeft />}
                     variant="ghost"
                     size="sm"
                     className="justify-self-start"
                     data-page-action="tasks-back"
                     onClick={() => setSelectedId(null)}
-                  />
+                  >
+                    {timeline ? 'Timeline' : needsYou ? 'Needs you' : 'All tasks'}
+                  </Button>
                 )
               }
             />
           ) : (
-            <VStack className="min-h-0 flex-1 overflow-auto p-4" gap={4}>
+            <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-4">
               {missInDetail && noMatch}
               {nothing && empty}
-            </VStack>
+            </div>
           )}
         </div>
       )}
-    </HStack>
+    </div>
   );
 }
 
@@ -1857,13 +1846,9 @@ function ShowMoreFinished({ hidden, onShow, onClick }: { hidden: number; onShow:
   }, [hidden, onShow]);
   return (
     <div ref={ref} data-task-show-more>
-      <Button
-        label={`Show more (${hidden} hidden)`}
-        variant="ghost"
-        size="sm"
-        data-page-action="tasks-show-more"
-        onClick={onClick}
-      />
+      <Button variant="ghost" size="sm" data-page-action="tasks-show-more" onClick={onClick}>
+        {`Show more (${hidden} hidden)`}
+      </Button>
     </div>
   );
 }
@@ -1897,7 +1882,7 @@ export function TaskListRow({
   onSelect: () => void;
   /** The epic whose page lists the row, which needs no badge for it. */
   pageEpic?: number;
-  /** What runs under it (the epic page's chips), beside the name; on a line of its own below 768px or in a narrow row. */
+  /** What runs under it (the epic page's chips), beside the name; on a line of its own in a narrow row. */
   chips?: ReactNode;
   /** The windows its chips name. */
   windowNames?: (string | undefined)[];
@@ -1909,93 +1894,71 @@ export function TaskListRow({
   const repo = workspace?.repo_name ?? task.repo_name ?? task.repo;
   const inChip = !!workspace?.branch && windowNames?.includes(`${repo}:${workspace.branch}`);
   const stage = currentStage(task);
+  const StageIcon = STAGE_ICONS[stage ?? 'implement'];
   const waiting = waitingSummary(task, tasks);
   const blocks = dependents(task, tasks);
   const asking = useStore((s) => pendingTaskAgents(task, s.allSessions)[0]);
   // The group's heading already says it.
   const group = taskGroup(task);
   return (
-    <ListItem
+    <ListRow
       data-task-row={task.id}
       data-page-section-focus={isSelected || undefined}
       {...data}
-      isSelected={isSelected}
+      selected={isSelected}
       align="start"
-      label={
-        <Text maxLines={1}>
-          <Text type="inherit" color="secondary" hasTabularNumbers>
+      title={
+        <Text lines={1} data-task-name>
+          <Text variant="inherit" color="secondary" tabular>
             {taskRef(task.id)}
           </Text>{' '}
           {task.title}
         </Text>
       }
       description={
-        <VStack gap={0.5}>
-          <HStack gap={1.5} vAlign="center">
-            {task.outcome.type === 'report' && <Badge label="Report" variant="neutral" />}
+        <span className="flex flex-col gap-0.5">
+          <span className="flex items-center gap-1.5">
+            {task.outcome.type === 'report' && <Badge>Report</Badge>}
             {task.phase === 'draft' && group !== 'draft' && <PendingBadge label="Draft" />}
             {task.phase === 'blocked' && group !== 'blocked' && <PendingBadge label="Blocked" />}
             {stage && !task.attention && (
-              <Icon
-                icon={STAGE_ICONS[stage]}
-                size="xsm"
-                color={STAGE_COLORS[stage]}
-                label={STAGE_LABELS[stage]}
-                className="shrink-0"
-              />
+              <HueIcon hue={STAGE_COLORS[stage]} size="sm" label={STAGE_LABELS[stage]}>
+                <StageIcon />
+              </HueIcon>
             )}
-            <Text type="supporting" maxLines={2} className={clsx(animate && 'btm-task-shimmer')}>
+            <Text variant="supporting" lines={2} className={clsx(animate && 'btm-task-shimmer')}>
               {waiting ?? taskStatus(task)}
             </Text>
-          </HStack>
+          </span>
           {asking && (
-            <HStack gap={1.5} vAlign="center">
-              <Badge label="Pending request" variant="warning" />
-              <Text type="supporting" maxLines={1}>
+            <span className="flex items-center gap-1.5">
+              <Badge variant="warning">Pending request</Badge>
+              <Text variant="supporting" lines={1}>
                 {asking.agent_status.message}
               </Text>
-            </HStack>
+            </span>
           )}
           {blocks.length > 0 && (
-            <Text type="supporting" color="secondary" maxLines={1} data-task-blocks>
+            <Text variant="supporting" lines={1} data-task-blocks>
               Blocks {taskRefs(blocks.map((t) => t.id))}
             </Text>
           )}
           {!inChip && (
-            <Text type="supporting" maxLines={1} className="btm-mono">
-              {repo}
-              {workspace?.branch && (
-                <Text type="inherit" color="secondary">
-                  {' '}
-                  {workspace.branch}
-                </Text>
-              )}
+            <Text variant="supporting" lines={1} mono>
+              {[repo, workspace?.branch].filter(Boolean).join(' ')}
             </Text>
           )}
-        </VStack>
+        </span>
       }
-      // A container: below 768px, or in a row narrower than 42rem, the end content's boxes dissolve
-      // into the row. The age stays beside the name and the chips take a line of their own.
-      className={chips ? '@container flex-wrap gap-y-1 max-md:*:last:contents! @max-2xl:*:last:contents!' : undefined}
-      endContent={
-        <HStack
-          gap={3}
-          vAlign="start"
-          hAlign="end"
-          className={clsx('min-w-0', chips && 'max-md:contents! @max-2xl:contents!')}
-        >
-          {chips && (
-            <div className="min-w-0 max-md:order-last max-md:basis-full @max-2xl:order-last @max-2xl:basis-full">
-              {chips}
-            </div>
-          )}
-          <VStack gap={1} hAlign="end">
-            <Text type="supporting" color="secondary" hasTabularNumbers data-task-age>
-              {formatSince(task.attention?.since ?? task.created_at, now)}
-            </Text>
-            {task.epic != null && task.epic !== pageEpic && <EpicBadge epic={task.epic} />}
-          </VStack>
-        </HStack>
+      actions={chips || undefined}
+      wrap={!!chips}
+      end={
+        <>
+          <Text variant="supporting" tabular data-task-age>
+            {formatSince(task.attention?.since ?? task.created_at, now)}
+          </Text>
+          {task.epic != null && task.epic !== pageEpic && <EpicBadge epic={task.epic} />}
+        </>
       }
       onClick={onSelect}
     />
@@ -2073,197 +2036,168 @@ function TaskDetail({
 
   // Every button runs the page's key table, so a click confirms as its key does.
   const actions = (
-    <HStack gap={2} wrap="wrap">
+    <div className="flex flex-wrap gap-2 pointer-coarse:gap-y-4">
       {can.start && (
         <Button
-          label="Start"
           size="sm"
           variant="primary"
           tooltip={epicClosed ? `E${task.epic} is closed: reopen it first` : undefined}
-          isLoading={isBusy('start')}
-          isDisabled={can.startBlocked}
+          loading={isBusy('start')}
+          disabled={can.startBlocked}
           data-page-action="task-start"
           onClick={() => run('task-start')}
-        />
+        >
+          Start
+        </Button>
       )}
       {can.edit && (
-        <Button
-          label="Edit draft"
-          size="sm"
-          variant="secondary"
-          data-page-action="task-edit"
-          onClick={() => run('task-edit')}
-        />
+        <Button size="sm" data-page-action="task-edit" onClick={() => run('task-edit')}>
+          Edit draft
+        </Button>
       )}
       {helpAgent && (
-        <Button
-          label="Go to agent"
-          size="sm"
-          variant="primary"
-          data-page-action="task-agent-focus"
-          onClick={() => run('task-agent-focus')}
-        />
+        <Button size="sm" variant="primary" data-page-action="task-agent-focus" onClick={() => run('task-agent-focus')}>
+          Go to agent
+        </Button>
       )}
       {step.goToPane && (
         <Button
-          label="Go to pane"
           variant={attention ? 'primary' : 'secondary'}
           size="sm"
           data-page-action="task-go-to-pane"
           onClick={() => run('task-go-to-pane')}
-        />
+        >
+          Go to pane
+        </Button>
       )}
       {step.remind && (
-        <Button
-          label="Remind to report"
-          size="sm"
-          variant="secondary"
-          isLoading={isBusy('nudge')}
-          data-page-action="task-remind"
-          onClick={() => run('task-remind')}
-        />
+        <Button size="sm" loading={isBusy('nudge')} data-page-action="task-remind" onClick={() => run('task-remind')}>
+          Remind to report
+        </Button>
       )}
       {can.dismiss && (
         <Button
-          label="Dismiss"
           size="sm"
           variant="ghost"
           tooltip="Hides this notice until the agent works again."
-          isLoading={isBusy('dismiss')}
+          loading={isBusy('dismiss')}
           data-page-action="task-dismiss"
           onClick={() => run('task-dismiss')}
-        />
+        >
+          Dismiss
+        </Button>
       )}
       {step.changes && (
-        <Button
-          label="View changes"
-          variant="secondary"
-          size="sm"
-          data-page-action="task-view-changes"
-          onClick={() => run('task-view-changes')}
-        />
+        <Button size="sm" data-page-action="task-view-changes" onClick={() => run('task-view-changes')}>
+          View changes
+        </Button>
       )}
       {step.markDone && (
         <Button
-          label="Mark step done"
           size="sm"
-          variant="secondary"
-          isLoading={isBusy('mark_done')}
+          loading={isBusy('mark_done')}
           data-page-action="task-mark-done"
           onClick={() => run('task-mark-done')}
-        />
+        >
+          Mark step done
+        </Button>
       )}
       {step.restart && (
         <Button
-          label="Restart step"
           size="sm"
-          variant="secondary"
-          isLoading={isBusy('restart_step')}
+          loading={isBusy('restart_step')}
           data-page-action="task-restart-step"
           onClick={() => run('task-restart-step')}
-        />
+        >
+          Restart step
+        </Button>
       )}
       {can.retry && (
-        <Button
-          label="Retry"
-          size="sm"
-          variant="secondary"
-          isLoading={isBusy('retry')}
-          data-page-action="task-retry"
-          onClick={() => run('task-retry')}
-        />
+        <Button size="sm" loading={isBusy('retry')} data-page-action="task-retry" onClick={() => run('task-retry')}>
+          Retry
+        </Button>
       )}
       {step.fixChecks && (
         <Button
-          label="Fix checks"
           size="sm"
           variant={attention && !helpAgent ? 'primary' : 'secondary'}
-          isLoading={isBusy('fix_checks')}
+          loading={isBusy('fix_checks')}
           data-page-action="task-fix-checks"
           onClick={() => run('task-fix-checks')}
-        />
+        >
+          Fix checks
+        </Button>
       )}
       {step.resolveConflicts && (
         <Button
-          label="Resolve conflicts"
           size="sm"
           variant={attention && !helpAgent ? 'primary' : 'secondary'}
-          isLoading={isBusy('resolve_conflicts')}
+          loading={isBusy('resolve_conflicts')}
           data-page-action="task-resolve-conflicts"
           onClick={() => run('task-resolve-conflicts')}
-        />
+        >
+          Resolve conflicts
+        </Button>
       )}
       {can.accept && (
         <Button
-          label="Accept"
           size="sm"
           variant={pending ? 'secondary' : 'primary'}
-          isLoading={isBusy('accept')}
+          loading={isBusy('accept')}
           data-page-action="task-accept"
           onClick={() => run('task-accept')}
-        />
+        >
+          Accept
+        </Button>
       )}
       {can.createFromReport && (
-        <Button
-          label="Create task from report"
-          size="sm"
-          variant="secondary"
-          data-page-action="task-create-from-report"
-          onClick={() => run('task-create-from-report')}
-        />
+        <Button size="sm" data-page-action="task-create-from-report" onClick={() => run('task-create-from-report')}>
+          Create task from report
+        </Button>
       )}
       {can.merge && (
-        <Button
-          label="Merge"
-          size="sm"
-          variant="secondary"
-          isLoading={isBusy('merge')}
-          data-page-action="task-merge"
-          onClick={() => run('task-merge')}
-        />
+        <Button size="sm" loading={isBusy('merge')} data-page-action="task-merge" onClick={() => run('task-merge')}>
+          Merge
+        </Button>
       )}
       {step.addReview && (
-        <Button
-          label="Add review"
-          icon={<Plus />}
-          size="sm"
-          variant="secondary"
-          data-page-action="task-add-review"
-          onClick={() => run('task-add-review')}
-        />
+        <Button icon={<Plus />} size="sm" data-page-action="task-add-review" onClick={() => run('task-add-review')}>
+          Add review
+        </Button>
       )}
       {can.backToDraft && (
         <Button
-          label="Back to draft"
           size="sm"
-          variant="secondary"
-          isLoading={isBusy('back_to_draft')}
+          loading={isBusy('back_to_draft')}
           data-page-action="task-back-to-draft"
           onClick={() => run('task-back-to-draft')}
-        />
+        >
+          Back to draft
+        </Button>
       )}
       {can.duplicate && (
         <Button
-          label="Duplicate"
           size="sm"
-          variant="secondary"
           tooltip="Saves a new draft with this task's title, description, and settings as it ran."
-          isLoading={isBusy('duplicate')}
+          loading={isBusy('duplicate')}
           data-page-action="task-duplicate"
           onClick={() => run('task-duplicate')}
-        />
+        >
+          Duplicate
+        </Button>
       )}
       {can.delete && (
         <Button
-          label="Delete"
           size="sm"
           variant="ghost"
-          isLoading={isBusy('delete')}
+          loading={isBusy('delete')}
           data-page-action="task-delete"
           onClick={() => run('task-delete')}
-        />
+        >
+          Delete
+        </Button>
       )}
-    </HStack>
+    </div>
   );
 
   return (
@@ -2292,22 +2226,22 @@ function TaskDetail({
       }
     >
       {back}
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Text type="large" hasTabularNumbers className="min-w-0 [overflow-wrap:anywhere]">
+      <div className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <Text variant="large" tabular className="min-w-0 wrap-anywhere">
             {taskRef(task.id)} {task.title}
           </Text>
-          {task.outcome.type === 'report' && <Badge label="Report" variant="neutral" />}
+          {task.outcome.type === 'report' && <Badge>Report</Badge>}
           {isDraft && <PendingBadge label="Draft" />}
           {task.phase === 'blocked' && <PendingBadge label="Blocked" />}
-        </HStack>
-        <Text type="supporting" color="secondary">
-          <Text type="inherit" className={clsx(animate && 'btm-task-shimmer')}>
+        </div>
+        <Text variant="supporting">
+          <Text variant="inherit" className={clsx(animate && 'btm-task-shimmer')}>
             {taskStatus(task)}
           </Text>{' '}
           · created {formatSince(task.created_at, now)} ago
         </Text>
-      </VStack>
+      </div>
       {task.body && (
         // TaskDetail is keyed by task, so another task starts collapsed.
         <CollapsibleText
@@ -2323,10 +2257,10 @@ function TaskDetail({
       {pending && (
         <Banner
           status="warning"
-          className="[overflow-wrap:anywhere]"
           title={`${paneRole(task, workspace, pending.id).role} needs your input${additionalRequests(requests)}`}
-          description={pending.agent_status.message ?? undefined}
-        />
+        >
+          {pending.agent_status.message}
+        </Banner>
       )}
       {attention && showsAttention(attention, pending) && (
         <Banner
@@ -2334,34 +2268,37 @@ function TaskDetail({
             ['error', 'agent_error', 'checks_failed', 'conflicts'].includes(attention.reason) ? 'error' : 'warning'
           }
           title={attentionTitle(task)}
-          description={attentionDescription(attention)}
-          className="[overflow-wrap:anywhere]"
-        />
+        >
+          {attentionDescription(attention)}
+        </Banner>
       )}
       {actions}
       {(can.cancel || can.cleanUp) && (
-        <HStack gap={2} wrap="wrap" className="border-t border-border pt-2" data-task-destructive>
+        <div className="flex flex-wrap gap-2" data-task-destructive>
+          <Divider />
           {can.cancel && (
             <Button
-              label="Cancel task"
               size="sm"
               variant="ghost"
-              isLoading={isBusy('cancel')}
+              loading={isBusy('cancel')}
               data-page-action="task-cancel"
               onClick={() => run('task-cancel')}
-            />
+            >
+              Cancel task
+            </Button>
           )}
           {can.cleanUp && (
             <Button
-              label="Clean up"
               size="sm"
               variant="ghost"
-              isLoading={isBusy('clean_up')}
+              loading={isBusy('clean_up')}
               data-page-action="task-clean-up"
               onClick={() => run('task-clean-up')}
-            />
+            >
+              Clean up
+            </Button>
           )}
-        </HStack>
+        </div>
       )}
       <TaskReport source={reportText(task)} />
       {/* After the agent while stacked. */}
@@ -2426,13 +2363,15 @@ function LossReason({ reason }: { reason: CleanupReason }) {
   const items = reason.kind === 'changes' ? reason.files : reason.kind === 'commits' ? reason.examples : [];
   const more = 'count' in reason ? reason.count - items.length : 0;
   return (
-    <div className="[overflow-wrap:anywhere]" data-report-loss={reason.kind}>
-      <Text type="label">{describeReason(reason)}</Text>
+    <div className="wrap-anywhere" data-report-loss={reason.kind}>
+      <Text variant="label">{describeReason(reason)}</Text>
       {items.length > 0 && (
         <ul className="list-disc pl-5">
           {items.map((item, i) => (
-            <li className="btm-mono" key={i}>
-              {item}
+            <li key={i}>
+              <Text variant="inherit" mono>
+                {item}
+              </Text>
             </li>
           ))}
           {more > 0 && <li>and {more} more</li>}
@@ -2453,11 +2392,13 @@ const TaskReport = memo(function TaskReport({ source }: { source: string | null 
     }
   };
   return (
-    <section data-task-markdown className="min-w-0 [overflow-wrap:anywhere]">
-      <HStack vAlign="center" gap={2} wrap="wrap">
-        <Text type="label">Report</Text>
-        <Button label="Copy Markdown" size="sm" variant="secondary" onClick={copy} />
-      </HStack>
+    <section data-task-markdown className="min-w-0 wrap-anywhere">
+      <div className="flex flex-wrap items-center gap-2">
+        <Text variant="label">Report</Text>
+        <Button size="sm" onClick={copy}>
+          Copy Markdown
+        </Button>
+      </div>
       <div className="mt-2 min-w-0 overflow-x-auto">
         <AgentMarkdown text={source} />
       </div>
@@ -2483,9 +2424,7 @@ function TaskRefLinks({ ids }: { ids: number[] }) {
   return ids.map((id, i) => (
     <Fragment key={id}>
       {i > 0 && ', '}
-      <Link href={taskPath(id)} as={RouterLink}>
-        {taskRef(id)}
-      </Link>
+      <Link to={taskPath(id)}>{taskRef(id)}</Link>
     </Fragment>
   ));
 }
@@ -2503,11 +2442,11 @@ function TaskDependencies({
   const waiting = waitingCount(task, tasks);
   if (!links.length && !blocks.length && task.phase !== 'blocked') return null;
   return (
-    <VStack gap={2} data-task-deps={task.id}>
-      <Text type="label">
+    <div className="flex flex-col gap-2" data-task-deps={task.id}>
+      <Text variant="label">
         Dependencies
         {waiting > 0 && (
-          <Text type="inherit" color="secondary" hasTabularNumbers data-task-waiting-count>
+          <Text variant="inherit" color="secondary" tabular data-task-waiting-count>
             {' '}
             · waiting for {waiting}
           </Text>
@@ -2527,11 +2466,11 @@ function TaskDependencies({
         <DependencyList links={links} />
       )}
       {blocks.length > 0 && (
-        <Text type="supporting" color="secondary" data-task-blocks>
+        <Text variant="supporting" data-task-blocks>
           Blocks <TaskRefLinks ids={blocks.map((t) => t.id)} />
         </Text>
       )}
-    </VStack>
+    </div>
   );
 }
 
@@ -2601,32 +2540,33 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
   const branch = workspace?.branch;
   const base = workspace?.base ?? task.requested_base;
   const remember = useRemember();
-  const facts: [string, React.ReactNode][] = [
+  // `controls` when the value has a selector or an info tip.
+  const facts: [label: string, value: React.ReactNode, controls?: boolean][] = [
     ['Profile', profile],
     [
       'Epic',
       task.epic != null && (
-        <HStack key="epic" gap={2} vAlign="center" wrap="wrap" data-task-epic="">
-          <Link href={epicPath(task.epic)} as={RouterLink} onClick={remember} data-task-epic-link>
+        <div key="epic" className="flex flex-wrap items-center gap-2" data-task-epic="">
+          <Link to={epicPath(task.epic)} onClick={remember} data-task-epic-link>
             E{task.epic}
             {epic && ` ${epic.title}`}
           </Link>
           {epic && <EpicTokens tokens={epic.tokens} label={`${formatTokens(epic.tokens)} of context`} />}
-        </HStack>
+        </div>
       ),
     ],
     [
       running ? 'Step context' : 'Last step context',
       quoted?.tokens != null && (
-        <HStack key="quoted" gap={2} vAlign="center" data-task-step-tokens={quoted.tokens}>
+        <div key="quoted" className="flex items-center gap-2" data-task-step-tokens={quoted.tokens}>
           <EpicTokens
             tokens={quoted.tokens}
             label={`${formatTokens(quoted.tokens)} at ${running ? 'the step' : 'the last step'}'s launch`}
           />
-          <Text type="supporting" color="secondary" className="btm-mono">
+          <Text variant="supporting" mono>
             E{quoted.epic} at {quoted.commit.slice(0, 7)}
           </Text>
-        </HStack>
+        </div>
       ),
     ],
     ['Repository', workspace?.repo_root ?? task.repo],
@@ -2639,153 +2579,152 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
     [
       'Workspace',
       workspace ? (
-        <Link key="workspace" href={workspacePath(workspace.id)} as={RouterLink} data-task-workspace-link>
+        <Link key="workspace" to={workspacePath(workspace.id)} data-task-workspace-link>
           W{workspace.id}
         </Link>
       ) : (
         task.released_workspace != null && (
-          <HStack key="workspace" gap={2} vAlign="center">
-            <Link href={workspacePath(task.released_workspace)} as={RouterLink} data-task-workspace-link>
+          <div key="workspace" className="flex flex-wrap items-center gap-x-2">
+            <Link to={workspacePath(task.released_workspace)} data-task-workspace-link>
               W{task.released_workspace}
             </Link>
-            <Text type="supporting" color="secondary">
-              kept as a standalone workspace
-            </Text>
-          </HStack>
+            <Text variant="supporting">kept as a standalone workspace</Text>
+          </div>
         )
       ),
     ],
     [
       task.pr?.forge === 'gitlab' ? 'Merge request' : 'Pull request',
       task.pr && (
-        <HStack gap={2} vAlign="center">
-          <Link href={task.pr.url} isExternalLink>
-            {changeRef(task.pr.forge, task.pr.number)}
-          </Link>
-          <Text type="supporting" color="secondary">
+        <div className="flex flex-wrap items-center gap-x-2">
+          <Link href={task.pr.url}>{changeRef(task.pr.forge, task.pr.number)}</Link>
+          <Text variant="supporting">
             {task.pr.status}
             {task.pr.checks && ` · checks ${task.pr.checks}`}
             {task.pr.conflicts && ' · conflicts with its base'}
           </Text>
-        </HStack>
+        </div>
       ),
     ],
     ['Failed checks', !!task.pr?.failed.length && <FailedChecks checks={task.pr.failed} />],
     [
       'Usage',
       task.phase !== 'draft' && (
-        <HStack key="usage" gap={1} vAlign="center" data-task-total-usage="">
-          <Text hasTabularNumbers>
+        <div key="usage" className="flex items-center gap-1" data-task-total-usage="">
+          <Text tabular>
             {formatStepUsage(task.usage)}
             {time && ` · ${formatTimeSpent(time)}`}
           </Text>
-          <InfoTip label="About usage" content={USAGE_TIP} />
-        </HStack>
+          <InfoTip label="About usage">{USAGE_TIP}</InfoTip>
+        </div>
       ),
+      true,
     ],
     [
       'Merging',
       !mergeMode ? null : switchable ? (
-        <HStack key="merge" gap={1} vAlign="center">
+        <div key="merge" className="flex items-center gap-1">
           <Selector
             label="Merging"
-            isLabelHidden
+            hideLabel
             size="sm"
-            variant="ghost"
+            variant="button"
             options={(['auto', 'auto_unchecked', 'manual'] as const).map((value) => ({
               value,
               label: MERGE_LABELS[value],
             }))}
             value={mergeMode}
-            // Loading alone would still open it.
-            isDisabled={isBusy('set_merge')}
-            isLoading={isBusy('set_merge')}
+            loading={isBusy('set_merge')}
             onChange={(merge) => {
-              if (merge && merge !== mergeMode) void act({ type: 'set_merge', merge: merge as MergeMode });
+              if (merge !== mergeMode) void act({ type: 'set_merge', merge });
             }}
           />
-          <InfoTip label="About merging" content={MERGE_TIP} />
-        </HStack>
+          <InfoTip label="About merging">{MERGE_TIP}</InfoTip>
+        </div>
       ) : (
         <Text key="merge">{MERGE_LABELS[mergeMode]}</Text>
       ),
+      switchable,
     ],
     [
       'Acceptance',
       !acceptMode ? null : switchable ? (
-        <HStack key="accept" gap={1} vAlign="center">
+        <div key="accept" className="flex items-center gap-1">
           <Selector
             label="Acceptance"
-            isLabelHidden
+            hideLabel
             size="sm"
-            variant="ghost"
+            variant="button"
             options={(['auto', 'manual'] as const).map((value) => ({ value, label: ACCEPT_LABELS[value] }))}
             value={acceptMode}
-            isDisabled={isBusy('set_accept')}
-            isLoading={isBusy('set_accept')}
+            loading={isBusy('set_accept')}
             onChange={(accept) => {
-              if (accept && accept !== acceptMode) void act({ type: 'set_accept', accept: accept as AcceptMode });
+              if (accept !== acceptMode) void act({ type: 'set_accept', accept });
             }}
           />
-          <InfoTip label="About acceptance" content={ACCEPT_TIP} />
-        </HStack>
+          <InfoTip label="About acceptance">{ACCEPT_TIP}</InfoTip>
+        </div>
       ) : (
         <Text key="accept">{ACCEPT_LABELS[acceptMode]}</Text>
       ),
+      switchable,
     ],
     [
       'Approval mode',
-      <HStack key="permissions" gap={1} vAlign="center">
+      <div key="permissions" className="flex items-center gap-1">
         <Text>
           {permissionsLabel(task.permissions)}
           {task.permissions === 'bypass' && ' · no sandbox'}
         </Text>
-        <InfoTip label="About approval modes" content={PERMISSIONS_TIP} />
-      </HStack>,
+        <InfoTip label="About approval modes">{PERMISSIONS_TIP}</InfoTip>
+      </div>,
+      true,
     ],
   ];
   return (
-    <VStack gap={1}>
+    <MetadataList dense>
       {facts.map(
-        ([label, value]) =>
+        ([label, value, controls]) =>
           value && (
-            <HStack key={label} gap={2} vAlign="start">
-              <Text type="supporting" color="secondary" className="w-28 shrink-0">
-                {label}
-              </Text>
-              {typeof value === 'string' ? <Text className="btm-mono min-w-0 break-all">{value}</Text> : value}
-            </HStack>
+            <MetadataItem key={label} label={label} controls={controls}>
+              {typeof value === 'string' ? (
+                <Text mono className="break-all">
+                  {value}
+                </Text>
+              ) : (
+                value
+              )}
+            </MetadataItem>
           ),
       )}
-    </VStack>
+    </MetadataList>
   );
 }
 
 function FailedChecks({ checks }: { checks: FailedCheck[] }) {
   return (
-    <VStack gap={0.5} className="min-w-0">
+    <div className="flex min-w-0 flex-col items-start gap-0.5">
       {checks.map((check, index) =>
         check.url ? (
-          <Link key={`${check.name}-${check.url}-${index}`} href={check.url} isExternalLink>
+          <Link key={`${check.name}-${check.url}-${index}`} href={check.url}>
             {check.name}
           </Link>
         ) : (
           <Text key={`${check.name}-${index}`}>{check.name}</Text>
         ),
       )}
-    </VStack>
+    </div>
   );
 }
 
-const ROUND_STATUS: Partial<Record<ChecksRound['state'], 'success' | 'error' | 'warning'>> = {
-  passed: 'success',
-  failed: 'error',
-  stopped: 'warning',
-};
+const PROGRESS_STATUS = { done: 'done', active: 'working', planned: 'pending' } as const satisfies Record<
+  RowProgress,
+  StepProps['status']
+>;
 
 /** A row's label, description, status, and details. */
 function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: StepReports) {
-  const attention = progress === 'active' && task.attention ? ('warning' as const) : undefined;
+  const status: StepProps['status'] = progress === 'active' && task.attention ? 'attention' : PROGRESS_STATUS[progress];
   switch (row.type) {
     case 'step': {
       const { step } = row;
@@ -2800,21 +2739,21 @@ function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: Step
       return {
         label,
         description: [agent && agentLabel(agent, real?.models, real?.launched), state].filter(Boolean).join(' · '),
-        status: attention ?? (progress === 'done' ? ('success' as const) : undefined),
+        status,
         details: real && (real.launched || real.attempts.length > 0 || real.report || real.changes_from) && (
-          <VStack gap={0.5}>
+          <div className="flex flex-col gap-0.5">
             <StepStats task={task} step={real} />
             {real.changes_from && real.head && reports?.changes && (
               <div>
                 <Button
                   size="sm"
-                  variant="secondary"
-                  label="View changes"
                   aria-label={`View changes for step ${index + 1}, ${label}`}
                   data-page-action="task-step-changes"
                   data-step-changes={index}
                   onClick={() => reports.changes?.(index)}
-                />
+                >
+                  View changes
+                </Button>
               </div>
             )}
             {real.report && (
@@ -2823,20 +2762,22 @@ function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: Step
                 <StepReport report={real.report} step={label} index={index} reports={reports} />
               </div>
             )}
-          </VStack>
+          </div>
         ),
       };
     }
     case 'checks': {
       const { round } = row;
       const waits = waitsForChecks(task);
+      const ended =
+        round?.state === 'failed' ? ('error' as const) : round?.state === 'passed' ? ('done' as const) : null;
       return {
         label: 'Checks',
         description:
           progress === 'planned'
             ? `On the pull request · ${waits ? 'planned' : 'not waited for'}`
             : checksSummary(round, waits),
-        status: (round && (waits || round.state !== 'stopped') && ROUND_STATUS[round.state]) || attention,
+        status: ended ?? status,
         details: !!round?.failed.length && <FailedChecks checks={round.failed} />,
       };
     }
@@ -2844,7 +2785,7 @@ function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: Step
       return {
         label: 'Merge',
         description: mergeSummary(task),
-        status: attention ?? (progress === 'done' ? ('success' as const) : undefined),
+        status,
         details: undefined,
       };
   }
@@ -2859,7 +2800,7 @@ function StepStats({ task, step }: { task: Task; step: Step }) {
   const count = step.attempts.length + (step.launched ? 1 : 0);
   const attempts = count > 1 ? ` · ${count} attempts` : '';
   return (
-    <Text type="supporting" color="secondary" hasTabularNumbers data-task-usage="">
+    <Text variant="supporting" as="div" tabular data-task-usage="">
       {formatTimeSpent(time)}
       {attempts} · {formatStepUsage(step.usage)}
     </Text>
@@ -2903,7 +2844,7 @@ function StepReport({
   return (
     <CollapsibleText
       text={report.summary}
-      type="supporting"
+      variant="supporting"
       name={step}
       {...(reports && {
         open: reports.open.includes(index),
@@ -2913,7 +2854,7 @@ function StepReport({
       })}
       details={
         report.findings && (
-          <Text type="supporting" color="secondary" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+          <Text variant="supporting" className="whitespace-pre-wrap wrap-anywhere">
             {report.findings}
           </Text>
         )
@@ -2925,7 +2866,7 @@ function StepReport({
 /** Text showing its first `lines` lines until expanded, then `details` below it. */
 export function CollapsibleText({
   text,
-  type,
+  variant,
   lines = 1,
   name,
   details,
@@ -2936,7 +2877,7 @@ export function CollapsibleText({
   ...dataProps
 }: {
   text: string;
-  type?: 'supporting';
+  variant?: 'supporting';
   /** Lines shown before Show more. One shows the first line of the text alone. */
   lines?: 1 | 3;
   /** What the toggle's label names, e.g. "Show more for Review 1". */
@@ -2954,7 +2895,19 @@ export function CollapsibleText({
   const [own, setOwn] = useState(false);
   const open = given ?? own;
   const setOpen = onOpenChange ?? setOwn;
-  const { ref, isTruncated } = useTruncation({ maxLines: lines, isExpanded: open });
+  const ref = useRef<HTMLSpanElement>(null);
+  const [isTruncated, setTruncated] = useState(false);
+  useLayoutEffect(() => {
+    // Showing all, it isn't cut off: keep what was measured.
+    if (open) return;
+    const element = ref.current!;
+    const measure = () =>
+      setTruncated(element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [open, text, lines]);
   const id = useId();
   const label = open ? 'Show less' : 'Show more';
   const toggleShown = open || isTruncated || !!details || (lines === 1 && text.includes('\n'));
@@ -2964,36 +2917,35 @@ export function CollapsibleText({
     onToggleShownRef.current?.(toggleShown);
   }, [toggleShown]);
   return (
-    <VStack gap={1} hAlign="start">
-      <VStack gap={1} id={id} className="w-full">
+    <div className="flex flex-col items-start gap-1">
+      <div id={id} className="flex w-full flex-col gap-1">
         <Text
           {...dataProps}
           ref={ref}
-          type={type}
+          variant={variant}
           className={
-            open || lines > 1
-              ? clsx('whitespace-pre-wrap [overflow-wrap:anywhere]', !open && 'line-clamp-3')
-              : 'block truncate'
+            open || lines > 1 ? clsx('whitespace-pre-wrap wrap-anywhere', !open && 'line-clamp-3') : 'block truncate'
           }
         >
           {open || lines > 1 ? text : text.split('\n', 1)[0]}
         </Text>
         {open && details}
-      </VStack>
+      </div>
       {toggleShown && (
         <Button
           data-page-action={action}
-          label={label}
           variant="ghost"
           size="sm"
-          icon={<Icon icon={open ? ChevronUp : ChevronDown} size="xsm" />}
+          icon={open ? <ChevronUp /> : <ChevronDown />}
           aria-expanded={open}
           aria-controls={id}
           aria-label={name ? `${label} for ${name}` : undefined}
           onClick={() => setOpen(!open)}
-        />
+        >
+          {label}
+        </Button>
       )}
-    </VStack>
+    </div>
   );
 }
 
@@ -3002,7 +2954,7 @@ function RowTime({ timing }: { timing: RowTiming }) {
   const now = useNow('startedAt' in timing ? 1_000 : null);
   const took = formatDuration('startedAt' in timing ? now - timing.startedAt : timing.seconds);
   return (
-    <Text type="supporting" color="secondary" hasTabularNumbers className="ms-auto whitespace-nowrap" data-task-time="">
+    <Text variant="supporting" tabular className="whitespace-nowrap" data-task-time="">
       {took}
     </Text>
   );
@@ -3042,42 +2994,34 @@ function TaskSteps({
     else groups.push({ stage, rows: [entry] });
   }
   return (
-    <VStack gap={1}>
-      <HStack gap={1} vAlign="center">
-        <Text type="label">Steps</Text>
-        <InfoTip
-          label="About steps"
-          content={
-            task.outcome.type === 'report'
-              ? 'Research produces a Markdown report. Reviewers can revise it or send findings back to the researcher. Expand a step to read its version.'
-              : `Steps are grouped by stage, each in its color, and those still to come are dimmed. A fix runs only when its review finds something for the implementer, and a plan revision only when the plan review finds something for the planner. ${
-                  waitsForChecks(task)
-                    ? "Once the steps are done, the pull request's checks run, then it is merged. When checks fail, the implementer fixes them, up to [tasks] fix-checks times, and they run again."
-                    : "Once the steps are done, the pull request is merged. Its checks run, but the task doesn't wait for them or fix them."
-                } When the pull request conflicts with its base, the implementer merges the base in.`
-          }
-        />
-      </HStack>
-      <VStack gap={2}>
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-1">
+        <Text variant="label">Steps</Text>
+        <InfoTip label="About steps">
+          {task.outcome.type === 'report'
+            ? 'Research produces a Markdown report. Reviewers can revise it or send findings back to the researcher. Expand a step to read its version.'
+            : `Steps are grouped by stage. A filled dot is under way or needs you, a ring is done, and a dashed ring is still to come. A fix runs only when its review finds something for the implementer, and a plan revision only when the plan review finds something for the planner. ${
+                waitsForChecks(task)
+                  ? "Once the steps are done, the pull request's checks run, then it is merged. When checks fail, the implementer fixes them, up to [tasks] fix-checks times, and they run again."
+                  : "Once the steps are done, the pull request is merged. Its checks run, but the task doesn't wait for them or fix them."
+              } When the pull request conflicts with its base, the implementer merges the base in.`}
+        </InfoTip>
+      </div>
+      <div className="flex flex-col gap-2">
         {groups.map(({ stage, rows }, group) => {
-          // The active row; with none, all done or not reached.
-          const active = rows.findIndex((r) => r.progress === 'active');
-          const local = active >= 0 ? active : rows.every((r) => r.progress === 'done') ? rows.length : -1;
-          const underway = active >= 0;
+          const underway = rows.some((r) => r.progress === 'active');
+          const Icon = STAGE_ICONS[stage];
           return (
-            <VStack key={`${stage}-${group}`} gap={1} data-task-stage={stage} className="btm-task-stage">
-              <HStack gap={1.5} vAlign="center">
-                <Icon icon={STAGE_ICONS[stage]} size="xsm" color={STAGE_COLORS[stage]} />
-                <Text type="supporting" color={underway ? 'primary' : 'secondary'}>
+            <div key={`${stage}-${group}`} className="flex flex-col gap-1" data-task-stage={stage}>
+              <div className="flex items-center gap-1.5">
+                <HueIcon hue={STAGE_COLORS[stage]} size="sm">
+                  <Icon />
+                </HueIcon>
+                <Text variant="supporting" color={underway ? 'primary' : 'secondary'}>
                   {STAGE_LABELS[stage]}
                 </Text>
-              </HStack>
-              <Stepper
-                activeStep={local}
-                orientation="vertical"
-                density="compact"
-                label={`Task ${taskRef(task.id)} ${STAGE_LABELS[stage].toLowerCase()} steps`}
-              >
+              </div>
+              <Stepper label={`Task ${taskRef(task.id)} ${STAGE_LABELS[stage].toLowerCase()} steps`}>
                 {rows.map(({ row, progress }, index) => {
                   const view = rowView(task, row, progress, reports);
                   const timing = rowTiming(task, row);
@@ -3085,10 +3029,10 @@ function TaskSteps({
                   return (
                     <StepperStep
                       key={rowKey(row, index)}
-                      step={index}
                       label={view.label}
                       description={view.description}
                       status={view.status}
+                      current={progress === 'active'}
                       data-task-step={row.type === 'step' ? row.step.kind : row.type}
                       data-task-step-index={
                         row.type === 'step' && 'agent' in row.step ? task.steps.indexOf(row.step) : undefined
@@ -3096,17 +3040,16 @@ function TaskSteps({
                       data-task-round={
                         row.type === 'checks' && row.round ? task.check_rounds.indexOf(row.round) : undefined
                       }
-                      endContent={
+                      end={
                         stage != null ? (
                           <IconButton
                             label={`Remove ${view.label.toLowerCase()}`}
-                            tooltip={`Remove ${view.label.toLowerCase()}${stage === task.stages.length - 1 ? ' (D)' : ''}`}
+                            shortcut={stage === task.stages.length - 1 ? 'D' : undefined}
                             data-page-action="task-remove-stage"
                             icon={<X />}
-                            variant="ghost"
                             size="sm"
-                            isLoading={removing?.stage === stage}
-                            isDisabled={!!removing && removing.stage !== stage}
+                            loading={removing?.stage === stage}
+                            disabled={!!removing && removing.stage !== stage}
                             onClick={() => onRemoveStage?.(stage)}
                           />
                         ) : (
@@ -3119,11 +3062,11 @@ function TaskSteps({
                   );
                 })}
               </Stepper>
-            </VStack>
+            </div>
           );
         })}
-      </VStack>
-    </VStack>
+      </div>
+    </div>
   );
 }
 

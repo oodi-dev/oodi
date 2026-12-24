@@ -1,10 +1,11 @@
 // Adapted from shadcn/ui's button; see third-party/shadcn-ui/NOTICE.
 import { cva, type VariantProps } from 'class-variance-authority';
 import { useId, type ComponentProps, type MouseEvent, type ReactNode } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import { cn } from './cn';
 import { CutOff } from './CutOff';
 import { Spinner } from './Spinner';
-import { Tooltip } from './Tooltip';
+import { Tooltip, type TooltipProps } from './Tooltip';
 
 const button = cva(
   'focus-ring touch-target relative inline-flex max-w-full min-w-0 shrink-0 items-center justify-center rounded-md whitespace-nowrap ' +
@@ -62,13 +63,14 @@ export function BaseButton({
   loading = false,
   disabled = false,
   tooltip,
+  tooltipProps,
   shortcut,
   type = 'button',
   className,
   onClick,
   children,
   ...props
-}: BaseProps & { square?: boolean; tooltip?: string | false }) {
+}: BaseProps & { square?: boolean; tooltip?: string | false; tooltipProps?: ButtonProps['tooltipProps'] }) {
   const content = useId();
   const inactive = loading || disabled;
   // Not the native `disabled`, which drops focus and hides the tooltip. This also
@@ -80,6 +82,7 @@ export function BaseButton({
   };
   return (
     <Tooltip
+      {...tooltipProps}
       content={tooltip}
       shortcut={tooltip === false ? undefined : shortcut}
       isLabel={!!tooltip && !!props['aria-label']?.includes(tooltip)}
@@ -129,9 +132,19 @@ export interface ButtonProps extends BaseProps {
   icon?: ReactNode;
   /** What the label doesn't say, such as why it is disabled. */
   tooltip?: string;
+  /** Where the tooltip goes among other buttons, and whether the pointer goes through it. */
+  tooltipProps?: Pick<TooltipProps, 'side' | 'passThrough'>;
+  /** While there is no room for the label, which becomes the tooltip. An `IconButton` instead would lose the focus. */
+  iconOnly?: boolean;
 }
 
-export function Button({ variant = 'secondary', icon, children, ...props }: ButtonProps) {
+export function Button({ variant = 'secondary', icon, iconOnly = false, children, ...props }: ButtonProps) {
+  if (iconOnly && typeof children === 'string')
+    return (
+      <BaseButton variant={variant} square tooltip={children} aria-label={children} {...props}>
+        {icon}
+      </BaseButton>
+    );
   return (
     <BaseButton variant={variant} {...props}>
       {labeled(icon, children, !!(props.tooltip || props.shortcut))}
@@ -155,8 +168,10 @@ export function IconButton({ variant = 'ghost', icon, label, tooltip = label, ..
   );
 }
 
-export interface ButtonLinkProps extends ComponentProps<'a'>, Look {
-  icon?: ReactNode;
+export interface ButtonLinkProps
+  extends Omit<ComponentProps<'a'>, 'title'>, Look, Pick<ButtonProps, 'icon' | 'tooltip' | 'tooltipProps'> {
+  /** A page of oodi, instead of `href`. */
+  to?: string;
 }
 
 /** A link that looks like a button, for a page beside buttons. */
@@ -164,15 +179,26 @@ export function ButtonLink({
   variant = 'secondary',
   size = 'md',
   icon,
+  tooltip,
+  tooltipProps,
+  to,
   target,
   rel = target === '_blank' ? 'noopener noreferrer' : undefined,
   className,
   children,
   ...props
 }: ButtonLinkProps) {
+  const shared = { className: cn(button({ variant, size, square: false }), className), target, rel, ...props };
+  const content = <Content>{labeled(icon, children, !!tooltip)}</Content>;
   return (
-    <a className={cn(button({ variant, size, square: false }), className)} target={target} rel={rel} {...props}>
-      <Content>{labeled(icon, children)}</Content>
-    </a>
+    <Tooltip {...tooltipProps} content={tooltip} isLabel={!!tooltip && !!props['aria-label']?.includes(tooltip)}>
+      {to === undefined ? (
+        <a {...shared}>{content}</a>
+      ) : (
+        <RouterLink {...shared} to={to}>
+          {content}
+        </RouterLink>
+      )}
+    </Tooltip>
   );
 }

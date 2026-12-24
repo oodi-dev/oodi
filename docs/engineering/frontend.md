@@ -148,8 +148,8 @@ loads until its whole batch is done, which `cleaningUpStale` in the store keeps
 while the page is closed.
 
 Focus outlines use the theme's `--focus-outline-*`. `List` clips its rows' sides,
-so `index.css` draws a `ListItem`'s outline inside the row. Plain buttons, such as
-the task groups' headers, take `.btm-focus-ring`.
+so `index.css` draws a `ListItem`'s outline inside the row. A `ListRow` draws its
+own inside its button.
 
 The mark's SVG masters are in `extras/brand` (`favicon.svg`,
 `app-icon-light.svg`, `app-icon-dark.svg`, `mark.svg` in `currentColor`);
@@ -163,7 +163,8 @@ or accept, a ring when done (merged, finished, an idle or closed epic, a
 finished or idle agent), and a dashed ring for drafts and what waits on
 something else (blocked on a dependency, an agent waiting on background work).
 `taskState` names a task's and makes a merged one a ring, though its group is
-Merging.
+Merging. A task's steps take the same shapes, as the `status` of their `Step`:
+filled under way, a ring when done, dashed when still to come.
 Amber is only for what needs the user (Needs you, a blocked agent, the Needs
 you count), and errors stay red. Each is Astryx's `StatusDot` with
 `variant="neutral"` and an `icon` that cuts its plate into the shape with the
@@ -828,19 +829,18 @@ the pane (`onGoToPane`). `workspaceChipLabel` and `paneChipLabel` give each
 chip its accessible name and tooltip, such as “Switch to pane 1 — Implementer
 (working)”. Pane tooltips open below, clear of the workspace's chip. Chips
 wrap, so a tooltip can cover the next one: these ignore the pointer
-(`data-epic-chip-tip` in `index.css`), where Astryx's own stay open under it.
+(`passThrough`).
 Taps go there without a tooltip. A task without a live workspace has no
 chips. The row drops its repository and branch when a chip's window name
-already says them. Its age ends the title's line, as in rows without chips. When the chips wrap,
-`TaskListRow` makes the end content's boxes `display: contents`, so the age
-stays there and the chips take the next line. In
+already says them. Its age ends the title's line, as in rows without chips. The age is in the row's `end`, so it
+stays there when the chips take the next line. In
 the tasks section, Left and Right move focus along the selected row (its own
 button, then its chips), and Enter on a chip presses it (`epic-task-chip`).
 
 Rows link to related pages with `tasks/References.tsx`: a task's epic, a
-workspace's task or planned epic, and an epic's Needs you count. A `ListItem`
-with `onClick` renders its label and description inside a button, so links go
-in `endContent`. In lists, `referenceKeys` moves along the row with Left and
+workspace's task or planned epic, and an epic's Needs you count. Everything else in
+a row is inside its button, so links go in a `ListRow`'s `end` or `actions`, or a
+`ListItem`'s `endContent`. In lists, `referenceKeys` moves along the row with Left and
 Right and follows a focused link with Enter. A task link never runs a
 workspace's Open.
 
@@ -915,8 +915,6 @@ view. Reveal the title if a selected tile exceeds its viewport.
 
 Live agents uses `useSelectedRowInView` on the desktop sidebar or the
 narrow list above the mirrors. The session selector scrolls with the rows.
-It sets `placement="below"` so its open menu follows the trigger. Astryx's
-default overlay measures its position on opening and doesn't track it.
 Showing a mirror or shrinking the list keeps a visible selection in view.
 Scrolling away by hand lasts through unrelated updates. `select` gets a
 constant index because other agents changing state reorder the list; a new
@@ -930,7 +928,7 @@ Packing reserves at least `MIN_TILE_W` (96 px) per card for the number,
 state and menu. A larger minimum forces narrow areas into extra rows.
 After packing, `widen` reserves the widest cards first and divides the
 remaining width evenly among narrower cards up to `READABLE_TILE_W`
-(240 px). This keeps the packed rows, scale and 84 px chrome (`CHROME_H`).
+(240 px). This keeps the packed rows, scale and 78 px chrome (`CHROME_H`).
 Center the mirror in its card and cap its width at the scaled terminal
 width plus both 8 px insets. This lets a tall terminal use the available
 height even when its scaled width is smaller than the insets.

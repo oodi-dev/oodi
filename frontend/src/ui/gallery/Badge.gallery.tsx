@@ -1,10 +1,11 @@
-import { Badge } from '../Badge';
+import { MemoryRouter } from 'react-router-dom';
+import { Badge, BadgeLink } from '../Badge';
 import { StateDot } from '../StateDot';
 import { Text } from '../Text';
 
 export default function Badges() {
   return (
-    <>
+    <MemoryRouter>
       <div className="flex flex-wrap items-center gap-3">
         <Badge>12</Badge>
         <Badge variant="warning">Needs you</Badge>
@@ -31,6 +32,18 @@ export default function Badges() {
         <Badge variant="purple">Planner</Badge>
         <Badge icon={<StateDot shape="pending" />}>Draft</Badge>
       </div>
-    </>
+      <div className="flex flex-wrap items-center gap-3">
+        <Text>Links</Text>
+        <BadgeLink to="/epics/44" variant="blue">
+          E44
+        </BadgeLink>
+        <BadgeLink to="/epics/44" variant="purple">
+          T438
+        </BadgeLink>
+        <BadgeLink to="/epics/44" variant="warning">
+          2 need you
+        </BadgeLink>
+      </div>
+    </MemoryRouter>
   );
 }

@@ -1,12 +1,11 @@
-import type { MouseEvent, ReactNode } from 'react';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import type { MouseEvent } from 'react';
 import { usePageKeysHost } from '../../hooks/usePageKeys';
 import { focusTargetOf } from '../../lib/pageReturn';
 import { useStore } from '../../state/store';
 import { taskRef } from '../../lib/tasks';
 import { epicPath, needsYouEpicPath, taskPath } from '../../lib/views';
-import { RouterLink } from '../RouterLink';
+import { BadgeLink, type BadgeProps } from '../../ui/Badge';
+import { Tooltip } from '../../ui/Tooltip';
 
 /** A link's `onClick`, so that browser Back returns to it with the page as it was. */
 export function useRemember() {
@@ -20,37 +19,25 @@ export function useRemember() {
 
 /**
  * A row's link to a related page. Rows are buttons, so it goes in their
- * `endContent`.
+ * `end`.
  */
 function Reference({
-  href,
-  label,
   tooltip,
-  children,
-  ...data
+  ...link
 }: {
-  href: string;
-  label: string;
+  to: string;
+  'aria-label': string;
   tooltip: string;
-  children: ReactNode;
+  variant: BadgeProps['variant'];
+  children: string;
   [key: `data-${string}`]: string | number | undefined;
 }) {
   const remember = useRemember();
   return (
-    // A click on it isn't one on the row.
+    // A click on it isn't one on the timeline's row.
     <span onClick={(e) => e.stopPropagation()} className="flex shrink-0">
       <Tooltip content={tooltip}>
-        <RouterLink
-          href={href}
-          aria-label={label}
-          data-reference
-          {...data}
-          onClick={remember}
-          // The larger touch target overlaps the row's padding, not its text.
-          className="flex rounded-sm focus-visible:outline-2 focus-visible:outline-offset-1 pointer-coarse:-my-2 pointer-coarse:py-2"
-        >
-          {children}
-        </RouterLink>
+        <BadgeLink data-reference {...link} onClick={remember} />
       </Tooltip>
     </span>
   );
@@ -64,12 +51,13 @@ export function EpicBadge({ epic, planner = false }: { epic: number; planner?: b
   const text = planner ? `E${epic} planner` : `E${epic}`;
   return (
     <Reference
-      href={epicPath(epic)}
-      label={planner ? `${text}: open epic ${named(`E${epic}`, title)}` : `Epic ${named(`E${epic}`, title)}`}
+      to={epicPath(epic)}
+      aria-label={planner ? `${text}: open epic ${named(`E${epic}`, title)}` : `Epic ${named(`E${epic}`, title)}`}
       tooltip={`Open epic ${named(`E${epic}`, title)}`}
+      variant={planner ? 'purple' : 'blue'}
       {...(planner ? { 'data-workspace-planner': epic } : { 'data-task-epic-badge': epic })}
     >
-      <Badge label={text} variant={planner ? 'purple' : 'blue'} />
+      {text}
     </Reference>
   );
 }
@@ -79,12 +67,13 @@ export function TaskBadge({ task }: { task: number }) {
   const title = useStore((s) => s.tasks.find((t) => t.id === task)?.title);
   return (
     <Reference
-      href={taskPath(task)}
-      label={`Task ${named(taskRef(task), title)}`}
+      to={taskPath(task)}
+      aria-label={`Task ${named(taskRef(task), title)}`}
       tooltip={`Open task ${named(taskRef(task), title)}`}
+      variant="purple"
       data-workspace-task={task}
     >
-      <Badge label={taskRef(task)} variant="purple" />
+      {taskRef(task)}
     </Reference>
   );
 }
@@ -94,12 +83,13 @@ export function NeedsYouBadge({ epic, count }: { epic: number; count: number }) 
   const text = `${count} need${count === 1 ? 's' : ''} you`;
   return (
     <Reference
-      href={needsYouEpicPath(epic)}
-      label={`${text} in E${epic}`}
+      to={needsYouEpicPath(epic)}
+      aria-label={`${text} in E${epic}`}
       tooltip={`Show what needs you in E${epic}`}
+      variant="warning"
       data-epic-needs-you={epic}
     >
-      <Badge label={text} variant="warning" />
+      {text}
     </Reference>
   );
 }

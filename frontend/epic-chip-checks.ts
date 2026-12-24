@@ -34,7 +34,7 @@ export const rowLayout = (row: Locator, plainId: number) =>
     const base = (row: Element | null, label: string) => ({
       box: rect(row, label),
       // The line with its T number and title.
-      name: rect(row!.querySelector('button:not([data-epic-chip]) .astryx-text'), `${label} title`),
+      name: rect(row!.querySelector('[data-task-name]'), `${label} title`),
       ownBox: rect(row!.querySelector('button:not([data-epic-chip])'), `${label} button`),
       age: rect(row!.querySelector('[data-task-age]'), `${label} age`),
     });

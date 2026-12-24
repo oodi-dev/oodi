@@ -89,7 +89,8 @@ export function Field({
 }: FieldProps & { group?: boolean; messageId?: string; reason?: string; children: ReactNode }) {
   const name = cn('type-label text-primary', hideLabel && 'sr-only');
   return (
-    <Base.Root data-field invalid={!!error} className={cn('flex min-w-0 flex-col gap-1', className)}>
+    // `relative`, else a hidden label makes what is around a scroll area scroll.
+    <Base.Root data-field invalid={!!error} className={cn('relative flex min-w-0 flex-col gap-1', className)}>
       <div className={cn('flex items-center gap-1', hideLabel && !tip && 'sr-only')}>
         {group ? (
           <span aria-hidden className={name}>

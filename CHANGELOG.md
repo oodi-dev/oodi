@@ -19,6 +19,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Needs you, Tasks, Workspaces, and Live agents match the New dialog. A task's
+  steps use the gray state shapes of the lists, with amber only for the step that
+  needs you, and **Merging** and **Acceptance** open as sheets on phones
+  ([#658](https://github.com/oodi-dev/oodi/pull/658)).
 - Settings, including Account, Members, and Connect, now matches the New
   dialog. Touch fields are 44px tall and selectors open as sheets on phones
   ([#654](https://github.com/oodi-dev/oodi/pull/654)).

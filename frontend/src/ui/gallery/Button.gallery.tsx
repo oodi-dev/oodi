@@ -54,6 +54,7 @@ export default function Buttons() {
         <Text lines={1}>Text beside a button is cut off first</Text>
         <Button>Reopen epic</Button>
       </div>
+      <IconOnlyExample />
       <Button shortcut="esc" className="self-start">
         Close
       </Button>
@@ -86,5 +87,14 @@ function SaveExample() {
         Saved {saved}×. Pressing Save again before you finish does nothing.
       </Text>
     </form>
+  );
+}
+
+function IconOnlyExample() {
+  const [narrow, setNarrow] = useState(true);
+  return (
+    <Button iconOnly={narrow} icon={<Plus />} className="self-start" onClick={() => setNarrow(!narrow)}>
+      Icon only without room
+    </Button>
   );
 }

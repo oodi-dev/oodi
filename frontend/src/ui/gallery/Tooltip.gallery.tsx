@@ -19,6 +19,19 @@ export default function Tooltips() {
           </button>
         </Tooltip>
       </div>
+      <Text as="p">Among small buttons, the pointer goes through it.</Text>
+      <div className="flex w-40 flex-wrap gap-1">
+        {[1, 2, 3, 4].map((pane) => (
+          <Button
+            key={pane}
+            size="sm"
+            tooltip={`Switch to pane ${pane}, with a name that covers the others`}
+            tooltipProps={{ side: 'bottom', passThrough: true }}
+          >
+            Pane {pane}
+          </Button>
+        ))}
+      </div>
       <Text as="p">Text that is cut off shows in full.</Text>
       <Text as="p" lines={1} className="w-60">
         A task with a title that is much longer than its row
