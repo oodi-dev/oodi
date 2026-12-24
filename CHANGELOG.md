@@ -19,6 +19,11 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- The desktop location bar shows a searchable session menu and numbered tabs
+  for every window. Workspace windows link to their epic, task and workspace.
+  Pages show their title and actions. The `>` prefix action is now
+  `session-menu` (formerly `location-menu`)
+  ([#650](https://github.com/oodi-dev/oodi/pull/650)).
 - **Recent** and **Go to** with an empty search list each window once as
   `session:window`, such as `oodi:main`. Switching panes leaves the list
   unchanged. Type `s ` or `p ` in **Go to** to find sessions or panes

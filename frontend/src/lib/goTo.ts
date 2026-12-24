@@ -436,7 +436,7 @@ export function goToList(
     const places: Place[] = sessions
       ? data.sessions.map(({ id }) => ({ kind: 'session', id }))
       : (siblings?.steps ?? ladder.children(place)).map((s) => s.place);
-    const listTitle = sessions ? 'Sessions' : siblings?.all ? LIST_PAGE_TITLES[siblings.all.page] : null;
+    const listTitle = sessions ? 'Sessions' : siblings?.page ? LIST_PAGE_TITLES[siblings.page] : null;
     const at = listTitle ? null : build(place);
     // A window's title names it; a session's is its name.
     const label = at && at.step.place.kind !== 'window' ? at.kindLabel : null;

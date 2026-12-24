@@ -282,7 +282,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
               {desktop && (
                 // Where you are, on top of every page and window; it replaces the status bar here.
                 <LayoutHeader padding={0} hasDivider className="btm-toolbar-glass">
-                  <LocationBar route={shownPage} sessionId={activeSessionId} paneId={focusPaneId} send={send} />
+                  <LocationBar route={shownPage} sessionId={activeSessionId} send={send} />
                 </LayoutHeader>
               )}
               {config?.config_error && <ConfigErrorBanner />}
