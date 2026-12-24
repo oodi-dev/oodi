@@ -484,15 +484,17 @@ mounted and focusable after the chat ends (`readOnly` and `aria-disabled`, not
 **Keys.** Several places take them, in this order:
 
 1. Escape stops the turn (`ChatSurface`, in the capture phase), unless the
-   text box is `aria-expanded`: then its list closes.
+   text box is `aria-expanded`: then its list closes, or first a tooltip that
+   opened over it (`hasEscape`).
 2. Ctrl+Enter sends, during a turn at once, and with a list open too. So does
    Cmd+Enter on a Mac, which `useKeybindings` lets through. Ctrl+C and Ctrl+D
    (`useCloseKeys`) wait for a list to close.
-3. The open list: arrows, Enter, Tab, and Escape.
+3. The open list: Escape, and with something to pick, arrows, Enter, and Tab
+   without modifiers. The text gets all the others.
 4. Tab and Right take the agent's suggested prompt.
-5. Enter sends. Up at the start of the text, and Down at its end, go through
-   the messages sent since the page loaded. Sending, clearing, or typing ends
-   that.
+5. Enter without modifiers sends. Up at the start of the text, and Down at
+   its end, go through the messages sent since the page loaded. Sending,
+   clearing, or typing ends that.
 
 Keys that belong to an input method (`isComposing` in `ui/keys.ts`) skip all
 of them.
@@ -518,8 +520,14 @@ page's language. Each composer has its own, and only one of its recognitions
 counts, so late results are dropped. Words the browser is sure of are typed at
 the caret, and all the others show below the text until then. Leaving the chat
 ends it. A second press on **Stop dictation** doesn't wait for the last words.
-Focus stays in another text field. Phones have no button, as their keyboards
+A result is typed once, as browsers can repeat or revise a final one. The
+words take the focus from the dictation button, but not from anything else,
+such as **Stop** or an answer. Phones have no button, as their keyboards
 dictate.
+
+**Buttons.** **Stop** and **Send** each have their own place in the tree, so
+that focus never goes from one to the other. When a focused button goes away,
+`Composer` focuses the text, except on touchscreens.
 
 ## Questions during a turn
 

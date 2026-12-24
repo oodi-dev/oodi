@@ -11,10 +11,12 @@ import {
   type MouseEvent,
   type ReactNode,
   type Ref,
+  type RefObject,
 } from 'react';
+import { isTouchPrimary } from '../lib/touch';
 import { cn } from './cn';
 import { isComposing } from './keys';
-import { addLayer, POPUP } from './layers';
+import { addLayer, hasEscape, POPUP } from './layers';
 import { ListRow } from './ListRow';
 import { safeEdges } from './popup';
 import { surface } from './surface';
@@ -63,12 +65,9 @@ function queryAt(area: HTMLTextAreaElement, sources: readonly SuggestionSource[]
   return query;
 }
 
-/** The fields that get what is typed. */
-const TEXT_FIELD = 'textarea, input, [contenteditable="true"]';
-
 /**
- * Types `text` over the selection of `area`, in the browser's undo history. That needs the focus, which stays in another
- * text field, and on touchscreens where it is, as the keyboard would open.
+ * Types `text` over the selection of `area`, in the browser's undo history. That needs the focus. Without `focus`, it
+ * stays where it is.
  */
 export function insertText(area: HTMLTextAreaElement, text: string, { focus = true } = {}) {
   if (focus || document.activeElement === area) {
@@ -80,13 +79,10 @@ export function insertText(area: HTMLTextAreaElement, text: string, { focus = tr
 }
 
 /** Types what was dictated at the caret of `area`, apart from the text around it. */
-export function insertDictated(area: HTMLTextAreaElement, text: string, touch: boolean) {
-  const { activeElement } = document;
+export function insertDictated(area: HTMLTextAreaElement, text: string, focus: boolean) {
   const before = area.value.slice(0, area.selectionStart);
   const after = area.value.slice(area.selectionEnd);
-  insertText(area, `${/\S$/.test(before) ? ' ' : ''}${text.trim()}${/^\s/.test(after) ? '' : ' '}`, {
-    focus: !touch && (activeElement === area || !activeElement?.matches(TEXT_FIELD)),
-  });
+  insertText(area, `${/\S$/.test(before) ? ' ' : ''}${text.trim()}${/^\s/.test(after) ? '' : ' '}`, { focus });
 }
 
 export interface ComposerProps {
@@ -106,7 +102,7 @@ export interface ComposerProps {
   history?: readonly string[];
   /** Takes no text, but keeps the focus, for keys such as Ctrl+C. */
   disabled?: boolean;
-  /** Enter, without Shift. */
+  /** Enter, without Shift or another modifier. */
   onSubmit: () => void;
   /** Pasted or dropped on the text. */
   onFiles?: (files: File[]) => void;
@@ -144,6 +140,7 @@ export function Composer({
   const area = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => area.current!);
   const frame = useRef<HTMLDivElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
   const listId = useId();
   // A kept draft goes on at its end.
   useLayoutEffect(() => {
@@ -152,6 +149,14 @@ export function Composer({
     area.current!.setSelectionRange(value.length, value.length);
     area.current!.scrollTop = scrollHeight;
   }, []);
+
+  // A button can go away as it is pressed, such as Stop. On touchscreens the keyboard would open.
+  const focusedButton = useRef<Element>(null);
+  useLayoutEffect(() => {
+    if (!focusedButton.current || focusedButton.current.isConnected) return;
+    focusedButton.current = null;
+    if (document.activeElement === document.body && !isTouchPrimary()) area.current!.focus();
+  });
 
   const [focused, setFocused] = useState(false);
   const [query, setQuery] = useState<Query | null>(null);
@@ -207,14 +212,20 @@ export function Composer({
   };
 
   /** Whether the open list takes the key. */
-  const handleListKey = ({ key, shiftKey }: KeyboardEvent): boolean => {
-    if (key === 'Escape') close();
-    else if (key === 'ArrowDown' || key === 'ArrowUp') {
-      const next = (index + (key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-      if (items.length) setPicked({ query, id: items[next].id });
+  const handleListKey = (event: KeyboardEvent): boolean => {
+    const { key } = event;
+    if (key === 'Escape') {
+      // Else a tooltip over the list closes first.
+      if (!hasEscape(event.nativeEvent, popup.current)) return false;
+      close();
+      return true;
     }
     // Without anything to pick, they do what they do in the text.
-    else if (items.length && !shiftKey && (key === 'Enter' || key === 'Tab')) choose(items[index]);
+    if (!items.length || !isPlain(event)) return false;
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      const next = (index + (key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      setPicked({ query, id: items[next].id });
+    } else if (key === 'Enter' || key === 'Tab') choose(items[index]);
     else return false;
     return true;
   };
@@ -227,13 +238,12 @@ export function Composer({
       return;
     }
     onKeyDown?.(event);
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || !isPlain(event)) return;
     const { key } = event;
-    const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
-    if (key === 'Enter' && !event.shiftKey) {
+    if (key === 'Enter') {
       event.preventDefault();
       if (!disabled) onSubmit();
-    } else if (plain && !disabled && (key === 'ArrowUp' || key === 'ArrowDown')) {
+    } else if (!disabled && (key === 'ArrowUp' || key === 'ArrowDown')) {
       if (recall(key === 'ArrowUp' ? -1 : 1)) event.preventDefault();
     }
   };
@@ -259,6 +269,12 @@ export function Composer({
       ref={frame}
       data-composer
       onMouseDown={focusEnd}
+      onFocusCapture={({ target }) => {
+        focusedButton.current = target.closest('button');
+      }}
+      onBlurCapture={() => {
+        focusedButton.current = null;
+      }}
       className={cn(
         'relative flex min-w-0 flex-col rounded-lg border border-border-strong bg-popover text-primary',
         'cursor-text focus-ring-field',
@@ -355,7 +371,7 @@ export function Composer({
         {open && (status ?? `${items.length} ${items.length === 1 ? 'suggestion' : 'suggestions'}`)}
       </div>
       {open && (
-        <SuggestionPopup anchor={frame} onClose={close} highlighted={optionId(index)} items={items}>
+        <SuggestionPopup ref={popup} anchor={frame} onClose={close} highlighted={optionId(index)} items={items}>
           {status ? (
             <div aria-hidden className="p-2 text-center type-supporting text-secondary">
               {status}
@@ -386,6 +402,8 @@ export function Composer({
   );
 }
 
+const isPlain = ({ shiftKey, altKey, ctrlKey, metaKey }: KeyboardEvent) => !shiftKey && !altKey && !ctrlKey && !metaKey;
+
 /** Keeps the object while the query is the same, as React then skips the render. */
 const moved = (last: Query, next: Query | null) =>
   next && next.start === last.start && next.text === last.text && next.character === last.character ? last : next;
@@ -414,13 +432,15 @@ function useSuggestions(source: SuggestionSource | undefined, query: string) {
 
 /** Over the page at the text box, which keeps the focus. Above it, unless there is more room below. */
 function SuggestionPopup({
+  ref: popup,
   anchor,
   highlighted,
   items,
   onClose,
   children,
 }: {
-  anchor: { current: HTMLElement | null };
+  ref: RefObject<HTMLDivElement | null>;
+  anchor: RefObject<HTMLElement | null>;
   /** The id of the option to keep in view. */
   highlighted: string;
   /** The options, which can change under the same id. */
@@ -428,7 +448,6 @@ function SuggestionPopup({
   onClose: () => void;
   children: ReactNode;
 }) {
-  const popup = useRef<HTMLDivElement>(null);
   const latest = useRef(onClose);
   useLayoutEffect(() => {
     latest.current = onClose;
@@ -476,7 +495,7 @@ function SuggestionPopup({
       remove();
       cancelAnimationFrame(frame);
     };
-  }, [anchor]);
+  }, [popup, anchor]);
   useLayoutEffect(() => {
     document.getElementById(highlighted)?.scrollIntoView({ block: 'nearest' });
   }, [highlighted, items]);

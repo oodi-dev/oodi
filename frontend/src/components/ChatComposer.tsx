@@ -278,8 +278,16 @@ export function ChatComposer({
   const live = connected && !!view?.live;
   const running = !!view?.running;
   const touch = useMediaQuery(TOUCH_QUERY);
+  const dictationButton = useRef<HTMLButtonElement>(null);
   const dictation = useDictation({
-    onText: (text) => inputRef.current && insertDictated(inputRef.current, text, touch),
+    onText: (text) => {
+      const area = inputRef.current;
+      if (!area) return;
+      const { activeElement } = document;
+      // Elsewhere the user goes on with something else, such as an answer or Stop. On touchscreens the keyboard would open.
+      const free = !activeElement || activeElement.contains(area) || activeElement === dictationButton.current;
+      insertDictated(area, text, free && !touch);
+    },
     onError: (message) => useStore.getState().showToast(message, 'error', { id: 'chat-dictation' }),
   });
   // A phone's keyboard has its own.
@@ -412,7 +420,6 @@ export function ChatComposer({
         : running
           ? `${view?.agent === 'codex' || view?.agent === 'claude' ? 'Steer the turn' : 'Queue a message'}${touch ? '' : `, or ${SEND_NOW_KEY} to send now`}…`
           : `Message ${cliLabel(view?.agent ?? 'claude')}…`;
-  const stop = <IconButton icon={<Square />} label="Stop" variant="secondary" className={ACTION} onClick={onStop} />;
   return (
     <div
       className="flex flex-col"
@@ -483,6 +490,7 @@ export function ChatComposer({
             )}
             {dictates && (
               <IconButton
+                ref={dictationButton}
                 icon={<Mic />}
                 label={dictation.listening ? 'Stop dictation' : 'Start dictation'}
                 variant={dictation.listening ? 'secondary' : 'ghost'}
@@ -490,10 +498,10 @@ export function ChatComposer({
                 onClick={dictation.toggle}
               />
             )}
-            {live && running && hasMessage && stop}
-            {live && running && !hasMessage ? (
-              stop
-            ) : (
+            {live && running && (
+              <IconButton icon={<Square />} label="Stop" variant="secondary" className={ACTION} onClick={onStop} />
+            )}
+            {(!live || !running || hasMessage) && (
               <IconButton
                 icon={<ArrowUp />}
                 label="Send"

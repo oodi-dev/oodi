@@ -25,7 +25,7 @@ assert(token, 'OODI_AUTH_TOKEN is required');
 
 interface FakeRecognition {
   state: 'new' | 'listening' | 'stopping' | 'ended';
-  heard?: { isFinal: boolean; 0: { transcript: string } }[];
+  heard?: { isFinal: boolean; 0?: { transcript: string } }[];
   onresult: (event: object) => void;
   onerror: (event: object) => void;
   onend: () => void;
@@ -148,6 +148,41 @@ async function checkComposer(page: Page, phone: boolean, name: string, cwd: stri
     await key('ArrowLeft');
     await commands.waitFor({ state: 'detached' });
     await input.fill('');
+  });
+
+  await check('an open list leaves other keys to the text', async () => {
+    const caret = () =>
+      input.evaluate((el) => {
+        const { selectionStart, selectionEnd } = el as HTMLTextAreaElement;
+        return [selectionStart, selectionEnd];
+      });
+    await input.fill('');
+    await input.focus();
+    for (const [word, says] of [
+      ['/zzzzx', 'No results'],
+      ['@roadm-nowhere', 'No results'],
+    ]) {
+      await input.fill('line 1\n');
+      await page.keyboard.type(word);
+      await poll(async () => (await status.textContent()) === says, { message: `${says} for ${word}` });
+      await key('ArrowUp');
+      await poll(async () => (await caret())[0] <= 6, { message: `Up from ${word}` });
+    }
+    await input.fill('line 1\n');
+    await page.keyboard.type('/');
+    await commands.waitFor();
+    await key('Shift+ArrowUp');
+    await poll(async () => (await caret())[0] <= 6 && (await caret())[1] === 8, { message: 'selects a line' });
+    await input.fill('');
+    // Whatever Alt+Enter does in a text, it neither picks nor sends.
+    for (const draft of ['/', 'not sent']) {
+      await page.keyboard.type(draft);
+      if (draft === '/') await commands.waitFor();
+      await key('Alt+Enter');
+      await settled(page);
+      assert.equal((await text()).trim(), draft);
+      await input.fill('');
+    }
   });
 
   await check('commands by pointer', async () => {
@@ -489,6 +524,26 @@ async function checkComposer(page: Page, phone: boolean, name: string, cwd: stri
   });
 
   if (!phone) {
+    await check('Escape closes a tooltip over the list first', async () => {
+      await say('slow job');
+      await stop.waitFor();
+      await page.keyboard.type('/');
+      await commands.waitFor();
+      const tooltip = page.getByRole('tooltip').filter({ hasText: 'Start dictation' });
+      await chat.getByRole('button', { name: 'Start dictation', exact: true }).hover();
+      await tooltip.waitFor();
+      await key('Escape');
+      await tooltip.waitFor({ state: 'detached' });
+      assert(await commands.isVisible(), 'the list stays');
+      await key('Escape');
+      await commands.waitFor({ state: 'detached' });
+      assert(await stop.isVisible(), 'the turn runs on');
+      await key('Escape');
+      await ready.waitFor({ state: 'attached' });
+      await input.fill('');
+      await page.mouse.move(0, 0);
+    });
+
     /** What the browser tells the newest recognition. */
     const tell = (event: { error?: string; end?: boolean }) =>
       page.evaluate(({ error, end }) => {
@@ -497,14 +552,14 @@ async function checkComposer(page: Page, phone: boolean, name: string, cwd: stri
         if (end) own.onend();
       }, event);
     /** One result, from `index` on: by default the newest that isn't final, or another. */
-    const hear = (text: string, final = true, index?: number) =>
+    const hear = (text: string | null, final = true, index?: number) =>
       page.evaluate(
         ({ text, final, index }) => {
           const own = (window as unknown as FakeWindow).recognitions.at(-1)!;
           own.heard ??= [];
           const open = own.heard.findIndex(({ isFinal }) => !isFinal);
           const at = index ?? (open < 0 ? own.heard.length : open);
-          own.heard[at] = { isFinal: final, 0: { transcript: text } };
+          own.heard[at] = { isFinal: final, ...(text !== null && { 0: { transcript: text } }) };
           own.onresult({ resultIndex: at, results: own.heard });
         },
         { text, final, index },
@@ -564,6 +619,44 @@ async function checkComposer(page: Page, phone: boolean, name: string, cwd: stri
       await hear(' twice', true, 1);
       await reads('one twice ');
       await shows('Listening…');
+      await tell({ end: true });
+      await start.waitFor();
+      await input.fill('');
+    });
+
+    await check('buttons keep the focus, or leave it to the text', async () => {
+      const send = chat.getByRole('button', { name: 'Send', exact: true });
+      await input.fill('slow job');
+      await send.focus();
+      await key('Enter');
+      await stop.waitFor();
+      await poll(() => hasFocus(input), { message: 'the text after Send' });
+      await start.click();
+      await stopDictation.waitFor();
+      await stop.focus();
+      await hear('spoken');
+      await reads('spoken ');
+      await send.waitFor();
+      assert(await hasFocus(stop), 'Stop as words arrive');
+      await tell({ end: true });
+      await start.waitFor();
+      await key('Enter');
+      await ready.waitFor({ state: 'attached' });
+      await poll(() => hasFocus(input), { message: 'the text after Stop' });
+      await reads('spoken ');
+      await input.fill('');
+    });
+
+    await check('dictation types each final result once', async () => {
+      await start.click();
+      await stopDictation.waitFor();
+      await hear(null, false);
+      await hear('hello', true, 0);
+      await reads('hello ');
+      await hear('Hello.', true, 0);
+      await hear(null, true, 1);
+      await hear(' world', true, 2);
+      await reads('hello world ');
       await tell({ end: true });
       await start.waitFor();
       await input.fill('');

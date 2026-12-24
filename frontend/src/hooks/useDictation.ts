@@ -13,9 +13,8 @@ interface Recognition {
 }
 
 interface RecognitionResults {
-  /** The first that changed. */
-  resultIndex: number;
-  results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+  /** All of the session. Each has the best guess first, or none. */
+  results: ArrayLike<{ isFinal: boolean; 0?: { transcript: string } }>;
 }
 
 type RecognitionClass = new () => Recognition;
@@ -92,16 +91,18 @@ export function useDictation({
     const own = new Recognition();
     own.continuous = true;
     own.interimResults = true;
-    /** By the index of their result, as one can come again. */
-    const typed: string[] = [];
-    own.onresult = ({ resultIndex, results }) => {
+    /** The indexes of results in the text, as a final one can come again, even changed. */
+    const typed = new Set<number>();
+    own.onresult = ({ results }) => {
       if (session.current !== own) return;
       let unsure = '';
-      Array.from(results).forEach(({ isFinal, 0: { transcript } }, i) => {
-        if (!isFinal) unsure += transcript;
-        else if (i >= resultIndex && typed[i] !== transcript) {
-          typed[i] = transcript;
-          if (transcript.trim()) latest.current.onText(transcript);
+      Array.from(results).forEach((result, i) => {
+        const transcript = result[0]?.transcript ?? '';
+        if (typed.has(i)) return;
+        if (!result.isFinal) unsure += transcript;
+        else if (transcript.trim()) {
+          typed.add(i);
+          latest.current.onText(transcript);
         }
       });
       setInterim(unsure.trim());
