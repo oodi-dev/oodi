@@ -361,6 +361,7 @@ the row from the focused tab. With `keepMounted`, a `TabPanel` keeps its content
 while another shows. For a few filters of one list, use a `SegmentedControl`.
 With `onClose`, a tab gets a ×, and the middle button and Delete do the same. Return
 false if it stays, such as to ask first. `unsaved` shows a dot in the place of the ×.
+A `disabled` tab has neither.
 
 **Section navigation.** Give `SectionNav` a label. Up, Down, Home and End
 open the focused section. With `standalone` (a phone list) or `searching`
