@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@astryxdesign/core/Button';
@@ -19,7 +19,7 @@ import { useStore } from '../state/store';
 import type { ClientMessage } from '../protocol/messages';
 import type { SessionSnapshot } from '../generated/protocol';
 import { ladderOf } from '../lib/ladder';
-import { FIT, windowLinks } from '../lib/location';
+import { FIT, sessionMenuOpen, windowLinks } from '../lib/location';
 import { openedSession } from '../lib/recent';
 import { getPrefix, getSessionSort } from '../state/configDefaults';
 import { sortSessions } from '../state/sessionMru';
@@ -150,6 +150,19 @@ function SessionMenu({ session, send, maxWidth }: { session: SessionSnapshot; se
   const search = query.trim().toLowerCase();
   const matches = sortSessions(sessions, sort).filter((s) => s.name.toLowerCase().includes(search));
   const targetId = search ? matches[0]?.id : session.id;
+  const observeRows = useCallback((rows: HTMLDivElement | null) => {
+    if (!rows) return;
+    const observer = new ResizeObserver(() => {
+      const row = rows.querySelector(':focus') ?? (document.activeElement === filter.current ? target.current : null);
+      row?.scrollIntoView({ block: 'nearest' });
+    });
+    observer.observe(rows);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    // A live update can remove the focused row.
+    if (document.activeElement === document.body && sessionMenuOpen()) filter.current?.focus();
+  }, [sessions]);
   useLayoutEffect(() => {
     target.current?.scrollIntoView({ block: 'nearest' });
   }, [search, targetId]);
@@ -216,6 +229,7 @@ function SessionMenu({ session, send, maxWidth }: { session: SessionSnapshot; se
     >
       {/* Keep the actions inside the menu for arrow keys, outside the scrolling group. */}
       <DropdownMenuRadioGroup
+        ref={observeRows}
         label="Sessions"
         value={session.id}
         onChange={choose}

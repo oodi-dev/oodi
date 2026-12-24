@@ -237,12 +237,25 @@ try {
     for (const name of ['New session', 'Rename', 'Kill']) {
       assert(await inView(menu.getByRole('menuitem', { name, exact: true })), name);
     }
+    await page.setViewportSize({ width: 1280, height: 350 });
+    await settled(page);
+    await poll(() => inView(checked), { message: 'the shorter menu hid the current session' });
+    assert(await focused());
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.keyboard.press('Enter');
     await menu.waitFor({ state: 'hidden' });
     await settled(page);
     assert.equal(page.url(), current);
     await trigger(page).click();
     await poll(focused);
+    await page.keyboard.press('ArrowDown');
+    assert(await checked.evaluate((el) => el === document.activeElement));
+    await page.keyboard.press('ArrowUp');
+    const previous = menu.getByRole('menuitemradio', { name: /^test8\b/ });
+    assert(await previous.evaluate((el) => el === document.activeElement));
+    await command(page, { type: 'kill_session', id: (await named('test8'))!.id });
+    await previous.waitFor({ state: 'hidden' });
+    await poll(focused, { message: 'removing the focused session lost menu focus' });
     await page.keyboard.press('ArrowDown');
     assert(await checked.evaluate((el) => el === document.activeElement));
     await page.keyboard.press('End');
