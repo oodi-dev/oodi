@@ -24,6 +24,21 @@ import { checkReferences } from './epic-reference-checks';
 import type { Locator, Page } from 'playwright';
 import type { EpicView, NewEpic, TaskView, Workspace } from './src/generated/protocol';
 
+async function checkFirstTip(form: Locator, name: string) {
+  const tip = form.getByRole('button', { name, exact: true });
+  await form.page().keyboard.press('Shift+Tab');
+  assert(await hasFocus(tip), name);
+  const room = await tip.evaluate((button) => {
+    let body = button.parentElement!;
+    while (getComputedStyle(body).overflowY !== 'auto') body = body.parentElement!;
+    const style = getComputedStyle(button);
+    const ring = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+    return { ring, above: button.getBoundingClientRect().top - body.getBoundingClientRect().top };
+  });
+  assert(room.ring > 0 && room.above >= room.ring, `${name}: ${JSON.stringify(room)}`);
+  await form.page().keyboard.press('Tab');
+}
+
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
 const agents = process.env.OODI_TEST_AGENTS;
@@ -168,6 +183,7 @@ try {
     const form = phone.getByRole('dialog', { name: 'Start planner' });
     assert(!(await form.locator('[data-submit-hint]').isVisible()));
     await checkContrast(form, 'Start planner on a phone');
+    await checkFirstTip(form, 'About Primary repository');
     const starts = form.getByRole('checkbox', { name: 'Planner may start tasks' });
     await starts.tap();
     assert(await starts.isChecked());
@@ -640,6 +656,7 @@ try {
     const form = page.getByRole('dialog', { name: 'Start new agent' });
     await form.getByText(`Workspace W${ws.id}`).waitFor();
     await poll(() => hasFocus(form.getByRole('combobox', { name: 'Planner agent' })), { message: 'focus on agent' });
+    await checkFirstTip(form, 'About the workspace');
     assert.equal(await form.getByRole('textbox', { name: 'Primary repository' }).count(), 0);
     await form.getByRole('combobox', { name: 'Planner agent' }).getByText('Claude Code').waitFor();
     await form.getByRole('combobox', { name: 'Model' }).getByText('Fake Opus', { exact: true }).waitFor();
@@ -703,6 +720,7 @@ try {
     const form = page.getByRole('dialog', { name: 'Start planner' });
     const start = form.getByRole('button', { name: 'Start planner' });
     assert(await start.isDisabled(), 'a planner needs a repository');
+    await checkFirstTip(form, 'About Primary repository');
     const input = form.getByRole('textbox', { name: 'Primary repository' });
     await input.fill('proj');
     const agent = form.getByRole('combobox', { name: 'Planner agent' });

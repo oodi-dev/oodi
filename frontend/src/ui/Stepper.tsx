@@ -43,20 +43,16 @@ export function Step({
     <li
       {...props}
       aria-current={current ? 'step' : undefined}
-      className={cn('group/step flex gap-2 rounded-md focus-ring-inset', className)}
+      className={cn('group/step rounded-md focus-ring-inset', className)}
     >
-      <div className="flex shrink-0 flex-col items-center">
-        <StateDot shape={status} label={states[status]} className="my-1.5" />
-        <span className="w-px flex-1 bg-border-strong group-last/step:hidden" />
+      <div className="flex items-center gap-2">
+        <StateDot shape={status} label={states[status]} />
+        <div className="min-w-0 flex-1 type-label wrap-anywhere text-primary">{label}</div>
+        {end != null && <div className="flex items-center pointer-coarse:has-[button,a]:min-h-11">{end}</div>}
       </div>
-      <div className="min-w-0 flex-1 pb-3 group-last/step:pb-0">
-        <div className="flex flex-wrap items-start justify-between gap-x-2">
-          <div className="min-w-0 flex-1 wrap-anywhere">
-            <div className="type-label text-primary">{label}</div>
-            {description && <div className="type-supporting text-secondary">{description}</div>}
-          </div>
-          {end != null && <div className="flex items-center pointer-coarse:min-h-11">{end}</div>}
-        </div>
+      <div className="relative ps-4 pb-3 group-last/step:pb-0">
+        <span className="absolute inset-y-0 start-1 w-px bg-border-strong group-last/step:hidden" />
+        {description && <div className="type-supporting wrap-anywhere text-secondary">{description}</div>}
         {children}
       </div>
     </li>

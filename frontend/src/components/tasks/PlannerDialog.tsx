@@ -74,7 +74,7 @@ export function PlannerDialog({ epic, actions }: { epic: EpicView; actions: Epic
       onClose={close}
       onKeyDownCapture={submitKey(submit)}
     >
-      <DialogBody ref={fields} className="grid grid-cols-1 content-start gap-3 pt-0">
+      <DialogBody ref={fields} className="grid grid-cols-1 content-start gap-3 pt-2.5">
         {tip && (
           <div className="flex items-center gap-1 pointer-coarse:min-h-11">
             <Text variant="label">Workspace W{actions.planner.ws?.id}</Text>

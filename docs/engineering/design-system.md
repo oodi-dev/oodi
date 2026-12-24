@@ -220,7 +220,9 @@ children that scroll themselves, `keepMounted` for a form that outlives closing.
 
 `DialogBody` and `DialogFooter` are the scrolling part and the buttons, which
 `Dialog` uses itself. With `flush`, a form that has its own buttons renders both,
-as each form of the New dialog does.
+as each form of the New dialog does. Keep at least `pt-2.5` inside the
+scroller when the first field has a tip. Its button and focus ring extend
+above the label.
 
 **Menus and popovers** take their button as `trigger`. Pass it `disabled` or
 `loading` and they don't open. A context menu's actions need another way in.
@@ -259,7 +261,10 @@ and label with the text. The **TextInput** gallery entry shows both uses.
 Page Down by ten, and Home and End go to the bounds. `formatValue` supplies
 the visible and spoken value. Keep `bg-thumb` against `bg-track` on both sides.
 The tokens check 3:1 contrast on every bundled scheme and the gallery test
-checks the rendered colors.
+checks the rendered colors. With touch and pen, a tap on the track applies
+on release and a horizontal drag updates live. Vertical swipes scroll the
+page. Keep Base UI on pointer events here, as its native touch listener
+keeps changing the value after the browser cancels a pointer to scroll.
 
 `NumberInput` takes optional bounds and step, and `integer` for whole numbers.
 Clearing it gives `null`. The Base UI number field is a textbox. Up and Down

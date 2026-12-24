@@ -31,6 +31,7 @@ export interface SelectorProps<T extends string> extends FieldProps, OpenState, 
   value: T | null | undefined;
   /** Called for the current value too, which sets a default that was only shown. */
   onChange: (value: T) => void;
+  /** Takes initial focus when its Dialog opens. */
   autoFocus?: boolean;
   placeholder?: string;
   /** Filters the options, for long lists. A change waits until the field is closed and left, as it replaces the field. */

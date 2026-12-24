@@ -860,6 +860,63 @@ try {
       .first()
       .tap({ position: { x: 1, y: 2 } });
     assert.equal(await opacity.getAttribute('aria-valuenow'), '0');
+    const session = await touch.context().newCDPSession(touch);
+    const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
+      session.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const thumb = await frame.locator('[data-slider-thumb]').first().boundingBox();
+    assert(thumb);
+    const center = thumb.y + thumb.height / 2;
+    await finger('touchStart', thumb.x + thumb.width / 2, center);
+    await finger('touchMove', thumb.x + 65, center);
+    await finger('touchMove', thumb.x + 110, center);
+    await poll(async () => Number(await opacity.getAttribute('aria-valuenow')) > 0.2, { message: 'horizontal drag' });
+    await finger('touchEnd');
+
+    const pen = { x: thumb.x + 1, y: center, button: 'left', pointerType: 'pen' } as const;
+    const dragged = await opacity.getAttribute('aria-valuenow');
+    await session.send('Input.dispatchMouseEvent', { ...pen, type: 'mousePressed', buttons: 1 });
+    assert.equal(await opacity.getAttribute('aria-valuenow'), dragged);
+    await session.send('Input.dispatchMouseEvent', { ...pen, type: 'mouseReleased', buttons: 0 });
+    assert.equal(await opacity.getAttribute('aria-valuenow'), '0');
+
+    // Scroll from the track, including a little horizontal movement. Even a transient change dirties Settings.
+    const size = frame.getByRole('slider', { name: 'Font size, hover' });
+    const track = await frame
+      .locator('[data-field]')
+      .filter({ hasText: 'Font size, hover' })
+      .locator('[data-slider-track]')
+      .boundingBox();
+    assert(track);
+    const x = track.x + track.width * 0.8;
+    const y = track.y + track.height / 2;
+    const before = await size.evaluate(() => window.scrollY);
+    await finger('touchStart', x, y);
+    assert.equal(await size.getAttribute('aria-valuenow'), '14');
+    for (const dy of [3, 12, 35, 80, 140, 200]) await finger('touchMove', x + dy / 10, y - dy);
+    await finger('touchEnd');
+    await poll(() => size.evaluate((_, top) => window.scrollY > top, before), { message: 'scroll over slider' });
+    assert.equal(await size.getAttribute('aria-valuenow'), '14');
+    await session.detach();
+
+    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Stepper');
+    const steps = frame.getByRole('list', { name: 'Task T435 steps' });
+    const middle = async (item: Locator) => {
+      const rect = await item.boundingBox();
+      assert(rect);
+      return rect.y + rect.height / 2;
+    };
+    for (const [label, end] of [
+      ['Plan', steps.getByText('2m')],
+      ['Review', steps.getByRole('button', { name: 'Remove review' })],
+    ] as const) {
+      const title = steps.getByText(label, { exact: true });
+      const dot = steps.getByRole('listitem').filter({ hasText: label }).getByRole('img');
+      const line = await middle(title);
+      const height = await end.evaluate((el) => el.parentElement!.getBoundingClientRect().height);
+      assert(label === 'Review' ? height >= 44 : height < 44, `${label}: ${height}`);
+      assert(Math.abs(line - (await middle(end))) <= 1, label);
+      assert(Math.abs(line - (await middle(dot))) <= 1, label);
+    }
     await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Type');
     const bodyType = frame.getByText('type-body', { exact: true });
     assert.equal(await bodyType.evaluate((el) => el.nextElementSibling!.textContent), '1rem · 400');

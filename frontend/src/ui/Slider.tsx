@@ -1,5 +1,6 @@
 // Adapted from shadcn/ui's slider. See third-party/shadcn-ui/NOTICE.
 import { Slider as Base } from '@base-ui/react/slider';
+import { useRef } from 'react';
 import { Field, type FieldProps } from './Field';
 
 export interface SliderProps extends FieldProps {
@@ -12,9 +13,18 @@ export interface SliderProps extends FieldProps {
   disabled?: boolean;
 }
 
+interface Press {
+  id: number;
+  x: number;
+  y: number;
+  tap?: number;
+  scrolling?: boolean;
+}
+
 /** One bounded value. The thumb reads against the same track on both sides. */
 export function Slider({ min, max, step = 1, value, onChange, formatValue = String, disabled, ...field }: SliderProps) {
   const text = formatValue(value);
+  const press = useRef<Press | null>(null);
   return (
     <Field {...field}>
       <Base.Root
@@ -23,12 +33,48 @@ export function Slider({ min, max, step = 1, value, onChange, formatValue = Stri
         step={step}
         largeStep={10 * step}
         value={value}
-        onValueChange={onChange}
+        onValueChange={(next, details) => {
+          const pending = press.current;
+          if (pending && (details.reason === 'track-press' || details.reason === 'drag')) {
+            // Base UI computes the tap value on press, before the browser knows whether to scroll.
+            if (details.reason === 'track-press') pending.tap = next;
+            details.cancel();
+            return;
+          }
+          onChange(next);
+        }}
         disabled={disabled}
         thumbAlignment="edge"
         className="flex min-w-0 items-center gap-2"
       >
-        <Base.Control className="relative flex h-control-sm min-w-0 flex-1 touch-none items-center select-none not-data-disabled:cursor-pointer pointer-coarse:h-11">
+        <Base.Control
+          className="relative flex h-control-sm min-w-0 flex-1 touch-pan-y items-center select-none not-data-disabled:cursor-pointer pointer-coarse:h-11"
+          // Use pointer events alone. Base UI's native touch listener keeps dragging after pointercancel.
+          onTouchStartCapture={(event) => event.stopPropagation()}
+          onPointerDownCapture={(event) => {
+            if (event.pointerType === 'mouse' || disabled || event.button !== 0) return;
+            press.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+          }}
+          onPointerMove={(event) => {
+            const pending = press.current;
+            if (!pending || pending.id !== event.pointerId || pending.scrolling) return;
+            const dx = Math.abs(event.clientX - pending.x);
+            const dy = Math.abs(event.clientY - pending.y);
+            // Ignore small movements while tapping. Only a horizontal drag changes the value live.
+            if (Math.max(dx, dy) < 8) return;
+            if (dx > dy) press.current = null;
+            else pending.scrolling = true;
+          }}
+          onPointerUp={(event) => {
+            const pending = press.current;
+            if (!pending || pending.id !== event.pointerId) return;
+            press.current = null;
+            if (!disabled && !pending.scrolling && pending.tap != null) onChange(pending.tap);
+          }}
+          onPointerCancel={() => {
+            press.current = null;
+          }}
+        >
           <Base.Track data-slider-track className="h-1.5 grow rounded-full bg-track forced-colors:border" />
           <Base.Thumb
             data-slider-thumb
