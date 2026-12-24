@@ -56,6 +56,7 @@ function Ports() {
               <TableHead
                 key={key}
                 {...look}
+                sortLabel={key === 'state' ? 'Sort by connection state' : undefined}
                 sorted={sort.key !== key ? undefined : sort.descending ? 'descending' : 'ascending'}
                 onSort={() => setSort({ key, descending: sort.key === key && !sort.descending })}
               >
@@ -179,6 +180,14 @@ export default function Tables() {
           <TableRow selected>
             <TableCell>Selected</TableCell>
             <TableCell className="text-secondary">secondary</TableCell>
+          </TableRow>
+          <TableRow muted>
+            <TableCell>Muted</TableCell>
+            <TableCell>Out of scope</TableCell>
+          </TableRow>
+          <TableRow emphasized>
+            <TableCell>Emphasized</TableCell>
+            <TableCell>Session total</TableCell>
           </TableRow>
           <TableRow selected="inactive">
             <TableCell>Selected, with the keyboard elsewhere</TableCell>

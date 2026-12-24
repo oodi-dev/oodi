@@ -1,15 +1,15 @@
+import { ViewerPanel, ViewerRow } from '@/ui/Viewer';
+import { Text } from '@/ui/Text';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Search, File, FileText } from 'lucide-react';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Spinner } from '@astryxdesign/core/Spinner';
+import { TextInput } from '@/ui/Field';
+import { SegmentedControl } from '@/ui/SegmentedControl';
+import { Spinner } from '@/ui/Spinner';
 import { Placeholder } from './Placeholder';
-import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
-import { clsx } from 'clsx';
+import { ScrollArea } from '@/ui/ScrollArea';
 import { useFileStore } from '@/state/fileStore';
 import { FileConnectionError } from '@/hooks/useFileSocket';
-import { plainTextInput } from '@/lib/touch';
+
 import {
   searchFiles,
   type FileSearchResponse,
@@ -121,59 +121,53 @@ export function FileSearch({ connected, fileSend, currentPath, focusedIndex, onP
   }, [focusedIndex]);
 
   return (
-    <VStack className="min-h-0 min-w-0 flex-1 overflow-hidden">
-      <VStack gap={1} className="flex-none border-b border-border px-2 py-1">
-        <HStack gap={2} vAlign="center">
+    <div className="flex flex-col min-h-0 min-w-0 flex-1 overflow-hidden">
+      <ViewerPanel className="flex flex-col gap-1 flex-none px-2 py-1" edge="bottom">
+        <div className="flex gap-2 items-center">
           <TextInput
-            ref={(input) => {
-              inputRef.current = input;
-              plainTextInput(input);
-            }}
+            ref={inputRef}
+            autoCapitalize="off"
+            autoCorrect="off"
             label={searchMode === 'files' ? 'Search files' : 'Search content'}
-            isLabelHidden
-            size="sm"
-            startIcon={Search}
+            hideLabel
+            icon={<Search className="size-4" />}
             value={searchQuery}
             onChange={(value) => store.getState().setSearchQuery(value)}
             placeholder={searchMode === 'files' ? 'Search files…' : 'Search content…'}
-            controlClassName="min-w-0 flex-1"
+            className="min-w-0 flex-1"
           />
-          {status === 'loading' && <Spinner size="sm" aria-label="Searching" />}
-        </HStack>
+          {status === 'loading' && <Spinner size="sm" label="Searching" />}
+        </div>
         <SegmentedControl
           label="Search mode"
-          size="sm"
-          layout="fill"
+          hideLabel
+          fill
+          options={[
+            { value: 'files', label: 'Files' },
+            { value: 'content', label: 'Content' },
+          ]}
           value={searchMode}
-          onChange={(value) => store.getState().setSearchMode(value as 'files' | 'content')}
+          onChange={(value) => store.getState().setSearchMode(value)}
           onMouseDown={(e) => e.preventDefault()}
-        >
-          <SegmentedControlItem value="files" label="Files" />
-          <SegmentedControlItem value="content" label="Content" />
-        </SegmentedControl>
-      </VStack>
+        />
+      </ViewerPanel>
 
       {status === 'partial' && (
-        <div role="status" className="btm-sans flex-none px-2 py-1 text-yellow-vivid">
+        <Text as="div" sans role="status" color="warning" className="flex-none px-2 py-1">
           Partial results. Some files or folders couldn’t be read.
-        </div>
+        </Text>
       )}
       {status === 'disconnected' && (
-        <div role="status" className="btm-sans flex-none px-2 py-1 text-yellow-vivid">
+        <Text as="div" sans role="status" color="warning" className="flex-none px-2 py-1">
           Connection lost. Search will retry after reconnecting.
-        </div>
+        </Text>
       )}
       {typeof status === 'object' && resultCount > 0 && (
-        <div role="status" className="btm-sans flex-none px-2 py-1 text-yellow-vivid">
+        <Text as="div" sans role="status" color="warning" className="flex-none px-2 py-1">
           Couldn’t refresh. Showing earlier matches for this search.
-        </div>
+        </Text>
       )}
-      <ScrollableArea
-        label="Search results"
-        axis="block"
-        data-preview-viewport
-        className="min-w-0 flex-1 overflow-auto"
-      >
+      <ScrollArea label="Search results" axis="y" data-preview-viewport className="min-w-0 flex-1">
         <div
           className="flex min-h-full flex-col"
           ref={listRef}
@@ -209,8 +203,8 @@ export function FileSearch({ connected, fileSend, currentPath, focusedIndex, onP
           )}
           {!searchQuery.trim() && <Placeholder>Type to search</Placeholder>}
         </div>
-      </ScrollableArea>
-    </VStack>
+      </ScrollArea>
+    </div>
   );
 }
 
@@ -242,24 +236,29 @@ function FileResultRow({
   }
 
   return (
-    <div
+    <ViewerRow
       data-index={index}
-      className={clsx(
-        'flex items-start gap-2 px-2 leading-tight cursor-pointer select-none pointer-coarse:min-h-11 pointer-coarse:items-center',
-        focused ? 'bg-accent-bg text-on-accent' : 'hover:bg-overlay-hover',
-      )}
+      className="flex items-start gap-2 px-2 select-none pointer-coarse:items-center"
+      selection={focused ? 'current' : 'none'}
     >
       <span className="flex h-[1lh] shrink-0 items-center">
-        <File className={clsx('size-3.5', focused ? 'text-on-accent' : 'text-secondary')} />
+        <Text variant="inherit" className="shrink-0" color={focused ? 'inherit' : 'secondary'}>
+          <File className="size-3.5" />
+        </Text>
       </span>
-      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+      <span className="min-w-0 flex-1 wrap-anywhere">
         {segments.map((seg, k) => (
-          <span key={k} className={seg.hi ? (focused ? 'underline' : 'text-yellow-vivid') : undefined}>
+          <Text
+            variant="inherit"
+            key={k}
+            underline={seg.hi && focused}
+            color={seg.hi && !focused ? 'yellow' : 'inherit'}
+          >
             <BreakablePath path={seg.text} />
-          </span>
+          </Text>
         ))}
       </span>
-    </div>
+    </ViewerRow>
   );
 }
 
@@ -277,28 +276,32 @@ function ContentResultRow({
   const displayPath = result.path.startsWith(root + '/') ? result.path.slice(root.length + 1) : result.path;
 
   return (
-    <div
+    <ViewerRow
       data-index={index}
-      className={clsx(
-        'flex flex-col px-2 py-0.5 cursor-pointer select-none pointer-coarse:min-h-11 pointer-coarse:justify-center',
-        focused ? 'bg-accent-bg text-on-accent' : 'hover:bg-overlay-hover',
-      )}
+      className="flex flex-col px-2 py-0.5 select-none pointer-coarse:justify-center"
+      selection={focused ? 'current' : 'none'}
     >
-      <div className="flex items-start gap-1.5 min-w-0 leading-tight">
+      <div className="flex items-start gap-1.5 min-w-0">
         <span className="flex h-[1lh] shrink-0 items-center">
-          <FileText className={clsx('size-3.5', focused ? 'text-on-accent' : 'text-secondary')} />
+          <Text variant="inherit" className="shrink-0" color={focused ? 'inherit' : 'secondary'}>
+            <FileText className="size-3.5" />
+          </Text>
         </span>
-        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        <span className="min-w-0 flex-1 wrap-anywhere">
           <BreakablePath path={displayPath} />
-          {result.line != null && <span className={focused ? 'text-on-accent' : 'text-secondary'}>:{result.line}</span>}
+          {result.line != null && (
+            <Text variant="inherit" color={focused ? 'inherit' : 'secondary'}>
+              :{result.line}
+            </Text>
+          )}
         </span>
       </div>
       {result.text && (
-        <div className={clsx('min-w-0 truncate pl-5 leading-tight', focused ? 'text-on-accent' : 'text-secondary')}>
+        <Text as="div" variant="inherit" className="min-w-0 truncate pl-5" color={focused ? 'inherit' : 'secondary'}>
           {result.text}
-        </div>
+        </Text>
       )}
-    </div>
+    </ViewerRow>
   );
 }
 

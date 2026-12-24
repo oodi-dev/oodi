@@ -6,16 +6,17 @@ import { CutOff } from './CutOff';
 export interface ListProps extends ComponentProps<'ul'> {
   /** Lines between the rows, as in settings. Rows that don't open are flush with the list's edges. */
   divided?: boolean;
+  mono?: boolean;
 }
 
 /** `ListRow`s. Name it with `aria-label`, or `aria-labelledby` and its heading. */
-export function List({ divided = false, className, ...props }: ListProps) {
+export function List({ mono, divided = false, className, ...props }: ListProps) {
   return (
     <ul
       // WebKit drops the role of a list without markers.
       role="list"
       data-divided={divided || undefined}
-      className={cn('group/list flex flex-col', divided && 'divide-y divide-border', className)}
+      className={cn('group/list flex flex-col', mono && 'btm-mono', divided && 'divide-y divide-border', className)}
       {...props}
     />
   );

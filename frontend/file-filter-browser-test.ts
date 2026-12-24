@@ -77,7 +77,7 @@ try {
     await settled(page);
     assert.equal(await preview.getByText(/ body$/).count(), 0);
   };
-  const focusedRow = () => list.locator('[data-index].bg-accent-bg').textContent();
+  const focusedRow = () => list.locator('[data-index][aria-current="true"]').textContent();
   /** Moves the list focus down to `name`. */
   const focus = async (name: string) => {
     for (let i = 0; i < 5 && !((await focusedRow()) ?? '').includes(name); i++) {
@@ -421,13 +421,7 @@ try {
     await page.keyboard.press('Escape');
     await list.getByText('beta.txt').waitFor();
     await settled(page);
-    assert.equal(
-      await list
-        .locator('[data-index="0"]')
-        .getAttribute('class')
-        .then((c) => c?.includes('bg-accent-bg')),
-      true,
-    );
+    assert.equal((await list.locator('[data-index="0"]').getAttribute('aria-current')) === 'true', true);
     assert.equal(await preview.getByText('Select a file to preview').count(), 0);
   });
 
@@ -620,7 +614,7 @@ try {
     await checkFilename(touch.locator('.file-preview-content'), 'beta.txt');
     await button('Back to list').tap();
     await touch.getByText(/Partial results/).waitFor();
-    await results.locator('.bg-accent-bg').filter({ hasText: 'beta body' }).waitFor();
+    await results.locator('[aria-current="true"]').filter({ hasText: 'beta body' }).waitFor();
     chmodSync(locked, 0o700);
 
     await search.fill('alpha body');

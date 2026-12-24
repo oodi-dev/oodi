@@ -1,15 +1,16 @@
+import { Text } from '@/ui/Text';
 import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
-import { IconButton } from '@astryxdesign/core/IconButton';
+import { IconButton } from '@/ui/Button';
 import { Folder, File, ChevronRight, Ellipsis } from 'lucide-react';
-import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
-import { clsx } from 'clsx';
+import { ScrollArea } from '@/ui/ScrollArea';
+import { ViewerRow } from '@/ui/Viewer';
 import { joinPath } from '@/lib/utils';
 import { useFileStore } from '@/state/fileStore';
 import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
 import type { FileEntry, GitStatusResult, ServerFileMessage } from '@/protocol/file-messages';
 import { fileCounts, gitCounts, type GitCounts } from '@/lib/gitStatus';
 import { GitIndicators } from '../GitIndicators';
-import { KeyCap } from '../KeyHint';
+import { KeyCap } from '@/ui/KeyCap';
 import { Placeholder } from './Placeholder';
 import { smartCase } from '@/lib/smartCase';
 
@@ -139,7 +140,7 @@ export function FileTree({ fileSend, onNavigate, onPreview, onActions }: FileTre
   }
 
   return (
-    <ScrollableArea ref={viewportRef} label="Files" axis="block" data-preview-viewport className="flex-1 overflow-auto">
+    <ScrollArea ref={viewportRef} label="Files" axis="y" data-preview-viewport className="flex-1">
       <div className="flex min-h-full flex-col">
         {visible.map((entry, i) => {
           const fullPath = joinPath(currentPath, entry.name);
@@ -164,7 +165,7 @@ export function FileTree({ fileSend, onNavigate, onPreview, onActions }: FileTre
           <Placeholder>{emptyText(entries, isFilterActive ? filterQuery : '', showDotFiles, showIgnored)}</Placeholder>
         )}
       </div>
-    </ScrollableArea>
+    </ScrollArea>
   );
 }
 
@@ -221,13 +222,10 @@ function FileRow({
   const fullPath = joinPath(currentPath, entry.name);
 
   return (
-    <div
+    <ViewerRow
       data-index={index}
-      className={clsx(
-        'flex items-center gap-2 px-2 cursor-pointer leading-tight pointer-coarse:min-h-11',
-        focused ? 'bg-accent-bg text-on-accent' : 'hover:bg-overlay-hover',
-        isCut && 'opacity-40',
-      )}
+      className="flex items-center gap-2 px-2"
+      selection={focused ? 'current' : 'none'}
       onClick={() => {
         if (entry.is_dir) {
           onNavigate(fullPath);
@@ -239,31 +237,34 @@ function FileRow({
       }}
     >
       {isSelected ? (
-        <span
-          className={clsx(
-            'size-3.5 shrink-0 flex items-center justify-center',
-            focused ? 'text-on-accent' : 'text-blue-vivid',
-          )}
+        <Text
+          variant="inherit"
+          color={focused ? 'inherit' : 'blue'}
+          className="size-3.5 shrink-0 flex items-center justify-center"
           aria-hidden
         >
           ■
-        </span>
+        </Text>
       ) : entry.is_dir ? (
-        <Folder className={clsx('size-3.5 shrink-0', focused ? 'text-on-accent' : 'text-blue-vivid')} />
+        <Text variant="inherit" className="shrink-0" color={focused ? 'inherit' : 'blue'}>
+          <Folder className="size-3.5 shrink-0" />
+        </Text>
       ) : (
-        <File className={clsx('size-3.5 shrink-0', focused ? 'text-on-accent' : 'text-secondary')} />
+        <Text variant="inherit" className="shrink-0" color={focused ? 'inherit' : 'secondary'}>
+          <File className="size-3.5 shrink-0" />
+        </Text>
       )}
-      <span className={clsx('flex-1 truncate', isCut && 'line-through decoration-secondary')} title={entry.name}>
+      <Text variant="inherit" className="flex-1 truncate" strike={isCut} title={entry.name}>
         {entry.name}
-      </span>
-      {markers && <GitIndicators counts={markers} plain={focused} size="sm" />}
+      </Text>
+      {markers && <GitIndicators counts={markers} plain={focused} />}
       {gitStatus && <GitStatusIndicators status={gitStatus} focused={focused} />}
       {entry.is_dir && onActions ? (
         <IconButton
           label={`Actions for ${entry.name}`}
           icon={<Ellipsis />}
-          variant="ghost"
-          className="min-h-11 min-w-11 text-inherit!"
+          variant="inherit"
+          className="min-h-11 min-w-11"
           onClick={(event) => {
             event.stopPropagation();
             useFileStore.getState().setFocusedIndex(index);
@@ -271,16 +272,15 @@ function FileRow({
           }}
         />
       ) : entry.is_dir ? (
-        <ChevronRight className={clsx('size-3 shrink-0', focused ? 'text-on-accent' : 'text-secondary')} />
+        <Text variant="inherit" className="shrink-0" color={focused ? 'inherit' : 'secondary'}>
+          <ChevronRight className="size-3 shrink-0" />
+        </Text>
       ) : (
-        <span
-          className={clsx('shrink-0', focused ? 'text-on-accent' : 'text-secondary')}
-          style={{ fontSize: '0.85em' }}
-        >
+        <Text variant="supporting" className="shrink-0" color={focused ? 'inherit' : 'secondary'}>
           {formatSize(entry.size)}
-        </span>
+        </Text>
       )}
-    </div>
+    </ViewerRow>
   );
 }
 
@@ -292,5 +292,5 @@ function GitStatusIndicators({ status, focused }: { status: GitStatusResult; foc
     counts.behind = 0;
   }
   const branch = status.is_repo_root ? status.head.branch : null;
-  return <GitIndicators counts={counts} branch={branch} plain={focused} size="sm" />;
+  return <GitIndicators counts={counts} branch={branch} plain={focused} />;
 }

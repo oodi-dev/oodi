@@ -83,7 +83,7 @@ try {
   await page.keyboard.press('ArrowDown');
   assert.match(await selectedBranch(), /main/);
   // Footer hints press their key when clicked, without taking focus from Enter.
-  const hintButtons = branches.locator('.astryx-layout-footer button');
+  const hintButtons = branches.locator('footer button');
   assert(await hintButtons.count());
   assert.deepEqual(
     [...new Set(await hintButtons.evaluateAll((buttons) => buttons.map((button) => button.tabIndex)))],
@@ -196,7 +196,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   const branchBounds = await branches.boundingBox();
   assert(branchBounds && branchBounds.x >= 0 && branchBounds.width <= 390);
-  assert(await branches.locator('.astryx-layout-footer').getByText('force delete', { exact: true }).isVisible());
+  assert(await branches.locator('footer').getByText('force delete', { exact: true }).isVisible());
   // Narrow screens show one list at a time.
   await remoteList.waitFor({ state: 'hidden' });
   assert(await localList.isVisible());
@@ -272,13 +272,13 @@ try {
   assert.match(await selectedBranch(), /zz-29/);
   await page.waitForFunction(() => {
     const row = document.querySelector('dialog[open] [aria-label="Local branches"] [aria-current="true"]');
-    const content = row?.closest('.astryx-layout-content');
+    const content = row?.closest('[data-git-popup-body]');
     if (!row || !content) return false;
     const bounds = row.getBoundingClientRect();
     const viewport = content.getBoundingClientRect();
     return bounds.top >= viewport.top - 1 && bounds.bottom <= viewport.bottom + 1;
   });
-  assert(await branches.locator('.astryx-layout-footer').getByText('force delete', { exact: true }).isVisible());
+  assert(await branches.locator('footer').getByText('force delete', { exact: true }).isVisible());
   await page.keyboard.press('q');
   await branches.waitFor({ state: 'hidden' });
   console.log('PASS pull branch picker, empty remote view, create/checkout and long-list scrolling');

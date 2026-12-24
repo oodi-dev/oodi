@@ -1,5 +1,6 @@
+import { Text } from '@/ui/Text';
 import { useMemo, useState } from 'react';
-import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
+import { ScrollArea } from '@/ui/ScrollArea';
 import { useFileStore } from '@/state/fileStore';
 import { CodePreview } from './previews/CodePreview';
 import { MarkdownPreview } from './previews/MarkdownPreview';
@@ -137,9 +138,9 @@ interface FilePreviewProps {
 /** What Open does with a file only the server can show. */
 export function ServerOpenNote() {
   return (
-    <span className="btm-sans mt-2 block text-secondary">
+    <Text sans color="secondary" className="mt-2 block">
       <b>Open on server</b> uses the default app on the machine running oodi, not on this device.
-    </span>
+    </Text>
   );
 }
 
@@ -225,17 +226,17 @@ export function FilePreview({ fileSend, isListShown, opensOnServer }: FilePrevie
   }
 
   return (
-    <ScrollableArea
+    <ScrollArea
       label="File preview"
       axis={
         previewType === 'markdown' && searchMode !== 'content'
-          ? 'block'
+          ? 'y'
           : wrapLines && (previewType === 'code' || searchMode === 'content')
-            ? 'block'
+            ? 'y'
             : 'both'
       }
       data-preview-viewport
-      className="flex-1 overflow-auto"
+      className="flex-1"
     >
       <div className="p-4">
         {searchMode === 'content' ? (
@@ -247,15 +248,19 @@ export function FilePreview({ fileSend, isListShown, opensOnServer }: FilePrevie
             {previewType === 'json' && <JsonPreview />}
             {previewType === 'csv' && <CsvPreview />}
             {previewType === 'unknown' && (
-              <pre className="leading-relaxed whitespace-pre-wrap break-all text-primary text-sm">
+              <Text as="pre" variant="supporting" color="primary" className="whitespace-pre-wrap break-all">
                 {fileContent.content}
-                {fileContent.truncated && <span className="text-secondary">{'\n\n'}[truncated]</span>}
-              </pre>
+                {fileContent.truncated && (
+                  <Text variant="inherit" color="secondary">
+                    {'\n\n'}[truncated]
+                  </Text>
+                )}
+              </Text>
             )}
           </>
         )}
       </div>
-    </ScrollableArea>
+    </ScrollArea>
   );
 }
 

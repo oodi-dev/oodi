@@ -173,6 +173,14 @@ try {
       }
     });
   }
+  await step('diff signs and lines on every surface', async () => {
+    await show('Diff');
+    for (const mode of ['dark', 'light']) {
+      await scheme.selectOption(`kauz-${mode}`);
+      await preview.locator(`html[data-theme="${mode}"]`).waitFor();
+      await checkContrast(body, `kauz-${mode} diff`);
+    }
+  });
   await step('only switching entries resets preview scroll', async () => {
     await entry.selectOption('Colors');
     await main.getByRole('heading', { name: 'Colors', exact: true }).waitFor();

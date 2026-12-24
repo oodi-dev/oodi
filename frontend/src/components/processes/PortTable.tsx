@@ -1,10 +1,9 @@
 import { Fragment, useLayoutEffect, useRef } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
-import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
-import { Table, TableHeader, TableBody, TableRow, TableHeaderCell, TableCell } from '@astryxdesign/core/Table';
+import { IconButton } from '@/ui/Button';
+import { Text } from '@/ui/Text';
+import { ScrollArea } from '@/ui/ScrollArea';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/ui/Table';
 import { useProcessStore } from '@/state/processStore';
 import {
   isPortSortDescending,
@@ -13,15 +12,9 @@ import {
   type PortRow,
   type PortSortMode,
 } from '@/lib/portRows';
-import { clsx } from 'clsx';
+
 import { Placeholder } from '../files/Placeholder';
 import type { RowScroll } from '@/hooks/useSelectedRowInView';
-
-// Short columns take their content's width; ADDRESS and PROCESS share the
-// rest and truncate, down to a minimum below which the table scrolls. Only
-// these cells keep to one line: an expanded row's sockets still wrap.
-const FIT = 'w-px max-w-none whitespace-nowrap';
-const FLEX = 'min-w-24 whitespace-nowrap';
 
 const COLUMNS: Array<{ label: string; mode: PortSortMode; fit?: boolean }> = [
   { label: 'PORT', mode: 'port', fit: true },
@@ -77,32 +70,28 @@ export function PortTable({
   if (!rows.length) return <Placeholder>No ports</Placeholder>;
 
   return (
-    <VStack className="min-h-0 flex-1 overflow-hidden">
-      <ScrollableArea
-        ref={viewportRef}
-        label="Port list"
-        axis="both"
-        data-port-list
-        // Astryx's table wrapper clips; let the scroll area scroll instead.
-        className="min-h-0 flex-1 overflow-auto [&_.astryx-table-scroll-wrapper]:overflow-visible"
-      >
-        <Table density="compact" dividers="none" className="min-w-full">
-          <TableHeader className="sticky top-0 z-10 bg-surface">
+    <div className="flex flex-col min-h-0 flex-1 overflow-hidden">
+      <ScrollArea ref={viewportRef} label="Port list" axis="both" data-port-list className="min-h-0 flex-1">
+        <Table aria-label="Ports">
+          <TableHeader sticky>
             <TableRow>
               {COLUMNS.map(({ label, mode, fit }) => (
-                <TableHeaderCell key={mode} className={clsx('font-normal', fit ? FIT : FLEX)}>
-                  <button
-                    type="button"
-                    aria-label={`Sort by ${PORT_SORT_LABELS[mode]}`}
-                    aria-pressed={sortMode === mode}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => sortBy(mode)}
-                    className={clsx('cursor-pointer text-left hover:text-primary', sortMode === mode && 'text-primary')}
-                  >
-                    {label}
-                    {sortMode === mode && (isPortSortDescending(mode, sortReversed) ? ' ▼' : ' ▲')}
-                  </button>
-                </TableHeaderCell>
+                <TableHead
+                  key={mode}
+                  column={fit ? 'fit' : 'truncate'}
+                  onMouseDown={(event) => event.preventDefault()}
+                  sortLabel={`Sort by ${PORT_SORT_LABELS[mode]}`}
+                  onSort={() => sortBy(mode)}
+                  sorted={
+                    sortMode === mode
+                      ? isPortSortDescending(mode, sortReversed)
+                        ? 'descending'
+                        : 'ascending'
+                      : undefined
+                  }
+                >
+                  {label}
+                </TableHead>
               ))}
             </TableRow>
           </TableHeader>
@@ -111,24 +100,16 @@ export function PortTable({
               <Fragment key={key}>
                 <TableRow
                   data-port-focused={key === focusedPort}
-                  aria-selected={key === focusedPort}
+                  selected={key === focusedPort && (panelActive || 'inactive')}
                   aria-expanded={expandedPorts.has(key)}
                   onDoubleClick={() => togglePortExpanded(key)}
                   onClick={() => {
                     setFocusedPort(key, port.pid);
                     onDetails?.();
                   }}
-                  className={clsx(
-                    'cursor-pointer',
-                    key !== focusedPort
-                      ? 'hover:bg-overlay-hover'
-                      : panelActive
-                        ? 'bg-accent-bg text-on-accent'
-                        : 'bg-overlay-hover',
-                  )}
                 >
-                  <TableCell className={FIT}>
-                    <HStack gap={1} vAlign="center">
+                  <TableCell column="fit">
+                    <div className="flex gap-1 items-center">
                       <IconButton
                         label={`${expandedPorts.has(key) ? 'Hide' : 'Show'} connections for port ${port.local_port}, PID ${port.pid ?? 'unavailable'}`}
                         tooltip="Show individual sockets and remote endpoints"
@@ -144,46 +125,42 @@ export function PortTable({
                           togglePortExpanded(key);
                         }}
                       />
-                      <Text type="inherit" color="inherit" className="font-mono">
+                      <Text variant="inherit" color="inherit" mono>
                         {port.local_port}
                       </Text>
-                    </HStack>
+                    </div>
                   </TableCell>
-                  <TableCell className={FIT}>{port.protocol}</TableCell>
-                  <TableCell className={FLEX}>
+                  <TableCell column="fit">{port.protocol}</TableCell>
+                  <TableCell column="truncate">
                     {/* A group's addresses, one per line. */}
-                    <VStack>
+                    <div className="flex flex-col">
                       {port.local_address.split(', ').map((address) => (
-                        <Text key={address} type="inherit" color="inherit" maxLines={1}>
+                        <Text key={address} variant="inherit" color="inherit" lines={1}>
                           {address}
                         </Text>
                       ))}
-                    </VStack>
+                    </div>
                   </TableCell>
-                  <TableCell className={FIT}>{port.state}</TableCell>
-                  <TableCell className={FIT}>{port.pid ?? '—'}</TableCell>
-                  <TableCell className={FLEX}>
-                    <Text type="inherit" color="inherit" maxLines={1}>
+                  <TableCell column="fit">{port.state}</TableCell>
+                  <TableCell column="fit">{port.pid ?? '—'}</TableCell>
+                  <TableCell column="truncate">
+                    <Text variant="inherit" color="inherit" lines={1}>
                       {process?.name || (port.pid === null ? 'Unknown owner' : 'Process unavailable')}
                     </Text>
                   </TableCell>
-                  <TableCell className={FIT}>{connectionCount}</TableCell>
+                  <TableCell column="fit">{connectionCount}</TableCell>
                 </TableRow>
                 {expandedPorts.has(key) && (
                   <TableRow>
                     <TableCell colSpan={7}>
-                      <VStack gap={2} className="border-y border-border bg-surface px-3 py-2">
-                        <Table
-                          density="compact"
-                          dividers="none"
-                          aria-label={`Connections for port ${port.local_port}, PID ${port.pid ?? 'unavailable'}`}
-                        >
+                      <div className="flex flex-col gap-2 px-3 py-2">
+                        <Table aria-label={`Connections for port ${port.local_port}, PID ${port.pid ?? 'unavailable'}`}>
                           <TableHeader>
                             <TableRow>
-                              <TableHeaderCell>PROTOCOL</TableHeaderCell>
-                              <TableHeaderCell>LOCAL ADDRESS</TableHeaderCell>
-                              <TableHeaderCell>STATE</TableHeaderCell>
-                              <TableHeaderCell>REMOTE ADDRESS</TableHeaderCell>
+                              <TableHead>PROTOCOL</TableHead>
+                              <TableHead>LOCAL ADDRESS</TableHead>
+                              <TableHead>STATE</TableHead>
+                              <TableHead>REMOTE ADDRESS</TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>
@@ -200,7 +177,7 @@ export function PortTable({
                             ))}
                           </TableBody>
                         </Table>
-                      </VStack>
+                      </div>
                     </TableCell>
                   </TableRow>
                 )}
@@ -208,7 +185,7 @@ export function PortTable({
             ))}
           </TableBody>
         </Table>
-      </ScrollableArea>
-    </VStack>
+      </ScrollArea>
+    </div>
   );
 }

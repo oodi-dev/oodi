@@ -122,19 +122,18 @@ try {
             marks.push({ kind: 'count', ...fore(count) });
           }
           const bar = row.querySelector('[data-git-change-bar]');
-          const segment = bar?.firstElementChild;
-          if (bar && segment) {
-            const rgb = paint([
-              ...background,
-              getComputedStyle(bar).backgroundColor,
-              getComputedStyle(segment).backgroundColor,
-            ]);
-            marks.push({ kind: 'bar', color: `rgb(${rgb.join(', ')})`, contrast: ratio(rgb, back) });
+          if (bar) {
+            for (const segment of bar.children) {
+              const style = getComputedStyle(segment);
+              const ink = style.borderTopWidth === '0px' ? style.backgroundColor : style.borderTopColor;
+              const rgb = paint([...background, getComputedStyle(bar).backgroundColor, ink]);
+              marks.push({ kind: 'bar', color: `rgb(${rgb.join(', ')})`, contrast: ratio(rgb, back) });
+            }
           }
           const label = row.querySelector('.truncate, .flex-1')!;
           return {
             index: Number(row.dataset.gitIndex),
-            selected: row.classList.contains('bg-accent-bg'),
+            selected: row.ariaCurrent === 'true',
             text: fore(label).contrast,
             folder: [...row.querySelectorAll('span')]
               .filter((el) => el.textContent === 'src/')
@@ -154,7 +153,7 @@ try {
           const background = [...layers(row), getComputedStyle(graph).backgroundColor];
           const circles = graph.querySelectorAll(`g:nth-of-type(${index + 1}) > circle`);
           return {
-            selected: row.classList.contains('bg-accent-bg'),
+            selected: row.ariaCurrent === 'true',
             labels,
             icon: fore(row.querySelector('svg')!),
             circles: [...circles].map((circle) => fore(circle, background)),
@@ -162,14 +161,14 @@ try {
           };
         });
         // Signs and text of added and removed lines, with the row's tint.
-        const diff = [...document.querySelectorAll<HTMLElement>('[class*="-vivid/15"]')].map((row) =>
+        const diff = [...document.querySelectorAll<HTMLElement>('[data-diff-change]')].map((row) =>
           [...row.children].map((el) => ({ text: el.textContent!, ...fore(el) })),
         );
         return { status, history, diff };
       });
     const rows = async () => (await measure()).status;
     const waitForDiff = async () => {
-      await page.locator('[class*="-vivid/15"]').first().waitFor();
+      await page.locator('[data-diff-change]').first().waitFor();
       return (await measure()).diff;
     };
     const focused = () =>

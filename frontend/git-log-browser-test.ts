@@ -255,7 +255,7 @@ try {
   await summary.getByRole('status').filter({ hasText: '3 files changed' }).waitFor();
   await page.keyboard.press('/');
   await checkRapidFilter(page, 'Emp', 'commits');
-  assert.match(await page.locator('[data-git-log-index].bg-accent-bg').innerText(), /Empty/);
+  assert.match(await page.locator('[data-git-log-index][aria-current="true"]').innerText(), /Empty/);
   await page.keyboard.press('Escape');
   const requests = sentFrames.length;
   await checkFilterCommits(page, 'Emp', 'y');
@@ -263,7 +263,7 @@ try {
     !sentFrames.slice(requests).some((frame) => /"type":"(list_tree|read_file)"/.test(frame)),
     'a Git filter reloaded the preview of the file list behind it',
   );
-  assert.match(await page.locator('[data-git-log-index].bg-accent-bg').innerText(), /Empty/);
+  assert.match(await page.locator('[data-git-log-index][aria-current="true"]').innerText(), /Empty/);
   await page.keyboard.press('/');
   await page.keyboard.type('Empty');
   await summary.getByRole('status').filter({ hasText: '0 files changed, 0 insertions(+), 0 deletions(−)' }).waitFor();

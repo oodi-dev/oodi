@@ -1,12 +1,8 @@
+import { TextInput, TextArea } from '@/ui/Field';
 import { useEffect, useRef, useState } from 'react';
-import { Button } from '@astryxdesign/core/Button';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { dialogSize } from '../../lib/dialogSize';
-import { FormLayout } from '@astryxdesign/core/FormLayout';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { TextArea } from '@astryxdesign/core/TextArea';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Layout, LayoutContent, LayoutFooter, HStack } from '@astryxdesign/core/Layout';
+import { Button } from '@/ui/Button';
+import { Dialog } from '@/ui/Dialog';
+import { Banner } from '@/ui/Banner';
 
 interface GitCommitModalProps {
   open: boolean;
@@ -38,7 +34,6 @@ export function GitCommitModal({ open, onOpenChange, onCommit }: GitCommitModalP
     setAttempted(false);
     setCommitting(false);
     setError(null);
-    window.requestAnimationFrame(() => subjectRef.current?.focus());
   }, [open]);
 
   const commit = async () => {
@@ -67,10 +62,21 @@ export function GitCommitModal({ open, onOpenChange, onCommit }: GitCommitModalP
 
   return (
     <Dialog
-      isOpen={open}
-      onOpenChange={handleOpenChange}
-      purpose="form"
-      {...dialogSize('S')}
+      open={open}
+      onClose={() => handleOpenChange(false)}
+      closedBy="closerequest"
+      size="S"
+      title="Commit staged changes"
+      footer={
+        <>
+          <Button onClick={() => handleOpenChange(false)} disabled={committing}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={() => void commit()} loading={committing} disabled={!subject.trim()}>
+            Commit
+          </Button>
+        </>
+      }
       onMouseDown={(event) => event.stopPropagation()}
       onKeyDownCapture={(event) => {
         if (event.key === 'Enter' && event.ctrlKey && !event.nativeEvent.isComposing && !committing) {
@@ -79,61 +85,32 @@ export function GitCommitModal({ open, onOpenChange, onCommit }: GitCommitModalP
         }
       }}
     >
-      <Layout
-        header={<DialogHeader title="Commit staged changes" onOpenChange={handleOpenChange} />}
-        content={
-          <LayoutContent padding={4}>
-            <FormLayout>
-              <TextInput
-                ref={subjectRef}
-                label="Subject"
-                value={subject}
-                onChange={setSubject}
-                hasAutoFocus
-                isRequired
-                isDisabled={committing}
-                status={
-                  subjectInvalid
-                    ? { type: 'error', message: 'Subject is required.' }
-                    : subject.length > 50
-                      ? {
-                          type: 'warning',
-                          message: `Subject is ${subject.length} characters; keep it within 50 when possible.`,
-                        }
-                      : undefined
-                }
-              />
-              <TextArea
-                label="Body"
-                value={body}
-                onChange={setBody}
-                rows={8}
-                isDisabled={committing}
-                status={
-                  longLines.length
-                    ? { type: 'warning', message: `${longLines.length} body lines exceed 72 columns.` }
-                    : undefined
-                }
-              />
-              {error && <Banner status="error" title={error} />}
-            </FormLayout>
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter hasDivider>
-            <HStack gap={2} hAlign="end">
-              <Button label="Cancel" onClick={() => handleOpenChange(false)} isDisabled={committing} />
-              <Button
-                label="Commit"
-                variant="primary"
-                onClick={() => void commit()}
-                isLoading={committing}
-                isDisabled={!subject.trim()}
-              />
-            </HStack>
-          </LayoutFooter>
-        }
-      />
+      <div className="flex flex-col gap-3">
+        <TextInput
+          ref={subjectRef}
+          label="Subject"
+          value={subject}
+          onChange={setSubject}
+          autoFocus
+          required
+          disabled={committing}
+          error={subjectInvalid ? 'Subject is required.' : undefined}
+          warning={
+            subject.length > 50
+              ? `Subject is ${subject.length} characters; keep it within 50 when possible.`
+              : undefined
+          }
+        />
+        <TextArea
+          label="Body"
+          value={body}
+          onChange={setBody}
+          rows={8}
+          disabled={committing}
+          warning={longLines.length ? `${longLines.length} body lines exceed 72 columns.` : undefined}
+        />
+        {error && <Banner role="alert" status="error" title={error} />}
+      </div>
     </Dialog>
   );
 }

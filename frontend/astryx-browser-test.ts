@@ -1543,10 +1543,10 @@ try {
     { id: pane, path: repo },
   );
   const clicked = page.locator('[data-index]', { hasText: 'zz-clicked.txt' });
-  assert.doesNotMatch((await clicked.getAttribute('class')) ?? '', /\bbg-accent-bg\b/);
+  assert.equal(await clicked.getAttribute('aria-current'), null);
   await clicked.click();
   await page.getByText('clicked', { exact: true }).waitFor();
-  assert.match((await clicked.getAttribute('class')) ?? '', /\bbg-accent-bg\b/);
+  assert.equal(await clicked.getAttribute('aria-current'), 'true');
   // A selection ends with the browser.
   await page.keyboard.press(' ');
   await page.getByText('1 selected', { exact: true }).waitFor();

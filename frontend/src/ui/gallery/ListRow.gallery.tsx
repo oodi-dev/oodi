@@ -102,7 +102,7 @@ export default function ListRows() {
           />
         ))}
       </List>
-      <List aria-label="Access tokens" divided>
+      <List aria-label="Access tokens" divided mono>
         {['Laptop', 'Backup script'].map((name) => (
           <ListRow
             key={name}

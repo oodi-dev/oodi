@@ -1,6 +1,7 @@
+import { Text } from '@/ui/Text';
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useFileStore } from '@/state/fileStore';
-import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
+import { ScrollArea } from '@/ui/ScrollArea';
 import { Placeholder } from '../Placeholder';
 import { chunkDiffs, DiffRows } from '../DiffRows';
 
@@ -29,15 +30,19 @@ export function DiffPreview({ note }: { note?: ReactNode }) {
   }
 
   return (
-    <ScrollableArea ref={viewportRef} label="Diff" axis="block" data-preview-viewport className="h-full overflow-auto">
-      <div className="px-3 py-2 leading-5">
-        <div className="mb-2 text-secondary">
+    <ScrollArea ref={viewportRef} label="Diff" axis="y" data-preview-viewport className="h-full">
+      <div className="px-3 py-2">
+        <Text as="div" color="secondary" className="mb-2">
           {gitDiff.old_path ? `${gitDiff.old_path} → ${gitDiff.path}` : gitDiff.path}
-        </div>
+        </Text>
         {/* A new file starts over, so it draws only what it needs. */}
         <DiffRows key={gitDiff.path} chunks={chunks} />
-        {gitDiff.truncated && <div className="mt-4 text-secondary">Diff truncated: too large to show in full</div>}
+        {gitDiff.truncated && (
+          <Text as="div" color="secondary" className="mt-4">
+            Diff truncated: too large to show in full
+          </Text>
+        )}
       </div>
-    </ScrollableArea>
+    </ScrollArea>
   );
 }

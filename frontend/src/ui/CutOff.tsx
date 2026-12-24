@@ -11,7 +11,7 @@ export const isText = (children: ReactNode) => {
 };
 
 export interface CutOffProps extends ComponentProps<'span'> {
-  as?: 'span' | 'p' | 'div';
+  as?: 'span' | 'p' | 'div' | 'bdi' | 'pre';
 }
 
 /** Text that `truncate` or `line-clamp-*` may cut off. Hovering it then shows it in full. */

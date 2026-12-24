@@ -1,12 +1,11 @@
+import { ViewerPanel } from '@/ui/Viewer';
 import { useEffect, useState } from 'react';
 import { Folder, File, GitBranch } from 'lucide-react';
-import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
+import { ScrollArea } from '@/ui/ScrollArea';
 import type { FileStatus, GitStatusResult, ServerFileMessage, TreeNode } from '@/protocol/file-messages';
 import { cleanStatus } from '@/lib/gitStatus';
 import { Placeholder } from '../Placeholder';
-import { HStack } from '@astryxdesign/core/Layout';
-import { Icon } from '@astryxdesign/core/Icon';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/ui/Text';
 
 interface DirectoryPreviewProps {
   tree: TreeNode;
@@ -48,17 +47,17 @@ export function DirectoryPreview({ tree, path, fileSend }: DirectoryPreviewProps
 
   return (
     <div className="flex flex-1 min-h-0">
-      <ScrollableArea label="Directory" axis="both" data-preview-viewport className="min-w-0 flex-1 overflow-auto">
+      <ScrollArea label="Directory" axis="both" data-preview-viewport className="min-w-0 flex-1">
         <div className="p-4">
           {tree.children?.length ? (
             tree.children.map((child) => <TreeNodeRow key={child.name} node={child} depth={0} />)
           ) : (
-            <span className="text-secondary">
+            <Text as="span" variant="inherit" color="secondary">
               {tree.truncated ? 'No visible entries. Open the folder to check for dotfiles.' : 'Empty directory'}
-            </span>
+            </Text>
           )}
         </div>
-      </ScrollableArea>
+      </ScrollArea>
       {(gitStatusLoading || gitStatus) && (
         <GitStatusPreview path={path ?? tree.name} status={gitStatus} loading={gitStatusLoading} />
       )}
@@ -69,13 +68,19 @@ export function DirectoryPreview({ tree, path, fileSend }: DirectoryPreviewProps
 function TreeNodeRow({ node, depth }: { node: TreeNode; depth: number }) {
   return (
     <div>
-      <div className="flex items-center gap-2 py-px leading-tight" style={{ paddingLeft: `${depth * 16}px` }}>
+      <div className="flex items-center gap-2 py-px" style={{ paddingLeft: `${depth * 16}px` }}>
         {node.is_dir ? (
-          <Folder className="size-3.5 text-blue-vivid shrink-0" />
+          <Text variant="inherit" color="blue" className="shrink-0">
+            <Folder className="size-3.5" />
+          </Text>
         ) : (
-          <File className="size-3.5 text-secondary shrink-0" />
+          <Text variant="inherit" color="secondary" className="shrink-0">
+            <File className="size-3.5" />
+          </Text>
         )}
-        <span className={node.is_dir ? 'text-blue-vivid' : 'text-primary'}>{node.name}</span>
+        <Text variant="inherit" color={node.is_dir ? 'blue' : 'primary'}>
+          {node.name}
+        </Text>
       </div>
       {node.children?.map((child) => (
         <TreeNodeRow key={child.name} node={child} depth={depth + 1} />
@@ -102,33 +107,42 @@ function GitStatusPreview({
   loading: boolean;
 }) {
   return (
-    <div className="flex min-w-0 flex-1 flex-col border-l border-border">
-      <HStack gap={2} vAlign="center" className="min-w-0 flex-none border-b border-border px-3 py-1.5">
-        <Icon icon={GitBranch} size="sm" color="secondary" />
-        <Text maxLines={1} className="min-w-0">
+    <ViewerPanel edge="start" className="flex min-w-0 flex-1 flex-col">
+      <ViewerPanel className="flex gap-2 items-center min-w-0 flex-none px-3 py-1.5" edge="bottom">
+        <Text variant="inherit" color="secondary">
+          <GitBranch aria-hidden className="size-4" />
+        </Text>
+        <Text lines={1} className="min-w-0">
           {loading ? 'Git status' : (status?.head.branch ?? (status?.head.commit_sha ? 'detached' : 'No commits yet'))}
         </Text>
-      </HStack>
+      </ViewerPanel>
       {loading ? (
         <Placeholder isLoading>Checking git status…</Placeholder>
       ) : status ? (
-        <ScrollableArea label="Directory" axis="both" data-preview-viewport className="min-h-0 flex-1 overflow-auto">
-          <div className="flex flex-col gap-3 p-3 leading-tight">
+        <ScrollArea label="Directory" axis="both" data-preview-viewport className="min-h-0 flex-1">
+          <div className="flex flex-col gap-3 p-3">
             {status.head.branch && (
-              <div className="text-secondary">
-                On branch <span className="text-primary">{status.head.branch}</span>
-              </div>
+              <Text as="div" variant="inherit" color="secondary">
+                On branch{' '}
+                <Text as="span" variant="inherit" color="primary">
+                  {status.head.branch}
+                </Text>
+              </Text>
             )}
             <GitSyncSummary status={status} />
             <GitStatusSection title="Changes to be committed" entries={status.staged} />
             <GitStatusSection title="Changes not staged for commit" entries={status.unstaged} />
             {status.untracked.length > 0 && (
               <div>
-                <div className="mb-1 text-secondary">Untracked files</div>
+                <Text as="div" variant="inherit" color="secondary" className="mb-1">
+                  Untracked files
+                </Text>
                 <div className="flex flex-col gap-px">
                   {status.untracked.map((path) => (
                     <div key={path} className="flex gap-2">
-                      <span className="shrink-0 text-secondary">?</span>
+                      <Text as="span" variant="inherit" color="secondary" className="shrink-0">
+                        ?
+                      </Text>
                       <span className="truncate">{path}</span>
                     </div>
                   ))}
@@ -136,12 +150,14 @@ function GitStatusPreview({
               </div>
             )}
             {status.staged.length === 0 && status.unstaged.length === 0 && status.untracked.length === 0 && (
-              <div className="text-secondary [overflow-wrap:anywhere]">{cleanStatus(status, path)}</div>
+              <Text as="div" variant="inherit" color="secondary" className="wrap-anywhere">
+                {cleanStatus(status, path)}
+              </Text>
             )}
           </div>
-        </ScrollableArea>
+        </ScrollArea>
       ) : null}
-    </div>
+    </ViewerPanel>
   );
 }
 
@@ -150,25 +166,40 @@ function GitSyncSummary({ status }: { status: GitStatusResult }) {
 
   if (status.head.ahead > 0 && status.head.behind > 0) {
     return (
-      <div className="text-secondary">
-        Your branch has <span className="text-green-vivid">↑{status.head.ahead}</span> and{' '}
-        <span className="text-yellow-vivid">↓{status.head.behind}</span> commits compared with its upstream.
-      </div>
+      <Text as="div" variant="inherit" color="secondary">
+        Your branch has{' '}
+        <Text as="span" variant="inherit" color="green">
+          ↑{status.head.ahead}
+        </Text>{' '}
+        and{' '}
+        <Text as="span" variant="inherit" color="yellow">
+          ↓{status.head.behind}
+        </Text>{' '}
+        commits compared with its upstream.
+      </Text>
     );
   }
 
   if (status.head.ahead > 0) {
     return (
-      <div className="text-secondary">
-        Your branch is <span className="text-green-vivid">↑{status.head.ahead}</span> commits ahead of its upstream.
-      </div>
+      <Text as="div" variant="inherit" color="secondary">
+        Your branch is{' '}
+        <Text as="span" variant="inherit" color="green">
+          ↑{status.head.ahead}
+        </Text>{' '}
+        commits ahead of its upstream.
+      </Text>
     );
   }
 
   return (
-    <div className="text-secondary">
-      Your branch is <span className="text-yellow-vivid">↓{status.head.behind}</span> commits behind its upstream.
-    </div>
+    <Text as="div" variant="inherit" color="secondary">
+      Your branch is{' '}
+      <Text as="span" variant="inherit" color="yellow">
+        ↓{status.head.behind}
+      </Text>{' '}
+      commits behind its upstream.
+    </Text>
   );
 }
 
@@ -177,11 +208,15 @@ function GitStatusSection({ title, entries }: { title: string; entries: GitStatu
 
   return (
     <div>
-      <div className="mb-1 text-secondary">{title}</div>
+      <Text as="div" variant="inherit" color="secondary" className="mb-1">
+        {title}
+      </Text>
       <div className="flex flex-col gap-px">
         {entries.map((entry) => (
           <div key={`${entry.path}:${entry.status}`} className="flex gap-2">
-            <span className="shrink-0 text-secondary">{STATUS_SYMBOLS[entry.status]}</span>
+            <Text as="span" variant="inherit" color="secondary" className="shrink-0">
+              {STATUS_SYMBOLS[entry.status]}
+            </Text>
             <span className="truncate">{entry.path}</span>
           </div>
         ))}

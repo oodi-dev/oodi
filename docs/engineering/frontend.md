@@ -401,6 +401,11 @@ between them. Check `:modal` and watch for unexpected `close` events:
 
 ## Files and Git filters
 
+Files, Git, and Processes share a flush `Dialog` in `SessionPane`.
+Their `ViewerPanel` owns shortcuts while focus is inside it. Switching lists
+can remove a focused `ScrollArea`. Return focus to the viewer in that case
+so the next key, such as `m` in Git history, still works.
+
 Read filter activation, query and selection from the file store on each
 keydown. A filter can open, change and receive Enter before the next
 render. Resolve actions against the rows for that query. A focused touch
@@ -490,6 +495,13 @@ Pause and end notices sit above the transcript with their resume actions.
 `chat-browser-test.ts` checks the labels before focus in a three-pane split.
 
 ## Process viewer
+
+Process rows use the same keyboard cursor as Files. Ports and pane usage use
+`Table` with active and inactive selections. The port sort buttons keep their
+full action names and the sorted heading exposes `aria-sort`. The three grid
+templates in `ProcessTree` are exceptions in `lint-ui.ts`. They match the
+header and rows to the measured list width and use character widths for
+percentages at larger terminal font sizes.
 
 `prefix + t` opens it (`ProcessOverlay.tsx`) over `/ws/processes`, which sends a
 snapshot of all processes each second while open, with sockets in every third,

@@ -1,7 +1,6 @@
+import { ViewerPanel } from '@/ui/Viewer';
 import { GitBranch } from 'lucide-react';
-import { HStack } from '@astryxdesign/core/Layout';
-import { Icon } from '@astryxdesign/core/Icon';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/ui/Text';
 import { useFileStore } from '@/state/fileStore';
 
 export function GitModeHeader() {
@@ -10,21 +9,23 @@ export function GitModeHeader() {
   const { head } = gitStatus;
 
   return (
-    <HStack gap={2} vAlign="center" className="min-w-0 flex-none border-b border-border px-2 py-1.5">
-      <Icon icon={GitBranch} size="sm" color="secondary" />
-      <Text weight="medium" textWrap="nowrap" className="flex-none">
+    <ViewerPanel className="flex gap-2 items-center min-w-0 flex-none px-2 py-1.5" edge="bottom">
+      <Text variant="inherit" color="secondary">
+        <GitBranch aria-hidden className="size-4" />
+      </Text>
+      <Text weight="medium" className="flex-none">
         {head.branch ?? (head.commit_sha ? 'detached' : 'No commits yet')}
       </Text>
       {head.commit_sha && (
-        <Text type="code" size="sm" color="secondary">
+        <Text mono variant="supporting">
           {head.commit_sha.slice(0, 7)}
         </Text>
       )}
       {head.commit_message && (
-        <Text size="sm" color="secondary" maxLines={1} className="min-w-0">
+        <Text variant="supporting" lines={1} className="min-w-0">
           {head.commit_message}
         </Text>
       )}
-    </HStack>
+    </ViewerPanel>
   );
 }

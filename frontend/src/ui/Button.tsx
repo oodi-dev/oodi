@@ -18,6 +18,7 @@ const button = cva(
         secondary: 'bg-neutral text-primary',
         /** Toolbars and quiet actions. Filled while `aria-pressed`. */
         ghost: 'text-primary aria-pressed:bg-neutral',
+        inherit: 'text-inherit',
         destructive:
           'bg-error-muted text-on-error-muted not-aria-disabled:hover:veil-error-hover not-aria-disabled:active:veil-error-pressed',
         /** Over content, such as a terminal. */
