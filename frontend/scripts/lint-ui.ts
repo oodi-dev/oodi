@@ -17,7 +17,15 @@ import { __unstable__loadDesignSystem as loadDesignSystem } from 'tailwindcss';
  * Files and directories (ending in `/`) under `src/` that no longer use
  * Astryx. Add a screen when its migration lands.
  */
-export const MIGRATED: string[] = [];
+export const MIGRATED: string[] = [
+  'components/tasks/AddReviewDialog.tsx',
+  'components/tasks/DependencyPicker.tsx',
+  'components/tasks/NewDialog.tsx',
+  'components/tasks/NewEpicForm.tsx',
+  'components/tasks/NewTaskDialog.tsx',
+  'components/tasks/NewWorkspaceForm.tsx',
+  'components/tasks/newForm.tsx',
+];
 
 /** Allowed anyway: terminal and measured surfaces. `text` is what the check reports; say why. */
 export const EXCEPTIONS: { file: string; text: string; why: string }[] = [];

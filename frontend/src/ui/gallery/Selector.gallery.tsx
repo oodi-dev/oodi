@@ -1,6 +1,7 @@
 import { GitBranch } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '../Badge';
+import { Card } from '../Card';
 import { Selector, type SelectorOption } from '../Selector';
 import { Heading, Text } from '../Text';
 import { States } from './States';
@@ -60,10 +61,35 @@ export default function Selectors() {
           onChange={setBranch}
         />
       </div>
+      {/* On a dialog's fill, where a neutral one has the least contrast. */}
+      <Card elevation="md" className="px-3">
+        <States states={['rest', 'hover', 'focus', 'pressed']}>
+          {(state) => (
+            <Selector
+              label={`Known branches, ${state}`}
+              hideLabel
+              variant="button"
+              placeholder="Known branches"
+              options={BRANCHES}
+              value={null}
+              onChange={() => {}}
+            />
+          )}
+        </States>
+      </Card>
       <Heading level={3}>Required in a form</Heading>
       <form aria-label="Task" className="grid gap-4 sm:grid-cols-2">
         <Selector label="Profile" required options={BRANCHES} value={profile} onChange={setProfile} />
-        <Selector label="Unused profile" required disabled options={BRANCHES} value={null} onChange={() => {}} />
+        <Selector
+          label="Unused profile"
+          required
+          disabled
+          disabledReason="The draft has one"
+          description="For the next task"
+          options={BRANCHES}
+          value={null}
+          onChange={() => {}}
+        />
       </form>
       <States>
         {(state) => (

@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { command, focusName, hasFocus, launchBrowser, poll, pressKey, settled, step, watchNotifications } from './browser-test-utils';
+import { checkContrast, command, focusName, hasFocus, launchBrowser, poll, pressKey, setColorScheme, settled, step, watchNotifications } from './browser-test-utils';
 import type { EpicView, TaskView, Workspace } from './src/generated/protocol';
 import type { NewKind, NewRequest } from './src/lib/newItem';
 
@@ -223,7 +223,7 @@ try {
     await form('task').getByRole('radio', { name: 'Terminals' }).click();
     await choose(picker('task', 'Approval mode'), 'Ask');
     await choose(picker('task', 'Epic'), 'E1 Alpha');
-    await form('task').locator('[data-dependency-add] [aria-haspopup]').click();
+    await form('task').locator('[data-dependency-add] [role="combobox"]').click();
     await page.getByRole('option', { name: `T${upstream} Upstream` }).click();
     await choose(picker('task', `If T${upstream} is canceled`), 'start anyway');
     await form('task').getByRole('checkbox', { name: 'Plan first' }).click();
@@ -828,6 +828,202 @@ try {
     await own.close();
   });
 
+  await step('arrows move between the tabs, and Enter opens one', async () => {
+    await request({ kind: 'task' });
+    await tab('Task').focus();
+    await pressKey(page, 'ArrowLeft');
+    await focused(tab('Workspace'), 'the last tab');
+    assert(await form('task').isVisible(), 'moving shows no other form');
+    await pressKey(page, 'Enter');
+    await form('workspace').waitFor();
+    await dismiss();
+  });
+
+  await step('every form fits and reads in light and dark, on a desktop and a phone', async () => {
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const small = await phone.newPage();
+    await connect(small);
+    // The server follows the last tab whose scheme changed, so end on what a new tab has.
+    for (const [on, size] of [
+      [page, 'desktop'],
+      [small, 'phone'],
+    ] as const) {
+      await request({ kind: 'task' }, on);
+      await form('task', on).getByRole('checkbox', { name: 'Plan first' }).check();
+      await choose(picker('task', 'Approval mode', on), 'Bypass');
+      await tab('Epic', on).click();
+      await field('epic', 'Primary repository', on).fill(repo);
+      await form('epic', on).getByRole('checkbox', { name: 'Start a planner' }).check();
+      for (const scheme of ['dark', 'light'] as const) {
+        await setColorScheme(on, scheme);
+        for (const kind of ['task', 'epic', 'workspace'] as const) {
+          await tab(kind[0].toUpperCase() + kind.slice(1), on).click();
+          await form(kind, on).waitFor();
+          const what = `${kind}, ${size}, ${scheme}`;
+          await checkContrast(dialogOf(on), what);
+          const wide = await dialogOf(on).evaluate((el) =>
+            [el, ...el.querySelectorAll('*')]
+              .filter((part) => /auto|scroll|hidden/.test(getComputedStyle(part).overflowX) && part.checkVisibility())
+              .filter(
+                (part) => !part.matches('.truncate, .sr-only, input, textarea') && part.scrollWidth > part.clientWidth,
+              )
+              .map((part) => part.className),
+          );
+          assert.deepEqual(wide, [], `${what}: wider than the dialog`);
+        }
+      }
+      await tab('Epic', on).click();
+      await discard('epic', on);
+      await tab('Task', on).click();
+      await discard('task', on);
+      await dismiss(on);
+    }
+    await phone.close();
+  });
+
+  await step('a field keeps the focus as its options arrive', async () => {
+    const own = await context.newPage();
+    let answer!: () => void;
+    const asked = new Promise<void>((resolve) => (answer = resolve));
+    const models = Array.from({ length: 10 }, (_, i) => ({ id: `model-${i}`, label: `Model ${i}`, description: null, efforts: [] }));
+    await own.route('**/api/agent-models/*', async (route) => {
+      await asked;
+      await route.fulfill({ json: { models, default: null, error: null } });
+    });
+    await connect(own);
+    await request({ kind: 'task' }, own);
+    const model = picker('task', 'Model', own).first();
+    await own.waitForFunction((el) => el!.ariaBusy === 'true', await model.elementHandle());
+    await model.focus();
+    answer();
+    await poll(async () => (await model.getAttribute('aria-busy')) === null);
+    await settled(own);
+    await focused(model, 'the model');
+    // They work from there, and once left they get their search.
+    await pressKey(own, 'ArrowDown');
+    await own.getByRole('option', { name: 'Model 9' }).waitFor();
+    await pressKey(own, 'Escape');
+    await own.getByRole('option').first().waitFor({ state: 'hidden' });
+    await focused(model, 'the model after its menu');
+    await pressKey(own, 'Tab');
+    await pressKey(own, 'Shift+Tab');
+    await focused(model, 'the model again');
+    await pressKey(own, 'ArrowDown');
+    await own.getByRole('searchbox', { name: 'Search Model' }).waitFor();
+    await pressKey(own, 'Escape');
+    await own.close();
+  });
+
+  await step('a field that was left by a press outside its menu gets its search', async () => {
+    const own = await context.newPage();
+    const model = (i: number) => ({ id: `model-${i}`, label: `Model ${i}`, description: null, efforts: [] });
+    await own.route('**/api/agent-models/*', (route) => {
+      const count = route.request().url().endsWith('/claude') ? 3 : 12;
+      return route.fulfill({ json: { models: Array.from({ length: count }, (_, i) => model(i)), default: null, error: null } });
+    });
+    await connect(own);
+    await request({ kind: 'task' }, own);
+    // Earlier tasks may leave a planner's before it.
+    const models = form('task', own).locator('[data-task-form-stage="implement"]').getByRole('combobox', { name: 'Model' });
+    await choose(picker('task', 'Implementer agent', own), 'Claude Code');
+    await models.click();
+    await own.getByRole('option', { name: 'Model 2' }).waitFor();
+    assert.equal(await own.getByRole('searchbox', { name: 'Search Model' }).count(), 0, 'a short list has no search');
+    await field('task', 'Title', own).click();
+    await own.getByRole('option').first().waitFor({ state: 'hidden' });
+    await focused(field('task', 'Title', own), 'the title');
+    await choose(picker('task', 'Implementer agent', own), 'Codex');
+    await models.click();
+    await own.getByRole('searchbox', { name: 'Search Model' }).waitFor();
+    await pressKey(own, 'Escape');
+    await own.close();
+  });
+
+  await step('on phones, a tap near an edge stays with its control', async () => {
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const small = await phone.newPage();
+    await connect(small);
+    const long = 'A title that is much longer than the row it is in on a phone, so it is cut off';
+    const { id } = await post<{ id: number }>('tasks', {
+      title: long,
+      body: '',
+      repo: missing('long'),
+      implementer: { cli: 'claude', model: null, effort: null },
+      draft: true,
+    });
+    /** What taps 2px inside the top and bottom of each control of the form reach instead. */
+    const strays = (kind: NewKind) =>
+      form(kind, small).evaluate((form) => {
+        const controls = form.querySelectorAll<HTMLElement>(
+          'a, button, label:has(input), [role="combobox"], input:not([type]), input[type="text"], textarea',
+        );
+        const missed: string[] = [];
+        for (const control of controls) {
+          // Base UI's inputs for forms are hidden.
+          if (!control.checkVisibility() || control.ariaHidden === 'true') continue;
+          control.scrollIntoView({ block: 'center' });
+          const box = control.getBoundingClientRect();
+          const { left, top, bottom } = box;
+          // The visible part of a link that is cut off.
+          const right = Math.min(box.right, control.closest('.truncate')?.getBoundingClientRect().right ?? Infinity);
+          const reached = [top + 2, bottom - 2].flatMap((y) =>
+            [0.1, 0.3, 0.5, 0.7, 0.9].map((x) => document.elementFromPoint(left + (right - left) * x, y)!),
+          );
+          // An input's box takes its presses too.
+          const other = reached.find(
+            (hit) => !control.contains(hit) && !(control.matches('input, textarea') && hit.contains(control)),
+          );
+          if (other) missed.push(`${control.ariaLabel ?? (control.textContent || control.tagName)}: ${other.outerHTML.slice(0, 200)}`);
+        }
+        return missed;
+      });
+    await request({ kind: 'task' }, small);
+    await form('task', small).getByRole('checkbox', { name: 'Plan first' }).check();
+    await form('task', small).locator('[data-dependency-add] [role="combobox"]').click();
+    await small.getByRole('option', { name: long }).click();
+    await form('task', small).locator(`[data-task-dependency="${id}"]`).waitFor();
+    await settled(small);
+    assert.deepEqual(await strays('task'), []);
+    // A row's button is level with its field.
+    const middle = async (target: Locator) => {
+      const box = (await target.boundingBox())!;
+      return box.y + box.height / 2;
+    };
+    const remove = form('task', small).getByRole('button', { name: 'Remove stage 1' });
+    const apart = (await middle(remove)) - (await middle(picker('task', 'Fixes', small).first()));
+    assert(Math.abs(apart) <= 1, `the remove button is ${apart}px off`);
+    // Lines and buttons end where the form does.
+    const end = async (target: Locator) => {
+      const box = (await target.boundingBox())!;
+      return Math.round(box.x + box.width);
+    };
+    const edge = await end(picker('task', 'Merging', small));
+    assert.equal(await end(remove), edge, 'the stage fills its line');
+    assert.equal(await end(button('task', 'Create task', small)), edge, 'the buttons are at the end');
+    await discard('task', small);
+    await tab('Epic', small).click();
+    await field('epic', 'Primary repository', small).fill(repo);
+    const planner = form('epic', small).getByRole('checkbox', { name: 'Start a planner' });
+    const starts = form('epic', small).getByRole('checkbox', { name: 'Planner may start tasks' });
+    await planner.check();
+    await settled(small);
+    assert.deepEqual(await strays('epic'), []);
+    const label = (await form('epic', small).locator('label').filter({ hasText: 'Start a planner' }).boundingBox())!;
+    await small.touchscreen.tap(label.x + label.width / 2, label.y + label.height - 2);
+    await poll(async () => !(await planner.isChecked()), { message: 'the tap missed its checkbox' });
+    await planner.check();
+    assert(!(await starts.isChecked()), 'the planner may not start tasks');
+    await discard('epic', small);
+    // Disabled without a repository, it changes nothing.
+    assert(await planner.isDisabled());
+    await planner.click({ force: true });
+    assert(await button('epic', 'Discard', small).isDisabled(), 'the form is still untouched');
+    await field('epic', 'Primary repository', small).fill(repo);
+    assert(!(await planner.isChecked()), 'nor later');
+    await discard('epic', small);
+    await phone.close();
+  });
+
   await step('on phones, the choice, Discard, and its question fit and take taps', async () => {
     const phone = await browser.newContext({ viewport: { width: 320, height: 650 }, hasTouch: true, isMobile: true });
     const small = await phone.newPage();
@@ -841,7 +1037,7 @@ try {
           const { left, right, top, bottom, width, height } = el.getBoundingClientRect();
           return {
             fits: left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight,
-            whole: el.scrollWidth <= el.clientWidth,
+            whole: [el, ...el.querySelectorAll('*')].every((part) => part.scrollWidth <= part.clientWidth || part.matches('svg *')),
             top: el.contains(document.elementFromPoint(left + width / 2, top + height / 2)),
           };
         });
@@ -852,7 +1048,7 @@ try {
       await small.setViewportSize({ width, height: 650 });
       await settled(small);
       for (const [kind, first, second, choices, submit] of [
-        ['task', { epic: beta.id }, { epic: null, fromReport: { id: upstream, repo, base: 'main' } }, ['Keep as is', `Use T${upstream}`], ['Discard', 'Save as draft', 'Create task']],
+        ['task', { epic: beta.id }, { epic: null, fromReport: { id: upstream, repo, base: 'main' } }, ['Keep as is', `Use T${upstream}`], ['Save as profile', 'Discard', 'Save as draft', 'Create task']],
         ['epic', { repo: missing('first') }, { repo }, ['Keep repository', 'Switch repository'], ['Discard', 'Create epic']],
         ['workspace', { repo: missing('first') }, { repo }, ['Keep repository', 'Switch repository'], ['Discard', 'Create workspace']],
       ] as const) {

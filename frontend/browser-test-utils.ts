@@ -13,6 +13,7 @@ import {
 } from 'playwright';
 import { passLine } from './browser-test-output';
 import type { ProviderChange } from './test-sso-provider';
+import { contrastRatio } from './src/ui/color';
 
 /** The backend under test, for running its CLI or another server. */
 export function testBinary() {
@@ -286,23 +287,23 @@ export async function pickIn(page: Page, picker: Locator, option: string | RegEx
   await press('ArrowDown');
   const listbox = page.getByRole('listbox');
   await listbox.waitFor();
-  const target = listbox.getByRole('option', { name: option, exact: typeof option === 'string' });
-  const id = await target.getAttribute('id');
-  const ids = await listbox.getByRole('option').evaluateAll((options) => options.map((option) => option.id));
-  // The highlight: the focused field's active descendant (a search), else the list's.
+  const options = listbox.getByRole('option');
+  const target = await listbox.getByRole('option', { name: option, exact: typeof option === 'string' }).elementHandle();
+  const wanted = await options.evaluateAll((options, target) => options.indexOf(target as HTMLElement), target);
+  // The highlight: the focused option, or the active descendant of the focused field (a search) or the list.
   const highlighted = () =>
-    page.evaluate(
-      () =>
+    options.evaluateAll((options) => {
+      const id =
         document.activeElement?.getAttribute('aria-activedescendant') ??
-        document.querySelector('[role="listbox"][aria-activedescendant]')?.getAttribute('aria-activedescendant') ??
-        null,
-    );
-  for (let i = 0; i < ids.length; i++) {
-    const at = ids.indexOf((await highlighted()) ?? '');
-    if (at === ids.indexOf(id!)) break;
-    await press(at < ids.indexOf(id!) ? 'ArrowDown' : 'ArrowUp');
+        document.querySelector('[role="listbox"][aria-activedescendant]')?.getAttribute('aria-activedescendant');
+      return options.findIndex((option) => option === document.activeElement || (!!id && option.id === id));
+    });
+  for (let i = await options.count(); i > 0; i--) {
+    const at = await highlighted();
+    if (at === wanted) break;
+    await press(at < wanted ? 'ArrowDown' : 'ArrowUp');
   }
-  if ((await highlighted()) !== id) throw new Error(`the highlight never reached ${option}`);
+  if ((await highlighted()) !== wanted) throw new Error(`the highlight never reached ${option}`);
   await press(key === ' ' ? 'Space' : key);
   await listbox.waitFor({ state: 'hidden' });
 }
@@ -760,4 +761,76 @@ export async function fullRecentRows(page: Page) {
       return box.top >= top && box.bottom <= bottom && box.height >= 32;
     }).length;
   });
+}
+
+/**
+ * Checks each text in `root` against its fill, at 4.5:1. Composites two pixels side by
+ * side, one with ink and one without. The browser resolves CSS colors (including
+ * color-mix) into the canvas's sRGB space.
+ */
+export async function checkContrast(root: Locator, context: string) {
+  const samples = await root.evaluate(async (root) => {
+    // Popups fade in, from the frame after they open.
+    while (document.querySelector('[data-starting-style]')) await new Promise(requestAnimationFrame);
+    const fades = document.getAnimations().filter((animation) => animation instanceof CSSTransition);
+    await Promise.allSettled(fades.map(({ finished }) => finished));
+    const canvas = document.createElement('canvas');
+    canvas.width = 2;
+    canvas.height = 1;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    const paint = (color: string, width = 2) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, width, 1);
+    };
+    const samples = [];
+    for (const el of [root, ...root.querySelectorAll('*')]) {
+      if (!el.checkVisibility({ visibilityProperty: true }) || el.closest(':disabled, [aria-disabled="true"]'))
+        continue;
+      if (el.closest('label')?.control?.ariaDisabled === 'true') continue;
+      const field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+      if (el.matches('input:is([type=checkbox], [type=radio], [type=range], [type=color])')) continue;
+      const placeholder = field && el.matches(':placeholder-shown');
+      const text = placeholder
+        ? el.placeholder
+        : field || el instanceof HTMLSelectElement
+          ? el.value
+          : Array.from(el.childNodes)
+              .filter((n) => n.nodeType === Node.TEXT_NODE)
+              .map((n) => n.textContent)
+              .join('')
+              .trim();
+      if (!text) continue;
+      const ink = getComputedStyle(el, placeholder ? '::placeholder' : null);
+      ctx.clearRect(0, 0, 2, 1);
+      ctx.globalCompositeOperation = 'destination-over';
+      ctx.globalAlpha = placeholder ? Number(ink.opacity) : 1;
+      paint(ink.color, 1);
+      ctx.globalAlpha = 1;
+      for (let node: Element | null = el; node; node = node.parentElement) {
+        const css = getComputedStyle(node);
+        const veil = css.backgroundImage.match(/^linear-gradient\(([\w-]+\([^)]+\))/);
+        if (veil) paint(veil[1]);
+        paint(css.backgroundColor);
+        // Opacity applies to the whole subtree, including its own fill.
+        if (css.opacity !== '1') {
+          ctx.globalCompositeOperation = 'destination-in';
+          ctx.globalAlpha = Number(css.opacity);
+          paint('black');
+          ctx.globalAlpha = 1;
+          ctx.globalCompositeOperation = 'destination-over';
+        }
+      }
+      paint('white');
+      const pixels = ctx.getImageData(0, 0, 2, 1).data;
+      const hex = (start: number) =>
+        '#' + Array.from(pixels.slice(start, start + 3), (n) => n.toString(16).padStart(2, '0')).join('');
+      samples.push({ text, ink: hex(0), fill: hex(4) });
+    }
+    return samples;
+  });
+  assert(samples.length, context);
+  for (const { text, ink, fill } of samples) {
+    const ratio = contrastRatio(ink, fill);
+    assert(ratio >= 4.5, `${context} "${text}" ${ink} on ${fill}: ${ratio.toFixed(2)} < 4.5`);
+  }
 }

@@ -2,7 +2,7 @@ shadcn/ui — https://github.com/shadcn-ui/ui
 Revision: b37b8de86abf8da35698ac8a0249118959330ed6 (Base UI variants)
 Licensed under MIT; see LICENSE in this directory.
 
-Components in frontend/src/ui/ adapted from shadcn/ui's source: Button.tsx
-(button), Field.tsx (field, input, textarea), ListRow.tsx (item), Menu.tsx
-(dropdown-menu, context-menu), Popover.tsx (popover), Selector.tsx (select),
-and Tooltip.tsx (tooltip).
+Components in frontend/src/ui/ adapted from shadcn/ui's source: Banner.tsx
+(alert), Button.tsx (button), Checkbox.tsx (checkbox), Field.tsx (field, input,
+textarea), ListRow.tsx (item), Menu.tsx (dropdown-menu, context-menu),
+Popover.tsx (popover), Selector.tsx (select), and Tooltip.tsx (tooltip).

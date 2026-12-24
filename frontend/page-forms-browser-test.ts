@@ -216,8 +216,7 @@ try {
     await expectFocus(terminals, 'Terminals');
 
     // The dependency picker filters as you type.
-    // A search field's button, else a combobox.
-    const waitFor = taskForm.locator('[data-dependency-add] [aria-haspopup]');
+    const waitFor = taskForm.locator('[data-dependency-add] [role="combobox"]');
     await tabTo(waitFor, 'the dependency picker');
     await type(`T${upstream}`);
     const options = page.getByRole('listbox').getByRole('option');
@@ -486,7 +485,7 @@ try {
       for (const [picker, name] of [
         [form.getByRole('combobox', { name: 'Profile' }), 'Profile'],
         [form.getByRole('combobox', { name: 'Epic' }), 'Epic'],
-        [form.locator('[data-dependency-add] [aria-haspopup]'), 'Wait for'],
+        [form.locator('[data-dependency-add] [role="combobox"]'), 'Wait for'],
         [merging, 'Merging'],
       ] as const) {
         const what = `${name} at ${width}px`;
@@ -548,7 +547,7 @@ try {
     await small.setViewportSize({ width: 1400, height: 1000 });
     await settled(small);
     assert.equal(
-      Math.round(await merging.evaluate((el) => el.closest('.astryx-field')!.getBoundingClientRect().width)),
+      Math.round(await merging.evaluate((el) => el.closest('[data-field]')!.getBoundingClientRect().width)),
       320,
     );
     // Segmented fields line up with the fields beside them, labels and controls.
@@ -559,8 +558,8 @@ try {
     ]) {
       const rows = (role: 'radiogroup' | 'combobox', name: string) =>
         form.getByRole(role, { name }).evaluate((el) => {
-          const field = el.closest('.astryx-field')!;
-          const label = field.querySelector('.astryx-field-label')!.getBoundingClientRect();
+          const field = el.closest('[data-field]')!;
+          const label = field.firstElementChild!.getBoundingClientRect();
           const box = field.getBoundingClientRect();
           return [label.top, label.bottom, box.top, box.bottom].map(Math.round);
         });
@@ -604,13 +603,13 @@ try {
     /** The field's parts: its label on one line, its example whole, and the selector below or beside it. */
     const expectRepoField = async (scope: Locator, side: 'below' | 'beside', what: string) => {
       const input = scope.getByRole('textbox', { name: /repository/i });
-      const picker = scope.getByRole('button', { name: /^Known repositories/ });
+      const picker = scope.getByRole('combobox', { name: 'Known repositories' });
       await picker.waitFor();
       await input.scrollIntoViewIfNeeded();
       await settled(small);
       const field = await input.evaluate((el: HTMLInputElement) => {
-        const root = el.closest('.astryx-field')!;
-        const texts = document.createTreeWalker(root.querySelector('.astryx-field-label')!.parentElement!, 4);
+        const root = el.closest('[data-field]')!;
+        const texts = document.createTreeWalker(root.firstElementChild!, 4);
         const lines: { text: string; top: number; bottom: number; rects: number }[] = [];
         while (texts.nextNode()) {
           const range = document.createRange();
@@ -645,7 +644,7 @@ try {
       const width = small.viewportSize()!.width;
       assert(field.left >= 0 && field.right <= width && box.x >= 0 && box.x + box.width <= width, detail);
       if (side === 'below') assert(box.y >= field.bottom, detail);
-      else assert(box.x >= field.right && box.y < field.bottom, detail);
+      else assert(box.x >= field.right && Math.abs(box.y + box.height / 2 - (field.top + field.bottom) / 2) <= 2, detail);
     };
     const epicPage = small.locator(`[data-epic-page="${id}"]`);
     const docs = epicPage.locator('[data-epic-doc]');
@@ -835,7 +834,7 @@ try {
       useStore.getState().navigateFn(taskPath(id));
     }, downstream.id);
     const detail = page.locator(`[data-task-detail="${downstream.id}"]`);
-    const picker = detail.locator('[data-dependency-add] [aria-haspopup]');
+    const picker = detail.locator('[data-dependency-add] [role="combobox"]');
     await picker.waitFor();
     await detail.locator('[data-dependency-add] [data-submit-hint]').getByText('add').waitFor();
     // The detail's keys are task T45's; here, the picker by focus.

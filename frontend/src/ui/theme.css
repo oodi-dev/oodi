@@ -365,6 +365,14 @@
   --color-text-yellow: var(--on-selected-text-yellow);
 }
 
+/* On a status's tint (`bg-warning-muted`), which sets the one text color that reads on it:
+   what is inside takes that too, also buttons with a neutral fill. */
+@utility on-tint {
+  --color-text-primary: currentcolor;
+  --color-text-secondary: currentcolor;
+  --color-text-accent: currentcolor;
+}
+
 /* On a neutral fill that is also hovered and pressed, such as a segmented control. */
 @utility on-neutral {
   --color-text-secondary: var(--on-neutral-text-secondary);

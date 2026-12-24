@@ -635,7 +635,7 @@ function PlannerDialog({ epic, actions }: Pick<Props, 'epic' | 'actions'>) {
                   value={repo}
                   onChange={setRepo}
                   label="Primary repository"
-                  tooltip="Where the planner works: a new workspace there. It becomes the epic's primary repository."
+                  tip="Where the planner works: a new workspace there. It becomes the epic's primary repository."
                 />
               )}
               <AgentFields label="Planner" agent={agent} models={models[agent.cli]} onChange={setSelection} />

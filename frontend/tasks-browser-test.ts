@@ -276,6 +276,7 @@ try {
   await implementerModel.click();
   await page.getByRole('option', { name: 'Copilot test', exact: true }).click();
   await implementerEffort.click();
+  await page.getByRole('option').first().waitFor();
   assert.deepEqual(await page.getByRole('option').allInnerTexts(), ['Default', 'low', 'high']);
   await page.getByRole('option', { name: 'high', exact: true }).click();
   await implementerAgent.click();
@@ -284,6 +285,7 @@ try {
   await implementerModel.click();
   await page.getByRole('option', { name: /^Fake Haiku/ }).click();
   await implementerEffort.click();
+  await page.getByRole('option').first().waitFor();
   assert.deepEqual(await page.getByRole('option').allInnerTexts(), ['Default'], 'Fake Haiku takes no effort');
   // Escape closes the menu, not the form.
   await page.keyboard.press('Escape');
@@ -1749,7 +1751,7 @@ try {
   await secondTitle.fill('Unsaved draft title');
   await secondForm.getByRole('button', { name: 'Start', exact: true }).click();
   await secondForm
-    .getByRole('group', { name: 'Content' })
+    .getByRole('alert')
     .getByText(/No task profile named/)
     .waitFor();
   assert.equal(secondOf().phase, 'draft');
@@ -1790,7 +1792,7 @@ try {
   await newTask();
   await form.getByRole('textbox', { name: 'Title' }).fill('Downstream');
   await form.getByRole('textbox', { name: 'Repository' }).fill(path.join(parent, 'missing-downstream'));
-  await form.getByRole('button', { name: /^Wait for Add a task/ }).click();
+  await form.getByRole('combobox', { name: 'Wait for' }).click();
   await page.getByRole('option', { name: `T${upstream} Upstream` }).click();
   const link = form.locator(`[data-task-dependency="${upstream}"]`);
   // A row: the upstream's status, then its cancel rule beside it, and its title linking to it.

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { KeyHint } from '../KeyHint';
 import { isSubmitChord } from '../../lib/submitChord';
 import { dismissNotification } from '../../lib/notifications';
 import { FORM_LABELS, type NewKind } from '../../lib/newItem';
 import { useStore } from '../../state/store';
+import { Banner } from '../../ui/Banner';
+import { Button } from '../../ui/Button';
+import { KeyCap } from '../../ui/KeyCap';
+import { Text } from '../../ui/Text';
 import {
   choosePreset,
   editForm,
@@ -172,19 +172,25 @@ export function PresetConflict({
   onChoose: (use: boolean) => void;
 }) {
   return (
-    <VStack role="group" aria-label={`${title} ${description}`} data-preset-conflict>
-      <Banner
-        status="warning"
-        title={title}
-        description={<span className="[overflow-wrap:anywhere]">{description}</span>}
-        endContent={
-          <HStack gap={2} wrap="wrap">
-            <Button label={keep} variant="secondary" size="sm" onClick={() => onChoose(false)} />
-            <Button label={use} variant="secondary" size="sm" onClick={() => onChoose(true)} />
-          </HStack>
-        }
-      />
-    </VStack>
+    <Banner
+      role="group"
+      aria-label={`${title} ${description}`}
+      data-preset-conflict
+      status="warning"
+      title={title}
+      actions={
+        <>
+          <Button size="sm" onClick={() => onChoose(false)}>
+            {keep}
+          </Button>
+          <Button size="sm" onClick={() => onChoose(true)}>
+            {use}
+          </Button>
+        </>
+      }
+    >
+      {description}
+    </Banner>
   );
 }
 
@@ -237,8 +243,9 @@ export const submitKey = (submit: () => void | Promise<void>) => (e: KeyboardEve
 export function SubmitHint({ label }: { label: string }) {
   return (
     // Touch screens type no chords.
-    <HStack as="span" vAlign="center" data-submit-hint className="pointer-coarse:hidden">
-      <KeyHint keys={[SUBMIT_KEYS]} label={label} />
-    </HStack>
+    <span data-submit-hint className="inline-flex min-h-control-md items-center gap-1 pointer-coarse:hidden">
+      <KeyCap keys={SUBMIT_KEYS} />
+      <Text variant="supporting">{label}</Text>
+    </span>
   );
 }

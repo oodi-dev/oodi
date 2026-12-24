@@ -104,6 +104,7 @@ Components read tokens through the utilities of `theme.css`:
 | Fills | `bg-accent-bg` with `text-on-accent`, `bg-neutral`, `bg-error-muted` with `text-on-error-muted` |
 | Hover, press | `hover:veil-hover active:veil-pressed`, drawn over the fill; `veil-error-hover` and `-pressed` on `bg-error-muted` |
 | Selected row | `bg-accent-muted` with `on-selected`, which replaces the text colors inside |
+| Tinted message | `bg-warning-muted text-on-warning-muted` with `on-tint`, which gives all text inside that color |
 | Borders | `border-border`, `border-border-strong` for a control's edge |
 | Categories | `bg-blue-subtle` with `text-blue-vivid`, `border-blue-ring` |
 | Type | `type-body`, `type-label`, `type-supporting`, `type-large`, `type-code`, `type-heading-1` to `-6` |
@@ -160,6 +161,13 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Selector` | One choice of several, with `search` for long lists |
 | `Tooltip`, `InfoTip` | A few words on hover and focus, and a longer explanation behind a button |
 | `TextInput`, `TextArea`, `Field` | Text, and the label and messages around any control |
+| `Checkbox` | A choice that a button applies later, with its label beside it |
+| `SegmentedControl` | One of two to four options with short labels, all in view |
+| `Tabs`, `TabList`, `Tab`, `TabPanel` | Views in one place |
+| `Banner` | A message in the page about what is around it |
+| `Card` | A box around things that belong together |
+| `Link` | A link in or beside text |
+| `FormSection` | A titled part of a long form, with an icon and a rail in a category color |
 
 **Identifiers.** `mono` text takes the terminal's font and weight in the regular
 roles. `label`, `large`, headings, and `weight` keep their own weight.
@@ -182,6 +190,8 @@ buttons over content such as a terminal.
 - On touchscreens a button takes presses in 44px of height. Where that isn't
   enough, or a scroll area ends at the button, give it `pointer-coarse:min-h-11`.
   Stacked small buttons need 16px between them there, which `ListRow` sees to.
+  The same goes for anything with `touch-target` above or below another control,
+  such as a small `Selector` under a link: give its line `pointer-coarse:min-h-11`.
 - Buttons and badges keep their width beside text, which needs `lines` or a wrap.
   A long one beside other content takes `className="shrink"`.
 
@@ -202,6 +212,10 @@ that did. Keys pressed inside don't reach React's parents. `flush` is for
 children that scroll themselves, `keepMounted` for a form that outlives closing.
 `ConfirmDialog` focuses Cancel.
 
+`DialogBody` and `DialogFooter` are the scrolling part and the buttons, which
+`Dialog` uses itself. With `flush`, a form that has its own buttons renders both,
+as each form of the New dialog does.
+
 **Menus and popovers** take their button as `trigger`. Pass it `disabled` or
 `loading` and they don't open. A context menu's actions need another way in.
 
@@ -211,7 +225,30 @@ puts an `InfoTip` named `About <label>` beside it. `error` replaces
 Native attributes such as `autoComplete` go to the input. `Selector` calls
 `onChange` for the current value too, which can turn a shown default into a
 choice. Its search uses Base UI's `Select.FilterProvider`, marked as a preview
-in 1.10.0. Check it when updating.
+in 1.10.0. Check it when updating. Typing on the closed field opens it and
+filters. If `search` changes with the number of options, the field switches once
+it is closed and the focus has left it.
+
+Fields fill their container, so give them a width: `w-80 max-w-full`, and
+`max-md:w-full` where a phone has a line for each. `Field` with `group` is for
+several controls that name themselves. On touchscreens, fields are 44px high.
+
+`Checkbox`, `SegmentedControl`, and `Selector` take the same props around the
+control: `label`, `tip`, `description`, `error`, `disabledReason`. A
+`SegmentedControl`'s options can't have descriptions, so explain them in its
+`tip`, and take a `Selector` for longer labels. Disabled ones keep the focus.
+
+**Tabs.** `TabList` needs a `label`. Arrows, Home, and End move the focus, and
+Enter or Space opens the tab, as opening one can load or move things. Tab leaves
+the row from the focused tab. With `keepMounted`, a `TabPanel` keeps its content
+while another shows. For a few filters of one list, use a `SegmentedControl`.
+
+**Banners.** `error` and `warning` are for what the user should act on or know.
+Pass `role="alert"` for one that appears after an action. `actions` go below the
+text where there is no room.
+
+**Links.** `to` is a page of oodi and `href` another site, which opens in a new
+tab and says so. Links are underlined on hover, and always in a `Banner`.
 
 **Tooltips** don't show on touchscreens. Use an `InfoTip`, or text in the page,
 for what users need there. `Text` with `lines`, button labels, and a `ListRow`'s

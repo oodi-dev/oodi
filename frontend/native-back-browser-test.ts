@@ -398,17 +398,16 @@ try {
     }),
   );
 
-  await step('an open info tip keeps an idle form open and stays over it', () =>
+  await step('Back and Escape close an open info tip before its form', () =>
     on('/tasks', async (page, cdp) => {
       await openNew(page);
-      await dialog(page, 'New task')
+      const about = dialog(page, 'New task')
         .getByRole('button', { name: /^About / })
-        .first()
-        .click();
+        .first();
       const tip = page.locator('[role="tooltip"]:popover-open');
+      await about.click();
       await tip.waitFor();
       await settled(page);
-      await cdp.stays(page, ['New task'], 'New task');
       assert(
         await tip.evaluate((el) => {
           const box = el.getBoundingClientRect();
@@ -416,6 +415,12 @@ try {
         }),
         'the tip is on top',
       );
+      await cdp.back(page);
+      await tip.waitFor({ state: 'detached' });
+      assert.deepEqual((await cdp.look()).modal, ['New task'], 'Back closes only the tip');
+      await about.click();
+      await tip.waitFor();
+      await settled(page);
       await page.keyboard.press('Escape');
       await tip.waitFor({ state: 'detached' });
       assert.deepEqual((await cdp.look()).modal, ['New task'], 'Escape closes only the tip');

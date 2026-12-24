@@ -1,15 +1,14 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { Layout, LayoutContent, LayoutFooter, HStack, VStack } from '@astryxdesign/core/Layout';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { TextArea } from '@astryxdesign/core/TextArea';
-import { Selector } from '@astryxdesign/core/Selector';
-import { Button } from '@astryxdesign/core/Button';
-import { Banner } from '@astryxdesign/core/Banner';
 import type { AgentSpec, NewWorkspace, Workspace, WorkspaceInterface } from '../../generated/protocol';
 import { useStore } from '../../state/store';
 import { TASK_AGENTS } from '../../lib/agents';
 import { repoRules } from '../../lib/keptForm';
 import { defaultAgent } from '../../lib/tasks';
+import { Banner } from '../../ui/Banner';
+import { Button } from '../../ui/Button';
+import { DialogBody, DialogFooter } from '../../ui/Dialog';
+import { TextArea, TextInput } from '../../ui/Field';
+import { Selector } from '../../ui/Selector';
 import { AgentFields, RepoField, useAgentModels } from './NewTaskDialog';
 import { RepoConflict, SubmitHint, submitKey, useFailureNotice, useKeptForm, type NewFormProps } from './newForm';
 
@@ -49,6 +48,12 @@ const INTERFACES: { value: WorkspaceInterface; label: string }[] = [
   { value: 'chat', label: 'An agent in a chat' },
   { value: 'terminal', label: 'An agent in a terminal' },
   { value: 'none', label: 'No agent' },
+];
+
+const STARTS: { value: Start; label: string }[] = [
+  { value: 'new', label: 'A new branch' },
+  { value: 'branch', label: 'A branch by name' },
+  { value: 'ref', label: 'A ref, detached' },
 ];
 
 interface Values {
@@ -151,130 +156,116 @@ export function NewWorkspaceForm({ repo: initialRepo, onBusyChange, onCreated, .
   };
 
   return (
-    <VStack ref={rootRef} className="h-full min-h-0" onKeyDownCapture={submitKey(submit)}>
-      <Layout
-        content={
-          <LayoutContent padding={4}>
-            <VStack gap={4}>
-              {pending !== null && <RepoConflict kind="workspace" current={repo} wanted={pending} onChoose={choose} />}
-              <VStack data-first-field>
-                <RepoField value={repo} onChange={(repo) => update({ repo })} />
-              </VStack>
-              <HStack gap={2} vAlign="end" wrap="wrap">
-                <Selector
-                  label="Check out"
-                  width={220}
-                  options={[
-                    { value: 'new', label: 'A new branch' },
-                    { value: 'branch', label: 'A branch by name' },
-                    { value: 'ref', label: 'A ref, detached' },
-                  ]}
-                  value={start}
-                  onChange={(value) => update({ start: value as Start })}
-                />
-                {start === 'branch' && (
-                  <TextInput
-                    label="Branch"
-                    isRequired
-                    labelTooltip="A branch to work on: a local one, which cleanup never deletes; else the remote's, through a local branch tracking it that oodi makes and cleanup deletes, keeping the remote's; else a new branch of that name."
-                    value={branch}
-                    onChange={(branch) => update({ branch })}
-                    width={240}
-                    controlClassName="btm-mono"
-                  />
-                )}
-                {start === 'ref' && (
-                  <TextInput
-                    label="Ref"
-                    isRequired
-                    labelTooltip="A tag, branch, or commit to check out with no branch, such as to try a release."
-                    value={ref}
-                    onChange={(ref) => update({ ref })}
-                    placeholder="v1.2.0"
-                    width={240}
-                    controlClassName="btm-mono"
-                  />
-                )}
-                {start !== 'ref' && (
-                  <TextInput
-                    label="Base branch"
-                    isOptional
-                    labelTooltip={
-                      start === 'new'
-                        ? 'Where the new ws-N branch starts. Empty: the remote’s default branch.'
-                        : 'Where a new branch of that name starts. Empty: the remote’s default branch.'
-                    }
-                    value={base}
-                    onChange={(base) => update({ base })}
-                    placeholder="The remote's default branch"
-                    width={240}
-                    controlClassName="btm-mono"
-                  />
-                )}
-              </HStack>
-              <HStack gap={2} vAlign="end" wrap="wrap">
-                <Selector
-                  label="Start"
-                  labelTooltip="An agent starts in the workspace's window once it's set up, as a chat or in a terminal. The default is [workspaces] interface, else [tasks] interface."
-                  width={220}
-                  options={INTERFACES}
-                  value={iface}
-                  onChange={(value) => update({ iface: value as WorkspaceInterface })}
-                />
-                {iface !== 'none' && (
-                  <AgentFields
-                    label="First"
-                    agent={agent}
-                    models={models[agent.cli]}
-                    onChange={(agent) => update({ agent })}
-                  />
-                )}
-              </HStack>
-              {iface !== 'none' && (
-                <TextArea
-                  label="Prompt"
-                  isOptional
-                  labelTooltip="The agent's first prompt, sent as written. Without one, the agent waits for you."
-                  value={prompt}
-                  onChange={(prompt) => update({ prompt })}
-                  rows={6}
-                />
-              )}
-              <TextInput
-                label="Title"
-                isOptional
-                labelTooltip="How the Workspaces page lists it. Empty: the prompt's first line, else the branch."
-                value={title}
-                onChange={(title) => update({ title })}
-                placeholder={prompt.trim().split('\n', 1)[0] || branch.trim() || ref.trim() || 'ws-N'}
-              />
-              {error && <Banner status="error" title="Can't create the workspace" description={error} />}
-            </VStack>
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter hasDivider>
-            <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap" data-form-footer>
-              <SubmitHint label="create workspace" />
-              <HStack gap={2} className="ml-auto">
-                <Button
-                  label="Discard"
-                  variant="ghost"
-                  isDisabled={submitting || !unfinished}
-                  onClick={() => onDiscard?.(discard)}
-                />
-                <Button
-                  label="Create workspace"
-                  variant="primary"
-                  isDisabled={!canSubmit}
-                  isLoading={submitting}
-                  onClick={() => void submit()}
-                />
-              </HStack>
-            </HStack>
-          </LayoutFooter>
-        }
-      />
-    </VStack>
+    <div ref={rootRef} className="flex h-full min-h-0 flex-col" onKeyDownCapture={submitKey(submit)}>
+      <DialogBody className="flex flex-col gap-4">
+        {pending !== null && <RepoConflict kind="workspace" current={repo} wanted={pending} onChoose={choose} />}
+        <div data-first-field>
+          <RepoField value={repo} onChange={(repo) => update({ repo })} />
+        </div>
+        <div className="flex flex-wrap items-start gap-x-2 gap-y-3">
+          <Selector
+            label="Check out"
+            className="w-55 max-md:w-full"
+            options={STARTS}
+            value={start}
+            onChange={(start) => update({ start })}
+          />
+          {start === 'branch' && (
+            <TextInput
+              label="Branch"
+              required
+              tip="A branch to work on: a local one, which cleanup never deletes; else the remote's, through a local branch tracking it that oodi makes and cleanup deletes, keeping the remote's; else a new branch of that name."
+              value={branch}
+              onChange={(branch) => update({ branch })}
+              className="w-60 max-md:w-full"
+              mono
+            />
+          )}
+          {start === 'ref' && (
+            <TextInput
+              label="Ref"
+              required
+              tip="A tag, branch, or commit to check out with no branch, such as to try a release."
+              value={ref}
+              onChange={(ref) => update({ ref })}
+              placeholder="v1.2.0"
+              className="w-60 max-md:w-full"
+              mono
+            />
+          )}
+          {start !== 'ref' && (
+            <TextInput
+              label="Base branch"
+              optional
+              tip={
+                start === 'new'
+                  ? 'Where the new ws-N branch starts. Empty: the remote’s default branch.'
+                  : 'Where a new branch of that name starts. Empty: the remote’s default branch.'
+              }
+              value={base}
+              onChange={(base) => update({ base })}
+              placeholder="The remote's default branch"
+              className="w-60 max-md:w-full"
+              mono
+            />
+          )}
+        </div>
+        <div className="flex flex-wrap items-start gap-x-2 gap-y-3">
+          <Selector
+            label="Start"
+            tip="An agent starts in the workspace's window once it's set up, as a chat or in a terminal. The default is [workspaces] interface, else [tasks] interface."
+            className="w-55 max-md:w-full"
+            options={INTERFACES}
+            value={iface}
+            onChange={(iface) => update({ iface })}
+          />
+          {iface !== 'none' && (
+            <AgentFields
+              label="First"
+              agent={agent}
+              models={models[agent.cli]}
+              onChange={(agent) => update({ agent })}
+            />
+          )}
+        </div>
+        {iface !== 'none' && (
+          <TextArea
+            label="Prompt"
+            optional
+            tip="The agent's first prompt, sent as written. Without one, the agent waits for you."
+            value={prompt}
+            onChange={(prompt) => update({ prompt })}
+            rows={6}
+          />
+        )}
+        <TextInput
+          label="Title"
+          optional
+          tip="How the Workspaces page lists it. Empty: the prompt's first line, else the branch."
+          value={title}
+          onChange={(title) => update({ title })}
+          placeholder={prompt.trim().split('\n', 1)[0] || branch.trim() || ref.trim() || 'ws-N'}
+        />
+        {error && (
+          <Banner role="alert" status="error" title="Can't create the workspace">
+            {error}
+          </Banner>
+        )}
+      </DialogBody>
+      <DialogFooter data-form-footer>
+        <SubmitHint label="create workspace" />
+        <Button
+          variant="ghost"
+          disabled={submitting || !unfinished}
+          className="ml-auto"
+          onClick={() => onDiscard?.(discard)}
+        >
+          Discard
+        </Button>
+        <Button variant="primary" disabled={!canSubmit} loading={submitting} onClick={() => void submit()}>
+          Create workspace
+        </Button>
+      </DialogFooter>
+    </div>
   );
 }

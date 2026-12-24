@@ -33,7 +33,8 @@ export const control = cva(
 );
 
 /** Around an input. A press beside the text reaches it. */
-const box = 'focus-ring-field cursor-text pointer-coarse:min-h-11';
+// `relative`, over what a tip at the label takes for a finger.
+const box = 'relative focus-ring-field cursor-text pointer-coarse:min-h-11';
 const focusInput = (event: MouseEvent<HTMLElement>) => {
   if (event.target instanceof Element && event.target.closest('input, textarea, button')) return;
   event.preventDefault();
@@ -65,7 +66,12 @@ export interface FieldProps {
   className?: string;
 }
 
-/** A label, a control, and what to say about it. The control is one that takes Base UI's field, as those in `src/ui/` do. */
+/**
+ * A label, a control, and what to say about it. The control is one that takes Base UI's field,
+ * as those in `src/ui/` do, or with `group` several, which name
+ * themselves. `messageId` is for these too: the id of what is said below, which their element refers to.
+ * `reason` is why it is disabled, for screen readers, as a tooltip shows it.
+ */
 export function Field({
   label,
   hideLabel = false,
@@ -75,13 +81,23 @@ export function Field({
   warning,
   required = false,
   optional = false,
+  group = false,
+  messageId,
+  reason,
   className,
   children,
-}: FieldProps & { children: ReactNode }) {
+}: FieldProps & { group?: boolean; messageId?: string; reason?: string; children: ReactNode }) {
+  const name = cn('type-label text-primary', hideLabel && 'sr-only');
   return (
-    <Base.Root invalid={!!error} className={cn('flex min-w-0 flex-col gap-1', className)}>
+    <Base.Root data-field invalid={!!error} className={cn('flex min-w-0 flex-col gap-1', className)}>
       <div className={cn('flex items-center gap-1', hideLabel && !tip && 'sr-only')}>
-        <Base.Label className={cn('type-label text-primary', hideLabel && 'sr-only')}>{label}</Base.Label>
+        {group ? (
+          <span aria-hidden className={name}>
+            {label}
+          </span>
+        ) : (
+          <Base.Label className={name}>{label}</Base.Label>
+        )}
         {required && !hideLabel && (
           <span aria-hidden className="type-label text-secondary">
             *
@@ -91,18 +107,22 @@ export function Field({
         {tip != null && <InfoTip label={`About ${label}`}>{tip}</InfoTip>}
       </div>
       {children}
-      {error ? (
-        <Base.Error match className="type-supporting text-error">
-          {error}
-        </Base.Error>
-      ) : (
-        <>
-          {warning && <Base.Description className="type-supporting text-warning">{warning}</Base.Description>}
-          {description != null && (
-            <Base.Description className="type-supporting text-secondary">{description}</Base.Description>
-          )}
-        </>
-      )}
+      <div id={messageId} className="contents">
+        {/* Not the tooltip's `aria-description`, which a message below would replace. */}
+        {reason && <Base.Description className="sr-only">{reason}</Base.Description>}
+        {error ? (
+          <Base.Error match className="type-supporting text-error">
+            {error}
+          </Base.Error>
+        ) : (
+          <>
+            {warning && <Base.Description className="type-supporting text-warning">{warning}</Base.Description>}
+            {description != null && (
+              <Base.Description className="type-supporting text-secondary">{description}</Base.Description>
+            )}
+          </>
+        )}
+      </div>
     </Base.Root>
   );
 }
@@ -122,7 +142,7 @@ interface TextProps extends FieldProps, Pick<VariantProps<typeof control>, 'size
 }
 
 /** The field's own props, and those for the element. */
-function split<P extends FieldProps>({
+export function splitField<P extends FieldProps>({
   label,
   hideLabel,
   tip,
@@ -146,7 +166,7 @@ export interface TextInputProps extends TextProps, Native<'input'> {
 
 /** One line of text. Native attributes and events, such as `autoComplete` and `onKeyDown`, go to the input. */
 export function TextInput(props: TextInputProps) {
-  const { field, rest } = split(props);
+  const { field, rest } = splitField(props);
   const { value, onChange, size, mono, icon, clearable, autoFocus, disabled = false, ref, ...native } = rest;
   const element = useRef<HTMLInputElement>(null);
   return (
@@ -193,7 +213,7 @@ export interface TextAreaProps extends TextProps, Native<'textarea'> {
 }
 
 export function TextArea(props: TextAreaProps) {
-  const { field, rest } = split(props);
+  const { field, rest } = splitField(props);
   const { value, onChange, size, mono, autoFocus, rows = 3, grow = false, disabled = false, ref, ...native } = rest;
   return (
     <Field {...field}>

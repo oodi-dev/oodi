@@ -96,7 +96,12 @@ export function checks(palette: Theme, base?: BaseTheme): Check[] {
     // A destructive button has overlays of its own.
     const button =
       status === 'error' ? states(muted, token('error-overlay-hover'), token('error-overlay-pressed')) : {};
-    check(`on muted ${status}`, token(`on-${status}-muted`), { ...states(muted), ...suffix(', button', button) });
+    check(`on muted ${status}`, token(`on-${status}-muted`), {
+      ...states(muted),
+      ...suffix(', button', button),
+      // In a banner.
+      ...states(suffix(', neutral', under(token('neutral'), muted))),
+    });
   }
   const onSelected = states(selected);
   const keyCaps = states(suffix(', neutral', under(token('neutral'), selected)));
