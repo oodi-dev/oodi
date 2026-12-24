@@ -1160,6 +1160,8 @@ try {
   await changes.getByText(/Since the merge base with (origin\/)?main/).waitFor();
   await changes.getByText('Reviewed.', { exact: true }).waitFor();
   await settled(page);
+  const connection = changes.locator('[data-loading-header]').getByText(/^(Re)?connecting…$/i);
+  assert.equal(await connection.count(), 0, 'branch changes leave the Files socket idle');
   const taskWindow = () => page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const state = useStore.getState();
@@ -1180,6 +1182,9 @@ try {
     await page.locator('[data-pages-view] [data-page-section="detail"]').focus();
     await settled(page);
   };
+  await changes.getByRole('button', { name: 'Status', exact: true }).click();
+  await changes.getByText('Working tree clean', { exact: true }).waitFor();
+  assert.equal(await connection.count(), 0);
   await backToTask();
   const [implementationStep, firstReviewStep, fix] = task.steps;
   assert.equal(implementationStep.changes_from, git('rev-parse', 'main'));
@@ -1191,6 +1196,7 @@ try {
   await changes.getByText(`${implementationStep.head!.slice(0, 7)} → ${fix.head!.slice(0, 7)}`).waitFor();
   await changes.getByText('Hello, world.', { exact: true }).waitFor();
   assert.equal(await changes.getByText('Reviewed.', { exact: true }).count(), 0);
+  assert.equal(await connection.count(), 0, 'step changes leave the Files socket idle');
   // Fail one context change, then request the previously displayed diff again.
   await page.evaluate(() => {
     const send = WebSocket.prototype.send;

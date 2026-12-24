@@ -458,7 +458,9 @@ after the previous request finishes. It sends the displayed fingerprint and
 keeps the viewport mounted across edits and failed refreshes. An error after
 the first result warns that the diff may be stale. Its dedicated file socket
 abandons a stalled request after 60 seconds so polling can reconnect without
-interrupting other Git operations.
+interrupting other Git operations. The Files header tracks only the overlay's
+socket, which stays idle until its first request. Opening a comparison directly
+leaves the header quiet until an action such as switching to Status starts that socket.
 The task detail's View changes action (`B`) uses the workspace worktree as
 the browser directory even if the shell changed directories. It selects the
 shell or another pane in that window through the usual page navigation.

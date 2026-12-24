@@ -17,6 +17,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Opening a task's branch or step changes no longer leaves **Connecting…**
+  in the Files header
+  ([T458](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A458-files-idle-status)).
 - When Neovim or the browser can't start, the pane reliably says why. It could
   say only that the connection closed
   ([T427](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A427-speed-up-browser-ci)).
