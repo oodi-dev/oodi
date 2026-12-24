@@ -18,14 +18,14 @@ import { Box, Cog } from 'lucide-react';
 import { useStore } from '../state/store';
 import type { ClientMessage } from '../protocol/messages';
 import type { SessionSnapshot } from '../generated/protocol';
-import { ladderOf, type Ladder } from '../lib/ladder';
+import { ladderOf } from '../lib/ladder';
 import { FIT, windowLinks } from '../lib/location';
-import { openPlace } from '../lib/openPlace';
+import { openedSession } from '../lib/recent';
 import { getPrefix, getSessionSort } from '../state/configDefaults';
 import { sortSessions } from '../state/sessionMru';
 import { runAction } from '../hooks/useKeybindings';
 import { SYSTEM_SESSION_TIP } from '../state/sessionNavigation';
-import { PAGE_TITLES, type PageRoute } from '../lib/views';
+import { PAGE_TITLES, sessionPath, type PageRoute } from '../lib/views';
 import { activeLineColor } from '../lib/astryx-theme';
 import { useTerminalPalette } from './OodiTheme';
 import { KeyCap } from './KeyHint';
@@ -90,7 +90,7 @@ export function LocationBar({
             ) : (
               session && (
                 <>
-                  <SessionMenu session={session} ladder={ladder} send={send} maxWidth={fit.session} />
+                  <SessionMenu session={session} send={send} maxWidth={fit.session} />
                   {session.owner && (
                     <Token label="system" size="sm" color="teal" icon={<Cog />} description={SYSTEM_SESSION_TIP} />
                   )}
@@ -139,31 +139,28 @@ export function LocationBar({
   );
 }
 
-function SessionMenu({
-  session,
-  ladder,
-  send,
-  maxWidth,
-}: {
-  session: SessionSnapshot;
-  ladder: Ladder;
-  send: Send;
-  maxWidth?: number;
-}) {
+function SessionMenu({ session, send, maxWidth }: { session: SessionSnapshot; send: Send; maxWidth?: number }) {
   const navigate = useNavigate();
   const sessions = useStore((s) => s.allSessions);
   const sort = useStore((s) => getSessionSort(s.config));
   const [query, setQuery] = useState('');
   const filter = useRef<HTMLInputElement>(null);
-  const first = useRef<HTMLElement>(null);
+  const target = useRef<HTMLElement>(null);
   const opening = useRef(false);
   const search = query.trim().toLowerCase();
   const matches = sortSessions(sessions, sort).filter((s) => s.name.toLowerCase().includes(search));
+  const targetId = search ? matches[0]?.id : session.id;
+  useLayoutEffect(() => {
+    target.current?.scrollIntoView({ block: 'nearest' });
+  }, [search, targetId]);
   const choose = (id: string) => {
-    const step = ladder.step({ kind: 'session', id });
-    if (id === session.id) {
-      useStore.getState().setRecentWindowsOpen(false, session.windows[session.active_window]?.id);
-    } else if (step) openPlace(ladder, step, send, navigate);
+    const picked = sessions.find((s) => s.id === id);
+    if (!picked) return;
+    const active = picked.windows[picked.active_window]?.id;
+    useStore.getState().setRecentWindowsOpen(false, active);
+    if (picked.id === session.id) return;
+    openedSession(picked.id, active ?? null);
+    navigate(sessionPath(picked));
   };
   const action = (name: string) =>
     runAction(name, session.id, send, (name) => navigate(`/s/${encodeURIComponent(name)}`));
@@ -194,6 +191,7 @@ function SessionMenu({
         if (!opening.current) return;
         opening.current = false;
         filter.current?.focus();
+        target.current?.scrollIntoView({ block: 'nearest' });
       }}
       header={
         <TextInput
@@ -209,18 +207,24 @@ function SessionMenu({
             if (event.nativeEvent.isComposing) return;
             if (event.key === 'ArrowDown' || event.key === 'Enter') {
               event.preventDefault();
-              if (event.key === 'Enter') first.current?.click();
-              else first.current?.focus();
+              if (event.key === 'Enter') target.current?.click();
+              else target.current?.focus();
             }
           }}
         />
       }
     >
-      <DropdownMenuRadioGroup label="Sessions" value={session.id} onChange={choose}>
-        {matches.map((item, index) => (
+      {/* Keep the actions inside the menu for arrow keys, outside the scrolling group. */}
+      <DropdownMenuRadioGroup
+        label="Sessions"
+        value={session.id}
+        onChange={choose}
+        className="min-h-0 overflow-y-auto overscroll-contain"
+      >
+        {matches.map((item) => (
           <DropdownMenuRadioItem
             key={item.id}
-            ref={index === 0 ? first : undefined}
+            ref={item.id === targetId ? target : undefined}
             value={item.id}
             label={
               <Text type="inherit" maxLines={1} className="btm-mono max-w-56">

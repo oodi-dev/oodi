@@ -7,7 +7,7 @@ import type { SessionSnapshot } from './src/generated/protocol';
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
 assert(token, 'OODI_AUTH_TOKEN is required');
-writeConfig('[keys]\npage-sessions = "F2"\n');
+writeConfig('session-sort = "alphabetical"\n[keys]\npage-sessions = "F2"\n');
 
 const browser = await launchBrowser();
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -212,18 +212,43 @@ try {
   });
   await step('all sessions scroll, filter immediately and open by keyboard', async () => {
     for (let i = 1; i <= 25; i++) await command(page, { type: 'create_session', name: 'test' + i });
-    await go('/s/test13');
+    await go('/s/test9');
     await terminal(page).waitFor();
-    await trigger(page).click();
+    const current = page.url();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('>');
     const rows = page.getByRole('menuitemradio');
     const filter = page.getByRole('textbox', { name: 'Filter sessions' });
     await filter.waitFor();
     const focused = () => filter.evaluate((el) => el === document.activeElement);
     await poll(focused);
     assert.equal(await rows.count(), (await sessions()).length);
-    assert.match(await page.getByRole('menuitemradio', { checked: true }).innerText(), /test13/);
+    const checked = page.getByRole('menuitemradio', { checked: true });
+    assert.match(await checked.innerText(), /test9/);
     const menu = page.getByRole('menu');
-    assert(await menu.evaluate((el) => el.scrollHeight > el.clientHeight));
+    const group = menu.getByRole('group', { name: 'Sessions' });
+    assert(await group.evaluate((el) => el.scrollHeight > el.clientHeight));
+    const inView = (item: Locator) => item.evaluate((el) => {
+      const bounds = el.closest('[role="group"], [role="menu"]')!.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return box.top >= bounds.top && box.bottom <= bounds.bottom;
+    });
+    assert(await inView(checked), 'current session is visible on open');
+    for (const name of ['New session', 'Rename', 'Kill']) {
+      assert(await inView(menu.getByRole('menuitem', { name, exact: true })), name);
+    }
+    await page.keyboard.press('Enter');
+    await menu.waitFor({ state: 'hidden' });
+    await settled(page);
+    assert.equal(page.url(), current);
+    await trigger(page).click();
+    await poll(focused);
+    await page.keyboard.press('ArrowDown');
+    assert(await checked.evaluate((el) => el === document.activeElement));
+    await page.keyboard.press('End');
+    assert(await menuItem(page, 'Kill').evaluate((el) => el === document.activeElement));
+    await page.keyboard.press('Tab');
+    assert(await focused());
     await page.keyboard.type('TEST2');
     assert.equal(await rows.count(), 7);
     await page.keyboard.press('ArrowDown');

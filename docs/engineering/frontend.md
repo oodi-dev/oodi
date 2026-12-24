@@ -751,11 +751,16 @@ their shortcuts wait for the reply. The epic goes away only when the server's li
 connection closes first, say the epic may still be deleted.
 
 In windows the session dropdown comes first. Its Astryx `DropdownMenu`
-header holds a filter that takes focus on open. The menu scrolls through
-all sessions in `session-sort` order, with their window counts and the
-current session marked. Enter picks the first match and Down enters the
-rows. Pane activation and replay leave focus in the open menu.
-New session, Rename and Kill use the keyboard actions. The latter
+header holds a filter that takes focus on open. The radio group scrolls
+through all sessions in `session-sort` order with their window counts.
+The checked session starts in view. With an empty filter Down focuses
+that row and Enter stays in the session. With a query both keys target
+the first match. Pane activation and replay leave focus in the open menu.
+Picking a session follows `sessionPath` to its shared active window,
+including task and workspace windows, without sending `switch_window`.
+
+New session, Rename and Kill stay below the scrolling group inside the
+menu so arrow keys reach them. They use the keyboard actions. The latter
 two target the current session by ID. Rename is absent for system sessions.
 The kill confirmation follows live window and pane counts and closes if
 the session disappears or becomes the last one.

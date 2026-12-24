@@ -369,10 +369,13 @@ The prefix keys that go to a page or create something are in
 
 In any desktop window, click the session name or press `<prefix> + >`.
 The menu marks the current session and shows how many windows each has.
-Scroll through all sessions or type part of a name to filter. Press Enter
-to open the first match, or Down to move through the menu. On a page or
-when the bar is hidden, the shortcut shows “No session menu here”.
-Use **Go to** there to switch sessions.
+Press Down to focus the current session or Enter to stay there. Scroll
+through all sessions or type part of a name to filter. With a filter,
+press Down to focus the first match or Enter to open it. Picking a session
+takes you to its active window, including a task or workspace window.
+
+On a page or when the bar is hidden, the shortcut shows “No session menu
+here”. Use **Go to** there to switch sessions.
 
 **New session** opens the same prompt as `<prefix> + C`. **Rename** and
 **Kill** apply to the session named in the bar. On a phone, open

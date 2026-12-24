@@ -598,6 +598,17 @@ try {
     await page.waitForURL(url + pathToWindow);
     await expectWindow(page, project.name, ids);
     assert.equal(await tabs.nth(index).getAttribute('aria-current'), 'true');
+
+    // Re-entering this mixed session must leave its shared task window active.
+    await trigger(page).click();
+    await page.getByRole('menuitemradio').filter({ hasText: 'alpha' }).click();
+    await expectWindow(page, 'alpha', []);
+    assert.equal((await named(page, project.name))!.active_window, index);
+    await trigger(page).click();
+    await page.getByRole('menuitemradio').filter({ hasText: project.name }).click();
+    await page.waitForURL(url + pathToWindow);
+    await expectWindow(page, project.name, ids);
+    assert.equal((await named(page, project.name))!.active_window, index);
     await page.locator('[data-pane-id]:visible').first().click();
     await prefix(page, '>');
     await poll(() => hasFocus(filterSessions(page)));
