@@ -381,7 +381,7 @@ try {
   await page.keyboard.press('"');
   const connecting = page.locator('[data-pane-id] > [role="status"]', { hasText: 'Connecting…' });
   await connecting.waitFor();
-  assert.equal(await connecting.locator('.astryx-spinner').count(), 1);
+  assert.equal(await connecting.locator('[data-spinner]').count(), 1);
   slowPanes = false;
   await connecting.waitFor({ state: 'detached' });
   await settled();
@@ -693,7 +693,8 @@ try {
   await page.keyboard.press('w');
   await recentWindows.waitFor();
   await settled();
-  await page.getByRole('navigation').getByRole('button', { name: 'Key bindings' }).focus();
+  await page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).focus();
+  await page.keyboard.press('Tab');
   // The first Esc dismisses the button's tooltip.
   await page.locator('[role="tooltip"]:popover-open').waitFor();
   await page.keyboard.press('Escape');
@@ -763,7 +764,7 @@ try {
     page.evaluate((index) => {
       const preview = document.querySelectorAll('[data-recent-windows] [data-recent-window]')[index]!;
       const label = preview.previousElementSibling!;
-      const area = preview.closest('.astryx-layout-content')!.getBoundingClientRect();
+      const area = preview.closest('[data-recent-scroller]')!.getBoundingClientRect();
       return [label, preview].every((element) => {
         const rect = element.getBoundingClientRect();
         return rect.height > 0 && rect.top >= area.top - 1 && rect.bottom <= area.bottom + 1;
@@ -809,10 +810,10 @@ try {
   const tiles = () =>
     page.evaluate(() => {
       const cards = [...document.querySelectorAll('[data-recent-windows] [data-recent-window]')];
-      const inputs = [...document.querySelectorAll('[data-recent-windows] input')];
+      const buttons = [...document.querySelectorAll('[data-recent-windows] button[aria-label*="›"]')];
       return {
         ids: cards.map((card) => card.getAttribute('data-recent-window')!),
-        selected: inputs.findIndex((input) => (input as HTMLInputElement).checked),
+        selected: buttons.findIndex((button) => button.hasAttribute('aria-current')),
       };
     });
   const closeWindow = async (id: string) => {
@@ -888,7 +889,7 @@ try {
 
   // A change after the selection should leave a manual scroll alone.
   const manual = await pickWith('3');
-  const scroller = recentWindows.locator('.astryx-layout-content');
+  const scroller = recentWindows.locator('[data-recent-scroller]');
   await scroller.evaluate((el) => (el.scrollTop = 0));
   assert.equal(await inView(2), false);
   await closeWindow(manual.ids[3]!);
@@ -944,14 +945,14 @@ try {
     await settled();
     const header = recentWindows.locator(`*:has(+ [data-recent-window="${windowId}"])`);
     assert.equal(await header.locator('kbd').textContent(), '1');
-    assert.equal(await header.locator('.btm-mono').textContent(), `${sessionName}:${windowName}`);
-    const cuts = await header.locator('.btm-mono').evaluate((label) =>
+    assert.equal(await header.locator('> :last-child').textContent(), `${sessionName}:${windowName}`);
+    const cuts = await header.locator('> :last-child').evaluate((label) =>
       [label.firstElementChild!, label.lastElementChild!].map((name) => name.scrollWidth > name.clientWidth),
     );
     assert.deepEqual(cuts, [sessionCut, windowCut], `${sessionName}:${windowName}`);
     assert(await header.evaluate((el) => {
       const key = el.querySelector('kbd')!.getBoundingClientRect();
-      const label = el.querySelector('.btm-mono')!;
+      const label = el.lastElementChild!;
       const window = label.lastElementChild!.getBoundingClientRect();
       return key.right < label.getBoundingClientRect().left && window.width > 10 &&
         window.right <= el.getBoundingClientRect().right + 1;

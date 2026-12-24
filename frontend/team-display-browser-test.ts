@@ -111,7 +111,7 @@ try {
     const loading = await bob.context().newPage();
     await loading.routeWebSocket(/\/ws\/control/, () => {});
     await loading.goto(url);
-    await loading.getByRole('progressbar', { name: 'Connecting to oodi' }).waitFor();
+    await loading.getByRole('status').getByText('Connecting to oodi').waitFor();
     assert(
       await loading.evaluate((color) => {
         const node = document.createElement('div');
@@ -251,7 +251,7 @@ try {
     try {
       await save.click();
       await dialog.getByRole('group', { name: 'Config file' }).waitFor();
-      await bob.locator('.astryx-toast').filter({ hasText: `${path} is read-only` }).waitFor();
+      await bob.locator('[data-toast-id]').filter({ hasText: `${path} is read-only` }).waitFor();
       await dialog.getByText('2 pending changes').waitFor();
       assert.deepEqual(mutations.at(-1).update, { prefix: 'C-x' });
       assert.equal((await state(bob)).config.terminal.fontSize, 18);
@@ -457,7 +457,7 @@ try {
     await drawer.getByRole('button', { name: 'Settings', exact: true }).tap();
     const form = phone.getByRole('dialog', { name: 'Settings', exact: true });
     // It covers the form's title and Close until dismissed.
-    const unavailable = form.locator('.astryx-toast').filter({ hasText: 'Browser storage unavailable' });
+    const unavailable = form.locator('[data-toast-id]').filter({ hasText: 'Browser storage unavailable' });
     await unavailable.first().waitFor();
     await dismissNotifications(phone);
     await openSettingsSection(form, 'General');

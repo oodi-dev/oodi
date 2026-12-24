@@ -801,7 +801,7 @@ try {
       const { showNotification } = await import('/src/lib/notifications.ts' as string);
       showNotification({ message: 'Pane ready', level: 'info' });
     });
-    const notice = page.locator('.astryx-toast').filter({ hasText: 'Pane ready' });
+    const notice = page.locator('[data-toast-id]').filter({ hasText: 'Pane ready' });
     await notice.waitFor();
     await target();
     await notice.waitFor({ state: 'detached', timeout: 10_000 });
@@ -1121,9 +1121,9 @@ try {
     // Narrow, the status bar marks it, as an icon.
     await page.setViewportSize({ width: 700, height: 900 });
     await waitForAsync(page, async () => {
-      const token = document.querySelector('[role="toolbar"] .astryx-token[aria-label="system"]');
+      const token = document.querySelector('[data-status-bar] [data-color]');
       const label = token?.querySelector('span');
-      return !!token?.querySelector('svg') && !!label && label.getBoundingClientRect().width <= 1;
+      return !!token?.querySelector('svg') && label?.textContent === 'system' && label.getBoundingClientRect().width <= 1;
     });
     await page.setViewportSize({ width: 1400, height: 900 });
     await go(page, '/epics/1');
@@ -1535,7 +1535,7 @@ try {
       const { dismissAllNotifications } = await import('/src/lib/notifications.ts' as string);
       dismissAllNotifications();
     });
-    await page.waitForFunction(() => !document.querySelector('.astryx-toast'));
+    await page.waitForFunction(() => !document.querySelector('[data-toast-id]'));
   });
 
   await step('the Epics tab lists Open and Closed sections, Closed collapsible, and keys move through both', async () => {

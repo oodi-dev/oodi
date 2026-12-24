@@ -1,5 +1,3 @@
-import { Layout, LayoutContent, LayoutFooter, LayoutHeader, VStack } from '@astryxdesign/core/Layout';
-import { Spinner } from '@astryxdesign/core/Spinner';
 import { AppFrame } from './components/AppFrame';
 import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
@@ -67,7 +65,10 @@ import { useDesktopVersion } from './hooks/useDesktopVersion';
 import { useVisualViewport } from './hooks/useVisualViewport';
 import { TouchControls } from './components/PhoneDock';
 import { NARROW_QUERY, PHONE_QUERY, TOUCH_QUERY } from './lib/touch';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
+import { Bar } from './ui/Bar';
+import { CenteredPage } from './ui/CenteredPage';
+import { LoadingText } from './ui/LoadingText';
+import { useMediaQuery } from './ui/useMediaQuery';
 
 function AppInner({ send, request }: { send: (msg: ClientMessage) => void; request: ControlRequest }) {
   const touch = useMediaQuery(TOUCH_QUERY);
@@ -275,111 +276,93 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
       ) : wallpaper ? (
         <WallpaperImage url={wallpaper} opacity={wallpaperOpacity} blur={wallpaperBlur} saturate={wallpaperSaturate} />
       ) : null}
-      <Layout
-        header={
-          desktop || config?.config_error || config?.state_errors.length || config?.automation_pause ? (
-            <>
-              {desktop && (
-                // Where you are, on top of every page and window; it replaces the status bar here.
-                <LayoutHeader padding={0} hasDivider className="btm-toolbar-glass">
-                  <LocationBar route={shownPage} sessionId={activeSessionId} send={send} />
-                </LayoutHeader>
-              )}
-              {config?.config_error && <ConfigErrorBanner />}
-              {!!config?.state_errors.length && <StateErrorBanner errors={config.state_errors} />}
-              {config?.automation_pause && (
-                <AutomationPausedBanner pause={config.automation_pause} team={config.team_url !== null} />
-              )}
-            </>
-          ) : undefined
-        }
-        content={
-          <LayoutContent data-toast-area isScrollable={false} padding={0} className="relative min-h-0 overflow-hidden">
-            {/* The window view, with its recent windows view (prefix + w). */}
-            <WindowView shown={!shownPage} shownWindowId={activeWindow?.id ?? null} send={send}>
-              <SessionPool send={send} request={request} />
-              {(nvimOpen || nvimMounted) && (
-                <NvimSurface
-                  config={effectiveConfig}
-                  open={nvimOpen}
-                  paneId={nvimPaneId}
-                  rect={nvimOpen ? nvimShownRect : null}
-                  focused={nvimOpen && nvimShownRect !== null && focusPaneId === nvimPaneId}
-                  zoomed={!!nvimShownRect?.zoomed}
-                  onActivate={() => {
-                    if (activeSessionId && nvimPaneId)
-                      send({ type: 'select_pane', session_id: activeSessionId, pane_id: nvimPaneId });
-                  }}
-                  activeSessionId={activeSessionId}
-                  cwd={nvimPane?.cwd ?? null}
-                />
-              )}
-              {(vscodeOpen || vscodeMounted) && (
-                <VscodeSurface
-                  key={vscodeEpoch}
-                  config={effectiveConfig}
-                  open={vscodeOpen}
-                  paneId={vscodePaneId}
-                  rect={vscodeOpen ? vscodeShownRect : null}
-                  focused={vscodeOpen && vscodeShownRect !== null && focusPaneId === vscodePaneId}
-                  zoomed={!!vscodeShownRect?.zoomed}
-                  onActivate={() => {
-                    if (activeSessionId && vscodePaneId)
-                      send({ type: 'select_pane', session_id: activeSessionId, pane_id: vscodePaneId });
-                  }}
-                />
-              )}
-              {(browserOpen || browserMounted) && (
-                <BrowserSurface
-                  config={effectiveConfig}
-                  open={browserOpen}
-                  rect={browserOpen ? browserShownRect : null}
-                  focused={browserOpen && browserShownRect !== null && focusPaneId === browserPaneId}
-                  zoomed={!!browserShownRect?.zoomed}
-                  onActivate={() => {
-                    if (activeSessionId && browserPaneId)
-                      send({ type: 'select_pane', session_id: activeSessionId, pane_id: browserPaneId });
-                  }}
-                />
-              )}
-            </WindowView>
-            {pagesMounted && <PagesView route={shownPage} send={send} request={request} />}
-            <Routes>
-              <Route path="/" element={null} />
-              <Route path="/sessions" element={<Navigate to={lastWindowPath(allSessions)} replace />} />
-              <Route path="/s/:sessionName" element={<SessionView send={send} />} />
-              <Route path="/s/:sessionName/w/:windowName" element={<SessionView send={send} />} />
-              {/* The pages render above, outside the routes, so they stay mounted. */}
-              {PAGES.map((tab) => (
-                <Route key={tab} path={`/${tab}/*`} element={null} />
-              ))}
-              {/* Anything else, such as a retired /agents link, starts over at /. */}
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-            {settingsOpen && config && <ConfigPage config={config} send={send} request={request} />}
-            {/* Single Overlay. While / redirects, activeSessionId is null, so
+      {desktop && (
+        // Where you are, on top of every page and window; it replaces the status bar here.
+        <Bar edge="top">
+          <LocationBar route={shownPage} sessionId={activeSessionId} send={send} />
+        </Bar>
+      )}
+      {config?.config_error && <ConfigErrorBanner />}
+      {!!config?.state_errors.length && <StateErrorBanner errors={config.state_errors} />}
+      {config?.automation_pause && (
+        <AutomationPausedBanner pause={config.automation_pause} team={config.team_url !== null} />
+      )}
+      <div data-toast-area className="relative min-h-0 flex-1 overflow-hidden">
+        {/* The window view, with its recent windows view (prefix + w). */}
+        <WindowView shown={!shownPage} shownWindowId={activeWindow?.id ?? null} send={send}>
+          <SessionPool send={send} request={request} />
+          {(nvimOpen || nvimMounted) && (
+            <NvimSurface
+              config={effectiveConfig}
+              open={nvimOpen}
+              paneId={nvimPaneId}
+              rect={nvimOpen ? nvimShownRect : null}
+              focused={nvimOpen && nvimShownRect !== null && focusPaneId === nvimPaneId}
+              zoomed={!!nvimShownRect?.zoomed}
+              onActivate={() => {
+                if (activeSessionId && nvimPaneId)
+                  send({ type: 'select_pane', session_id: activeSessionId, pane_id: nvimPaneId });
+              }}
+              activeSessionId={activeSessionId}
+              cwd={nvimPane?.cwd ?? null}
+            />
+          )}
+          {(vscodeOpen || vscodeMounted) && (
+            <VscodeSurface
+              key={vscodeEpoch}
+              config={effectiveConfig}
+              open={vscodeOpen}
+              paneId={vscodePaneId}
+              rect={vscodeOpen ? vscodeShownRect : null}
+              focused={vscodeOpen && vscodeShownRect !== null && focusPaneId === vscodePaneId}
+              zoomed={!!vscodeShownRect?.zoomed}
+              onActivate={() => {
+                if (activeSessionId && vscodePaneId)
+                  send({ type: 'select_pane', session_id: activeSessionId, pane_id: vscodePaneId });
+              }}
+            />
+          )}
+          {(browserOpen || browserMounted) && (
+            <BrowserSurface
+              config={effectiveConfig}
+              open={browserOpen}
+              rect={browserOpen ? browserShownRect : null}
+              focused={browserOpen && browserShownRect !== null && focusPaneId === browserPaneId}
+              zoomed={!!browserShownRect?.zoomed}
+              onActivate={() => {
+                if (activeSessionId && browserPaneId)
+                  send({ type: 'select_pane', session_id: activeSessionId, pane_id: browserPaneId });
+              }}
+            />
+          )}
+        </WindowView>
+        {pagesMounted && <PagesView route={shownPage} send={send} request={request} />}
+        <Routes>
+          <Route path="/" element={null} />
+          <Route path="/sessions" element={<Navigate to={lastWindowPath(allSessions)} replace />} />
+          <Route path="/s/:sessionName" element={<SessionView send={send} />} />
+          <Route path="/s/:sessionName/w/:windowName" element={<SessionView send={send} />} />
+          {/* The pages render above, outside the routes, so they stay mounted. */}
+          {PAGES.map((tab) => (
+            <Route key={tab} path={`/${tab}/*`} element={null} />
+          ))}
+          {/* Anything else, such as a retired /agents link, starts over at /. */}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+        {settingsOpen && config && <ConfigPage config={config} send={send} request={request} />}
+        {/* Single Overlay. While / redirects, activeSessionId is null, so
             anchor to the last-visited session. */}
-            {!settingsOpen && <Overlay sessionId={activeSessionId ?? keySessionId} send={send} config={config} />}
-            {/* Go to (prefix + s), also above the pane region. */}
-            {!settingsOpen && <GoTo send={send} />}
-          </LayoutContent>
-        }
-        footer={
-          footerSessionId && (!desktop || touch) ? (
-            <LayoutFooter
-              padding={0}
-              // Phones' dock is cards over the wallpaper, not a bar.
-              hasDivider={!phone}
-              className={phone ? undefined : 'btm-toolbar-glass'}
-              // Clear the home indicator and rounded screen corners; none above the keyboard.
-              style={{ paddingBottom: 'var(--btm-safe-bottom, env(safe-area-inset-bottom, 0px))' }}
-            >
-              {touch && <TouchControls phone={phone} sessionId={footerSessionId} send={send} />}
-              {!phone && !desktop && <StatusBar sessionId={footerSessionId} send={send} />}
-            </LayoutFooter>
-          ) : undefined
-        }
-      />
+        {!settingsOpen && <Overlay sessionId={activeSessionId ?? keySessionId} send={send} config={config} />}
+        {/* Go to (prefix + s), also above the pane region. */}
+        {!settingsOpen && <GoTo send={send} />}
+      </div>
+      {footerSessionId && (!desktop || touch) && (
+        // Phones' dock is cards over the wallpaper. One element for both, as rotation can pass through a tablet's size.
+        <Bar edge="bottom" bare={phone} data-status-bar={phone ? undefined : ''}>
+          {touch && <TouchControls phone={phone} sessionId={footerSessionId} send={send} />}
+          {!phone && !desktop && <StatusBar sessionId={footerSessionId} send={send} />}
+        </Bar>
+      )}
     </AppFrame>
   );
 }
@@ -432,9 +415,11 @@ export function App() {
   if (allSessions.length === 0 || !config) {
     if (blocked) return <ConnectionBanner retry={retry} />;
     return (
-      <VStack hAlign="center" vAlign="center" className="h-full bg-body">
-        <Spinner size="xl" label="Connecting to oodi" />
-      </VStack>
+      <CenteredPage>
+        <LoadingText size="lg" className="flex">
+          Connecting to oodi
+        </LoadingText>
+      </CenteredPage>
     );
   }
 

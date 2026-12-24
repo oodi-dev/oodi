@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- The navigation, account menu, location bar, status bar, pane title bars, and
+  notifications match the rest. On tablets and phones the navigation's rows are
+  44px tall
+  ([T441](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A441-app-frame-navigation)).
 - The editor's tabs, search, and menus, Neovim's popups, the browser, VS Code's
   prompts, and scrollback search match the rest. On phones their menus open as
   sheets and tabs and fields are 44px tall. In the editor's tabs, arrows move the
@@ -48,6 +52,12 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Typing a name in a selector and pressing Enter right after opening it chooses
+  the match. Enter could close the list and keep the old choice
+  ([T441](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A441-app-frame-navigation)).
+- Keys pressed right after closing a menu or a selector go to the control that
+  opened it instead of getting lost
+  ([T441](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A441-app-frame-navigation)).
 - The browser's page gets the keyboard when it answers right as the browser opens
   or retries. The address bar could keep it
   ([#666](https://github.com/oodi-dev/oodi/pull/666)).

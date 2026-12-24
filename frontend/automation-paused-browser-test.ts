@@ -146,7 +146,7 @@ try {
     assert.equal(await changes.count(), 0);
     await retry.click();
     // Refused, as it's still gone.
-    await ada.locator('.astryx-toast').getByText(/Its worktree .* is gone/).first().waitFor();
+    await ada.locator('[data-toast-id]').getByText(/Its worktree .* is gone/).first().waitFor();
     assert.equal((await api<Task>(`tasks/${task}`)).attention?.reason, 'missing');
     renameSync(away, worktree);
     // Keep Retry reachable beside the notification when scrolled to the agent.

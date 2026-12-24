@@ -102,9 +102,9 @@ const layout = (page: Page) =>
       .map((item) => item.getBoundingClientRect());
     const endEl = bar.querySelector('[role="toolbar"], [data-location-actions]')!;
     const end = endEl.getBoundingClientRect();
-    // Astryx mounts open menus and tooltips here too, outside the row.
+    // An open menu has guards here for its focus, outside the row.
     const parts = [...endEl.children]
-      .filter((child) => !child.hasAttribute('popover'))
+      .filter((child) => !child.hasAttribute('data-base-ui-focus-guard'))
       .map((child) => child.getBoundingClientRect())
       .filter((part) => part.width > 0);
     return {
@@ -218,7 +218,7 @@ try {
     const tools = bar(page).getByRole('toolbar', { name: 'Terminal controls' });
     const files = tools.getByRole('button', { name: 'File browser' });
     await files.waitFor();
-    assert.equal(await page.locator('.astryx-layout-footer').count(), 0);
+    assert.equal(await page.locator('[data-status-bar]').count(), 0);
     // As tall as the status bar was, so the panes keep their room.
     const at = await layout(page);
     assert(at.height <= 28 && at.header <= 29, `the bar is too tall: ${JSON.stringify(at)}`);
@@ -238,14 +238,14 @@ try {
       await tab.click();
       await poll(async () => (await tab.getAttribute('aria-current')) === 'true');
       await settled(page);
-      const underline = (await tab.locator('.astryx-tab-indicator').boundingBox())!;
+      const underline = (await tab.locator('[data-tab-line]').boundingBox())!;
       const button = (await tab.boundingBox())!;
       const line = (await page.locator('[data-pane-line]:visible').boundingBox())!;
       const pane = (await page.locator('[data-pane-id]:visible').boundingBox())!;
       const at = JSON.stringify({ underline, button, line, pane });
       assert.deepEqual([line.y, line.width, line.height], [pane.y, pane.width, 2], at);
       assert.equal(underline.height, 2, at);
-      // 3px above Astryx's place, 1px below the tab.
+      // 2px above the tab's end, clear of the bar's line.
       assert.equal(underline.y + underline.height, button.y + button.height - 2, at);
       assert(line.y - underline.y - underline.height >= 3, `the underline meets the pane's line: ${at}`);
     }
@@ -528,10 +528,11 @@ try {
     await page.setViewportSize({ width: 600, height: 800 });
     await bar(page).waitFor({ state: 'detached' });
     await page.getByRole('toolbar', { name: 'Terminal controls' }).getByRole('button', { name: /dev/ }).waitFor();
-    assert.equal(await page.locator('.astryx-layout-footer').count(), 1);
+    assert.equal(await page.locator('[data-status-bar]').count(), 1);
     // Only the location bar raises the underline.
-    const indicator = page.locator('.astryx-layout-footer [aria-current="true"] .astryx-tab-indicator');
-    assert.equal(await indicator.evaluate((el) => getComputedStyle(el).translate), 'none');
+    const current = page.locator('[data-status-bar] [aria-current="true"]');
+    const [tab, line] = await Promise.all([current.boundingBox(), current.locator('[data-tab-line]').boundingBox()]);
+    assert.equal(line!.y + line!.height, tab!.y + tab!.height);
     await shot(page, 'narrow');
     await page.locator('[data-pane-id]:visible').first().click();
     const focused = await page.evaluateHandle(() => document.activeElement);

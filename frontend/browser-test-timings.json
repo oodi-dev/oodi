@@ -20,6 +20,7 @@
   "file-filter-browser-test.ts": 56,
   "file-hints-browser-test.ts": 97,
   "forge-status-browser-test.ts": 38,
+  "frame-browser-test.ts": 65,
   "gallery-browser-test.ts": 18,
   "git-branch-browser-test.ts": 13,
   "git-contrast-browser-test.ts": 22,

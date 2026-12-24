@@ -1,11 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Layout, LayoutContent, LayoutFooter, HStack, VStack } from '@astryxdesign/core/Layout';
-import { Grid } from '@astryxdesign/core/Grid';
-import { SelectableCard } from '@astryxdesign/core/SelectableCard';
-import { Text } from '@astryxdesign/core/Text';
-import { Kbd } from '@astryxdesign/core/Kbd';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { NARROW_QUERY } from '../lib/touch';
 import { useStore } from '../state/store';
 import { ClientMessage } from '../protocol/messages';
@@ -14,8 +8,13 @@ import { getWindowMruOrder } from '../state/windowMru';
 import type { SessionState } from '../state/types';
 import { WindowThumbnail } from './WindowThumbnail';
 import { getAnimations, getWindowGridCount } from '../state/configDefaults';
-import { KeyHint } from './KeyHint';
 import { usePressHint } from '../hooks/usePressHint';
+import { Card } from '../ui/Card';
+import { cn } from '../ui/cn';
+import { KeyCap } from '../ui/KeyCap';
+import { KeyHint } from '../ui/KeyHint';
+import { Text } from '../ui/Text';
+import { useMediaQuery } from '../ui/useMediaQuery';
 
 interface Props {
   ref: Ref<HTMLDivElement>;
@@ -220,80 +219,75 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
       role="region"
       aria-label="Recent windows"
       data-recent-windows={open ? '' : undefined}
-      className={`absolute inset-0 outline-none ${shown ? '' : 'hidden'}`}
+      className={cn('absolute inset-0 flex flex-col', !shown && 'hidden')}
       onKeyDown={onKeyDown}
       onFocus={(e) => {
         // MirrorPane's Terminal.open() focuses its textarea; keep keys here.
         if ((e.target as Element).closest('[data-window-thumbnail]')) rootRef.current?.focus();
       }}
     >
-      <Layout
-        content={
-          <LayoutContent isScrollable={narrow} padding={narrow ? 2 : 3}>
-            {entries.length === 0 ? (
-              <Text color="secondary">No windows.</Text>
-            ) : (
-              <Grid
-                columns={cols}
-                gap={3}
-                height={narrow ? undefined : '100%'}
-                style={narrow ? { gridAutoRows: '12rem' } : { gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}
-              >
-                {entries.map((entry, i) => (
-                  <SelectableCard
-                    key={entry.windowId}
-                    ref={i === clampedIdx ? selectedRef : null}
-                    label={`${entry.sessionName} › ${entry.windowName}`}
-                    isSelected={i === clampedIdx}
-                    onChange={() => select(entry)}
-                    padding={2}
-                    height="100%"
-                  >
-                    <VStack gap={2} className="h-full min-h-0">
-                      <HStack gap={3} vAlign="center" className="min-w-0">
-                        {i < 9 && <Kbd keys={String(i + 1)} className="shrink-0" />}
-                        <HStack gap={0} className="btm-mono min-w-0 flex-1">
-                          <Text color="secondary" maxLines={1} className="max-w-max flex-[1_0_45%]">
-                            {entry.sessionName}
-                          </Text>
-                          <Text color="secondary">:</Text>
-                          <Text maxLines={1} className="min-w-0">
-                            {entry.windowName}
-                          </Text>
-                        </HStack>
-                      </HStack>
-                      <VStack
-                        data-window-thumbnail
-                        data-recent-window={entry.windowId}
-                        className="relative min-h-0 flex-1 overflow-hidden"
-                      >
-                        <WindowThumbnail
-                          window={entry.window}
-                          visible={shown}
-                          isMounted={mirrorsReady}
-                          c={c}
-                          activePaneId={entry.window.panes[entry.window.active_pane]?.id ?? null}
-                          activeIndicator="dim"
-                          animations={animations}
-                        />
-                      </VStack>
-                    </VStack>
-                  </SelectableCard>
-                ))}
-              </Grid>
+      <div
+        data-recent-scroller
+        className={cn('min-h-0 flex-1', narrow ? 'overflow-y-auto p-2' : 'overflow-hidden p-3')}
+      >
+        {entries.length === 0 ? (
+          <Text color="secondary">No windows.</Text>
+        ) : (
+          <div
+            className={cn(
+              'grid grid-cols-[repeat(var(--columns),minmax(0,1fr))] gap-3',
+              narrow ? 'auto-rows-[--spacing(48)]' : 'h-full grid-rows-[repeat(var(--rows),minmax(0,1fr))]',
             )}
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter padding={2}>
-            <HStack gap={4} wrap="wrap">
-              {HINTS.map(([keys, label]) => (
-                <KeyHint key={label} keys={keys} label={label} onPress={pressHint} />
-              ))}
-            </HStack>
-          </LayoutFooter>
-        }
-      />
+            style={{ '--columns': cols, '--rows': rows } as CSSProperties}
+          >
+            {entries.map((entry, i) => (
+              <Card
+                key={entry.windowId}
+                ref={i === clampedIdx ? selectedRef : null}
+                label={`${entry.sessionName} › ${entry.windowName}`}
+                selected={i === clampedIdx}
+                onClick={() => select(entry)}
+                className="flex h-full flex-col gap-2 p-2"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  {i < 9 && <KeyCap keys={String(i + 1)} />}
+                  <div className="flex min-w-0 flex-1">
+                    <Text mono color="secondary" lines={1} className="max-w-max flex-[1_0_45%]">
+                      {entry.sessionName}
+                    </Text>
+                    <Text mono color="secondary">
+                      :
+                    </Text>
+                    <Text mono lines={1}>
+                      {entry.windowName}
+                    </Text>
+                  </div>
+                </div>
+                <div
+                  data-window-thumbnail
+                  data-recent-window={entry.windowId}
+                  className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+                >
+                  <WindowThumbnail
+                    window={entry.window}
+                    visible={shown}
+                    isMounted={mirrorsReady}
+                    c={c}
+                    activePaneId={entry.window.panes[entry.window.active_pane]?.id ?? null}
+                    activeIndicator="dim"
+                    animations={animations}
+                  />
+                </div>
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
+      <footer className="flex shrink-0 flex-wrap gap-4 p-2">
+        {HINTS.map(([keys, label]) => (
+          <KeyHint key={label} keys={keys} label={label} onPress={pressHint} />
+        ))}
+      </footer>
     </div>
   );
 }

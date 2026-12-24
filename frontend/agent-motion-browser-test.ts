@@ -69,22 +69,18 @@ try {
     await setState('working');
     const working = tabDot('Agent working');
     await working.waitFor();
-    assert.equal(await working.getAttribute('data-variant'), 'neutral');
+    assert.equal(await working.getAttribute('data-state-shape'), 'working');
     assert(!(await pulses(working)));
     assert.equal(await controls.getByRole('progressbar').count(), 0);
     // Filled, where a waiting agent's is a dashed ring and a finished one's a ring.
-    const shape = (dot: Locator) =>
-      dot.evaluate((el) => [el.dataset.stateShape, el.querySelectorAll('circle').length]);
-    assert.deepEqual(await shape(working), ['working', 0]);
-    for (const [state, expected] of [
-      ['waiting', ['pending', 2]],
-      ['done', ['done', 1]],
+    for (const [state, shape] of [
+      ['waiting', 'pending'],
+      ['done', 'done'],
     ] as const) {
       await setState(state);
       const dot = tabDot(`Agent ${state}`);
       await dot.waitFor();
-      assert.equal(await dot.getAttribute('data-variant'), 'neutral');
-      assert.deepEqual(await shape(dot), expected);
+      assert.equal(await dot.getAttribute('data-state-shape'), shape);
       assert(!(await pulses(dot)));
     }
   });
@@ -93,7 +89,7 @@ try {
     await setState('blocked');
     const blocked = tabDot('Agent blocked');
     await blocked.waitFor();
-    assert.equal(await blocked.getAttribute('data-variant'), 'warning');
+    assert.equal(await blocked.getAttribute('data-state-shape'), 'attention');
     await expectPulse(page, blocked, 'a blocked window tab');
 
     const phoneContext = await browser.newContext({ ...devices['iPhone 15'], defaultBrowserType: undefined });
@@ -145,7 +141,7 @@ try {
     await setState('blocked');
     const blocked = tabDot('Agent blocked');
     await blocked.waitFor();
-    assert.equal(await blocked.getAttribute('data-variant'), 'warning');
+    assert.equal(await blocked.getAttribute('data-state-shape'), 'attention');
     assert(await pulses(blocked), 'a blocked agent pulses over an informational alert');
     await request('DELETE', 'agent-status');
   });
@@ -155,7 +151,7 @@ try {
     await hook({ hook_event_name: 'Stop', last_assistant_message: 'All done' });
     const finished = tabDot(/^All done/);
     await finished.waitFor();
-    assert.equal(await finished.getAttribute('data-variant'), 'success');
+    assert.equal(await finished.getAttribute('data-state-shape'), 'success');
     assert(!(await pulses(finished)), 'a finished turn is still');
     await setState('blocked');
     await tabDot('Agent blocked').waitFor();
@@ -167,7 +163,7 @@ try {
     await request('POST', 'notify', { level: 'error', title: 'Failed', body: 'Build failed' });
     const failed = tabDot('Build failed');
     await failed.waitFor();
-    assert.equal(await failed.getAttribute('data-variant'), 'error');
+    assert.equal(await failed.getAttribute('data-state-shape'), 'error');
     await expectPulse(page, failed, 'an error');
   });
 

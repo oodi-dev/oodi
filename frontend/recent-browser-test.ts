@@ -231,7 +231,7 @@ try {
     assert.match((await row(`task:${task}`).getAttribute('aria-label'))!, new RegExp(`^T${task} Unified frame, \\S`));
     // No dots: their names say the state.
     assert.match((await row(`epic:${epic}`).getAttribute('aria-label'))!, new RegExp(`^E${epic} Revamp navigation, \\S`));
-    assert.equal(await nav.locator('[data-recent-item] [data-state-shape], [data-recent-item] .astryx-status-dot').count(), 0);
+    assert.equal(await nav.locator('[data-recent-item] [data-state-shape]').count(), 0);
     // The workspace's window records the workspace, not a window.
     await row(`workspace:${ws}`).click();
     await page.waitForURL(/\/s\/proj\/w\//);
@@ -563,6 +563,10 @@ try {
     assert.equal(await row(want[1]).getAttribute('href'), `/s/alpha/w/${long}`);
     assert(await row(want[1]).evaluate((link) => {
       let native = false;
+      // A menu stops a press in it.
+      window.addEventListener('click', (event) => {
+        event.stopPropagation = () => {};
+      }, { once: true, capture: true });
       document.addEventListener('click', (event) => {
         native = !event.defaultPrevented;
         event.preventDefault();
@@ -678,6 +682,9 @@ try {
     assert(await detail.evaluate((el) => el.scrollWidth > el.clientWidth));
     await link.hover();
     await tooltip.filter({ hasText: `${context}:dev` }).waitFor();
+    // The tooltip goes first.
+    await page.keyboard.press('Escape');
+    await tooltip.waitFor({ state: 'hidden' });
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'hidden' });
     await page.locator('[data-nav-recent]:focus').waitFor();

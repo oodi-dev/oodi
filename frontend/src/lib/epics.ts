@@ -8,7 +8,7 @@ import type {
   Workspace,
 } from '../generated/protocol';
 import { mergeable, unfinished } from './tasks';
-import type { StateShape } from './stateShapes';
+import type { StateShape } from '../ui/StateDot';
 
 /** Where an epic stands: open while a task is unfinished, idle once all finished (or before it has any). */
 export type EpicStatus = 'open' | 'idle' | 'closed';

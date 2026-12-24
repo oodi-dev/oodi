@@ -1,8 +1,4 @@
 import { useEffect, useState } from 'react';
-import { HStack } from '@astryxdesign/core/Layout';
-import { Button } from '@astryxdesign/core/Button';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CornerDownLeft, KeyboardOff, PanelBottomClose } from 'lucide-react';
 import { chatInput, nativeEditorInput, paneSurface, terminalAt, useStore } from '../state/store';
 import { hideLabel, hideSurface } from '../lib/hideSurface';
@@ -11,6 +7,9 @@ import { parsePrefix } from '../lib/prefixKey';
 import { dispatchKey, type KeyModifiers } from '../lib/paneTerminal';
 import { TEXT_FIELDS } from '../hooks/usePressHint';
 import type { ClientMessage } from '../protocol/messages';
+import { Button, IconButton, type ButtonProps } from '../ui/Button';
+import { cn } from '../ui/cn';
+import { Text } from '../ui/Text';
 
 const ARROWS = [
   { key: 'ArrowLeft', label: 'Left', icon: ArrowLeft },
@@ -170,34 +169,42 @@ export function MobileKeyBar({
 
   // The phone layout's floating panel: large keys, wrapping; it hides the keyboard elsewhere.
   const panel = layout !== 'bar';
-  const size = panel ? 'lg' : 'sm';
+  const look = {
+    size: panel ? 'lg' : 'sm',
+    variant: 'ghost',
+    // In the bar, tight keys, so a typical phone fits them all without scrolling.
+    className: layout === 'row' ? 'h-10 min-h-0 min-w-10 px-2' : panel ? 'h-11 min-w-11' : 'px-1',
+  } satisfies Partial<ButtonProps>;
+  const text = (label: string, props: ButtonProps) => (
+    <Button {...look} {...props}>
+      <Text variant="inherit" mono>
+        {label}
+      </Text>
+    </Button>
+  );
   const keys = (
     <>
-      <Button label="Esc" size={size} variant="ghost" onClick={() => press('Escape')} />
-      <Button label="Tab" size={size} variant="ghost" onClick={() => press('Tab')} />
-      <ToggleButton label="Ctrl" size={size} isPressed={ctrl} onPressedChange={setCtrl} />
-      <ToggleButton label="Alt" size={size} isPressed={alt} onPressedChange={setAlt} />
+      {text('Esc', { onClick: () => press('Escape') })}
+      {text('Tab', { onClick: () => press('Tab') })}
+      {text('Ctrl', { 'aria-pressed': ctrl, onClick: () => setCtrl(!ctrl) })}
+      {text('Alt', { 'aria-pressed': alt, onClick: () => setAlt(!alt) })}
       {ARROWS.map(({ key, label, icon: Icon }) => (
-        <IconButton key={key} label={label} size={size} variant="ghost" icon={<Icon />} onClick={() => press(key)} />
+        <IconButton {...look} key={key} label={label} tooltip={false} icon={<Icon />} onClick={() => press(key)} />
       ))}
-      <IconButton label="Enter" size={size} variant="ghost" icon={<CornerDownLeft />} onClick={() => press('Enter')} />
-      <ToggleButton
-        label={`Prefix (${getPrefix(config)})`}
-        size={size}
-        isPressed={prefixActive}
-        onPressedChange={(pressed) =>
-          pressed
-            ? pressKey(prefix.key, { ctrlKey: prefix.ctrl, altKey: prefix.alt })
-            : useStore.getState().setPrefixActive(false)
-        }
-      >
-        {getPrefix(config)}
-      </ToggleButton>
+      <IconButton {...look} label="Enter" tooltip={false} icon={<CornerDownLeft />} onClick={() => press('Enter')} />
+      {text(getPrefix(config), {
+        'aria-label': `Prefix (${getPrefix(config)})`,
+        'aria-pressed': prefixActive,
+        onClick: () =>
+          prefixActive
+            ? useStore.getState().setPrefixActive(false)
+            : pressKey(prefix.key, { ctrlKey: prefix.ctrl, altKey: prefix.alt }),
+      })}
       {surface && (
         <IconButton
+          {...look}
           label={hideLabel(surface)}
-          size={size}
-          variant="ghost"
+          tooltip={false}
           icon={<PanelBottomClose />}
           onClick={() => {
             const paneId = useStore.getState().getShownPaneId(sessionId);
@@ -213,40 +220,22 @@ export function MobileKeyBar({
 
   if (panel) {
     return (
-      <HStack
-        gap={layout === 'row' ? 0.5 : 1}
-        padding={layout === 'row' ? 0 : 1}
-        vAlign="center"
-        // In the dock's compact row, whose 40px squares would clip Esc and Ctrl.
-        className={`btm-mono ${layout === 'row' ? 'shrink-0 [&_button]:h-10 [&_button]:min-w-10 [&_button]:w-auto! [&_button]:px-2!' : 'flex-wrap [&_button]:h-11 [&_button]:min-w-11'}`}
+      <div
+        className={cn('flex items-center', layout === 'row' ? 'shrink-0 gap-0.5' : 'flex-wrap gap-1 p-1')}
+        role="group"
         aria-label="Terminal keys"
         onMouseDown={keepFocus}
       >
         {keys}
-      </HStack>
+      </div>
     );
   }
   return (
-    <HStack
-      gap={1}
-      paddingInline={1}
-      paddingBlock={1}
-      vAlign="center"
-      className="btm-mono"
-      aria-label="Terminal keys"
-      onMouseDown={keepFocus}
-    >
+    <div className="flex items-center gap-1 p-1" role="group" aria-label="Terminal keys" onMouseDown={keepFocus}>
       {/* Scroll sideways rather than truncate the keys. */}
-      <HStack
-        vAlign="center"
-        isScrollable
-        // Tight keys, so a typical phone fits them all without scrolling.
-        className="min-w-0 flex-1 [&>*]:shrink-0 [&_button]:px-1"
-      >
-        {keys}
-      </HStack>
+      <div className="flex min-w-0 flex-1 items-center overflow-x-auto">{keys}</div>
       {/* iPhone keyboards have no dismiss key. */}
-      <IconButton label="Hide keyboard" size="sm" variant="ghost" icon={<KeyboardOff />} onClick={hideKeyboard} />
-    </HStack>
+      <IconButton label="Hide keyboard" tooltip={false} size="sm" icon={<KeyboardOff />} onClick={hideKeyboard} />
+    </div>
   );
 }

@@ -664,13 +664,16 @@ try {
     await rows.nth(6).waitFor();
     await settled(phone);
     assert(await hit(rows.first()), 'first Recent link on opening');
-    assert(await hit(rows.last()), 'seventh Recent link on opening');
+    // Seven 44px rows don't fit on their side.
+    await rows.last().scrollIntoViewIfNeeded();
+    assert(await hit(rows.last()), 'seventh Recent link');
+    await rows.first().scrollIntoViewIfNeeded();
     const first = await rows.first().boundingBox();
     await phone.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       for (const message of ['First', 'Second']) useStore.getState().showToast(message, 'error');
     });
-    const dismiss = drawer.locator('[data-btm-dismiss-all]').getByRole('button');
+    const dismiss = drawer.locator('[data-btm-dismiss-all]');
     await dismiss.waitFor();
     await settled(phone);
     // They may cover links, but leave them where they are.
@@ -774,7 +777,7 @@ try {
         const size = { width, height: width === 844 ? 390 : 844 };
         await phone.setViewportSize(size);
         await phone.waitForFunction(({ width, height }) => {
-          const shell = document.querySelector('.astryx-app-shell');
+          const shell = document.querySelector('[data-app-shell]');
           return shell?.clientWidth === width && shell.clientHeight === height;
         }, size);
         await location('acme-api', 'dev');

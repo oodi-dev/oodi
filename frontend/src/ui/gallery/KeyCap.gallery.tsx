@@ -1,4 +1,4 @@
-import { KeyCap } from '../KeyCap';
+import { Cap, KeyCap } from '../KeyCap';
 import { Text } from '../Text';
 
 const KEYS = ['x', 'X', '1', 'esc', 'enter', 'space', 'tab', 'pagedown', 'up', 'C-p', 'ctrl+shift+f', 'mod+enter'];
@@ -17,6 +17,11 @@ export default function KeyCaps() {
       <div className="flex items-center gap-3 self-start rounded-md bg-accent-muted p-3 on-selected">
         <Text>On a selected row</Text>
         <KeyCap keys="enter" />
+      </div>
+      <div className="flex items-center gap-3">
+        <Text>Pressed keys, over the app</Text>
+        <Cap size="lg">C-a</Cap>
+        <Cap size="lg">%</Cap>
       </div>
     </>
   );

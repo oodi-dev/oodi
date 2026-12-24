@@ -12,7 +12,7 @@ and socket connections when changing navigation.
   not in the screen. Elsewhere, keep using Astryx, so no screen mixes both,
   until its migration moves all of it. Nothing in `src/ui/` uses Astryx, and
   only `src/ui/` imports Base UI.
-- Astryx still has navigation, forms, dialogs, tabs, and notifications. From
+- Astryx still has the chat and the phone's dock and pane map. From
   `frontend/`, run `bunx astryx component <Name>` to check props and examples.
   Astryx is already configured. Skip the CLI's `init` prompt because it
   reinstalls generic instructions in this file.
@@ -21,7 +21,7 @@ and socket connections when changing navigation.
   an `InfoTip` beside other labels.
 - Use the shared sizes in `src/lib/dialogSize.ts` for dialogs,
   `LoadingText` for loading and connection states in a line of text, and
-  Astryx's `Spinner` with an accessible name for other loading indicators.
+  `Spinner` with a `label` for other loading indicators.
 
 ## Styling and rendering
 

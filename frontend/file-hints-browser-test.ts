@@ -789,7 +789,7 @@ try {
   const expectNoLaunch = async (client: Page, before: number) => {
     await settled(client);
     assert.equal(launches().length, before);
-    assert.equal(await client.locator('[data-launch-status]:not(:empty), .astryx-toast').count(), 0);
+    assert.equal(await client.locator('[data-launch-status]:not(:empty), [data-toast-id]').count(), 0);
   };
 
   mkdirSync(path.join(binaries, 'a-folder'));
@@ -874,7 +874,7 @@ try {
     await page.keyboard.press('Enter');
     await pending.waitFor();
     await page.getByRole('button', { name: 'Close file browser' }).click();
-    const unanswered = page.locator('.astryx-toast').filter({ hasText: 'No answer about opening blob.bin' });
+    const unanswered = page.locator('[data-toast-id]').filter({ hasText: 'No answer about opening blob.bin' });
     await unanswered.getByRole('button', { name: /dismiss/i }).click();
     await unanswered.waitFor({ state: 'detached' });
     control('hold', false);
@@ -940,7 +940,7 @@ try {
       assert(await isOpen(offline));
       await press('blob.bin');
       await offline.getByRole('button', { name: 'Close file browser' }).click();
-      const unanswered = offline.locator('.astryx-toast').filter({ hasText: 'No answer about opening blob.bin' });
+      const unanswered = offline.locator('[data-toast-id]').filter({ hasText: 'No answer about opening blob.bin' });
       await unanswered.getByRole('button', { name: /dismiss/i }).click();
       await unanswered.waitFor({ state: 'detached' });
     }
@@ -1106,7 +1106,7 @@ try {
       control('hold', false);
     }
     // Closing the file socket leaves the outcome unknown, even if the opener succeeds.
-    const card = touch.locator('.astryx-toast');
+    const card = touch.locator('[data-toast-id]');
     await card.getByText('No answer about opening blob.bin').waitFor();
     await card.getByText('Files closed first. The file may still open on the server.').waitFor();
     await settled(touch);

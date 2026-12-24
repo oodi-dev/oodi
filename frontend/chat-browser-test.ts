@@ -1370,7 +1370,7 @@ try {
   await offline.unroute('**/katexRender*');
   // The toast covers the header's corner.
   await offline.getByRole('button', { name: 'Dismiss notification' }).click();
-  await offline.locator('.astryx-toast').waitFor({ state: 'detached' });
+  await offline.locator('[data-toast-id]').waitFor({ state: 'detached' });
   await offlineToggle.click();
   await until(
     'math rendered after a retry',

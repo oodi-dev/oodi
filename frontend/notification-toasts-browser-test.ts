@@ -61,7 +61,7 @@ try {
       .getByRole('button', { name: 'View pane' })
       .click();
   let otherPaneId = '';
-  const dismissAll = (page: Page) => page.locator('[data-btm-dismiss-all]').getByRole('button');
+  const dismissAll = (page: Page) => page.locator('[data-btm-dismiss-all]');
 
   await step('acknowledging a pane in one client clears its toast in another', async () => {
     const { sessionId, paneId } = await active.evaluate(async () => {
@@ -148,23 +148,23 @@ try {
     await hook({ hook_event_name: 'Stop', last_assistant_message: `Merged ([PR #77](${link}))` });
     assert.deepEqual(await lastNotification(), { title: 'Claude finished', body: 'Merged (PR #77)' });
     const finished = toasts(active).filter({ hasText: 'Claude finished' });
-    assert.equal(await finished.getByRole('img', { name: 'attention' }).getAttribute('data-variant'), 'accent');
+    assert.equal(await finished.locator('[data-state-shape]').getAttribute('data-state-shape'), 'info');
     assert.equal(await finished.getByRole('link', { name: 'PR #77' }).getAttribute('href'), link);
     const unread = active.locator('[data-location-bar] [role="img"][aria-label^="Merged"]');
-    assert.equal(await unread.getAttribute('data-variant'), 'success');
+    assert.equal(await unread.getAttribute('data-state-shape'), 'success');
     const status = `${url}/api/panes/${otherPaneId}/agent-status`;
     assert.equal((await active.request.post(status, { headers, data: { state: 'blocked' } })).status(), 204);
     await settled(active);
     assert.equal(
-      await active.locator('[data-location-bar] [aria-label="Agent blocked"]').getAttribute('data-variant'),
-      'warning',
+      await active.locator('[data-location-bar] [aria-label="Agent blocked"]').getAttribute('data-state-shape'),
+      'attention',
     );
     assert.equal((await active.request.delete(status, { headers })).status(), 204);
     await settled(active);
     await hook({ hook_event_name: 'UserPromptSubmit' });
     await hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt' });
     const blocked = toasts(active).filter({ hasText: 'Claude needs permission' });
-    assert.equal(await blocked.getByRole('img', { name: 'attention' }).getAttribute('data-variant'), 'warning');
+    assert.equal(await blocked.locator('[data-state-shape]').getAttribute('data-state-shape'), 'attention');
     await hook({ hook_event_name: 'UserPromptSubmit' });
     const command = 'grep -E "foo[a-z](bar|baz)" src && echo `pwd`';
     await hook({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command } });

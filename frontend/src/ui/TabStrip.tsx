@@ -1,0 +1,205 @@
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  createContext,
+  useContext,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import { cn } from './cn';
+import { moveFocus } from './roving';
+
+interface State {
+  value: string | null;
+  onChange: (value: string) => void;
+  raised: boolean;
+  /** The one that Tab reaches. */
+  stop: string | null;
+}
+
+const Context = createContext<State | null>(null);
+
+/** Room that a fade and its arrow take at an end. */
+const FADE = 32;
+
+export interface TabStripProps extends Omit<ComponentProps<'div'>, 'onChange' | 'role' | 'style'> {
+  label: string;
+  value: string | null;
+  /** Called for the current one too. */
+  onChange: (value: string) => void;
+  /** Lifts the current one's line, away from one below the strip. */
+  raised?: boolean;
+  /** In px. The strip scrolls if it needs more, or more than there is. */
+  maxWidth?: number;
+  /** `StripTab`s. */
+  children: ReactNode;
+}
+
+/**
+ * Places to go to, such as a session's windows, in one row of a bar. Unlike `Tabs`, they have
+ * no panels. Arrows move the focus, and Enter or Space opens. `--btm-tab-line` colors the line.
+ */
+export function TabStrip({
+  label,
+  value,
+  onChange,
+  raised = false,
+  maxWidth,
+  className,
+  children,
+  ...props
+}: TabStripProps) {
+  const strip = useRef<HTMLDivElement>(null);
+  const [stop, setStop] = useState<string | null>(null);
+  const [more, setMore] = useState({ start: false, end: false });
+
+  const tabs = () => [...strip.current!.querySelectorAll<HTMLElement>('[data-tab-value]')];
+  const measure = () => {
+    const { scrollLeft, clientWidth, scrollWidth } = strip.current!;
+    const start = scrollLeft > 1;
+    const end = scrollLeft + clientWidth < scrollWidth - 1;
+    setMore((more) => (more.start === start && more.end === end ? more : { start, end }));
+  };
+  /** Scrolls to the focused one, or the current one. Not `scrollIntoView`, which also scrolls what is around. */
+  const reveal = () => {
+    const tab =
+      tabs().find((tab) => tab === document.activeElement) ?? tabs().find((tab) => tab.dataset.tabValue === value);
+    if (tab) {
+      const outer = strip.current!.getBoundingClientRect();
+      const inner = tab.getBoundingClientRect();
+      const before = inner.left - outer.left - FADE;
+      const after = inner.right - outer.right + FADE;
+      // One that doesn't fit shows its start.
+      if (before < 0 || inner.width > outer.width - 2 * FADE) strip.current!.scrollLeft += before;
+      else if (after > 0) strip.current!.scrollLeft += after;
+    }
+    measure();
+  };
+  const place = () => {
+    const all = tabs();
+    const next =
+      all.find((tab) => tab === document.activeElement) ?? all.find((tab) => tab.dataset.tabValue === value) ?? all[0];
+    setStop(next?.dataset.tabValue ?? null);
+  };
+  // After each render, as they come and go.
+  useLayoutEffect(place);
+  useLayoutEffect(reveal, [value]);
+  const resized = useEffectEvent(reveal);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(resized);
+    observer.observe(strip.current!);
+    observer.observe(strip.current!.firstElementChild!);
+    return () => observer.disconnect();
+  }, []);
+
+  const arrow = (direction: -1 | 1) => (
+    // For the pointer alone: arrow keys move through all, and a finger scrolls.
+    <button
+      type="button"
+      aria-hidden
+      tabIndex={-1}
+      className={cn(
+        'absolute inset-y-0 my-auto grid size-control-sm cursor-pointer place-items-center rounded-md bg-popover text-primary shadow-sm hover:veil-hover active:veil-pressed not-hover-hover:hidden [&_svg]:size-4',
+        direction < 0 ? 'left-0' : 'right-0',
+      )}
+      // The focus stays where it is.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => {
+        const element = strip.current!;
+        element.scrollBy({ left: direction * element.clientWidth * 0.8 });
+      }}
+    >
+      {direction < 0 ? <ChevronLeft /> : <ChevronRight />}
+    </button>
+  );
+  return (
+    <Context value={{ value, onChange, raised, stop }}>
+      <div
+        {...props}
+        role="group"
+        aria-label={label}
+        style={{ maxWidth }}
+        className={cn('relative flex min-w-0', className)}
+        onKeyDown={(event) => moveFocus(event, 'strip')}
+        onFocus={() => {
+          place();
+          reveal();
+        }}
+        onBlur={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget)) return;
+          place();
+          reveal();
+        }}
+      >
+        <div
+          ref={strip}
+          onScroll={measure}
+          style={
+            {
+              '--fade-start': more.start ? `${FADE}px` : '0px',
+              '--fade-end': more.end ? `${FADE}px` : '0px',
+            } as CSSProperties
+          }
+          className={cn(
+            'min-w-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]',
+            (more.start || more.end) &&
+              '[mask-image:linear-gradient(to_right,transparent,black_var(--fade-start),black_calc(100%-var(--fade-end)),transparent)]',
+          )}
+        >
+          <div className="flex w-max gap-0.5">{children}</div>
+        </div>
+        {more.start && arrow(-1)}
+        {more.end && arrow(1)}
+      </div>
+    </Context>
+  );
+}
+
+export interface StripTabProps {
+  value: string;
+  label: string;
+  /** After the label: a `StateDot`. No controls. */
+  end?: ReactNode;
+}
+
+export function StripTab({ value, label, end }: StripTabProps) {
+  const strip = useContext(Context);
+  if (!strip) throw new Error('Not in a TabStrip');
+  const selected = strip.value === value;
+  return (
+    <button
+      type="button"
+      data-tab-value={value}
+      aria-current={selected || undefined}
+      tabIndex={strip.stop === value ? 0 : -1}
+      className={cn(
+        'focus-ring-inset relative flex h-control-sm shrink-0 cursor-pointer items-center gap-1 rounded-md px-3 type-body whitespace-nowrap select-none hover:veil-hover active:veil-pressed',
+        selected ? 'font-semibold text-primary' : 'text-secondary hover:text-primary',
+      )}
+      onClick={() => strip.onChange(value)}
+    >
+      {/* As wide as when it is current, so the others don't move. */}
+      <span
+        data-label={label}
+        className="flex flex-col before:invisible before:h-0 before:overflow-hidden before:font-semibold before:content-[attr(data-label)]"
+      >
+        {label}
+      </span>
+      {end}
+      {selected && (
+        <span
+          data-tab-line
+          aria-hidden
+          className={cn(
+            'absolute inset-x-3 h-0.5 bg-[var(--btm-tab-line,var(--color-accent))] forced-colors:bg-[Highlight]',
+            strip.raised ? 'bottom-0.5' : 'bottom-0',
+          )}
+        />
+      )}
+    </button>
+  );
+}

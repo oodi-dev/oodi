@@ -1,10 +1,42 @@
 import { Archive, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { Button, IconButton } from '../Button';
 import { KeyCap } from '../KeyCap';
 import { Menu, MenuCheckboxItem, MenuGroup, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../Menu';
 import { Text } from '../Text';
 import { States } from './States';
+
+const PLACES = ['acme-api', 'docs', 'oodi', 'relay', 'website'];
+
+/** A menu that filters its items, which are links. */
+function Places() {
+  const [filter, setFilter] = useState('');
+  const first = useRef<HTMLDivElement>(null);
+  const shown = PLACES.filter((name) => name.includes(filter));
+  return (
+    <Menu
+      label="Go to a session"
+      trigger={<Button>With a filter</Button>}
+      filter={{ label: 'Filter sessions', value: filter, onChange: setFilter, target: first }}
+      onOpenChange={(open) => open && setFilter('')}
+    >
+      {shown.map((name, i) => (
+        <MenuItem key={name} ref={i === 0 ? first : undefined} to={`/s/${name}`}>
+          {name}
+        </MenuItem>
+      ))}
+      <MenuSeparator />
+      <MenuRadioGroup label="Sessions as a scrolling group" hideLabel scrolls value="docs" onChange={() => {}}>
+        {Array.from({ length: 30 }, (_, i) => (
+          <MenuRadioItem key={i} value={i ? `window-${i}` : 'docs'}>
+            {i ? `window-${i}` : 'docs'}
+          </MenuRadioItem>
+        ))}
+      </MenuRadioGroup>
+    </Menu>
+  );
+}
 
 export default function Menus() {
   const [last, setLast] = useState('Nothing picked yet');
@@ -54,6 +86,9 @@ export default function Menus() {
         <Menu label="Sheet" sheet trigger={<Button>Always a sheet</Button>}>
           <MenuItem onClick={() => setLast('Sheet item')}>Sheet item</MenuItem>
         </Menu>
+        <MemoryRouter>
+          <Places />
+        </MemoryRouter>
       </div>
       <Text as="p" role="status">
         {last}

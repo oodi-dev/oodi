@@ -110,7 +110,7 @@ function instrument() {
         .filter((d) => d.matches(':modal'))
         .map(name)
         .sort(),
-      toast: name(document.querySelector('.astryx-toast')?.closest('dialog:modal')) ?? null,
+      toast: name(document.querySelector('[data-toast-id]')?.closest('dialog:modal')) ?? null,
       stranded: stranded().map(name),
       /** The dialog on top at the middle of the window. */
       top: name(document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('dialog')) ?? null,
@@ -495,7 +495,7 @@ try {
         showNotification({message:'Over both dialogs', level:'info'}))`);
       await cdp.until("look().toast === 'Connection lost' && still()");
       await cdp.stays(page, ['Connection lost', 'New task'], 'Connection lost', 4);
-      await cdp.until("!document.querySelector('.astryx-toast')");
+      await cdp.until("!document.querySelector('[data-toast-id]')");
       assert.equal((await cdp.look()).focus, 'Connection lost');
       await reconnect(page, cdp);
       const { modal, top, focus } = await cdp.look();

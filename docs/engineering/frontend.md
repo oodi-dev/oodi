@@ -2,10 +2,9 @@
 
 ## UI and theme
 
-Astryx provides the app shell, navigation, forms, dialogs, tabs, and notifications.
-oodi's own [design system](design-system.md) in `src/ui/` is replacing it;
-`frontend/AGENTS.md` says which to use. Inspect Astryx's component docs with
-`cd frontend && bunx astryx component <Name>`. `OodiTheme.tsx` derives the tokens
+oodi's own [design system](design-system.md) in `src/ui/` draws the app. Only
+the chat and the phone's dock and pane map still use Astryx, which it replaces.
+`frontend/AGENTS.md` says which to use. `OodiTheme.tsx` derives the tokens
 for both from the resolved terminal palette and font family, including settings
 previews. Semantic colors, contrast, and scales belong in `ui/tokens.ts`, such as
 the radii: 4px controls and 6px panels.
@@ -103,7 +102,7 @@ path from authenticated `GET /api/info`.
 Loading and reconnecting show a small spinner beside still text, as
 `LoadingText` draws it: the text is the `status` and the spinner is hidden from
 screen readers, so it is announced once. An error in its place has no spinner
-(`isLoading={false}`), and the nav's rail has only the spinner (`isCompact`).
+(`loading={false}`), and the nav's rail has only the spinner (`compact`).
 Show one spinner per view: a `data-loading-header` drops its own while the body
 below it shows one (`index.css`), and `SysStatBar` while the frame reconnects.
 While Files or Git loads its list, the preview beside it is empty; it has the
@@ -111,10 +110,10 @@ spinner only where it hides the list. Until the process viewer's first snapshot,
 its list says "Loading processes" and the header has no count. That spinner sits
 below the list's scroll area: inside it, WebKit stopped taking taps in the viewer
 later on (`mobile-browser-test.ts`).
-Other loading indicators use Astryx's `Spinner` (a `progressbar`, named by its
-label or `aria-label`). Astryx's theme motion doesn't stop its rotor, so with
-`animations = false` `OodiTheme` sets `data-no-animations` on the root and
-`index.css` removes the rotor's animation (also in `Button`'s `isLoading`).
+Other loading indicators use `Spinner` with a `label`. In the chat, Astryx's
+theme motion doesn't stop its spinner's rotor, so with `animations = false`
+`OodiTheme` sets `data-no-animations` on the root and `index.css` removes the
+rotor's animation (also in `Button`'s `isLoading`).
 A `Spinner` is only for loading, fetching, and submitting. The Health tab has
 one for all its checks, whose rows say "Checking…".
 
@@ -128,7 +127,7 @@ closes and the history pauses.
 
 At 480–759px high, the expanded sidebar keeps CPU, memory, disk and
 network readings in one row with the same accessible details and tooltips.
-The page links use Astryx's small size. Recent keeps its 32px rows.
+The page links use `NavItem`'s small size. Recent keeps its 32px rows.
 At 600px high, five full rows fit above the fade. With the team account
 pinned, shorten the fade to 8px to keep four full rows visible. Below
 480px the full meters scroll with the list. In drawers at least 600px wide
@@ -139,9 +138,9 @@ The drawer enables footer and meter tooltips on a pointer press, pointer
 movement or keypress. Opening under a stationary pointer leaves them
 closed. A first tap on a meter still reveals its details.
 
-Icon buttons take a `tooltip`, with the key if one does the same (`Close (Esc)`),
-except the phone controls. A button shows `isLoading` while its own request runs,
-which keeps its width and focus and ignores presses. `isDisabled` is for other
+Icon buttons have a tooltip, with the key if one does the same (`Close (Esc)`),
+except the phone controls. A button shows `loading` while its own request runs,
+which keeps its width and focus and ignores presses. `disabled` is for other
 reasons, including a request another button sent (**Clean up** and **Clean up
 anyway** in `WorkspacesView`, or a task's other **Remove review** buttons). A
 `Selector` needs both, as loading alone still lets it open. **Clean up stale**
@@ -159,7 +158,7 @@ The light app icon is the default. The dark one is only for uploads: it renders
 to `app-icon-dark.png` and, without its background, `mark-white.png`.
 
 States of tasks, epics, and agents are gray shapes, not hues
-(`lib/stateShapes.tsx`): filled while working, half filled when ready to merge
+(`ui/StateDot.tsx`): filled while working, half filled when ready to merge
 or accept, a ring when done (merged, finished, an idle or closed epic, a
 finished or idle agent), and a dashed ring for drafts and what waits on
 something else (blocked on a dependency, an agent waiting on background work).
@@ -167,16 +166,14 @@ something else (blocked on a dependency, an agent waiting on background work).
 Merging. A task's steps take the same shapes, as the `status` of their `Step`:
 filled under way, a ring when done, dashed when still to come.
 Amber is only for what needs the user (Needs you, a blocked agent, the Needs
-you count), and errors stay red. The task and epic pages use `StateDot` from
-`src/ui/`, with the shape alone when text beside it names the state.
-In unmigrated areas each is Astryx's `StatusDot` with
-`variant="neutral"` and an `icon` that cuts its plate into the shape with the
-dot's ink, the surface color (`shapeDot`); `tokens.test.ts` checks the
-gray against it. Its `label` names the state; beside text that says it, the
-dot is `aria-hidden`. The nav's Recent rows show no dot (no colored dots
+you count), and errors stay red. `StateDot` draws the shape alone when text
+beside it names the state, else its `label` does. In the chat and the phone's
+dock and map, each is still Astryx's `StatusDot` with `variant="neutral"` and an
+`icon` that cuts its plate into the shape with the dot's ink, the surface color
+(`shapeDot` in `lib/stateShapes.tsx`). `tokens.test.ts` checks the gray against it. The nav's Recent rows show no dot (no colored dots
 there) and end their names with the state instead. Agent
 status tokens and chat surfaces' state tokens are gray, yellow while they
-need the user, with the shape as `endContent`;
+need the user, with the shape as `meta`;
 Draft and Blocked badges take the dashed ring as their `icon`; epics show
 theirs beside their status. The phone minimap draws agents' shapes in its
 number's color, cut with its fill, by setting the two tokens on the dot's
@@ -187,7 +184,7 @@ Motion: only what needs the user now pulses: a blocked agent, a task in the
 Needs you group, an error alert. Ongoing work is a steady dot, without a
 spinner; the text shimmer on agents' "working" labels and tasks' statuses is its
 only motion. A finished turn and a task ready to merge or accept are news, so
-they stay still too. Pulse with `StatusDot`'s `isPulsing`, which stops with
+they stay still too. Pulse with `StateDot`'s `pulse`, which stops with
 reduced motion, and only if `getAnimations(config)`.
 
 A choice that a button applies later is a `Checkbox`, as in **Start planner**.
@@ -319,8 +316,8 @@ the theme’s accent text and body colors for contrast in either scheme.
 
 ## Notification toasts
 
-`NotificationToasts` keeps the queue and mounts Astryx `Toast` cards only for
-the visible slice. Astryx pauses timers on blur, hover and focus. Queued
+`NotificationToasts` keeps the queue and mounts `Toast` cards only for the
+visible slice. Each pauses its timer on blur, hover and focus. Queued
 cards start their timers when shown. A repeat restarts its own timer and
 keeps focus on the same card. Keep errors, persistent messages, actions
 and one-off notifications until dismissed or acknowledged. Only an alert
@@ -357,9 +354,8 @@ from displacing the current ones: an arrival goes below them, or waits if
 there is no room. Only a device that can hover (`(hover: hover)`) counts,
 since a tapped card stays `:hover`. **+N more** cycles through hidden cards and
 counts hidden errors. Dismissing a card reveals the next older one. **Dismiss
-all** includes the queue. Announce arrivals once, assertively for errors. Use
-Astryx's page announcer outside dialogs and a live region inside the active
-modal, where the page is inert.
+all** includes the queue. Announce arrivals once, assertively for errors, in a
+live region of the page, or of the active modal while the page is inert.
 
 ## Repeated Back in dialogs
 
@@ -637,7 +633,7 @@ unknown path under a page's goes to the page shown last. The side nav's
 header, `footer` (`FrameStatus`: `TailscaleButton`, `ReconnectingIndicator`,
 `SysStatBar`), and its one list (`AppNav.tsx`) are the same everywhere:
 Go to and Commands open dialogs, then come the six pages in `PAGES` order,
-Sessions, and Recent. Astryx `SideNavSection` names each group. Only Recent
+Sessions, and Recent. `NavSection` names each group. Only Recent
 has a visible heading. The rail groups its Recent button with Sessions.
 Needs you keeps its amber badge on the rail icon. Tasks shows
 the number of started tasks beside its label in the expanded sidebar and
@@ -649,7 +645,7 @@ the whole row, so it also works without a number, and isn't set as the
 link's description, which would repeat its name.
 
 When there are recent places, the rail's
-Recent button opens a `DropdownMenu` beside it. The expanded sidebar and
+Recent button opens a `Menu` of links beside it. The expanded sidebar and
 touch drawer list the same links inline. If a focused place disappears from
 the menu, focus moves to the row in its slot or the last remaining row.
 Every window selects Sessions, including a task or workspace window. Its
@@ -777,8 +773,8 @@ Delete, Close, Reopen, starting the planner and their shortcuts wait for the
 reply. The epic goes away only when the server's list drops it. If the connection
 closes first, say the epic may still be deleted.
 
-In windows the session dropdown comes first. Its Astryx `DropdownMenu`
-header holds a filter that takes focus on open. The radio group scrolls
+In windows the session dropdown comes first. Its `Menu` has a `filter` that
+takes focus on open. The radio group scrolls
 through all sessions in `session-sort` order with their window counts.
 The checked session starts in view. With an empty filter Down focuses
 that row and Enter stays in the session. With a query both keys target
@@ -797,7 +793,7 @@ the session disappears or becomes the last one.
 `WindowTabs` in `WindowControls.tsx` lists all windows as a named group,
 including workspace windows, in the same order as `prefix 0`–`9`. For a
 live workspace, `windowLinks` takes the epic, task and workspace from the
-window's ladder path. Each ID is an Astryx Button rendered as a `RouterLink`
+window's ladder path. Each ID is a link
 with its title in the tooltip and accessible name. The workspace button uses
 `workspacePath` because the step's own route would reopen this window.
 `WindowTools` ends the bar in the Terminal controls toolbar.
@@ -899,7 +895,7 @@ details keep the parameter. An address without it brings the user's own filter
 back. Editing the filter or switching the layout makes it theirs.
 
 In team mode, `AccountMenu` (avatar and account menu) tops the side nav, in
-`SideNav`'s `header` slot. Without room for the list it moves into the
+`SideNav`'s `header`. Without room for the list it moves into the
 scroller above it (`pinTop`), which measures the two together; the drawer
 keeps it beside its close button. `useTeamMe` reads who is signed in from the store;
 `useSyncTeamMe`, run only by `AppFrame`, refetches it on each `members`

@@ -286,6 +286,23 @@ try {
     await page.mouse.move(0, 0);
     await full.waitFor({ state: 'detached' });
   });
+  /** Keys pressed before the next frame, or nearly. Returns what then has the focus. */
+  const pressQuickly = (keys: string[]) =>
+    body.evaluate(async (body, keys) => {
+      for (const key of keys) {
+        const target = body.ownerDocument.activeElement as HTMLElement;
+        const goesOn = target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        // As the browser does for a real one.
+        if (goesOn && key === 'Enter' && target.matches('button')) target.click();
+        // React renders in between, as it does between real keys. A timer could let a frame pass.
+        await new Promise((done) => {
+          const { port1, port2 } = new MessageChannel();
+          port1.onmessage = done;
+          port2.postMessage(null);
+        });
+      }
+      return body.ownerDocument.activeElement?.textContent;
+    }, keys);
   await step('menus: arrow keys, choices, and disabled items', async () => {
     await show('Menu');
     const status = main.getByRole('status').first();
@@ -309,6 +326,10 @@ try {
     await page.keyboard.press('Enter');
     await actions.waitFor({ state: 'detached' });
     assert.equal(await status.innerText(), 'Delete');
+    // Escape gives the focus back at once.
+    await focused((await open('Long menu')).getByRole('menuitem', { name: 'Item 1', exact: true }));
+    assert.equal(await pressQuickly(['Escape']), 'Long menu');
+    await body.getByRole('menu').waitFor({ state: 'detached' });
     const view = await open('View');
     await checkNames(body, 'a menu');
     await checkContrast(view, 'a menu with groups');
@@ -362,6 +383,10 @@ try {
     await page.keyboard.press('Enter');
     await list.waitFor({ state: 'hidden' });
     assert.match(await branch.innerText(), /design-system/);
+    // Typed ahead, before the list has the keyboard.
+    await pressQuickly(['Enter', 'm', 'Enter']);
+    await list.waitFor({ state: 'hidden' });
+    assert.match(await branch.innerText(), /main/);
     const repository = field('Repository');
     await repository.click();
     const search = body.getByRole('searchbox', { name: 'Find a repository' });

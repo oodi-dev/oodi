@@ -173,13 +173,13 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
       const { dismissAllNotifications } = await import('/src/lib/notifications.ts' as string);
       dismissAllNotifications();
     });
-    await page.waitForFunction(() => !document.querySelector('.astryx-toast'));
+    await page.waitForFunction(() => !document.querySelector('[data-toast-id]'));
   };
   const row = (page: Page, id: number) => page.locator(`[data-epic-row="${id}"]`);
   const detail = (page: Page, id: number) => page.locator(`[data-epic-page="${id}"]`);
   const button = (page: Page, id: number) => detail(page, id).locator('[data-page-action="epic-delete"]');
   const prompt = (page: Page, id: number) => page.getByRole('alertdialog', { name: `Delete E${id}?` });
-  const toasts = (page: Page) => page.locator('.astryx-toast');
+  const toasts = (page: Page) => page.locator('[data-toast-id]');
   const expectPending = async (page: Page, id: number) => {
     await detail(page, id).getByRole('status').getByText(`Deleting E${id}…`).waitFor();
     assert.equal((await button(page, id).innerText()).trim(), `Deleting E${id}…`);

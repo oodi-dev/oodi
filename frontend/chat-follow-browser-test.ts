@@ -404,7 +404,7 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
         const before = await place();
         const height = () => scroller.evaluate((el) => el.clientHeight);
         const client = await height();
-        const card = page.locator('.astryx-toast').filter({ hasText: 'Streaming' });
+        const card = page.locator('[data-toast-id]').filter({ hasText: 'Streaming' });
         const stream = away ? 'Away' : 'Following';
         await page.evaluate(
           async ({ pane, stream }) => {
@@ -419,7 +419,7 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
             };
             let count = 0;
             const timer = setInterval(() => {
-              if (++count >= 60 || !document.querySelector('.astryx-toast')) {
+              if (++count >= 60 || !document.querySelector('[data-toast-id]')) {
                 clearInterval(timer);
                 send('assistant_message', id, (stream + ' reply.\n\n').repeat(count));
                 send('assistant_message', crypto.randomUUID(), stream + ' later');

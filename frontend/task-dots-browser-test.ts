@@ -147,7 +147,7 @@ try {
   await page.locator(needsYou).waitFor();
   // The rail's badge, on Needs you's icon, isn't squeezed to its icon's width.
   assert.equal(await page.locator(needsYou).innerText(), '1');
-  assert((await page.locator(`${needsYou} > *`).boundingBox())!.width > 0, 'the badge shows its count');
+  assert((await page.locator(needsYou).boundingBox())!.width > 0, 'the badge shows its count');
   assert.equal(await page.locator('a[data-nav-page="needs-you"]').getAttribute('aria-label'), 'Needs you, 1');
   // The rail's badge stays within the item, clear of Commands above.
   const badge = (await page.locator(needsYou).boundingBox())!;
@@ -190,7 +190,7 @@ try {
   await double.waitFor();
   const box = (await double.boundingBox())!;
   assert.equal(box.height, badge.height);
-  assert(await double.locator('> span').evaluate((label) => label.scrollWidth <= label.clientWidth), 'both digits fit');
+  assert(await double.evaluate((label) => label.scrollWidth <= label.clientWidth), 'both digits fit');
   await expectCount(page, 10, '10 in review');
   assert(box.y + box.height < (await page.locator(link).boundingBox())!.y);
   await checkLayout(page, true);
@@ -239,8 +239,11 @@ try {
     await page.locator('nav').getByRole('button', { name: new RegExp(button, 'i') }).first().click();
     // Both navs are mounted during the animation.
     await waitForAsync(page, (link) => document.querySelectorAll(link).length === 1, link);
+    // Back on the row before its last tooltip is gone, a single move opens none. A mouse makes more.
+    await page.mouse.move(700, 300);
+    await page.getByRole('tooltip').waitFor({ state: 'detached' });
     await page.locator(link).hover();
-    await page.locator('[role="tooltip"]:popover-open').getByText(text, { exact: true }).waitFor();
+    await page.getByRole('tooltip').getByText(text, { exact: true }).waitFor();
   }
   assert.deepEqual(errors, []);
   console.log('Task counts browser test passed');
