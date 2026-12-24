@@ -139,6 +139,7 @@ try {
   await page.keyboard.press('f');
   const overlay = page.locator('[data-loading-header]').locator('..');
   const header = overlay.locator('[data-loading-header]');
+  const connecting = header.getByRole('status').getByText('Connecting…', { exact: true });
   const reconnecting = header.getByRole('status').getByText('Reconnecting…', { exact: true });
   await header.waitFor();
   await poll(async () => (await spinners(overlay).count()) === 0);
@@ -188,6 +189,7 @@ try {
     const loading = overlay.getByRole('status').getByText('Loading…', { exact: true });
     await loading.waitFor();
     await settled(page);
+    assert(await connecting.isVisible(), `${mode} shows Connecting… until the socket opens`);
     assert.equal(await spinners(overlay).count(), 1, `${mode} shows one spinner`);
     assert.equal(await spinners(header).count(), 0);
     const preview = overlay.locator('.file-preview-content');
@@ -195,6 +197,7 @@ try {
     await expectInPreview(preview);
     files.release();
     await loading.waitFor({ state: 'detached' });
+    assert.equal(await connecting.count(), 0);
     if (mode === 'git') {
       // The log's preview has nothing to select before the log is there. Its own load ends first.
       await waitForAsync(page, async () => {
@@ -222,7 +225,6 @@ try {
     const state = useStore.getState();
     state.setFileBrowserOpen(true, null, [...state.terminals.keys()][0], 'process');
   });
-  const connecting = header.getByRole('status').getByText('Connecting…', { exact: true });
   await connecting.waitFor();
   const count = header.locator('[data-process-count]');
   // Nothing is known yet, so neither an empty list nor a count.
