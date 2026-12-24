@@ -12,7 +12,7 @@ and socket connections when changing navigation.
   not in the screen. Elsewhere, keep using Astryx, so no screen mixes both,
   until its migration moves all of it. Nothing in `src/ui/` uses Astryx, and
   only `src/ui/` imports Base UI.
-- Astryx still has the chat and the phone's dock and pane map. From
+- Astryx still has the phone's dock and pane map. From
   `frontend/`, run `bunx astryx component <Name>` to check props and examples.
   Astryx is already configured. Skip the CLI's `init` prompt because it
   reinstalls generic instructions in this file.

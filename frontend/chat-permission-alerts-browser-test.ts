@@ -172,7 +172,7 @@ async function checkAlerts(type: BrowserType, { name, phone, options }: (typeof 
       // Leave room for a 900px chat beside the terminal.
       if (!phone) await page.setViewportSize({ width: 2100, height: 900 });
       const chat = surface(codex);
-      const card = chat.locator('[data-chat-request-text]');
+      const card = chat.locator('[data-request-text]');
       for (const [message, tail, sizes] of [
         [
           'wrapped permission',

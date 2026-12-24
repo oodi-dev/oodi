@@ -490,6 +490,12 @@ try {
     await page.keyboard.press('Enter');
     await actions.waitFor({ state: 'detached' });
     assert.equal(await status.innerText(), 'Delete');
+    // The menu is outside the part of the screen that became inert.
+    const portaled = await open('Task actions');
+    await main.evaluate((el) => el.setAttribute('inert', ''));
+    await portaled.waitFor({ state: 'detached' });
+    await main.evaluate((el) => el.removeAttribute('inert'));
+    assert.equal(await portaled.count(), 0);
     // Escape gives the focus back at once.
     await focused((await open('Long menu')).getByRole('menuitem', { name: 'Item 1', exact: true }));
     assert.equal(await pressQuickly(['Escape']), 'Long menu');
@@ -1053,6 +1059,48 @@ try {
       await main.getByText('Split pane ran.').waitFor();
       await focused(opener);
     }
+  });
+  await step('request cards keep the choices and free text separate', async () => {
+    await show('RequestCard');
+    const status = main.getByRole('status');
+    const result = async () => JSON.parse(await status.innerText());
+    const button = (name: string) => main.getByRole('button', { name, exact: true });
+    await main.getByRole('textbox', { name: 'Reason for denying (optional)' }).fill('  Keep this private  ');
+    await button('Deny').click();
+    assert.deepEqual(await result(), { option_id: 'deny', text: 'Keep this private', answers: {} });
+    await button('Allow once').click();
+    assert.equal((await result()).text, null);
+    const writeIn = main.getByRole('textbox', { name: 'Other answer' }).first();
+    await writeIn.fill('Green');
+    assert(!(await takesConversion(writeIn)));
+    assert.equal((await result()).option_id, 'allow');
+    await writeIn.press('Enter');
+    assert.deepEqual((await result()).answers, { color: 'Green' });
+    await writeIn.fill('');
+    await button('Amber').first().click();
+    assert.deepEqual((await result()).answers, { color: 'Amber' });
+
+    const answer = button('Answer').first();
+    assert(await answer.isDisabled());
+    await button('Lint').first().click();
+    await button('Browser tests').first().click();
+    await checkContrast(main, 'selected answers on a question card');
+    await button('Lint').first().click();
+    assert.equal(await button('Lint').first().getAttribute('aria-pressed'), 'false');
+    await main.getByRole('textbox', { name: 'Other answer' }).nth(1).fill('A, B');
+    await button('Blue').last().click();
+    assert(await answer.isDisabled());
+    await main.getByRole('textbox', { name: 'Your answer' }).fill('  All done  ');
+    await answer.click();
+    assert.deepEqual(await result(), {
+      option_id: null, text: null,
+      answers: { constructor: 'A, B', color: 'Blue', note: 'All done' },
+      selections: { constructor: ['Browser tests'] },
+    });
+    await button('Skip').first().click();
+    assert.deepEqual(await result(), { option_id: null, text: null, answers: {} });
+    assert(await button('Browser tests').last().isDisabled());
+    assert(await button('Skip').last().isDisabled());
   });
   await step('a composer: suggestions, sent texts, and focus', async () => {
     await show('Composer');

@@ -100,18 +100,19 @@ export function checks(palette: Theme, base?: BaseTheme): Check[] {
     check(`on muted ${status}`, token(`on-${status}-muted`), {
       ...states(muted),
       ...suffix(', button', button),
-      // In a banner.
+      // On a banner or permission card.
       ...states(suffix(', neutral', under(token('neutral'), muted))),
     });
   }
   const onSelected = states(selected);
-  const keyCaps = states(suffix(', neutral', under(token('neutral'), selected)));
+  // Key caps and the neutral buttons on a question card.
+  const onSelectedNeutral = states(suffix(', neutral', under(token('neutral'), selected)));
   for (const name of SELECTED_TEXT) {
     const color = tokens[`--on-selected-text-${name}`];
     // Badges keep their tint in a selected row. A gray one's state shape is secondary.
     const hue = name === 'secondary' ? 'gray' : name;
     const badge: Fills = [...HUES, 'gray'].includes(hue) ? { [`${hue} tint`]: token(`background-${hue}`) } : {};
-    check(`selected ${name}`, color, { ...onSelected, ...(name === 'primary' ? keyCaps : badge) });
+    check(`selected ${name}`, color, { ...onSelected, ...(name === 'primary' ? onSelectedNeutral : badge) });
   }
   check('segment', tokens['--on-neutral-text-secondary'], states(neutral));
 

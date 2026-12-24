@@ -160,14 +160,14 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
             folded: true,
           }))
         : [
-            { size: [625, 871], titles: true },
-            { size: [625, 871], titles: true, toasts: true },
-            { size: [625, 871], titles: true, order: 'after scroll' },
-            { size: [625, 871], titles: true, order: 'same commit' },
-            { size: [500, 871], titles: true, toasts: true },
-            { size: [520, 871], titles: false },
-            { size: [850, 871], titles: true },
-            { size: [860, 871], titles: false, toasts: true },
+            { size: [810, 871], titles: true },
+            { size: [810, 871], titles: true, toasts: true },
+            { size: [810, 871], titles: true, order: 'after scroll' },
+            { size: [810, 871], titles: true, order: 'same commit' },
+            { size: [484, 871], titles: true, toasts: true },
+            { size: [505, 871], titles: false },
+            { size: [800, 871], titles: true },
+            { size: [835, 871], titles: false, toasts: true },
             { size: [400, 371], titles: false, folded: true },
             { size: [400, 371], titles: true, folded: true, toasts: true },
           ];
@@ -208,7 +208,7 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
     }
 
     await titles(true);
-    await atChatSize(chat, 625, 871, async () => {
+    await atChatSize(chat, 810, 871, async () => {
       await check('the terminal switch keeps following', async () => {
         await toBottom();
         for (const completion of ['first', 'second']) {
@@ -254,7 +254,7 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
 
       for (const order of ['before scroll', 'same commit'] as const) {
         await check(`a pane that just grew keeps following, text ${order}`, async () => {
-          await atChatSize(chat, 625, 800, async () => {
+          await atChatSize(chat, 810, 800, async () => {
             await toBottom();
             await wait();
             await atBottom('before growing');
@@ -458,7 +458,8 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
       await check(`scrolling up later, after 450 → 300 → 450px with a draft${motion}`, async () => {
         await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : null });
         await atChatSize(chat, 450, 600, async () => {
-          await input.fill('A draft that wraps onto many more lines in a narrow chat. '.repeat(phone ? 5 : 4));
+          // Five lines become ten. Even with 44px triggers the fold must not lower the bottom.
+          await input.fill(Array(5).fill('A draft that wraps onto two lines in the narrow chat.').join('\n'));
           await toBottom();
           const resized = await chat.evaluate(async (root) => {
             const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;

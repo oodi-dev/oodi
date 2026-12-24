@@ -66,6 +66,54 @@ async function showSettings(chat: Locator) {
   if (await toggle.isVisible()) await toggle.click();
 }
 
+const showChat = (page: Page, pane: string, shown: boolean) =>
+  page.evaluate(async ({ pane, shown }) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.getState().toggleChat(pane, shown);
+  }, { pane, shown });
+
+async function checkHiddenMenus(page: Page, pane: string) {
+  const chat = surface(page, pane);
+  const header = chat.locator('[data-chat-header]');
+  const actions = header.getByRole('button', { name: 'Chat actions' });
+  const close = page.getByRole('menuitem', { name: 'End the chat and close the pane' });
+
+  await actions.click();
+  await close.waitFor();
+  await showChat(page, pane, false);
+  await chat.waitFor({ state: 'hidden' });
+  await close.waitFor({ state: 'detached' });
+  await showChat(page, pane, true);
+  await actions.waitFor();
+  assert.equal(await close.count(), 0);
+
+  const { session_id, index } = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const session = useStore.getState().allSessions[0];
+    return { session_id: session.id as string, index: session.active_window as number };
+  });
+  assert.notEqual(index, 0);
+  await actions.click();
+  await close.waitFor();
+  await command(page, { type: 'switch_window', session_id, index: 0 });
+  await chat.waitFor({ state: 'hidden' });
+  await close.waitFor({ state: 'detached' });
+  await command(page, { type: 'switch_window', session_id, index });
+  await actions.waitFor();
+  assert.equal(await close.count(), 0);
+
+  const model = header.getByRole('button', { name: 'fake-gpt', exact: true });
+  await model.click();
+  const menu = page.getByRole('menu', { name: 'Model' });
+  await menu.getByRole('menuitemradio', { checked: true }).waitFor();
+  await atChatSize(chat, 300, 600, async () => {
+    await model.waitFor({ state: 'hidden' });
+    await menu.waitFor({ state: 'detached' });
+  });
+  await model.waitFor();
+  assert.equal(await menu.count(), 0);
+}
+
 async function checkSplitHeader(page: Page, pane: string, draft: string) {
   const chat = surface(page, pane);
   const header = chat.locator('[data-chat-header]');
@@ -149,9 +197,9 @@ async function checkSplitHeader(page: Page, pane: string, draft: string) {
     }
     assert.deepEqual(visited, [...actions].reverse().concat('Auto', 'high effort'), `Shift+Tab at ${width}px`);
     await page.keyboard.press('Enter');
-    const high = page.getByRole('menuitem', { name: 'high', exact: true });
+    const high = page.getByRole('menuitemradio', { name: 'high', checked: true, exact: true });
     await high.waitFor();
-    await page.getByRole('menuitem').and(page.locator(':focus')).waitFor();
+    await page.getByRole('menuitemradio').and(page.locator(':focus')).waitFor();
     await page.keyboard.press('Escape');
     await high.waitFor({ state: 'hidden' });
     await button('high effort').and(page.locator(':focus')).waitFor();
@@ -272,7 +320,8 @@ async function checkRequestFits(chat: Locator) {
 async function checkChatEviction(source: Page, pane: string) {
   const page = await source.context().newPage();
   await page.setViewportSize({ width: 1200, height: 800 });
-  let socket: WebSocketRoute;
+  let socket!: WebSocketRoute;
+  const snapshot = Promise.withResolvers<void>();
   let seq = 0;
   const message = (
     text: string,
@@ -282,7 +331,8 @@ async function checkChatEviction(source: Page, pane: string) {
   const send = (event: SeqEvent) => socket.send(JSON.stringify({ type: 'events', events: [event] }));
   await page.routeWebSocket(`**/ws/chat/${pane}*`, (ws) => {
     socket = ws;
-    ws.connectToServer().onMessage((data) => {
+    ws.connectToServer().onMessage(async (data) => {
+      await snapshot.promise;
       const reply: ChatServerMessage = JSON.parse(String(data));
       if (reply.type === 'snapshot' && reply.chat) {
         reply.chat.events = Array.from({ length: 400 }, (_, i) =>
@@ -306,6 +356,13 @@ async function checkChatEviction(source: Page, pane: string) {
     );
     await button.waitFor({ state: 'hidden' });
   };
+  const header = chat.locator('[data-chat-header]');
+  const visibleSpinners = chat.locator('[data-spinner]:visible');
+  await scroller.getByText('Loading…', { exact: true }).waitFor();
+  await header.getByText('Reconnecting…', { exact: true }).waitFor();
+  assert.equal(await visibleSpinners.count(), 1, 'only the transcript shows a spinner during initial load');
+  assert.equal(await scroller.locator('[data-spinner]:visible').count(), 1);
+  snapshot.resolve();
   await shows(page, pane, 'History 399');
   await following();
   const append = async (type: 'assistant_delta' | 'assistant_message' = 'assistant_message') => {
@@ -407,7 +464,48 @@ async function checkChatEviction(source: Page, pane: string) {
   assert(await scroller.evaluate((el) => !el.hasAttribute('data-chat-following')));
   await button.click();
   await following();
+
+  // After the first snapshot, a lost connection leaves only the header spinner.
+  await page.routeWebSocket(`**/ws/chat/${pane}*`, () => {});
+  await socket.close();
+  await atChatSize(chat, 243, 600, async () => {
+    const reconnecting = header.getByText('Reconnecting…', { exact: true });
+    await reconnecting.waitFor();
+    await settled(page);
+    assert.equal(await visibleSpinners.count(), 1);
+    assert(await header.locator('[data-spinner]').isVisible());
+    assert(await reconnecting.evaluate((el) =>
+      el.clientWidth < el.scrollWidth && getComputedStyle(el).textOverflow === 'ellipsis',
+    ), 'the narrow header truncates the connection state');
+  });
   await page.close();
+}
+
+const pasteImages = (input: Locator, files: string[]) =>
+  input.evaluate(async (el, names) => {
+    const clipboardData = new DataTransfer();
+    const canvas = new OffscreenCanvas(1, 1);
+    canvas.getContext('2d');
+    const png = await canvas.convertToBlob();
+    for (const name of names) clipboardData.items.add(new File([png], name, { type: 'image/png' }));
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  }, files);
+
+// Check the full tap target before a press can scroll the control into view.
+async function checkTapTargets(controls: Locator) {
+  const missed = await controls.evaluateAll((buttons) =>
+    buttons.filter((button) => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      // WebKit's overlay scrollbar intercepts the right edge. Measure the buttons
+      // there. For a thumbnail the target extends beyond the visible button.
+      const thumbnail = button.closest('[data-thumbnail]');
+      if (!thumbnail && (width < 44 || height < 44)) return true;
+      return (thumbnail ? [-21, 21] : [0]).some((dx) => [-21, 21].some((dy) =>
+        !button.contains(document.elementFromPoint(x + width / 2 + dx, y + height / 2 + dy)),
+      ));
+    }).map((button) => button.ariaLabel ?? button.textContent),
+  );
+  assert.deepEqual(missed, []);
 }
 
 async function checkRequestFocus(page: Page) {
@@ -513,15 +611,7 @@ async function checkRequestFocus(page: Page) {
       const remove = chat.getByRole('button', { name: `Remove ${filename}`, exact: true });
       if (permission) {
         await page.keyboard.type('unsent ');
-        const paste = (files: string[]) => input.evaluate(async (el, names) => {
-          const clipboardData = new DataTransfer();
-          const canvas = new OffscreenCanvas(1, 1);
-          canvas.getContext('2d');
-          const png = await canvas.convertToBlob();
-          for (const name of names) clipboardData.items.add(new File([png], name, { type: 'image/png' }));
-          el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-        }, files);
-        await paste([filename]);
+        await pasteImages(input, [filename]);
         await image.waitFor();
         const deny = card.getByRole('button', { name: 'Deny', exact: true });
         const tip = page.getByRole('tooltip').filter({ hasText: filename });
@@ -533,7 +623,7 @@ async function checkRequestFocus(page: Page) {
           const point = await hit(deny);
           const box = (await image.boundingBox())!;
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-          await page.waitForTimeout(300); // absence: no filename tooltip after Astryx's 200ms delay
+          await page.waitForTimeout(600); // absence: no tooltip over the permission buttons
           await checkChatLayout(chat, buttons, 12);
           assert.equal(await tip.count(), 0);
           const label = chat.getByText(filename, { exact: true });
@@ -557,7 +647,7 @@ async function checkRequestFocus(page: Page) {
         }
         await page.mouse.move(0, 0);
         if (answer === 'Allow once') {
-          await paste(extra);
+          await pasteImages(input, extra);
           await chat.getByAltText('c.png').waitFor();
           for (const titles of [false, true]) {
             if (titles) await command(page, { type: 'update_config', update: { show_pane_titles: true } });
@@ -902,7 +992,7 @@ try {
 
   // Its effort is in the header, with the efforts its model takes.
   await surface(page, claude).getByRole('button', { name: 'max effort', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'low', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'low', checked: false, exact: true }).click();
   await surface(page, claude).getByRole('button', { name: 'low effort', exact: true }).waitFor();
   assert(
     chatLog('claude').some(
@@ -1135,7 +1225,7 @@ try {
       await checkChatLayout(surface(page, claude), [
         'Rewrite the module', 'Patch the existing one', 'Add a feature flag', 'Leave it alone for now', 'Answer', 'Skip',
       ], 24);
-      const prompt = four.locator('[data-chat-request-text]').getByText('Which approach?', { exact: true });
+      const prompt = four.locator('[data-request-text]').getByText('Which approach?', { exact: true });
       assert(await prompt.evaluate((el) => {
         const text = el.getBoundingClientRect();
         const box = el.parentElement!.getBoundingClientRect();
@@ -1225,12 +1315,7 @@ try {
   await layoutChat.getByRole('button', { name: /^(Scroll to bottom|New messages)$/ }).waitFor();
   await inspect.press('Enter');
   await details.waitFor();
-  const showChat = (shown: boolean) =>
-    page.evaluate(async ({ pane, shown }) => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      useStore.getState().toggleChat(pane, shown);
-    }, { pane: claude, shown });
-  await showChat(false);
+  await showChat(page, claude, false);
   // Role queries omit a modal under an inert chat even when it still blocks the terminal.
   await page.locator('dialog:modal').waitFor({ state: 'detached' });
   await settled(page);
@@ -1239,7 +1324,7 @@ try {
       .getByRole('button', { name: /^(Scroll to bottom|New messages)$/, includeHidden: true })
       .isVisible()),
   );
-  await showChat(true);
+  await showChat(page, claude, true);
   await inspect.waitFor();
   await composer(page, claude).and(page.locator(':focus')).waitFor();
   await checkCompactChat();
@@ -1248,7 +1333,6 @@ try {
   await page.setViewportSize({ width: 360, height: wideViewport.height });
   await settled(page);
   const planEntry = surface(page, claude).locator('[data-chat-plan]').getByText('Read /var/folders');
-  await planEntry.waitFor({ state: 'attached' });
   if (!(await planEntry.isVisible()))
     await surface(page, claude).locator('[data-chat-plan]').getByText('Plan · 0/1').click();
   await planEntry.waitFor();
@@ -1343,7 +1427,7 @@ try {
   }
   // There the effort is still picked from the header.
   await surface(page, claude).getByRole('button', { name: 'low effort', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'max', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'max', checked: false, exact: true }).click();
   await until('max effort from a narrow header', () =>
     chatLog('claude').some(
       (e) => (e.control as { settings?: { effortLevel?: string } } | undefined)?.settings?.effortLevel === 'max',
@@ -1797,7 +1881,8 @@ try {
   const codexMode = (name: string) => surface(page, codex).getByRole('button', { name, exact: true });
   await showSettings(surface(page, codex));
   await codexMode('Auto').click();
-  await page.getByRole('menuitem', { name: 'Ask', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Auto', checked: true, exact: true }).waitFor();
+  await page.getByRole('menuitemradio', { name: 'Ask', checked: false, exact: true }).click();
   await say(page, codex, 'hello codex');
   await codexMode('Ask').waitFor();
   const switched = chatLog('codex').findLast((e) => e.mode)?.mode as Record<string, unknown>;
@@ -1987,7 +2072,8 @@ try {
   mkdirSync(agents, { recursive: true });
   const oldVersion = join(agents, 'version-claude');
   writeFileSync(oldVersion, '2.1.200 (Claude Code)\n');
-  const old = await createChat(page, { pane_id: first, agent: 'claude', prompt: 'hello old version' });
+  // checkChatSizes widens the pane. A neighboring split would cover Try again.
+  const old = await createChat(page, { pane_id: first, window: true, agent: 'claude', prompt: 'hello old version' });
   const notice = surface(page, old).locator('[data-chat-start-failure]');
   const tryAgain = surface(page, old).getByRole('button', { name: 'Try again', exact: true });
   const tooOld = async () => {
@@ -2107,7 +2193,7 @@ try {
   await showSettings(ocChat);
   await ocChat.getByRole('button', { name: 'high effort', exact: true }).waitFor();
   await ocChat.getByRole('button', { name: 'local/other', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'local/test', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'local/test', checked: false, exact: true }).click();
   await ocChat.getByRole('button', { name: 'local/test', exact: true }).waitFor();
   await ocChat.getByRole('button', { name: 'Chat actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Continue in the TUI', exact: true }).click();
@@ -2133,7 +2219,7 @@ try {
   await showSettings(surface(page, copilot));
   await surface(page, copilot).getByRole('button', { name: 'high effort', exact: true }).waitFor();
   await surface(page, copilot).getByRole('button', { name: 'Copilot Fast', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Copilot Standard', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Copilot Standard', checked: false, exact: true }).click();
   await surface(page, copilot).getByRole('button', { name: 'Copilot Standard', exact: true }).waitFor();
   await surface(page, copilot).getByRole('button', { name: 'Chat actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Continue in the TUI', exact: true }).click();
@@ -2268,6 +2354,8 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   await signIn(page);
   const codex = await checkRequestFocus(page);
+  section('hidden headers close their portaled menus');
+  await checkHiddenMenus(page, codex);
   section('one pane on a narrow screen with the map');
   // With a fine pointer, narrow screens dock the map beside the composer.
   await page.setViewportSize({ width: 375, height: 660 });
@@ -2385,6 +2473,36 @@ try {
   await keys.tap();
   await page.getByRole('button', { name: 'Esc', exact: true }).waitFor();
   const phoneChat = surface(page, pane_id);
+  await input.fill('four choices');
+  await page.keyboard.press('Enter');
+  const prompt = phoneChat.locator('[data-request-text]');
+  await prompt.getByText('Which approach?', { exact: true }).waitFor();
+  for (const [width, height] of [[173, 700], [200, 700], [243, 600], [300, 600]]) {
+    await atChatSize(phoneChat, width, height, async () => {
+      await settled(page);
+      const text = await prompt.evaluate((el) => [el.clientHeight, el.scrollHeight]);
+      assert.equal(text[0], text[1], `the question fits at ${width}×${height}`);
+    });
+  }
+  // A draft image and the keyboard leave little room for the choices.
+  await pasteImages(input, ['draft.png']);
+  const removeDraft = phoneChat.getByRole('button', { name: 'Remove draft.png' });
+  await removeDraft.waitFor();
+  const lastChoice = phoneChat.getByRole('button', { name: 'Leave it alone for now' });
+  const skip = phoneChat.getByRole('button', { name: 'Skip', exact: true });
+  for (const [width, height] of [[320, 300], [360, 200]]) {
+    await atChatSize(phoneChat, width, height, async () => {
+      await settled(page);
+      for (const button of [lastChoice, skip]) {
+        await button.scrollIntoViewIfNeeded();
+        await checkTapTargets(button);
+      }
+    });
+  }
+  await removeDraft.tap();
+  await removeDraft.waitFor({ state: 'detached' });
+  await skip.tap();
+  await waitState(page, pane_id, 'done');
   await input.fill('slow job');
   await page.keyboard.press('Enter');
   const stop = phoneChat.getByRole('button', { name: 'Stop', exact: true });
@@ -2397,14 +2515,36 @@ try {
   const allow = phoneChat.getByRole('button', { name: 'Allow once' });
   await allow.waitFor();
   await checkChatLayout(phoneChat, ['Allow once', 'Always allow', 'Deny']);
+  await checkTapTargets(phoneChat.locator('[data-chat-header] button:visible, [data-chat-requests] button:visible'));
+  await pasteImages(input, ['draft.png']);
+  await removeDraft.waitFor();
+  await atChatSize(phoneChat, 320, 344, async () => {
+    await settled(page);
+    assert(await prompt.evaluate((el) => el.clientHeight >= parseFloat(getComputedStyle(el).lineHeight)),
+      'the permission keeps a readable line above its actions');
+    await allow.scrollIntoViewIfNeeded();
+    await checkTapTargets(allow);
+  });
+  await removeDraft.tap();
+  await removeDraft.waitFor({ state: 'detached' });
   await allow.tap();
   const yes = phoneChat.getByRole('button', { name: 'Yes', exact: true });
   await yes.waitFor();
   // The composer's buttons are 44px high.
   await checkChatLayout(phoneChat, ['Yes', 'No', 'Skip'], 110);
+  await checkTapTargets(phoneChat.locator('[data-chat-requests] button:visible'));
   await yes.tap();
   await waitState(page, pane_id, 'done');
   section('a phone');
+  await pasteImages(input, ['before.png', 'after.png']);
+  const remove = phoneChat.getByRole('button', { name: 'Remove after.png', exact: true });
+  await remove.waitFor();
+  await settled(page);
+  await checkTapTargets(phoneChat.locator('[data-chat-images] button'));
+  await remove.tap();
+  await remove.waitFor({ state: 'detached' });
+  await phoneChat.getByRole('button', { name: 'Remove before.png', exact: true }).tap();
+  await phoneChat.locator('[data-chat-images]').waitFor({ state: 'detached' });
   // Resolving the focused field on a phone shouldn't bring up the keyboard in Message.
   await input.tap();
   await page.keyboard.type('a question');
@@ -2434,27 +2574,51 @@ try {
   await keys.tap();
   const chatButton = page.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Chat' });
   const chatMenu = page.getByRole('dialog', { name: 'Chat', exact: true });
-  // A tap while the last sheet still slides out can leave the new one off-screen.
   const openChatMenu = async () => {
     await chatMenu.waitFor({ state: 'detached' });
     await chatButton.tap();
+    const labelLeft = (name: string | RegExp) =>
+      chatMenu.getByText(name, { exact: true }).evaluate((el) => el.getBoundingClientRect().left);
+    assert.equal(await labelLeft('Codex'), await labelLeft(/^(Hide|Show) chat$/), 'Chat menu labels align');
   };
   await openChatMenu();
-  await chatMenu.getByRole('button', { name: 'Hide chat', exact: true }).tap();
+  await chatMenu.getByRole('menuitem', { name: 'Hide chat', exact: true }).tap();
   await until(
     'the phone dock hid the chat',
     async () => (await surface(page, pane_id).getAttribute('aria-hidden')) === 'true',
   );
   await openChatMenu();
-  await chatMenu.getByRole('button', { name: 'Show chat', exact: true }).tap();
+  await chatMenu.getByRole('menuitem', { name: 'Show chat', exact: true }).tap();
   await until(
     'the phone dock showed the chat',
     async () => (await surface(page, pane_id).getAttribute('aria-hidden')) !== 'true',
   );
   await openChatMenu();
   const before = chatLog('codex').filter((entry) => entry.args).length;
-  await chatMenu.getByRole('button', { name: 'Codex', exact: true }).tap();
+  await chatMenu.getByRole('menuitem', { name: 'Codex', exact: true }).tap();
   await until('a chat from the phone dock', () => chatLog('codex').filter((entry) => entry.args).length > before);
+  await phoneChat.waitFor({ state: 'hidden' });
+  const codex = page.locator('[data-chat-pane]:visible');
+  const message = codex.getByRole('combobox', { name: 'Message' });
+  await message.fill('async question pair');
+  await message.press('Enter');
+  const requests = codex.locator('[data-chat-requests]');
+  await requests.getByText('1 of 2').waitFor();
+  await atChatSize(codex, 173, 480, async () => {
+    await settled(page);
+    const arrows = requests.getByRole('button', { name: /^(Previous|Next) request$/ });
+    await checkTapTargets(arrows);
+    await requests.getByRole('button', { name: 'Next request' }).tap();
+    await requests.getByText('2 of 2').waitFor();
+    await requests.getByRole('button', { name: 'Previous request' }).tap();
+    await requests.getByText('1 of 2').waitFor();
+  });
+  await atChatSize(codex, 173, 300, async () => {
+    await settled(page);
+    const red = requests.getByRole('button', { name: 'Red', exact: true });
+    await red.scrollIntoViewIfNeeded();
+    await checkTapTargets(red);
+  });
   await context.close();
   section();
 } finally {

@@ -34,7 +34,6 @@ export function OodiTheme({ children }: { children: ReactNode }) {
     const tokens = createTokens(inputs);
     return { styleSheet: tokenStyleSheet(tokens, mode), theme: createAstryxTheme(tokens, inputs) };
   }, [palette, scheme, family, animations, mode]);
-  // Astryx's spinners turn regardless of the theme's motion; index.css stops them.
   useEffect(() => {
     document.documentElement.toggleAttribute('data-no-animations', !animations);
   }, [animations]);

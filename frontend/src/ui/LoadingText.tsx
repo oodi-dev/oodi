@@ -22,6 +22,8 @@ export interface LoadingTextProps
   loading?: boolean;
   /** Only the spinner, with the text for screen readers. */
   compact?: boolean;
+  /** Keep the spinner visible in a narrow toolbar. */
+  truncate?: boolean;
   /** False inside another live region, such as the chat's log, or if the text was there from the start. */
   announce?: boolean;
 }
@@ -32,17 +34,26 @@ export function LoadingText({
   size = 'sm',
   loading = true,
   compact = false,
+  truncate = false,
   announce = true,
   className,
   ...props
 }: LoadingTextProps) {
   return (
-    <span {...props} role={announce ? 'status' : undefined} className={cn(loadingText({ size }), className)}>
+    <span
+      {...props}
+      role={announce ? 'status' : undefined}
+      className={cn(loadingText({ size }), truncate && 'min-w-0', className)}
+    >
       {loading && <Spinner size={size === 'lg' ? 'lg' : 'sm'} />}
       {compact ? (
         <span className="sr-only">{children}</span>
       ) : (
-        <Text variant={size === 'sm' ? 'supporting' : 'body'} color="secondary">
+        <Text
+          variant={size === 'sm' ? 'supporting' : 'body'}
+          color="secondary"
+          className={truncate ? 'truncate' : undefined}
+        >
           {children}
         </Text>
       )}

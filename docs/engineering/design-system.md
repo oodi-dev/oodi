@@ -169,7 +169,8 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Palette` | A search over the page with its results, as the command palette and Go to |
 | `Tooltip`, `InfoTip` | A few words on hover and focus, and a longer explanation behind a button |
 | `TextInput`, `TextArea`, `Field` | Text, and the label and messages around any control |
-| `Composer` | A chat's message box, with suggestions for words such as `/re` or `@src` |
+| `RequestCard` | A permission or one or more questions from an agent |
+| `Composer`, `ComposerStatus` | A chat's message box, with suggestions for words such as `/re` or `@src` |
 | `Caret`, `CompositionInput` | The cursor in a line that isn't a field, and the unseen input of a canvas |
 | `Checkbox` | A choice that a button applies later, with its label beside it |
 | `Switch` | A setting that takes effect immediately |
@@ -467,6 +468,21 @@ asked once the typing pauses. Keep the array the same between renders.
 `insertText` or `insertDictated`, so that undo works. `disabled` keeps the
 focus. See [The message box](chat.md#the-message-box).
 
+Keep `ComposerStatus` mounted below the box to announce hints and errors.
+Set `shown` to false before clearing its message to let it fade.
+A `Thumbnail` in the attachments slot takes the image's `name`, `src`,
+`selected` and `onRemove`. Give it at least 44px on touchscreens.
+
+`RequestCard` takes a `request` with `kind` set to `permission` or `question`,
+`onAnswer`, and optionally `disabled` and `canExplainDenial`. Permissions use
+the muted warning color and questions use the muted accent. Only text and
+buttons use the matching text colors. Inputs keep their own surface and
+text colors. The card keeps the choices and write-ins.
+Key it by the occurrence of the request and keep it
+mounted until resolved. Use `requestDetails(request)` for the full text,
+including option descriptions, in a `Dialog`. The parent supplies navigation,
+the region name and focus. See [Questions during a turn](chat.md#questions-during-a-turn).
+
 Use `Message` inside the list and `MessageNotice` for an entry without a sender.
 `ToolCalls` takes a stable key per call and `openPath` for its file links. A
 pending call waits with a still clock. See [Chat](chat.md#transcript-rows).
@@ -574,7 +590,9 @@ make them work together, so build new popups on `usePopup`:
   was pressed or had it. If several dialogs close at once, it goes to what opened
   the first.
 - **A popup closes** with the dialog around it, also one with `keepMounted`, and
-  when its trigger becomes disabled.
+  when its trigger becomes disabled, hidden or inert. `usePopup` watches
+  the trigger's size for container queries and its ancestors for changes
+  such as a pane switch. Portals otherwise remain interactive.
 - **Key bindings** are off while the focus is in a popup or a sheet is open
   (`popupHasFocus` in `useKeybindings.ts`), also over a window.
 - **Never pass Base UI's `disabled` to a trigger.** It cancels keys, so Escape
@@ -640,7 +658,7 @@ triggers take ours through `render`.
 - Astryx also supplies the CSS reset, `data-theme` on the root (Tailwind's
   `dark:` uses it), its syntax colors, and its slow durations. oodi has no
   tokens for the last two: `CodeBlock` uses the hues' text colors.
-- The chat, `PhoneDock`, and `PaneMinimap` still use Astryx. For them,
+- `PhoneDock` and `PaneMinimap` still use Astryx. For them,
   `lib/stateShapes.tsx` draws the state dots with the shapes of `src/ui/`.
 - `.btm-focus-ring` in `index.css` draws the outline without an offset, for
   the Timeline's rows.

@@ -19,11 +19,7 @@ export function createAstryxTheme(
     typography: { body: UI_FONT, heading: UI_FONT, code: { family: fontFamily, fallbacks: CODE_FALLBACKS } },
     // Astryx's own bands (`tokens` has the durations oodi uses). 5 ms, which it rounds to, turns motion off.
     ...(animations ? {} : { motion: { fast: 5, medium: 5, ratio: 1 } }),
-    tokens: {
-      ...(tokens as Partial<Record<TokenName, TokenValue>>),
-      // The neutral theme fixes it at 28px.
-      '--radius-chat': 'var(--radius-container)',
-    },
+    tokens: tokens as Partial<Record<TokenName, TokenValue>>,
     components: {
       kbd: { base: { fontFamily: 'var(--font-family-code)' } },
       // `--btm-tab-line` grays the window tabs' underline (`StatusBar`).

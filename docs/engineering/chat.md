@@ -172,6 +172,20 @@ its controls and duplicate pull request link cannot take focus. Show chat
 keeps one button across the icon breakpoint. A chat embedded in task
 details has no window layout and omits the number.
 
+The header uses `Menu` for the model, effort, mode and chat actions. On
+phones each opens a sheet. Keep the same triggers across resizes. The
+model, effort and mode use radio items so the selected value is announced.
+When the chat hides or its settings fold away, close the portaled menu.
+The state is a `Token` with a `StateDot` or a truncating `LoadingText` while
+reconnecting. Mark the header with `data-loading-header` so the transcript
+has the only spinner during initial load.
+A change in header height can move a reader, so keep its inputs on
+`CommitGuard`.
+Size the header with `100cqw` from the same container as its breakpoints.
+In WebKit, stretching it to the available width can drop a line before
+the split layout takes effect. The browser then moves the transcript
+up by more than the lowest-height probe records and following stops.
+
 ## Transcript rows
 
 `ChatRows` renders the mutable rows in `lib/chat/model.ts`. Pass the revision
@@ -535,8 +549,13 @@ near the bottom.
 ## Questions during a turn
 
 `RequestPanel` shows the oldest open question or permission above Message.
+Its `RequestCard` in `src/ui/` owns the choices, write-ins and optional
+denial reason. `onAnswer` gets the answer fields and the panel supplies the
+request ID. Enter in a single question submits a write-in, except during
+input method conversion, including Safari's key code 229.
 Navigate with the arrows or activate a one-line transcript marker to expand
-and focus its card. New requests leave focus alone. Cards stay mounted by
+and focus its card. Keep both arrows and the count together when the
+header wraps in a narrow pane. New requests leave focus alone. Cards stay mounted by
 event sequence until resolved so navigating, collapsing and streaming
 preserve drafts and selections. Agents can reuse request IDs. Match pending
 events by sequence on reconnect to avoid reopening an old card.
@@ -552,15 +571,27 @@ even with a reason.
 Short panes give wrapped actions priority over the transcript. Below
 200px of scroller height, the panel header previews the request and describes
 the focused card. Long option lists scroll above the write-in field and
-actions. Multi-question forms scroll together above Answer and Skip.
+actions. At normal heights on touchscreens, reserve two lines for the
+question and its header before the choices take the rest. In a short pane
+at least 360px wide, one or two choices for a single question sit beside
+the write-in to leave more transcript visible.
+Multi-question forms scroll together above Answer and Skip.
+Keep at least one line of request text and one row of choices when shown.
+If even those and the write-in cannot fit together, the card itself
+scrolls. On touchscreens a swipe over the choices can continue to the
+write-in within the card. With a fine pointer, contain the wheel at
+each scrollable part too. WebKit can pass it through a card that fits
+and stop following the reply.
 
 Short panes put the send controls beside Message and shrink attachments during
 a request to keep Remove in view.
 Draft images share one horizontally scrollable filename beside the previews.
 Hover a thumbnail or focus its Remove button to show its name. Keep that
 selection when the pointer leaves so the name can be scrolled. The previews
-shrink to 28px before the row scrolls. Use Thumbnail's `alt` for the Remove
-name. Its `label` also opens a tooltip that can cover permission buttons.
+shrink to 28px with a mouse or 44px on touchscreens before the row scrolls.
+`Thumbnail` uses `name` for the image and **Remove** button. Its selection
+outline preserves the image size. Keep tooltips off the previews so they
+can't cover permission buttons.
 Keep the action group right-aligned and the placeholder to one line,
 including suggestions. Below 180px of pane height the panel folds
 to one line unless a card has focus. It can still be expanded.

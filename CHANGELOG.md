@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Chat menus, pinned questions and permissions, and draft image previews now
+  match the rest of oodi. On touchscreens the chat's header buttons, request
+  controls and image removal buttons have 44px targets
+  ([#672](https://github.com/oodi-dev/oodi/pull/672)).
 - A chat's message box is now a plain text box on every device. On phones it
   grows with the text up to ten lines and suggests commands for `/` and files
   for `@`, as on desktops, and its buttons are 44px tall. In a short pane, a
@@ -64,6 +68,13 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Pinned chat requests keep their choices and permission text reachable
+  in short panes with draft images. The request arrows wrap together in
+  narrow panes ([#672](https://github.com/oodi-dev/oodi/pull/672)).
+- Chat can display agent questions with field names such as `constructor`
+  ([#672](https://github.com/oodi-dev/oodi/pull/672)).
+- In Safari, confirming an input method conversion in a chat answer no longer
+  submits it ([#672](https://github.com/oodi-dev/oodi/pull/672)).
 - A chat message keeps its text and images if it can't be sent while oodi
   reconnects
   ([#669](https://github.com/oodi-dev/oodi/pull/669)).

@@ -339,28 +339,23 @@ try {
     const chatBox = (await chatButton.boundingBox())!;
     assert.deepEqual([chatBox.width, chatBox.height], [size, size], `dock buttons are ${size}px`);
     await chatButton.tap();
-    const chatSheet = page.locator('[data-phone-dock] dialog[open]');
-    await chatSheet.getByRole('button', { name: 'Claude Code' }).waitFor();
+    const chatSheet = page.getByRole('dialog', { name: 'Chat', exact: true });
+    await chatSheet.getByRole('menuitem', { name: 'Claude Code' }).waitFor();
     await settled(page);
-    // Each row is an icon beside its action button, which holds the label.
-    const rows = await chatSheet.evaluate((sheet) =>
-      [...sheet.querySelectorAll('button')]
-        .filter((button) => button.textContent?.trim())
-        .map((button) => {
-          let row: Element = button;
-          while (!row.querySelector('svg') && row.parentElement && row !== sheet) row = row.parentElement;
-          const icon = row.querySelector('svg')!.getBoundingClientRect();
-          const label = button.querySelector('span')!.getBoundingClientRect();
-          return {
-            name: button.textContent!.trim(),
-            height: button.getBoundingClientRect().height,
-            offIcon: Math.abs(label.top + label.height / 2 - (icon.top + icon.height / 2)),
-          };
-        }),
+    const rows = await chatSheet.getByRole('menuitem').evaluateAll((items) =>
+      items.map((button) => {
+        const icon = button.querySelector('svg')!.getBoundingClientRect();
+        const label = button.querySelector('span')!.getBoundingClientRect();
+        return {
+          name: button.textContent!.trim(),
+          height: button.getBoundingClientRect().height,
+          offIcon: Math.abs(label.top + label.height / 2 - (icon.top + icon.height / 2)),
+        };
+      }),
     );
     assert(rows.length > 0, 'the sheet has rows');
     for (const row of rows) {
-      assert(row.height < size, `${row.name}: the row is ${row.height}px tall, as tall as a ${size}px dock button`);
+      assert(row.height >= 44, `${row.name}: the row is ${row.height}px tall`);
       assert(row.offIcon <= 2, `${row.name}: the label is ${row.offIcon}px off the icon's center`);
     }
     await page.keyboard.press('Escape');

@@ -17,11 +17,11 @@ export function Thumbnail({ src, name, onRemove, selected = false, className, ..
   // The source, as another one may load.
   const [failed, setFailed] = useState<string>();
   return (
-    <div className={cn('group/thumbnail relative aspect-square w-16 shrink-0', className)} {...props}>
+    <div data-thumbnail className={cn('group/thumbnail relative aspect-square w-16 shrink-0', className)} {...props}>
       <div
         className={cn(
           'size-full overflow-hidden rounded-md border bg-muted',
-          selected ? 'border-2 border-accent-bg' : 'border-border',
+          selected ? 'border-accent-bg outline-2 -outline-offset-2 outline-accent-bg' : 'border-border',
         )}
       >
         {failed === src ? (
@@ -34,13 +34,14 @@ export function Thumbnail({ src, name, onRemove, selected = false, className, ..
       </div>
       {onRemove && (
         // A finger can't hover, so there it always shows.
-        <span className="absolute end-1 top-1 flex pointer-fine:opacity-0 group-focus-within/thumbnail:opacity-100 group-hover/thumbnail:opacity-100">
+        <span className="absolute end-1 top-1 flex pointer-coarse:top-3 pointer-coarse:end-3 pointer-fine:opacity-0 group-focus-within/thumbnail:opacity-100 group-hover/thumbnail:opacity-100">
           <IconButton
             size="xs"
             variant="floating"
             icon={<X />}
             label={`Remove ${name}`}
-            tooltip="Remove"
+            className="pointer-coarse:after:-inset-x-3"
+            tooltip={false}
             onClick={onRemove}
           />
         </span>

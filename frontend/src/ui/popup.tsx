@@ -91,6 +91,25 @@ export function usePopup<T extends HTMLElement = HTMLButtonElement>({
   useLayoutEffect(() => {
     latest.current = { open, change };
   });
+  // A portal stays interactive when a pane hides its trigger or a container query folds it away.
+  useLayoutEffect(() => {
+    const button = trigger.current;
+    if (!open || !button) return;
+    const check = () => {
+      if (latest.current.open && (button.closest('[inert]') || !button.checkVisibility({ visibilityProperty: true })))
+        latest.current.change(false);
+    };
+    const size = new ResizeObserver(check);
+    size.observe(button);
+    const hidden = new MutationObserver(check);
+    for (let el: HTMLElement | null = button; el; el = el.parentElement)
+      hidden.observe(el, { attributeFilter: ['inert', 'hidden', 'style', 'class'] });
+    return () => {
+      size.disconnect();
+      hidden.disconnect();
+    };
+  }, [open]);
+
   // Else it would open by itself once active again.
   useLayoutEffect(() => {
     if (!inactive || !(given ?? own)) return;

@@ -190,6 +190,10 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
     await receive('A message.');
     await newMessages.waitFor();
     assert(await newMessages.evaluate((el, focused) => el === focused && el === document.activeElement, focused));
+    // Playwright counts the button as visible even at the start of its wrapper's fade.
+    await poll(() => newMessages.evaluate((el) => getComputedStyle(el.parentElement!).opacity === '1'), {
+      message: 'New messages becomes opaque',
+    });
     await checkContrast(scroller.locator('> :last-child > :first-child'), `${name}: New messages`);
     const box = (await newMessages.boundingBox())!;
     const { left, right, dock } = await scroller.evaluate((el) => {
@@ -235,7 +239,7 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
 
   if (!phone)
     await check('a request keeps the wheel to itself, whether or not it scrolls', async () => {
-      const text = chat.locator('[data-chat-request-text]');
+      const text = chat.locator('[data-request-text]');
       const long = 'A longer reason.\n'.repeat(60);
       // WebKit passes the wheel on from one that fits, despite its `contain`.
       for (const detail of type === chromium ? ['Short.', long] : [long]) {

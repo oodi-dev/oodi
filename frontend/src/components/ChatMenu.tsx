@@ -1,5 +1,5 @@
-import { DropdownMenu, type DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
-import { IconButton } from '@astryxdesign/core/IconButton';
+import { Menu, MenuGroup, MenuItem } from '../ui/Menu';
+import { IconButton } from '../ui/Button';
 import { MessagesSquare } from 'lucide-react';
 import type { AgentCli } from '../generated/protocol';
 import { chatAgents } from '../lib/chat/agents';
@@ -30,59 +30,46 @@ export function useChatMenuState(session: SessionState | undefined) {
   return { hasChat: !!pane?.chat, shown, agents: chatAgents(config, session, sandboxHealth) ?? [] };
 }
 
-/**
- * Show or hide the active pane's chat, then New chat per installed agent.
- * `elements` draws icons at full size, like the Tools menu's; the menu draws
- * icon components small.
- */
-export function chatMenuItems(
-  { hasChat, shown, agents, onToggle, onNew }: ChatMenuProps,
-  elements = false,
-): DropdownMenuOption[] {
-  const items: DropdownMenuOption[] = [];
-  if (hasChat)
-    items.push({
-      label: shown ? 'Hide chat' : 'Show chat',
-      icon: elements ? <MessagesSquare /> : MessagesSquare,
-      onClick: onToggle,
-    });
-  if (agents.length)
-    items.push({
-      type: 'section',
-      title: 'New chat',
-      items: agents.map((agent) => {
-        const Logo = AGENTS.get(agent)?.logo;
-        return {
-          id: agent,
-          label: cliLabel(agent),
-          icon: Logo && elements ? <Logo width={24} height={24} /> : Logo,
-          onClick: () => onNew(agent),
-        };
-      }),
-    });
-  return items;
-}
-
 /** The status bar or phone dock's chat button. */
-export function ChatMenu({ size = 'sm', ...props }: ChatMenuProps & { size?: 'sm' | 'lg' }) {
+export function ChatMenu({
+  size = 'sm',
+  hasChat,
+  shown,
+  agents,
+  onToggle,
+  onNew,
+}: ChatMenuProps & { size?: 'sm' | 'lg' }) {
   return (
-    <DropdownMenu
-      placement="above"
-      alignment="end"
-      presentation="adaptive"
-      hasChevron={false}
-      renderTrigger={(trigger) => (
+    <Menu
+      label="Chat"
+      side="top"
+      align="end"
+      trigger={
         <IconButton
           label="Chat"
-          tooltip="Chat"
-          variant={props.shown ? 'secondary' : 'ghost'}
           size={size}
-          icon={<MessagesSquare />}
-          aria-pressed={props.hasChat ? props.shown : undefined}
-          {...trigger}
+          icon={<MessagesSquare className={size === 'lg' ? 'size-5' : undefined} />}
+          aria-pressed={hasChat ? shown : undefined}
         />
+      }
+    >
+      {hasChat && (
+        <MenuItem icon={<MessagesSquare />} onClick={onToggle}>
+          {shown ? 'Hide chat' : 'Show chat'}
+        </MenuItem>
       )}
-      items={chatMenuItems(props, size === 'lg')}
-    />
+      {agents.length > 0 && (
+        <MenuGroup label="New chat">
+          {agents.map((agent) => {
+            const Logo = AGENTS.get(agent)?.logo;
+            return (
+              <MenuItem key={agent} icon={Logo && <Logo aria-hidden />} onClick={() => onNew(agent)}>
+                {cliLabel(agent)}
+              </MenuItem>
+            );
+          })}
+        </MenuGroup>
+      )}
+    </Menu>
   );
 }
