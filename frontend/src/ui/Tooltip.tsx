@@ -56,15 +56,20 @@ export function Tooltip({
       onOpenChange?.(open);
     },
   });
+  const ignoreHover = useRef(false);
+  const actions = useRef<Base.Root.Actions>(null);
   const text = isLabel ? '' : typeof content === 'string' ? content : undefined;
   const key = shortcut && keyText(shortcut);
   return (
     <Base.Root
       open={popup.open}
+      actionsRef={onPress ? actions : undefined}
       disableHoverablePopup={passThrough}
       onOpenChange={(open, details) => {
         // After a tap, browsers still move an emulated mouse, also off the element.
         if (!open && touched.current && details.reason === 'trigger-hover') return details.cancel();
+        // A pending hover can finish during the close, or restart on a small movement.
+        if (onPress && open && details.reason === 'trigger-hover' && ignoreHover.current) return details.cancel();
         // Not when a closing menu or dialog gives focus back: Escape would then close this first.
         if (open && details.reason === 'trigger-focus' && !movesFocus()) return;
         // Nor beside the element's own popup.
@@ -81,11 +86,32 @@ export function Tooltip({
           onPointerEnter: (event) => {
             if (event.pointerType !== 'touch') touched.current = false;
           },
+          onMouseEnter: (event) => {
+            // Space or the mouse button may still be down on entry.
+            ignoreHover.current = event.currentTarget.matches(':active');
+            // Finish a pending close before its cleanup cancels the new hover.
+            if (!popup.open) actions.current?.unmount();
+          },
+          onMouseLeave: () => {
+            ignoreHover.current = false;
+          },
+          // Space and the pointer click on release, possibly after the hover delay.
+          onKeyDown: (event) => {
+            if (event.key === 'Enter' && event.repeat) event.preventDefault();
+            if (event.key === ' ' || event.key === 'Enter') ignoreHover.current = true;
+          },
           onPointerDown: (event) => {
+            if (event.button !== 0) return;
+            ignoreHover.current = true;
             touched.current = event.pointerType === 'touch';
             wasOpen.current = popup.open;
           },
+          onMouseDown: (event) => {
+            // WebKit blurs a focused button on tap, closing the tooltip just after it opens.
+            if (event.currentTarget.matches(':focus')) event.preventDefault();
+          },
           onClick: (event) => {
+            ignoreHover.current = true;
             // Keys have no `pointerdown` before them.
             popup.change(event.detail > 0 ? !wasOpen.current : !popup.open);
           },
