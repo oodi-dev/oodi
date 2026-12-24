@@ -166,7 +166,9 @@ committed log entries, `Heard`) while it has a planner. Its separate
 and `start_planner` accept `agent`, `model`, and `effort` through REST and MCP.
 Any selection replaces the whole spec after validation by `tasks::check_agent`.
 Without a selection, starts and setup retries reuse the saved spec.
-The epic page opens `PlannerDialog` for starts, replacements and retries.
+The epic page opens `tasks/PlannerDialog.tsx` for starts, replacements and retries.
+It shares the repository and agent fields with New epic. Both forms send
+**Planner may start tasks** only on submit, so both use a checkbox.
 It uses the saved spec or the New epic default and always sends the CLI
 so clearing a model or effort replaces the saved value. A change of epic,
 workspace or planner state invalidates the dialog. Opening the docs editor

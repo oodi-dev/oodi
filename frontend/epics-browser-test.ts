@@ -55,11 +55,11 @@ const history = async () => {
   assert.equal(response.status, 200);
   return ((await response.json()) as { commits: { id: string; summary: string }[] }).commits;
 };
-/** The prompts fake agents were started with. */
+/** test-bin/claude creates .home after it finishes writing .args. */
 const prompts = () =>
   readdirSync(agents)
-    .filter((file) => file.endsWith('.args'))
-    .map((file) => readFileSync(path.join(agents, file), 'utf8'));
+    .filter((file) => file.endsWith('.home'))
+    .map((file) => readFileSync(path.join(agents, file.replace(/\.home$/, '.args')), 'utf8'));
 const go = (page: Page, route: string) =>
   page.evaluate(async (route) => {
     const { useStore } = await import('/src/state/store.tsx' as string);

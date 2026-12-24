@@ -186,12 +186,11 @@ only motion. A finished turn and a task ready to merge or accept are news, so
 they stay still too. Pulse with `StatusDot`'s `isPulsing`, which stops with
 reduced motion, and only if `getAnimations(config)`.
 
-A choice that a button applies later is a `CheckboxInput`, or `CheckboxField`
-(`FormFields.tsx`) with a `labelTooltip`. `Switch` is for what applies at once.
-Two options with short labels are a `SegmentedField`, which puts Astryx's
-`SegmentedControl` under a visible label. In screens on the design system these
-are `Checkbox` and `SegmentedControl` from `src/ui/`. Options can't have descriptions, so
-explain them in its `labelTooltip`. Its labels truncate when it lacks room:
+A choice that a button applies later is a `Checkbox`, as in **Start planner**.
+Use a `Switch` for what applies at once. Two options with short labels are a
+`SegmentedControl`. Options can't have descriptions, so explain them in the
+field's `tip`. Screens still on Astryx use `CheckboxInput`, `CheckboxField`
+or `SegmentedField` and `labelTooltip`. Segment labels truncate when they lack room:
 `expectSegmentsFit` checks them in a browser test at phone width. Two long
 labels stay a `Selector`.
 

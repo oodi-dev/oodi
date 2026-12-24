@@ -5,11 +5,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
+  checkContrast,
   command,
   expectActionKeys,
   expectPageHints,
   expectEpicScrollClear,
   expectSectionRing,
+  hasFocus,
   launchBrowser,
   poll,
   pressKey,
@@ -21,6 +23,21 @@ import {
 import { checkReferences } from './epic-reference-checks';
 import type { Locator, Page } from 'playwright';
 import type { EpicView, NewEpic, TaskView, Workspace } from './src/generated/protocol';
+
+async function checkFirstTip(form: Locator, name: string) {
+  const tip = form.getByRole('button', { name, exact: true });
+  await form.page().keyboard.press('Shift+Tab');
+  assert(await hasFocus(tip), name);
+  const room = await tip.evaluate((button) => {
+    let body = button.parentElement!;
+    while (getComputedStyle(body).overflowY !== 'auto') body = body.parentElement!;
+    const style = getComputedStyle(button);
+    const ring = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+    return { ring, above: button.getBoundingClientRect().top - body.getBoundingClientRect().top };
+  });
+  assert(room.ring > 0 && room.above >= room.ring, `${name}: ${JSON.stringify(room)}`);
+  await form.page().keyboard.press('Tab');
+}
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -165,6 +182,11 @@ try {
     await phone.getByRole('button', { name: 'Start planner', exact: true }).tap();
     const form = phone.getByRole('dialog', { name: 'Start planner' });
     assert(!(await form.locator('[data-submit-hint]').isVisible()));
+    await checkContrast(form, 'Start planner on a phone');
+    await checkFirstTip(form, 'About Primary repository');
+    const starts = form.getByRole('checkbox', { name: 'Planner may start tasks' });
+    await starts.tap();
+    assert(await starts.isChecked());
     const input = form.getByRole('textbox', { name: 'Primary repository' });
     await input.fill('proj');
     await form.getByRole('button', { name: 'Start planner' }).tap();
@@ -182,6 +204,7 @@ try {
         }),
     );
     assert(visible > 0.99, `only ${visible * 100}% of the refusal is visible`);
+    await checkContrast(form, 'Start planner with error');
     assert.equal(await input.inputValue(), 'proj');
     await phone.close();
   });
@@ -632,6 +655,8 @@ try {
     await section.getByRole('button', { name: 'Start new agent' }).click();
     const form = page.getByRole('dialog', { name: 'Start new agent' });
     await form.getByText(`Workspace W${ws.id}`).waitFor();
+    await poll(() => hasFocus(form.getByRole('combobox', { name: 'Planner agent' })), { message: 'focus on agent' });
+    await checkFirstTip(form, 'About the workspace');
     assert.equal(await form.getByRole('textbox', { name: 'Primary repository' }).count(), 0);
     await form.getByRole('combobox', { name: 'Planner agent' }).getByText('Claude Code').waitFor();
     await form.getByRole('combobox', { name: 'Model' }).getByText('Fake Opus', { exact: true }).waitFor();
@@ -695,6 +720,7 @@ try {
     const form = page.getByRole('dialog', { name: 'Start planner' });
     const start = form.getByRole('button', { name: 'Start planner' });
     assert(await start.isDisabled(), 'a planner needs a repository');
+    await checkFirstTip(form, 'About Primary repository');
     const input = form.getByRole('textbox', { name: 'Primary repository' });
     await input.fill('proj');
     const agent = form.getByRole('combobox', { name: 'Planner agent' });
@@ -708,8 +734,16 @@ try {
     const effort = form.getByRole('combobox', { name: 'Effort' });
     await effort.click();
     await page.getByRole('option', { name: 'max', exact: true }).click();
-    const starts = form.getByRole('switch', { name: 'Planner may start tasks' });
-    await starts.click();
+    const starts = form.getByRole('checkbox', { name: 'Planner may start tasks' });
+    await starts.press('Space');
+    assert(await starts.isChecked());
+    await form.getByRole('button', { name: 'About Planner may start tasks' }).click();
+    const tip = page.getByRole('tooltip').filter({ hasText: 'Lets the planner start tasks' });
+    await tip.waitFor();
+    await pressKey(page, 'Escape');
+    await tip.waitFor({ state: 'hidden' });
+    assert(await form.isVisible());
+    assert.equal(startsSent.filter((msg) => msg.id === 5).length, 0);
     await start.click();
     await form.getByText(/neither an absolute path nor a URL/).waitFor();
     assert.equal(await input.inputValue(), 'proj');
