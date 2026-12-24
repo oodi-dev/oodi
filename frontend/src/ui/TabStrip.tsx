@@ -160,12 +160,12 @@ export function TabStrip({
             } as CSSProperties
           }
           className={cn(
-            'min-w-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]',
+            'min-w-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] pointer-coarse:min-h-11',
             (more.start || more.end) &&
               '[mask-image:linear-gradient(to_right,transparent,black_var(--fade-start),black_calc(100%-var(--fade-end)),transparent)]',
           )}
         >
-          <div className="flex w-max gap-0.5">{children}</div>
+          <div className="flex min-h-[inherit] w-max items-center gap-0.5">{children}</div>
         </div>
         {more.start && arrow(-1)}
         {more.end && arrow(1)}
@@ -192,7 +192,7 @@ export function StripTab({ value, label, end }: StripTabProps) {
       aria-current={selected || undefined}
       tabIndex={strip.stop === value ? 0 : -1}
       className={cn(
-        'focus-ring-inset relative flex h-control-sm shrink-0 cursor-pointer items-center gap-1 rounded-md px-3 type-body whitespace-nowrap select-none hover:veil-hover active:veil-pressed',
+        'focus-ring-inset touch-target relative flex h-control-sm shrink-0 cursor-pointer items-center gap-1 rounded-md px-3 type-body whitespace-nowrap select-none hover:veil-hover active:veil-pressed',
         selected ? 'font-semibold text-primary' : 'text-secondary hover:text-primary',
       )}
       onClick={() => strip.onChange(value)}

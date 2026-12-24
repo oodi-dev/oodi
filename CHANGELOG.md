@@ -12,7 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - The navigation, account menu, location bar, status bar, pane title bars, and
   notifications match the rest. On tablets and phones the navigation's rows are
-  44px tall
+  44px tall, and so are the bars at a tablet's top and bottom
   ([#670](https://github.com/oodi-dev/oodi/pull/670)).
 - Chat messages and task reports use oodi’s Markdown and code styles.
   Pending tool calls show a still clock, and file links in a call open the
@@ -56,6 +56,8 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- The key bar on tablets no longer scrolls up and down
+  ([#670](https://github.com/oodi-dev/oodi/pull/670)).
 - The navigation drawer doesn't open again by itself after the window was wide
   ([#670](https://github.com/oodi-dev/oodi/pull/670)).
 - In Recent windows, Tab reaches the windows, and Enter opens the one that has the focus

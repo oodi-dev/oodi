@@ -63,7 +63,7 @@ export function LocationBar({
   );
   return (
     <div
-      className={cn('flex min-w-0 items-center gap-2 px-2', route && 'min-h-9 py-1')}
+      className={cn('flex min-w-0 items-center gap-2 px-2 pointer-coarse:min-h-11', route && 'min-h-9 py-1')}
       style={{ '--btm-tab-line': activeLineColor(palette) } as CSSProperties}
       data-location-bar={route ? 'page' : 'window'}
     >

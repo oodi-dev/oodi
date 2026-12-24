@@ -162,7 +162,17 @@ for (const [device, options] of Object.entries(DEVICES)) {
         if (device === 'phone') return;
         const bar = page.getByRole('toolbar', { name: 'Terminal controls' });
         await checkContrast(drawer ? bar : page.locator('[data-location-bar]'), on('bar'));
-        if (touch) await checkContrast(page.getByRole('group', { name: 'Terminal keys' }), on('keys'));
+        if (touch) {
+          const keys = page.getByRole('group', { name: 'Terminal keys' });
+          await checkContrast(keys, on('keys'));
+          const locationBar = page.locator('[data-location-bar]');
+          assert.deepEqual(await touchMisses(locationBar.locator('a, button:not([aria-hidden])')), [], on('bar'));
+          assert.deepEqual(await touchMisses(keys.locator('button')), [], on('keys'));
+          const scrollsDown = await keys
+            .locator('div')
+            .evaluateAll((all) => all.filter((el) => el.scrollHeight > el.clientHeight).length);
+          assert.equal(scrollsDown, 0, 'the keys move only sideways');
+        }
         // One tab stop, which arrows move, and Enter opens.
         const tabs = page.getByRole('group', { name: 'Windows' }).getByRole('button');
         await tabs.first().focus();

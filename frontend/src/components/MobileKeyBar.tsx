@@ -231,9 +231,16 @@ export function MobileKeyBar({
     );
   }
   return (
-    <div className="flex items-center gap-1 p-1" role="group" aria-label="Terminal keys" onMouseDown={keepFocus}>
-      {/* Scroll sideways rather than truncate the keys. */}
-      <div className="flex min-w-0 flex-1 items-center overflow-x-auto">{keys}</div>
+    <div
+      className="flex items-center gap-1 p-1 pointer-coarse:py-0"
+      role="group"
+      aria-label="Terminal keys"
+      onMouseDown={keepFocus}
+    >
+      {/* Scroll sideways rather than truncate the keys. As high as a finger needs, which it would cut off. */}
+      <div className="flex min-w-0 flex-1 items-center overflow-x-auto overflow-y-hidden pointer-coarse:min-h-11">
+        {keys}
+      </div>
       {/* iPhone keyboards have no dismiss key. */}
       <IconButton label="Hide keyboard" tooltip={false} size="sm" icon={<KeyboardOff />} onClick={hideKeyboard} />
     </div>

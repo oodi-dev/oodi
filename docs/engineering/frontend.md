@@ -210,7 +210,9 @@ Terminal geometry, live mirrors, and file previews retain specialized rendering.
 UI navigation must preserve terminal and socket lifetimes.
 
 Touch devices (`(pointer: coarse)`, `lib/touch.ts`, as wterm decides) get
-`MobileKeyBar` in the footer, above the status bar on narrow screens. Its keys go through
+`MobileKeyBar` in the footer, above the status bar on narrow screens. On tablets it and the
+location bar are 44px high, as their scroll areas and the screen's edge cut off
+`touch-target`. Its keys go through
 `PaneTerminal.pressKey`, a synthetic keydown on wterm's textarea, so
 keybindings and wterm's encoding (kitty protocol, cursor modes) apply, or to
 Neovim's input when it has focus; taps
