@@ -2,7 +2,7 @@
 import { webkit } from 'playwright';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -172,6 +172,16 @@ try {
             await expectViewerFocus('file preview change keeps navigation');
             await page.keyboard.press('j');
             await files.locator('[aria-current="true"]').filter({ hasText: 'README.md' }).waitFor();
+            await page.keyboard.press('a');
+            const create = page.getByRole('dialog', { name: 'New file or folder' });
+            await create.getByRole('textbox', { name: 'Name' }).fill('cancelled.txt');
+            await page.keyboard.press('Tab');
+            assert(
+              await create.getByRole('button', { name: 'Cancel' }).evaluate((el) => el === document.activeElement),
+            );
+            await page.keyboard.press('Enter');
+            await create.waitFor({ state: 'hidden' });
+            assert(!existsSync(path.join(repo, 'cancelled.txt')), 'Enter on Cancel must not create a file');
           }
           await close();
           await open('git');

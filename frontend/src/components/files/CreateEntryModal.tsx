@@ -59,12 +59,6 @@ export function CreateEntryModal({ open, onOpenChange, onCreate }: CreateEntryMo
         </>
       }
       onMouseDown={(event) => event.stopPropagation()}
-      onKeyDownCapture={(event) => {
-        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-          event.preventDefault();
-          void create();
-        }
-      }}
     >
       <div className="flex flex-col gap-3">
         <TextInput
@@ -72,6 +66,12 @@ export function CreateEntryModal({ open, onOpenChange, onCreate }: CreateEntryMo
           description="Use / for nested paths. End with / for a folder."
           value={name}
           onChange={setName}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void create();
+            }
+          }}
           autoFocus
           disabled={creating}
         />

@@ -193,6 +193,17 @@ try {
   console.log('PASS force delete cancellation and confirmation');
 
   await page.keyboard.press('n');
+  const prompt = page.getByRole('dialog', { name: 'Create branch', exact: true });
+  await prompt.getByRole('textbox', { name: 'Branch name' }).fill('cancelled');
+  await page.keyboard.press('Shift+Tab');
+  assert(
+    await prompt.getByRole('button', { name: 'Close', exact: true }).evaluate((el) => el === document.activeElement),
+  );
+  await page.keyboard.press('Enter');
+  await localList.waitFor();
+  assert.equal(git('branch', '--list', 'cancelled').toString().trim(), '', 'Enter on Close must not create a branch');
+
+  await page.keyboard.press('n');
   await page.getByRole('textbox', { name: 'Branch name', exact: true }).fill('draft');
   await page.keyboard.press('Escape');
   await localList.waitFor();

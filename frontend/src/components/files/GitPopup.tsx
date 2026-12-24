@@ -604,15 +604,9 @@ function GitPopupDialog({
     };
   }, [loadRefs, kind]);
 
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      if (prompt) inputRef.current?.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [prompt]);
-
   useLayoutEffect(() => {
-    if (isListKind(kind) && !prompt) contentRef.current?.focus();
+    if (prompt) inputRef.current?.focus();
+    else if (isListKind(kind)) contentRef.current?.focus();
   }, [kind, prompt, confirmation, running]);
 
   useEffect(() => {
@@ -814,6 +808,8 @@ function GitPopupDialog({
         event.preventDefault();
         setQuery(options[optionIndex].value);
       } else if (event.key === 'Enter') {
+        // A real Enter activates the focused button. A hint sends the prompt command.
+        if (event.nativeEvent.isTrusted && event.target instanceof HTMLButtonElement) return;
         event.preventDefault();
         submitPrompt();
       }
