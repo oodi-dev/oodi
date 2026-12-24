@@ -42,11 +42,11 @@ async function openShell(browser: Browser) {
     return capture;
   };
   const popup = page.locator(POPUP);
-  // `innerText`, as the terminal is hidden until its replay is shown.
+  // The default title includes the command. Wait for visible terminal output.
   const popupShows = (text: string) =>
     page.waitForFunction(
       ([sel, text]) => document.querySelector<HTMLElement>(sel)?.innerText.includes(text),
-      [POPUP, text] as const,
+      [`${POPUP} [data-pane-terminal]`, text] as const,
       { timeout: 15_000 },
     );
   const closed = () => page.waitForSelector(POPUP, { state: 'detached' });
