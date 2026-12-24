@@ -666,6 +666,33 @@ async fn cleanup_that_fails_is_shown_and_retried() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn an_agent_that_cant_start_ends_it_with_the_reason() {
+    let (state, _scratch, id) = app().await;
+    let compact = EpicAction::Compact {
+        doc: Some("design.md".into()),
+    };
+    control::act(&state, TaskCaller::default(), id, compact)
+        .await
+        .unwrap();
+    let mut runner = Runner::default();
+    runner.pass(&state).await;
+    let pane = phase(&state, id).await.unwrap().pane.unwrap();
+    state.read().await.chats.take_launch(pane);
+    let failed = ChatEvent::StartFailed {
+        message: "Claude Code 2.1.200 is too old.".into(),
+        unsent: None,
+        model: None,
+        effort: None,
+    };
+    host(&state, pane, None, vec![failed]).await;
+    runner.pass(&state).await;
+    let c = phase(&state, id).await.unwrap();
+    assert_eq!(c.phase, CompactionPhase::Review);
+    assert!(c.error.unwrap().contains("2.1.200 is too old"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn a_restart_resumes_the_agent_once_then_shows_what_it_did() {
     let (state, _scratch, id) = app().await;
     let caller = TaskCaller::default();

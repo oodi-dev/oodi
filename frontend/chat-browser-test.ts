@@ -1,7 +1,7 @@
 /** Chats (`oodi agent-host` and the chat surface) against the fake agents on an isolated stack. */
 import assert from 'node:assert/strict';
 import { atChatSize, checkChatLayout, checkChatSizes } from './chat-browser-utils';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { devices, webkit, type Locator, type Page, type WebSocketRoute } from 'playwright';
 import type { ChatServerMessage, SeqEvent } from './src/generated/protocol';
@@ -1947,6 +1947,54 @@ try {
   await page.keyboard.press('Control+c');
   await paneOf(crashed).waitFor({ state: 'detached', timeout: 20_000 });
 
+  section('an agent that cannot start');
+  // An old CLI: the chat says so, also after a reload, and keeps the first message.
+  mkdirSync(agents, { recursive: true });
+  const oldVersion = join(agents, 'version-claude');
+  writeFileSync(oldVersion, '2.1.200 (Claude Code)\n');
+  const old = await createChat(page, { pane_id: first, agent: 'claude', prompt: 'hello old version' });
+  const notice = surface(page, old).locator('[data-chat-start-failure]');
+  const tryAgain = surface(page, old).getByRole('button', { name: 'Try again', exact: true });
+  const tooOld = async () => {
+    await notice.getByText('Claude Code 2.1.200 is too old').waitFor({ timeout: 20_000 });
+    const text = await notice.innerText();
+    for (const part of ['2.1.336 or newer', '/claude', 'Not sent yet: hello old version'])
+      assert(text.includes(part), text);
+    await tryAgain.waitFor();
+  };
+  await tooOld();
+  await page.reload();
+  await tooOld();
+  await checkChatSizes(surface(page, old), ['Try again']);
+  const failures = async () => {
+    const chat = await (await page.request.get(`${url}/api/panes/${old}/chat`)).json();
+    return chat.events.filter((event: SeqEvent) => event.type === 'start_failed').length as number;
+  };
+  // Still too old, then starting and exiting with why.
+  await tryAgain.click();
+  await until('the second failure', async () => (await failures()) === 2, 20_000);
+  await tooOld();
+  rmSync(oldVersion);
+  const exits = join(agents, 'exit-claude');
+  writeFileSync(exits, '\x1b[31mCannot read the settings\x1b[0m\ntoken=abc123\n');
+  await tryAgain.click();
+  await notice.getByText('claude exited (exit status: 4).').waitFor({ timeout: 20_000 });
+  const why = await notice.innerText();
+  assert(why.includes('\nCannot read the settings\ntoken=[hidden]'), why);
+  // Updated, the same chat works and the message goes out once.
+  rmSync(exits);
+  await tryAgain.click();
+  await shows(page, old, 'You said: hello old version');
+  await waitState(page, old, 'done');
+  assert.equal(await notice.count(), 0);
+  assert.equal(await surface(page, old).getByText('hello old version', { exact: true }).count(), 1);
+  assert.equal(chatLog('claude').filter((entry) => entry.prompt === 'hello old version').length, 1);
+  await composer(page, old).focus();
+  await page.keyboard.press('Control+d');
+  await surface(page, old).getByText('Press Ctrl+D again to close', { exact: true }).waitFor();
+  await page.keyboard.press('Control+d');
+  await paneOf(old).waitFor({ state: 'detached', timeout: 20_000 });
+
   section('Antigravity, Grok and OpenCode');
   // Antigravity CLI over ACP, ending the chat.
   const agy = await createChat(page, { pane_id: first, agent: 'agy', prompt: 'hello agy' });
@@ -2319,8 +2367,16 @@ try {
   const resume = phoneChat.getByRole('button', { name: 'Resume', exact: true });
   await resume.waitFor();
   await checkChatLayout(phoneChat, ['Resume']);
+  // A resumed agent that can't start says why there too.
+  const oldVersion = join(agents, 'version-claude');
+  writeFileSync(oldVersion, '2.1.200 (Claude Code)\n');
   await resume.tap();
-  await resume.waitFor({ state: 'detached' });
+  await phoneChat.locator('[data-chat-start-failure]').getByText('2.1.200 is too old').waitFor({ timeout: 20_000 });
+  await checkChatLayout(phoneChat, ['Try again']);
+  rmSync(oldVersion);
+  const tryAgain = phoneChat.getByRole('button', { name: 'Try again', exact: true });
+  await tryAgain.tap();
+  await tryAgain.waitFor({ state: 'detached' });
   await keys.tap();
   const chatButton = page.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Chat' });
   const chatMenu = page.getByRole('dialog', { name: 'Chat', exact: true });

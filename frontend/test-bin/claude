@@ -16,9 +16,15 @@
 # in telemetry: the one asked for, or the default, with Claude's as resolved.
 # With $OODI_FAKE_AGENTS/no-models, it lists no models.
 # Headless, as chats run it, it is lib/fake-chat.ts.
+# While $OODI_FAKE_AGENTS/version-<name> exists, --version prints it instead,
+# and while exit-<name> does, a chat prints it to stderr and exits.
 set -euo pipefail
 dir="${OODI_FAKE_AGENTS:-}"
 if [ "${1:-}" = --version ]; then
+  if [ -n "$dir" ] && [ -e "$dir/version-${FAKE_AGENT_NAME:-claude}" ]; then
+    cat "$dir/version-${FAKE_AGENT_NAME:-claude}"
+    exit 0
+  fi
   if [ "${FAKE_AGENT_NAME:-claude}" = codex ]; then
     echo "codex-cli 0.173.0"
   else
@@ -35,6 +41,10 @@ if [ "${sub[0]:-}" = app-server ]; then
 fi
 # A chat: stream-json.
 if [ "${1:-}" = -p ] && [ "${2:-}" = --input-format ]; then
+  if [ -n "$dir" ] && [ -e "$dir/exit-claude" ]; then
+    cat "$dir/exit-claude" >&2
+    exit 4
+  fi
   exec bun "$(dirname "$0")/lib/fake-chat.ts" claude "$@"
 fi
 # Continue in the TUI.

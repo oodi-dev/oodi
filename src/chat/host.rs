@@ -19,6 +19,7 @@ use super::event::{
     ServerToHost,
 };
 use super::render::Printer;
+use super::stderr;
 use super::transcript::{Transcript, BUDGET};
 
 /// One line from an agent; longer ones are dropped.
@@ -31,6 +32,12 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 /// agent may start once it does, so the chat goes from waiting to working
 /// without showing done in between.
 const RESUME_GRACE: Duration = Duration::from_secs(2);
+/// How long a silent agent keeps the commands waiting.
+const READY_TIMEOUT: Duration = Duration::from_secs(30);
+/// An agent that exits this soon, without a turn, couldn't start.
+const EARLY_EXIT: Duration = Duration::from_secs(30);
+/// How long an exiting host waits for the server to have its last events.
+const FINISH_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(clap::Args, Clone, Debug, Default)]
 pub struct Args {
@@ -79,8 +86,12 @@ pub(super) enum LinkIn {
 /// From the host to the link.
 pub(super) enum LinkOut {
     Events(Vec<SeqEvent>),
+    /// Whether a prompt waits for the starting agent.
+    Waiting(bool),
     /// Sends `Bye`, then says when it was sent.
     Bye(bool, oneshot::Sender<()>),
+    /// Closes without `Bye` once the server took every event, then says so.
+    Finish(oneshot::Sender<()>),
 }
 
 pub async fn run(profile: Option<&str>, args: Args) -> i32 {
@@ -109,6 +120,18 @@ struct Host {
     alone: bool,
     /// An emptied `Background`, held until a turn starts or the deadline.
     held: Option<(ChatEvent, tokio::time::Instant)>,
+    /// The agent answered, so it takes commands.
+    ready: bool,
+    /// The driver's first events, kept until then: a failed start has no
+    /// session to resume.
+    opening: Vec<ChatEvent>,
+    /// Commands kept until then, whose prompts a failed start hands back.
+    waiting: Vec<(HostCommand, bool)>,
+    /// A turn ran on this host.
+    turned: bool,
+    stderr: stderr::Tail,
+    /// The model and effort asked for, for a retry.
+    asked: (Option<String>, Option<String>),
 }
 
 enum Exit {
@@ -138,6 +161,7 @@ impl Host {
             agent,
             session_id: args.resume.clone(),
             last_seq: 0,
+            waiting: !args.prompt.is_empty(),
         });
         let linked = match (pane, crate::send_notification::server(profile)) {
             (Some(pane), Ok((url, token))) => {
@@ -176,7 +200,6 @@ impl Host {
         }
         let settings = settings.unwrap_or_default();
         let signals = Signals::new();
-        check_version(agent).await?;
         let cwd = std::env::current_dir()
             .map(|dir| dir.to_string_lossy().into_owned())
             .unwrap_or_else(|_| ".".into());
@@ -197,26 +220,7 @@ impl Host {
             },
         );
         let argv: Vec<OsString> = driver.args().into_iter().map(OsString::from).collect();
-        let mut command = crate::agent_launch::piped(agent, &argv)?;
-        if matches!(agent, AgentCli::Opencode | AgentCli::Copilot) {
-            command.env("OODI_CHAT_HOST", "1");
-        }
-        if agent == AgentCli::Opencode
-            && matches!(permissions, Permissions::Ask | Permissions::AcceptEdits)
-        {
-            super::opencode::configure(&mut command, permissions, &args.add_dirs).await?;
-        }
-        let mut child = command
-            .spawn()
-            .map_err(|e| format!("cannot run {}: {e}", agent.program()))?;
-        #[cfg(windows)]
-        let tree = crate::health::ProcessTree::new(&child);
-        let group = child.id();
-        let stdin = child.stdin.take().ok_or("no agent stdin")?;
-        let stdout = child.stdout.take().ok_or("no agent stdout")?;
-        let stderr = child.stderr.take().ok_or("no agent stderr")?;
         let (writes, writes_rx) = mpsc::unbounded_channel();
-        tokio::spawn(write_lines(stdin, writes_rx));
         let mut transcript = Transcript::new(BUDGET);
         // A new host of an existing chat goes on from the server's events.
         transcript.skip_to(server_seq);
@@ -232,24 +236,45 @@ impl Host {
             session: args.resume.clone(),
             alone,
             held: None,
+            ready: false,
+            opening: Vec::new(),
+            waiting: Vec::new(),
+            turned: false,
+            stderr: stderr::Tail::from_env(),
+            asked: (args.model.clone(), args.effort.clone()),
         };
-        let mut out = Out::default();
         if previous_interrupted {
+            let mut out = Out::default();
             out.event(ChatEvent::TurnEnded {
                 reason: super::event::TurnEnd::Interrupted,
                 usage: None,
                 message: None,
                 resets_at: None,
             });
+            host.apply(out);
+            host.turned = false;
         }
-        host.driver.start(&mut out);
         if !args.prompt.is_empty() {
-            let text = args.prompt.join(" ");
-            host.apply(out);
-            host.command(HostCommand::prompt(text), true);
-        } else {
-            host.apply(out);
+            host.command(HostCommand::prompt(args.prompt.join(" ")), true);
         }
+        let Spawned {
+            mut child,
+            stdin,
+            stdout,
+            stderr,
+        } = match spawn(agent, &argv, permissions, &args.add_dirs).await {
+            Ok(spawned) => spawned,
+            Err(message) => return Ok(host.start_failed(message, &mut link_in).await),
+        };
+        #[cfg(windows)]
+        let tree = crate::health::ProcessTree::new(&child);
+        let group = child.id();
+        let started = std::time::Instant::now();
+        tokio::spawn(write_lines(stdin, writes_rx));
+        let mut out = Out::default();
+        host.driver.start(&mut out);
+        host.opening = std::mem::take(&mut out.events);
+        host.apply(out);
         let exit = host
             .serve(stdout, stderr, &mut link_in, &mut child, signals)
             .await;
@@ -263,7 +288,14 @@ impl Host {
             }
             Exit::Hangup => Ok(0),
             Exit::Agent(status) => {
-                let message = format!("{} exited ({status}).", host.agent.program());
+                let mut message = format!("{} exited ({status}).", host.agent.program());
+                if let Some(end) = host.stderr.text().filter(|_| !host.turned) {
+                    message = format!("{message}\n{end}");
+                }
+                let early = !host.turned && started.elapsed() < EARLY_EXIT;
+                if !host.ready || (early && !host.driver.running()) {
+                    return Ok(host.start_failed(message, &mut link_in).await);
+                }
                 host.work_ended();
                 let mut out = Out::default();
                 if host.driver.running() {
@@ -277,8 +309,8 @@ impl Host {
                     out.event(ChatEvent::Error { message });
                 }
                 host.apply(out);
-                // Let the link send it; no `Bye`, so the chat can resume.
-                tokio::time::sleep(Duration::from_millis(300)).await;
+                // No `Bye`, so the chat can resume.
+                host.finish(&mut link_in).await;
                 Ok(1)
             }
             Exit::Tui => {
@@ -315,6 +347,8 @@ impl Host {
         let mut stderr_open = true;
         let mut line = LineBuf::default();
         let mut last_interrupt: Option<std::time::Instant> = None;
+        let silent = tokio::time::sleep(READY_TIMEOUT);
+        tokio::pin!(silent);
         loop {
             tokio::select! {
                 read = read_line(&mut stdout, &mut line, MAX_LINE) => match read {
@@ -322,26 +356,40 @@ impl Host {
                         let Ok(message) = serde_json::from_slice(&line.line) else {
                             continue;
                         };
+                        self.open();
                         let mut out = Out::default();
                         self.driver.receive(message, &mut out);
                         self.apply(out);
+                        self.release_waiting();
                     }
                     Ok(false) => {}
                     Err(_) => {
-                        let status = child.try_wait().map_or_else(
-                            |e| e.to_string(),
-                            |status| status.map_or_else(|| "protocol stream closed".into(), |s| s.to_string()),
-                        );
+                        // It exits right after closing its output, and may
+                        // have said why.
+                        let status = match tokio::time::timeout(Duration::from_secs(1), child.wait()).await {
+                            Ok(Ok(status)) => status.to_string(),
+                            Ok(Err(e)) => e.to_string(),
+                            Err(_) => "protocol stream closed".into(),
+                        };
+                        let rest = async {
+                            while let Ok(Some(text)) = stderr.next_line().await {
+                                self.stderr_line(&text);
+                            }
+                        };
+                        if stderr_open {
+                            let _ = tokio::time::timeout(Duration::from_millis(500), rest).await;
+                        }
                         return Exit::Agent(status);
                     }
                 },
                 text = stderr.next_line(), if stderr_open => match text {
-                    Ok(Some(text)) => {
-                        let text: String = text.chars().filter(|c| !c.is_control()).collect();
-                        self.print(&format!("\x1b[2m{text}\x1b[0m\r\n"));
-                    }
+                    Ok(Some(text)) => self.stderr_line(&text),
                     _ => stderr_open = false,
                 },
+                _ = &mut silent, if !self.ready => {
+                    self.open();
+                    self.release_waiting();
+                }
                 _ = held_until(&self.held) => self.release_held(),
                 _ = deadline(self.driver.deadline()) => {
                     let mut out = Out::default();
@@ -395,7 +443,124 @@ impl Host {
         }
     }
 
+    fn stderr_line(&mut self, text: &str) {
+        self.stderr.push(text);
+        let text: String = text.chars().filter(|c| !c.is_control()).collect();
+        self.print(&format!("\x1b[2m{text}\x1b[0m\r\n"));
+    }
+
+    /// The agent runs: what its driver said first goes out.
+    fn open(&mut self) {
+        if !std::mem::replace(&mut self.ready, true) {
+            let events = std::mem::take(&mut self.opening);
+            self.apply(Out {
+                events,
+                ..Out::default()
+            });
+        }
+    }
+
+    fn release_waiting(&mut self) {
+        for (command, automated) in std::mem::take(&mut self.waiting) {
+            self.command(command, automated);
+        }
+        self.tell_waiting(false);
+    }
+
+    /// Tells the server whether a prompt waits, so the chat shows as working
+    /// meanwhile and nothing takes it for done.
+    fn tell_waiting(&mut self, now: bool) {
+        let Some(hello) = &self.hello else { return };
+        let changed = hello.send_if_modified(|hello| match hello {
+            HostMessage::Hello { waiting, .. } => std::mem::replace(waiting, now) != now,
+            _ => false,
+        });
+        if let Some(link) = self.link.as_ref().filter(|_| changed) {
+            let _ = link.send(LinkOut::Waiting(now));
+        }
+    }
+
+    /// Says why the agent didn't start, with the messages it never got, and
+    /// waits until the server knows. Returns the exit code.
+    async fn start_failed(
+        &mut self,
+        mut message: String,
+        link_in: &mut mpsc::UnboundedReceiver<LinkIn>,
+    ) -> i32 {
+        // Sent since the host connected.
+        while let Ok(sent) = link_in.try_recv() {
+            match sent {
+                LinkIn::Welcome {
+                    last_seq, replay, ..
+                } => {
+                    let _ = replay.send(self.replay(last_seq));
+                }
+                LinkIn::Command {
+                    command: HostCommand::Stop,
+                    ..
+                } => {
+                    self.bye(false).await;
+                    return 0;
+                }
+                LinkIn::Command { command, automated } => self.waiting.push((command, automated)),
+                LinkIn::TaskStep(_) | LinkIn::Gone => {}
+            }
+        }
+        let (unsent, images) = unsent(std::mem::take(&mut self.waiting));
+        if images {
+            message.push_str("\nImages sent with the message weren't kept.");
+        }
+        let (model, effort) = std::mem::take(&mut self.asked);
+        let mut out = Out::default();
+        out.event(ChatEvent::StartFailed {
+            message,
+            unsent,
+            model,
+            effort,
+        });
+        self.apply(out);
+        self.finish(link_in).await;
+        1
+    }
+
+    /// Waits until the server has every event, reconnecting if need be.
+    async fn finish(&mut self, link_in: &mut mpsc::UnboundedReceiver<LinkIn>) {
+        let (done, mut sent) = oneshot::channel();
+        if !self
+            .link
+            .as_ref()
+            .is_some_and(|link| link.send(LinkOut::Finish(done)).is_ok())
+        {
+            return;
+        }
+        let sending = async {
+            loop {
+                tokio::select! {
+                    _ = &mut sent => return,
+                    message = link_in.recv() => match message {
+                        Some(LinkIn::Welcome { last_seq, replay, .. }) => {
+                            let _ = replay.send(self.replay(last_seq));
+                        }
+                        Some(_) => {}
+                        None => return,
+                    }
+                }
+            }
+        };
+        let _ = tokio::time::timeout(FINISH_TIMEOUT, sending).await;
+    }
+
     fn command(&mut self, command: HostCommand, automated: bool) {
+        if !self.ready {
+            // A paused chat stays paused until its resume runs.
+            let prompt = matches!(&command, HostCommand::Prompt { text, .. }
+                if !automated || text != super::store::RESUME_PROMPT);
+            self.waiting.push((command, automated));
+            if prompt {
+                self.tell_waiting(true);
+            }
+            return;
+        }
         let mut out = Out::default();
         if let Err(message) = self.driver.host_command(command, automated, &mut out) {
             out.event(ChatEvent::Error { message });
@@ -553,6 +718,7 @@ impl Host {
         let mut sent = Vec::with_capacity(events.len());
         for event in events {
             let event = self.transcript.prepare(event);
+            self.turned |= matches!(event, ChatEvent::TurnEnded { .. });
             if let ChatEvent::RequestDone { request_id, .. } = &event {
                 if self
                     .transcript
@@ -578,7 +744,8 @@ impl Host {
             sent.push(event);
         }
         let session = self.driver.session_id();
-        if session != self.session {
+        // A new session exists once its agent runs.
+        if self.ready && session != self.session {
             self.session = session.clone();
             if let Some(hello) = &self.hello {
                 hello.send_modify(|hello| {
@@ -636,6 +803,74 @@ impl Host {
         let mut stdout = std::io::stdout().lock();
         let _ = stdout.write_all(text.as_bytes());
         let _ = stdout.flush();
+    }
+}
+
+/// The prompts among commands an agent never took, and whether any had images.
+fn unsent(commands: Vec<(HostCommand, bool)>) -> (Option<String>, bool) {
+    let mut texts = Vec::new();
+    let mut lost = false;
+    for (command, automated) in commands {
+        match command {
+            // The chat stays paused, so it's sent again.
+            HostCommand::Prompt { text, .. }
+                if automated && text == super::store::RESUME_PROMPT => {}
+            HostCommand::Prompt { text, images, .. } => {
+                lost |= !images.is_empty();
+                if !text.trim().is_empty() {
+                    texts.push(text);
+                }
+            }
+            HostCommand::Halt => texts.clear(),
+            _ => {}
+        }
+    }
+    ((!texts.is_empty()).then(|| texts.join("\n\n")), lost)
+}
+
+/// An agent just started, with its pipes.
+struct Spawned {
+    child: tokio::process::Child,
+    stdin: tokio::process::ChildStdin,
+    stdout: tokio::process::ChildStdout,
+    stderr: tokio::process::ChildStderr,
+}
+
+/// Checks the agent's CLI and starts it, or says why that failed.
+async fn spawn(
+    agent: AgentCli,
+    argv: &[OsString],
+    permissions: Permissions,
+    add_dirs: &[String],
+) -> Result<Spawned, String> {
+    let program = crate::agent_launch::program(agent, &|name| std::env::var_os(name));
+    let path = std::env::var_os("PATH")
+        .and_then(|path| crate::agent_limits::find_in(&program, &path))
+        // Windows gives the whole path.
+        .or_else(|| Some(program.into()).filter(|p: &std::path::PathBuf| p.is_absolute()));
+    check_version(agent, path.as_deref()).await?;
+    let label = agent.label();
+    let fail = |error: String| format!("oodi couldn't start {label}: {error}");
+    let mut command = crate::agent_launch::piped(agent, argv).map_err(fail)?;
+    if matches!(agent, AgentCli::Opencode | AgentCli::Copilot) {
+        command.env("OODI_CHAT_HOST", "1");
+    }
+    if agent == AgentCli::Opencode
+        && matches!(permissions, Permissions::Ask | Permissions::AcceptEdits)
+    {
+        super::opencode::configure(&mut command, permissions, add_dirs)
+            .await
+            .map_err(fail)?;
+    }
+    let mut child = command.spawn().map_err(|e| fail(e.to_string()))?;
+    match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
+        (Some(stdin), Some(stdout), Some(stderr)) => Ok(Spawned {
+            child,
+            stdin,
+            stdout,
+            stderr,
+        }),
+        _ => Err(fail("it has no pipes".into())),
     }
 }
 
@@ -742,36 +977,55 @@ async fn read_line(
     }
 }
 
-/// Refuses agents older than the protocol oodi was checked against.
-async fn check_version(agent: AgentCli) -> Result<(), String> {
-    let program = crate::agent_launch::program(agent, &|name| std::env::var_os(name));
+/// Refuses agents older than the protocol oodi was checked against, or that
+/// don't say. `path` is the program the pane's `PATH` finds.
+async fn check_version(agent: AgentCli, path: Option<&std::path::Path>) -> Result<(), String> {
+    let (label, program) = (agent.label(), agent.program());
+    let Some(path) = path else {
+        return Err(format!(
+            "{label} wasn't found: there is no {program} on this pane's PATH. Install it or fix \
+the PATH, then try again."
+        ));
+    };
+    let shown = path.display();
+    let hint = format!("Check that `{program} --version` works in the pane, then try again.");
     let output = crate::agent_limits::run_to_end(
-        std::path::Path::new(&program),
+        path,
         None,
         // The host runs in its pane, with its owner's environment.
         &crate::team::RunAs::server(),
         &["--version"],
         VERSION_TIMEOUT,
     )
-    .await?;
+    .await
+    .map_err(|error| format!("oodi couldn't check {label}'s version. {error}. {hint}"))?;
     if !output.status.success() {
+        let end = stderr::end_of(&String::from_utf8_lossy(&output.stderr))
+            .map(|end| format!("\n{end}"))
+            .unwrap_or_default();
         return Err(format!(
-            "{} --version failed ({})",
-            agent.program(),
+            "oodi couldn't check {label}'s version: {shown} --version failed ({}). {hint}{end}",
             output.status
         ));
     }
     let text = String::from_utf8_lossy(&output.stdout);
-    let min = drivers::min_version(agent);
-    match crate::system_info::version(&text) {
-        Some(version) if !crate::agent_limits::version_at_least(version, min) => Err(format!(
-            "{} {version} is too old for oodi chats; {} or newer is needed",
-            agent.program(),
-            min.map(|n| n.to_string()).join(".")
-        )),
-        Some(_) => Ok(()),
-        None => Err(format!("cannot tell the version of {}", agent.program())),
-    }
+    let Some(version) = crate::system_info::version(&text) else {
+        return Err(format!(
+            "oodi couldn't tell {label}'s version from {shown} --version. {hint}"
+        ));
+    };
+    let Some(min) = drivers::needs_newer(agent, version) else {
+        return Ok(());
+    };
+    // Only commands known to work in versions this old.
+    let update = match agent {
+        AgentCli::Claude => "Update it, for example with `claude update`, and try again.",
+        _ => "Update it and try again.",
+    };
+    Err(format!(
+        "{label} {version} is too old for chats, which need {min} or newer. oodi ran {shown}. \
+{update} If you already did, an older copy may come first on this pane's PATH."
+    ))
 }
 
 /// Ends the agent's process group: politely, then not.
@@ -854,6 +1108,8 @@ pub(super) async fn link(
         url.replacen("http", "ws", 1)
     );
     let mut backoff = Duration::from_millis(250);
+    // Asked to finish while down: after the next welcome's replay.
+    let mut finish: Option<oneshot::Sender<()>> = None;
     loop {
         let mut request = match ws_url.as_str().into_client_request() {
             Ok(request) => request,
@@ -890,6 +1146,8 @@ pub(super) async fn link(
             if socket.send(Message::text(greeting)).await.is_ok() {
                 backoff = Duration::from_millis(250);
                 let mut ready = false;
+                // Told before the welcome: sent after its replay.
+                let mut waiting = None;
                 let welcome_deadline = tokio::time::sleep(WELCOME_TIMEOUT);
                 tokio::pin!(welcome_deadline);
                 loop {
@@ -917,6 +1175,16 @@ pub(super) async fn link(
                                         break;
                                     }
                                     ready = true;
+                                    if let Some(waiting) = waiting.take() {
+                                        if send_waiting(&mut socket, waiting).await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                    if let Some(done) = finish.take() {
+                                        drain(socket).await;
+                                        let _ = done.send(());
+                                        return;
+                                    }
                                     continue;
                                 }
                                 ServerToHost::Command { command, automated } => LinkIn::Command { command, automated },
@@ -931,6 +1199,21 @@ pub(super) async fn link(
                                 if ready && send_events(&mut socket, events).await.is_err() {
                                     break;
                                 }
+                            }
+                            Some(LinkOut::Waiting(now)) => {
+                                if !ready {
+                                    waiting = Some(now);
+                                } else if send_waiting(&mut socket, now).await.is_err() {
+                                    break;
+                                }
+                            }
+                            Some(LinkOut::Finish(done)) => {
+                                if ready {
+                                    drain(socket).await;
+                                    let _ = done.send(());
+                                    return;
+                                }
+                                finish = Some(done);
                             }
                             Some(LinkOut::Bye(tui, done)) => {
                                 let bye = serde_json::to_string(&HostMessage::Bye { tui }).unwrap_or_default();
@@ -960,7 +1243,8 @@ pub(super) async fn link(
             tokio::select! {
                 _ = &mut deadline => break,
                 out = from_host.recv() => match out {
-                    Some(LinkOut::Events(_)) => {}
+                    Some(LinkOut::Events(_) | LinkOut::Waiting(_)) => {}
+                    Some(LinkOut::Finish(done)) => finish = Some(done),
                     Some(LinkOut::Bye(_, done)) => {
                         let _ = done.send(());
                         return;
@@ -971,6 +1255,25 @@ pub(super) async fn link(
         }
         backoff = (backoff * 2).min(Duration::from_secs(5));
     }
+}
+
+/// Closes the socket and waits for the server to close it too, which it does
+/// once it has taken what came before.
+async fn drain<S>(mut socket: tokio_tungstenite::WebSocketStream<S>)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    if socket.close(None).await.is_ok() {
+        while let Some(Ok(_)) = socket.next().await {}
+    }
+}
+
+async fn send_waiting<S>(socket: &mut S, waiting: bool) -> Result<(), ()>
+where
+    S: futures_util::Sink<Message> + Unpin,
+{
+    let text = serde_json::to_string(&HostMessage::Waiting { waiting }).map_err(|_| ())?;
+    socket.send(Message::text(text)).await.map_err(|_| ())
 }
 
 /// Sends events in frames of at most `BATCH_BYTES` (one bigger event alone).
@@ -1021,6 +1324,12 @@ mod tests {
             session: None,
             alone: true,
             held: None,
+            ready: true,
+            opening: Vec::new(),
+            waiting: Vec::new(),
+            turned: false,
+            stderr: Default::default(),
+            asked: (None, None),
         }
     }
 
@@ -1256,5 +1565,161 @@ mod tests {
             .unwrap();
         assert!(read_line(&mut reader, &mut line, 50).await.unwrap());
         assert_eq!(line.line, b"{\"a\":1}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn agents_too_old_missing_or_unreadable_say_so_in_the_chat() {
+        use crate::chat::sockets::link_tests::{server, until};
+        use crate::health::tests::test_script;
+        let min = drivers::min_version(AgentCli::Claude)
+            .map(|n| n.to_string())
+            .join(".");
+        let (state, url, pane) = server().await;
+        let chat_id = uuid::Uuid::new_v4();
+        let cases: [(Option<&str>, Vec<&str>); 4] = [
+            (
+                Some("echo '2.1.200 (Claude Code)'"),
+                vec!["Claude Code 2.1.200", &min, "/tool", "claude update"],
+            ),
+            (None, vec!["claude", "PATH"]),
+            (Some("echo hello"), vec!["couldn't tell", "/tool"]),
+            (
+                Some("echo 'no node: token=abc' >&2; exit 4"),
+                vec!["exit status: 4", "no node: token=[hidden]"],
+            ),
+        ];
+        let mut last = 0;
+        for (script, expected) in cases {
+            let made = script.map(|script| test_script(script, 0o755));
+            let path = made.as_ref().map(|(_, path)| path.as_path());
+            let error = check_version(AgentCli::Claude, path).await.unwrap_err();
+            for part in expected {
+                assert!(error.contains(part), "{part}: {error}");
+            }
+
+            let (hello, hello_rx) = watch::channel(HostMessage::Hello {
+                chat_id,
+                agent: AgentCli::Claude,
+                session_id: None,
+                last_seq: 0,
+                waiting: false,
+            });
+            let (in_tx, mut link_in) = mpsc::unbounded_channel();
+            let (link_out, out_rx) = mpsc::unbounded_channel();
+            tokio::spawn(link(url.clone(), "t".into(), pane, hello_rx, in_tx, out_rx));
+            let Some(LinkIn::Welcome {
+                last_seq, replay, ..
+            }) = link_in.recv().await
+            else {
+                panic!("no welcome")
+            };
+            // Numbered after the last start's.
+            assert_eq!(last_seq, last);
+            replay.send(Vec::new()).unwrap();
+            let mut host = host();
+            host.ready = false;
+            host.alone = false;
+            host.transcript.skip_to(last_seq);
+            host.link = Some(link_out);
+            host.hello = Some(hello);
+            host.asked.0 = Some("opus".into());
+            host.command(HostCommand::prompt("first"), true);
+            // Sent by the user while it started.
+            until(&state, |mgr| mgr.chats.live(pane)).await;
+            let more = HostCommand::prompt("second");
+            state.read().await.chats.send(pane, more, false).unwrap();
+            // A slow start isn't taken for an agent that has stopped.
+            until(&state, |mgr| {
+                mgr.chats.shown(pane).unwrap().1.state == crate::session::AgentState::Working
+            })
+            .await;
+            let command = loop {
+                match link_in.recv().await.unwrap() {
+                    LinkIn::TaskStep(_) => {}
+                    message => break message,
+                }
+            };
+            let (again, mut link_in_again) = mpsc::unbounded_channel();
+            again.send(command).unwrap_or_else(|_| panic!());
+            assert_eq!(
+                host.start_failed(error.clone(), &mut link_in_again).await,
+                1
+            );
+
+            // Known to the server once the host goes on to exit.
+            let chat = state.read().await.chats.state(pane).unwrap();
+            let failure = chat.start_failure.unwrap();
+            assert_eq!(failure.message, error);
+            assert_eq!(failure.unsent.as_deref(), Some("first\n\nsecond"));
+            assert_eq!(failure.model.as_deref(), Some("opus"));
+            assert_eq!(chat.prompts, 0);
+            last += 1;
+            assert_eq!(failure.seq, last);
+            // No session exists to resume.
+            let info = state.read().await.chats.info(pane).unwrap();
+            assert_eq!(info.session_id, None);
+            until(&state, |mgr| !mgr.chats.live(pane)).await;
+            if let Some((dir, _)) = made {
+                std::fs::remove_dir_all(dir).unwrap();
+            }
+        }
+        // Nothing can be sent, and the error says why.
+        let error =
+            crate::automation::send_prompt(&state, pane, "go on", false, Duration::from_secs(1))
+                .await
+                .err()
+                .unwrap();
+        assert!(error.to_string().contains("couldn't start"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_supported_version_starts() {
+        let (dir, path) = crate::health::tests::test_script("echo '2.1.336 (Claude Code)'", 0o755);
+        check_version(AgentCli::Claude, Some(&path)).await.unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn prompts_wait_for_the_agent_to_answer() {
+        let mut host = host();
+        host.ready = false;
+        let mut out = Out::default();
+        host.driver.start(&mut out);
+        host.opening = std::mem::take(&mut out.events);
+        host.command(HostCommand::prompt("hello"), true);
+        assert_eq!(host.transcript.last_seq(), 0);
+        host.open();
+        host.release_waiting();
+        let state = host.transcript.state();
+        assert!(state.running && state.prompts == 1);
+        assert!(state.info.session_id.is_some());
+        // Once.
+        host.release_waiting();
+        assert_eq!(host.transcript.state().prompts, 1);
+    }
+
+    #[test]
+    fn unsent_prompts_leave_out_what_is_sent_again_anyway() {
+        let prompt = |text: &str, automated| (HostCommand::prompt(text), automated);
+        let resume = crate::chat::store::RESUME_PROMPT;
+        assert_eq!(unsent(vec![prompt(resume, true)]), (None, false));
+        assert_eq!(
+            unsent(vec![prompt("a", true), (HostCommand::Halt, true)]),
+            (None, false)
+        );
+        let image = HostCommand::Prompt {
+            text: "b".into(),
+            images: vec![crate::chat::event::ChatImage {
+                mime: "image/png".into(),
+                data: "AA==".into(),
+            }],
+            delivery: Default::default(),
+        };
+        assert_eq!(
+            unsent(vec![prompt("a", true), (image, false)]),
+            (Some("a\n\nb".into()), true)
+        );
     }
 }

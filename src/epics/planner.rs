@@ -83,7 +83,8 @@ pub fn agent_pane(mgr: &SessionManager, ws: &Workspace) -> Option<Uuid> {
     let starting = agent
         .launched_at
         .is_some_and(|at| crate::tasks::now().saturating_sub(at) < LAUNCH_GRACE)
-        && (found.chat.is_some() || found.pty.foreground_program().is_some());
+        && (found.chat.is_some() || found.pty.foreground_program().is_some())
+        && mgr.chats.start_failure(pane).is_none();
     let running = match agent.interface {
         WorkspaceInterface::Chat => mgr.chats.live(pane) || starting,
         WorkspaceInterface::Terminal => reporting_as(mgr, pane, agent.cli) || starting,

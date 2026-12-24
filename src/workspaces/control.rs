@@ -1037,6 +1037,20 @@ async fn retry(state: &AppState, ws: &Workspace) -> Result<(), ActError> {
             Ok(())
         }
         WorkspacePhase::Active if ws.agent.as_ref().is_some_and(|a| a.error.is_some()) => {
+            // Its chat couldn't start its agent, and has the prompt.
+            if let Some(pane) = ws.agent.as_ref().and_then(|a| a.pane_id) {
+                if state.read().await.chats.start_failure(pane).is_some() {
+                    return crate::chat::sockets::resume(state, pane)
+                        .await
+                        .map_err(ActError::conflict);
+                }
+                // Its pane closed, or shows another chat.
+                state.read().await.workspaces.update(ws.id, |w| {
+                    if let Some(agent) = w.agent.as_mut().filter(|a| a.pane_id == Some(pane)) {
+                        agent.pane_id = None;
+                    }
+                });
+            }
             launch_agent_in(state, ws.id, None, Unsaved::Undo)
                 .await
                 .map_err(ActError::conflict)

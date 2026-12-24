@@ -48,6 +48,20 @@ test('the context comes from events and then from snapshots', () => {
   expect(v.context).toEqual({ used: 9, size: 10 });
 });
 
+test('a failed start keeps the last turn, and an agent that starts clears it', () => {
+  const v = view();
+  apply(v, [
+    { seq: 2, at: 0, type: 'turn_ended', reason: 'usage_limit', usage: null, message: null },
+    { seq: 3, at: 7, type: 'start_failed', message: 'too old', unsent: 'hi', model: null, effort: null },
+  ]);
+  expect(v.startFailure).toEqual({ message: 'too old', unsent: 'hi', model: null, effort: null, seq: 3, at: 7 });
+  expect(v.lastTurn?.reason).toBe('usage_limit');
+  apply(v, [{ seq: 4, at: 0, type: 'background', tasks: [] }]);
+  expect(v.startFailure?.message).toBe('too old');
+  apply(v, [{ seq: 5, at: 0, type: 'turn_started' }]);
+  expect(v.startFailure).toBeNull();
+});
+
 test('context text', () => {
   expect(shortCount(950)).toBe('950');
   expect(shortCount(4_210)).toBe('4.2k');

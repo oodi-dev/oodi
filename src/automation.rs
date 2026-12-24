@@ -595,9 +595,7 @@ async fn chat_prompt(
         let mgr = state.read().await;
         mgr.find_pane(pane_id).ok_or(Error::PaneNotFound(pane_id))?;
         if !mgr.chats.live(pane_id) {
-            return Err(Error::Conflict(
-                "the chat's agent isn't running; resume it first".into(),
-            ));
+            return Err(Error::Conflict(mgr.chats.not_running(pane_id)));
         }
         if agent_id.is_some_and(|id| mgr.agent_id(pane_id) != Some(id)) {
             return Err(Error::Conflict(

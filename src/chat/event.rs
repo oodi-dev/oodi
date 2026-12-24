@@ -395,6 +395,19 @@ pub enum ChatEvent {
     PromptSuggestion {
         text: String,
     },
+    /// The agent couldn't start. Not a turn's end, so a usage-limit pause
+    /// goes on.
+    StartFailed {
+        message: String,
+        /// The messages it never got, for the next start.
+        #[serde(default)]
+        unsent: Option<String>,
+        /// What the chat was started with, for the next start.
+        #[serde(default)]
+        model: Option<String>,
+        #[serde(default)]
+        effort: Option<String>,
+    },
     Error {
         message: String,
     },
@@ -538,6 +551,13 @@ pub enum HostMessage {
         #[serde(default)]
         session_id: Option<String>,
         last_seq: u64,
+        /// As `Waiting` says.
+        #[serde(default)]
+        waiting: bool,
+    },
+    /// Whether a prompt waits for the starting agent.
+    Waiting {
+        waiting: bool,
     },
     Events {
         events: Vec<SeqEvent>,

@@ -16,14 +16,14 @@ use uuid::Uuid;
 use super::event::{
     AgentCli, Answer, ChatEvent, ContextUsage, HostCommand, SeqEvent, ServerToHost, TurnEnd,
 };
-use super::transcript::{request_id_of, ChatState, BUDGET};
+use super::transcript::{request_id_of, ChatState, StartFailure, BUDGET};
 use crate::session::{AgentState, AgentStatus};
 
 /// Chat files unchanged this long are removed.
 const PRUNE_AFTER: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// A file grown past this is rewritten from the transcript.
 const COMPACT_BYTES: u64 = 2 * BUDGET as u64;
-const LAUNCH_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const LAUNCH_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The chat a pane shows, saved with the pane.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -212,6 +212,14 @@ impl Shown {
                 background: None,
             };
         }
+        if let Some(failure) = &state.start_failure {
+            return Self {
+                state: AgentState::Done,
+                message: None,
+                failure: Some(failure.message.clone()),
+                background: None,
+            };
+        }
         match &state.last_turn {
             // Paused, or dismissed: the chat says when it resumes.
             Some(turn) if turn.reason == TurnEnd::UsageLimit => Self {
@@ -288,6 +296,10 @@ struct Chat {
     hostless_status: bool,
     /// When (Unix seconds) the last host went away without saying bye.
     detached_at: Option<u64>,
+    /// A host is starting the agent again, so its last failure is past.
+    retrying: bool,
+    /// The host keeps a prompt until its agent has started.
+    waiting: bool,
     /// The pause last sent to browsers.
     sent_pause: Option<ChatPause>,
     saved_seq: u64,
@@ -313,10 +325,29 @@ impl Chat {
             resume_now: None,
             hostless_status: false,
             detached_at: None,
+            retrying: false,
+            waiting: false,
             sent_pause: None,
             saved_seq: 0,
             saved_bytes: 0,
             rewrite: true,
+        }
+    }
+
+    /// Why the agent couldn't start, unless one is starting.
+    fn start_failure(&self) -> Option<&StartFailure> {
+        self.transcript
+            .state()
+            .start_failure
+            .as_ref()
+            .filter(|_| !self.retrying)
+    }
+
+    /// Why nothing can be sent to the agent.
+    fn not_running(&self) -> String {
+        match self.start_failure() {
+            Some(failure) => format!("the chat's agent couldn't start: {}", failure.message),
+            None => "the chat's agent isn't running; resume it first".into(),
         }
     }
 
@@ -360,6 +391,14 @@ impl Chat {
     /// failure it was.
     fn shown(&self, enabled: bool) -> Shown {
         let mut shown = Shown::of(self.transcript.state());
+        if self.retrying && self.transcript.state().start_failure.is_some() {
+            shown.state = AgentState::Idle;
+            shown.failure = None;
+        }
+        if self.waiting && matches!(shown.state, AgentState::Idle | AgentState::Done) {
+            shown.state = AgentState::Working;
+            shown.failure = None;
+        }
         let Some(turn) = self.limited_turn() else {
             return shown;
         };
@@ -411,7 +450,8 @@ impl Chat {
     }
 
     /// Until when (Unix seconds) a due resume of turn `seq` waits: after
-    /// an attempt on the same host, its backoff; after a prompt sent to a
+    /// an attempt on the same host, or one that couldn't start the agent, its
+    /// backoff; after a prompt sent to a
     /// host since gone, or the host going, `REHOST_WAIT`, for it to come
     /// back (an upgrade) and replay what it took.
     fn hold(&self, seq: u64, now: u64) -> Option<u64> {
@@ -419,6 +459,7 @@ impl Chat {
         let rehost = |at: u64| at + REHOST_WAIT;
         let until = match self.attempt.filter(|a| a.seq == seq) {
             Some(a) if a.conn == conn => a.next_at,
+            Some(a) if conn.is_none() && self.start_failure().is_some() => a.next_at,
             Some(a) if a.conn.is_some() => rehost(a.at),
             _ => 0,
         };
@@ -536,6 +577,8 @@ pub struct Changes {
     pub context: Option<PaneContext>,
     /// Permission requests this batch left newly pending.
     pub permissions: Vec<String>,
+    /// Why the agent couldn't start, or none once it did.
+    pub start_failure: Option<Option<String>>,
 }
 
 /// A launch waiting for its `oodi agent-host` to ask for it.
@@ -990,6 +1033,8 @@ impl Chats {
         if fresh {
             chat.transcript.drop_background();
         }
+        chat.retrying = true;
+        chat.waiting = false;
         // Given again in full, whatever it was.
         chat.shown = None;
         chat.hostless_status = false;
@@ -1009,6 +1054,8 @@ impl Chats {
             return false;
         }
         chat.host = None;
+        chat.retrying = false;
+        chat.waiting = false;
         chat.detached_at = Some(super::limit::now_seconds());
         chat.answered.clear();
         chat.transcript.drop_suggestion();
@@ -1037,6 +1084,7 @@ impl Chats {
         let mut kept = Vec::with_capacity(events.len());
         let mut changes = Changes::default();
         let enabled = self.enabled();
+        let had_failed = chat.transcript.state().start_failure.clone();
         let was_pending: HashSet<String> = chat
             .transcript
             .state()
@@ -1065,6 +1113,11 @@ impl Chats {
                     if *reason != TurnEnd::Done {
                         chat.answered.clear();
                     }
+                    self.wake.notify_one();
+                }
+                ChatEvent::StartFailed { .. } => {
+                    chat.retrying = false;
+                    chat.waiting = false;
                     self.wake.notify_one();
                 }
                 ChatEvent::UserMessage {
@@ -1112,6 +1165,10 @@ impl Chats {
             })
             .collect();
         chat.send_viewers(&ChatServerMessage::Events { events: kept });
+        let failed = &chat.transcript.state().start_failure;
+        if *failed != had_failed {
+            changes.start_failure = Some(failed.as_ref().map(|f| f.message.clone()));
+        }
         chat.sync_pause(enabled);
         changes.context = chat.context_change(pane);
         let shown = chat.shown(enabled);
@@ -1132,6 +1189,23 @@ impl Chats {
         Some(changes)
     }
 
+    /// Whether the pane's host keeps a prompt for its starting agent.
+    /// Returns what the pane shows now, if that changed.
+    pub fn set_waiting(&self, pane: Uuid, conn: u64, waiting: bool) -> Option<Shown> {
+        let mut chats = self.chats.lock().unwrap();
+        let chat = chats.get_mut(&pane)?;
+        if chat.host.as_ref().is_none_or(|host| host.conn != conn) {
+            return None;
+        }
+        chat.waiting = waiting;
+        let shown = chat.shown(self.enabled());
+        if chat.shown.as_ref() == Some(&shown) {
+            return None;
+        }
+        chat.shown = Some(shown.clone());
+        Some(shown)
+    }
+
     /// The state the pane's agent should show now, for a host that just
     /// connected.
     pub fn shown(&self, pane: Uuid) -> Option<(AgentCli, Shown)> {
@@ -1149,7 +1223,9 @@ impl Chats {
         let host = chat
             .host
             .as_ref()
-            .ok_or("the chat's agent isn't running; resume it first")?;
+            // One that failed only waits to exit.
+            .filter(|_| chat.start_failure().is_none())
+            .ok_or_else(|| chat.not_running())?;
         let prompt = matches!(command, HostCommand::Prompt { .. });
         host.tx
             .send(ServerToHost::Command { command, automated })
@@ -1163,6 +1239,62 @@ impl Chats {
             self.wake.notify_one();
         }
         Ok(())
+    }
+
+    /// Why the pane's chat's agent couldn't start, unless one is starting.
+    pub fn start_failure(&self, pane: Uuid) -> Option<StartFailure> {
+        self.chats
+            .lock()
+            .unwrap()
+            .get(&pane)?
+            .start_failure()
+            .cloned()
+    }
+
+    /// Why nothing can be sent to the pane's chat's agent, which isn't live.
+    pub fn not_running(&self, pane: Uuid) -> String {
+        self.chats.lock().unwrap().get(&pane).map_or_else(
+            || "the chat's agent isn't running; resume it first".into(),
+            Chat::not_running,
+        )
+    }
+
+    /// The pane never ran the host `launch` waited for: gives the launch up
+    /// and says so in its chat, if the pane still shows it. Returns whether
+    /// it did.
+    pub fn launch_expired(&self, pane: Uuid, started: Instant) -> bool {
+        let launch = {
+            let mut launches = self.launches.lock().unwrap();
+            if launches.get(&pane).is_none_or(|(at, _)| *at != started) {
+                return false;
+            }
+            launches.remove(&pane).expect("checked").1
+        };
+        let mut chats = self.chats.lock().unwrap();
+        let Some(chat) = chats
+            .get_mut(&pane)
+            .filter(|chat| chat.host.is_none() && launch.chat == Some(chat.info.id))
+        else {
+            return false;
+        };
+        let event = chat.transcript.prepare(ChatEvent::StartFailed {
+            message: "The pane's shell didn't start the agent in time. Show the terminal to see \
+why, then try again."
+                .into(),
+            unsent: launch.prompt,
+            model: launch.model,
+            effort: launch.effort,
+        });
+        let event = SeqEvent {
+            seq: chat.transcript.last_seq() + 1,
+            at: super::event::now_millis(),
+            event,
+        };
+        chat.transcript.push(event.clone());
+        chat.send_viewers(&ChatServerMessage::Events {
+            events: vec![event],
+        });
+        true
     }
 
     /// Forwards the first answer. A failed send leaves the request pending.
@@ -1376,16 +1508,18 @@ impl Chats {
         }
     }
 
-    pub fn set_launch(&self, pane: Uuid, launch: Launch) -> bool {
+    /// Keeps `launch` for the pane's host, returning when, unless one waits.
+    pub fn set_launch(&self, pane: Uuid, launch: Launch) -> Option<Instant> {
         let mut launches = self.launches.lock().unwrap();
         if launches
             .get(&pane)
             .is_some_and(|(when, _)| when.elapsed() < LAUNCH_TIMEOUT)
         {
-            return false;
+            return None;
         }
-        launches.insert(pane, (Instant::now(), launch));
-        true
+        let now = Instant::now();
+        launches.insert(pane, (now, launch));
+        Some(now)
     }
 
     pub fn take_launch(&self, pane: Uuid) -> Option<Launch> {
@@ -2379,5 +2513,139 @@ mod tests {
         assert!(ended_on_limit(&path));
         std::fs::write(&path, format!("{text}{}\n", line(ChatEvent::TurnStarted))).unwrap();
         assert!(!ended_on_limit(&path));
+    }
+
+    fn failed(seq: u64, unsent: Option<&str>) -> SeqEvent {
+        at(
+            seq,
+            ChatEvent::StartFailed {
+                message: "too old".into(),
+                unsent: unsent.map(str::to_owned),
+                model: None,
+                effort: None,
+            },
+        )
+    }
+
+    #[test]
+    fn a_failed_start_keeps_a_usage_limit_pause_and_backs_off() {
+        let (chats, pane, _, conn, _rx) = paused();
+        let pause = chats.pause_of(pane).unwrap();
+        assert!(chats.detach(pane, conn));
+        let now = super::super::limit::now_seconds() + REHOST_WAIT + 1;
+        let due = chats.review(now, false).due[0];
+        assert!(!due.live);
+        assert!(chats.begin_launch(&due, now));
+
+        // The host it starts gets the resume at once, but its agent can't run.
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (last, conn, _) = chats.attach(pane, chats.info(pane).unwrap(), true, tx);
+        assert_eq!(last, 2);
+        let due = chats.review(now, false).due[0];
+        assert!(chats.deliver(&due, now).unwrap());
+        assert!(resume_sent(&mut rx));
+        let changes = chats
+            .host_events(pane, conn, vec![failed(3, None)])
+            .unwrap();
+        assert_eq!(changes.start_failure, Some(Some("too old".into())));
+        assert!(chats.detach(pane, conn));
+
+        let state = chats.state(pane).unwrap();
+        assert_eq!(state.last_turn.unwrap().reason, TurnEnd::UsageLimit);
+        assert_eq!(state.start_failure.unwrap().message, "too old");
+        assert_eq!(chats.pause_of(pane), Some(pause));
+        let (_, shown) = chats.shown(pane).unwrap();
+        assert_eq!((shown.state, shown.failure), (AgentState::Waiting, None));
+        // Tried again, though not every few seconds.
+        let review = chats.review(now + REHOST_WAIT + 1, false);
+        assert!(review.due.is_empty() && review.next.unwrap() > 60);
+        assert_eq!(chats.review(now + 15 * 60, false).due.len(), 1);
+
+        // An agent that starts takes the reason away and resumes.
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (_, conn, _) = chats.attach(pane, chats.info(pane).unwrap(), true, tx);
+        assert_eq!(chats.start_failure(pane), None);
+        let info = ChatEvent::SessionInfo {
+            info: Default::default(),
+        };
+        let changes = chats.host_events(pane, conn, vec![at(4, info)]).unwrap();
+        assert_eq!(changes.start_failure, Some(None));
+        assert_eq!(chats.state(pane).unwrap().start_failure, None);
+        let later = now + 60 * 60;
+        let due = chats.review(later, false).due[0];
+        assert!(chats.deliver(&due, later).unwrap());
+        assert!(resume_sent(&mut rx));
+    }
+
+    #[test]
+    fn a_prompt_waiting_for_the_agent_to_start_shows_as_working() {
+        let chats = Chats::default();
+        let pane = Uuid::new_v4();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_, conn, _) = chats.attach(pane, info(), true, tx);
+        let state = || chats.shown(pane).unwrap().1.state;
+        assert_eq!(state(), AgentState::Idle);
+        let shown = chats.set_waiting(pane, conn, true).unwrap();
+        assert_eq!(shown.state, AgentState::Working);
+        assert_eq!(chats.set_waiting(pane, conn + 1, false), None);
+        // No gap once its turn starts.
+        chats.host_events(pane, conn, vec![at(1, ChatEvent::TurnStarted)]);
+        assert_eq!(chats.set_waiting(pane, conn, false), None);
+        assert_eq!(state(), AgentState::Working);
+        // A failed start ends the wait.
+        chats.set_waiting(pane, conn, true);
+        chats.host_events(pane, conn, vec![failed(2, None)]);
+        assert_eq!(state(), AgentState::Done);
+
+        // A pause isn't hidden.
+        let (chats, pane, _, conn, _rx) = paused();
+        assert_eq!(chats.set_waiting(pane, conn, true), None);
+        assert_eq!(chats.shown(pane).unwrap().1.state, AgentState::Waiting);
+    }
+
+    #[test]
+    fn failed_starts_are_saved_with_what_wasnt_sent() {
+        let dir = TempDir::new();
+        let chats = Chats::default();
+        *chats.dir.lock().unwrap() = Some(dir.0.clone());
+        let pane = Uuid::new_v4();
+        let chat = info();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_, conn, _) = chats.attach(pane, chat.clone(), true, tx);
+        chats.host_events(pane, conn, vec![failed(1, Some("hello"))]);
+        let (_, shown) = chats.shown(pane).unwrap();
+        assert_eq!(shown.failure.as_deref(), Some("too old"));
+        let error = chats
+            .send(pane, HostCommand::prompt("more"), false)
+            .unwrap_err();
+        assert!(error.contains("too old"), "{error}");
+        chats.save_all();
+
+        let restarted = Chats::default();
+        let (saved, events) = load(&dir.0, &chat).unwrap();
+        restarted.insert_loaded(pane, saved, events);
+        let failure = restarted.start_failure(pane).unwrap();
+        assert_eq!(failure.unsent.as_deref(), Some("hello"));
+    }
+
+    #[test]
+    fn a_launch_no_host_took_is_said_in_a_chat_that_covers_its_pane() {
+        let (chats, pane, chat, conn, _rx) = paused();
+        chats.detach(pane, conn);
+        let launch = Launch {
+            chat: Some(chat),
+            prompt: Some("hello".into()),
+            ..Launch::default()
+        };
+        let started = chats.set_launch(pane, launch.clone()).unwrap();
+        assert!(chats.set_launch(pane, launch.clone()).is_none());
+        assert!(chats.launch_expired(pane, started));
+        let failure = chats.start_failure(pane).unwrap();
+        assert_eq!((failure.seq, failure.unsent.as_deref()), (3, Some("hello")));
+        assert!(chats.paused(pane));
+        // One a host took isn't.
+        let started = chats.set_launch(pane, launch).unwrap();
+        chats.take_launch(pane).unwrap();
+        assert!(!chats.launch_expired(pane, started));
     }
 }

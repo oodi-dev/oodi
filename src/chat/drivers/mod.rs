@@ -208,6 +208,13 @@ pub fn min_version(agent: AgentCli) -> [u64; 3] {
     }
 }
 
+/// The oldest version chats support, if `version` is older.
+pub fn needs_newer(agent: AgentCli, version: &str) -> Option<String> {
+    let min = min_version(agent);
+    (!crate::agent_limits::version_at_least(version, min))
+        .then(|| min.map(|n| n.to_string()).join("."))
+}
+
 /// Reports the context window's use if it changed since `last`. A zero
 /// size is unknown.
 pub(crate) fn report_context(
