@@ -47,7 +47,6 @@ const WRAPS = lines(
   40,
   (i) => `Paragraph ${i}. ${'Words that take fewer lines in a wider chat. '.repeat(3 + (i % 5))}`,
 );
-// Streamed text shows at 10 characters a frame, unless motion is reduced. CI can draw 12 frames a second.
 const STREAMS = WRAPS.split('\n\n').slice(0, 13).join('\n\n');
 const drag = (from: number, by: number, steps = 24): Size[] =>
   Array.from({ length: steps + 1 }, (_, i) => [from + i * by, 800]);
@@ -174,7 +173,7 @@ async function checkVisibleResize(
       },
       { pane, id, text, type },
     );
-    // With slow frames, one piece has faded in before the next shows, which looks settled.
+    // Wait for the last line before taking the measurement.
     if (type === 'assistant_delta')
       await poll(async () => (await shown()) > before, { timeout: 60_000, message: `streaming ${end}` });
     await settled(page);
@@ -710,17 +709,22 @@ async function checkVisibleResize(
         const before = read();
         root.style.height = `${root.offsetHeight - shrink}px`;
         if (narrow) root.style.width = `${root.offsetWidth - narrow}px`;
+        let previous: Element | null = null;
         if (then) {
           // Pinned, but before the next frame.
           await paint();
+          previous = el.querySelector('[data-chat-row]:last-child');
           say(then);
         }
+        let firstReplyFrame = -1;
         const after: { top: number; gap: number }[] = [];
         for (let i = 0; i < 30; i++) {
           await paint();
+          // React may commit the new row after the first paint.
+          if (firstReplyFrame < 0 && previous?.nextElementSibling) firstReplyFrame = i;
           after.push(read());
         }
-        return { before, after };
+        return { before, after, firstReplyFrame };
       },
       { pane, ...options },
     );
@@ -762,7 +766,11 @@ async function checkVisibleResize(
     await inPane(800, async () => {
       await following('in the pane', 1);
       const result = await frames({ shrink: 60, then: SHORT });
-      if (!reduced) assert(result.after[0].gap > 1000, `${result.after[0].gap}px left at first`);
+      const first = result.firstReplyFrame;
+      assert(first >= 0, 'the reply appeared within 30 frames');
+      const { gap } = result.after[first];
+      console.log(`  first reply frame ${first}, gap ${gap}px`);
+      if (!reduced) assert(gap > 1000, `${gap}px left at the first reply frame (${first})`);
       await smooth(result, 'the reply');
     });
   });

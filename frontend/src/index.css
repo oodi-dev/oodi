@@ -786,26 +786,6 @@ dialog::backdrop {
   display: none;
 }
 
-/* Astryx's pending tool call spins too. One waiting for the user's permission gets a still clock:
-   in its row, and in the summary of a collapsed group whose last call waits. Only such groups
-   match the first part, which keeps the :has() out of streaming transcripts. */
-[data-chat-calls-wait] :has(> span > [data-chat-call-waits]) > span:first-child,
-[data-chat-calls-wait='last'] > [aria-expanded='false'] > span:first-child {
-  color: var(--color-icon-secondary);
-  > .astryx-spinner {
-    display: none;
-  }
-  &::before {
-    content: '';
-    width: 12px;
-    height: 12px;
-    background: currentColor;
-    /* Lucide's clock. */
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 6v6l4 2'/%3E%3C/svg%3E")
-      center / contain no-repeat;
-  }
-}
-
 /* Page bars have 4px for the focus ring. Window controls fill the bar. */
 [data-location-bar='page'] {
   --focus-outline-offset: 2px;

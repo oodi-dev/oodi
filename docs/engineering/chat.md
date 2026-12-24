@@ -172,6 +172,46 @@ its controls and duplicate pull request link cannot take focus. Show chat
 keeps one button across the icon breakpoint. A chat embedded in task
 details has no window layout and omits the number.
 
+## Transcript rows
+
+`ChatRows` renders the mutable rows in `lib/chat/model.ts`. Pass the revision
+separately to memoized rows so that a delta updates its own message. A user
+or assistant message, thought or run of tools is a named `article` in
+`MessageList`, a polite `log` marked busy during a turn. Notices such as a
+context reset have no sender. Keep them out of the article count used for
+**New messages**. Keep `data-chat-row` and `data-chat-marker` for the reader’s
+place. Messages before the latest context reset are dimmed.
+
+`AgentMarkdown` also renders task reports. It uses React Markdown with
+GitHub Flavored Markdown. Leave raw HTML as text and keep the URL filter.
+Images become links to open deliberately. All links open separately with
+`noopener noreferrer`. Footnotes stay plain text so repeated references
+in different messages create no links or duplicate IDs. Each task checkbox
+takes its label from its own paragraph. Tables scroll within the message.
+Fenced code wraps,
+shows its language and has **Copy code**. A titled fence folds from ten
+lines. A `diff` or `diff-<language>` fence gets diff colors.
+
+While a reply streams, `streamingMarkdown` holds back bare list markers,
+partial links and table headers, and closes unfinished emphasis for display.
+The final reply always uses the original Markdown.
+
+Only a chat with **Render LaTeX** on parses dollar math. `chatMarkdown`
+uses the block tokenizer of `remark-math` only for paired, standalone
+`$$` fences. Otherwise a line like `+ 2` in a display could become a list.
+The text tokenizer also accepts a display ending on the last line of TeX
+and rejects prices before consuming the text between them. An unmatched
+display leaves later paragraphs to Markdown. Keep the lazy KaTeX load, source on
+parse failure, and retry after load failure. A wide formula scrolls inside
+its own line.
+
+A single call has one button. Consecutive calls share an initially expanded
+group. Folding it shows the last call and the count. Its rows stay mounted,
+so their disclosures survive. Each call starts closed and names its status
+in hidden text. Edits show line counts and open to diffs. Up to three file
+links open the native editor at the reported line. Keep them beside the
+button so Enter on a file opens only that file.
+
 ## Following live replies
 
 `ChatScroll` (`lib/chat/scroll.ts`) is the only code that writes the
@@ -471,10 +511,10 @@ While the panel is mounted, `ChatScroller` has `data-chat-has-requests` so the s
 the panel's render condition. Testing for the panel with `:has()` on the
 dock made Chromium recalculate styles throughout long streams.
 
-A tool call whose permission is open shows as pending, with a still clock, as
-only the user can continue it. Astryx's `ChatToolCalls` spins for `pending` too,
-so `index.css` swaps the spinner by `data-chat-calls-wait` on the group and
-`data-chat-call-waits` in the call's row. Requests without a `toolCallId` mark no call.
+A call pending on the protocol or waiting for permission shows a still
+clock (`StatusIcon`), also in a folded group if it is the last call.
+Match a permission to a running call by `toolCallId`. Requests without
+one mark no call. A completed or failed call keeps its result.
 
 Skip sends an empty `Answer`. Claude denies the tool without interrupting,
 Codex returns an empty answer map for a tool request, declines an MCP form

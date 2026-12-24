@@ -10,10 +10,13 @@ export type LinkProps = Native &
         /** A page of oodi, without reloading. `target="_blank"` opens it beside this one. */
         to: string;
         href?: never;
+        bare?: never;
       }
     | {
         /** Another site, in a new tab, with an icon that says so. */
         href: string;
+        /** Preserve the exact text of Markdown links. */
+        bare?: boolean;
         to?: never;
       }
   );
@@ -22,7 +25,7 @@ const link =
   'focus-ring rounded-sm text-accent underline-offset-2 hover:underline [&_svg]:ms-0.5 [&_svg]:inline [&_svg]:size-3';
 
 /** A link in text, in its size and weight. A page beside buttons is a `ButtonLink`. */
-export function Link({ to, href, className, children, ...props }: LinkProps) {
+export function Link({ to, href, bare, className, children, ...props }: LinkProps) {
   if (to !== undefined)
     return (
       <RouterLink
@@ -37,8 +40,12 @@ export function Link({ to, href, className, children, ...props }: LinkProps) {
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" className={cn(link, className)} {...props}>
       {children}
-      <ExternalLink aria-hidden />
-      <span className="sr-only"> (opens in a new tab)</span>
+      {!bare && (
+        <>
+          <ExternalLink aria-hidden />
+          <span className="sr-only"> (opens in a new tab)</span>
+        </>
+      )}
     </a>
   );
 }

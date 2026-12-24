@@ -1084,15 +1084,11 @@ try {
   const card = surface(page, claude).locator('[data-chat-row="permission"]');
   await card.waitFor();
   await waitState(page, claude, 'blocked');
-  // Its tool call waits for the user, so it shows as pending, with a still clock for the spinner.
+  // Permission blocks a running call. The status is part of its button's accessible name.
   const call = surface(page, claude).locator('[data-chat-row="tools"]').last();
-  await call.locator('[data-chat-call-waits]').waitFor({ state: 'attached' });
-  const pendingCall = await call.locator('.astryx-spinner').evaluate((spinner) => ({
-    status: spinner.parentElement!.textContent,
-    spins: spinner.checkVisibility(),
-    clock: getComputedStyle(spinner.parentElement!, '::before').maskImage.includes('svg'),
-  }));
-  assert.deepEqual(pendingCall, { status: 'Pending', spins: false, clock: true });
+  const waiting = call.getByRole('button', { name: /^Pending / });
+  await waiting.locator('[data-status="pending"]').waitFor();
+  assert.equal(await waiting.locator('[data-spinner]').count(), 0);
   // Another tab sees it too; the first answer wins.
   const other = await context.newPage();
   await other.goto(page.url());
@@ -1121,7 +1117,7 @@ try {
   const tools = surface(page, claude).locator('[data-chat-row="tools"]').first();
   await tools.waitFor();
   assert((await tools.innerText()).includes('ls'), await tools.innerText());
-  await call.locator('[data-chat-call-waits]').waitFor({ state: 'detached' });
+  await waiting.waitFor({ state: 'hidden' });
 
   section('a question and a plan');
   // A question.
@@ -1379,10 +1375,23 @@ try {
   await offline.close();
 
   section('paths, Esc and Send now');
+  // The compact chat test scrolled up. Start here following, before focusing a tool by keyboard.
+  const scroller = surface(page, claude).locator('[data-chat-scroller]');
+  const jumpToLatest = surface(page, claude).getByRole('button', { name: /^(Scroll to bottom|New messages)$/ });
+  if (await jumpToLatest.isVisible()) await jumpToLatest.click();
+  await until('following before the edit', async () => {
+    const { follow, gap } = await scroller.evaluate(scrollDetails);
+    return follow && gap < 1;
+  });
   // An edit's path opens in the native editor.
   await say(page, claude, 'edit it');
   await shows(page, claude, 'Edited hello.txt.');
-  await surface(page, claude).locator('[data-chat-path$="hello.txt"]').first().click();
+  const edited = surface(page, claude).locator('[data-chat-row="tools"]').last();
+  const edit = edited.getByRole('button', { name: /Complete .*\+1 -1 .*hello.txt/ });
+  await edit.press('Enter');
+  await edited.getByRole('group', { name: /hello.txt/ }).getByText('+Hello, world.').waitFor();
+  await edit.press('Space');
+  await edited.getByRole('link', { name: /hello.txt/ }).first().press('Enter');
   const editor = page.locator(`[data-editor-pane="${claude}"]`);
   await editor.waitFor({ state: 'visible' });
   await editor.locator('.cm-content').waitFor();
@@ -1412,7 +1421,6 @@ try {
   await clickInPlace(surface(page, claude).getByRole('button', { name: 'Stop', exact: true }).first(), false);
   await shows(page, claude, 'You said: and steer it');
   await waitState(page, claude, 'done');
-  const scroller = surface(page, claude).locator('[data-chat-scroller]');
   const afterStop = await scroller.evaluate(scrollDetails);
   assert(afterStop.follow, `following after Stop: ${JSON.stringify(afterStop)}`);
 

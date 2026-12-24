@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button } from '../Button';
 import { Card } from '../Card';
+import { Message } from '../Message';
 import { MessageList } from '../MessageList';
 import { Heading, Text } from '../Text';
 
@@ -8,11 +9,9 @@ const MESSAGES = ['Why does the build fail?', 'The lock file is out of date. Run
 
 const messages = (count: number) =>
   MESSAGES.slice(0, count).map((text, i) => (
-    <article key={i} aria-label={i % 2 ? 'Message from assistant' : 'Message from user'}>
-      <Text as="p" className={i % 2 ? '' : 'text-end'}>
-        {text}
-      </Text>
-    </article>
+    <Message key={i} kind={i % 2 ? 'assistant' : 'user'}>
+      {text}
+    </Message>
   ));
 
 export default function MessageLists() {
