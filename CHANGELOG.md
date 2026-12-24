@@ -12,9 +12,10 @@ actions, saved state, and API types can change in any release.
 
 - The editor's tabs, search, and menus, Neovim's popups, the browser, VS Code's
   prompts, and scrollback search match the rest. On phones their menus open as
-  sheets and tabs and fields are 44px tall. Long signatures no longer push
-  the word out of Neovim's completion menu
-  ([T452](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A452-migrate-editors-and-surfaces)).
+  sheets and tabs and fields are 44px tall. In the editor's tabs, arrows move the
+  focus and Enter opens the file. Long signatures no longer push the word out of
+  Neovim's completion menu
+  ([#666](https://github.com/oodi-dev/oodi/pull/666)).
 - Epics and Usage use the same controls as Tasks. Usage totals now appear in
   bold monospace
   ([#664](https://github.com/oodi-dev/oodi/pull/664)).
@@ -46,7 +47,7 @@ actions, saved state, and API types can change in any release.
 
 - The browser's page gets the keyboard when it answers right as the browser opens
   or retries. The address bar could keep it
-  ([T452](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A452-migrate-editors-and-surfaces)).
+  ([#666](https://github.com/oodi-dev/oodi/pull/666)).
 - In Safari, turning the wheel up one step or pressing Page Up while a chat reply
   streams in stops following it. The chat could scroll straight back down
   ([T442](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A442-chat-scroller)).
