@@ -1,10 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ArrowLeft, ArrowRight, RotateCw, X } from 'lucide-react';
-import { Center } from '@astryxdesign/core/Center';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Spinner } from '@astryxdesign/core/Spinner';
 import type { BrowserClientMessage, BrowserServerMessage } from '../generated/protocol';
 import {
   addressToUrl,
@@ -22,8 +17,13 @@ import { IS_MAC, RESERVED_CMD_KEYS } from '../lib/nvimKeys';
 import { ClientConfig, LayoutRect } from '../state/types';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
-import { activeLineColor } from '../ui/tokens';
-import { ZOOMED_Z, surfaceRectStyle } from '../state/layout';
+import { surfaceStyle } from '../state/layout';
+import { IconButton } from '../ui/Button';
+import { CompositionInput } from '../ui/CompositionInput';
+import { Cover } from '../ui/Cover';
+import { TextInput } from '../ui/Field';
+import { isComposing } from '../ui/keys';
+import { LoadingText } from '../ui/LoadingText';
 import { usePaneMotion } from '../lib/paneMotion';
 import { DOUBLE_ESC_MS } from './NvimSurface';
 import { SERVER_UNREACHABLE, SurfaceStatus, type SurfaceFailure } from './SurfaceStatus';
@@ -245,12 +245,15 @@ export function BrowserSurface({
   }, [visible]);
 
   const failed = failure !== null;
+  const urlRef = useRef(page.url);
+  urlRef.current = page.url;
   // Take focus when its pane is active, and back after a modal closes or a retry.
   useEffect(() => {
     if (!focused || modalOpen || !visible || failed) return;
     const id = window.setTimeout(() => {
       if (document.activeElement === addressRef.current) return;
-      if (page.url === BLANK) {
+      // The page may have answered since.
+      if (urlRef.current === BLANK) {
         addressRef.current?.focus();
         addressFocusedForBlank.current = true;
       } else inputRef.current?.focus();
@@ -452,26 +455,17 @@ export function BrowserSurface({
   const shownAddress = address ?? (page.url === BLANK ? '' : page.url);
 
   return (
-    <VStack
+    <div
       ref={rootRef}
       inert={!visible}
       aria-hidden={!visible}
       data-pane-tinted={!focused || undefined}
-      gap={0}
-      className="absolute overflow-hidden"
-      style={{
-        ...surfaceRectStyle(rect),
-        // Mirrors TerminalPane's focus line.
-        borderTop: `2px solid ${zoomed ? theme.magenta : focused ? activeLineColor(theme) : 'var(--btm-inactive-tint, transparent)'}`,
-        zIndex: zoomed ? ZOOMED_Z + 1 : 30,
-        visibility: visible ? undefined : 'hidden',
-        background: theme.background,
-      }}
+      className="flex flex-col"
+      style={surfaceStyle({ rect, visible, focused, zoomed, theme })}
     >
-      <HStack
-        gap={1}
-        vAlign="center"
-        className="btm-mono shrink-0 bg-body p-1"
+      <div
+        data-browser-toolbar
+        className="btm-mono flex shrink-0 items-center gap-1 p-1"
         // Using the toolbar selects the pane, like clicking the page.
         onPointerDownCapture={() => {
           if (!focused) onActivate();
@@ -480,63 +474,41 @@ export function BrowserSurface({
           if (!focused) onActivate();
         }}
       >
-        <IconButton
-          label="Back"
-          tooltip="Back"
-          size="sm"
-          variant="ghost"
-          icon={<ArrowLeft />}
-          onClick={() => send({ type: 'back' })}
-        />
-        <IconButton
-          label="Forward"
-          tooltip="Forward"
-          size="sm"
-          variant="ghost"
-          icon={<ArrowRight />}
-          onClick={() => send({ type: 'forward' })}
-        />
+        <IconButton label="Back" size="sm" icon={<ArrowLeft />} onClick={() => send({ type: 'back' })} />
+        <IconButton label="Forward" size="sm" icon={<ArrowRight />} onClick={() => send({ type: 'forward' })} />
         <IconButton
           label="Reload"
-          tooltip="Reload"
           size="sm"
-          variant="ghost"
-          isLoading={page.loading}
+          loading={page.loading}
           icon={<RotateCw />}
           onClick={() => send({ type: 'reload' })}
         />
-        <div className="min-w-0 flex-1">
-          <TextInput
-            ref={addressRef}
-            label="Address"
-            isLabelHidden
-            size="sm"
-            placeholder="Search or enter address"
-            value={shownAddress}
-            onChange={(value) => setAddress(value)}
-            onEnter={navigate}
-            onFocus={focusAddress}
-            onBlur={() => setAddress(null)}
-            onKeyDown={(e) => {
-              // Focus moves to the page's input, which mustn't get the newline.
-              if (e.key === 'Enter') e.preventDefault();
-              if (e.key === 'Escape') {
-                e.preventDefault();
-                setAddress(null);
-                focusPage();
-              }
-            }}
-          />
-        </div>
-        <IconButton
-          label="Hide browser"
-          tooltip="Hide browser"
+        <TextInput
+          ref={addressRef}
+          label="Address"
+          hideLabel
           size="sm"
-          variant="ghost"
-          icon={<X />}
-          onClick={close}
+          placeholder="Search or enter address"
+          className="flex-1"
+          value={shownAddress}
+          onChange={setAddress}
+          onFocus={focusAddress}
+          onBlur={() => setAddress(null)}
+          onKeyDown={(e) => {
+            if (isComposing(e.nativeEvent)) return;
+            if (e.key === 'Enter') {
+              // Focus moves to the page's input, which mustn't get the newline.
+              e.preventDefault();
+              navigate();
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              setAddress(null);
+              focusPage();
+            }
+          }}
         />
-      </HStack>
+        <IconButton label="Hide browser" size="sm" icon={<X />} onClick={close} />
+      </div>
       <div className="relative min-h-0 flex-1">
         <canvas
           ref={canvasRef}
@@ -565,17 +537,12 @@ export function BrowserSurface({
           }}
           onContextMenu={(e) => e.preventDefault()}
         />
-        <textarea
+        <CompositionInput
           ref={inputRef}
           aria-label="Browser input"
           data-browser-input
           // Unseen under the failure, which has the keyboard.
           inert={failed}
-          autoCapitalize="off"
-          autoComplete="off"
-          spellCheck={false}
-          // Invisible until an IME composition, which it then shows.
-          className="absolute top-0 left-0 h-px min-w-px resize-none overflow-hidden border-0 bg-body p-0 text-primary underline opacity-0 outline-none field-sizing-content data-composing:z-50 data-composing:opacity-100"
           onKeyDown={onKeyDown}
           onKeyUp={onKeyUp}
           onBlur={releaseKeys}
@@ -610,12 +577,12 @@ export function BrowserSurface({
           />
         ) : (
           (!painted || reconnecting) && (
-            <Center className="pointer-events-none absolute inset-0 bg-body/90">
-              <Spinner size="xl" label={reconnecting ? 'Reconnecting…' : 'Starting the browser…'} />
-            </Center>
+            <Cover className="pointer-events-none flex items-center justify-center">
+              <LoadingText size="lg">{reconnecting ? 'Reconnecting…' : 'Starting the browser…'}</LoadingText>
+            </Cover>
           )
         )}
       </div>
-    </VStack>
+    </div>
   );
 }

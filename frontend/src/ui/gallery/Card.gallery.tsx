@@ -79,6 +79,9 @@ export default function Cards() {
         <Card elevation="md" glass className="m-3 p-3">
           Over the editor, such as its next keys
         </Card>
+        <Card elevation="md" glass={30} focused className="m-3 p-3">
+          One of Neovim's windows, with the keyboard and a 'winblend' of 30
+        </Card>
       </div>
       <Heading level={3}>Around a list</Heading>
       <Card className="px-3">

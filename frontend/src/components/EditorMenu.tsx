@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
-import { IconButton } from '@astryxdesign/core/IconButton';
 import type { Editor, EditorsStatus } from '../generated/protocol';
 import { hideLabel } from '../lib/hideSurface';
 import type { EditorSurface } from '../state/store';
+import { IconButton } from '../ui/Button';
+import { Menu, MenuItem } from '../ui/Menu';
 import { editorButton } from './EditorIcon';
 
 /**
@@ -36,34 +36,31 @@ export function EditorMenu({
       .catch(() => setRunning(true));
   };
   return (
-    <DropdownMenu
-      placement="above"
-      alignment="end"
-      presentation="adaptive"
-      hasChevron={false}
+    <Menu
+      label={button.label}
+      side="top"
+      align="end"
       onOpenChange={(open) => open && refresh()}
-      renderTrigger={(props) => (
+      trigger={
         <IconButton
           label={button.label}
-          tooltip={button.label}
           variant={shown ? 'secondary' : 'ghost'}
           size="sm"
           icon={button.icon}
           aria-pressed={shown !== null}
-          {...props}
         />
-      )}
-      items={[
-        ...(shown ? [{ label: hideLabel(shown), onClick: onHide }] : []),
-        ...(shown === editor ? [] : [{ label: `Show ${label}`, onClick: onToggle }]),
-        {
-          label: `Shut down ${label}`,
-          description: running === false ? 'Not running' : undefined,
-          variant: 'destructive',
-          isDisabled: running !== true,
-          onClick: onShutDown,
-        },
-      ]}
-    />
+      }
+    >
+      {shown && <MenuItem onClick={onHide}>{hideLabel(shown)}</MenuItem>}
+      {shown !== editor && <MenuItem onClick={onToggle}>{`Show ${label}`}</MenuItem>}
+      <MenuItem
+        destructive
+        disabled={running !== true}
+        description={running === false ? 'Not running' : undefined}
+        onClick={onShutDown}
+      >
+        {`Shut down ${label}`}
+      </MenuItem>
+    </Menu>
   );
 }
