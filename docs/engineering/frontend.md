@@ -459,7 +459,9 @@ after the previous request finishes. It sends the displayed fingerprint and
 keeps the viewport mounted across edits and failed refreshes. An error after
 the first result warns that the diff may be stale. Its dedicated file socket
 abandons a stalled request after 60 seconds so polling can reconnect without
-interrupting other Git operations.
+interrupting other Git operations. The Files header tracks only the overlay's
+socket, which stays idle until its first request. Opening a comparison directly
+leaves the header quiet until an action such as switching to Status starts that socket.
 The task detail's View changes action (`B`) uses the workspace worktree as
 the browser directory even if the shell changed directories. It selects the
 shell or another pane in that window through the usual page navigation.
@@ -592,9 +594,8 @@ Enter opens the step's route,
 switching to its window and pane first. It has no window previews or row
 actions: the palette is 720px wide, and the field takes typing.
 
-Go to mounts on each opening. By default it starts with no query, every
-level, and the current place selected as Recent has it. All sessions… in the
-location bar sets `goToInitialQuery` to `s ` for that opening only. It keeps the query and level itself and
+Go to mounts on each opening with no query, every level, and the current
+place selected as Recent has it. It keeps the query and level itself and
 hands the palette a new `SearchSource` for each, so it knows when results are
 the current ones (`TrackedInput`): a new query or level selects its first row
 (or the place Shift+Tab went to); a live change keeps the selected result by
@@ -688,10 +689,9 @@ page. `ladderOf(state)` builds one index per change of those slices. A place
 step's `siblings`, its `children`, and its `parent`. A step has a mono `label`
 (`E38`, `T264`, `W280`, `:dev`, `:dev.1`, or a session's name), a `title`, and
 a `route`. A workspace is one window, so a window a live workspace holds
-resolves to the workspace under its task or epic. Recent, Go to and the trail
+resolves to the workspace under its task or epic. Recent and Go to
 use the workspace title beside its W number. Go to also searches the live
-`session:window` shown in the path and breadcrumb menu. The crumb includes
-it for screen readers. Untitled workspaces use the window, then the branch
+`session:window` shown in the path. Untitled workspaces use the window, then the branch
 or repository if the window is gone. Pane titles omit exact repeats of the
 session or window, keeping distinct directory names. Go to keeps the final
 `.N` outside truncation in both columns, including during highlighting.
@@ -703,7 +703,7 @@ Other windows are plain, under their session, even in a
 repo session with task windows. A pane sits under its window's step and is
 numbered in layout order (`paneIdsInOrder`), as display-panes numbers it.
 Children come from the workspace's owner, the same link `path` follows, so
-slices that arrive apart never disagree. A step's menu always includes it. A
+slices that arrive apart never disagree. A step always appears among its siblings. A
 first step's siblings are places of its kind with nothing above them (all
 epics, tasks without an epic, live workspaces without a task or epic, all
 sessions). A session has no parent. Other first steps go up to their
@@ -713,23 +713,10 @@ is its window's; selecting the pane is up to the caller.
 The location bar (`LocationBar.tsx`, `lib/location.ts`) sits on top of the
 main area on desktop (not `NARROW_QUERY` or `PHONE_QUERY`), on every page and
 window, in `App`'s `LayoutHeader`. It replaces the status bar there: narrow
-screens keep `StatusBar` and phones `PhoneDock`. It is Astryx `Breadcrumbs`
-(the `Location` nav landmark, `›` separators); each ladder step is a `BreadcrumbItem`
-whose `menu` lists its siblings as `DropdownMenuRadioItem`s (the crumb
-checked; state shapes as Go to's `entryBuilder` gives them, a session's
-window count), its kind's list page for a first step, and "Up a level". A
-page root shows a plain heading in the same landmark. In a
-window the trail is the ladder path of the shown pane (`E38 › T264 › W281 ›
-.0 claude`, a pane by its number); a plain window's step is its session's
-window tabs (`WindowTabs` in `WindowControls.tsx`, a `role="group"` inside the
-landmark) listing only plain windows, numbered as `prefix 0`–`9` select them,
-so numbers may skip task windows. The bar's end holds the window's tools
-(`WindowTools`, the `Terminal controls` toolbar). On a page the trail is the
-page, then the ladder path of the item the URL selects
-(`Tasks › E38 › T264`); a page's own item steps stay on that page (Needs
-you, Workspaces). The first crumb is a `RouterLink` to `pagePath`, keeping
-filters in the mounted view. The sidebar still uses `pageNavPath` to restore
-the last detail. Pages portal their header's actions (layout, New
+screens keep `StatusBar` and phones `PhoneDock`. Its `Location` landmark
+shows the page heading even on detail routes. Desktop lists stay beside
+details, and Timeline details have their own Timeline button. The sidebar
+uses `pageNavPath` to restore the last detail. Pages portal their header's actions (layout, New
 button) into the bar's end through `LocationActions`
 (`locationActionsSlot` in the store); `PagesView`'s key handler and the New
 dialog's focus return treat them as the page's. The Epics header always offers
@@ -761,55 +748,55 @@ epic's row and in its Delete button. The button uses `aria-disabled` rather than
 their shortcuts wait for the reply. The epic goes away only when the server's list drops it. If the
 connection closes first, say the epic may still be deleted.
 
-Picking a page from a menu sends no `switch_window`. `openPlace` switches
-only for `/s/` routes and closes Recent windows on the window it opens.
-Up a level (`upOf`) goes to the previous crumb on a page. In a window it
-goes to the nearest step above that isn't this window (a task, an epic, a
-windowless workspace), else the first step's list page with it selected
-(`ladder.parent`). A plain window and its panes have no higher
-destination, so `parent` does nothing there. The bar is 28px in windows and 36px on pages, with 4px
-above and below the 28px controls. The page trail and actions use a 2px
-focus outline offset. Window controls draw the outline inside each button
-so it clears the viewport edge and the divider.
+In windows the session dropdown comes first. Its Astryx `DropdownMenu`
+header holds a filter that takes focus on open. The radio group scrolls
+through all sessions in `session-sort` order with their window counts.
+The checked session starts in view. With an empty filter Down focuses
+that row and Enter stays in the session. With a query both keys target
+the first match. On resize keep the focused row or filter target visible.
+If a live update removes the focused session, return focus to the filter.
+Pane activation and replay leave focus in the open menu.
+Picking a session follows `sessionPath` to its shared active window,
+including task and workspace windows, without sending `switch_window`.
 
-`useFit` measures the single-line trail before paint, including the page
-link and separators. It reserves the current step and shares the remaining
-space among tagged ancestors. Short titles keep their natural widths.
-When long titles would get less than 64px each, hide the epic title first,
-then the workspace title, then the task title. Keep the tags visible and
-the full titles in the buttons' accessible names.
+New session, Rename and Kill stay below the scrolling group inside the
+menu so arrow keys reach them. They use the keyboard actions. The latter
+two target the current session by ID. Rename is absent for system sessions.
+The kill confirmation follows live window and pane counts and closes if
+the session disappears or becomes the last one.
 
-Compact window tools or page actions before dropping the last ancestor
-title. If even the tags and current step would overflow, move the Tasks
-layout switch into the page. With compact controls, shorten
-a long current title down to 96px if that keeps an ancestor readable.
+`WindowTabs` in `WindowControls.tsx` lists all windows as a named group,
+including workspace windows, in the same order as `prefix 0`–`9`. For a
+live workspace, `windowLinks` takes the epic, task and workspace from the
+window's ladder path. Each ID is an Astryx Button rendered as a `RouterLink`
+with its title in the tooltip and accessible name. The workspace button uses
+`workspacePath` because the step's own route would reopen this window.
+`WindowTools` ends the bar in the Terminal controls toolbar.
 
-Keep the current controls mounted while remeasuring. Remember the width
-of each wider row so a title change or resize that still needs compact
-tools preserves focus and an open Tools menu. Page actions follow the
-store's `locationFit`, so measure each `FIT` level once they show it.
-Include tab dots and zoom marks when checking for changes to the trail.
-When the tools do fold, move focus from the active tool to Tools and
-return it on expansion. Keep each New button mounted in both sizes.
-Follow the focused layout option when the switch moves.
+Shared action `parent` (`prefix Backspace`) uses `parentRoute` independently
+of the bar. A detail opens its owner or the current page's list. A workspace
+window opens its task or planner epic, or its own workspace page when
+standalone. Page roots and plain windows stay put. `session-menu` (`prefix >`)
+opens the dropdown, or shows one info toast without moving focus on pages
+and screens with no location bar.
 
-Plain windows scroll their tabs first, leaving 112px for a long strip
-so the window number clears both arrows. After refitting, reveal the
-focused tab or, without tab focus, the selected one. Shorten the session
-name down to 64px before shortening the pane title. The prefix
-key cap keeps its room while hidden, so pressing the prefix never resizes
-the bar. Shared actions `parent` (`prefix
-Backspace`, not Up, which is `navigate-up`) and `location-menu` (`prefix >`,
-tmux's pane menu key) go up a level and open the last step's menu. Only that
-menu shows the shortcut for Up. At a page root, `parent` does nothing.
-Without a step menu, `location-menu` shows one info toast and keeps focus.
+The bar is 28px in windows and 36px on pages. Page controls have 4px above
+and below for the focus outline. Window controls draw it inside each button.
+The prefix key cap keeps its room while hidden.
 
-A plain window's session menu includes the current session among at most
-12. All sessions… opens Go to with its sessions and windows filter. New
-session, Rename, and Kill use the same actions as the keyboard. The latter
-two target the crumb's session by ID. Rename is absent for system sessions.
-The kill confirmation follows the current window and pane counts, and
-closes if the session disappears or becomes the last one.
+`useFit` measures the session and tabs or page title before paint. Keep
+the ID buttons whole. Compact the tools first, then scroll tabs, leaving
+112px for the number and both arrows, then shorten the session name.
+After refitting, reveal the focused tab or, without tab focus, the selected
+one. Reveal the selected tab again when focus leaves the strip. Include
+tab dots and zoom marks when checking for size changes.
+
+Remember the width of each wider row to avoid remounting tools on resize
+and closing an open menu. When the tools fold, move focus from the active
+tool to Tools and return it on expansion. Page actions follow the store's
+`locationFit`. Measure each `FIT` level once the page applies it. Compact
+New in place before moving the Tasks layout switch into the page, following
+the focused layout option when it moves.
 
 `SessionView` follows the server's name after a rename. The tab's remembered
 sessions (`oodi-last-session`, `oodi-prev-session`) keep their IDs (`-id`).

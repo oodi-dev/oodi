@@ -337,11 +337,13 @@ export async function checkReferences(page: Page, { url, repo, agents, rest }: S
     await pressKey(page, 'Enter');
     await settled(page);
     assert.equal(at(), `/tasks/${asking}`);
-    // At a compact width the trail still names each step in full.
     await page.setViewportSize({ width: 768, height: 800 });
     await settled(page);
-    const trail = await page.locator('[data-location-bar] nav').first().ariaSnapshot();
-    assert(trail.includes(TITLE) && trail.includes('Asks while it runs'), trail);
+    const location = page.getByRole('navigation', { name: 'Location' });
+    await location.getByRole('heading', { name: 'Tasks', exact: true }).waitFor();
+    const detail = page.locator(`[data-task-detail="${asking}"]`);
+    await detail.getByText(`T${asking} Asks while it runs`, { exact: true }).waitFor();
+    await detail.locator('[data-task-epic-link]').waitFor();
     await page.setViewportSize({ width: 1400, height: 900 });
   });
 

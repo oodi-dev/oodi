@@ -21,7 +21,7 @@ export function useFileSocket({ stallMs }: { stallMs?: number } = {}) {
   const stallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abandonRef = useRef<(() => void) | null>(null);
   const mountedRef = useRef(true);
-  const [state, setState] = useState<ConnectionState>('connecting');
+  const [state, setState] = useState<ConnectionState | 'idle'>('idle');
 
   const watchStall = useCallback(() => {
     if (stallTimerRef.current) clearTimeout(stallTimerRef.current);
@@ -36,6 +36,7 @@ export function useFileSocket({ stallMs }: { stallMs?: number } = {}) {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${protocol}//${window.location.host}/ws/files`);
     socketRef.current = ws;
+    setState((current) => (current === 'idle' ? 'connecting' : current));
 
     ws.onopen = () => {
       setState('connected');

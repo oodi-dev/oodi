@@ -851,7 +851,7 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
 }
 
 /* Keeps the current window's underline apart from the active pane's top line. */
-[data-location-bar='window'] [data-location-tabs] .astryx-tab-indicator {
+[data-location-bar='window'] [data-location-start] .astryx-tab-indicator {
   translate: 0 -3px;
 }
 

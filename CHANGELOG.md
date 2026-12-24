@@ -29,6 +29,11 @@ actions, saved state, and API types can change in any release.
   on oodi's own components. On phones a draft fills the screen, and menus open
   as sheets at the bottom
   ([T433](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A433-new-dialog-design-system)).
+- The desktop location bar shows a searchable session menu and numbered tabs
+  for every window. Workspace windows link to their epic, task and workspace.
+  Pages show their title and actions. The `>` prefix action is now
+  `session-menu` (formerly `location-menu`)
+  ([#650](https://github.com/oodi-dev/oodi/pull/650)).
 - **Recent** and **Go to** with an empty search list each window once as
   `session:window`, such as `oodi:main`. Switching panes leaves the list
   unchanged. Type `s ` or `p ` in **Go to** to find sessions or panes
@@ -41,6 +46,9 @@ actions, saved state, and API types can change in any release.
 - A chat agent can report a follow-up step immediately without getting stuck
   waiting for approval of its own report
   ([T449](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A449-browser-races)).
+- Opening a task's branch or step changes no longer leaves **Connecting…**
+  in the Files header
+  ([T458](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A458-files-idle-status)).
 - When a chat's agent can't start, the chat says why and what to do, for
   example that the Claude Code it found is older than chats support. It could
   say only "The agent isn't running". **Try again** starts the agent in the

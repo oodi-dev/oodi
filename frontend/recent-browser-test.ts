@@ -358,6 +358,17 @@ try {
     assert.deepEqual(await selected(), [opened]);
   });
 
+  await step('the session menu records the active window once in Recent', async () => {
+    await page.locator('[data-session-menu]').click();
+    await page.getByRole('menuitemradio', { name: /^alpha\b/ }).click();
+    await terminalShows('/s/alpha/');
+    await poll(async () => (await storedFirst()) === devWindow, { message: 'the menu visit was not recorded' });
+    const visits = await stored();
+    assert.equal(visits.filter(key => key === devWindow).length, 1);
+    assert(!visits.some(key => /^(session|pane):/.test(key)));
+    assert.deepEqual(await selected(), [devWindow]);
+  });
+
   await step('a hidden tab records no window switch, and records its place when shown again', async () => {
     await page.goto(`${url}/s/alpha`);
     await terminalShows('/s/alpha');
