@@ -6,7 +6,7 @@
   "automation-paused-browser-test.ts": 22,
   "capture-pane-browser-test.ts": 11,
   "chat-browser-test.ts": 252,
-  "chat-composer-browser-test.ts": 80,
+  "chat-composer-browser-test.ts": 120,
   "chat-follow-browser-test.ts": 470,
   "chat-permission-alerts-browser-test.ts": 40,
   "chat-resize-browser-test.ts": 360,
