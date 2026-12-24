@@ -13,16 +13,16 @@ export function GitModeHeader() {
       <Text variant="inherit" color="secondary">
         <GitBranch aria-hidden className="size-4" />
       </Text>
-      <Text weight="medium" className="flex-none">
+      <Text weight="medium" className="min-w-0 overflow-x-auto whitespace-nowrap [scrollbar-width:none]">
         {head.branch ?? (head.commit_sha ? 'detached' : 'No commits yet')}
       </Text>
       {head.commit_sha && (
-        <Text mono variant="supporting">
+        <Text mono variant="supporting" className="shrink-0">
           {head.commit_sha.slice(0, 7)}
         </Text>
       )}
       {head.commit_message && (
-        <Text variant="supporting" lines={1} className="min-w-0">
+        <Text variant="supporting" lines={1} className="min-w-0 flex-1">
           {head.commit_message}
         </Text>
       )}

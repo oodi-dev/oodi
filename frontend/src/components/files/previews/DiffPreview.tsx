@@ -32,7 +32,7 @@ export function DiffPreview({ note }: { note?: ReactNode }) {
   return (
     <ScrollArea ref={viewportRef} label="Diff" axis="y" data-preview-viewport className="h-full">
       <div className="px-3 py-2">
-        <Text as="div" color="secondary" className="mb-2">
+        <Text as="div" color="secondary" className="mb-2 wrap-anywhere">
           {gitDiff.old_path ? `${gitDiff.old_path} → ${gitDiff.path}` : gitDiff.path}
         </Text>
         {/* A new file starts over, so it draws only what it needs. */}

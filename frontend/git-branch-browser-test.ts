@@ -287,10 +287,11 @@ try {
   await page.keyboard.press('k');
   await page.keyboard.press('Tab');
   await page.keyboard.press('c');
-  await page.getByRole('textbox', { name: 'Branch name', exact: true }).fill('created');
+  const created = `created/${'feature'.repeat(12)}`;
+  await page.getByRole('textbox', { name: 'Branch name', exact: true }).fill(created);
   await page.keyboard.press('Enter');
   await branches.waitFor({ state: 'hidden' });
-  assert.equal(git('branch', '--show-current').toString().trim(), 'created');
+  assert.equal(git('branch', '--show-current').toString().trim(), created);
 
   for (let i = 0; i < 30; i++) git('branch', `zz-${String(i).padStart(2, '0')}`);
   await page.keyboard.press('b');
@@ -309,6 +310,29 @@ try {
   await page.keyboard.press('q');
   await branches.waitFor({ state: 'hidden' });
   console.log('PASS pull branch picker, empty remote view, create/checkout and long-list scrolling');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const branchName = page.getByText(created, { exact: true });
+  await branchName.waitFor();
+  assert(
+    await branchName.evaluate((el) => {
+      const header = el.parentElement!;
+      return header.scrollWidth <= header.clientWidth;
+    }),
+    'the branch leaves space for the commit ID',
+  );
+  await page.keyboard.press('b');
+  const subtitle = branches.locator('header').getByText(created, { exact: true });
+  await subtitle.waitFor();
+  assert(
+    await subtitle.evaluate((el) => {
+      const title = el.parentElement!;
+      return title.scrollWidth <= title.clientWidth;
+    }),
+    'the full branch name fits the popup',
+  );
+  await page.keyboard.press('q');
+  await branches.waitFor({ state: 'hidden' });
 
   assert.deepEqual(errors, []);
 } catch (error) {

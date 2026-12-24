@@ -19,13 +19,14 @@ const write = (name: string, text: string) => writeFileSync(path.join(repo, name
 git('init', '--initial-branch=main');
 git('commit', '--allow-empty', '-m', 'Initial');
 mkdirSync(path.join(repo, 'src'));
-write('src/a.txt', 'one\ntwo\nthree\n');
+const changed = `src/${'component'.repeat(16)}.txt`;
+write(changed, 'one\ntwo\nthree\n');
 git('add', '.');
 git('commit', '-m', 'Add lines');
 git('tag', 'v1.0');
 git('update-ref', 'refs/remotes/origin/main', 'HEAD');
 const hashes = git('log', '--format=%h', '--abbrev=7').trim().split('\n');
-write('src/a.txt', 'one\nchanged\n');
+write(changed, 'one\nchanged\n');
 write('new.txt', 'new\nlines\n');
 
 const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
@@ -178,7 +179,7 @@ try {
       });
 
     await step(`${size}: selected marks are legible and follow j`, async () => {
-      // Both sections expanded: unstaged header, src/a.txt, untracked header, new.txt.
+      // Both sections expanded: unstaged header, changed file, untracked header, new.txt.
       const count = await page.locator('[data-git-index]').count();
       assert(count >= 4, `expected 4 rows, got ${count}`);
       for (let n = 0; n < count; n++) {
@@ -203,11 +204,20 @@ try {
           assert(row.folder.length > 0, 'the focused row shows its folder');
           for (const contrast of row.folder) assert(contrast >= 4.5, `${scheme} folder: ${contrast.toFixed(2)} < 4.5`);
           // Narrow screens show the diff instead of the list.
-          const diff = viewport.width < 768 ? null : await waitForDiff();
-          if (diff) assert.deepEqual([...new Set(diff.map(([sign]) => sign.text))].sort(), ['+', '-']);
-          for (const [sign, text] of diff ?? []) {
+          const narrow = viewport.width < 768;
+          if (narrow) await page.locator('[data-git-index="1"]').click();
+          const diff = await waitForDiff();
+          const preview = page.getByRole('group', { name: 'Diff', exact: true });
+          await preview.getByText(changed, { exact: true }).waitFor();
+          assert(await preview.evaluate((el) => el.scrollWidth <= el.clientWidth), 'long path fits the diff');
+          assert.deepEqual([...new Set(diff.map(([sign]) => sign.text))].sort(), ['+', '-']);
+          for (const [sign, text] of diff) {
             assert.equal(sign.color, text.color, 'a sign has its row’s color');
             assert(sign.contrast >= 4.5, `${scheme} diff ${sign.text}: ${sign.contrast.toFixed(2)} < 4.5`);
+          }
+          if (narrow) {
+            await page.keyboard.press('Escape');
+            await page.locator('[data-git-index="1"]').waitFor();
           }
         }
         for (const mark of row.marks) {

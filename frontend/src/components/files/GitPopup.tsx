@@ -956,7 +956,7 @@ function GitPopupDialog({
         prompt?.title ??
         (kind === 'branch' ? 'Branches' : kind === 'worktree' ? 'Worktrees' : TITLES[kind])
       }
-      subtitle={refs ? (refs.branch ?? 'detached HEAD') : undefined}
+      subtitle={refs && <span className="wrap-anywhere">{refs.branch ?? 'detached HEAD'}</span>}
       footer={
         !running && confirmation ? (
           <>
