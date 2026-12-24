@@ -777,7 +777,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
 
   const empty = (
     <EmptyState
-      className="min-h-full"
+      className="flex-1"
       icon={<FolderGit2 />}
       title="No workspaces yet"
       description="A workspace is an isolated worktree and window that oodi tracks, for work outside a task: try a change, review a branch, or let an agent explore."

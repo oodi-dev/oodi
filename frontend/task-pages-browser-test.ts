@@ -326,6 +326,32 @@ try {
       assert.equal(await spare('Merging'), 0, 'Merging has room for a selector');
       assert.equal((await spare('Usage')) > 0, touch, 'room for a tap on the info tip');
     });
+
+    await step(`${scheme} ${device.name}: empty pages in a short window`, async () => {
+      await page.setViewportSize({ width, height: 240 });
+      for (const route of ['/tasks', '/workspaces']) {
+        await show(page, route);
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.setState({ tasks: [], workspaces: [] });
+        });
+        const icon = page.locator('[data-pages-view] h3:visible').locator('xpath=../../span[@aria-hidden]').first();
+        await icon.waitFor();
+        await settled(page);
+        // From the top, the icon is below what is before it, and scrolling gets to it.
+        const { top, above } = await icon.evaluate((el) => {
+          let scroller = el.parentElement!;
+          while (scroller.scrollHeight <= scroller.clientHeight || getComputedStyle(scroller).overflowY === 'visible')
+            scroller = scroller.parentElement!;
+          scroller.scrollTop = 0;
+          const filter = [...document.querySelectorAll('[data-page-filter]')].find((box) => box.checkVisibility());
+          const above = filter?.getBoundingClientRect().bottom ?? scroller.getBoundingClientRect().top;
+          return { top: el.getBoundingClientRect().top, above };
+        });
+        assert(top >= above, `${route}: ${top}px, below ${above}px`);
+      }
+      await page.setViewportSize({ width, height });
+    });
     await context.close();
   };
 

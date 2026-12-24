@@ -406,7 +406,9 @@ targets that wrap, such as a task's chips, `passThrough` lets the pointer go thr
 a tooltip to the target it covers (`tooltipProps` on a button).
 
 **Empty states** announce their title and description, politely, when they
-appear or change. One in a hidden page stays silent.
+appear or change. One in a hidden page stays silent. `flex-1` centers one in a column.
+Don't add `min-h-0` or a fixed height: in a short window it would cover what is
+above it instead of scrolling.
 
 **Without a `label`**, `Spinner`, `StateDot`, and `StatusIcon` are hidden from
 screen readers, as the text beside them says it. Alone, they need one.

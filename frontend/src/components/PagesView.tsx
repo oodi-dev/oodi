@@ -1332,7 +1332,7 @@ function MemberPages({ route, send, request }: Props) {
       className={clsx(
         // Apart, unlike a window's panes: their agents may share no session or repository.
         'relative flex h-full min-h-0 min-w-0 flex-1 flex-wrap items-center gap-x-3 overflow-auto p-3',
-        shown.length ? 'content-start' : 'content-center justify-center',
+        shown.length ? 'content-start' : 'content-center-safe justify-center',
       )}
       // Until their sizes are known: `invisible` would not hide the terminals, which set their own.
       style={{ opacity: tilesShown || allSized ? undefined : 0 }}
@@ -1674,7 +1674,7 @@ function MemberPages({ route, send, request }: Props) {
             >
               {allEntries.length === 0 ? (
                 <EmptyState
-                  className="h-full"
+                  className="flex-1"
                   icon={<Bot />}
                   title="No agents detected"
                   description={`Start ${AGENT_CLIS.map(({ label }, i) => (i === AGENT_CLIS.length - 1 ? `or ${label}` : label)).join(', ')} in a pane.`}

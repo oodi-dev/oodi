@@ -1584,14 +1584,14 @@ export function TasksView({
 
   const empty = needsYou ? (
     <EmptyState
-      className="min-h-0 flex-1"
+      className="flex-1"
       icon={<CircleAlert />}
       title="Nothing needs you"
       description="Tasks waiting for your decision and agents asking for input appear here."
     />
   ) : (
     <EmptyState
-      className="min-h-0 flex-1"
+      className="flex-1"
       icon={<ListTodo />}
       title="No tasks yet"
       description="Agents work in a dedicated worktree and deliver a pull request or a Markdown report."
