@@ -283,7 +283,9 @@ the next pass without telling the user. `NotCleaned::Refused` becomes `Error`
 attention with the reasons, which holds the task. That keeps the runner from
 trying again, also after a restart, until **Retry** or an added review clears
 it. Switching to `manual` clears it too. `SetAccept` is refused while the
-workspace is claimed, so the mode can't change under an acceptance.
+workspace is claimed, so the mode can't change under an acceptance. The
+prompts ask for a clean worktree (`prompts::leftovers`), where manual tasks'
+say that changes are discarded.
 
 An automatic acceptance sends one notification, `Accepted`, instead of the
 ready one. It needs no saved key, since a report is accepted only once.

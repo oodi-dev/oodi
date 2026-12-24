@@ -937,10 +937,11 @@ oodi waits while one of the task's agents has a request for you, and accepts
 once you've answered. It doesn't accept a task without a report, or while
 automation is [paused after a restore](../configuration/backup.md#restore).
 
-It never discards work. If the worktree has uncommitted changes, unique
-commits or running programs, or is locked, the report stays ready and the task
-needs you, with the reasons. oodi doesn't try again by itself. Resolve them and
-choose **Accept** or **Retry**, choose **Accept** and discard the work, or
+oodi never discards work to accept a report, so the agents are told to leave
+the worktree clean. If it still has uncommitted changes, unique commits or
+running programs, or is locked, the report stays ready and the task needs you,
+with the reasons. oodi doesn't try again by itself. Resolve them and choose
+**Accept** or **Retry**, choose **Accept** and discard the work, or
 cancel the task. You can also add a review, after which oodi tries again.
 
 To switch a started task, use the **Acceptance** row of its details or run
