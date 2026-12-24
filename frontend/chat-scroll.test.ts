@@ -104,6 +104,7 @@ class Chat {
     this.viewport.firstElementChild = this.content;
     this.viewport.lastElementChild = this.dockBox;
     Object.assign(this.content, { contains: (box: Box) => box !== this.dockBox });
+    Object.assign(this.dockBox, { contains: (box: Box) => box === this.dockBox });
     Object.assign(this.list, { getElementsByTagName: () => this.articles });
     const elements = { viewport: this.viewport, list: this.list, pane: this.paneBox, lowest: this.lowest };
     this.scroll = new ChatScroll(elements as unknown as ChatScrollElements, {
@@ -179,18 +180,22 @@ class Chat {
   end() {
     this.viewport.dispatchEvent(new Event('scrollend'));
   }
-  wheel(deltaY: number, target: Box = this.list, ctrlKey = false) {
+  wheel(deltaY: number, target: Box = this.list, ctrlKey = false, timeStamp = this.now) {
     const event = new Event('wheel');
     Object.defineProperties(event, {
       target: { value: target },
       deltaY: { value: deltaY },
       ctrlKey: { value: ctrlKey },
+      timeStamp: { value: timeStamp },
     });
     // Only the listener's own, as `target` is read-only once dispatched.
     this.listeners.wheel(event);
   }
   key(key: string, target: Box = this.list, shiftKey = false) {
-    this.listeners.keydown({ key, target, shiftKey } as unknown as Event);
+    const event = new Event('keydown', { cancelable: true });
+    Object.defineProperties(event, { target: { value: target }, timeStamp: { value: this.now } });
+    this.listeners.keydown(Object.assign(event, { key, shiftKey }));
+    return event.defaultPrevented;
   }
   listeners: Record<string, (event: Event) => void> = {};
   message(height: number) {
@@ -211,6 +216,7 @@ beforeEach(() => {
   reduced = false;
   chat = new Chat();
   stub('matchMedia', () => ({ matches: reduced }));
+  stub('document', { getSelection: () => null });
   stub('requestAnimationFrame', (callback: FrameRequestCallback) => chat.frames.push(callback) && callback);
   stub('cancelAnimationFrame', (id: unknown) => (chat.frames = chat.frames.filter((frame) => frame !== id)));
   stub('getComputedStyle', (box: Box) => box.style);
@@ -501,6 +507,106 @@ test('a wheel up between jumps leaves, also as the end of the last one still com
   chat.settle();
   chat.end();
   expect(chat.read()).toMatchObject({ following: false, top: top - 60 });
+});
+
+test('WebKit reports the position before a jump at the wheel event, then loses the step', async () => {
+  reduced = true;
+  const { top } = chat;
+  chat.message(48);
+  chat.frame();
+  chat.message(24);
+  chat.drag(-48);
+  chat.wheel(-60);
+  chat.frame();
+  chat.end();
+  await Bun.sleep(80);
+  chat.settle();
+  expect(chat.read()).toMatchObject({ following: false, top: top - 60 });
+});
+
+test('a full wheel step back to the position before a jump is not made twice', async () => {
+  reduced = true;
+  const { top } = chat;
+  chat.message(60);
+  chat.frame();
+  chat.drag(-60);
+  chat.wheel(-60);
+  await Bun.sleep(80);
+  chat.settle();
+  expect(chat.read()).toMatchObject({ following: false, top });
+});
+
+test('a jump rolls back after a delayed wheel event, before its check', async () => {
+  reduced = true;
+  chat.message(24);
+  chat.frame();
+  chat.frame();
+  const { top, now } = chat;
+  chat.now += 55;
+  chat.wheel(-60, chat.list, false, now);
+  expect(chat.following).toBe(false);
+  chat.drag(-24);
+  chat.frame();
+  chat.end();
+  chat.message(48);
+  chat.frame();
+  await Bun.sleep(80);
+  chat.settle();
+  expect(chat.read()).toMatchObject({ following: false, top: top - 60 });
+});
+
+test('a slow frame cannot jump over a wheel step while output waits for layout', async () => {
+  reduced = true;
+  chat.message(24);
+  chat.frame();
+  chat.frame();
+  chat.now += 90;
+  const { top } = chat;
+  chat.message(48);
+  chat.wheel(-60);
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: false, top });
+  await Bun.sleep(80);
+  chat.settle();
+  expect(chat.top).toBe(top - 60);
+});
+
+test('a wheel while a jump awaits its scroll event leaves even on a slow frame', async () => {
+  reduced = true;
+  chat.message(24);
+  chat.frame();
+  chat.now += 100;
+  chat.wheel(-60);
+  expect(chat.following).toBe(false);
+  chat.drag(-24);
+  chat.frame();
+  // The native scroll catches up before the check.
+  chat.drag(-36);
+  chat.frame();
+  const { writes, top } = chat;
+  await Bun.sleep(80);
+  chat.settle();
+  expect(chat.read()).toMatchObject({ following: false, writes, top });
+});
+
+test('Home and End on the log with a caret left in the dock', () => {
+  Object.assign(document, { getSelection: () => ({ anchorNode: chat.dockBox }) });
+  chat.key('PageUp');
+  away();
+  chat.message(28);
+  chat.frame();
+  expect(chat.key('End', chat.dockBox)).toBe(false);
+  expect(chat.key('End', chat.list, true)).toBe(false);
+  expect(chat.key('End')).toBe(true);
+  expect(chat.smooth).toBe(chat.viewport.scrollHeight);
+  chat.drag(chat.gap);
+  chat.frame();
+  chat.end();
+  expect(chat.following).toBe(true);
+  springing();
+  expect(chat.key('Home')).toBe(true);
+  chat.settle();
+  expect(chat.read()).toMatchObject({ following: false, top: 0 });
 });
 
 test('a key that scrolls up stops the spring, unless nothing scrolls', async () => {

@@ -236,6 +236,8 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
 
   if (!phone)
     await check('the keyboard scrolls the list, and comes back', async () => {
+      // WebKit can leave the caret in Message when focus moves to the log.
+      await input.focus();
       await chat.getByRole('log').focus();
       await page.keyboard.press('PageUp');
       await poll(async () => !(await place()).follow, { message: 'PageUp' });

@@ -79,10 +79,10 @@ export class ChatScroll {
   private tick = 0;
 
   private lowestFrame = 0;
-  /** When `jump` last moved the chat. */
-  private jumped = -Infinity;
-  /** Where the chat left for a scroll that has yet to show. */
-  private awaiting?: number;
+  /** WebKit can roll a jump back to its starting position around a wheel event. */
+  private lastJump?: { at: number; from: number; pending: boolean };
+  /** Positions that don't yet show the reader's scroll. */
+  private awaiting?: { top: number; rollback?: number };
   private inputTimer?: ReturnType<typeof setTimeout>;
   private inputFrame = 0;
   private contentWidth = 0;
@@ -239,7 +239,9 @@ export class ChatScroll {
     this.stopSpring();
     const { scrollTop } = this.el;
     this.el.scrollTop = this.el.scrollHeight;
-    if (this.el.scrollTop !== scrollTop) this.jumped = performance.now();
+    if (this.el.scrollTop !== scrollTop) {
+      this.lastJump = { at: performance.now(), from: scrollTop, pending: true };
+    }
     this.record();
     if (this.seen.bottom > 0) this.filled = true;
   }
@@ -344,6 +346,7 @@ export class ChatScroll {
 
   private onScroll = () => {
     const { el } = this;
+    if (this.lastJump) this.lastJump.pending = false;
     // A hidden pane says nothing about the reader.
     if (!el.clientHeight) return;
     if (this.is('following')) {
@@ -362,7 +365,7 @@ export class ChatScroll {
     this.show({ scrolledUp: this.gap() > BUTTON });
     // Already dealt with, or not the reader's.
     if (this.held && (top === seen.top || this.anchored())) return;
-    if (top < seen.top) {
+    if (top < seen.top && !this.stillWaiting(top)) {
       // Only the browser moves a reader up and closer to the bottom, as the transcript or the dock shrinks.
       const lowered = this.atBottom() || (seen.bottom - seen.top > NEAR && this.gap() <= NEAR);
       if (lowered && !this.is('away')) return;
@@ -384,7 +387,7 @@ export class ChatScroll {
   private onScrollEnd = () => {
     if (!this.el.clientHeight || this.is('following')) return;
     // From the chat's own last write.
-    if (this.el.scrollTop === this.awaiting) return;
+    if (this.stillWaiting(this.el.scrollTop)) return;
     this.resized();
     if (this.held || this.is('following')) return;
     if (this.gap() <= NEAR) {
@@ -400,20 +403,52 @@ export class ChatScroll {
    * WebKit scrolls off the main thread, where the chat's own writes undo a step up before its event. The last one still
    * does so after leaving, so a step that got lost is made again.
    */
-  private onWheel = ({ deltaY, deltaMode, ctrlKey, target }: WheelEvent) => {
+  private onWheel = ({ deltaY, deltaMode, ctrlKey, target, timeStamp }: WheelEvent) => {
     // With Ctrl it zooms. Less than a pixel may not scroll at all.
-    if (deltaY > -1 || ctrlKey || !this.moving() || takesScrollUp(target, this.el)) return;
-    const scrolled = this.el.scrollTop < this.seen.top;
+    if (deltaY > -1 || ctrlKey || !this.moving(timeStamp) || takesScrollUp(target, this.el)) return;
+    const top = this.el.scrollTop;
+    const from = this.recentJump(timeStamp);
+    // A jump rolled back before its event looks like a scroll up. Count it only if it matches the step.
+    const rolledBack = top === from && Math.abs(this.seen.top + deltaY - top) >= 1;
+    const scrolled = top < this.seen.top && !rolledBack;
     this.leave();
     // Only a turn in pixels says how far.
-    if (!scrolled && !deltaMode) this.unlessScrolled((top) => (this.el.scrollTop = top + deltaY));
+    if (scrolled || deltaMode) return;
+    const goal = top + deltaY;
+    // If the jump rolls back later, finish the step only if it still falls short.
+    const rollback = from !== undefined && from - goal >= 1 ? from : undefined;
+    this.unlessScrolled(() => (this.el.scrollTop = goal), rollback);
   };
 
-  /** The writes also end a scroll by a key. It starts only after this, so it isn't lost once the chat has left. */
-  private onKeyDown = ({ key, shiftKey, target }: KeyboardEvent) => {
+  private onKeyDown = (event: KeyboardEvent) => {
+    const { key, shiftKey, target } = event;
+    // WebKit can still send Home and End to the composer's caret after Tab moved focus to the log.
+    if (
+      (key === 'Home' || key === 'End') &&
+      target === this.elements.list &&
+      !event.defaultPrevented &&
+      !shiftKey &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      this.dock.contains(document.getSelection()?.anchorNode ?? null)
+    ) {
+      event.preventDefault();
+      if (key === 'End') return this.toBottom();
+      if (!this.bottom()) return;
+      this.el.scrollTop = 0;
+      return this.leave();
+    }
+    // Any write would end WebKit's native scroll.
     const up = key === 'ArrowUp' || key === 'PageUp' || key === 'Home' || (key === ' ' && shiftKey);
     // In the dock they are for the text.
-    if (!up || !this.moving() || !this.content.contains(target as Node) || takesScrollUp(target, this.el)) return;
+    if (
+      !up ||
+      !this.moving(event.timeStamp) ||
+      !this.content.contains(target as Node) ||
+      takesScrollUp(target, this.el)
+    )
+      return;
     this.leave();
     this.unlessScrolled(() => {
       this.become('following');
@@ -422,17 +457,25 @@ export class ChatScroll {
     });
   };
 
-  /** Whether the chat moves by itself, on the spring or as output makes it jump. */
-  private moving = () => this.is('following') && (!!this.frame || performance.now() - this.jumped < INPUT_MS);
+  /** Use the input time, as a busy page can take longer than INPUT_MS to deliver it. */
+  private recentJump(at: number) {
+    const jump = this.lastJump;
+    return jump && (jump.pending || at - jump.at < INPUT_MS) ? jump.from : undefined;
+  }
+
+  private moving = (at: number) =>
+    this.is('following') && (!!this.frame || this.recentJump(at) !== undefined || this.bottom() > this.seen.bottom);
+
+  private stillWaiting = (top: number) => top === this.awaiting?.top || top === this.awaiting?.rollback;
 
   /** After leaving for a scroll that may not come. */
-  private unlessScrolled(run: (top: number) => void) {
-    const { top } = this.seen;
-    this.awaiting = top;
+  private unlessScrolled(run: () => void, rollback?: number) {
+    this.awaiting = { top: this.seen.top, rollback };
     // In a frame, as a busy page hears of the browser's scrolls only then.
     const check = () => {
+      const waiting = this.stillWaiting(this.el.scrollTop);
       this.awaiting = undefined;
-      if (this.is('away') && this.el.scrollTop === top) run(top);
+      if (this.is('away') && waiting) run();
     };
     this.inputTimer = setTimeout(() => (this.inputFrame = requestAnimationFrame(check)), INPUT_MS);
   }

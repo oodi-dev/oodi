@@ -203,17 +203,24 @@ last, as `readingPlace.ts` and `index.css` go by that. A message is an
   model menus, pause and ended rows, plan and pane titles, compared by
   reference. Add new header inputs there. `PlanCard` has its own for its fold
   state. None may change per token, so streamed text reads no geometry.
-- **Wheels** up while the chat moves by itself, on the spring or by a jump in the
-  last 50ms, which stop following at once. WebKit scrolls on another thread, and
-  the chat's writes undo a single step there before its event comes. The last
-  one still does so after leaving, so a step that hasn't shown after 50ms is made
-  again. Until then the last write's `scrollend` doesn't follow again. Wheels with Ctrl and those that
+- **Wheels** up stop following on the spring, while output waits for layout,
+  or when a jump is pending or within 50ms of the input. Use the wheel's
+  timestamp, as delivery can take longer. WebKit scrolls on another thread.
+  It can lose the step and undo the last jump, either before or after the
+  wheel event. Remember both positions. After 50ms, finish a missing pixel
+  step from where the wheel turned if the chat is still there or has only
+  undone that jump. A move by the full step counts even if it lands exactly
+  where the jump started. Until the check the last write's `scrollend`
+  doesn't follow again. Wheels with Ctrl and those that
   something inside the transcript takes don't count. A box with
   `overscroll-behavior: contain`, such as a request, takes them even if all of
   it fits. WebKit on a Mac still scrolls the transcript over one that fits.
 - **Keys** that scroll up (Page Up, Home, Up, Shift+Space) in the transcript, also
   while the chat moves by itself. WebKit animates them, and any write ends that.
   If nothing has scrolled after 50ms, the chat follows on.
+  WebKit can leave the caret in Message when Shift+Tab focuses the log.
+  Then Home and End still act on the draft. In that case the log handles
+  unmodified Home and End itself, leaving the selection alone.
 - **New messages**, by a `MutationObserver`. One can come between a reader's
   scroll up and its event, so `changed` looks for that scroll first. It does so
   once per message, not per token.
