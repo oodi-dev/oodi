@@ -464,9 +464,9 @@ export class ChatScroll {
       return this.leave();
     }
     // Any write would end WebKit's native scroll.
-    if (up && this.moving(event.timeStamp) && !takesScroll(target, this.el)) {
-      this.leaveForScroll(plainInLog && key === 'PageUp');
-    }
+    if (!up || !this.is('following') || takesScroll(target, this.el)) return;
+    if (!this.moving(event.timeStamp)) return this.waitAtRest();
+    this.leaveForScroll(plainInLog && key === 'PageUp');
   };
 
   private leaveForScroll(pageUp = false) {
@@ -498,7 +498,7 @@ export class ChatScroll {
   }
 
   private moving = (at: number) =>
-    this.is('following') && (!!this.frame || this.recentJump(at) !== undefined || this.bottom() > this.seen.bottom);
+    !!this.frame || this.recentJump(at) !== undefined || this.bottom() > this.seen.bottom;
 
   private stillWaiting = (top: number) => top === this.awaiting?.top || top === this.awaiting?.rollback;
 

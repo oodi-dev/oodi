@@ -219,12 +219,9 @@ last, as `readingPlace.ts` and `index.css` go by that. A message is an
 - **Touch.** A single finger moving down stops a spring or a jump before
   it can take back part of the swipe. The listeners are passive. The browser
   handles the distance and momentum. If nothing scrolls, resume after 50ms.
-  At rest, both a swipe and a wheel up hold back new output for the native
-  scroll or the same 50ms check. That way a reply starting between input
-  and scroll can't move the reader down.
 - **Keys** that scroll up (Page Up, Home, Up, Shift+Space) in the transcript, also
   while the chat moves by itself. WebKit animates them, and any write ends that.
-  If nothing has scrolled after 50ms, the chat follows on, except for plain
+  During a reply, if nothing has scrolled after 50ms, the chat follows on, except for plain
   Page Up in the log. Restarting the spring can cancel that key before it
   moves, so in that case scroll up by the height visible above the dock.
   Any native movement cancels this fallback.
@@ -235,6 +232,10 @@ last, as `readingPlace.ts` and `index.css` go by that. A message is an
 - **New messages**, by a `MutationObserver`. One can come between a reader's
   scroll up and its event, so `changed` looks for that scroll first. It does so
   once per message, not per token.
+
+At rest, a swipe, wheel or key that scrolls up holds back new output until
+the native scroll or the same 50ms check. A reply starting between input
+and scroll can otherwise move the reader down or cancel Page Up entirely.
 
 Record a new size only once it is dealt with, and while away only in
 `resized`. Elsewhere it loses the reader's line, or output that came with it.

@@ -665,6 +665,20 @@ test('a key that scrolls up stops the spring, unless nothing scrolls', async () 
   expect(chat.read()).toMatchObject({ following: true, gap: 0 });
 });
 
+test('a reply starting between Page Up and its first scroll cannot cancel the key', () => {
+  reduced = true;
+  chat.settle();
+  const { top, writes } = chat;
+  chat.key('PageUp');
+  chat.message(28);
+  chat.frame();
+  expect(chat.read()).toMatchObject({ top, writes });
+  chat.drag(-400);
+  chat.frame();
+  chat.end();
+  expect(chat.read()).toMatchObject({ following: false, top: top - 400, writes });
+});
+
 test('Page Up on the moving log still moves one visible page if WebKit has not scrolled', async () => {
   springing();
   const { top } = chat;
