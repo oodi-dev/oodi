@@ -190,6 +190,10 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
     await receive('A message.');
     await newMessages.waitFor();
     assert(await newMessages.evaluate((el, focused) => el === focused && el === document.activeElement, focused));
+    // Playwright counts the button as visible even at the start of its wrapper's fade.
+    await poll(() => newMessages.evaluate((el) => getComputedStyle(el.parentElement!).opacity === '1'), {
+      message: 'New messages becomes opaque',
+    });
     await checkContrast(scroller.locator('> :last-child > :first-child'), `${name}: New messages`);
     const box = (await newMessages.boundingBox())!;
     const { left, right, dock } = await scroller.evaluate((el) => {
