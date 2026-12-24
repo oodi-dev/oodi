@@ -75,7 +75,7 @@ action's name (`rename-session`): `PROMPT_TITLES` titles prompts by action.
 Empty states say what is empty and why, name the query that found nothing,
 and say what to do next where there is something to do (`KeyCap` for its key).
 A list row with its own controls (an epic's doc rows) isn't clickable as a
-whole: its name is a `Link` that opens it, so no control nests in another.
+whole: its name is an `ActionLink` that opens it, so no control nests in another.
 **New task** stays a primary button beside a page's own primary action
 (**Start**, **Accept**, **Start all**): oodi's convention, though Astryx asks
 for one primary button per view.
@@ -166,7 +166,9 @@ something else (blocked on a dependency, an agent waiting on background work).
 Merging. A task's steps take the same shapes, as the `status` of their `Step`:
 filled under way, a ring when done, dashed when still to come.
 Amber is only for what needs the user (Needs you, a blocked agent, the Needs
-you count), and errors stay red. Each is Astryx's `StatusDot` with
+you count), and errors stay red. The task and epic pages use `StateDot` from
+`src/ui/`, with the shape alone when text beside it names the state.
+In unmigrated areas each is Astryx's `StatusDot` with
 `variant="neutral"` and an `icon` that cuts its plate into the shape with the
 dot's ink, the surface color (`shapeDot`); `tokens.test.ts` checks the
 gray against it. Its `label` names the state; beside text that says it, the
@@ -748,7 +750,8 @@ keep the epic title and one wrapping action group above the tabs. Keep
 navigation out of that group: the tabs reach the docs, and the Planner
 section's own button goes to its pane or window. New task presets the open
 epic from any tab. The docs editor replaces the detail controls with its own
-toolbar.
+toolbar. Included takes effect immediately. Its switch keeps the keyboard
+until Escape returns focus to the selected document name.
 
 Epic Close includes the started and draft task IDs and planner workspace
 in the confirmation subject. A change dismisses the dialog and returns
@@ -765,10 +768,10 @@ planner's form keeps its own errors while mounted.
 
 `epicActionsPending` in the store holds the epic actions awaiting a reply, so
 they stay pending while the Epics page is closed. A pending Delete shows on the
-epic's row and in its Delete button. The button uses `aria-disabled` rather than
-`isDisabled` so it keeps focus. Delete, Close, Reopen, starting the planner and
-their shortcuts wait for the reply. The epic goes away only when the server's list drops it. If the
-connection closes first, say the epic may still be deleted.
+epic's row and in its Delete button. The disabled button keeps focus for a retry.
+Delete, Close, Reopen, starting the planner and their shortcuts wait for the
+reply. The epic goes away only when the server's list drops it. If the connection
+closes first, say the epic may still be deleted.
 
 In windows the session dropdown comes first. Its Astryx `DropdownMenu`
 header holds a filter that takes focus on open. The radio group scrolls
@@ -860,10 +863,9 @@ button, then its chips), and Enter on a chip presses it (`epic-task-chip`).
 
 Rows link to related pages with `tasks/References.tsx`: a task's epic, a
 workspace's task or planned epic, and an epic's Needs you count. Everything else in
-a row is inside its button, so links go in a `ListRow`'s `end` or `actions`, or a
-`ListItem`'s `endContent`. In lists, `referenceKeys` moves along the row with Left and
-Right and follows a focused link with Enter. A task link never runs a
-workspace's Open.
+a row is inside its button, so links go in a `ListRow`'s `end` or `actions`.
+In lists, `referenceKeys` moves along the row with Left and Right and follows
+a focused link with Enter. A task link never runs a workspace's Open.
 
 Following one calls `PageKeysHost.remember`, which keeps the filter, the
 cursor or selected task, and the focused control for that history entry
@@ -1046,8 +1048,10 @@ that gutter with matching negative margins and padding. Clip the epic
 vertically while the detail itself has focus so scrolling rows stay clear
 of its outline. Usage focuses the scroller so Page Down and Home work.
 Its parent draws the ring around the content. Clip the full-width
-table dividers only while that ring shows. Charts reserve 4px of
-scroll margin for their own outlines.
+table dividers only while that ring shows. `RunningTotalChart` reserves
+4px of scroll margin for its own outline. The four totals use bold
+`Heading mono`. On narrow screens each table scrolls horizontally within
+the page.
 
 The file browser has a separate `fileStore` for directory/search/Git selection
 state. In Files, the preview, Enter and Ctrl+Enter use the focused row from

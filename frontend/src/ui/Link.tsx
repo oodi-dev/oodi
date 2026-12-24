@@ -42,3 +42,14 @@ export function Link({ to, href, className, children, ...props }: LinkProps) {
     </a>
   );
 }
+
+/** An action on a name in text, such as opening a document in place. */
+export function ActionLink({ mono, className, ...props }: ComponentProps<'button'> & { mono?: boolean }) {
+  return (
+    <button
+      type="button"
+      className={cn(link, 'cursor-pointer text-start wrap-anywhere', mono && 'btm-mono', className)}
+      {...props}
+    />
+  );
+}

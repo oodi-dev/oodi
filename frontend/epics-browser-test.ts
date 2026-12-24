@@ -177,7 +177,7 @@ try {
     for (const where of ['[data-epic-page="1"] [data-epic-status="idle"]', '[data-epic-row="1"] [data-epic-row-status="idle"]'])
       await page.locator(`${where} [data-state-shape="done"]`).waitFor();
     // Ordinary states and counts are plain text.
-    assert.equal(await page.locator('[data-epic-page="1"] :is(.astryx-badge, [data-badge]), [data-epic-row="1"] .astryx-badge').count(), 0);
+    assert.equal(await page.locator('[data-epic-page="1"] [data-badge], [data-epic-row="1"] [data-badge]').count(), 0);
     // The Epics page lists it, selected, and the nav keeps it as recent.
     await page.locator('[data-epic-list] [data-epic-row="1"] [aria-current="true"]').waitFor();
     await page.locator('[data-epic-row="1"]').getByText('Storage').waitFor();
@@ -400,13 +400,13 @@ try {
         return config.epic_context_warn_tokens as number;
       }, tokens);
     assert.equal(await tokens.getAttribute('data-epic-token-level'), 'normal');
-    assert.equal(await tokens.locator('.astryx-badge').count(), 0);
+    assert.equal(await tokens.locator('[data-badge]').count(), 0);
     const warn = await warnAt(total - 1);
-    await tokens.locator('.astryx-badge[data-variant="warning"]').waitFor();
+    await tokens.locator('[data-badge="warning"]').waitFor();
     await warnAt(1);
-    await tokens.locator('.astryx-badge[data-variant="error"]').waitFor();
+    await tokens.locator('[data-badge="error"]').waitFor();
     await warnAt(warn);
-    await tokens.locator('.astryx-badge').waitFor({ state: 'detached' });
+    await tokens.locator('[data-badge]').waitFor({ state: 'detached' });
     // Included docs come in link order: the index first, then what it links to.
     const included = page1.locator('[data-epic-docs-included] [data-epic-doc]');
     assert.deepEqual(await included.evaluateAll((rows) => rows.map((r) => r.getAttribute('data-epic-doc'))), [
@@ -996,14 +996,14 @@ try {
     // Edited while it compacts.
     writeFileSync(index, readFileSync(index, 'utf8') + MEANWHILE);
     await page1.locator('[data-epic-compaction="1"][data-compaction-phase="review"]').waitFor({ timeout: 60_000 });
-    await card.locator('.astryx-badge[data-variant="warning"]', { hasText: 'Ready to review' }).waitFor();
+    await card.locator('[data-badge="warning"]', { hasText: 'Ready to review' }).waitFor();
     // Also beside the header's button and in the list.
     assert.equal((await page1.locator('[data-epic-compaction-link]').innerText()).trim(), 'Compaction');
     const headerBadge = page1.locator('[data-epic-compaction-badge]');
     assert.equal(await headerBadge.innerText(), 'Ready to review');
     const rowBadge = page.locator('[data-epic-row="1"] [data-epic-row-compaction]');
     assert.equal(await rowBadge.innerText(), 'Compaction ready to review');
-    for (const badge of [headerBadge, rowBadge]) assert.equal(await badge.getAttribute('data-variant'), 'warning');
+    for (const badge of [headerBadge, rowBadge]) assert.equal(await badge.getAttribute('data-badge'), 'warning');
     assert.equal(await headerBadge.evaluate((el) => !!el.closest('button, a')), false, 'the badge is clickable');
     assert.deepEqual(await compactionWindows(), ['E1 compact-1']);
     const review = (await epic(page))!.compaction!;

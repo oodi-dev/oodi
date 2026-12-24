@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Epics and Usage use the same controls as Tasks. Usage totals now appear in
+  bold monospace
+  ([T451](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A451-epics-usage-ui)).
 - Sign-in and the smaller dialogs match the rest: **About**, **Key bindings**,
   confirmations, prompts, pickers, **Broadcast prompt**, config errors, popups,
   and the Multipass and Tailnet panels. On phones **Key bindings** fills the

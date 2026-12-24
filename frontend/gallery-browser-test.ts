@@ -708,8 +708,26 @@ try {
     await all.click();
     assert(!(await mixed()) && (await all.isChecked()));
   });
+  await step('running totals follow the keyboard and pointer', async () => {
+    await show('RunningTotalChart');
+    const chart = main.getByRole('img', { name: 'Requests, running total' });
+    // The axis can have the same number.
+    const total = (n: number) => main.getByText(String(n), { exact: true }).and(main.locator('span')).waitFor();
+    await page.mouse.move(0, 0);
+    await chart.focus();
+    await page.keyboard.press('ArrowLeft');
+    await total(13);
+    await page.keyboard.press('ArrowRight');
+    await total(22);
+    await chart.hover();
+    await total(8);
+    await page.mouse.move(0, 0);
+    await total(22);
+    await main.getByText('None in this range').waitFor();
+  });
   await step('links say when they leave oodi, and banners go away', async () => {
     await show('Link');
+    await main.getByRole('button', { name: 'notes/rest.md' }).waitFor();
     const away = main.getByRole('link', { name: 'its Subscriber Agreement (opens in a new tab)' });
     assert.equal(await away.getAttribute('target'), '_blank');
     assert.equal(await main.getByRole('link', { name: 'T432', exact: true }).getAttribute('target'), null);

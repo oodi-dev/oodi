@@ -1,5 +1,5 @@
 import { MemoryRouter } from 'react-router-dom';
-import { Link } from '../Link';
+import { ActionLink, Link } from '../Link';
 import { Heading, Text } from '../Text';
 import { States } from './States';
 
@@ -8,6 +8,10 @@ export default function Links() {
     <MemoryRouter>
       <States states={['rest', 'hover', 'focus', 'pressed']}>
         {(state) => <Link to="/tasks/433">{`T433 Port the New dialog, ${state}`}</Link>}
+      </States>
+      <Heading level={3}>In place</Heading>
+      <States states={['rest', 'hover', 'focus', 'pressed']}>
+        {(state) => <ActionLink mono>{`notes/${state}.md`}</ActionLink>}
       </States>
       <Heading level={3}>In text</Heading>
       <Text as="p">

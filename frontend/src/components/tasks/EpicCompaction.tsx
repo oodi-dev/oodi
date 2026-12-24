@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { RunAction } from './EpicPage';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Button } from '@astryxdesign/core/Button';
-import { Text } from '@astryxdesign/core/Text';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Banner } from '@astryxdesign/core/Banner';
-import { InfoTip } from '@astryxdesign/core/InfoTip';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { List, ListRow } from '../../ui/ListRow';
+import { Card } from '../../ui/Card';
+import { Button } from '../../ui/Button';
+import { Text } from '../../ui/Text';
+import { Badge } from '../../ui/Badge';
+import { Banner } from '../../ui/Banner';
+import { InfoTip } from '../../ui/InfoTip';
+import { SegmentedControl } from '../../ui/SegmentedControl';
 import type { Compaction, EpicView, Resolution } from '../../generated/protocol';
 import type { GitCommitDiffResult } from '../../protocol/file-messages';
 import { COMPACTION_PHASE_LABELS, compactionTotals, formatTokens } from '../../lib/epics';
@@ -32,40 +32,34 @@ const count = (tokens: number | null) => (tokens == null ? 'none' : formatTokens
 export function DiffFiles({ diff, label }: { diff: GitCommitDiffResult; label: string }) {
   const chunks = useMemo(() => chunkDiffs(diff.files.map((file) => file.hunks)), [diff]);
   return (
-    <VStack gap={3} className="btm-mono rounded-md border border-default p-3 text-sm" data-epic-diff={label}>
+    <Card data-epic-diff={label} className="flex flex-col gap-3 p-3">
       {diff.files.map((file, index) => (
-        <VStack key={file.path} gap={1}>
-          <HStack gap={2} vAlign="center">
-            <Text weight="medium" className="[overflow-wrap:anywhere]">
+        <div key={file.path} className="flex flex-col gap-1">
+          <div className="flex gap-2 items-center">
+            <Text mono weight="medium" className="wrap-anywhere">
               {file.old_path ? `${file.old_path} → ${file.path}` : file.path}
             </Text>
-            <Text size="sm" hasTabularNumbers className="text-green-vivid">
+            <Text variant="supporting" tabular color="green">
               +{file.additions}
             </Text>
-            <Text size="sm" hasTabularNumbers className="text-red-vivid">
+            <Text variant="supporting" tabular color="red">
               −{file.deletions}
             </Text>
-          </HStack>
+          </div>
           {file.is_binary ? (
-            <Text type="supporting" color="secondary">
-              Binary
-            </Text>
+            <Text variant="supporting">Binary</Text>
           ) : (
-            <DiffRows chunks={chunks[index]} />
-          )}
-          {file.truncated && (
-            <Text type="supporting" color="secondary">
-              Cut short.
+            <Text as="div" variant="supporting" color="primary" mono>
+              <DiffRows chunks={chunks[index]} />
             </Text>
           )}
-        </VStack>
+          {file.truncated && <Text variant="supporting">Cut short.</Text>}
+        </div>
       ))}
       {diff.total_files > diff.files.length && (
-        <Text type="supporting" color="secondary">
-          {diff.total_files - diff.files.length} more files changed.
-        </Text>
+        <Text variant="supporting">{diff.total_files - diff.files.length} more files changed.</Text>
       )}
-    </VStack>
+    </Card>
   );
 }
 
@@ -192,69 +186,66 @@ export function CompactionCard({ compaction, review: state, focused, run }: Prop
   const what = compaction.all ? 'every included doc' : compaction.docs[0];
 
   return (
-    <VStack
-      gap={3}
-      className="rounded-md border border-default p-3"
+    <Card
       data-epic-compaction={compaction.number}
       data-compaction-phase={compaction.phase}
+      className="flex flex-col gap-3 p-3 wrap-anywhere"
     >
-      <HStack gap={2} vAlign="center" wrap="wrap">
+      <div className="flex flex-wrap items-center gap-2 pointer-coarse:gap-y-4">
         <Text weight="medium">Compaction</Text>
-        <Text type="supporting" color="secondary" className="btm-mono">
+        <Text variant="supporting" mono>
           {branch}
         </Text>
         {review ? (
-          <Badge label={COMPACTION_PHASE_LABELS.review} variant="warning" />
+          <Badge variant="warning">{COMPACTION_PHASE_LABELS.review}</Badge>
         ) : (
-          <Text type="supporting" color="secondary">
-            {COMPACTION_PHASE_LABELS[compaction.phase]}
-          </Text>
+          <Text variant="supporting">{COMPACTION_PHASE_LABELS[compaction.phase]}</Text>
         )}
-        <InfoTip
-          label="About compaction"
-          content={`An agent rewrites ${what} shorter in a Git worktree of the folder, keeping decisions, interfaces, and open questions. Nothing reaches a prompt until you accept: Accept merges it as one commit, keeping edits made meanwhile, and Revert in the history undoes it.`}
-        />
-        <HStack gap={2} className="ml-auto" wrap="wrap">
+        <InfoTip label="About compaction">{`An agent rewrites ${what} shorter in a Git worktree of the folder, keeping decisions, interfaces, and open questions. Nothing reaches a prompt until you accept: Accept merges it as one commit, keeping edits made meanwhile, and Revert in the history undoes it.`}</InfoTip>
+        <div className="ml-auto flex flex-wrap gap-2 pointer-coarse:gap-y-4">
           {compaction.pane && (
             <Button
-              label="Open window"
               size="sm"
               variant="secondary"
               tooltip="Watch the agent, or ask it for more"
               data-page-action="epic-compaction-pane"
               onClick={() => run('epic-compaction-pane', { section: 'compaction' })}
-            />
+            >
+              Open window
+            </Button>
           )}
           {review && (
             <Button
-              label="Accept"
               size="sm"
               variant="primary"
-              isDisabled={busy || refusal !== undefined}
+              disabled={busy || refusal !== undefined}
               tooltip={refusal}
               data-page-action="epic-compaction-accept"
               onClick={() => run('epic-compaction-accept', { section: 'compaction' })}
-            />
+            >
+              Accept
+            </Button>
           )}
           {!closing && (
             <Button
-              label="Discard"
               size="sm"
               variant="secondary"
-              isDisabled={busy}
+              disabled={busy}
               data-page-action="epic-compaction-discard"
               onClick={() => run('epic-compaction-discard', { section: 'compaction' })}
-            />
+            >
+              Discard
+            </Button>
           )}
-        </HStack>
-      </HStack>
+        </div>
+      </div>
       {!review && !closing && (
-        <Text type="supporting" color="secondary">
+        <Text variant="supporting">
           {compaction.agent} is compacting {compaction.docs.join(', ')}. Its diff shows here once it's done.
         </Text>
       )}
       {closing && (
-        <Text type="supporting" color="secondary">
+        <Text variant="supporting">
           {compaction.accepted ? 'Accepted' : 'Discarded'}: closing its window and removing its worktree and branch.
         </Text>
       )}
@@ -262,71 +253,82 @@ export function CompactionCard({ compaction, review: state, focused, run }: Prop
         <Banner
           status="warning"
           title={closing ? 'Cleaning up failed, and oodi keeps trying' : 'The compaction stopped short'}
-          description={compaction.error}
-        />
+        >
+          {compaction.error}
+        </Banner>
       )}
       {review && unexpected.length > 0 && (
         <Banner
           status="error"
           title="It changed files it wasn’t asked to"
-          description={`${unexpected.join(', ')}. Ask its agent to undo that in its window, then review it again, or discard it.`}
           data-compaction-unexpected
-        />
+        >{`${unexpected.join(', ')}. Ask its agent to undo that in its window, then review it again, or discard it.`}</Banner>
       )}
       {review && compaction.counts.length > 0 && (
-        <List
-          density="compact"
-          data-compaction-counts
-          header={
-            <HStack gap={2} vAlign="center">
-              <Text type="label">Tokens</Text>
-              <Text
-                type="supporting"
-                hasTabularNumbers
-                data-compaction-total-before={totals.before}
-                data-compaction-total-after={totals.after}
-              >
-                {formatTokens(totals.before)} → {formatTokens(totals.after)}
-              </Text>
-            </HStack>
-          }
-        >
-          {compaction.counts.map((doc) => (
-            <ListItem
-              key={doc.path}
-              data-compaction-doc={doc.path}
-              label={<Text className="btm-mono [overflow-wrap:anywhere]">{doc.path}</Text>}
-              endContent={
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {doc.before === doc.after
-                    ? `${count(doc.before)}, unchanged`
-                    : `${count(doc.before)} → ${count(doc.after)}`}
-                </Text>
-              }
-            />
-          ))}
-        </List>
+        <div data-compaction-counts>
+          <div className="flex gap-2 items-center">
+            <Text variant="label">Tokens</Text>
+            <Text
+              variant="supporting"
+              tabular
+              data-compaction-total-before={totals.before}
+              data-compaction-total-after={totals.after}
+            >
+              {formatTokens(totals.before)} → {formatTokens(totals.after)}
+            </Text>
+          </div>
+          <List aria-label="Tokens">
+            {compaction.counts.map((doc) => (
+              <ListRow
+                key={doc.path}
+                data-compaction-doc={doc.path}
+                wrap
+                title={
+                  <Text mono className="wrap-anywhere">
+                    {doc.path}
+                  </Text>
+                }
+                actions={
+                  <Text variant="supporting" tabular>
+                    {doc.before === doc.after
+                      ? `${count(doc.before)}, unchanged`
+                      : `${count(doc.before)} → ${count(doc.after)}`}
+                  </Text>
+                }
+              />
+            ))}
+          </List>
+        </div>
       )}
       {review && conflicts.length > 0 && (
-        <VStack gap={2} data-compaction-conflicts>
-          <Banner
-            status="error"
-            title="Edits made meanwhile conflict with it"
-            description="Choose for each doc: keep the folder's, with those edits, or take the compacted one, dropping them. Or discard the compaction and compact again."
-          />
-          <List density="compact" aria-label="Conflicting docs">
+        <div data-compaction-conflicts className="flex flex-col gap-2">
+          <Banner status="error" title="Edits made meanwhile conflict with it">
+            Choose for each doc: keep the folder's, with those edits, or take the compacted one, dropping them. Or
+            discard the compaction and compact again.
+          </Banner>
+          <List divided aria-label="Conflicting docs">
             {conflicts.map((doc) => (
-              <ListItem
+              <ListRow
                 key={doc}
                 data-compaction-conflict={doc}
                 data-compaction-side={sides[doc]}
-                isSelected={focused && doc === state.conflict}
-                label={<Text className="btm-mono [overflow-wrap:anywhere]">{doc}</Text>}
-                endContent={
+                selected={focused && doc === state.conflict}
+                wrap
+                title={
+                  <Text mono className="wrap-anywhere">
+                    {doc}
+                  </Text>
+                }
+                actions={
                   <SegmentedControl
                     label={`Side for ${doc}`}
                     size="sm"
-                    value={sides[doc] ?? ''}
+                    hideLabel
+                    value={sides[doc] ?? null}
+                    options={[
+                      { value: 'current', label: 'Keep current' },
+                      { value: 'compacted', label: 'Use compacted' },
+                    ]}
                     data-page-action="epic-conflict-side"
                     onChange={(value) =>
                       run('epic-conflict-side', {
@@ -334,34 +336,31 @@ export function CompactionCard({ compaction, review: state, focused, run }: Prop
                         sideTo: { doc, side: value as Resolution },
                       })
                     }
-                  >
-                    <SegmentedControlItem value="current" label="Keep current" />
-                    <SegmentedControlItem value="compacted" label="Use compacted" />
-                  </SegmentedControl>
+                  />
                 }
               />
             ))}
           </List>
           {shown?.meanwhile && shown.meanwhile.files.length > 0 && (
-            <VStack gap={1}>
-              <Text type="label">Edits made meanwhile</Text>
+            <div className="flex flex-col gap-1">
+              <Text variant="label">Edits made meanwhile</Text>
               <DiffFiles diff={shown.meanwhile} label="meanwhile" />
-            </VStack>
+            </div>
           )}
-        </VStack>
+        </div>
       )}
-      {review && error && <Banner status="error" title="Can't read the compaction's diff" description={error} />}
-      {review && shown && !shown.diff && (
-        <Text type="supporting" color="secondary">
-          It changed nothing.
-        </Text>
+      {review && error && (
+        <Banner status="error" title="Can't read the compaction's diff">
+          {error}
+        </Banner>
       )}
+      {review && shown && !shown.diff && <Text variant="supporting">It changed nothing.</Text>}
       {review && shown?.diff && (
-        <VStack gap={1}>
-          {conflicts.length > 0 && <Text type="label">The compaction</Text>}
+        <div className="flex flex-col gap-1">
+          {conflicts.length > 0 && <Text variant="label">The compaction</Text>}
           <DiffFiles diff={shown.diff} label={branch} />
-        </VStack>
+        </div>
       )}
-    </VStack>
+    </Card>
   );
 }

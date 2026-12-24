@@ -1,36 +1,31 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
-import { HStack, VStack, Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { shapeDot } from '../../lib/stateShapes';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Button } from '@astryxdesign/core/Button';
-import { Text } from '@astryxdesign/core/Text';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { InfoTip } from '@astryxdesign/core/InfoTip';
-import { Switch } from '@astryxdesign/core/Switch';
-import { TabList, Tab } from '@astryxdesign/core/TabList';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Icon } from '@astryxdesign/core/Icon';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Link } from '@astryxdesign/core/Link';
-import { Spinner } from '@astryxdesign/core/Spinner';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { StateDot } from '../../ui/StateDot';
+import { List, ListRow } from '../../ui/ListRow';
+import { Button } from '../../ui/Button';
+import { Text } from '../../ui/Text';
+import { Badge } from '../../ui/Badge';
+import { Banner } from '../../ui/Banner';
+import { Tooltip } from '../../ui/Tooltip';
+import { InfoTip } from '../../ui/InfoTip';
+import { Switch } from '../../ui/Switch';
+import { Tabs, TabList, Tab, TabPanel } from '../../ui/Tabs';
+import { EmptyState } from '../../ui/EmptyState';
+import { Dialog } from '../../ui/Dialog';
+import { TextInput } from '../../ui/Field';
+import { ActionLink, Link } from '../../ui/Link';
+import { Spinner } from '../../ui/Spinner';
+import { Divider } from '../../ui/Divider';
+import { isComposing } from '../../ui/keys';
 import { FileText, ListTodo, Plus } from 'lucide-react';
 import type { Doc, EpicView, TaskView as Task } from '../../generated/protocol';
 import type { GitCommitDiffResult, GitLogCommit, GitLogResult } from '../../protocol/file-messages';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
-import { dialogSize } from '../../lib/dialogSize';
-import { layerTakesEscape } from '../../lib/layerEscape';
 import { formatSince } from '../../lib/agentGroups';
 import { parsePagePath, workspacePath } from '../../lib/views';
 import { NativeEditor } from '../NativeEditor';
 import { workspaceAgentLabel } from '../../lib/workspaces';
-import { RouterLink } from '../RouterLink';
 import { AgentStatusBadge } from '../PaneTitleBar';
 import { PlannerDialog, plannerStartLabels, PLANNER_TIP } from './PlannerDialog';
 import {
@@ -109,13 +104,7 @@ const stopActivation = (e: React.KeyboardEvent) => {
 export function PlannerStatus({ state }: { state: PlannerState }) {
   const variant = PLANNER_BADGE[state];
   const label = PLANNER_STATE_LABELS[state];
-  return variant ? (
-    <Badge label={label} variant={variant} />
-  ) : (
-    <Text type="supporting" color="secondary">
-      {label}
-    </Text>
-  );
+  return variant ? <Badge variant={variant}>{label}</Badge> : <Text variant="supporting">{label}</Text>;
 }
 
 /** The estimated included tokens: plain text, or a warning or critical badge past `[epics] context-warn-tokens`. */
@@ -127,11 +116,11 @@ export function EpicTokens({ tokens, label }: { tokens: number; label?: string }
     <Tooltip content={TOKENS_TIP}>
       <span className="inline-flex" data-epic-tokens={tokens} data-epic-token-level={level}>
         {level === 'normal' ? (
-          <Text type="supporting" color="secondary" hasTabularNumbers>
+          <Text variant="supporting" tabular>
             {text}
           </Text>
         ) : (
-          <Badge variant={LEVEL_BADGE[level]} label={text} />
+          <Badge variant={LEVEL_BADGE[level]}>{text}</Badge>
         )}
       </span>
     </Tooltip>
@@ -166,116 +155,117 @@ function EpicPageContent({
   const { mine, status, closed, planner } = epicActions;
   const { groups, tab } = page;
   const progress = epicProgress(mine);
-  const panel = useId();
   const compaction = epic.compaction;
   const { editor } = page;
 
   const actions = (
-    <HStack gap={2} wrap="wrap" role="group" aria-label="Epic actions" data-epic-actions>
+    <div
+      role="group"
+      aria-label="Epic actions"
+      data-epic-actions
+      className="flex flex-wrap items-center gap-2 pointer-coarse:gap-y-4"
+    >
       {!closed && (
-        <Button
-          label="New task"
-          icon={<Plus />}
-          size="sm"
-          variant="primary"
-          data-page-action="epic-new-task"
-          onClick={onNewTask}
-        />
+        <Button icon={<Plus />} size="sm" variant="primary" data-page-action="epic-new-task" onClick={onNewTask}>
+          New task
+        </Button>
       )}
       {!closed && epicActions.drafts.length > 0 && (
         <Button
-          label="Start all"
           size="sm"
           variant="primary"
           tooltip="Starts every draft. Tasks waiting for others stay blocked until their pull requests merge or their reports are accepted."
-          isDisabled={!epicActions.canStartAll}
+          disabled={!epicActions.canStartAll}
           data-page-action="epic-start-all"
           onClick={() => run('epic-start-all')}
-        />
+        >
+          Start all
+        </Button>
       )}
       {!closed && epicActions.open.length > 0 && (
         <Button
-          label="Cancel all"
           size="sm"
           variant="secondary"
-          isDisabled={!epicActions.canCancelAll}
+          disabled={!epicActions.canCancelAll}
           data-page-action="epic-cancel-all"
           onClick={() => run('epic-cancel-all')}
-        />
+        >
+          Cancel all
+        </Button>
       )}
       {!closed && (
         <Button
-          label="Close"
           size="sm"
           variant="secondary"
-          isDisabled={!epicActions.canClose}
+          disabled={!epicActions.canClose}
           data-page-action="epic-close"
           onClick={() => run('epic-close')}
-        />
+        >
+          Close
+        </Button>
       )}
       {closed && (
         <Button
-          label="Reopen"
           size="sm"
           variant="secondary"
-          isDisabled={!epicActions.canReopen}
+          disabled={!epicActions.canReopen}
           data-page-action="epic-reopen"
           onClick={() => run('epic-reopen')}
-        />
+        >
+          Reopen
+        </Button>
       )}
       {epicActions.deleteReason && !epicActions.deleting ? (
-        <Text type="supporting" color="secondary">
-          {epicActions.deleteReason}
-        </Text>
+        <Text variant="supporting">{epicActions.deleteReason}</Text>
       ) : (
         // Pending, it keeps its label and focus, for a retry after a refusal; `run` ignores it.
         <Button
-          label={epicActions.deleting ? `Deleting E${epic.id}…` : 'Delete'}
-          icon={epicActions.deleting ? <Spinner size="sm" aria-hidden /> : undefined}
+          icon={epicActions.deleting ? <Spinner size="sm" /> : undefined}
           size="sm"
           variant="ghost"
           aria-busy={epicActions.deleting || undefined}
-          aria-disabled={epicActions.deleting || undefined}
+          disabled={epicActions.deleting}
           data-page-action="epic-delete"
           onClick={() => run('epic-delete')}
-        />
+        >
+          {epicActions.deleting ? `Deleting E${epic.id}…` : 'Delete'}
+        </Button>
       )}
-      {epicActions.deleting && (
-        <VisuallyHidden>
-          <span role="status">{`Deleting E${epic.id}…`}</span>
-        </VisuallyHidden>
-      )}
-    </HStack>
+      {epicActions.deleting && <span className="sr-only" role="status">{`Deleting E${epic.id}…`}</span>}
+    </div>
   );
 
   const toReview = compaction?.phase === 'review';
   if (editor.pane) {
     const pane = editor.pane;
     return (
-      <VStack gap={0} className="min-h-0 min-w-0 flex-1" data-epic-page={epic.id} data-epic-editor>
+      <div data-epic-page={epic.id} data-epic-editor className="flex flex-col gap-0 min-h-0 min-w-0 flex-1">
         {back && <div className="px-4 pt-2">{back}</div>}
-        <HStack gap={2} vAlign="center" className="border-b border-border px-4 py-2">
-          <Text type="large" hasTabularNumbers maxLines={1} className="min-w-0 flex-1">
+        <div className="flex gap-2 items-center px-4 py-2">
+          <Text variant="large" tabular lines={1} className="min-w-0 flex-1">
             E{epic.id} {epic.title}
           </Text>
           <Button
-            label="Go to window"
             size="sm"
             variant="ghost"
             tooltip="Shows the epic's docs window, with this editor over it"
             data-epic-docs-window={pane.id}
             data-page-action="epic-editor-window"
             onClick={() => run('epic-editor-window', { section: 'detail', inDetail: true, inEditorBar: true })}
-          />
+          >
+            Go to window
+          </Button>
           <Button
-            label="Close"
             size="sm"
             variant="secondary"
             data-epic-editor-close
             data-page-action="epic-editor-close"
             onClick={() => run('epic-editor-close', { section: 'detail', inDetail: true, inEditorBar: true })}
-          />
-        </HStack>
+          >
+            Close
+          </Button>
+        </div>
+        <Divider />
         {/* The pages leave their keys to the editor; the prefix still works. */}
         <div className="relative min-h-0 flex-1" data-page-editor={pane.id}>
           {editor.held && (
@@ -290,7 +280,7 @@ function EpicPageContent({
             />
           )}
         </div>
-      </VStack>
+      </div>
     );
   }
 
@@ -320,71 +310,68 @@ function EpicPageContent({
       }
     >
       {back}
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Text type="large" hasTabularNumbers className="min-w-0 [overflow-wrap:anywhere]">
+      <div className="flex flex-col gap-1">
+        <div className="flex gap-2 items-center flex-wrap">
+          <Text variant="large" tabular className="min-w-0 wrap-anywhere">
             E{epic.id} {epic.title}
           </Text>
           <EpicTokens tokens={epic.tokens} />
           {compaction && (
-            <HStack gap={1} vAlign="center">
+            <div className="flex gap-1 items-center">
               <Button
-                label={
-                  toReview ? 'Compaction' : `Compaction: ${COMPACTION_PHASE_LABELS[compaction.phase].toLowerCase()}`
-                }
                 size="sm"
                 variant="ghost"
                 data-epic-compaction-link
                 data-page-action="epic-section-compaction"
                 onClick={() => run('epic-section-compaction')}
-              />
+              >
+                {toReview ? 'Compaction' : `Compaction: ${COMPACTION_PHASE_LABELS[compaction.phase].toLowerCase()}`}
+              </Button>
               {toReview && (
-                <Badge label={COMPACTION_PHASE_LABELS.review} variant="warning" data-epic-compaction-badge />
+                <Badge variant="warning" data-epic-compaction-badge>
+                  {COMPACTION_PHASE_LABELS.review}
+                </Badge>
               )}
-            </HStack>
+            </div>
           )}
-        </HStack>
-        <HStack gap={1.5} vAlign="center" data-epic-status={status}>
-          <StatusDot {...shapeDot(EPIC_SHAPE[status])} label={EPIC_STATUS_LABELS[status]} aria-hidden />
-          <Text type="supporting" color="secondary" data-epic-progress>
+        </div>
+        <div data-epic-status={status} className="flex gap-1.5 items-center">
+          <StateDot shape={EPIC_SHAPE[status]} />
+          <Text variant="supporting" data-epic-progress>
             {EPIC_STATUS_LABELS[status]} · {progressText(progress)} · created {formatSince(epic.created_at, now)} ago
             {epic.closed_at != null && ` · closed ${formatSince(epic.closed_at, now)} ago`}
           </Text>
-        </HStack>
-      </VStack>
+        </div>
+      </div>
       {actions}
       <PlannerSection epic={epic} actions={epicActions} run={run} />
       {/* After the planner while stacked. */}
-      <div className="order-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-        <TabList
-          role="tablist"
-          value={tab}
-          onChange={(value) => page.setTab(value as EpicTab)}
-          aria-label="Epic sections"
-        >
+      <Tabs value={tab} onChange={page.setTab} className="order-2 grid min-w-0 grid-cols-1 gap-4">
+        <TabList label="Epic sections">
           {page.tabs.map((name) => (
-            <Tab
-              key={name}
-              value={name}
-              label={
-                name === 'tasks'
-                  ? `Tasks (${mine.length})`
-                  : name === 'docs'
-                    ? `Docs (${epic.docs.length})`
-                    : TAB_LABELS[name]
-              }
-              panelId={panel}
-              data-page-action={`epic-section-${name}`}
-            />
+            <Tab key={name} value={name} size="sm" data-page-action={`epic-section-${name}`}>
+              {name === 'tasks'
+                ? `Tasks (${mine.length})`
+                : name === 'docs'
+                  ? `Docs (${epic.docs.length})`
+                  : TAB_LABELS[name]}
+            </Tab>
           ))}
         </TabList>
         {/* A section of the Epics page's keys: 1–4 and Tab reach it. */}
-        <div id={panel} role="tabpanel" aria-label={tab} className="min-w-0" tabIndex={-1} data-page-section={tab}>
+        <TabPanel
+          value={tab}
+          aria-labelledby={undefined}
+          aria-label={tab}
+          className="min-w-0"
+          tabIndex={-1}
+          data-page-section={tab}
+        >
           {tab === 'tasks' && (
-            <VStack gap={2} data-epic-tasks>
+            <div data-epic-tasks className="flex flex-col gap-2">
               {mine.length ? (
                 // Spaced as on the Tasks page.
-                <VStack gap={3}>
+                <div className="flex flex-col gap-3">
                   <TaskGroups
                     groups={groups}
                     row={taskRow}
@@ -392,10 +379,10 @@ function EpicPageContent({
                     onFold={page.toggleFold}
                     focusGroup={page.task ? null : groups[0][0]}
                   />
-                </VStack>
+                </div>
               ) : (
                 <EmptyState
-                  icon={<Icon icon={ListTodo} size="lg" color="secondary" />}
+                  icon={<ListTodo />}
                   title="No tasks yet"
                   description={
                     closed
@@ -404,7 +391,7 @@ function EpicPageContent({
                   }
                 />
               )}
-            </VStack>
+            </div>
           )}
           {tab === 'docs' && <EpicDocs epic={epic} page={page} focused={section === 'docs'} run={run} />}
           {tab === 'compaction' && compaction && (
@@ -418,8 +405,8 @@ function EpicPageContent({
           {tab === 'history' && (
             <EpicHistory epic={epic} now={now} page={page} focused={section === 'history'} run={run} />
           )}
-        </div>
-      </div>
+        </TabPanel>
+      </Tabs>
     </AgentSplit>
   );
 }
@@ -443,96 +430,104 @@ function PlannerSection({
     ? [
         [
           'Workspace',
-          <HStack key="ws" gap={2} vAlign="center" wrap="wrap">
-            <Link href={workspacePath(ws.id)} as={RouterLink} data-epic-planner-workspace={ws.id}>
+          <div key="ws" className="min-w-0 flex gap-2 items-center flex-wrap">
+            <Link to={workspacePath(ws.id)} data-epic-planner-workspace={ws.id}>
               W{ws.id}
             </Link>
             {ws.worktree && (
-              <Text type="supporting" color="secondary" className="btm-mono min-w-0 break-all">
+              <Text variant="supporting" mono className="min-w-0 break-all">
                 {ws.worktree}
               </Text>
             )}
-          </HStack>,
+          </div>,
         ],
         [
           'Agent',
-          <HStack key="agent" gap={2} vAlign="center" wrap="wrap">
-            <Text type="supporting">{workspaceAgentLabel(ws) ?? 'None'}</Text>
+          <div key="agent" className="min-w-0 pointer-coarse:min-h-11 flex gap-2 items-center flex-wrap">
+            <Text variant="supporting">{workspaceAgentLabel(ws) ?? 'None'}</Text>
             {state === 'running' && <AgentStatusBadge status={pane?.agent_status} />}
             {pane ? (
               <Button
-                label="Go to pane"
                 size="sm"
                 variant="ghost"
                 data-epic-planner-pane={pane.id}
                 data-page-action="epic-planner-pane"
                 onClick={() => run('epic-planner-pane')}
-              />
+              >
+                Go to pane
+              </Button>
             ) : (
               actions.planner.shell && (
                 <Button
-                  label="Go to window"
                   size="sm"
                   variant="ghost"
                   tooltip="Shows the planner's workspace window"
                   data-epic-planner-window={actions.planner.shell.id}
                   data-page-action="epic-planner-pane"
                   onClick={() => run('epic-planner-pane')}
-                />
+                >
+                  Go to window
+                </Button>
               )
             )}
-          </HStack>,
+          </div>,
         ],
         ['May start tasks', <Text key="starts">{epic.planner_starts ? 'Yes' : 'No'}</Text>],
       ]
-    : [['Repository', epic.repo && <Text className="btm-mono min-w-0 break-all">{epic.repo}</Text>]];
+    : [
+        [
+          'Repository',
+          epic.repo && (
+            <Text mono className="min-w-0 break-all">
+              {epic.repo}
+            </Text>
+          ),
+        ],
+      ];
   if (!ws && epic.planner_agent) {
     facts.push(['Agent', <Text className="min-w-0 break-all">{agentLabel(epic.planner_agent)}</Text>]);
   }
   const problem = ws?.phase === 'error' ? ws.error : state === 'stopped' ? ws?.agent?.error : null;
   return (
-    <VStack gap={2} data-epic-planner={state}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Text type="label">Planner</Text>
-        <InfoTip label="About the planner" content={PLANNER_TIP} />
+    <div data-epic-planner={state} className="flex flex-col gap-2 pointer-coarse:gap-3">
+      <div className="flex gap-2 items-center flex-wrap">
+        <Text variant="label">Planner</Text>
+        <InfoTip label="About the planner">{PLANNER_TIP}</InfoTip>
         <PlannerStatus state={state} />
-      </HStack>
+      </div>
       {facts.map(
         ([label, value]) =>
           value && (
-            <HStack key={label} gap={2} vAlign="center">
-              <Text type="supporting" color="secondary" className="w-28 shrink-0">
+            <div key={label} className="flex gap-2 items-center">
+              <Text variant="supporting" className="w-28 shrink-0">
                 {label}
               </Text>
               {value}
-            </HStack>
+            </div>
           ),
       )}
       {problem && (
-        <Text type="supporting" color="secondary" className="[overflow-wrap:anywhere]">
+        <Text variant="supporting" className="wrap-anywhere">
           {problem}
         </Text>
       )}
-      {closed && state === 'none' && (
-        <Text type="supporting" color="secondary">
-          Reopen the epic to start a planner.
-        </Text>
-      )}
+      {closed && state === 'none' && <Text variant="supporting">Reopen the epic to start a planner.</Text>}
       {actions.plannerStartable && (
-        <HStack>
+        <div className="flex items-center pointer-coarse:min-h-11">
           <Button
-            label={label}
             size="sm"
             variant="secondary"
             tooltip={tip}
-            isDisabled={!actions.canStartPlanner}
-            isLoading={busy}
+            disabled={!actions.canStartPlanner}
+            loading={busy}
             data-page-action={action}
             onClick={() => run(action)}
-          />
-        </HStack>
+          >
+            {label}
+          </Button>
+        </div>
       )}
-    </VStack>
+    </div>
   );
 }
 
@@ -837,138 +832,121 @@ function EpicDocs({
   const referenced = docs.list.filter((d) => !d.included);
   const scoped = (docTo?: string): Partial<EpicsCtx> => ({ section: 'docs', docTo });
   const row = (doc: Doc) => (
-    <ListItem
+    <ListRow
       key={doc.path}
       data-epic-doc={doc.path}
       data-page-section-focus={doc === docs.doc || undefined}
-      isSelected={focused && doc === docs.doc}
+      selected={focused && doc === docs.doc}
       // Only the name opens the doc: the row holds its own controls.
-      label={
-        <Link
-          type="inherit"
-          color="inherit"
-          className="btm-mono text-start [overflow-wrap:anywhere]"
-          data-page-action="epic-doc-open"
-          onClick={() => run('epic-doc-open', scoped(doc.path))}
-        >
+      wrap
+      title={
+        <ActionLink mono data-page-action="epic-doc-open" onClick={() => run('epic-doc-open', scoped(doc.path))}>
           {doc.path}
-        </Link>
+        </ActionLink>
       }
-      description={doc.first_line || undefined}
-      // On narrow screens `endContent` wraps below the name.
-      className="max-md:flex-wrap max-md:gap-y-1 max-md:*:last:basis-full"
-      endContent={
+      description={
+        doc.first_line && (
+          <Text variant="supporting" className="wrap-anywhere">
+            {doc.first_line}
+          </Text>
+        )
+      }
+      actions={
         // Enter on these isn't the page's Enter, which opens the doc.
-        <HStack
-          gap={3}
-          vAlign="center"
-          className="shrink-0 max-md:shrink max-md:flex-wrap max-md:gap-x-1.5"
+        <div
           onKeyDown={stopActivation}
+          className="flex items-center gap-3 narrow-row:flex-wrap narrow-row:gap-x-1.5 pointer-coarse:gap-y-2"
         >
-          <Text type="supporting" color="secondary" hasTabularNumbers data-epic-doc-tokens={doc.tokens}>
+          <Text variant="supporting" tabular data-epic-doc-tokens={doc.tokens}>
             {formatTokens(doc.tokens)}
           </Text>
           <Button
-            label="Compact"
             size="sm"
             variant="ghost"
-            isDisabled={!docs.canCompact}
+            disabled={!docs.canCompact}
             tooltip={compacting ?? `An agent rewrites ${doc.path} shorter, for you to review`}
             data-page-action="epic-doc-compact"
             onClick={() => run('epic-doc-compact', scoped(doc.path))}
-          />
+          >
+            Compact
+          </Button>
           <Switch
             label="Included"
-            size="sm"
-            value={doc.included}
-            isLoading={docs.pending.includes(doc.path)}
+            checked={doc.included}
+            loading={docs.pending.includes(doc.path)}
             data-page-action="epic-doc-include"
             onChange={() => run('epic-doc-include', scoped(doc.path))}
           />
-        </HStack>
+        </div>
       }
     />
   );
   return (
-    <VStack gap={4} data-epic-docs>
+    <div data-epic-docs className="flex flex-col gap-4">
       <NewDocDialog isOpen={docs.creating} onClose={() => docs.setCreating(false)} create={docs.create} />
-      <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
-        <Text type="supporting" color="secondary" className="min-w-0 flex-1">
+      <div className="flex gap-2 items-center justify-between flex-wrap">
+        <Text variant="supporting" className="min-w-0 flex-1">
           Click a doc's name to edit it here, in the native editor of the epic's docs window. oodi commits edits once
           the folder is quiet for 10 seconds.
         </Text>
         <Button
-          label="New doc"
           icon={<Plus />}
           size="sm"
           variant="secondary"
           data-page-action="epic-doc-new"
           onClick={() => run('epic-doc-new', scoped())}
-        />
-      </HStack>
-      <List
-        density="compact"
-        data-epic-docs-included
-        header={
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Text type="label">Included</Text>
-            <InfoTip
-              label="About included docs"
-              content="Quoted in full in every prompt of the epic's agents, in link order: index.md first, then what it links to, then docs nothing links to, by name."
-            />
-            <EpicTokens tokens={epic.tokens} />
-            {included.length > 0 && (
-              <Button
-                label="Compact all"
-                size="sm"
-                variant="secondary"
-                className="ml-auto"
-                isDisabled={!docs.canCompact}
-                tooltip={compacting ?? 'An agent rewrites every included doc shorter, for you to review'}
-                data-page-action="epic-docs-compact-all"
-                onClick={() => run('epic-docs-compact-all', scoped())}
-              />
-            )}
-          </HStack>
-        }
-      >
-        {included.map(row)}
-      </List>
+        >
+          New doc
+        </Button>
+      </div>
+      <div data-epic-docs-included>
+        <div className="flex flex-wrap items-center gap-2 pointer-coarse:min-h-11 pointer-coarse:gap-y-4">
+          <Text variant="label">Included</Text>
+          <InfoTip label="About included docs">
+            Quoted in full in every prompt of the epic's agents, in link order: index.md first, then what it links to,
+            then docs nothing links to, by name.
+          </InfoTip>
+          <EpicTokens tokens={epic.tokens} />
+          {included.length > 0 && (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="ml-auto"
+              disabled={!docs.canCompact}
+              tooltip={compacting ?? 'An agent rewrites every included doc shorter, for you to review'}
+              data-page-action="epic-docs-compact-all"
+              onClick={() => run('epic-docs-compact-all', scoped())}
+            >
+              Compact all
+            </Button>
+          )}
+        </div>
+        <List aria-label="Included">{included.map(row)}</List>
+      </div>
       {included.length === 0 && (
-        <Text type="supporting" color="secondary">
-          No doc is included: prompts list them all by path and first line.
-        </Text>
+        <Text variant="supporting">No doc is included: prompts list them all by path and first line.</Text>
       )}
       {referenced.length > 0 && (
-        <List
-          density="compact"
-          data-epic-docs-referenced
-          header={
-            <HStack gap={2} vAlign="center">
-              <Text type="label">By reference</Text>
-              <InfoTip
-                label="About docs by reference"
-                content="Listed in prompts by path and first line only, for agents to read when they need them. Their tokens don't count toward the total."
-              />
-            </HStack>
-          }
-        >
-          {referenced.map(row)}
-        </List>
+        <div data-epic-docs-referenced>
+          <div className="flex items-center gap-2 pointer-coarse:min-h-11">
+            <Text variant="label">By reference</Text>
+            <InfoTip label="About docs by reference">
+              Listed in prompts by path and first line only, for agents to read when they need them. Their tokens don't
+              count toward the total.
+            </InfoTip>
+          </div>
+          <List aria-label="By reference">{referenced.map(row)}</List>
+        </div>
       )}
       {epic.docs.length === 0 && (
-        <EmptyState
-          icon={<Icon icon={FileText} size="lg" color="secondary" />}
-          title="No docs"
-          description="The epic's folder has no Markdown docs."
-        />
+        <EmptyState icon={<FileText />} title="No docs" description="The epic's folder has no Markdown docs." />
       )}
       {epic.dir && (
-        <Text type="supporting" color="secondary" className="btm-mono [overflow-wrap:anywhere]">
+        <Text variant="supporting" mono className="wrap-anywhere">
           {epic.dir}
         </Text>
       )}
-    </VStack>
+    </div>
   );
 }
 
@@ -1003,60 +981,42 @@ function NewDocDialog({
   };
   return (
     <Dialog
-      isOpen={isOpen}
-      onOpenChange={(value) => {
-        if (!value) onClose();
-      }}
-      purpose="form"
-      {...dialogSize('S')}
-      onKeyDown={(e: React.KeyboardEvent) => {
-        if (layerTakesEscape(e)) return;
-        e.stopPropagation();
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          onClose();
-        }
-        // From the field only: Enter on a button presses it.
-        if (e.key === 'Enter' && (e.target as Element).tagName === 'INPUT') {
-          e.preventDefault();
-          void submit();
-        }
-      }}
+      open={isOpen}
+      onClose={onClose}
+      size="S"
+      closedBy="closerequest"
+      title="New doc"
+      footer={
+        <>
+          <Button disabled={submitting} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" disabled={!path} loading={submitting} onClick={() => void submit()}>
+            Create and edit
+          </Button>
+        </>
+      }
     >
-      <Layout
-        header={<DialogHeader title="New doc" onOpenChange={(value) => !value && onClose()} />}
-        content={
-          <LayoutContent padding={4}>
-            <VStack gap={3}>
-              <TextInput
-                label="Path"
-                isRequired
-                labelTooltip="Relative to the epic's folder, such as design.md or specs/api.md. Link it from index.md to quote it in that order; docs nothing links to come last."
-                value={name}
-                onChange={setName}
-                placeholder="design.md"
-                controlClassName="btm-mono"
-                hasAutoFocus
-              />
-              {error && <Banner status="error" title="Can't create the doc" description={error} />}
-            </VStack>
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter hasDivider>
-            <HStack gap={2} hAlign="end">
-              <Button label="Cancel" variant="secondary" isDisabled={submitting} onClick={onClose} />
-              <Button
-                label="Create and edit"
-                variant="primary"
-                isDisabled={!path}
-                isLoading={submitting}
-                onClick={() => void submit()}
-              />
-            </HStack>
-          </LayoutFooter>
-        }
+      <TextInput
+        label="Path"
+        required
+        tip="Relative to the epic's folder, such as design.md or specs/api.md. Link it from index.md to quote it in that order; docs nothing links to come last."
+        value={name}
+        onChange={setName}
+        placeholder="design.md"
+        mono
+        autoFocus
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || isComposing(event.nativeEvent)) return;
+          event.preventDefault();
+          void submit();
+        }}
       />
+      {error && (
+        <Banner role="alert" status="error" title="Can't create the doc">
+          {error}
+        </Banner>
+      )}
     </Dialog>
   );
 }
@@ -1077,52 +1037,64 @@ function EpicHistory({
   run: RunAction;
 }) {
   const { history } = page;
-  if (history.error) return <Banner status="error" title="Can't read the epic's history" description={history.error} />;
+  if (history.error)
+    return (
+      <Banner status="error" title="Can't read the epic's history">
+        {history.error}
+      </Banner>
+    );
   if (!history.loaded) return null;
   return (
-    <VStack gap={2} data-epic-history>
-      <List density="compact">
+    <div data-epic-history className="flex flex-col gap-2">
+      <List aria-label="History">
         {history.commits.map((commit) => (
-          <VStack key={commit.id} gap={1}>
-            <ListItem
+          <Fragment key={commit.id}>
+            <ListRow
               data-epic-commit={commit.id}
               data-page-action="epic-commit-diff"
               data-page-section-focus={commit === history.commit || undefined}
               data-epic-commit-expanded={history.expanded === commit.id || undefined}
-              isSelected={focused ? commit === history.commit : history.expanded === commit.id}
-              label={commit.summary}
+              selected={focused ? commit === history.commit : history.expanded === commit.id}
+              title={commit.summary}
               description={
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  <span className="btm-mono">{commit.short_id}</span> · {commit.author} ·{' '}
-                  {formatSince(commit.timestamp, now)} ago
+                <Text variant="supporting" tabular className="wrap-anywhere">
+                  <Text variant="inherit" mono>
+                    {commit.short_id}
+                  </Text>{' '}
+                  · {commit.author} · {formatSince(commit.timestamp, now)} ago
                 </Text>
               }
               onClick={() => run('epic-commit-diff', { section: 'history', commitTo: commit.id })}
-              endContent={
+              actions={
                 // The first commit created the folder, so there's nothing to revert to.
                 commit.parents.length > 0 ? (
                   <span onClick={(e) => e.stopPropagation()} onKeyDown={stopActivation}>
                     <Button
-                      label="Revert"
                       size="sm"
                       variant="ghost"
                       data-page-action="epic-commit-revert"
                       onClick={() => run('epic-commit-revert', { section: 'history', commitTo: commit.id })}
-                    />
+                    >
+                      Revert
+                    </Button>
                   </span>
                 ) : undefined
               }
             />
-            {history.expanded === commit.id && <CommitDiff epic={epic.id} commit={commit.id} />}
-          </VStack>
+            {history.expanded === commit.id && (
+              <li className="mt-1">
+                <CommitDiff epic={epic.id} commit={commit.id} />
+              </li>
+            )}
+          </Fragment>
         ))}
       </List>
       {history.truncated && (
-        <Text type="supporting" color="secondary">
+        <Text variant="supporting" className="wrap-anywhere">
           Older commits aren't listed. The folder is a Git repository: {epic.dir}
         </Text>
       )}
-    </VStack>
+    </div>
   );
 }
 
@@ -1138,7 +1110,12 @@ function CommitDiff({ epic, commit }: { epic: number; commit: string }) {
       current = false;
     };
   }, [epic, commit]);
-  if (error) return <Banner status="error" title="Can't read the commit" description={error} />;
+  if (error)
+    return (
+      <Banner status="error" title="Can't read the commit">
+        {error}
+      </Banner>
+    );
   if (!diff) return null;
   return <DiffFiles diff={diff} label={commit} />;
 }

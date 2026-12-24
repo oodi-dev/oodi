@@ -93,7 +93,7 @@ try {
       return shown.left;
     };
     /** Rows of `src/ui/` draw it around their button, which leaves out what is at the row's end. */
-    const expectRows = async (rows: Locator, selected: Locator, what: string, onButton = false) => {
+    const expectRows = async (rows: Locator, selected: Locator, what: string) => {
       assert((await rows.count()) >= 3, `${what}: ${await rows.count()} rows`);
       assert.equal(await selected.count(), 1, `${what}: one row is selected`);
       const colors = new Set<string>();
@@ -101,7 +101,7 @@ try {
       for (let i = 0; i < 3; i++) {
         const row = rows.nth(i);
         const button = row.getByRole('button').first();
-        colors.add(await expectOutline(button, onButton ? button : row, 0, `${what}, row ${i + 1}`));
+        colors.add(await expectOutline(button, button, 0, `${what}, row ${i + 1}`));
       }
       assert.equal(colors.size, 1, `${what}: every row has the same outline`);
     };
@@ -110,9 +110,9 @@ try {
       await open('/tasks/2');
       const tasks = page.locator('[data-task-row]');
       await tasks.nth(2).waitFor();
-      await expectRows(tasks, page.locator('[data-task-row="2"]:has([aria-current], [aria-selected="true"])'), 'Tasks', true);
+      await expectRows(tasks, page.locator('[data-task-row="2"]:has([aria-current], [aria-selected="true"])'), 'Tasks');
       await open('/epics/2');
-      const epics = page.locator('.astryx-list-item[data-epic-row]');
+      const epics = page.locator('[data-epic-row]');
       await epics.nth(2).waitFor();
       await expectRows(epics, page.locator('[data-epic-row="2"]:has([aria-current], [aria-selected="true"])'), 'Epics');
     });

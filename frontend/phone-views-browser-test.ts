@@ -446,7 +446,7 @@ try {
   /** Every chart's labels are 11px on screen, inside the chart, and apart. */
   async function expectChartLabels(at: string, count = 6) {
     const measure = () =>
-      page.locator('.btm-usage-chart').evaluateAll((charts, count) =>
+      page.getByRole('img', { name: /, running total$/ }).evaluateAll((charts, count) =>
         charts.flatMap((chart) => {
           const svg = chart as SVGSVGElement;
           const name = svg.querySelector('title')!.textContent;

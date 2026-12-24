@@ -1,8 +1,9 @@
 /**
  * Run with `bun browser-test-stack.ts task-pages-browser-test.ts`. `OODI_TEST_SCHEME` (`light`, `dark`) and
  * `OODI_TEST_DEVICE` (`desktop`, or `phone` for both widths) run a part of it.
+ * `OODI_EPIC_SCREENSHOTS` saves Epics and Usage screenshots at that path prefix.
  */
-// Tasks, Workspaces and Live agents in both color schemes, on a desktop, a phone and the narrowest screen:
+// Epics, Usage, Tasks, Workspaces and Live agents in both color schemes, on a desktop, a phone and the narrowest screen:
 // what takes a press, what scrolls, and what is cut off.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -11,7 +12,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { webkit, type Browser, type Locator, type Page } from 'playwright';
 import {
-  hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, testDevices, touchMisses, waitForAsync,
+  checkContrast, hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, testDevices, touchMisses, waitForAsync,
 } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -160,6 +161,115 @@ try {
       await list.waitFor({ state: 'hidden' });
       await poll(() => hasFocus(field), { message: `${name}: focus` });
     };
+
+    const capture = async (name: string) => {
+      const prefix = process.env.OODI_EPIC_SCREENSHOTS;
+      await settled(page);
+      if (prefix) await page.screenshot({ path: `${prefix}-${width}-${scheme}-${name}.png` });
+    };
+
+    const expectFullLabels = async (controls: Locator) => {
+      const cut = await controls.evaluateAll((buttons) =>
+        buttons.filter((button) => [...button.querySelectorAll('span')].some((el) => el.clientWidth && el.scrollWidth > el.clientWidth))
+          .map((button) => button.textContent),
+      );
+      assert.deepEqual(cut, [], 'cut-off choices');
+      if (touch) assert.deepEqual(await touchMisses(controls), []);
+    };
+    await step(`${scheme} ${device.name}: epic sections`, async () => {
+      await show(page, '/epics');
+      const list = page.locator('[data-epic-row="1"]');
+      await list.waitFor();
+      await capture('list');
+      await press(list.getByRole('button').first());
+      await page.waitForURL(/\/epics\/1$/);
+      await page.locator('[data-epic-tasks]').waitFor();
+      await capture('tasks');
+      assert.deepEqual(await strays(page, '[data-agent-split]'), []);
+      await page.locator('[data-epic-status="open"] [data-state-shape="working"]').waitFor();
+      if (touch) assert.deepEqual(await touchMisses(page.locator('[data-epic-actions] button')), []);
+      await press(page.getByRole('tab', { name: /^Docs/ }));
+      const docs = page.locator('[data-epic-docs]');
+      await docs.getByRole('switch', { name: 'Included' }).first().waitFor();
+      await capture('docs');
+      if (touch) {
+        await docs.getByRole('switch').last().evaluate((el) => el.scrollIntoView({ block: 'end' }));
+        await capture('rows');
+      }
+      assert.deepEqual(await strays(page, '[data-agent-split]'), []);
+      if (touch) {
+        assert.deepEqual(await touchMisses(docs.getByRole('switch')), []);
+        assert.deepEqual(await touchMisses(docs.getByRole('button', { name: /^Compact/ })), []);
+      }
+      await checkContrast(docs, 'Docs');
+      const add = docs.getByRole('button', { name: 'New doc' });
+      await press(add);
+      const dialog = page.getByRole('dialog');
+      const path = dialog.getByRole('textbox', { name: 'Path' });
+      await poll(() => hasFocus(path), { message: 'New doc focuses Path' });
+      await capture('new-doc');
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+      await poll(() => hasFocus(add), { message: 'New doc returns focus' });
+      await press(page.getByRole('tab', { name: 'History' }));
+      await page.locator('[data-epic-commit]').first().waitFor();
+      await capture('history');
+      const compaction = {
+        number: 1, all: true, docs: ['index.md'], phase: 'review', head: 'abc', unexpected: [],
+        counts: [{ path: 'index.md', before: 1024, after: 640 }], conflicts: ['index.md'], conflicts_at: 'def',
+      };
+      await page.route('**/api/epics/1/compaction', (route) =>
+        route.fulfill({ json: { compaction, diff: null, meanwhile: null } }),
+      );
+      await page.evaluate(async (compaction) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const state = useStore.getState();
+        state.setEpics(state.epics.map((epic: { id: number }) => epic.id === 1 ? { ...epic, compaction } : epic));
+      }, compaction);
+      await press(page.locator('[data-epic-compaction-link]'));
+      const choice = page.getByRole('radiogroup', { name: 'Side for index.md' });
+      await choice.scrollIntoViewIfNeeded();
+      await capture('compaction');
+      await expectFullLabels(choice.getByRole('radio'));
+      assert.deepEqual(await strays(page, '[data-agent-split]'), []);
+      await press(choice.getByRole('radio', { name: 'Keep current' }));
+      await page.locator('[data-compaction-side="current"]').waitFor();
+    });
+
+    await step(`${scheme} ${device.name}: usage charts, limits and totals`, async () => {
+      await page.route('**/api/agent-limits', (route) =>
+        route.fulfill({ json: [{
+          agent: 'codex', plan: 'Pro', updated_at: Date.now() / 1000,
+          limits: [{ label: 'Current session', percent: 32, severity: 'normal', resets_at: null }],
+        }] }),
+      );
+      await page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const { emptyUsage } = await import('/src/lib/agentUsage.ts' as string);
+        const state = useStore.getState();
+        const pane = state.allSessions[0].windows[0].panes[0].id;
+        const now = Math.floor(Date.now() / 60000) * 60;
+        const usage = { ...emptyUsage(), input_tokens: 9400, output_tokens: 3400, cached_tokens: 6200, requests: 32, tool_calls: 8, cost_usd: 0.42 };
+        const buckets = [390, 320, 255, 140, 75, 15].map((minutes) => ({ timestamp: now - minutes * 60, usage }));
+        useStore.setState({ agentTelemetry: { [pane]: { pane_id: pane, updated_at: now,
+          models: [{ agent: 'codex', model: 'gpt-5', totals: usage, buckets }] } } });
+        state.navigateFn('/usage');
+      });
+      await page.locator('[data-agent-limits]').waitFor();
+      const totals = page.locator('[data-usage-total]');
+      await totals.nth(3).waitFor();
+      await capture('usage');
+      if (touch) {
+        await totals.first().evaluate((el) => el.parentElement!.scrollIntoView());
+        await capture('totals');
+      }
+      assert.deepEqual(await totals.evaluateAll((all) => all.map((el) => getComputedStyle(el).fontWeight)), Array(4).fill('700'));
+      assert.deepEqual(await strays(page, '[data-agent-usage]'), []);
+      await checkContrast(page.locator('[data-agent-usage]'), 'Usage');
+      await expectFullLabels(page.getByRole('radio'));
+      await press(page.getByRole('radio', { name: 'Output' }));
+      await page.getByRole('radio', { name: 'Output', checked: true }).waitFor();
+    });
 
     await step(`${scheme} ${device.name}: a task's list and links`, async () => {
       await show(page, '/tasks');
