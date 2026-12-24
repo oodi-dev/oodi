@@ -1,9 +1,21 @@
 // Adapted from shadcn/ui's dropdown-menu and context-menu; see third-party/shadcn-ui/NOTICE.
 import { ContextMenu as BaseContextMenu } from '@base-ui/react/context-menu';
 import { Menu as Base } from '@base-ui/react/menu';
-import { Check } from 'lucide-react';
-import type { ComponentProps, ReactElement, ReactNode } from 'react';
+import { Check, Search } from 'lucide-react';
+import {
+  useEffect,
+  useRef,
+  type ComponentProps,
+  type FocusEvent,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import { cn } from './cn';
+import { TextInput } from './Field';
+import { isComposing } from './keys';
 import { invokerIn } from './layers';
 import { usePopup, type OpenState, type Placement } from './popup';
 import { option, optionGroup } from './surface';
@@ -14,13 +26,26 @@ export const isInactive = (trigger: ReactElement) => {
   return !!(disabled || loading);
 };
 
+/** A field above a menu's items. The caller leaves out those that don't match. */
+export interface MenuFilter {
+  /** Such as `Filter sessions`. */
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  /** What Enter presses, and Down goes to. Without one, Down goes to the first item. */
+  target: RefObject<HTMLDivElement | null>;
+  ref?: RefObject<HTMLInputElement | null>;
+}
+
 export interface MenuProps extends Placement, OpenState {
   /** Names the menu, and titles its sheet on phones. Usually the trigger's label. */
   label: string;
   /** The button that opens it. */
   trigger: ReactElement;
-  /** Above the items: what the menu is about, such as an account. No controls. */
+  /** Above the items: what the menu is about, such as an account. No controls but a `ScrollArea`. */
   header?: ReactNode;
+  /** Has the focus first. Only a `MenuRadioGroup` with `scrolls` then scrolls. */
+  filter?: MenuFilter;
   /** `MenuItem`s, and their groups. */
   children: ReactNode;
   /** Opens as a sheet at any size, as in the phone's navigation drawer. */
@@ -33,6 +58,7 @@ export function Menu({
   label,
   trigger,
   header,
+  filter,
   children,
   sheet = false,
   side = 'bottom',
@@ -42,11 +68,11 @@ export function Menu({
 }: MenuProps) {
   const popup = usePopup({ ...state, label, sheet: sheet ? 'always' : true, inactive: isInactive(trigger) });
   return (
-    <Base.Root open={popup.open} onOpenChange={popup.change} modal={false}>
+    <Base.Root open={popup.open} onOpenChange={popup.change} modal={false} highlightItemOnHover={!filter}>
       <Base.Trigger ref={popup.trigger} render={trigger} />
       <Base.Portal {...popup.portal}>
         <Base.Positioner {...popup.positioner} side={side} align={align}>
-          <Panel {...{ popup, label, header, className }}>{children}</Panel>
+          <Panel {...{ popup, label, header, filter, className }}>{children}</Panel>
         </Base.Positioner>
       </Base.Portal>
     </Base.Root>
@@ -57,21 +83,117 @@ function Panel({
   popup,
   label,
   header,
+  filter,
   className,
   children,
-}: Pick<MenuProps, 'label' | 'header' | 'className' | 'children'> & {
+}: Pick<MenuProps, 'label' | 'header' | 'filter' | 'className' | 'children'> & {
   popup: Pick<ReturnType<typeof usePopup>, 'panel' | 'sheet'>;
 }) {
+  const filtering = useFilter(filter);
+  const element = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  // Base UI keeps the place that the focused item had after one above it came or went. It numbers them after this.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const item = document.activeElement;
+      if (!element.current?.contains(item) || !item?.matches('[role^="menuitem"]:not([data-highlighted])')) return;
+      item.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    });
+    return () => cancelAnimationFrame(frame);
+  });
   return (
-    <Base.Popup aria-label={label} className={cn(popup.panel, 'min-w-40 p-1', !popup.sheet && className)}>
+    <Base.Popup
+      ref={element}
+      {...filtering?.popup}
+      // Base UI closes the menu on Shift+Tab. A header that scrolls is a tab stop, then the filter, then the items.
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab') return;
+        const from = event.target as HTMLElement;
+        const stop =
+          event.shiftKey &&
+          !top.current?.contains(from) &&
+          !filtering?.fromItem(from) &&
+          top.current?.querySelector<HTMLElement>('[tabindex="0"]');
+        if (!stop && !filtering) return;
+        event.preventDefault();
+        event.preventBaseUIHandler();
+        if (stop) return stop.focus();
+        event.stopPropagation();
+        filtering?.tab(from);
+      }}
+      aria-label={label}
+      className={cn(
+        popup.panel,
+        'min-w-40 p-1',
+        // The pointer doesn't move the focus out of the field, so items show it themselves.
+        filter && 'flex flex-col overflow-hidden *:shrink-0 [&_[role^=menuitem]:not([data-disabled]):hover]:veil-hover',
+        !popup.sheet && className,
+      )}
+    >
       {header != null && (
-        <div role="presentation" className="mb-1 border-b border-border px-2 pt-1 pb-2">
+        <div
+          ref={top}
+          role="presentation"
+          className="mb-1 border-b border-border px-2 pt-1 pb-2"
+          // What scrolls in it has keys that the items would take.
+          onKeyDown={(event) => event.key !== 'Escape' && event.key !== 'Tab' && event.stopPropagation()}
+        >
           {header}
         </div>
       )}
+      {filtering?.field}
       {children}
     </Base.Popup>
   );
+}
+
+/** Base UI gives the focus to an item on open, and takes letters, Home, and End for its items. */
+function useFilter(filter: MenuFilter | undefined) {
+  const own = useRef<HTMLInputElement>(null);
+  const used = useRef(false);
+  if (!filter) return null;
+  const { label, value, onChange, target, ref: input = own } = filter;
+  const use = () => {
+    used.current = true;
+  };
+  const intoItems = (from: HTMLElement) =>
+    (
+      target.current ??
+      from.closest('[role="menu"]')?.querySelector<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])')
+    )?.focus();
+  return {
+    popup: {
+      initialFocus: input,
+      onPointerDownCapture: use,
+      onKeyDownCapture: use,
+      onFocus: ({ target }: FocusEvent) => {
+        if (!used.current && target !== input.current) input.current?.focus();
+      },
+    },
+    fromItem: (from: HTMLElement) => from.closest('[role^="menuitem"]') !== null,
+    tab: (from: HTMLElement) => (from === input.current ? intoItems(from) : input.current?.focus()),
+    field: (
+      <TextInput
+        ref={input}
+        size="sm"
+        label={label}
+        hideLabel
+        placeholder={label}
+        icon={<Search className="size-4" />}
+        value={value}
+        onChange={onChange}
+        className="mb-1 border-b border-border px-1 pt-1 pb-2"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' || event.key === 'Tab') return;
+          event.stopPropagation();
+          if (isComposing(event.nativeEvent) || (event.key !== 'ArrowDown' && event.key !== 'Enter')) return;
+          event.preventDefault();
+          if (event.key === 'Enter') target.current?.click();
+          else intoItems(event.currentTarget);
+        }}
+      />
+    ),
+  };
 }
 
 export interface ContextMenuProps extends Omit<ComponentProps<'div'>, 'children'> {
@@ -137,12 +259,23 @@ type ItemProps = Omit<ComponentProps<'div'>, 'children' | 'className' | 'style'>
 
 export interface MenuItemProps extends ItemProps {
   destructive?: boolean;
+  /** A page of oodi that it opens. Never disabled. */
+  to?: string;
 }
 
-export function MenuItem({ icon, children, description, meta, destructive = false, ...props }: MenuItemProps) {
+export function MenuItem({ icon, children, description, meta, destructive = false, to, ...props }: MenuItemProps) {
+  const inner = content({ icon, children, description, meta });
+  if (to !== undefined) {
+    const { disabled: _, ...link } = props;
+    return (
+      <Base.LinkItem closeOnClick className={option} {...(link as ComponentProps<'a'>)} render={<RouterLink to={to} />}>
+        {inner}
+      </Base.LinkItem>
+    );
+  }
   return (
     <Base.Item className={cn(option, destructive && 'text-error')} {...props}>
-      {content({ icon, children, description, meta })}
+      {inner}
     </Base.Item>
   );
 }
@@ -169,6 +302,10 @@ export function MenuCheckboxItem({ checked, onChange, children, description, met
 export interface MenuRadioGroupProps<T extends string> {
   /** Shown above the items. */
   label?: string;
+  hideLabel?: boolean;
+  /** Takes the height that the menu's other items leave, and scrolls. */
+  scrolls?: boolean;
+  ref?: Ref<HTMLDivElement>;
   value: T | null;
   /** Called for the current value too. */
   onChange: (value: T) => void;
@@ -177,10 +314,24 @@ export interface MenuRadioGroupProps<T extends string> {
 }
 
 /** One choice of several, which closes the menu. */
-export function MenuRadioGroup<T extends string>({ label, value, onChange, children }: MenuRadioGroupProps<T>) {
+export function MenuRadioGroup<T extends string>({
+  label,
+  hideLabel = false,
+  scrolls = false,
+  ref,
+  value,
+  onChange,
+  children,
+}: MenuRadioGroupProps<T>) {
   return (
-    <Base.RadioGroup value={value as T} onValueChange={(next: T) => onChange(next)}>
-      {label && <Base.GroupLabel className={optionGroup}>{label}</Base.GroupLabel>}
+    <Base.RadioGroup
+      ref={ref}
+      aria-label={hideLabel ? label : undefined}
+      value={value as T}
+      onValueChange={(next: T) => onChange(next)}
+      className={scrolls ? 'min-h-0 shrink! overflow-y-auto overscroll-contain' : undefined}
+    >
+      {label && !hideLabel && <Base.GroupLabel className={optionGroup}>{label}</Base.GroupLabel>}
       {children}
     </Base.RadioGroup>
   );

@@ -159,6 +159,7 @@ export interface IconButtonProps extends Omit<BaseProps, 'children' | 'aria-labe
   label: string;
   /** Shorter than a label that names its row (`Remove`), or none, as on the phone's controls. */
   tooltip?: string | false;
+  tooltipProps?: ButtonProps['tooltipProps'];
 }
 
 export function IconButton({ variant = 'ghost', icon, label, tooltip = label, ...props }: IconButtonProps) {

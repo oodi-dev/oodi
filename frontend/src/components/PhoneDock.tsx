@@ -137,7 +137,7 @@ function PhoneDock({
   } | null>(null);
   useLayoutEffect(() => {
     const dock = dockRef.current;
-    const shell = dock?.closest('.astryx-app-shell');
+    const shell = dock?.closest('[data-app-shell]');
     const toolbar = toolbarRef.current;
     if (!dock || !shell || !toolbar) return;
     const keys = keysOpen ? 'open' : 'closed';

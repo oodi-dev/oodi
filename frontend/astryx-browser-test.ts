@@ -52,14 +52,14 @@ try {
   await startup.routeWebSocket(/\/ws\/control/, () => {});
   const loadingPage = await startup.newPage();
   await loadingPage.goto(url);
-  await loadingPage.getByRole('progressbar', { name: 'Connecting to oodi' }).waitFor();
+  await loadingPage.getByRole('status').getByText('Connecting to oodi').waitFor();
   assert.equal(
     await loadingPage.locator('.bg-body').evaluate((element) => getComputedStyle(element).backgroundColor),
     'rgb(39, 53, 73)',
   );
   assert.equal(await loadingPage.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(39, 53, 73)');
   await loadingPage.reload();
-  await loadingPage.getByRole('progressbar', { name: 'Connecting to oodi' }).waitFor();
+  await loadingPage.getByRole('status').getByText('Connecting to oodi').waitFor();
   assert.equal(
     await loadingPage.locator('.bg-body').evaluate((element) => getComputedStyle(element).backgroundColor),
     'rgb(39, 53, 73)',
@@ -127,7 +127,7 @@ try {
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await page.waitForFunction(() => !document.querySelector('#access-token'));
   await page.goto(`${url}/s/${encodeURIComponent(session.name)}`);
-  await page.locator('.astryx-side-nav').waitFor();
+  await page.locator('.btm-side-nav').waitFor();
   await waitForAsync(
     page,
     async (id) => {
@@ -201,6 +201,8 @@ try {
   await setUpdate(available);
   await dot.waitFor();
   const aboutButton = page.getByRole('button', { name: `About oodi (${updateLabel})`, exact: true });
+  // It was pressed before, and the pointer is still on it.
+  await page.mouse.move(600, 400);
   await aboutButton.hover();
   await page
     .getByRole('tooltip')
@@ -993,7 +995,7 @@ try {
 
   const toastIsOnTop = async (message: string) => {
     await page.waitForFunction((message) => {
-      const toast = [...document.querySelectorAll('.astryx-toast')].find((toast) =>
+      const toast = [...document.querySelectorAll('[data-toast-id]')].find((toast) =>
         toast.textContent?.includes(message),
       );
       const button = toast?.querySelector('button[aria-label="Dismiss notification"]');
@@ -1023,11 +1025,11 @@ try {
   });
   await toastIsOnTop('Toast in settings');
   await page
-    .locator('.astryx-toast')
+    .locator('[data-toast-id]')
     .filter({ hasText: 'Toast in settings' })
     .getByRole('button', { name: 'Dismiss notification' })
     .click();
-  await page.locator('.astryx-toast').filter({ hasText: 'Toast in settings' }).waitFor({ state: 'detached' });
+  await page.locator('[data-toast-id]').filter({ hasText: 'Toast in settings' }).waitFor({ state: 'detached' });
   await dialog.getByRole('heading', { name: 'Settings', exact: true }).focus();
   const settingsTab = () => dialog.locator('[data-tab-strip] [aria-current="page"]').innerText();
   const firstTab = await settingsTab();
@@ -1310,7 +1312,7 @@ try {
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.locator('dialog[open]').waitFor({ state: 'hidden' });
   await page
-    .locator('.astryx-toast')
+    .locator('[data-toast-id]')
     .filter({ hasText: 'Toast before settings' })
     .getByRole('button', { name: 'Dismiss notification' })
     .click();
@@ -1324,7 +1326,7 @@ try {
   await toastIsOnTop('Toast dismissed as a dialog opens');
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    document.querySelector<HTMLButtonElement>('.astryx-toast button[aria-label="Dismiss notification"]')!.click();
+    document.querySelector<HTMLButtonElement>('[data-toast-id] button[aria-label="Dismiss notification"]')!.click();
     useStore.getState().setSettingsOpen(true);
   });
   await page.locator('dialog[open]').waitFor();
@@ -1591,7 +1593,7 @@ try {
   await page.getByRole('button', { name: 'Close file browser' }).waitFor({ state: 'hidden' });
   await toastIsOnTop('Toast in Git browser');
   await page
-    .locator('.astryx-toast')
+    .locator('[data-toast-id]')
     .filter({ hasText: 'Toast in Git browser' })
     .getByRole('button', { name: 'Dismiss notification' })
     .click();

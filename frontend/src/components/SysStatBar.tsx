@@ -1,9 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import { Cpu, HardDrive, MemoryStick, Network } from 'lucide-react';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
 import type { ReactNode } from 'react';
 import { useSysStats } from '../hooks/useSysStats';
-import type { ChromePalette } from '../lib/chrome-colors';
 import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
 import { useControlReconnect } from '../hooks/useControlReconnect';
 import {
@@ -21,10 +19,12 @@ import {
   ROWS,
   type Dots,
 } from '../lib/sysStats';
-import { LoadingText } from './LoadingText';
+import { cn } from '../ui/cn';
+import { LoadingText } from '../ui/LoadingText';
+import { Text } from '../ui/Text';
+import { Tooltip } from '../ui/Tooltip';
 
 interface Props {
-  c: ChromePalette;
   /** The rail: each stat's icon over a small meter. */
   collapsed: boolean;
   /** One row of readings in a short sidebar. */
@@ -32,10 +32,6 @@ interface Props {
   tooltips: boolean;
 }
 
-// base03 (fgMuted) is a comment color and too faint for live values.
-const VALUE_COLOR = 'var(--color-text-secondary)';
-/** The plots' one ink, readable on the nav in any palette. */
-const INK = 'var(--color-text-primary)';
 const HALF = 0.35;
 const UNLIT = 0.13;
 const DOT_RADIUS = 1.23;
@@ -51,9 +47,6 @@ function fmtPct(used: number, total: number): string {
   if (!total) return '0%';
   return `${Math.round((used / total) * 100)}%`;
 }
-
-/** The stat icons' size, which the Tailscale row's glyph matches. */
-export const ICON_SIZE = 13;
 
 /** Said in place of a reading that stopped updating. */
 const STALE = CONNECTION_STATE_LABEL.reconnecting;
@@ -89,7 +82,7 @@ function DotPlot({
       stroke="currentColor"
       strokeWidth={2 * DOT_RADIUS}
       strokeLinecap="round"
-      style={{ display: 'block', flexShrink: 0, color: INK }}
+      className="block shrink-0"
     >
       {levels.map(([level, opacity]) => (
         <path key={level} data-level={level} d={dotPath(dots[level])} strokeOpacity={opacity} />
@@ -98,33 +91,22 @@ function DotPlot({
   );
 }
 
-function StatIcon({ icon: StatIconType, c }: { icon: LucideIcon; c: ChromePalette }) {
-  return (
-    <span aria-hidden style={{ display: 'flex', color: c.fgMuted, flexShrink: 0 }}>
-      <StatIconType size={ICON_SIZE} />
-    </span>
-  );
-}
-
 /** A stat's reading, at the nav's end. */
 function Value({ children }: { children: ReactNode }) {
   return (
-    <span aria-hidden style={{ color: VALUE_COLOR, flex: 1, textAlign: 'end', whiteSpace: 'pre' }}>
+    <Text variant="compact" color="secondary" mono aria-hidden className="flex-1 text-end whitespace-pre">
       {children}
-    </span>
+    </Text>
   );
 }
 
 /** One stat: a row beside the icon, or on the rail, a small meter under it. */
-function Stat({ collapsed, children }: { collapsed: boolean; children: ReactNode }) {
+function Stat({ icon: Icon, collapsed, children }: { icon: LucideIcon; collapsed: boolean; children: ReactNode }) {
   return (
-    <div
-      style={
-        collapsed
-          ? { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', paddingBlock: '2px' }
-          : { display: 'flex', alignItems: 'center', gap: '8px', minHeight: `${ROWS * PITCH}px` }
-      }
-    >
+    <div className={cn('flex items-center', collapsed ? 'flex-col gap-0.75 py-0.5' : 'min-h-5.25 gap-2')}>
+      <Text variant="inherit" color="secondary" aria-hidden className="flex shrink-0">
+        <Icon className="size-3.5" />
+      </Text>
       {children}
     </div>
   );
@@ -140,12 +122,12 @@ interface UsageMeterProps extends Props {
   live: boolean;
 }
 
-function UsageMeter({ icon, label, used, total, detail, live, c, collapsed, compact, tooltips }: UsageMeterProps) {
+function UsageMeter({ icon, label, used, total, detail, live, collapsed, compact, tooltips }: UsageMeterProps) {
   const fraction = total ? Math.min(1, used / total) : 0;
   const percent = fmtPct(used, total);
   const text = live ? `${percent}, ${detail}` : STALE;
   return (
-    <Tooltip isEnabled={tooltips} content={`${label}: ${text}`} placement="end">
+    <Tooltip content={tooltips && `${label}: ${text}`} isLabel onPress side="right">
       <div
         role="meter"
         aria-label={label}
@@ -154,8 +136,7 @@ function UsageMeter({ icon, label, used, total, detail, live, c, collapsed, comp
         aria-valuenow={Math.round(fraction * 100)}
         aria-valuetext={text}
       >
-        <Stat collapsed={collapsed}>
-          <StatIcon icon={icon} c={c} />
+        <Stat icon={icon} collapsed={collapsed}>
           {collapsed ? (
             <DotPlot name="meter" dots={railDots([fraction], 0.5)} cols={RAIL_COLS} rows={1} live={live} />
           ) : (
@@ -171,18 +152,18 @@ function UsageMeter({ icon, label, used, total, detail, live, c, collapsed, comp
 }
 
 /** The server's CPU, memory, disk, and network, in the side nav above its footer icons. */
-export function SysStatBar({ c, collapsed, compact, tooltips }: Props) {
+export function SysStatBar({ collapsed, compact, tooltips }: Props) {
   const { stats, state, live, network } = useSysStats();
   // The frame then shows its own spinner or dialog.
   const { reconnecting } = useControlReconnect();
 
   if (!stats) {
     return (
-      <div role="status" data-sys-stats style={{ color: c.fgDim, textAlign: collapsed ? 'center' : undefined }}>
+      <div role="status" data-sys-stats>
         {state === 'connected' || reconnecting ? (
-          '—'
+          <Text variant="supporting">—</Text>
         ) : (
-          <LoadingText isStatus={false} isCompact={collapsed}>
+          <LoadingText announce={false} compact={collapsed}>
             {CONNECTION_STATE_LABEL[state]}
           </LoadingText>
         )}
@@ -203,23 +184,10 @@ export function SysStatBar({ c, collapsed, compact, tooltips }: Props) {
   const netDetail = `Network: ${live ? `↓ ${down}/s received, ↑ ${up}/s sent` : STALE}`;
 
   return (
-    <div
-      data-sys-stats
-      className="btm-mono"
-      style={{
-        display: 'flex',
-        ...(compact
-          ? { flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' }
-          : { flexDirection: 'column' }),
-        gap: '6px',
-        fontSize: '12px',
-        lineHeight: '15px',
-      }}
-    >
-      <Tooltip isEnabled={tooltips} content={cpuDetail} placement="end">
+    <div data-sys-stats className={cn('flex gap-1.5', compact ? 'flex-wrap items-center justify-between' : 'flex-col')}>
+      <Tooltip content={tooltips && cpuDetail} isLabel onPress side="right">
         <div role="img" aria-label={cpuDetail}>
-          <Stat collapsed={collapsed}>
-            <StatIcon icon={Cpu} c={c} />
+          <Stat icon={Cpu} collapsed={collapsed}>
             {collapsed ? (
               <DotPlot name="cpu" dots={railDots([cpuMean / 100], 0.5)} cols={RAIL_COLS} rows={1} live={live} />
             ) : (
@@ -239,7 +207,6 @@ export function SysStatBar({ c, collapsed, compact, tooltips }: Props) {
         total={stats.mem_total}
         detail={`${fmtBytes(stats.mem_used)} of ${fmtBytes(stats.mem_total)} used`}
         live={live}
-        c={c}
         compact={compact}
         collapsed={collapsed}
       />
@@ -252,15 +219,13 @@ export function SysStatBar({ c, collapsed, compact, tooltips }: Props) {
           total={stats.disk.total}
           detail={`${fmtBytes(stats.disk.available)} free of ${fmtBytes(stats.disk.total)}`}
           live={live}
-          c={c}
           compact={compact}
           collapsed={collapsed}
         />
       )}
-      <Tooltip isEnabled={tooltips} content={netDetail} placement="end">
+      <Tooltip content={tooltips && netDetail} isLabel onPress side="right">
         <div role="img" aria-label={netDetail}>
-          <Stat collapsed={collapsed}>
-            <StatIcon icon={Network} c={c} />
+          <Stat icon={Network} collapsed={collapsed}>
             {collapsed ? (
               <DotPlot
                 name="network"
@@ -275,7 +240,7 @@ export function SysStatBar({ c, collapsed, compact, tooltips }: Props) {
                   <DotPlot name="network" dots={networkDots(network)} cols={COLS} rows={NETWORK_ROWS} live={live} />
                 )}
                 {/* Each line centered on its half; padded, so the arrows stay still. */}
-                <span style={{ display: 'flex', flexDirection: 'column', flex: 1, gap: '3px' }}>
+                <span className="flex flex-1 flex-col gap-0.75">
                   <Value>↑ {(live ? up : NO_VALUE).padStart(4)}</Value>
                   <Value>↓ {(live ? down : NO_VALUE).padStart(4)}</Value>
                 </span>

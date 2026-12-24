@@ -1,25 +1,27 @@
+import type { MouseEvent } from 'react';
 import type { AgentStatus } from '../state/types';
-import { dotVariant } from '../lib/notifications';
-import { Token } from '@astryxdesign/core/Token';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { Text } from '@astryxdesign/core/Text';
-import { Icon } from '@astryxdesign/core/Icon';
-import { HStack } from '@astryxdesign/core/Layout';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { ToggleButton } from '@astryxdesign/core/ToggleButton';
-import { Button } from '@astryxdesign/core/Button';
-import { clsx } from 'clsx';
+import { levelShape } from '../lib/notifications';
 import { MessageSquare, User } from 'lucide-react';
 import { useStore } from '../state/store';
 import { getAnimations } from '../state/configDefaults';
 import { AGENTS } from './AgentIcon';
 import { AGENT_SHAPE, agentGroup } from '../lib/agentGroups';
-import { shapeDot } from '../lib/stateShapes';
+import { TitleBar } from '../ui/Bar';
+import { Button } from '../ui/Button';
+import { cn } from '../ui/cn';
+import { StateDot } from '../ui/StateDot';
+import { Text } from '../ui/Text';
+import { Token } from '../ui/Token';
+import { Tooltip } from '../ui/Tooltip';
 import { ForgeBadge } from './ForgeBadge';
 import type { PaneAlert, ForgeStatus } from '../generated/protocol';
 
 export function PaneNumber({ index, isActive }: Pick<Props, 'index' | 'isActive'>) {
-  return <Token size="sm" color={isActive ? 'blue' : 'gray'} aria-label={`Pane ${index}`} label={String(index)} />;
+  return (
+    <Token role="img" color={isActive ? 'blue' : 'gray'} aria-label={`Pane ${index}`}>
+      {String(index)}
+    </Token>
+  );
 }
 
 /** Collapse a home-directory prefix to `~` so cwds read like the shell prompt. */
@@ -73,105 +75,108 @@ export function PaneTitleBar({
 }: Props) {
   const label = (title && title.trim()) || 'shell';
   const dir = shortCwd(cwd);
+  const isCrowded = !!onShowChat || latexCount > 0 || latexOpen;
   return (
-    <HStack
-      data-pane-title-bar
-      gap={2}
-      vAlign="center"
-      className={clsx(
-        'btm-mono @container flex-none overflow-hidden border-b px-2 py-1 [&_button:focus-visible]:-outline-offset-2!',
-        isActive ? 'border-b-border-strong border-l-2 border-l-accent bg-accent-muted' : 'border-b-border bg-surface',
-      )}
-    >
-      <HStack gap={1} vAlign="center" className="min-w-[4ch] flex-auto">
+    <TitleBar data-pane-title-bar active={isActive}>
+      <div className="flex min-w-8 flex-auto items-center gap-1">
         <Text
-          size="sm"
-          weight={isActive ? 'semibold' : 'normal'}
+          variant={isActive ? 'label' : 'body'}
           color={isActive ? 'primary' : 'secondary'}
-          maxLines={1}
-          hasTruncateTooltip={false}
+          className="min-w-8 truncate"
           data-pane-title
-          className="min-w-[4ch]"
         >
           {label}
         </Text>
         {dir && (
-          <Text size="sm" color="secondary" maxLines={1} hasTruncateTooltip={false} className="min-w-[1ch]">
+          <Text color="secondary" className="min-w-2 truncate">
             {dir}
           </Text>
         )}
-      </HStack>
+      </div>
       {onShowChat && <ShowChatButton onClick={onShowChat} />}
       {(latexCount > 0 || latexOpen) && (
-        <ToggleButton
-          size="sm"
-          label={`∑ ${latexCount}`}
-          tooltip="Toggle LaTeX overlay"
-          isPressed={latexOpen}
-          onPressedChange={() => onToggleLatex?.()}
-          onMouseDown={(e) => e.preventDefault()}
-        />
+        <LatexButton count={latexCount} pressed={latexOpen} onClick={() => onToggleLatex?.()} />
       )}
       {notification && (
-        <StatusDot
-          variant={dotVariant(notification.level, notification.neutral && agentStatus?.state !== 'blocked', true)}
+        <StateDot
+          shape={levelShape(notification.level, notification.neutral && agentStatus?.state !== 'blocked', true)}
           label={`${notification.level} notification`}
         />
       )}
       {cols && rows ? (
-        <Text
-          size="sm"
-          color="secondary"
-          hasTabularNumbers
-          className={clsx('shrink-0', (onShowChat || latexCount > 0 || latexOpen) && '@max-[24rem]:hidden')}
-        >
+        <Text color="secondary" tabular className={cn('shrink-0', isCrowded && '@max-sm:hidden')}>
           {cols}×{rows}
         </Text>
       ) : null}
       {owner && (
-        <span className="flex min-w-0 shrink-999 @max-[24rem]:hidden">
+        <span className="flex min-w-0 shrink-999 @max-sm:hidden">
           <OwnerToken name={owner} />
         </span>
       )}
       {forge && (
         <span className="flex min-w-12 shrink-999 @max-3xs:hidden">
-          <ForgeBadge status={forge} size="sm" />
+          <ForgeBadge status={forge} />
         </span>
       )}
-      <AgentStatusBadge status={agentStatus} className="min-w-8 shrink-999! @max-3xs:hidden" />
-      <div className="flex shrink-0">
-        <PaneNumber index={index} isActive={isActive} />
-      </div>
-    </HStack>
+      <AgentStatusBadge status={agentStatus} className="min-w-8 shrink-999 @max-3xs:hidden" />
+      <PaneNumber index={index} isActive={isActive} />
+    </TitleBar>
   );
 }
 
-/** Opaque: the secondary fill is translucent, which wallpapers would show through. */
-function ShowChatButton({ onClick, isCompact }: { onClick: () => void; isCompact?: boolean }) {
+/** The terminal keeps the focus. */
+const keepFocus = (event: MouseEvent) => event.preventDefault();
+
+function LatexButton({
+  count,
+  pressed,
+  isCompact,
+  onClick,
+}: {
+  count: number;
+  pressed: boolean;
+  isCompact?: boolean;
+  onClick: () => void;
+}) {
   return (
-    <span
-      className={clsx(
-        'pointer-events-auto inline-flex rounded-[var(--_button-radius,var(--radius-element))] bg-[var(--color-background-body)]',
-        isCompact && 'min-w-0 shrink!',
-      )}
+    <Button
+      variant="ghost"
+      size={isCompact ? 'xs' : 'sm'}
+      tooltip="Toggle LaTeX overlay"
+      aria-pressed={pressed}
+      onClick={onClick}
+      onMouseDown={keepFocus}
+      className="pointer-events-auto"
     >
-      <Button
-        size="sm"
-        variant="secondary"
-        label="Show chat"
-        onClick={onClick}
-        className={isCompact ? 'h-5! min-w-0' : '@max-[21rem]:w-7! @max-[21rem]:px-0!'}
-        tooltip={isCompact ? undefined : 'Show chat'}
-        onMouseDown={(e) => e.preventDefault()}
-      >
-        {isCompact ? null : (
-          <>
-            <MessageSquare aria-hidden size={16} className="@[21rem]:hidden" />
-            <span className="@max-[21rem]:hidden">Show chat</span>
-          </>
-        )}
-      </Button>
-    </span>
+      {`∑ ${count}`}
+    </Button>
+  );
+}
+
+/** In a title bar, only an icon where there is little room. In a pane's corner, opaque over the output. */
+function ShowChatButton({ onClick, isCompact }: { onClick: () => void; isCompact?: boolean }) {
+  return isCompact ? (
+    <Button
+      variant="floating"
+      size="xs"
+      onClick={onClick}
+      onMouseDown={keepFocus}
+      className="pointer-events-auto min-w-0 shrink!"
+    >
+      Show chat
+    </Button>
+  ) : (
+    <Button
+      size="sm"
+      aria-label="Show chat"
+      tooltip="Show chat"
+      onClick={onClick}
+      onMouseDown={keepFocus}
+      className="@max-xs:w-control-sm @max-xs:px-0"
+    >
+      <MessageSquare aria-hidden className="@xs:hidden" />
+      <span className="@max-xs:hidden">Show chat</span>
+    </Button>
   );
 }
 
@@ -200,24 +205,9 @@ export function PaneCorner({
 }) {
   // Labels truncate before the controls do; the narrowest panes drop the owner and pull request.
   return (
-    <HStack
-      gap={1}
-      vAlign="center"
-      justify="end"
-      className="pointer-events-none @container absolute inset-x-3 top-1 z-3 h-5 *:flex-none"
-    >
+    <div className="pointer-events-none @container absolute inset-x-3 top-1 z-3 flex h-5 items-center justify-end gap-1 *:flex-none">
       {onShowChat && <ShowChatButton onClick={onShowChat} isCompact />}
-      {latexCount > 0 && (
-        <ToggleButton
-          size="sm"
-          label={`∑ ${latexCount}`}
-          tooltip="Toggle LaTeX overlay"
-          isPressed={false}
-          onPressedChange={onToggleLatex}
-          onMouseDown={(e) => e.preventDefault()}
-          className="pointer-events-auto h-5!"
-        />
-      )}
+      {latexCount > 0 && <LatexButton count={latexCount} pressed={false} isCompact onClick={onToggleLatex} />}
       {owner && (
         <span className="pointer-events-auto flex min-w-0 shrink-999! @max-3xs:hidden">
           <OwnerToken name={owner} />
@@ -225,14 +215,14 @@ export function PaneCorner({
       )}
       {forge && (
         <span className="flex min-w-0 shrink-999! @max-3xs:hidden">
-          <ForgeBadge status={forge} size="sm" />
+          <ForgeBadge status={forge} />
         </span>
       )}
       <span className="pointer-events-auto flex min-w-0 shrink-999! overflow-hidden empty:hidden">
         <AgentStatusBadge status={status} className="min-w-0" />
       </span>
       <PaneNumber index={index} isActive={isActive} />
-    </HStack>
+    </div>
   );
 }
 
@@ -240,17 +230,12 @@ export function PaneCorner({
  * Who owns a pane in team mode: their panes act as them. Long names are
  * cut short; the tooltip has them whole.
  */
-export function OwnerToken({ name, tooltip = `Owned by ${name}` }: { name: string; tooltip?: string }) {
+function OwnerToken({ name }: { name: string }) {
   return (
-    <Tooltip content={tooltip}>
-      <Token
-        size="sm"
-        color="gray"
-        icon={<Icon icon={User} size="xsm" label="Owner" />}
-        label={name}
-        className="max-w-40"
-        data-pane-owner={name}
-      />
+    <Tooltip content={`Owned by ${name}`}>
+      <Token icon={<User role="img" aria-label="Owner" />} className="max-w-40" data-pane-owner={name}>
+        {name}
+      </Token>
     </Tooltip>
   );
 }
@@ -266,25 +251,17 @@ export function AgentStatusBadge({ status, className }: { status?: AgentStatus; 
     : status.state === 'waiting'
       ? `${state} on ${status.background}`
       : `${state} · ${status.background}`;
-  const tooltip = [status.message, status.background].filter(Boolean).join(' · ');
-  const token = (
-    <Token
-      size="sm"
-      // Amber only for what needs the user; the label says the rest.
-      color={status.state === 'blocked' ? 'yellow' : 'gray'}
-      icon={agent && <Icon icon={agent.icon} size="xsm" label={agent.name} />}
-      label={label}
-      endContent={
-        // The label names the state.
-        <StatusDot
-          {...shapeDot(AGENT_SHAPE[agentGroup(status.state)])}
-          label={status.state}
-          aria-hidden
-          isPulsing={animate && status.state === 'blocked'}
-        />
-      }
-      className={clsx(animate && status.state === 'working' && 'btm-agent-shimmer', className)}
-    />
+  return (
+    <Tooltip content={[status.message, status.background].filter(Boolean).join(' · ')}>
+      <Token
+        // Amber only for what needs the user; the label says the rest.
+        color={status.state === 'blocked' ? 'yellow' : 'gray'}
+        icon={agent && <agent.icon role="img" aria-label={agent.name} />}
+        meta={<StateDot shape={AGENT_SHAPE[agentGroup(status.state)]} pulse={animate && status.state === 'blocked'} />}
+        className={cn(animate && status.state === 'working' && 'btm-agent-shimmer', className)}
+      >
+        {label}
+      </Token>
+    </Tooltip>
   );
-  return tooltip ? <Tooltip content={tooltip}>{token}</Tooltip> : token;
 }

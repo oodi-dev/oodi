@@ -120,7 +120,7 @@ import {
   type TaskAbilities,
 } from './taskActions';
 import { taskSegments, type Segment, type TimeMode } from '../../lib/taskTimeline';
-import { FORGES, changeRef } from '../ForgeBadge';
+import { FORGES, changeRef } from '../../lib/forges';
 import { TaskAgent } from './TaskAgent';
 import { AgentSplit } from './AgentSplit';
 import { EpicBadge, useRemember } from './References';

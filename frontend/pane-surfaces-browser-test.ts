@@ -97,7 +97,7 @@ try {
         expected: css(activeLineColor(theme)),
         blue: css(theme.blue),
         line: background('[data-pane-line]'),
-        tab: background('[data-location-bar] .astryx-tab-indicator[data-selected]'),
+        tab: background('[data-location-bar] [data-tab-line]'),
       };
     });
     assert.notEqual(colors.expected, colors.blue);
@@ -875,7 +875,7 @@ try {
     ]) {
       await phone.setViewportSize(viewport);
       await phone.waitForFunction(({ width, height }) => {
-        const shell = document.querySelector('.astryx-app-shell');
+        const shell = document.querySelector('[data-app-shell]');
         return shell?.clientWidth === width && shell.clientHeight === height;
       }, viewport);
       await dismissNotifications(phone);

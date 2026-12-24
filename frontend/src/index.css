@@ -356,6 +356,9 @@
     transform: scale(1);
   }
 }
+.btm-pane-bloom {
+  animation: btm-bloom 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
 /* Inactive panes: text fades by --btm-inactive-fade, and the background shifts
    toward it by --btm-inactive-shift, so darker in light mode and lighter in
    dark. Surfaces over a pane are opaque, so a veil does both. */
@@ -642,13 +645,10 @@ dialog::backdrop {
 }
 
 /* The side bar, status bar, and pages: the toolbar-* config, set on :root by
-   useModalBackdrop. Astryx's SideNav inherits its background otherwise; as
-   a drawer (a dialog, below the breakpoint) it paints its own. */
+   useModalBackdrop. */
 .btm-toolbar-glass {
   -webkit-backdrop-filter: blur(var(--btm-toolbar-blur, 40px)) saturate(var(--btm-toolbar-saturate, 1));
   backdrop-filter: blur(var(--btm-toolbar-blur, 40px)) saturate(var(--btm-toolbar-saturate, 1));
-}
-.btm-toolbar-glass:not(dialog) {
   /* Shifted toward the text as inactive panes are, so the active pane stands out. */
   --btm-frame-shift: 3%;
   /* The result over a plain background, for what must hide what's under it. */
@@ -713,20 +713,6 @@ dialog::backdrop {
   from {
     --btm-nav-fade-end: var(--btm-nav-fade);
   }
-}
-
-/* Below the breakpoint the side nav is a drawer dialog, 320px wide; on
-   phones that left a strip of backdrop beside it. */
-dialog.btm-side-nav {
-  flex-direction: column;
-}
-dialog.btm-side-nav > .astryx-mobile-nav-drawer {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  max-width: none;
-  border-inline-width: 0;
 }
 
 /* Keep both lists in one scroller, in tab order, on landscape phones. */
@@ -809,11 +795,6 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   --focus-outline-offset: calc(-1 * var(--focus-outline-width));
 }
 
-/* Keeps the current window's underline apart from the active pane's top line. */
-[data-location-bar='window'] [data-location-start] .astryx-tab-indicator {
-  translate: 0 -3px;
-}
-
 /* A list clips its rows' sides, so their focus outline is drawn inside them. */
 .astryx-list-item {
   outline-offset: calc(-1 * var(--focus-outline-width));
@@ -825,8 +806,8 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   outline-offset: 0;
 }
 
-/* The pages take keys for the page as a whole, which shows no focus. */
-[data-pages-view]:focus-visible {
+/* The pages and recent windows take keys as a whole, which shows no focus. */
+:is([data-pages-view], [data-recent-windows]):focus-visible {
   outline: none;
 }
 
@@ -893,14 +874,4 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   gap: 8px;
   width: min(100%, 400px);
   min-width: 0;
-}
-.btm-toast-cards > [data-toast-id] {
-  pointer-events: auto;
-}
-.btm-toast-cards [data-btm-toast] {
-  max-height: var(--toast-body);
-  overscroll-behavior: contain;
-}
-.btm-toast-cards [data-btm-toast] > * {
-  flex-shrink: 0;
 }

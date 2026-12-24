@@ -381,7 +381,7 @@ try {
   await page.keyboard.press('"');
   const connecting = page.locator('[data-pane-id] > [role="status"]', { hasText: 'Connecting…' });
   await connecting.waitFor();
-  assert.equal(await connecting.locator('.astryx-spinner').count(), 1);
+  assert.equal(await connecting.locator('[data-spinner]').count(), 1);
   slowPanes = false;
   await connecting.waitFor({ state: 'detached' });
   await settled();
@@ -693,7 +693,8 @@ try {
   await page.keyboard.press('w');
   await recentWindows.waitFor();
   await settled();
-  await page.getByRole('navigation').getByRole('button', { name: 'Key bindings' }).focus();
+  await page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).focus();
+  await page.keyboard.press('Tab');
   // The first Esc dismisses the button's tooltip.
   await page.locator('[role="tooltip"]:popover-open').waitFor();
   await page.keyboard.press('Escape');
@@ -710,6 +711,79 @@ try {
   await terminalFocused();
   await settled();
   console.log('PASS Esc and prefix + w close the recent windows view from the side nav');
+
+  // Tab and the arrows select what they focus, and Enter or Space opens just that.
+  for (const [keys, key, index] of [
+    [['Tab', 'Tab'], 'Enter', 1],
+    [['Tab', 'Tab'], 'Space', 1],
+    [['Tab', 'Tab', 'ArrowLeft'], 'Enter', 0],
+    [['ArrowRight'], 'Enter', 1],
+  ] as const) {
+    await toggle();
+    await recentWindows.waitFor();
+    await settled();
+    await page.waitForFunction(() => document.activeElement?.closest('[data-recent-windows]'));
+    for (const key of keys) await page.keyboard.press(key);
+    const tiles = recentWindows.locator('[data-recent-window]');
+    const current = recentWindows.locator('*:has(> [data-recent-window]):has(> [aria-current="true"])');
+    const wanted = await tiles.nth(index).getAttribute('data-recent-window');
+    assert.equal(await current.locator('[data-recent-window]').getAttribute('data-recent-window'), wanted, keys.join());
+    if (keys[0] === 'Tab') assert(await current.locator('> button').evaluate((el) => el === document.activeElement));
+    await page.evaluate(() => {
+      const send = WebSocket.prototype.send;
+      const sent: string[] = ((window as any).switches = []);
+      WebSocket.prototype.send = function (data) {
+        if (typeof data === 'string' && data.includes('"switch_window"')) sent.push(data);
+        send.call(this, data);
+      };
+      (window as any).restoreSend = () => (WebSocket.prototype.send = send);
+    });
+    await page.keyboard.press(key);
+    await recentWindows.waitFor({ state: 'detached' });
+    await page.waitForFunction(async (id) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore.getState().allSessions.some((s: any) => s.windows[s.active_window]?.id === id);
+    }, wanted);
+    const switches = await page.evaluate(() => {
+      (window as any).restoreSend();
+      return (window as any).switches as string[];
+    });
+    assert.equal(switches.length, 1, `${key} after ${keys}: ${switches}`);
+    await settled();
+  }
+  console.log('PASS Tab, arrows, Enter and Space agree on one recent window');
+
+  // Closing the focused window passes the focus on, so the keys still work.
+  const extra = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const { allSessions } = useStore.getState();
+    return { session: allSessions[0].id, windows: allSessions.flatMap((s: any) => s.windows.map((w: any) => w.id)) };
+  });
+  await command(page, { type: 'create_window', session_id: extra.session });
+  await toggle();
+  await recentWindows.waitFor();
+  await settled();
+  const added = await page.evaluate(async (before) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const windows = useStore.getState().allSessions.flatMap((s: any) => s.windows);
+    return windows.find((w: any) => !before.includes(w.id));
+  }, extra.windows);
+  const addedTile = recentWindows.locator(`*:has(> [data-recent-window="${added.id}"]) > button`);
+  await addedTile.focus();
+  await command(page, { type: 'kill_window', window_id: added.id });
+  await addedTile.waitFor({ state: 'detached' });
+  const focusedTile = recentWindows.locator('*:has(> [data-recent-window]) > button:focus');
+  await focusedTile.waitFor();
+  await page.keyboard.press('1');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(
+    () => document.querySelectorAll('[data-recent-window]')[1]?.parentElement?.querySelector(':scope > button:focus'),
+  );
+  await page.keyboard.press('Escape');
+  await recentWindows.waitFor({ state: 'detached' });
+  await terminalFocused();
+  await settled();
+  console.log('PASS a recent window that closes passes its focus on');
 
   // The file browser closes as the recent windows view opens; its modal would make the recent windows view inert.
   await page.keyboard.press('Control+a');
@@ -763,7 +837,7 @@ try {
     page.evaluate((index) => {
       const preview = document.querySelectorAll('[data-recent-windows] [data-recent-window]')[index]!;
       const label = preview.previousElementSibling!;
-      const area = preview.closest('.astryx-layout-content')!.getBoundingClientRect();
+      const area = preview.closest('[data-recent-scroller]')!.getBoundingClientRect();
       return [label, preview].every((element) => {
         const rect = element.getBoundingClientRect();
         return rect.height > 0 && rect.top >= area.top - 1 && rect.bottom <= area.bottom + 1;
@@ -809,10 +883,10 @@ try {
   const tiles = () =>
     page.evaluate(() => {
       const cards = [...document.querySelectorAll('[data-recent-windows] [data-recent-window]')];
-      const inputs = [...document.querySelectorAll('[data-recent-windows] input')];
+      const buttons = [...document.querySelectorAll('[data-recent-windows] button[aria-label*="›"]')];
       return {
         ids: cards.map((card) => card.getAttribute('data-recent-window')!),
-        selected: inputs.findIndex((input) => (input as HTMLInputElement).checked),
+        selected: buttons.findIndex((button) => button.hasAttribute('aria-current')),
       };
     });
   const closeWindow = async (id: string) => {
@@ -888,7 +962,7 @@ try {
 
   // A change after the selection should leave a manual scroll alone.
   const manual = await pickWith('3');
-  const scroller = recentWindows.locator('.astryx-layout-content');
+  const scroller = recentWindows.locator('[data-recent-scroller]');
   await scroller.evaluate((el) => (el.scrollTop = 0));
   assert.equal(await inView(2), false);
   await closeWindow(manual.ids[3]!);
@@ -944,14 +1018,14 @@ try {
     await settled();
     const header = recentWindows.locator(`*:has(+ [data-recent-window="${windowId}"])`);
     assert.equal(await header.locator('kbd').textContent(), '1');
-    assert.equal(await header.locator('.btm-mono').textContent(), `${sessionName}:${windowName}`);
-    const cuts = await header.locator('.btm-mono').evaluate((label) =>
+    assert.equal(await header.locator('> :last-child').textContent(), `${sessionName}:${windowName}`);
+    const cuts = await header.locator('> :last-child').evaluate((label) =>
       [label.firstElementChild!, label.lastElementChild!].map((name) => name.scrollWidth > name.clientWidth),
     );
     assert.deepEqual(cuts, [sessionCut, windowCut], `${sessionName}:${windowName}`);
     assert(await header.evaluate((el) => {
       const key = el.querySelector('kbd')!.getBoundingClientRect();
-      const label = el.querySelector('.btm-mono')!;
+      const label = el.lastElementChild!;
       const window = label.lastElementChild!.getBoundingClientRect();
       return key.right < label.getBoundingClientRect().left && window.width > 10 &&
         window.right <= el.getBoundingClientRect().right + 1;

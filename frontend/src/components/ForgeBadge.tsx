@@ -1,11 +1,4 @@
-import type { ComponentProps, ReactNode, SVGProps } from 'react';
-import { LinkProvider } from '@astryxdesign/core/Link';
-import { Token, type TokenProps } from '@astryxdesign/core/Token';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { Icon, type IconType } from '@astryxdesign/core/Icon';
-import { HStack } from '@astryxdesign/core/HStack';
-import { VStack } from '@astryxdesign/core/VStack';
-import { Text } from '@astryxdesign/core/Text';
+import type { ReactNode, SVGProps } from 'react';
 import {
   Check,
   CircleDashed,
@@ -17,6 +10,11 @@ import {
   X,
 } from 'lucide-react';
 import type { Checks, Forge, ForgeStatus, PrState, Review } from '../generated/protocol';
+import { changeRef, FORGES } from '../lib/forges';
+import { Token, type TokenProps } from '../ui/Token';
+import { Tooltip } from '../ui/Tooltip';
+import { Text } from '../ui/Text';
+import type { IconType } from './AgentIcon';
 
 // The GitHub mark (github.com/logos), a trademark of GitHub; identifies the service.
 function GithubGlyph(props: SVGProps<SVGSVGElement>) {
@@ -48,18 +46,7 @@ function GiteaGlyph(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-/** Each forge's mark and its words for a pull request and checks. */
-export const FORGES: Record<Forge, { name: string; glyph: IconType; change: string; prefix: string; checks: string }> =
-  {
-    github: { name: 'GitHub', glyph: GithubGlyph, change: 'pull request', prefix: '#', checks: 'checks' },
-    gitlab: { name: 'GitLab', glyph: GitlabGlyph, change: 'merge request', prefix: '!', checks: 'jobs' },
-    gitea: { name: 'Gitea', glyph: GiteaGlyph, change: 'pull request', prefix: '#', checks: 'checks' },
-  };
-
-/** `#12`, or `!12` for a GitLab merge request. */
-export function changeRef(forge: Forge, number: number): string {
-  return `${FORGES[forge].prefix}${number}`;
-}
+const GLYPHS: Record<Forge, IconType> = { github: GithubGlyph, gitlab: GitlabGlyph, gitea: GiteaGlyph };
 
 const PR_ICONS: Record<PrState, IconType> = {
   open: GitPullRequest,
@@ -119,93 +106,71 @@ export function forgeLabel(status: ForgeStatus): string | null {
 }
 
 function ChecksMark({ checks }: { checks: Checks }) {
-  const [icon, count]: [IconType, number] =
+  const [Icon, count]: [IconType, number] =
     checks.state === 'failure'
       ? [X, checks.failed]
       : checks.state === 'pending'
         ? [CircleDashed, checks.pending]
         : [Check, 0];
   return (
-    <HStack gap={0.5} vAlign="center">
-      <Icon icon={icon} size="xsm" />
-      {count > 0 && (
-        <Text type="inherit" color="inherit" hasTabularNumbers>
-          {count}
-        </Text>
-      )}
-    </HStack>
+    <span className="flex shrink-0 items-center gap-0.5">
+      <Icon aria-hidden />
+      {count > 0 && count}
+    </span>
   );
 }
 
-/** A line in the tooltip, which sets the text color. */
-function Line({ children, isTitle = false }: { children: ReactNode; isTitle?: boolean }) {
+function Details({ status: { pr, checks, forge, branch } }: { status: ForgeStatus }) {
+  const lines: ReactNode[] = pr
+    ? [
+        <Text variant="inherit" weight="semibold">
+          {changeRef(forge, pr.number)} {pr.title}
+        </Text>,
+        [PR_STATES[pr.state], pr.review && REVIEWS[pr.review]].filter(Boolean).join(' · '),
+      ]
+    : [`No ${FORGES[forge].change} for ${branch}`];
+  if (checks) lines.push(checksSummary(checks, forge));
+  if (checks?.failed) lines.push(`Failed: ${names(checks.failed_names, checks.failed)}`);
+  if (checks?.pending) lines.push(`Pending: ${names(checks.pending_names, checks.pending)}`);
   return (
-    <Text type="inherit" color="inherit" display="block" weight={isTitle ? 'semibold' : undefined}>
-      {children}
-    </Text>
+    <span className="flex flex-col gap-1">
+      {lines.map((line, i) => (
+        <span key={i}>{line}</span>
+      ))}
+    </span>
   );
-}
-
-function details(status: ForgeStatus): ReactNode {
-  const { pr, checks, forge } = status;
-  return (
-    <VStack gap={1}>
-      {pr ? (
-        <>
-          <Line isTitle>
-            {changeRef(forge, pr.number)} {pr.title}
-          </Line>
-          <Line>{[PR_STATES[pr.state], pr.review && REVIEWS[pr.review]].filter(Boolean).join(' · ')}</Line>
-        </>
-      ) : (
-        <Line>
-          No {FORGES[forge].change} for {status.branch}
-        </Line>
-      )}
-      {checks && <Line>{checksSummary(checks, forge)}</Line>}
-      {checks && checks.failed > 0 && <Line>Failed: {names(checks.failed_names, checks.failed)}</Line>}
-      {checks && checks.pending > 0 && <Line>Pending: {names(checks.pending_names, checks.pending)}</Line>}
-    </VStack>
-  );
-}
-
-/** Token has no `target`; the desktop app opens new windows in the default browser. */
-function NewTabLink(props: ComponentProps<'a'>) {
-  return <a {...props} target="_blank" rel="noopener noreferrer" />;
 }
 
 /** A pane branch on a forge, with its pull request and CI status; links to it. */
-export function ForgeBadge({ status, size = 'md' }: { status: ForgeStatus; size?: TokenProps['size'] }) {
-  const icon = status.pr ? PR_ICONS[status.pr.state] : GitBranch;
+export function ForgeBadge({ status }: { status: ForgeStatus }) {
+  const Icon = status.pr ? PR_ICONS[status.pr.state] : GitBranch;
   const label = forgeLabel(status);
-  const forge = FORGES[status.forge];
-  // The link is the tooltip's first child, so focus shows it and describes the link.
+  const Glyph = GLYPHS[status.forge];
   return (
-    <LinkProvider component={NewTabLink}>
-      <Tooltip content={details(status)}>
-        <Token
-          size={size}
-          color={color(status)}
-          icon={
-            <HStack gap={0.5} vAlign="center">
-              <Icon icon={forge.glyph} size="xsm" label={forge.name} />
-              <Icon icon={icon} size="xsm" />
-            </HStack>
-          }
-          label={label ?? `Branch ${status.branch}`}
-          isLabelHidden={!label}
-          description={[
-            status.pr && PR_STATES[status.pr.state],
-            status.checks && checksSummary(status.checks, status.forge),
-          ]
-            .filter(Boolean)
-            .join(', ')}
-          endContent={status.checks && <ChecksMark checks={status.checks} />}
-          href={status.url}
-          className="pointer-events-auto"
-          onMouseDown={(e) => e.preventDefault()}
-        />
-      </Tooltip>
-    </LinkProvider>
+    <Tooltip content={<Details status={status} />}>
+      <Token
+        color={color(status)}
+        icon={
+          <span className="flex shrink-0 items-center gap-0.5">
+            <Glyph role="img" aria-label={FORGES[status.forge].name} />
+            <Icon aria-hidden />
+          </span>
+        }
+        hideLabel={!label}
+        aria-description={[
+          status.pr && PR_STATES[status.pr.state],
+          status.checks && checksSummary(status.checks, status.forge),
+        ]
+          .filter(Boolean)
+          .join(', ')}
+        meta={status.checks && <ChecksMark checks={status.checks} />}
+        // The desktop app opens it in the default browser.
+        href={status.url}
+        className="pointer-events-auto"
+        onMouseDown={(e) => e.preventDefault()}
+      >
+        {label ?? `Branch ${status.branch}`}
+      </Token>
+    </Tooltip>
   );
 }

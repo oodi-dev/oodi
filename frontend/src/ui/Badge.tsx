@@ -63,3 +63,33 @@ export function BadgeLink({ variant, className, children, ...props }: BadgeLinkP
     </RouterLink>
   );
 }
+
+export interface CornerCountProps extends Omit<ComponentProps<'span'>, 'children'> {
+  /** Without one, only the icon. */
+  count: number;
+  /** The icon. */
+  children: ReactNode;
+}
+
+/** What needs the user, on an icon's corner where a `Badge` has no room beside it. Its control's name says the count. */
+export function CornerCount({ count, children, className, ...props }: CornerCountProps) {
+  return (
+    <span className="relative inline-flex">
+      {children}
+      {count > 0 && (
+        <span
+          {...props}
+          aria-hidden
+          className={cn(
+            // The ring parts it from the icon.
+            'pointer-events-none absolute -end-1.75 -top-1.75 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-warning px-0.75 ' +
+              'text-xs leading-none font-semibold text-on-warning tabular-nums ring-1 ring-body forced-colors:outline',
+            className,
+          )}
+        >
+          {count}
+        </span>
+      )}
+    </span>
+  );
+}

@@ -24,7 +24,7 @@ import { ForgeBadge } from './ForgeBadge';
 import { AGENT_SHAPE, AGENT_GROUP_LABELS, formatSince, groupAgents, summarizeAgents } from '../lib/agentGroups';
 import { formatCost, formatTokens, recentUsage } from '../lib/agentUsage';
 import { MirrorPane } from './MirrorPane';
-import { KeyHint } from './KeyHint';
+import { KeyHint } from '../ui/KeyHint';
 import { usePressHint } from '../hooks/usePressHint';
 import { chromePalette } from '../lib/chrome-colors';
 import { AgentUsageView } from './AgentUsageView';
@@ -1502,7 +1502,7 @@ function MemberPages({ route, send, request }: Props) {
                   )}
                   {!compact &&
                     (status ? (
-                      <ForgeBadge status={status} size="sm" />
+                      <ForgeBadge status={status} />
                     ) : (
                       entry.git?.branch && (
                         <Text variant="supporting" lines={1} mono className="max-w-1/3">

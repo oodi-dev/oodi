@@ -192,7 +192,7 @@ try {
     assert.deepEqual(actions.slice(before), []);
     assert.equal(await list.innerText(), 'No files match “alpq”.');
     await expectCentered(list.getByText('No files match “alpq”.'));
-    assert.equal(await page.locator('[data-launch-status]:not(:empty), .astryx-toast').count(), 0);
+    assert.equal(await page.locator('[data-launch-status]:not(:empty), [data-toast-id]').count(), 0);
     await page.keyboard.press('Escape');
   });
 

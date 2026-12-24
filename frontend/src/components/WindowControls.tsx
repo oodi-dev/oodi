@@ -1,11 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { TabList, Tab } from '@astryxdesign/core/TabList';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
-import { Activity, Cast, Ellipsis, FolderOpen, GitBranch, Globe } from 'lucide-react';
-import { dotVariant } from '../lib/notifications';
+import { Activity, Cast, Ellipsis, FolderOpen, GitBranch, Globe, MessagesSquare } from 'lucide-react';
+import { levelShape } from '../lib/notifications';
 import { paneEditor, paneSurface, useStore, type FileBrowserMode } from '../state/store';
 import { sortWindows, WINDOW_MRU_EVENT } from '../state/windowMru';
 import { getAnimations, getWindowSort } from '../state/configDefaults';
@@ -17,12 +13,17 @@ import type { SessionSnapshot } from '../generated/protocol';
 import { editorButton } from './EditorIcon';
 import { runAction } from '../hooks/useKeybindings';
 import { EditorMenu } from './EditorMenu';
-import { ChatMenu, chatMenuItems, useChatMenuState } from './ChatMenu';
+import { ChatMenu, useChatMenuState } from './ChatMenu';
+import { AGENTS } from './AgentIcon';
+import { cliLabel } from '../lib/agents';
 import { newChat } from '../lib/chat/agents';
 import type { AgentCli } from '../generated/protocol';
 import type { AgentState } from '../state/types';
 import { AGENT_SHAPE } from '../lib/agentGroups';
-import { shapeDot } from '../lib/stateShapes';
+import { IconButton } from '../ui/Button';
+import { Menu, MenuGroup, MenuItem } from '../ui/Menu';
+import { StateDot, type DotShape } from '../ui/StateDot';
+import { StripTab, TabStrip } from '../ui/TabStrip';
 
 /** A window shows its most urgent agent; a result to read outranks one that resumes by itself. */
 const AGENT_ORDER: readonly AgentState[] = ['blocked', 'working', 'done', 'waiting', 'idle', 'unknown'];
@@ -45,11 +46,14 @@ export function WindowTabs({
   session,
   send,
   className,
+  raised,
   maxWidth,
 }: {
   session: SessionSnapshot;
   send: (message: ClientMessage) => void;
   className?: string;
+  /** Keeps the current window's line apart from the active pane's below. */
+  raised?: boolean;
   /** Narrower, the tabs scroll. */
   maxWidth?: number;
 }) {
@@ -65,8 +69,9 @@ export function WindowTabs({
   const animations = getAnimations(config);
   const activeWindow = session.windows[session.active_window];
   return (
-    <TabList
-      value={activeWindow?.id ?? ''}
+    <TabStrip
+      label="Windows"
+      value={activeWindow?.id ?? null}
       onChange={(id) => {
         const index = session.windows.findIndex((item) => item.id === id);
         if (index < 0) return;
@@ -76,21 +81,9 @@ export function WindowTabs({
         send({ type: 'switch_window', session_id: session.id, index });
         navigate(`/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(session.windows[index].name)}`);
       }}
-      size="sm"
-      // A named group, not a nav landmark: it sits in the Location landmark or the status bar's toolbar.
-      role="group"
-      aria-label="Windows"
-      onBlur={(event) => {
-        // Leaving the strip without picking the focused tab should reveal the selection again.
-        if (maxWidth == null || event.currentTarget.contains(event.relatedTarget)) return;
-        event.currentTarget.querySelector('[aria-current="true"]')?.scrollIntoView({
-          inline: 'start',
-          block: 'nearest',
-          behavior: 'instant',
-        });
-      }}
+      raised={raised}
+      maxWidth={maxWidth}
       className={className}
-      style={maxWidth != null ? { maxWidth } : undefined}
     >
       {sortWindows(session.windows, getWindowSort(config)).map(({ win }, displayIndex) => {
         const notification = win.panes
@@ -109,31 +102,31 @@ export function WindowTabs({
         const blocked = !urgent && agent?.agent_status.state === 'blocked';
         const state = agent?.agent_status.state;
         // Alerts keep their level; otherwise the agent's state shape.
-        const shape = blocked
+        const shape: DotShape | null = blocked
           ? 'attention'
-          : !notification && (state === 'working' || state === 'waiting' || state === 'done')
-            ? AGENT_SHAPE[state]
-            : null;
+          : notification
+            ? levelShape(notification.level, notification.neutral, true)
+            : state === 'working' || state === 'waiting' || state === 'done'
+              ? AGENT_SHAPE[state]
+              : null;
         return (
-          <Tab
+          <StripTab
             key={win.id}
             value={win.id}
             label={`${displayIndex} · ${win.name}${win.zoomed_pane ? ' ⛶' : ''}`}
-            endContent={
-              shape || notification ? (
-                <StatusDot
+            end={
+              shape && (
+                <StateDot
+                  shape={shape}
                   label={blocked ? 'Agent blocked' : (notification?.body ?? `Agent ${state}`)}
-                  {...(shape
-                    ? shapeDot(shape)
-                    : { variant: dotVariant(notification!.level, notification!.neutral, true) })}
-                  isPulsing={animations && (urgent || blocked)}
+                  pulse={animations && (urgent || blocked)}
                 />
-              ) : undefined
+              )
             }
           />
         );
       })}
-    </TabList>
+    </TabStrip>
   );
 }
 
@@ -195,42 +188,62 @@ export function WindowTools({
       newChat(session.id, agent);
     },
   };
+  const keyOverlayLabel = keyOverlay ? 'Hide pressed keys' : 'Show pressed keys';
   if (compact)
     return (
-      // Phones: one menu, so the window tabs keep their room.
-      <DropdownMenu
-        placement="above"
-        alignment="end"
-        presentation="adaptive"
-        hasChevron={false}
-        renderTrigger={(props) => <IconButton label="Tools" variant="ghost" size="sm" icon={<Ellipsis />} {...props} />}
-        items={[
-          ...(shownEditor
-            ? [{ label: hideLabel(shownEditor), icon: editorButton(shownEditor).icon, onClick: hideEditor }]
-            : []),
-          ...(shownEditor === editor
-            ? []
-            : [{ label: editorLabel.label, icon: editorLabel.icon, onClick: toggleEditor }]),
-          ...(config?.browser ? [{ label: browserLabel, icon: <Globe />, onClick: toggleBrowser }] : []),
-          ...chatMenuItems(chat, true),
-          { label: 'File browser', icon: <FolderOpen />, onClick: () => openFiles('files') },
-          { label: 'Git mode', icon: <GitBranch />, onClick: () => openFiles('git') },
-          { label: 'Process viewer', icon: <Activity />, onClick: () => openFiles('process') },
-          {
-            label: keyOverlay ? 'Hide pressed keys' : 'Show pressed keys',
-            icon: <Cast />,
-            onClick: () => state().setKeyOverlay(!keyOverlay),
-          },
-        ]}
-      />
+      // One menu, so the window tabs keep their room.
+      <Menu label="Tools" side="top" align="end" trigger={<IconButton label="Tools" size="sm" icon={<Ellipsis />} />}>
+        {shownEditor && (
+          <MenuItem icon={editorButton(shownEditor).icon} onClick={hideEditor}>
+            {hideLabel(shownEditor)}
+          </MenuItem>
+        )}
+        {shownEditor !== editor && (
+          <MenuItem icon={editorLabel.icon} onClick={toggleEditor}>
+            {editorLabel.label}
+          </MenuItem>
+        )}
+        {config?.browser && (
+          <MenuItem icon={<Globe />} onClick={toggleBrowser}>
+            {browserLabel}
+          </MenuItem>
+        )}
+        {chat.hasChat && (
+          <MenuItem icon={<MessagesSquare />} onClick={chat.onToggle}>
+            {chat.shown ? 'Hide chat' : 'Show chat'}
+          </MenuItem>
+        )}
+        {chat.agents.length > 0 && (
+          <MenuGroup label="New chat">
+            {chat.agents.map((agent) => {
+              const Logo = AGENTS.get(agent)?.logo;
+              return (
+                <MenuItem key={agent} icon={Logo && <Logo />} onClick={() => chat.onNew(agent)}>
+                  {cliLabel(agent)}
+                </MenuItem>
+              );
+            })}
+          </MenuGroup>
+        )}
+        <MenuItem icon={<FolderOpen />} onClick={() => openFiles('files')}>
+          File browser
+        </MenuItem>
+        <MenuItem icon={<GitBranch />} onClick={() => openFiles('git')}>
+          Git mode
+        </MenuItem>
+        <MenuItem icon={<Activity />} onClick={() => openFiles('process')}>
+          Process viewer
+        </MenuItem>
+        <MenuItem icon={<Cast />} onClick={() => state().setKeyOverlay(!keyOverlay)}>
+          {keyOverlayLabel}
+        </MenuItem>
+      </Menu>
     );
   return (
     <>
       {editor === 'pane' || editor === 'native' ? (
         <IconButton
           label={shownEditor ? hideLabel(shownEditor) : editorLabel.label}
-          tooltip={shownEditor ? hideLabel(shownEditor) : editorLabel.label}
-          variant={shownEditor ? 'secondary' : 'ghost'}
           size="sm"
           icon={shownEditor ? editorButton(shownEditor).icon : editorLabel.icon}
           aria-pressed={shownEditor !== null}
@@ -251,8 +264,6 @@ export function WindowTools({
       {config?.browser && (
         <IconButton
           label={browserLabel}
-          tooltip={browserLabel}
-          variant={browserShown ? 'secondary' : 'ghost'}
           size="sm"
           icon={<Globe />}
           aria-pressed={browserShown}
@@ -260,34 +271,12 @@ export function WindowTools({
         />
       )}
       {(chat.hasChat || chat.agents.length > 0) && <ChatMenu {...chat} />}
+      <IconButton label="File browser" size="sm" icon={<FolderOpen />} onClick={() => openFiles('files')} />
+      <IconButton label="Git mode" size="sm" icon={<GitBranch />} onClick={() => openFiles('git')} />
+      <IconButton label="Process viewer" size="sm" icon={<Activity />} onClick={() => openFiles('process')} />
       <IconButton
-        label="File browser"
-        tooltip="File browser"
-        variant="ghost"
-        size="sm"
-        icon={<FolderOpen />}
-        onClick={() => openFiles('files')}
-      />
-      <IconButton
-        label="Git mode"
-        tooltip="Git mode"
-        variant="ghost"
-        size="sm"
-        icon={<GitBranch />}
-        onClick={() => openFiles('git')}
-      />
-      <IconButton
-        label="Process viewer"
-        tooltip="Process viewer"
-        variant="ghost"
-        size="sm"
-        icon={<Activity />}
-        onClick={() => openFiles('process')}
-      />
-      <IconButton
-        label={keyOverlay ? 'Hide pressed keys' : 'Show pressed keys'}
-        tooltip={keyOverlay ? 'Hide pressed keys' : 'Show pressed keys'}
-        variant={keyOverlay ? 'secondary' : 'ghost'}
+        label={keyOverlayLabel}
+        aria-pressed={keyOverlay}
         size="sm"
         icon={<Cast />}
         onClick={() => state().setKeyOverlay(!keyOverlay)}

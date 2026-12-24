@@ -9,7 +9,7 @@ export async function expectStack(page: Page, cards: number, at: string) {
     const host = document.querySelector<HTMLElement>('.btm-toasts')!;
     const area = document.querySelector('[data-toast-area]')!.getBoundingClientRect();
     const bar = document.querySelector('[data-location-bar]')?.getBoundingClientRect();
-    const cards = [...host.querySelectorAll('.astryx-toast')].map((el) => el.getBoundingClientRect().toJSON() as DOMRect);
+    const cards = [...host.querySelectorAll('[data-toast-id]')].map((el) => el.getBoundingClientRect().toJSON() as DOMRect);
     const buttons = [...host.querySelectorAll('[data-toast-controls] button')].map(
       (el) => el.getBoundingClientRect().toJSON() as DOMRect,
     );

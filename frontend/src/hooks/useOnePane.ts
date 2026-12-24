@@ -1,6 +1,6 @@
-import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { NARROW_QUERY, PHONE_QUERY } from '../lib/touch';
 import type { WindowState } from '../state/types';
+import { useMediaQuery } from '../ui/useMediaQuery';
 
 /** Whether only the active pane shows, as on narrow screens and phones. */
 export function useOnePane(): boolean {

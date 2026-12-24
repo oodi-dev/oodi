@@ -150,7 +150,7 @@ try {
     await poll(async () => !(await state()).overrides);
     assert(await reset.isDisabled());
     assert.equal(resets, 1);
-    await page.locator('.astryx-toast').filter({ hasText: 'Temporary settings cleared' }).waitFor();
+    await page.locator('[data-toast-id]').filter({ hasText: 'Temporary settings cleared' }).waitFor();
     await view('General');
     assert.equal(await dialog.getByLabel('Prefix key', { exact: true }).inputValue(), 'C-x');
     await page.keyboard.press('Escape');
@@ -258,7 +258,7 @@ try {
       const { useStore } = await import('/src/state/store.tsx' as string);
       useStore.getState().showToast('Newer update', 'attention', { id: 'task', persistent: true });
     });
-    const replacement = page.locator('.astryx-toast').filter({ hasText: 'Newer update' });
+    const replacement = page.locator('[data-toast-id]').filter({ hasText: 'Newer update' });
     await replacement.waitFor();
     await alert.getByRole('button', { name: 'Discard changes' }).click();
     await page.waitForURL(/\/tasks\/1$/);

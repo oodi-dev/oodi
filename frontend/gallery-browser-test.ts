@@ -442,6 +442,31 @@ try {
     await page.mouse.move(0, 0);
     await full.waitFor({ state: 'detached' });
   });
+  /** Keys pressed before the next frame. Returns what then has the focus. */
+  const pressQuickly = (keys: (string | KeyboardEventInit)[]) =>
+    body.evaluate(async (body, keys) => {
+      const view = body.ownerDocument.defaultView!;
+      const { requestAnimationFrame } = view;
+      const held: FrameRequestCallback[] = [];
+      view.requestAnimationFrame = (callback) => -held.push(callback);
+      for (const init of keys.map((key) => (typeof key === 'string' ? { key } : key))) {
+        const { key } = init;
+        const target = body.ownerDocument.activeElement as HTMLElement;
+        const goesOn = target.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }));
+        // As the browser does for a real one, but not with one that ends a conversion.
+        if (goesOn && typeof init.isComposing !== 'boolean' && !init.keyCode && key === 'Enter' && target.matches('button')) target.click();
+        // React renders in between, as it does between real keys.
+        await new Promise((done) => {
+          const { port1, port2 } = new MessageChannel();
+          port1.onmessage = done;
+          port2.postMessage(null);
+        });
+      }
+      const last = body.ownerDocument.activeElement?.textContent;
+      view.requestAnimationFrame = requestAnimationFrame;
+      for (const callback of held) requestAnimationFrame(callback);
+      return last;
+    }, keys);
   await step('menus: arrow keys, choices, and disabled items', async () => {
     await show('Menu');
     const status = main.getByRole('status').first();
@@ -465,6 +490,10 @@ try {
     await page.keyboard.press('Enter');
     await actions.waitFor({ state: 'detached' });
     assert.equal(await status.innerText(), 'Delete');
+    // Escape gives the focus back at once.
+    await focused((await open('Long menu')).getByRole('menuitem', { name: 'Item 1', exact: true }));
+    assert.equal(await pressQuickly(['Escape']), 'Long menu');
+    await body.getByRole('menu').waitFor({ state: 'detached' });
     const view = await open('View');
     await checkNames(body, 'a menu');
     await checkContrast(view, 'a menu with groups');
@@ -518,6 +547,17 @@ try {
     await page.keyboard.press('Enter');
     await list.waitFor({ state: 'hidden' });
     assert.match(await branch.innerText(), /design-system/);
+    // Typed ahead, before the list has the keyboard. An Enter that ends a conversion picks nothing.
+    for (const sign of [{ isComposing: true }, { keyCode: 229 }]) {
+      assert.match((await pressQuickly(['Enter', 'm', { key: 'Enter', ...sign }]))!, /design-system/, 'on the trigger');
+      await focused(list.getByRole('option', { name: 'main' }));
+      assert.match(await branch.innerText(), /design-system/);
+      await page.keyboard.press('Escape');
+      await list.waitFor({ state: 'hidden' });
+    }
+    await pressQuickly(['Enter', 'm', 'Enter']);
+    await list.waitFor({ state: 'hidden' });
+    assert.match(await branch.innerText(), /main/);
     const repository = field('Repository');
     await repository.click();
     const search = body.getByRole('searchbox', { name: 'Find a repository' });

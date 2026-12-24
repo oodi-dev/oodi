@@ -45,9 +45,17 @@ export function Tooltip({
 }: TooltipProps) {
   const id = useId();
   const empty = (content == null || content === '' || content === false) && !shortcut;
-  const popup = usePopup<HTMLElement>({ inactive: empty, onOpenChange });
   /** Whether it was open before the press, which closes it. */
   const wasOpen = useRef(false);
+  /** Whether a tap opens it, until it closes or a real mouse comes. */
+  const touched = useRef(false);
+  const popup = usePopup<HTMLElement>({
+    inactive: empty,
+    onOpenChange: (open) => {
+      if (!open) touched.current = false;
+      onOpenChange?.(open);
+    },
+  });
   const ignoreHover = useRef(false);
   const actions = useRef<Base.Root.Actions>(null);
   const text = isLabel ? '' : typeof content === 'string' ? content : undefined;
@@ -58,6 +66,8 @@ export function Tooltip({
       actionsRef={onPress ? actions : undefined}
       disableHoverablePopup={passThrough}
       onOpenChange={(open, details) => {
+        // After a tap, browsers still move an emulated mouse, also off the element.
+        if (!open && touched.current && details.reason === 'trigger-hover') return details.cancel();
         // A pending hover can finish during the close, or restart on a small movement.
         if (onPress && open && details.reason === 'trigger-hover' && ignoreHover.current) return details.cancel();
         // Not when a closing menu or dialog gives focus back: Escape would then close this first.
@@ -73,6 +83,9 @@ export function Tooltip({
         closeOnClick={!onPress}
         render={children}
         {...(onPress && {
+          onPointerEnter: (event) => {
+            if (event.pointerType !== 'touch') touched.current = false;
+          },
           onMouseEnter: (event) => {
             // Space or the mouse button may still be down on entry.
             ignoreHover.current = event.currentTarget.matches(':active');
@@ -90,6 +103,7 @@ export function Tooltip({
           onPointerDown: (event) => {
             if (event.button !== 0) return;
             ignoreHover.current = true;
+            touched.current = event.pointerType === 'touch';
             wasOpen.current = popup.open;
           },
           onMouseDown: (event) => {

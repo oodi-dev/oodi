@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- The navigation, account menu, location bar, status bar, pane title bars, and
+  notifications match the rest. On tablets and phones the navigation's rows are
+  44px tall, and so are the bars at a tablet's top and bottom
+  ([#670](https://github.com/oodi-dev/oodi/pull/670)).
 - Chat messages and task reports use oodi’s Markdown and code styles.
   Pending tool calls show a still clock, and file links in a call open the
   editor directly from the keyboard
@@ -52,6 +56,18 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- The key bar on tablets no longer scrolls up and down
+  ([#670](https://github.com/oodi-dev/oodi/pull/670)).
+- The navigation drawer doesn't open again by itself after the window was wide
+  ([#670](https://github.com/oodi-dev/oodi/pull/670)).
+- In Recent windows, Tab reaches the windows, and Enter opens the one that has the focus
+  ([#670](https://github.com/oodi-dev/oodi/pull/670)).
+- Typing a name in a selector and pressing Enter right after opening it chooses
+  the match. Enter could close the list and keep the old choice
+  ([#670](https://github.com/oodi-dev/oodi/pull/670)).
+- Keys pressed right after closing a menu or a selector go to the control that
+  opened it instead of getting lost
+  ([#670](https://github.com/oodi-dev/oodi/pull/670)).
 - The browser's page gets the keyboard when it answers right as the browser opens
   or retries. The address bar could keep it
   ([#666](https://github.com/oodi-dev/oodi/pull/666)).

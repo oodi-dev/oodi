@@ -6,7 +6,6 @@ import type {
   AttentionReason,
   ChecksRound,
   Dependency,
-  Forge,
   MergeMode,
   PaneSnapshot,
   Permissions,
@@ -24,10 +23,9 @@ import type {
   Workspace,
 } from '../generated/protocol';
 import { cliLabel } from './agents';
+import { FORGES } from './forges';
 import { formatCost, formatTokens } from './agentUsage';
-import type { StateShape } from './stateShapes';
-
-const FORGE_NAMES: Record<Forge, string> = { github: 'GitHub', gitlab: 'GitLab', gitea: 'Gitea' };
+import type { StateShape } from '../ui/StateDot';
 
 export type TaskGroup =
   | 'attention'
@@ -720,7 +718,7 @@ export function mergeSummary(task: Task): string {
   if (task.pr?.status === 'merged')
     return task.phase === 'done' || task.phase === 'canceled' ? 'Merged' : 'Merged · cleaning up';
   if (task.pr?.conflicts) return 'After conflicts are resolved';
-  if (mergeRequested(task)) return `Requested · ${FORGE_NAMES[task.pr?.forge ?? 'github']} merges it once it can`;
+  if (mergeRequested(task)) return `Requested · ${FORGES[task.pr?.forge ?? 'github'].name} merges it once it can`;
   const mode = task.outcome.type === 'pull_request' ? task.outcome.merge : 'manual';
   if (task.phase === 'ready' && (mode === 'auto_unchecked' || checksPassed(task))) {
     if (task.pr?.status === 'draft') return 'Waiting for you to mark the pull request ready';

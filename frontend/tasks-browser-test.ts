@@ -562,7 +562,7 @@ try {
   assert(height >= 14 && height <= 16 && width === height, 'a single digit fits in a small circle');
   assert.match(backgroundColor, /^rgb\(/, 'the rail badge has an opaque fill');
   assert.equal(opacity, '1');
-  assert((await railCount.locator('> *').boundingBox())!.width > 0, 'the rail badge shows its count');
+  assert(await railCount.evaluate((badge) => badge.scrollWidth <= badge.clientWidth), 'the rail badge shows its count');
   // It isn't cut off by the nav, and stays within its item, clear of the item above.
   const cut = await railCount.evaluate((badge) => {
     const box = badge.getBoundingClientRect();

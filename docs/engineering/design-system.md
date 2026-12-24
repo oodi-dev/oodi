@@ -152,7 +152,8 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Button`, `IconButton`, `ButtonLink` | Actions, and a link that looks like one: `to` is a page of oodi, `href` another site |
 | `Spinner` | Loading, fetching, and submitting |
 | `Badge`, `BadgeLink` | What the user should notice or act on, category tags, and counts. `BadgeLink` opens what it names, such as a row's epic |
-| `KeyCap` | A key or chord, such as `esc` or `C-p` |
+| `CornerCount` | What needs the user, as a count on the corner of an icon without room for a `Badge` beside it |
+| `KeyCap`, `Cap` | A key or chord, such as `esc` or `C-p`, and a cap with any text, large in the key overlay |
 | `KeyHint` | One or more key caps with a label. With `onPress`, each key also takes taps without moving focus. `expanded` and `controls` are for one that shows more |
 | `ViewerPanel`, `ViewerRow` | A terminal-sized viewer and rows with a keyboard cursor |
 | `ColumnHeader`, `SortButton`, `FoldButton` | Sticky headings and controls in a viewer's tree |
@@ -180,6 +181,11 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `SegmentedControl` | One of two to four options with short labels, all in view |
 | `SectionNav` | Vertical navigation beside a section, or on its own |
 | `Tabs`, `TabList`, `Tab`, `TabPanel` | Views in one place |
+| `AppShell` | The app's window: the navigation beside the page |
+| `SideNav`, `NavSection`, `NavItem` | The app's navigation, as a list, a rail of icons, or a drawer |
+| `Bar`, `TitleBar` | A bar over or under the page, and one over a pane |
+| `TabStrip`, `StripTab` | Places to go to in one row of a bar, such as a session's windows |
+| `Toast` | A notification's card, which a finger or pen can swipe down. `NotificationToasts` places and queues them |
 | `Banner` | A message in the page about what is around it |
 | `Divider` | A line between the parts of a page. Rows have `List divided` |
 | `Card` | A box around things that belong together. With `onClick`, one of several to open or select |
@@ -514,6 +520,18 @@ strings show in full on hover when they are cut off (`CutOff.tsx`). Among small
 targets that wrap, such as a task's chips, `passThrough` lets the pointer go through
 a tooltip to the target it covers (`tooltipProps` on a button).
 
+**Navigation.** In a `SideNav`, `useRail` says whether items show only their
+icons, as for a count that then needs a `CornerCount`. `NavItem`'s `details` are part of its
+name and of the rail's tooltip, so `meta` doesn't need a label. `Tabs` switch
+panels in one place. A `TabStrip` goes to other places and marks where the user is with
+`aria-current`: arrows move the focus and only Enter or Space opens.
+
+**A menu that filters** its items takes `filter`. Its field has the focus from the
+start, Down goes to its `target` and Enter picks that, and Tab moves between both.
+Without a match, Down and Tab go to the first item. A
+`MenuItem` with `to` is a link. A long `MenuRadioGroup` with `scrolls` leaves the
+other items in view.
+
 **Empty states** announce their title and description, politely, when they
 appear or change. One in a hidden page stays silent. `flex-1` centers one in a column.
 Don't add `min-h-0` or a fixed height: in a short window it would cover what is
@@ -614,7 +632,7 @@ triggers take ours through `render`.
 - Astryx also supplies the CSS reset, `data-theme` on the root (Tailwind's
   `dark:` uses it), its syntax colors, and its slow durations. oodi has no
   tokens for the last two: `CodeBlock` uses the hues' text colors.
-- `lib/stateShapes.tsx` and `KeyHint.tsx` draw the state dots and key caps for
-  Astryx. They share the shapes' names and the key parsing with `src/ui/`.
+- The chat, `PhoneDock`, and `PaneMinimap` still use Astryx. For them,
+  `lib/stateShapes.tsx` draws the state dots with the shapes of `src/ui/`.
 - `.btm-focus-ring` in `index.css` draws the outline without an offset, for
   the Timeline's rows.

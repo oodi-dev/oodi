@@ -1,6 +1,4 @@
-import type { ReactNode, RefCallback } from 'react';
-import { useTruncation } from '@astryxdesign/core/Text';
-import { useTooltip } from '@astryxdesign/core/Tooltip';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { RecentWindowName } from './RecentWindowName';
 
 /** A window's name in navigation, in full in a tooltip where it is cut off. */
@@ -13,25 +11,22 @@ export function RecentWindowLabel({
   session: string;
   title: string;
   sharedPrefix?: string;
-  /** The whole link triggers the tooltip, including on keyboard focus. */
-  children: (label: ReactNode, ref: RefCallback<HTMLElement>) => ReactNode;
+  /** The whole link has the tooltip, also on keyboard focus. */
+  children: (label: ReactNode, tooltip: string | undefined) => ReactNode;
 }) {
-  const sessionName = useTruncation({ maxLines: 1 });
-  const windowName = useTruncation({ maxLines: 1 });
-  const ending = useTruncation({ maxLines: 1 });
-  const tooltip = useTooltip({
-    placement: 'end',
-    isEnabled: sessionName.isTruncated || windowName.isTruncated || ending.isTruncated,
-    touchTrigger: 'none',
-  });
-  const refs = { session: sessionName.ref, window: windowName.ref, ending: ending.ref };
-  return (
-    <>
-      {children(
-        <RecentWindowName session={session} title={title} sharedPrefix={sharedPrefix} refs={refs} />,
-        tooltip.ref,
-      )}
-      {tooltip.renderTooltip(title)}
-    </>
+  const name = useRef<HTMLSpanElement>(null);
+  const [isCutOff, setCutOff] = useState(false);
+  useLayoutEffect(() => {
+    // The menu shows it later.
+    if (!name.current) return;
+    const parts = [...name.current.querySelectorAll('[data-recent-part]')];
+    const observer = new ResizeObserver(() => setCutOff(parts.some((part) => part.scrollWidth > part.clientWidth)));
+    observer.observe(name.current);
+    for (const part of parts) observer.observe(part);
+    return () => observer.disconnect();
+  }, [session, title, sharedPrefix]);
+  return children(
+    <RecentWindowName ref={name} session={session} title={title} sharedPrefix={sharedPrefix} />,
+    isCutOff ? title : undefined,
   );
 }

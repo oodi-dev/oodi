@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
 import type { AutomationPause } from '../generated/protocol';
 import { useTeamMe } from '../hooks/useTeamMe';
+import { Banner } from '../ui/Banner';
+import { Button } from '../ui/Button';
 
 async function resume(): Promise<string | null> {
   try {
@@ -26,27 +26,13 @@ export function AutomationPausedBanner({ pause, team }: { pause: AutomationPause
   return (
     <Banner
       status="warning"
-      container="section"
+      edge
       title="Automation is paused"
-      description={
-        <>
-          {`oodi was restored from a backup${backup}. Tasks, merges, planners, and waiting chats do nothing until ` +
-            (mayResume
-              ? 'you resume them. Check the tasks first: they may push and merge at once.'
-              : 'an admin resumes them.')}
-          {error && (
-            <div role="alert" className="break-words">
-              Couldn't resume automation: {error}
-            </div>
-          )}
-        </>
-      }
-      endContent={
-        mayResume && (
+      actions={
+        mayResume ? (
           <Button
-            label="Resume"
             size="sm"
-            isLoading={resuming}
+            loading={resuming}
             onClick={() => {
               setResuming(true);
               void resume().then((error) => {
@@ -54,9 +40,17 @@ export function AutomationPausedBanner({ pause, team }: { pause: AutomationPause
                 setError(error);
               });
             }}
-          />
-        )
+          >
+            Resume
+          </Button>
+        ) : undefined
       }
-    />
+    >
+      {`oodi was restored from a backup${backup}. Tasks, merges, planners, and waiting chats do nothing until ` +
+        (mayResume
+          ? 'you resume them. Check the tasks first: they may push and merge at once.'
+          : 'an admin resumes them.')}
+      {error && <div role="alert">Couldn't resume automation: {error}</div>}
+    </Banner>
   );
 }
