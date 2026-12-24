@@ -18,8 +18,15 @@ const LONG = 'A long diagnostic that wraps onto several lines and scrolls within
 const contents = (page: Page) =>
   page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
+    // Screen-reader announcements are clipped to 1px. Keep visible live regions such as the chat log.
+    const live = ':is([aria-live], [role="status"], [role="alert"], [role="log"]):not([aria-live="off"])';
+    const announcements = [...document.querySelectorAll(live)].filter((region) => {
+      const { width, height } = region.getBoundingClientRect();
+      return width <= 1 && height <= 1 && getComputedStyle(region).overflow === 'hidden';
+    });
     const boxes = [...document.querySelectorAll('body *')]
-      .filter((el) => !el.closest('.btm-toasts, [data-toast-live], .btm-side-nav, body > [aria-live], script, style, svg *'))
+      .filter((el) => !el.closest('.btm-toasts, .btm-side-nav, script, style, svg *'))
+      .filter((el) => !announcements.some((region) => region.contains(el)))
       .map((el) => {
         const { x, y, width, height } = el.getBoundingClientRect();
         const attributes = [...el.attributes].filter(({ name }) => name.startsWith('data-') || name === 'aria-label');
