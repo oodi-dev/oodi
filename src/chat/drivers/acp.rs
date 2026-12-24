@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::{headline, kind_from, text_of, Driver, Options, Out, Permissions};
+use super::{headline, kind_from, text_of, Driver, Options, Out, Permissions, StartError, Startup};
 use crate::agent_models::AgentModel;
 use crate::chat::event::{
     Answer, BackgroundKind, BackgroundTask, ChatEvent, Delivery, FileEdit, HostCommand, Location,
@@ -314,8 +314,8 @@ pub struct Acp {
     turns: u64,
     /// Updates a `session/load` replays, which the transcript already has.
     loading: bool,
-    /// Why no session opened: prompts are refused with it.
-    failed: Option<String>,
+    /// Why no session opened.
+    failed: Option<StartError>,
     /// `session/set_mode` requests by id: the mode asked for, shown once accepted.
     mode_requests: HashMap<u64, String>,
     /// The switch to the model asked for, which lists that model's
@@ -354,7 +354,7 @@ impl Acp {
         out.event(ChatEvent::Error {
             message: message.clone(),
         });
-        self.failed = Some(message);
+        self.failed = Some(message.into());
     }
 
     fn discard_queued(&mut self, message: String) -> String {
@@ -652,9 +652,17 @@ impl Acp {
         self.switching_model = None;
         self.phase = Phase::Ready;
         match error {
-            Some(error) => out.event(ChatEvent::Error {
-                message: format!("The model wasn't changed: {error}"),
-            }),
+            Some(error) => {
+                let message = format!("The model wasn't changed: {error}");
+                // As later prompts would, the first would run on another model.
+                if self.flavor.session_options() {
+                    self.failed = Some(StartError {
+                        message: message.clone(),
+                        model: true,
+                    });
+                }
+                out.event(ChatEvent::Error { message });
+            }
             None => {
                 self.info.model = self.options.model.clone();
                 self.read_configs(&result["configOptions"]);
@@ -1717,6 +1725,14 @@ impl Driver for Acp {
         }
     }
 
+    fn startup(&self) -> Startup {
+        match &self.failed {
+            Some(error) => Startup::Failed(error.clone()),
+            None if self.session.is_some() && self.ready() => Startup::Ready,
+            None => Startup::Starting,
+        }
+    }
+
     fn host_command(
         &mut self,
         command: HostCommand,
@@ -1729,9 +1745,6 @@ impl Driver for Acp {
                 images,
                 delivery,
             } => {
-                if let Some(error) = &self.failed {
-                    return Err(super::refused(error));
-                }
                 // Finish an unsolicited reply before sending the next prompt.
                 if self.deadline().is_some() && self.queue.is_empty() {
                     self.end_turn(TurnEnd::Done, None, None, out);
@@ -2035,7 +2048,7 @@ mod tests {
     }
 
     #[test]
-    fn prompts_are_refused_once_no_session_opens() {
+    fn a_refused_session_fails_the_start() {
         let mut acp = Acp::new(Flavor::Agy, Options::default());
         let mut out = Out::default();
         acp.start(&mut out);
@@ -2052,9 +2065,10 @@ mod tests {
             event,
             ChatEvent::Error { message } if message.contains("A message wasn't sent")
         )));
-        let error = acp.command(prompt(), &mut out).unwrap_err();
-        assert!(error.contains("no such session"), "{error}");
-        assert!(error.ends_with("start a new one."), "{error}");
+        let Startup::Failed(error) = acp.startup() else {
+            panic!("{:?}", acp.startup())
+        };
+        assert!(error.message.contains("no such session") && !error.model);
     }
 
     /// Replays a recording, sending its prompts as commands.
@@ -2511,7 +2525,7 @@ mod tests {
             };
             acp.receive(response, &mut out);
             assert_eq!(out.writes.len(), 3);
-            assert!(acp.command(prompt(), &mut out).is_err());
+            assert!(matches!(acp.startup(), Startup::Failed(_)));
         }
     }
 
@@ -2881,6 +2895,10 @@ mod tests {
         assert!(
             matches!(out.events.last(), Some(ChatEvent::Error {message}) if message.contains("wasn't sent"))
         );
+        assert!(matches!(
+            acp.startup(),
+            Startup::Failed(StartError { model: true, .. })
+        ));
 
         acp.command(
             HostCommand::SetMode {

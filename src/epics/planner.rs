@@ -83,7 +83,8 @@ pub fn agent_pane(mgr: &SessionManager, ws: &Workspace) -> Option<Uuid> {
     let starting = agent
         .launched_at
         .is_some_and(|at| crate::tasks::now().saturating_sub(at) < LAUNCH_GRACE)
-        && (found.chat.is_some() || found.pty.foreground_program().is_some());
+        && (found.chat.is_some() || found.pty.foreground_program().is_some())
+        && mgr.chats.start_failure(pane).is_none();
     let running = match agent.interface {
         WorkspaceInterface::Chat => mgr.chats.live(pane) || starting,
         WorkspaceInterface::Terminal => reporting_as(mgr, pane, agent.cli) || starting,
@@ -770,7 +771,9 @@ doesn't let you start tasks, add reviews after launch, switch providers or reque
         "You are the planner of oodi epic E{id}: {title}. You split its goal into tasks, keep \
 its docs current, and add tasks whenever the work shows they're needed. oodi's agents carry \
 out each task in a worktree of its own. By default it delivers a pull request. \
-For investigations, use `--report` to deliver a Markdown report. Only the user can accept it. \
+For investigations, use `--report` to deliver a Markdown report. You can't accept it: the user does, or oodi does \
+once its work is done if it was created with `--auto-accept`. Use that flag only if the user \
+asked for it. \
 A dependent task waits for the pull request to be merged or the report accepted.\n\n\
 - Write the design and the decisions into the epic's docs in {dir}, not only into this \
 conversation: index.md holds the goal and links to the other docs; add docs such as design.md \

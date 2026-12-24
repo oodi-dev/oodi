@@ -40,6 +40,7 @@ import type {
   CleanupReason,
   RunningProgram,
   FailedCheck,
+  AcceptMode,
   MergeMode,
   Report,
   Step,
@@ -71,6 +72,7 @@ import {
   matchesTaskFilter,
   taskWorkspace,
   mergeSummary,
+  ACCEPT_TIP,
   MERGE_TIP,
   waitsForChecks,
   paneRole,
@@ -2558,6 +2560,10 @@ function attentionTitle(task: Task): string {
       return 'The pull request was closed';
     case 'missing':
       return 'The task’s repository or worktree is gone';
+    case 'error':
+      if (task.phase === 'ready' && task.outcome.type === 'report' && task.outcome.accept === 'auto')
+        return 'oodi didn’t accept the report';
+      return 'Something went wrong';
     default:
       return 'Something went wrong';
   }
@@ -2566,6 +2572,11 @@ function attentionTitle(task: Task): string {
 const MERGE_LABELS: Record<MergeMode, string> = {
   auto: 'Automatic, once checks pass',
   auto_unchecked: 'Automatic, without waiting for checks',
+  manual: 'By you',
+};
+
+const ACCEPT_LABELS: Record<AcceptMode, string> = {
+  auto: 'Automatic, once the work is done',
   manual: 'By you',
 };
 
@@ -2583,6 +2594,7 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
   const quoted = current?.launched ? current.quoted : undefined;
   const cleanedUp = workspace?.phase === 'cleaned_up';
   const mergeMode = task.outcome.type === 'pull_request' ? task.outcome.merge : null;
+  const acceptMode = task.outcome.type === 'report' ? task.outcome.accept : null;
   const switchable = !['draft', 'blocked', 'merged', 'done', 'canceled'].includes(task.phase) && !cleanedUp;
   const profile = task.request && 'profile' in task.request ? task.request.profile.trim() : null;
   const branch = workspace?.branch;
@@ -2695,6 +2707,29 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
         </HStack>
       ) : (
         <Text key="merge">{MERGE_LABELS[mergeMode]}</Text>
+      ),
+    ],
+    [
+      'Acceptance',
+      !acceptMode ? null : switchable ? (
+        <HStack key="accept" gap={1} vAlign="center">
+          <Selector
+            label="Acceptance"
+            isLabelHidden
+            size="sm"
+            variant="ghost"
+            options={(['auto', 'manual'] as const).map((value) => ({ value, label: ACCEPT_LABELS[value] }))}
+            value={acceptMode}
+            isDisabled={isBusy('set_accept')}
+            isLoading={isBusy('set_accept')}
+            onChange={(accept) => {
+              if (accept && accept !== acceptMode) void act({ type: 'set_accept', accept: accept as AcceptMode });
+            }}
+          />
+          <InfoTip label="About acceptance" content={ACCEPT_TIP} />
+        </HStack>
+      ) : (
+        <Text key="accept">{ACCEPT_LABELS[acceptMode]}</Text>
       ),
     ],
     [

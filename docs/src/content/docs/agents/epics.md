@@ -453,7 +453,7 @@ to you:
 | Start tasks, only with `--planner-starts`      | Promote a workspace to a task                |
 | Add reviews after launch, only with `--planner-starts` | Remove reviews or merge tasks          |
 | [Switch providers](tasks.md#switch-providers) on a usage hold with `--planner-starts` | Restart a healthy step |
-| [Request another conflict resolution](tasks.md#resolve-conflicts) with `--planner-starts` | Change merge settings |
+| [Request another conflict resolution](tasks.md#resolve-conflicts) with `--planner-starts` | Change merge settings, accept reports, or change how they're accepted |
 | Start [compacting](#compacting-docs) its docs  | Accept or discard a compaction               |
 
 Without `--planner-starts`, its tasks wait as drafts for you to review and

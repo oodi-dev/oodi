@@ -47,7 +47,8 @@ import {
   waitingSummary,
 } from './src/lib/tasks';
 import { blockedAgentRows, needsYouByEpic, needsYouItems, paneOwner } from './src/lib/needsYou';
-import { recentRows } from './src/lib/recent';
+import { recentResults } from './src/lib/goTo';
+import { recentRows, type RecentItem } from './src/lib/recent';
 import { createLadder } from './src/lib/ladder';
 import type { EpicView } from './src/generated/protocol';
 
@@ -233,7 +234,7 @@ test('only live blocked task agents need an answer, even after review', () => {
     readiness: 'report',
     implementer_pane: 'researcher',
     planner_pane: 'planner',
-    outcome: { type: 'report' },
+    outcome: { type: 'report', accept: 'manual' },
     steps: [
       { ...step('implement'), report: { kind: 'done', summary: 'Ready', by_user: false, findings: null } },
       { ...step('review'), pane_id: 'reviewer' },
@@ -264,6 +265,17 @@ test('only live blocked task agents need an answer, even after review', () => {
   expect(pendingTaskAgents({ ...ready, phase: 'done' }, sessions)).toEqual([]);
   expect(pendingTaskAgents(ready, [])).toEqual([]);
   expect(taskGroup(ready)).toBe('accept');
+
+  // oodi accepts this one, so only its requests need the user.
+  const auto = { ...ready, outcome: { type: 'report' as const, accept: 'auto' as const } };
+  expect(taskGroup(auto)).toBe('accepting');
+  expect(taskStatus(auto)).toBe('Accepting the report');
+  expect(taskIsActive(auto)).toBe(true);
+  expect(needsYouItems([auto], sessions).tasks).toEqual([auto]);
+  expect(needsYouItems([auto], []).count).toBe(0);
+  // Unless it couldn't, or there's no report.
+  expect(taskGroup({ ...auto, attention: { ...attention, reason: 'error' } })).toBe('attention');
+  expect(taskGroup({ ...auto, steps: [] })).toBe('attention');
 });
 
 test('Needs you counts a merged task once through cleanup without extending chat restrictions', () => {
@@ -1006,19 +1018,25 @@ test('recent rows name their state, also where two share a shape', () => {
     allSessions: [],
     agentPanes: new Set<string>(),
   };
-  const rows = recentRows(
-    [
-      { kind: 'task', id: 1 },
-      { kind: 'task', id: 2 },
-      { kind: 'task', id: 9 },
-      { kind: 'epic', id: 1 },
-      { kind: 'epic', id: 2 },
-      { kind: 'epic', id: 3 },
-    ],
-    createLadder(state),
-    { ...state, sessions: [], memberNames: new Map() },
-  );
-  expect(rows.map(({ label, state }) => [label, state?.shape, state?.label])).toEqual([
+  const places: RecentItem[] = [
+    { kind: 'task', id: 1 },
+    { kind: 'task', id: 2 },
+    { kind: 'task', id: 9 },
+    { kind: 'epic', id: 1 },
+    { kind: 'epic', id: 2 },
+    { kind: 'epic', id: 3 },
+  ];
+  const ladder = createLadder(state);
+  const data = { ...state, sessions: [], memberNames: new Map() };
+  expect(recentRows(places, ladder, data).map(row => row.name)).toEqual([
+    'T1 Task T1, Draft',
+    'T2 Task T2, Blocked',
+    'E1 Epic 1, Open',
+    'E2 Epic 2, Idle',
+    'E3 Epic 3, Closed',
+  ]);
+  const results = recentResults(ladder, data, places);
+  expect(results.map(({ entry }) => [entry.kindLabel, entry.state?.shape, entry.state?.label])).toEqual([
     ['T1', 'pending', 'Draft'],
     ['T2', 'pending', 'Blocked'],
     ['E1', 'working', 'Open'],

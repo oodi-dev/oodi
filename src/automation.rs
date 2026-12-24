@@ -614,14 +614,12 @@ async fn chat_prompt(
     if text.len() > MAX_INPUT {
         return Err(Error::Invalid("prompt exceeds 64 KiB".into()));
     }
-    let (status, mut events, sent_after) = {
+    let (status, mut events, sent_after, chat) = {
         // The host socket reads the step under this lock before forwarding a command.
         let mgr = state.write().await;
         mgr.find_pane(pane_id).ok_or(Error::PaneNotFound(pane_id))?;
         if !mgr.chats.live(pane_id) {
-            return Err(Error::Conflict(
-                "the chat's agent isn't running; resume it first".into(),
-            ));
+            return Err(Error::Conflict(mgr.chats.not_running(pane_id)));
         }
         if agent_id.is_some_and(|id| mgr.agent_id(pane_id) != Some(id)) {
             return Err(Error::Conflict(
@@ -671,7 +669,8 @@ async fn chat_prompt(
         if let Some(automation) = automation {
             (automation.submitted)(&mgr);
         }
-        (status, mgr.statuses().subscribe(), sent_after)
+        let chat = mgr.chats.info(pane_id).map(|chat| chat.id);
+        (status, mgr.statuses().subscribe(), sent_after, chat)
     };
     if !wait {
         return Ok(None);
@@ -692,9 +691,21 @@ async fn chat_prompt(
         )
         .await?;
     }
-    let reply = state
-        .read()
-        .await
+    let mgr = state.read().await;
+    let same = mgr.chats.info(pane_id).map(|chat| chat.id) == chat;
+    // Its agent was still starting, and couldn't.
+    if let Some(failure) = mgr
+        .chats
+        .state(pane_id)
+        .and_then(|chat| chat.start_failure)
+        .filter(|failure| same && failure.seq > sent_after)
+    {
+        return Err(Error::Conflict(format!(
+            "the chat's agent couldn't start: {}",
+            failure.message
+        )));
+    }
+    let reply = mgr
         .chats
         .snapshot(pane_id, Some(sent_after))
         .and_then(|chat| {

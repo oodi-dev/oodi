@@ -140,7 +140,7 @@ impl PromoteArgs {
                 }
                 spec
             }
-            None => self.settings.json(false),
+            None => self.settings.json(None),
         };
         let body = match &self.body {
             Some(_) => text_or_stdin(&self.body)?,
