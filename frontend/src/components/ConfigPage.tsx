@@ -8,9 +8,8 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
-  type RefObject,
 } from 'react';
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { ChevronLeft, Search } from 'lucide-react';
 import { flushSync } from 'react-dom';
 import type { ClientMessage } from '../protocol/messages';
 import type { ClientConfig, ColorMode } from '../state/types';
@@ -23,6 +22,7 @@ import { CHAT_AGENTS } from '../lib/agents';
 import type { ShaderLayer } from '../generated/protocol';
 import { hasShaderWallpaper } from '../lib/wallpaperCatalog';
 import { useConfigPreview } from '../hooks/useConfigPreview';
+import { KeyBindField } from './FormFields';
 import { ShaderLayerStack } from './ShaderLayerStack';
 import { useWallpaperCheck, type WallpaperStatus } from '../hooks/useWallpaperCheck';
 import {
@@ -55,44 +55,27 @@ import { actionAvailable } from '../lib/actionAvailable';
 import { ConnectSettings, ConnectSetup } from './ConnectSettings';
 import { AccountSettings, MembersSettings, useAccountForm } from './TeamSettings';
 import { useTeamMe } from '../hooks/useTeamMe';
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { NumberInput } from '@astryxdesign/core/NumberInput';
-import { TextArea } from '@astryxdesign/core/TextArea';
-import { Selector } from '@astryxdesign/core/Selector';
-import { Switch } from '@astryxdesign/core/Switch';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Slider } from '@astryxdesign/core/Slider';
-import { FormLayout } from '@astryxdesign/core/FormLayout';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { SideNavItem } from '@astryxdesign/core/SideNav';
 import { cycleTabs, enterTabPanel, firstControl, TABLIST } from '../lib/tabKeys';
-import { layerTakesEscape } from '../lib/layerEscape';
-import { Text } from '@astryxdesign/core/Text';
-import { Heading } from '@astryxdesign/core/Heading';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
-import { useClipboard, useListFocus, useMediaQuery } from '@astryxdesign/core/hooks';
-import { Icon } from '@astryxdesign/core/Icon';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import {
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  LayoutPanel,
-  HStack,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import { KeyCap } from './KeyHint';
-import { dialogSize, useAlertWidth } from '../lib/dialogSize';
-import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY, plainTextInput } from '../lib/touch';
+import { NARROW_QUERY, SHORT_QUERY } from '../lib/touch';
 import { actionLabel } from '../lib/actionLabel';
-import { keyRows, recordedKey, takenNote } from '../lib/keyEditor';
+import { keyRows, takenNote } from '../lib/keyEditor';
 import { keyText } from '../lib/viewKeys';
 import { prefixError } from '../lib/prefixKey';
 import { IS_MAC } from '../lib/nvimKeys';
+import { Banner } from '../ui/Banner';
+import { Button, IconButton } from '../ui/Button';
+import { CopyButton } from '../ui/CopyButton';
+import { Dialog, ConfirmDialog, DialogBody, DialogFooter } from '../ui/Dialog';
+import { TextInput, TextArea } from '../ui/Field';
+import { List } from '../ui/ListRow';
+import { NumberInput } from '../ui/NumberInput';
+import { SectionNav } from '../ui/SectionNav';
+import { SegmentedControl } from '../ui/SegmentedControl';
+import { Selector } from '../ui/Selector';
+import { Slider } from '../ui/Slider';
+import { Switch } from '../ui/Switch';
+import { Text, Heading } from '../ui/Text';
+import { useMediaQuery } from '../ui/useMediaQuery';
 
 interface Props {
   config: ClientConfig;
@@ -373,7 +356,7 @@ const ROOMY_QUERY = '(min-height: 640px)';
 /**
  * One setting: a stable id (its React key, so edits never remount it), the
  * words the search matches (with its tab's label and its config option
- * name), and its control. Runs of `form` entries share a FormLayout, `list`
+ * name), and its control. Runs of `form` entries share a column, `list`
  * ones a list.
  */
 type Entry = { id: string; terms: string; node: ReactNode; kind: 'form' | 'list' | 'plain'; group?: string };
@@ -465,38 +448,30 @@ function renderEntries(entries: Entry[]): ReactNode[] {
   return runs.map((run, index) => {
     const key = `${run[0].kind}-${index}`;
     const nodes = run.map((entry) => <Fragment key={entry.id}>{entry.node}</Fragment>);
-    if (run[0].kind === 'form') return <FormLayout key={key}>{nodes}</FormLayout>;
+    if (run[0].kind === 'form')
+      return (
+        <div className="flex flex-col gap-4" key={key}>
+          {nodes}
+        </div>
+      );
     const group = run[0].group;
     if (run[0].kind === 'list' && group)
       return (
-        <VStack key={key} gap={1} role="group" aria-labelledby={`${key}-heading`} data-key-group={group}>
+        <div
+          key={key}
+          role="group"
+          aria-labelledby={`${key}-heading`}
+          data-key-group={group}
+          className="flex flex-col gap-1"
+        >
           <Heading level={5} id={`${key}-heading`}>
             {group}
           </Heading>
-          {nodes}
-        </VStack>
-      );
-    if (run[0].kind === 'list')
-      return (
-        <VStack key={key} gap={1}>
-          {nodes}
-        </VStack>
+          <List aria-labelledby={`${key}-heading`}>{nodes}</List>
+        </div>
       );
     return <Fragment key={key}>{nodes}</Fragment>;
   });
-}
-
-/**
- * The first Escape during a search clears it, wherever focus is in the
- * dialog. Open layers and key recording get Escape first.
- */
-function escapeClearsSearch(e: ReactKeyboardEvent<HTMLElement>, searching: boolean): boolean {
-  if (e.key !== 'Escape' || !searching || e.defaultPrevented || layerTakesEscape(e)) return false;
-  const target = e.target as Element;
-  if (target.closest('[role="listbox"], [role="menu"]')) return false;
-  e.preventDefault();
-  e.stopPropagation();
-  return true;
 }
 
 /**
@@ -507,7 +482,7 @@ function typeToSearch(e: ReactKeyboardEvent<HTMLElement>, show: () => HTMLInputE
   if (e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey) return false;
   const target = e.target as HTMLElement;
   if (!e.currentTarget.contains(target)) return false;
-  if (target.matches('input, textarea, select, [contenteditable]')) return false;
+  if (target.matches('input, textarea, select, [contenteditable], [role="combobox"]')) return false;
   // Listbox and menu typeahead.
   if (target.closest('[role="listbox"], [role="menu"], [role="option"], [role="menuitem"]')) return false;
   const search = show();
@@ -515,110 +490,12 @@ function typeToSearch(e: ReactKeyboardEvent<HTMLElement>, show: () => HTMLInputE
   return !!search;
 }
 
-const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
-
 /** The key editor's groups, as the key binding docs split them. */
 const KEY_GROUPS = {
   windows: { label: 'Windows', terms: 'windows keys' },
   pages: { label: 'Pages', terms: 'pages page-keys' },
   shared: { label: 'Shared', terms: 'shared windows pages keys' },
 } as const;
-
-/**
- * A binding shown as its key cap; click it, then press the new key. Escape
- * cancels. Touch screens type the key into an input, which opens the keyboard.
- */
-function KeyBindField({
-  label,
-  value,
-  note,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  /** Why the key doesn't run it somewhere: another action took it. */
-  note?: string;
-  onChange: (key: string) => void;
-}) {
-  const [recording, setRecording] = useState(false);
-  const touch = useMediaQuery(TOUCH_QUERY);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!recording) return;
-    // Window capture runs before the keybinding hook and the dialog's Escape handling.
-    const onKeyDown = (e: KeyboardEvent) => {
-      // Android keyboards send Unidentified; the touch input reads their text.
-      if (MODIFIER_KEYS.has(e.key) || e.key === 'Unidentified' || e.isComposing) return;
-      // Cmd chords stay the browser's, and recording goes on.
-      const key = recordedKey(e);
-      if (key === null) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (e.key !== 'Escape') onChange(key);
-      setRecording(false);
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [recording, onChange]);
-
-  if (touch && recording)
-    return (
-      <TextInput
-        ref={(input) => {
-          inputRef.current = input;
-          plainTextInput(input);
-        }}
-        label={`Type a key for ${label}`}
-        isLabelHidden
-        size="sm"
-        value=""
-        placeholder={`${label}: type a key…`}
-        autoComplete="off"
-        onChange={(typed) => {
-          const key = [...typed].pop();
-          if (key) onChange(key);
-          setRecording(false);
-        }}
-        onBlur={() => setRecording(false)}
-      />
-    );
-
-  return (
-    <Button
-      label={recording ? `Press a key for ${label}` : `Change key for ${label}`}
-      size="sm"
-      variant="ghost"
-      width="100%"
-      onClick={() => {
-        if (!touch) return setRecording((current) => !current);
-        // iOS opens the keyboard only for focus taken during the tap.
-        flushSync(() => setRecording(true));
-        inputRef.current?.focus();
-      }}
-      onBlur={() => setRecording(false)}
-      className="[&>span>span]:flex-1"
-    >
-      <HStack as="span" gap={3} vAlign="center" hAlign="between" className="w-full">
-        <VStack as="span" gap={0} className="items-start text-left">
-          <Text>{label}</Text>
-          {note && !recording && (
-            <Text size="sm" color="secondary" data-key-taken>
-              {note}
-            </Text>
-          )}
-        </VStack>
-        {recording ? (
-          <Text color="accent">Press a key…</Text>
-        ) : value ? (
-          <KeyCap keys={value} />
-        ) : (
-          <Text color="secondary">Unbound</Text>
-        )}
-      </HStack>
-    </Button>
-  );
-}
 
 function NotificationStatus({ enabled }: { enabled: boolean }) {
   const permission = () => (typeof Notification === 'undefined' ? ('unsupported' as const) : Notification.permission);
@@ -634,17 +511,16 @@ function NotificationStatus({ enabled }: { enabled: boolean }) {
       <Banner
         status="warning"
         title="OS notifications are off in this browser"
-        description={`This site is blocked. Allow notifications in your browser’s site settings.${preference}`}
-      />
+      >{`This site is blocked. Allow notifications in your browser’s site settings.${preference}`}</Banner>
     );
   if (status === 'unsupported')
     return <Text color="secondary">OS notifications are off. This browser does not support them.{preference}</Text>;
   if (status === 'default')
     return (
-      <HStack gap={2} vAlign="center">
+      <div className="flex items-center gap-2">
         <Text color="secondary">OS notifications are off. This browser needs permission.{preference}</Text>
-        <Button label="Allow" onClick={() => void Notification.requestPermission().then(setStatus)} />
-      </HStack>
+        <Button onClick={() => void Notification.requestPermission().then(setStatus)}>Allow</Button>
+      </div>
     );
   return (
     <Text color="secondary">
@@ -659,7 +535,6 @@ export function ConfigPage({ config, send, request }: Props) {
   const compact = useMediaQuery(COMPACT_QUERY);
   const short = useMediaQuery(SHORT_QUERY);
   const roomy = useMediaQuery(ROOMY_QUERY);
-  const touch = useMediaQuery(TOUCH_QUERY);
   const [tab, setTab] = useState<SettingsView>(() => useStore.getState().settingsTab ?? 'general');
   // Compact layouts show the section list or one section.
   const [browsing, setBrowsing] = useState(() => !useStore.getState().settingsTab);
@@ -667,7 +542,6 @@ export function ConfigPage({ config, send, request }: Props) {
   // Team mode: Account for members, Members for admins.
   const me = useTeamMe();
   const account = useAccountForm();
-  const alertWidth = useAlertWidth();
   const [confirm, setConfirm] = useState<{ discard: () => void; label: string } | 'reset' | null>(null);
   const setConfigPreview = useStore((state) => state.setConfigPreview);
   const setSettingsOpen = useStore((state) => state.setSettingsOpen);
@@ -693,7 +567,6 @@ export function ConfigPage({ config, send, request }: Props) {
   const [customFont, setCustomFont] = useState(false);
   const [typedFont, setTypedFont] = useState(draft.fontFamily);
   const wallpaperCheck = useWallpaperCheck(draft.wallpaper);
-  const { copy, isCopied } = useClipboard({ announce: 'Copied' });
   const [query, setQuery] = useState('');
   const searching = query.trim() !== '';
   const place = !compact ? 'wide' : searching ? 'search' : browsing ? 'list' : 'section';
@@ -706,7 +579,7 @@ export function ConfigPage({ config, send, request }: Props) {
   };
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
-  const resultsRef = useRef<HTMLElement>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
   const [fileFormat, setFileFormat] = useState<FileFormat>(storedFileFormat);
   const { shared, personal } = useMemo(() => {
     const update = toConfigUpdate(edits, dirty);
@@ -946,15 +819,7 @@ export function ConfigPage({ config, send, request }: Props) {
     formEntry(
       key,
       `${label} ${tip ?? ''}`,
-      <Switch
-        key={key}
-        label={label}
-        labelTooltip={tip}
-        value={draft[key]}
-        onChange={(value) => update(key, value)}
-        labelPosition="start"
-        labelSpacing="spread"
-      />,
+      <Switch key={key} label={label} onChange={(value) => update(key, value)} tip={tip} checked={draft[key]} />,
     );
   const text = (
     key: { [K in DraftKey]: Draft[K] extends string ? K : never }[DraftKey],
@@ -968,12 +833,14 @@ export function ConfigPage({ config, send, request }: Props) {
       `${label} ${tip ?? ''}`,
       <TextInput
         key={key}
-        ref={plainTextInput}
+        autoCapitalize="off"
+        autoCorrect="off"
         label={label}
         value={draft[key]}
         onChange={(value) => update(key, value as never)}
-        labelTooltip={tip}
-        status={typeof status === 'string' ? { type: 'error', message: status } : (status ?? undefined)}
+        error={typeof status === 'string' ? status : status?.type === 'error' ? status.message : undefined}
+        success={typeof status === 'object' && status?.type === 'success'}
+        tip={tip}
       />,
     );
   const range = (
@@ -991,15 +858,14 @@ export function ConfigPage({ config, send, request }: Props) {
       <Slider
         key={key}
         label={label}
-        labelTooltip={tip}
         value={draft[key]}
         min={min}
         max={max}
         step={step}
         onChange={(value: number) => update(key, value)}
-        valueDisplay="text"
         formatValue={(value) => formatSliderValue(value, step)}
-        isDisabled={isDisabled}
+        disabled={isDisabled}
+        tip={tip}
       />,
     );
   const choose = (
@@ -1014,11 +880,10 @@ export function ConfigPage({ config, send, request }: Props) {
       <Selector
         key={key}
         label={label}
-        labelTooltip={tip}
         value={draft[key] || 'none'}
         options={options}
         onChange={(value) => update(key, (value === 'none' ? '' : value) as never)}
-        presentation="adaptive"
+        tip={tip}
       />,
     );
   const none = { value: 'none', label: 'None' };
@@ -1055,10 +920,9 @@ export function ConfigPage({ config, send, request }: Props) {
             key={mode}
             label={label}
             value={selected}
-            hasSearch
-            presentation="adaptive"
             options={options}
             onChange={(value) => update(COLORS_KEY[mode], value)}
+            search
           />,
         );
       }),
@@ -1068,18 +932,16 @@ export function ConfigPage({ config, send, request }: Props) {
         <Selector
           key="font"
           label="Terminal font"
-          labelTooltip="Also used for paths, names, and key hints in the UI."
           value={fontChoice}
-          presentation="adaptive"
           options={[
             {
-              type: 'section',
               title: 'Bundled',
               options: config.fonts.map((font) => ({ value: font.family, label: font.family })),
             },
-            { type: 'section', title: 'Custom', options: [{ value: FONT_CUSTOM, label: 'Custom…' }] },
+            { title: 'Custom', options: [{ value: FONT_CUSTOM, label: 'Custom…' }] },
           ]}
           onChange={chooseFont}
+          tip="Also used for paths, names, and key hints in the UI."
         />,
       ),
       fontChoice === FONT_CUSTOM && text('fontFamily', 'Font family', 'A font installed on this device.', fontInvalid),
@@ -1096,9 +958,6 @@ export function ConfigPage({ config, send, request }: Props) {
           key="shell"
           label="Shell for new panes"
           value={config.cli_shell ?? shellChoice}
-          presentation="adaptive"
-          isDisabled={config.cli_shell != null}
-          disabledMessage="Set by oodi --shell."
           options={
             config.cli_shell != null
               ? [{ value: config.cli_shell, label: config.cli_shell }]
@@ -1109,11 +968,12 @@ export function ConfigPage({ config, send, request }: Props) {
                     label: shell.label,
                     description: shell.command,
                   })),
-                  { type: 'divider' as const },
                   { value: SHELL_CUSTOM, label: 'Custom…' },
                 ]
           }
           onChange={chooseShell}
+          disabled={config.cli_shell != null}
+          disabledReason="Set by oodi --shell."
         />,
       ),
       config.cli_shell == null &&
@@ -1213,12 +1073,14 @@ export function ConfigPage({ config, send, request }: Props) {
         <NumberInput
           key="windowGridCount"
           label="Recent windows shown"
-          labelTooltip={WINDOW_GRID_TIP}
           value={draft.windowGridCount}
           min={1}
           max={24}
-          isIntegerOnly
-          onChange={(value) => update('windowGridCount', value)}
+          onChange={(value) => {
+            if (value !== null) update('windowGridCount', value);
+          }}
+          tip={WINDOW_GRID_TIP}
+          integer
         />,
       ),
       range(
@@ -1250,8 +1112,10 @@ export function ConfigPage({ config, send, request }: Props) {
           value={draft.scrollback}
           min={1}
           max={1_000_000}
-          isIntegerOnly
-          onChange={(value) => update('scrollback', value)}
+          onChange={(value) => {
+            if (value !== null) update('scrollback', value);
+          }}
+          integer
         />,
       ),
       toggle(
@@ -1462,18 +1326,19 @@ export function ConfigPage({ config, send, request }: Props) {
       <>
         {local.length > 0 && (
           <>
-            <HStack wrap="wrap" gap={2} vAlign="center" hAlign="between">
+            <div className="flex items-center justify-between flex-wrap gap-2">
               <Heading level={5}>This browser</Heading>
               {local.some(displayEntry) && (
                 <Button
-                  label="Use server defaults"
                   size="sm"
                   onClick={resetBrowser}
                   tooltip="Clear all display choices in this browser, including terminal fonts."
-                  isDisabled={saving || (!hasPersonal && !Object.keys(preferences).length)}
-                />
+                  disabled={saving || (!hasPersonal && !Object.keys(preferences).length)}
+                >
+                  Use server defaults
+                </Button>
               )}
-            </HStack>
+            </div>
             {renderEntries(local)}
           </>
         )}
@@ -1499,10 +1364,10 @@ export function ConfigPage({ config, send, request }: Props) {
     if (!compact) setBrowsing(false);
     else if (searching) setBrowsing(true);
   }, [compact, searching]);
-  const sections = useListFocus({ itemSelector: '[data-tab-value]', wrap: true });
+  const navRef = useRef<HTMLElement>(null);
   const focusSection = useCallback(
-    () => sections.listRef.current?.querySelector<HTMLElement>(`[data-tab-value="${tab}"]`)?.focus(),
-    [sections.listRef, tab],
+    () => navRef.current?.querySelector<HTMLElement>(`[data-tab-value="${tab}"]`)?.focus(),
+    [tab],
   );
   // Follow the list and its sections, and recover focus from what a layout change removed.
   const lastPlace = useRef<typeof place>(undefined);
@@ -1518,19 +1383,6 @@ export function ConfigPage({ config, send, request }: Props) {
     else if (place === 'search') searchRef.current?.focus();
     else focusSection();
   }, [place, searching, tab, focusSection]);
-  // Keep the shown section's row in view as it or the list's room changes. Focus may be elsewhere.
-  const navRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const panel = navRef.current;
-    const list = sections.listRef.current;
-    if (place !== 'wide' || searching || !panel || !list) return;
-    const observer = new ResizeObserver(() =>
-      list.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }),
-    );
-    observer.observe(panel);
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, [place, searching, tab, sections.listRef]);
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const results = SETTINGS_TABS.map((value) => ({
     tab: value,
@@ -1549,26 +1401,28 @@ export function ConfigPage({ config, send, request }: Props) {
     ? `Temporary settings affect ${scope} until restart or config reload.${showSave ? ' Save writes all overrides to config.toml.' : ''}`
     : `Apply changes server settings for ${scope} until restart or config reload. Save writes to config.toml.`;
   const actionsNote = (
-    <Text type="supporting" color="secondary">
+    <Text variant="supporting">
       {team && (!hasShared || hasPersonal) && 'Display choices stay in this browser. '}
       {(!hasPersonal || hasShared || config.has_overrides) && serverNote}
     </Text>
   );
   const filePanel = (
-    <VStack
-      gap={4}
+    <div
       id="settings-file"
       role="group"
       data-tab-panel
       aria-label={VIEW_LABELS.file}
-      className="h-full min-h-fit"
+      className="h-full min-h-fit flex flex-col gap-4"
     >
-      <SegmentedControl
+      <SegmentedControl<FileFormat>
         label="Config format"
-        size="sm"
+        hideLabel
+        options={[
+          { value: 'toml', label: 'config.toml' },
+          { value: 'nix', label: 'Home Manager' },
+        ]}
         value={fileFormat}
-        onChange={(value) => {
-          const format = value as FileFormat;
+        onChange={(format) => {
           setFileFormat(format);
           try {
             localStorage.setItem(FILE_FORMAT_KEY, format);
@@ -1576,105 +1430,92 @@ export function ConfigPage({ config, send, request }: Props) {
             // Remembering the choice is best effort.
           }
         }}
-      >
-        <SegmentedControlItem value="toml" label="config.toml" />
-        <SegmentedControlItem value="nix" label="Home Manager" />
-      </SegmentedControl>
-      <div className="relative min-h-40 flex-1 [&>.astryx-field]:h-full">
-        <TextArea
-          label={`Generated ${FILE_FORMAT_NAMES[fileFormat]}`}
-          isLabelHidden
-          value={configText}
-          status={configPreview.error ? { type: 'error', message: configPreview.error } : undefined}
-          isReadOnly
-          hasSpellCheck={false}
-          statusVariant="detached"
-          controlClassName="h-full [&_textarea]:h-full [&_textarea]:resize-none [&_textarea]:pr-10 [&_textarea]:font-mono"
-        />
-        <IconButton
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={isCopied ? 'check' : 'copy'} size="sm" color="inherit" />}
-          tooltip="Copy"
-          label={isCopied ? 'Copied' : `Copy ${FILE_FORMAT_NAMES[fileFormat]}`}
-          onClick={() => void copy(configText)}
-          isDisabled={configPreview.isStale || !configText}
-          className="absolute top-2 right-2"
-        />
-      </div>
-    </VStack>
+      />
+      <TextArea
+        label={`Generated ${FILE_FORMAT_NAMES[fileFormat]}`}
+        value={configText}
+        error={configPreview.error}
+        readOnly
+        spellCheck={false}
+        mono
+        hideLabel
+        fill
+        className="min-h-40 flex-1"
+        action={
+          <CopyButton
+            size="sm"
+            text={configText}
+            label={`Copy ${FILE_FORMAT_NAMES[fileFormat]}`}
+            disabled={configPreview.isStale || !configText}
+          />
+        }
+      />
+    </div>
   );
 
   const matches = new Map((searching ? results : []).map(({ tab, found }) => [tab as SettingsView, found.length]));
   const nav = (
-    <LayoutPanel
+    <SectionNav
       ref={navRef}
-      padding={2}
-      width={compact ? '100%' : 200}
-      hasDivider={!compact}
-      role="navigation"
       label="Settings sections"
-    >
-      <VStack
-        ref={sections.listRef as RefObject<HTMLDivElement>}
-        data-tab-strip
-        onKeyDown={(e) => {
-          const from = document.activeElement;
-          sections.handleKeyDown(e);
-          const to = document.activeElement as HTMLElement;
-          // As in a tab strip, arrows show the section they reach.
-          if (place === 'wide' && !searching && to !== from) setTab(to.dataset.tabValue as SettingsView);
-        }}
-      >
-        {shownViews.map((value) => {
-          const label = VIEW_LABELS[value];
-          const count = matches.get(value);
-          return (
-            <SideNavItem
-              key={value}
-              label={label}
-              aria-label={count ? `${label}, ${count} found` : undefined}
-              data-tab-value={value}
-              tabIndex={compact || value === tab ? 0 : -1}
-              size={roomy || compact ? 'md' : 'sm'}
-              className={touch ? 'h-11 scroll-my-2' : 'scroll-my-2'}
-              isSelected={!searching && value === tab}
-              onClick={() => openSection(value)}
-              endContent={
-                compact ? (
-                  <Icon icon={ChevronRight} size="sm" color="secondary" />
-                ) : count ? (
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {count}
-                  </Text>
-                ) : undefined
-              }
-            />
-          );
-        })}
-      </VStack>
-    </LayoutPanel>
+      value={tab}
+      onChange={openSection}
+      standalone={compact}
+      searching={searching}
+      size={roomy || compact ? 'md' : 'sm'}
+      className={compact ? 'w-full' : 'w-50 shrink-0'}
+      sections={shownViews.map((value) => {
+        const label = VIEW_LABELS[value];
+        const count = matches.get(value);
+        return {
+          value,
+          label,
+          'aria-label': count ? `${label}, ${count} found` : undefined,
+          meta: count ? (
+            <Text variant="supporting" tabular>
+              {count}
+            </Text>
+          ) : undefined,
+        };
+      })}
+    />
   );
 
   const settings = (
     <Dialog
       ref={dialogRef}
-      isOpen
+      open
+      size="L"
+      fixed
+      flush
+      clearBackdrop
+      fullscreen={compact ? 'always' : false}
+      closedBy="closerequest"
       aria-label="Settings"
-      onOpenChange={(open) => {
-        if (!open) dismiss();
-      }}
-      purpose="form"
-      {...dialogSize('L', { fixed: true, fullscreen: compact })}
-      // No blur or dim: the app behind previews the changes.
-      className="btm-clear-backdrop"
-      // Clicking text keeps focus here, so Tab still reaches the handler.
-      tabIndex={-1}
+      title={inSection ? VIEW_LABELS[tab] : 'Settings'}
+      start={
+        inSection && (
+          <IconButton
+            size="sm"
+            icon={<ChevronLeft />}
+            label="All settings"
+            className="-ms-1"
+            onClick={() => setBrowsing(true)}
+          />
+        )
+      }
+      subtitle={compact && pending ? <span role="status">{pending}</span> : undefined}
+      actions={
+        !compact && (
+          <Text role="status" variant="supporting">
+            {pending}
+          </Text>
+        )
+      }
+      onClose={dismiss}
+      onCloseButton={goBack}
       onKeyDown={(e) => {
-        if (escapeClearsSearch(e, searching)) {
-          clearSearch();
-          return;
-        }
+        if (e.defaultPrevented) return;
         if (
           typeToSearch(e, () => {
             // The search field is above the list.
@@ -1683,7 +1524,7 @@ export function ConfigPage({ config, send, request }: Props) {
           })
         )
           return;
-        if (searching || e.defaultPrevented) return;
+        if (searching) return;
         if (place === 'list') {
           if (e.key === 'ArrowDown' && (e.target as Element).matches('h2, dialog')) {
             e.preventDefault();
@@ -1698,162 +1539,126 @@ export function ConfigPage({ config, send, request }: Props) {
           enterTabPanel(e, (e.target as Element).closest(TABLIST) ? 'ArrowRight' : 'ArrowDown');
       }}
     >
-      <Layout
-        header={
-          <DialogHeader
-            title={inSection ? VIEW_LABELS[tab] : 'Settings'}
-            startContent={
-              inSection && (
-                <IconButton
-                  variant="ghost"
-                  icon={<Icon icon={ChevronLeft} size="sm" color="inherit" />}
-                  label="All settings"
-                  // Center on the title, as the header does Close.
-                  className={touch ? '-my-3.5 -ms-3 -me-2 size-11' : '-my-2 -ms-2'}
-                  onClick={() => setBrowsing(true)}
-                />
-              )
-            }
-            subtitle={compact && pending && <span role="status">{pending}</span>}
-            endContent={
-              !compact && (
-                <Text type="supporting" role="status">
-                  {pending}
-                </Text>
-              )
-            }
-            hasDivider={inSection}
-            onOpenChange={(open) => {
-              if (!open) goBack();
+      {!inSection && (
+        <div className="shrink-0 px-4 pb-3">
+          <TextInput
+            ref={searchRef}
+            autoCapitalize="off"
+            autoCorrect="off"
+            label="Search settings"
+            placeholder="Search settings"
+            icon={<Search aria-hidden />}
+            clearable
+            autoComplete="off"
+            value={query}
+            onChange={setQuery}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowDown' || (!searching && place !== 'list')) return;
+              e.preventDefault();
+              if (searching) firstControl(resultsRef.current)?.focus();
+              else focusSection();
             }}
+            hideLabel
           />
-        }
-        content={
-          <Layout
-            header={
-              !inSection && (
-                <LayoutHeader hasDivider={!compact || searching} className="-mt-3">
-                  <TextInput
-                    ref={(input) => {
-                      searchRef.current = input;
-                      plainTextInput(input);
-                    }}
-                    label="Search settings"
-                    isLabelHidden
-                    placeholder="Search settings"
-                    startIcon={Search}
-                    hasClear
-                    autoComplete="off"
-                    value={query}
-                    onChange={setQuery}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'ArrowDown' || (!searching && place !== 'list')) return;
-                      e.preventDefault();
-                      if (searching) firstControl(resultsRef.current)?.focus();
-                      else focusSection();
-                    }}
-                  />
-                  {/* Mounted throughout, so screen readers announce changes from the search field. */}
-                  <VisuallyHidden as="div" role="status" id="settings-search-status">
-                    {!searching
-                      ? ''
-                      : resultCount
-                        ? `${resultCount} ${resultCount === 1 ? 'setting' : 'settings'} found`
-                        : fileFound
-                          ? 'Config file section found'
-                          : `No settings match “${query.trim()}”.`}
-                  </VisuallyHidden>
-                </LayoutHeader>
-              )
-            }
-            start={(place === 'wide' || place === 'list') && nav}
-            content={
-              place !== 'list' && (
-                // The settings scroll above the actions. Without room for both, all of it scrolls.
-                <div className="flex h-full flex-col overflow-y-auto">
-                  {/* Keyed so each section starts at the top. */}
-                  <LayoutContent
-                    key={searching ? 'search' : tab}
-                    padding={compact ? 4 : 6}
-                    style={{ minHeight: '6rem' }}
-                    inert={submitting !== null}
-                  >
-                    {showFile ? (
-                      filePanel
-                    ) : !searching && tab !== 'file' ? (
-                      <VStack gap={4} id={`settings-${tab}`} role="group" data-tab-panel aria-label={TAB_LABELS[tab]}>
-                        {scopedEntries(tab, entries[tab])}
-                      </VStack>
-                    ) : results.length || fileFound ? (
-                      <VStack ref={resultsRef} gap={8} role="region" aria-label="Search results">
-                        {results.map(({ tab: value, found }) => (
-                          <VStack key={value} gap={4} role="group" aria-label={TAB_LABELS[value]}>
-                            <Heading level={4}>{TAB_LABELS[value]}</Heading>
-                            {scopedEntries(value, found)}
-                          </VStack>
-                        ))}
-                        {fileFound && (
-                          <HStack key="file" gap={2} vAlign="center" hAlign="between">
-                            <Heading level={4}>{VIEW_LABELS.file}</Heading>
-                            <Button label="Open Config file" onClick={() => openSection('file')} />
-                          </HStack>
-                        )}
-                      </VStack>
-                    ) : (
-                      <Text color="secondary">No settings match “{query.trim()}”.</Text>
-                    )}
-                    {configActions && short && <div className="pt-4">{actionsNote}</div>}
-                  </LayoutContent>
-                  {configActions && (
-                    <LayoutFooter hasDivider>
-                      <VStack gap={2}>
-                        {!short && actionsNote}
-                        <HStack gap={2} wrap="wrap" hAlign="end" vAlign="center">
-                          {showFile && (
-                            <Button
-                              label={resetLabel}
-                              onClick={() => setConfirm('reset')}
-                              isDisabled={saving || !config.has_overrides}
-                            />
-                          )}
-                          {!compact && <Button label="Close" onClick={goBack} isDisabled={saving} />}
-                          {dirty.size > 0 && (
-                            <Button
-                              label={applyLabel}
-                              variant={showSave ? 'secondary' : 'primary'}
-                              onClick={() => void submit('apply')}
-                              isLoading={submitting === 'apply'}
-                              isDisabled={invalid || (saving && submitting !== 'apply')}
-                            />
-                          )}
-                          {showSave && (
-                            <Button
-                              label={hasPersonal ? 'Save to browser and config.toml' : 'Save to config.toml'}
-                              variant="primary"
-                              onClick={() => void submit('save')}
-                              isLoading={submitting === 'save'}
-                              isDisabled={invalid || (saving && submitting !== 'save')}
-                            />
-                          )}
-                        </HStack>
-                      </VStack>
-                    </LayoutFooter>
+          {/* Mounted throughout, so screen readers announce changes from the search field. */}
+          <div className="sr-only" role="status" id="settings-search-status">
+            {!searching
+              ? ''
+              : resultCount
+                ? `${resultCount} ${resultCount === 1 ? 'setting' : 'settings'} found`
+                : fileFound
+                  ? 'Config file section found'
+                  : `No settings match “${query.trim()}”.`}
+          </div>
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1">
+        {(place === 'wide' || place === 'list') && nav}
+        {place !== 'list' && (
+          // The settings scroll above the actions. Without room for both, all of it scrolls.
+          <div className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">
+            {/* Keyed so each section starts at the top. */}
+            <DialogBody key={searching ? 'search' : tab} className="min-h-24" inert={submitting !== null}>
+              {showFile ? (
+                filePanel
+              ) : !searching && tab !== 'file' ? (
+                <div
+                  id={`settings-${tab}`}
+                  role="group"
+                  data-tab-panel
+                  aria-label={TAB_LABELS[tab]}
+                  className="flex flex-col gap-4"
+                >
+                  {scopedEntries(tab, entries[tab])}
+                </div>
+              ) : results.length || fileFound ? (
+                <div ref={resultsRef} role="region" aria-label="Search results" className="flex flex-col gap-8">
+                  {results.map(({ tab: value, found }) => (
+                    <div key={value} role="group" aria-label={TAB_LABELS[value]} className="flex flex-col gap-4">
+                      <Heading level={4}>{TAB_LABELS[value]}</Heading>
+                      {scopedEntries(value, found)}
+                    </div>
+                  ))}
+                  {fileFound && (
+                    <div key="file" className="flex items-center justify-between gap-2">
+                      <Heading level={4}>{VIEW_LABELS.file}</Heading>
+                      <Button onClick={() => openSection('file')}>Open Config file</Button>
+                    </div>
                   )}
                 </div>
-              )
-            }
-          />
-        }
-      />
+              ) : (
+                <Text color="secondary">No settings match “{query.trim()}”.</Text>
+              )}
+              {configActions && short && <div className="pt-4">{actionsNote}</div>}
+            </DialogBody>
+            {configActions && (
+              <DialogFooter className="block">
+                <div className="flex flex-col gap-2">
+                  {!short && actionsNote}
+                  <div className="flex items-center justify-end flex-wrap gap-x-2 gap-y-3">
+                    {showFile && (
+                      <Button onClick={() => setConfirm('reset')} disabled={saving || !config.has_overrides}>
+                        {resetLabel}
+                      </Button>
+                    )}
+                    {!compact && (
+                      <Button onClick={goBack} disabled={saving}>
+                        Close
+                      </Button>
+                    )}
+                    {dirty.size > 0 && (
+                      <Button
+                        variant={showSave ? 'secondary' : 'primary'}
+                        onClick={() => void submit('apply')}
+                        disabled={invalid || (saving && submitting !== 'apply')}
+                        loading={submitting === 'apply'}
+                      >
+                        {applyLabel}
+                      </Button>
+                    )}
+                    {showSave && (
+                      <Button
+                        variant="primary"
+                        onClick={() => void submit('save')}
+                        disabled={invalid || (saving && submitting !== 'save')}
+                        loading={submitting === 'save'}
+                      >
+                        {hasPersonal ? 'Save to browser and config.toml' : 'Save to config.toml'}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </DialogFooter>
+            )}
+          </div>
+        )}
+      </div>
     </Dialog>
   );
   return (
     <>
       {settings}
-      <AlertDialog
-        isOpen={!!confirm && confirm !== 'reset'}
-        onOpenChange={(open) => !open && setConfirm(null)}
-        width={alertWidth}
+      <ConfirmDialog
         title="Discard changes?"
         description={
           account.changed
@@ -1862,23 +1667,24 @@ export function ConfigPage({ config, send, request }: Props) {
               : 'Your unsaved profile edits will be lost.'
             : 'Your pending settings will be lost and previews will end.'
         }
-        cancelLabel="Keep editing"
-        actionLabel={confirm && confirm !== 'reset' ? confirm.label : 'Discard changes'}
-        onAction={() => {
+        open={!!confirm && confirm !== 'reset'}
+        cancel="Keep editing"
+        action={confirm && confirm !== 'reset' ? confirm.label : 'Discard changes'}
+        onConfirm={() => {
           if (!confirm || confirm === 'reset') return;
           setConfirm(null);
           confirm.discard();
         }}
+        onClose={() => setConfirm(null)}
       />
-      <AlertDialog
-        isOpen={confirm === 'reset'}
-        onOpenChange={(open) => !open && !saving && setConfirm(null)}
-        width={alertWidth}
+      <ConfirmDialog
         title={`${resetLabel}?`}
         description={`Remove all temporary overrides for ${team ? 'everyone on this server' : 'all tabs'} and restore the last loaded config.toml and defaults. The file${team ? ', browser choices' : ''} and pending edits stay unchanged.`}
-        actionLabel={resetLabel}
-        isActionLoading={submitting === 'reset'}
-        onAction={() => void reset()}
+        open={confirm === 'reset'}
+        loading={submitting === 'reset'}
+        action={resetLabel}
+        onConfirm={() => void reset()}
+        onClose={() => !saving && setConfirm(null)}
       />
     </>
   );

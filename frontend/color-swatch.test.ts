@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { splitColor, withAlpha } from './src/components/ColorSwatch';
+import { splitColor, withAlpha } from './src/lib/swatchColor';
 
 test('splitColor reads hex colors and their alpha', () => {
   expect(splitColor('#ABC')).toEqual({ rgb: '#aabbcc', alpha: 1 });

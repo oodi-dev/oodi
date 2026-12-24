@@ -6,8 +6,8 @@
  */
 import assert from 'node:assert/strict';
 import { devices, type Page } from 'playwright';
-import { contrastRatio } from './src/ui/color';
 import {
+  checkContrast,
   command,
   fullRecentRows,
   launchBrowser,
@@ -28,9 +28,7 @@ const nav = (page: Page) => page.locator('nav.btm-side-nav');
 const trigger = (page: Page) => page.locator('[data-account-menu]');
 const details = (page: Page) => page.locator('[data-account-details]');
 const initials = (page: Page) =>
-  trigger(page)
-    .locator('.astryx-avatar-fallback')
-    .evaluate((el) => getComputedStyle(el, '::before').content.match(/"([^"]*)"/)?.[1]);
+  trigger(page).locator('[data-member-avatar]').innerText();
 /** Waits for the menu item reading `item` to have the keyboard. */
 const focused = (page: Page, item: string) =>
   waitForAsync(
@@ -44,13 +42,6 @@ const post = (page: Page, path: string, body: object) =>
       fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }).then((r) => r.status),
     [path, JSON.stringify(body)] as const,
   );
-const rgbHex = (color: string) =>
-  `#${color
-    .match(/\d+(\.\d+)?/g)!
-    .slice(0, 3)
-    .map((v) => Math.round(Number(v)).toString(16).padStart(2, '0'))
-    .join('')}`;
-
 const browser = await launchBrowser();
 try {
   let ada: Page;
@@ -62,7 +53,7 @@ try {
     await button.waitFor();
     await settled(ada);
     assert.equal(await initials(ada), 'A');
-    assert.equal(await button.innerText(), '');
+    assert.equal(await button.innerText(), 'A');
     const box = (await button.boundingBox())!;
     const rail = (await nav(ada).boundingBox())!;
     assert(box.x >= rail.x && box.x + box.width <= rail.x + rail.width, 'the avatar fits the rail');
@@ -256,11 +247,7 @@ try {
         appearance,
       );
       await settled(bob);
-      const [ink, fill] = await trigger(bob)
-        .locator('.astryx-avatar-fallback')
-        .evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor]);
-      const ratio = contrastRatio(rgbHex(ink), rgbHex(fill));
-      assert(ratio >= 4.5, `${appearance}: initials ${ink} on ${fill} have contrast ${ratio}`);
+      await checkContrast(trigger(bob).locator('[data-member-avatar]'), `${appearance} initials`);
     }
   });
 
@@ -304,7 +291,7 @@ try {
           const account = document.querySelector('[data-account-menu]')!;
           return { room: el.clientHeight, pinned: !el.contains(account) };
         });
-        assert.equal(await trigger(bob).innerText(), rail ? '' : name, 'the nav is collapsed or expanded');
+        assert.equal(await trigger(bob).getByText(name, { exact: true }).isVisible(), !rail, 'the nav is collapsed or expanded');
         const at = `${rail ? 'rail' : 'expanded'} at ${height}px`;
         assert(room >= 120, `${at}: the list has ${room}px`);
         if (height === 900) assert(pinned, `${at}: the avatar scrolls`);

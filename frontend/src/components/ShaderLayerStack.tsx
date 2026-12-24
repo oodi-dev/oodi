@@ -1,11 +1,3 @@
-import { Card } from '@astryxdesign/core/Card';
-import { Collapsible } from '@astryxdesign/core/Collapsible';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Selector } from '@astryxdesign/core/Selector';
-import { Slider } from '@astryxdesign/core/Slider';
-import { Switch } from '@astryxdesign/core/Switch';
-import { Text } from '@astryxdesign/core/Text';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { useRef } from 'react';
 import type { ShaderLayer } from '../generated/protocol';
@@ -18,6 +10,13 @@ import {
   shaderAcceptsInput,
 } from '../lib/wallpaperCatalog';
 import { ShaderParameterFields } from './ShaderParameterFields';
+import { IconButton } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { Collapsible } from '../ui/Collapsible';
+import { Selector } from '../ui/Selector';
+import { Slider } from '../ui/Slider';
+import { Switch } from '../ui/Switch';
+import { Text } from '../ui/Text';
 
 const SHADER_OPTIONS = [
   { title: 'Generators', kind: 'generator', category: null },
@@ -27,7 +26,6 @@ const SHADER_OPTIONS = [
   { title: 'Blur effects', kind: 'effect', category: 'Blurs' },
   { title: 'Interactive effects', kind: 'effect', category: 'Interactive' },
 ].map(({ title, kind, category }) => ({
-  type: 'section' as const,
   title,
   options: WALLPAPER_SHADERS.filter(
     (shader) => shader.kind === kind && (!category || shader.category === category),
@@ -53,66 +51,57 @@ function ShaderLayerCard({
   const name = `Layer ${index + 1}`;
   const set = (patch: Partial<ShaderLayer>) => onChange({ ...layer, ...patch });
   return (
-    <Card padding={3}>
-      <VStack gap={3} role="group" aria-label={`${name}: ${shader?.label ?? layer.shader}`}>
-        <HStack gap={2} vAlign="end">
-          <VStack gap={1} className="min-w-0 flex-1">
+    <Card className="p-3">
+      <div role="group" aria-label={`${name}: ${shader?.label ?? layer.shader}`} className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="min-w-0 flex-1 basis-48">
             <Selector
               label={name}
               value={layer.shader}
               options={SHADER_OPTIONS}
-              hasSearch
-              searchPlaceholder="Search shaders"
               onChange={(shader) => set({ shader, params: {} })}
-              presentation="adaptive"
-              status={shader ? undefined : { type: 'error', message: `Unknown shader "${layer.shader}".` }}
+              error={shader ? undefined : `Unknown shader "${layer.shader}".`}
+              search="Search shaders"
             />
-          </VStack>
-          <Switch
-            label={`${name} enabled`}
-            isLabelHidden
-            value={layer.enabled}
-            onChange={(enabled) => set({ enabled })}
-          />
-          <IconButton
-            label={`Move ${name.toLowerCase()} up`}
-            tooltip={`Move ${name.toLowerCase()} up`}
-            icon={<ArrowUp />}
-            variant="ghost"
-            isDisabled={index === 0}
-            onClick={() => onMove(-1)}
-          />
-          <IconButton
-            label={`Move ${name.toLowerCase()} down`}
-            tooltip={`Move ${name.toLowerCase()} down`}
-            icon={<ArrowDown />}
-            variant="ghost"
-            isDisabled={index === count - 1}
-            onClick={() => onMove(1)}
-          />
-          <IconButton
-            label={`Remove ${name.toLowerCase()}`}
-            tooltip={`Remove ${name.toLowerCase()}`}
-            icon={<Trash2 />}
-            variant="ghost"
-            onClick={onRemove}
-          />
-        </HStack>
+          </div>
+          <div className="flex items-center gap-2">
+            <Switch
+              label={`${name} enabled`}
+              onChange={(enabled) => set({ enabled })}
+              hideLabel
+              checked={layer.enabled}
+            />
+            <IconButton
+              label={`Move ${name.toLowerCase()} up`}
+              icon={<ArrowUp />}
+              variant="ghost"
+              onClick={() => onMove(-1)}
+              disabled={index === 0}
+            />
+            <IconButton
+              label={`Move ${name.toLowerCase()} down`}
+              icon={<ArrowDown />}
+              variant="ghost"
+              onClick={() => onMove(1)}
+              disabled={index === count - 1}
+            />
+            <IconButton label={`Remove ${name.toLowerCase()}`} icon={<Trash2 />} variant="ghost" onClick={onRemove} />
+          </div>
+        </div>
         {shader && (
-          <Text type="supporting">
+          <Text variant="supporting">
             {shader.kind === 'effect' ? 'Effect: ' : 'Generator: '}
             {shader.description}
           </Text>
         )}
         {shader && (
-          <Collapsible trigger={<Text weight="medium">{shader.label} settings</Text>} defaultIsOpen={count === 1}>
-            <VStack gap={4} paddingBlockStart={3}>
+          <Collapsible defaultOpen={count === 1} label={`${shader.label} settings`}>
+            <div className="flex flex-col gap-4 pt-3">
               <Selector
                 label="Blend mode"
                 value={layer['blend-mode']}
                 options={SHADER_BLEND_MODES}
                 onChange={(mode) => set({ 'blend-mode': mode as ShaderLayer['blend-mode'] })}
-                presentation="adaptive"
               />
               <Slider
                 label="Layer opacity"
@@ -120,25 +109,22 @@ function ShaderLayerCard({
                 min={0}
                 max={1}
                 step={0.01}
-                valueDisplay="text"
                 formatValue={(value) => value.toFixed(2)}
                 onChange={(opacity: number) => set({ opacity })}
               />
               {shaderAcceptsInput(shader) && (
                 <Switch
                   label="Interactive"
-                  labelTooltip="Follow the mouse or terminal cursor, as enabled above."
-                  value={layer.interactive}
                   onChange={(interactive) => set({ interactive })}
-                  labelPosition="start"
-                  labelSpacing="spread"
+                  tip="Follow the mouse or terminal cursor, as enabled above."
+                  checked={layer.interactive}
                 />
               )}
               <ShaderParameterFields shader={shader} params={layer.params} onChange={(params) => set({ params })} />
-            </VStack>
+            </div>
           </Collapsible>
         )}
-      </VStack>
+      </div>
     </Card>
   );
 }
@@ -168,14 +154,14 @@ export function ShaderLayerStack({
   };
   const full = layers.length >= MAX_WALLPAPER_SHADER_LAYERS;
   return (
-    <VStack gap={3}>
-      <VStack gap={1}>
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
         <Text weight="medium">Shader layers</Text>
-        <Text type="supporting">
+        <Text variant="supporting">
           Layers draw in list order, each on top of the ones before it. Generators draw new content; effects process
           every layer before them. Requires WebGPU.
         </Text>
-      </VStack>
+      </div>
       {layers.map((layer, index) => (
         <ShaderLayerCard
           key={ids.current[index]}
@@ -190,15 +176,13 @@ export function ShaderLayerStack({
       <Selector
         label="Add shader layer"
         placeholder="Add a generator or effect"
-        value=""
+        value={null}
         options={SHADER_OPTIONS}
-        hasSearch
-        searchPlaceholder="Search shaders"
         onChange={(shader) => onChange([...layers, createShaderLayer(shader)])}
-        isDisabled={full}
-        disabledMessage={`At most ${MAX_WALLPAPER_SHADER_LAYERS} layers.`}
-        presentation="adaptive"
+        disabled={full}
+        disabledReason={`At most ${MAX_WALLPAPER_SHADER_LAYERS} layers.`}
+        search="Search shaders"
       />
-    </VStack>
+    </div>
   );
 }

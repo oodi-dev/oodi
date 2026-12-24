@@ -115,6 +115,11 @@ try {
           await page.mouse.move(0, 0);
           await main.getByText('body, hovered', { exact: false }).first().waitFor();
         }
+        if (name === 'QrCode') {
+          const code = main.getByRole('img', { name: 'QR code' });
+          assert.equal(await code.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)');
+          assert.equal(await code.locator('path').evaluate((el) => getComputedStyle(el).fill), 'rgb(0, 0, 0)');
+        }
         if (name === 'Slider') await sliderContrast(main, context);
         if (name === 'Type') {
           const identifier = main.getByText('type-body', { exact: true });
@@ -497,7 +502,8 @@ try {
     const ring = (name: string) => field(name).evaluate((el) => getComputedStyle(el.parentElement!).outlineStyle);
     assert.equal(await ring('Session name, focus'), 'solid');
     assert.equal(await ring('Session name, rest'), 'none');
-    const color = field('Layer color');
+    const color = field('Layer color value');
+    await main.getByRole('img', { name: 'Valid' }).waitFor();
     const swatch = main.getByLabel('Pick layer color');
     await swatch.focus();
     await page.keyboard.press('Tab');

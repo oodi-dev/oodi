@@ -24,6 +24,7 @@ export function InfoTip({ label, children, side = 'top', align = 'center' }: Inf
         aria-describedby={popup.open ? id : undefined}
         render={
           <IconButton
+            data-info-tip
             icon={<Info className="size-3.5" />}
             label={label}
             tooltip={false}

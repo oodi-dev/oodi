@@ -164,12 +164,14 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `TextInput`, `TextArea`, `Field` | Text, and the label and messages around any control |
 | `Checkbox` | A choice that a button applies later, with its label beside it |
 | `Switch` | A setting that takes effect immediately |
+| `ColorSwatch` | Native RGB picker that preserves a CSS color's alpha |
 | `Slider` | One value in a bounded range, with its value shown beside the track |
 | `NumberInput` | A number you can type or step through |
 | `Collapsible` | A button that shows or hides a section |
 | `Stepper`, `Step` | The steps in a process, with details, times, and actions |
 | `ProgressBar` | A percentage of work completed or capacity used |
 | `SegmentedControl` | One of two to four options with short labels, all in view |
+| `SectionNav` | Vertical navigation beside a section, or on its own |
 | `Tabs`, `TabList`, `Tab`, `TabPanel` | Views in one place |
 | `Banner` | A message in the page about what is around it |
 | `Card` | A box around things that belong together. With `onClick`, one of several to open or select |
@@ -180,6 +182,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `EmptyState` | What a list or page shows without content |
 | `Breadcrumbs`, `Breadcrumb` | Where the user is, with links, buttons, or menus to the steps above |
 | `Timestamp` | A relative time that keeps up with the clock, or a date |
+| `QrCode` | A scannable code, always black on white |
 | `Avatar` | A person's photo or initials |
 | `Code`, `CodeBlock` | A command or value in a sentence, and code, output, or a diff of its own |
 | `CopyButton` | Copies text, and shows how that went |
@@ -220,7 +223,8 @@ The row's own controls go in `actions`, beside that button, so the row isn't
 clickable as a whole and no control is inside another. `meta` is for what isn't
 a control: an age, a badge, a key. `selected` sets `aria-current`, the fill, and
 `on-selected`. `wrap` gives `actions` a line of their own in a row narrower than
-42rem. Other props, such as `data-*`, go to the `li`.
+42rem. `actionLabel` names the button when its contents would give it a longer name.
+Other props, such as `data-*`, go to the `li`.
 
 **Dialogs.** Sizes are those of `lib/dialogSize.ts`. L and XL fill the screen
 below 768px, and `fullscreen` changes that. `closedBy` says how the user can ask
@@ -230,6 +234,9 @@ may stay while its request runs. Focus starts on `initialFocus`, a field with
 `autoFocus`, or the title, and returns to what opened it, also through the menu
 that did. Keys pressed inside don't reach React's parents. `flush` is for
 children that scroll themselves, `keepMounted` for a form that outlives closing.
+Use `fullscreen="always"` for a compact layout that includes short landscape
+windows. `clearBackdrop` leaves the page visible for live previews. Use
+`onCloseButton` when Close exits directly while Escape and Back go up a level.
 `ConfirmDialog` focuses Cancel.
 
 `DialogBody` and `DialogFooter` are the scrolling part and the buttons, which
@@ -250,6 +257,12 @@ choice. Its search uses Base UI's `Select.FilterProvider`, marked as a preview
 in 1.10.0. Check it when updating. Typing on the closed field opens it and
 filters. If `search` changes with the number of options, the field switches once
 it is closed and the focus has left it.
+
+`TextInput` with `success` shows that the value passed validation. For a CSS
+color put a separately named `ColorSwatch` in `icon`. A pick keeps a translucent
+value's alpha and makes a fully transparent one opaque. `TextArea` with `fill`
+takes the remaining height. Its `action` can be a `CopyButton` inside a read-only
+field.
 
 Fields fill their container, so give them a width: `w-80 max-w-full`, and
 `max-md:w-full` where a phone has a line for each. `Field` with `group` is for
@@ -303,6 +316,11 @@ A named `Spinner` covers work with no known percentage.
 Enter or Space opens the tab, as opening one can load or move things. Tab leaves
 the row from the focused tab. With `keepMounted`, a `TabPanel` keeps its content
 while another shows. For a few filters of one list, use a `SegmentedControl`.
+
+**Section navigation.** Give `SectionNav` a label. Up, Down, Home and End
+open the focused section. With `standalone` (a phone list) or `searching`
+(results across sections), these keys move focus and Enter or Space opens
+the section. Search clears the current marker and can show counts in `meta`.
 
 **Banners.** `error` and `warning` are for what the user should act on or know.
 Pass `role="alert"` for one that appears after an action. `actions` go below the

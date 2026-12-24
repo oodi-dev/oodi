@@ -1,24 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Heading } from '@astryxdesign/core/Heading';
-import { useClipboard } from '@astryxdesign/core/hooks';
-import { Icon } from '@astryxdesign/core/Icon';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { InfoTip } from '@astryxdesign/core/InfoTip';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Selector } from '@astryxdesign/core/Selector';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Timestamp } from '@astryxdesign/core/Timestamp';
 import type { AccountToken, CreatedToken } from '../generated/protocol';
 import { useActions } from '../hooks/useActions';
-import { useAlertWidth } from '../lib/dialogSize';
 import { call } from '../lib/teamApi';
+import { Badge } from '../ui/Badge';
+import { Banner } from '../ui/Banner';
+import { Button, IconButton } from '../ui/Button';
+import { CopyButton } from '../ui/CopyButton';
+import { ConfirmDialog } from '../ui/Dialog';
+import { TextInput } from '../ui/Field';
+import { InfoTip } from '../ui/InfoTip';
+import { ListRow, List } from '../ui/ListRow';
+import { Selector } from '../ui/Selector';
+import { Text, Heading } from '../ui/Text';
+import { Timestamp } from '../ui/Timestamp';
 
 const PATH = '/api/team/account/tokens';
 
@@ -30,27 +25,21 @@ const LIFETIMES = [
 ];
 
 function NewToken({ created }: { created: CreatedToken }) {
-  const { copy, isCopied } = useClipboard({ announce: 'Copied' });
   return (
-    <VStack gap={2} hAlign="start">
-      <Text type="code" className="break-all select-text" data-access-token>
+    <div className="flex flex-col items-start gap-2">
+      <Text className="break-all select-text" data-access-token variant="code">
         {created.token}
       </Text>
-      <Button
-        label={isCopied ? 'Copied' : 'Copy token'}
-        icon={<Icon icon={isCopied ? 'check' : 'copy'} />}
-        onClick={() => void copy(created.token)}
-      />
+      <CopyButton label="Copy token" text={created.token} showLabel />
       <Text color="secondary">
         Copy it now; it won&apos;t be shown again. Anyone who has it can use oodi as you, so never put it in a URL.
       </Text>
-    </VStack>
+    </div>
   );
 }
 
 /** A member's personal access tokens, in Settings → Account. */
 export function AccessTokens() {
-  const alertWidth = useAlertWidth();
   const { busy, error, run } = useActions();
   const [tokens, setTokens] = useState<AccountToken[] | null>(null);
   const [created, setCreated] = useState<CreatedToken | null>(null);
@@ -77,16 +66,17 @@ export function AccessTokens() {
     });
 
   return (
-    <VStack gap={3} data-access-tokens>
-      <HStack gap={1} vAlign="center">
+    <div data-access-tokens className="flex flex-col gap-3">
+      <div className="flex items-center gap-1">
         <Heading level={3}>Access tokens</Heading>
-        <InfoTip
-          label="About access tokens"
-          content="For using the oodi CLI, REST API, and MCP server as yourself from your own machines, with OODI_API_URL and OODI_AUTH_TOKEN. They can't manage members, invites, passkeys, or access tokens, and don't work over oodi connect."
-        />
-      </HStack>
-      {error && <Banner status="error" title={error} />}
-      <HStack gap={2} vAlign="end" wrap="wrap">
+        <InfoTip label="About access tokens">
+          For using the oodi CLI, REST API, and MCP server as yourself from your own machines, with OODI_API_URL and
+          OODI_AUTH_TOKEN. They can't manage members, invites, passkeys, or access tokens, and don't work over oodi
+          connect.
+        </InfoTip>
+      </div>
+      {error && <Banner status="error" title={error} role="alert" />}
+      <div className="flex items-end flex-wrap gap-3">
         <TextInput
           label="Token name"
           placeholder="Laptop"
@@ -95,59 +85,60 @@ export function AccessTokens() {
           onKeyDown={(event) => {
             if (event.key === 'Enter' && label.trim()) void create();
           }}
-          width={220}
+          className="w-56 max-md:w-full"
         />
         <Selector
           label="Expires after"
           options={LIFETIMES}
           value={days}
-          onChange={(value) => setDays(value ?? '90')}
-          width={140}
+          onChange={setDays}
+          className="w-36 max-md:w-full"
         />
         <Button
-          label="Create token"
-          isLoading={busy === 'create'}
-          isDisabled={!label.trim() || (!!busy && busy !== 'create')}
+          className="pointer-coarse:min-h-11"
           onClick={() => void create()}
-        />
-      </HStack>
+          disabled={!label.trim() || (!!busy && busy !== 'create')}
+          loading={busy === 'create'}
+        >
+          Create token
+        </Button>
+      </div>
       {created && <NewToken created={created} />}
       {!!tokens?.length && (
-        <List hasDividers edge="flush" aria-label="Your access tokens">
+        <List aria-label="Your access tokens" divided>
           {tokens.map((token) => {
             const expired = token.expires * 1000 <= Date.now();
             return (
-              <ListItem
+              <ListRow
                 key={token.id}
-                label={
-                  <HStack gap={2} vAlign="center">
-                    <Text>{token.label}</Text>
-                    {expired && <Badge label="Expired" variant="warning" />}
-                  </HStack>
-                }
                 description={
-                  <Text type="supporting" color="secondary">
+                  <Text variant="supporting">
                     {expired ? 'expired ' : 'expires '}
-                    <Timestamp value={token.expires} format="date" type="inherit" color="inherit" />
+                    <Timestamp value={token.expires} format="date" />
                     {token.last_used !== null ? (
                       <>
                         {' · last used '}
-                        <Timestamp value={token.last_used} format="auto" type="inherit" color="inherit" />
+                        <Timestamp value={token.last_used} format="auto" />
                       </>
                     ) : (
                       ' · never used'
                     )}
                   </Text>
                 }
-                endContent={
+                title={
+                  <div className="flex items-center gap-2">
+                    <Text className="wrap-anywhere">{token.label}</Text>
+                    {expired && <Badge variant="warning">Expired</Badge>}
+                  </div>
+                }
+                actions={
                   <IconButton
                     label={`Revoke ${token.label}`}
                     tooltip="Revoke"
-                    variant="ghost"
                     size="sm"
                     icon={<Trash2 />}
-                    isDisabled={!!busy}
                     onClick={() => setRevoking(token)}
+                    disabled={!!busy}
                   />
                 }
               />
@@ -155,16 +146,15 @@ export function AccessTokens() {
           })}
         </List>
       )}
-      <AlertDialog
-        isOpen={revoking !== null}
-        onOpenChange={(open) => !open && setRevoking(null)}
-        width={alertWidth}
+      <ConfirmDialog
         title="Revoke this access token?"
         description={`Whatever uses ${revoking?.label ?? 'it'} loses access at once. You can’t undo this.`}
-        actionLabel="Revoke token"
-        isActionLoading={busy === 'revoke'}
-        onAction={() => revoking && void revoke(revoking).then(() => setRevoking(null))}
+        open={revoking !== null}
+        loading={busy === 'revoke'}
+        action="Revoke token"
+        onConfirm={() => revoking && void revoke(revoking).then(() => setRevoking(null))}
+        onClose={() => setRevoking(null)}
       />
-    </VStack>
+    </div>
   );
 }

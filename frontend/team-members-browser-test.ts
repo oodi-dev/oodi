@@ -10,6 +10,7 @@ import type { Page, WebSocket } from 'playwright';
 import {
   addAuthenticator,
   expectSegmentsFit,
+  hasFocus,
   launchBrowser,
   openSettingsSection,
   poll,
@@ -251,10 +252,17 @@ try {
     await passkeys.getByRole('listitem').nth(1).waitFor();
     assert.equal(await name.inputValue(), 'Bobby');
     const added = passkeys.getByRole('listitem').nth(1);
-    await added.getByRole('button', { name: /^Rename / }).click();
-    await passkeys.getByRole('textbox', { name: 'Passkey name' }).fill('Backup key');
+    const rename = added.getByRole('button', { name: /^Rename / });
+    const editor = passkeys.getByRole('textbox', { name: 'Passkey name' });
+    await rename.click();
+    assert(await hasFocus(editor));
+    await bob.keyboard.press('Escape');
+    assert(await hasFocus(rename));
+    await bob.keyboard.press('Enter');
+    await editor.fill('Backup key');
     await passkeys.getByRole('button', { name: 'Save' }).click();
     await passkeys.getByText('Backup key').waitFor();
+    assert(await hasFocus(rename));
     await dialog.getByRole('button', { name: 'Remove Backup key' }).click();
     await bob.getByRole('alertdialog').getByRole('button', { name: 'Remove passkey' }).click();
     await passkeys.getByText('Backup key').waitFor({ state: 'detached' });

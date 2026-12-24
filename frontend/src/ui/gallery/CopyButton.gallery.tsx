@@ -12,6 +12,7 @@ export default function CopyButtons() {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <CopyButton text="oodi connect-enroll" label="Copy command" showLabel />
+        <CopyButton text="" disabled label="Copy preview" />
         <CopyButton text="oodi connect-enroll" label="Copy link" showLabel variant="primary" />
       </div>
     </>

@@ -313,28 +313,6 @@
   }
 }
 
-/* Native color input drawn as a plain swatch. */
-.btm-color-swatch {
-  appearance: none;
-  inline-size: 1.25rem;
-  block-size: 1.25rem;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-.btm-color-swatch::-webkit-color-swatch-wrapper {
-  padding: 0;
-}
-.btm-color-swatch::-webkit-color-swatch {
-  border: var(--border-width) solid var(--color-border-emphasized);
-  border-radius: var(--radius-inner);
-}
-.btm-color-swatch::-moz-color-swatch {
-  border: var(--border-width) solid var(--color-border-emphasized);
-  border-radius: var(--radius-inner);
-}
-
 /* Keep file previews on the configured terminal typography. Tailwind's
    preflight gives pre/code the default mono family, which can also change the
    apparent weight when the configured family or weight is lighter. */
@@ -708,12 +686,6 @@ dialog::backdrop {
     var(--color-background-surface) var(--btm-toolbar-opacity, 0%),
     transparent
   ) !important;
-}
-
-/* Settings drops the modal blur and dim, so its changes preview unobscured. */
-.btm-clear-backdrop::backdrop {
-  background: transparent !important;
-  backdrop-filter: none !important;
 }
 
 /* Side nav list: edges fade where more items are scrolled out of

@@ -1,3 +1,6 @@
+/** The native color input's default when the text isn't a color yet. */
+export const EMPTY_SWATCH = '#000000';
+
 let canvas: CanvasRenderingContext2D | null | undefined;
 
 const byte = (n: number) =>
@@ -41,30 +44,4 @@ export function withAlpha(rgb: string, alpha: number): string {
   if (Math.abs(quantized / 255 - alpha) < 1e-6) return `${rgb}${quantized.toString(16).padStart(2, '0')}`;
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(rgb.slice(i, i + 2), 16));
   return `rgb(${r} ${g} ${b} / ${Number(alpha.toFixed(6))})`;
-}
-
-/**
- * The browser's color picker for a CSS color value. It picks only RGB, so a
- * translucent value keeps its alpha; a fully transparent one becomes opaque.
- */
-export function ColorSwatch({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const color = splitColor(value);
-  return (
-    <input
-      type="color"
-      aria-label={label}
-      title={label}
-      value={color?.rgb ?? '#000000'}
-      onChange={(e) => onChange(withAlpha(e.target.value, color?.alpha ?? 1))}
-      className="btm-color-swatch"
-    />
-  );
 }

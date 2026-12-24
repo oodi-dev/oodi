@@ -44,7 +44,7 @@ async function copyText(text: string, button: Element): Promise<boolean> {
 const ICONS = { idle: Copy, copied: Check, failed: CircleAlert };
 const MESSAGES = { idle: '', copied: 'Copied', failed: 'Couldn’t copy' };
 
-export interface CopyButtonProps extends Pick<ButtonProps, 'variant' | 'size' | 'className'> {
+export interface CopyButtonProps extends Pick<ButtonProps, 'variant' | 'size' | 'className' | 'disabled'> {
   /** What it copies. */
   text: string;
   /** Names it if several are in view, such as `Copy address`. */

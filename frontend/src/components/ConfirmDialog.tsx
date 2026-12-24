@@ -3,7 +3,7 @@ import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { HStack, Layout, LayoutContent, LayoutFooter, VStack } from '@astryxdesign/core/Layout';
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
-import { CheckboxField } from './FormFields';
+import { Checkbox } from '../ui/Checkbox';
 import { KeyHint } from './KeyHint';
 import { dialogSize } from '../lib/dialogSize';
 import { layerTakesEscape } from '../lib/layerEscape';
@@ -118,13 +118,7 @@ export function ConfirmDialog({
               )}
               {children}
               {spec?.option && (
-                <CheckboxField
-                  label={spec.option.label}
-                  labelTooltip={spec.option.tip}
-                  size="sm"
-                  value={on}
-                  onChange={setOn}
-                />
+                <Checkbox label={spec.option.label} tip={spec.option.tip} checked={on} onChange={setOn} />
               )}
             </VStack>
           </LayoutContent>

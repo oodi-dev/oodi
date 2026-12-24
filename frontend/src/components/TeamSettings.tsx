@@ -1,20 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pencil, RefreshCw, Trash2 } from 'lucide-react';
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Heading } from '@astryxdesign/core/Heading';
-import { useClipboard } from '@astryxdesign/core/hooks';
-import { Icon } from '@astryxdesign/core/Icon';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { InfoTip } from '@astryxdesign/core/InfoTip';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { MoreMenu } from '@astryxdesign/core/MoreMenu';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Timestamp } from '@astryxdesign/core/Timestamp';
+import { flushSync } from 'react-dom';
+import { Ellipsis, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import type {
   Account,
   AccountPasskey,
@@ -30,7 +16,6 @@ import type {
 import { useActions } from '../hooks/useActions';
 import { useTeamMe } from '../hooks/useTeamMe';
 import { cliLabel } from '../lib/agents';
-import { useAlertWidth } from '../lib/dialogSize';
 import { removalSummary, returnNote } from '../lib/memberRemoval';
 import { checkSummary, disableNote, failedTitle, signInMethods } from '../lib/memberSignIn';
 import { createPasskey } from '../lib/passkeys';
@@ -38,9 +23,20 @@ import { signInPath, signOut } from '../lib/signIn';
 import { call, Failed, message } from '../lib/teamApi';
 import { AccessTokens } from './AccessTokens';
 import type { SettingsExit } from './ConfigPage';
-import { SegmentedField } from './FormFields';
 import { MemberAvatar } from './MemberAvatar';
-import { QrCode } from './QrCode';
+import { QrCode } from '../ui/QrCode';
+import { Badge } from '../ui/Badge';
+import { Banner } from '../ui/Banner';
+import { Button, IconButton } from '../ui/Button';
+import { CopyButton } from '../ui/CopyButton';
+import { ConfirmDialog } from '../ui/Dialog';
+import { TextInput } from '../ui/Field';
+import { InfoTip } from '../ui/InfoTip';
+import { ListRow, List } from '../ui/ListRow';
+import { Menu, MenuItem, MenuSeparator } from '../ui/Menu';
+import { SegmentedControl } from '../ui/SegmentedControl';
+import { Text, Heading } from '../ui/Text';
+import { Timestamp } from '../ui/Timestamp';
 
 const REFRESH_MS = 5000;
 
@@ -72,24 +68,18 @@ const ROLE_OPTIONS = [
 ] as const;
 
 function InviteLink({ invite }: { invite: CreatedInvite }) {
-  const { copy, isCopied } = useClipboard({ announce: 'Copied' });
   return (
-    <VStack gap={2} hAlign="start">
+    <div className="flex flex-col items-start gap-2">
       <QrCode text={invite.url} />
-      <Text type="code" className="break-all select-text" data-invite-link>
+      <Text className="break-all select-text" data-invite-link variant="code">
         {invite.url}
       </Text>
-      <Button
-        label={isCopied ? 'Copied' : 'Copy link'}
-        icon={<Icon icon={isCopied ? 'check' : 'copy'} />}
-        onClick={() => void copy(invite.url)}
-      />
+      <CopyButton label="Copy link" text={invite.url} showLabel />
       <Text color="secondary">
         Send it to the new {invite.invite.role}. It works once and expires{' '}
-        <Timestamp value={invite.invite.expires} format="relative" type="inherit" color="inherit" />; it won&apos;t be
-        shown again.
+        <Timestamp value={invite.invite.expires} format="relative" />; it won&apos;t be shown again.
       </Text>
-    </VStack>
+    </div>
   );
 }
 
@@ -98,31 +88,24 @@ function ProviderChecks({ members, sso }: { members: MemberView[]; sso: string }
   const summary = checkSummary(members);
   if (!summary) return null;
   const { at, failed } = summary;
-  const last = at !== null && <Timestamp value={at} format="auto" type="inherit" color="inherit" />;
+  const last = at !== null && <Timestamp value={at} format="auto" />;
   if (failed) {
     return (
-      <Banner
-        status="warning"
-        title={failedTitle(failed.names, sso)}
-        description={
-          <>
-            {failed.reason} They keep their access meanwhile.{' '}
-            {last ? <>Last successful check: {last}.</> : 'No check has succeeded yet.'}
-          </>
-        }
-      />
+      <Banner status="warning" title={failedTitle(failed.names, sso)}>
+        {failed.reason} They keep their access meanwhile.{' '}
+        {last ? <>Last successful check: {last}.</> : 'No check has succeeded yet.'}
+      </Banner>
     );
   }
   return (
-    <HStack gap={1} vAlign="center">
-      <Text type="supporting" color="secondary">
+    <div className="flex items-center gap-1">
+      <Text variant="supporting">
         Last checked with {sso}: {last || 'not yet'}
       </Text>
       <InfoTip
         label={`About checks with ${sso}`}
-        content={`oodi asks ${sso} about hourly whether it still admits each member. One it refuses is suspended: their tabs and connections close, and they have no access until they sign in with ${sso} again.`}
-      />
-    </HStack>
+      >{`oodi asks ${sso} about hourly whether it still admits each member. One it refuses is suspended: their tabs and connections close, and they have no access until they sign in with ${sso} again.`}</InfoTip>
+    </div>
   );
 }
 
@@ -130,7 +113,6 @@ type Confirm = { kind: 'disable' | 'remove'; member: MemberView };
 
 /** Settings → Members (admins): invites, and members' roles and access. */
 export function MembersSettings({ me }: { me: TeamMe }) {
-  const alertWidth = useAlertWidth();
   const { busy, error, run } = useActions();
   const [members, setMembers] = useState<MemberView[]>([]);
   const [invites, setInvites] = useState<InviteView[]>([]);
@@ -219,108 +201,97 @@ export function MembersSettings({ me }: { me: TeamMe }) {
     });
 
   return (
-    <VStack gap={6}>
-      {error && <Banner status="error" title={error} />}
+    <div className="flex flex-col gap-6">
+      {error && <Banner status="error" title={error} role="alert" />}
       {archiveError && <Banner status="warning" title={archiveError} />}
       {!me.sso && (
-        <VStack gap={3}>
-          <HStack gap={1} vAlign="center">
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-1">
             <Heading level={3}>Invite</Heading>
-            <InfoTip
-              label="About invites"
-              content="An invite link works once, for 72 hours. Whoever opens it gives a name and email and creates a passkey. `oodi invite` prints one too."
-            />
-          </HStack>
-          <HStack gap={2} vAlign="end" wrap="wrap">
-            <SegmentedField
+            <InfoTip label="About invites">
+              An invite link works once, for 72 hours. Whoever opens it gives a name and email and creates a passkey.
+              `oodi invite` prints one too.
+            </InfoTip>
+          </div>
+          <div className="flex items-end flex-wrap gap-3">
+            <SegmentedControl
               label="Role"
-              labelTooltip="Admins also invite and manage members, and upgrade the server."
               options={ROLE_OPTIONS}
               value={role}
               onChange={setRole}
+              tip="Admins also invite and manage members, and upgrade the server."
             />
             <Button
-              label="Create invite link"
+              className="pointer-coarse:min-h-11"
               variant="primary"
-              isLoading={busy === 'invite'}
               onClick={() => void invite()}
-            />
-          </HStack>
+              loading={busy === 'invite'}
+            >
+              Create invite link
+            </Button>
+          </div>
           {created && <InviteLink invite={created} />}
           {invites.length > 0 && (
-            <List hasDividers edge="flush" aria-label="Pending invites">
+            <List aria-label="Pending invites" divided>
               {invites.map((pending) => (
-                <ListItem
+                <ListRow
                   key={pending.id}
-                  label={`Invite for a new ${pending.role}`}
                   description={
-                    <Text type="supporting" color="secondary">
+                    <Text variant="supporting">
                       {pending.created_by ? `From ${pending.created_by} · ` : ''}
-                      expires <Timestamp value={pending.expires} format="relative" type="inherit" color="inherit" />
+                      expires <Timestamp value={pending.expires} format="relative" />
                     </Text>
                   }
-                  endContent={
+                  title={`Invite for a new ${pending.role}`}
+                  actions={
                     <IconButton
                       label="Revoke invite"
                       tooltip="Revoke"
-                      variant="ghost"
                       size="sm"
                       icon={<Trash2 />}
-                      isDisabled={!!busy}
                       onClick={() => void revoke(pending.id)}
+                      disabled={!!busy}
                     />
                   }
                 />
               ))}
             </List>
           )}
-        </VStack>
+        </div>
       )}
 
-      <VStack gap={3}>
-        <HStack gap={1} vAlign="center">
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center gap-1">
           <Heading level={3}>Members</Heading>
-          <InfoTip
-            label="About members"
-            content={`Members share the server's Unix account and can read each other's files and processes; roles guard against mistakes, not malice. At least one enabled admin must remain.${
-              me.sso
-                ? ` New people join by signing in with ${me.sso}, which sets the role of everyone linked to it.`
-                : ''
-            }`}
-          />
+          <InfoTip label="About members">{`Members share the server's Unix account and can read each other's files and processes; roles guard against mistakes, not malice. At least one enabled admin must remain.${
+            me.sso ? ` New people join by signing in with ${me.sso}, which sets the role of everyone linked to it.` : ''
+          }`}</InfoTip>
           <IconButton
             label="Refresh members"
             tooltip="Refresh"
-            variant="ghost"
             size="sm"
             icon={<RefreshCw />}
-            isDisabled={!!busy}
             onClick={() => void load()}
+            disabled={!!busy}
           />
-        </HStack>
+        </div>
         {me.sso && <ProviderChecks members={members} sso={me.sso} />}
-        <List hasDividers edge="flush" aria-label="Members">
+        <List aria-label="Members" divided>
           {members.map((member) => {
             const self = member.id === me.id;
+            const managed = !!me.sso && member.linked;
+            const label = `Manage ${member.name}`;
             return (
-              <ListItem
+              <ListRow
+                className="wrap-anywhere"
                 key={member.id}
                 data-member={member.name}
-                startContent={<MemberAvatar id={member.id} name={member.name} />}
-                label={
-                  <HStack gap={2} vAlign="center" wrap="wrap">
-                    <Text>{self ? `${member.name} (you)` : member.name}</Text>
-                    {member.role === 'admin' && <Badge label="Admin" variant="blue" />}
-                    {member.disabled && <Badge label="Disabled" variant="warning" />}
-                    {member.suspended && <Badge label="Suspended" variant="warning" />}
-                  </HStack>
-                }
                 description={
-                  <Text type="supporting" color="secondary">
+                  <Text variant="supporting">
                     {member.email ? `${member.email} · ` : ''}
                     {member.last_sign_in !== null ? (
                       <>
-                        signed in <Timestamp value={member.last_sign_in} format="auto" type="inherit" color="inherit" />
+                        signed in <Timestamp value={member.last_sign_in} format="auto" />
                       </>
                     ) : (
                       'never signed in'
@@ -328,45 +299,46 @@ export function MembersSettings({ me }: { me: TeamMe }) {
                     {` · ${signInMethods(member, me.sso)}`}
                   </Text>
                 }
-                endContent={
-                  <MoreMenu
-                    label={`Manage ${member.name}`}
-                    size="sm"
-                    isDisabled={!!busy}
-                    alignment="end"
-                    items={[
-                      {
-                        label: member.role === 'admin' ? 'Make member' : 'Make admin',
-                        // The provider sets it at each sign-in and check.
-                        ...(me.sso && member.linked
-                          ? { isDisabled: true, description: `${me.sso} sets their role` }
-                          : {
-                              onClick: () =>
-                                void change(member, { role: member.role === 'admin' ? 'member' : 'admin' }),
-                            }),
-                      },
-                      member.disabled
-                        ? { label: 'Enable', onClick: () => void change(member, { disabled: false }) }
-                        : { label: 'Disable', onClick: () => setConfirm({ kind: 'disable', member }) },
-                      { type: 'divider' },
-                      {
-                        label: 'Remove',
-                        variant: 'destructive',
-                        onClick: () => setConfirm({ kind: 'remove', member }),
-                      },
-                    ]}
-                  />
+                title={
+                  <div className="flex items-center flex-wrap gap-2">
+                    <Text>{self ? `${member.name} (you)` : member.name}</Text>
+                    {member.role === 'admin' && <Badge variant="blue">Admin</Badge>}
+                    {member.disabled && <Badge variant="warning">Disabled</Badge>}
+                    {member.suspended && <Badge variant="warning">Suspended</Badge>}
+                  </div>
                 }
+                actions={
+                  <Menu
+                    label={label}
+                    align="end"
+                    trigger={<IconButton label={label} icon={<Ellipsis />} size="sm" disabled={!!busy} />}
+                  >
+                    <MenuItem
+                      disabled={managed}
+                      description={managed ? `${me.sso} sets their role` : undefined}
+                      onClick={() => void change(member, { role: member.role === 'admin' ? 'member' : 'admin' })}
+                    >
+                      {member.role === 'admin' ? 'Make member' : 'Make admin'}
+                    </MenuItem>
+                    {member.disabled ? (
+                      <MenuItem onClick={() => void change(member, { disabled: false })}>Enable</MenuItem>
+                    ) : (
+                      <MenuItem onClick={() => setConfirm({ kind: 'disable', member })}>Disable</MenuItem>
+                    )}
+                    <MenuSeparator />
+                    <MenuItem destructive onClick={() => setConfirm({ kind: 'remove', member })}>
+                      Remove
+                    </MenuItem>
+                  </Menu>
+                }
+                media={<MemberAvatar id={member.id} name={member.name} />}
               />
             );
           })}
         </List>
-      </VStack>
+      </div>
 
-      <AlertDialog
-        isOpen={confirm !== null}
-        onOpenChange={(open) => !open && setConfirm(null)}
-        width={alertWidth}
+      <ConfirmDialog
         title={confirm?.kind === 'remove' ? `Remove ${confirm.member.name}?` : `Disable ${confirm?.member.name}?`}
         description={
           confirm?.kind === 'remove'
@@ -381,9 +353,10 @@ export function MembersSettings({ me }: { me: TeamMe }) {
               ? disableNote(confirm.member, me.sso)
               : ''
         }
-        actionLabel={confirm?.kind === 'remove' ? (preview?.error ? 'Try again' : 'Remove') : 'Disable'}
-        isActionLoading={busy === 'change' || busy === 'remove' || (confirm?.kind === 'remove' && !preview)}
-        onAction={() => {
+        open={confirm !== null}
+        loading={busy === 'change' || busy === 'remove' || (confirm?.kind === 'remove' && !preview)}
+        action={confirm?.kind === 'remove' ? (preview?.error ? 'Try again' : 'Remove') : 'Disable'}
+        onConfirm={() => {
           if (!confirm) return;
           if (confirm.kind === 'remove' && !preview?.summary) {
             if (preview?.error) setPreviews((n) => n + 1);
@@ -392,8 +365,9 @@ export function MembersSettings({ me }: { me: TeamMe }) {
           const done = confirm.kind === 'remove' ? remove(confirm.member) : change(confirm.member, { disabled: true });
           void done.then(() => setConfirm(null));
         }}
+        onClose={() => setConfirm(null)}
       />
-    </VStack>
+    </div>
   );
 }
 
@@ -411,77 +385,87 @@ function PasskeyRow({
   onRemove: () => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
+  const rename = useRef<HTMLButtonElement>(null);
   if (editing !== null) {
+    const finish = () => {
+      flushSync(() => setEditing(null));
+      rename.current?.focus();
+    };
     const save = async () => {
-      if (await onRename(editing)) setEditing(null);
+      if (await onRename(editing)) finish();
     };
     return (
-      <ListItem
-        label={
+      <ListRow
+        wrap
+        title={
           <TextInput
             label="Passkey name"
-            isLabelHidden
             value={editing}
             onChange={setEditing}
             onKeyDown={(event) => {
               if (event.key === 'Enter') void save();
               if (event.key === 'Escape') {
+                event.preventDefault();
                 event.stopPropagation();
-                setEditing(null);
+                finish();
               }
             }}
-            hasAutoFocus
+            hideLabel
+            autoFocus
           />
         }
-        endContent={
-          <HStack gap={1}>
-            <Button label="Save" size="sm" variant="primary" isDisabled={busy} onClick={() => void save()} />
-            <Button label="Cancel" size="sm" onClick={() => setEditing(null)} />
-          </HStack>
+        actions={
+          <div className="flex gap-1">
+            <Button size="sm" variant="primary" onClick={() => void save()} disabled={busy}>
+              Save
+            </Button>
+            <Button size="sm" onClick={finish}>
+              Cancel
+            </Button>
+          </div>
         }
       />
     );
   }
   return (
-    <ListItem
-      label={
-        <HStack gap={2} vAlign="center">
-          <Text>{passkey.label}</Text>
-          {passkey.current && <Badge label="This browser" />}
-        </HStack>
-      }
+    <ListRow
       description={
-        <Text type="supporting" color="secondary">
-          Added <Timestamp value={passkey.created} format="date" type="inherit" color="inherit" />
+        <Text variant="supporting">
+          Added <Timestamp value={passkey.created} format="date" />
           {passkey.last_used !== null && (
             <>
               {' · last used '}
-              <Timestamp value={passkey.last_used} format="auto" type="inherit" color="inherit" />
+              <Timestamp value={passkey.last_used} format="auto" />
             </>
           )}
         </Text>
       }
-      endContent={
-        <HStack gap={1}>
+      title={
+        <div className="flex flex-wrap items-center gap-2">
+          <Text className="wrap-anywhere">{passkey.label}</Text>
+          {passkey.current && <Badge>This browser</Badge>}
+        </div>
+      }
+      actions={
+        <div className="flex gap-1">
           <IconButton
+            ref={rename}
             label={`Rename ${passkey.label}`}
             tooltip="Rename"
-            variant="ghost"
             size="sm"
             icon={<Pencil />}
-            isDisabled={busy}
             onClick={() => setEditing(passkey.label)}
+            disabled={busy}
           />
           <IconButton
             label={`Remove ${passkey.label}`}
             tooltip={last ? 'Your last passkey can’t be removed' : 'Remove'}
-            variant="ghost"
             size="sm"
             icon={<Trash2 />}
-            isDisabled={busy || last}
             onClick={onRemove}
+            disabled={busy || last}
           />
-        </HStack>
+        </div>
       }
     />
   );
@@ -507,56 +491,51 @@ function HomeSection({ home }: { home: string }) {
   const rerun = () =>
     run('setup', async () => setSetup(await call<AgentSetup>('/api/team/account/agents/setup', 'POST')));
   return (
-    <VStack gap={3} data-account-home>
-      <HStack gap={1} vAlign="center">
+    <div data-account-home className="flex flex-col gap-3">
+      <div className="flex items-center gap-1">
         <Heading level={3}>Home</Heading>
-        <InfoTip
-          label="About your home"
-          content="Your panes start with this as HOME, so agents, Git, and other tools keep your logins and settings here. Members share one Unix account, so others can still read it."
-        />
-      </HStack>
-      {error && <Banner status="error" title={error} />}
-      <Text className="btm-mono" data-home-path>
+        <InfoTip label="About your home">
+          Your panes start with this as HOME, so agents, Git, and other tools keep your logins and settings here.
+          Members share one Unix account, so others can still read it.
+        </InfoTip>
+      </div>
+      {error && <Banner status="error" title={error} role="alert" />}
+      <Text mono className="wrap-anywhere" data-home-path>
         {setup?.home ?? home}
       </Text>
       {setup && (
-        <List hasDividers edge="flush" aria-label="Agent setup">
+        <List aria-label="Agent setup" divided>
           {setup.agents.map((agent) => {
             const state = agentState(agent);
             return (
-              <ListItem
+              <ListRow
                 key={agent.agent}
                 data-agent={agent.agent}
-                label={
-                  <HStack gap={2} vAlign="center">
+                title={
+                  <div className="flex items-center gap-2">
                     <Text>{cliLabel(agent.agent)}</Text>
                     {state.variant ? (
-                      <Badge label={state.label} variant={state.variant} />
+                      <Badge variant={state.variant}>{state.label}</Badge>
                     ) : (
-                      <Text type="supporting" color="secondary">
-                        {state.label}
-                      </Text>
+                      <Text variant="supporting">{state.label}</Text>
                     )}
-                  </HStack>
+                  </div>
                 }
               />
             );
           })}
         </List>
       )}
-      <HStack gap={1} vAlign="center">
-        <Button
-          label="Set up agents"
-          isLoading={busy === 'setup'}
-          isDisabled={!!busy && busy !== 'setup'}
-          onClick={() => void rerun()}
-        />
-        <InfoTip
-          label="About agent setup"
-          content="Runs oodi skill setup in your home: the hooks that report your agents' state to oodi and the oodi skill, for the agents found. Restart running agents afterward."
-        />
-      </HStack>
-    </VStack>
+      <div className="flex items-center gap-1">
+        <Button onClick={() => void rerun()} disabled={!!busy && busy !== 'setup'} loading={busy === 'setup'}>
+          Set up agents
+        </Button>
+        <InfoTip label="About agent setup">
+          Runs oodi skill setup in your home: the hooks that report your agents' state to oodi and the oodi skill, for
+          the agents found. Restart running agents afterward.
+        </InfoTip>
+      </div>
+    </div>
   );
 }
 
@@ -596,7 +575,6 @@ export function useAccountForm() {
 export function AccountSettings({ form, exit }: { form: ReturnType<typeof useAccountForm>; exit: SettingsExit }) {
   const { busy, error, run, account, setAccount, name, email, edit, changed, save } = form;
   const me = useTeamMe();
-  const alertWidth = useAlertWidth();
   const [removing, setRemoving] = useState<AccountPasskey | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [linking, setLinking] = useState(false);
@@ -605,7 +583,7 @@ export function AccountSettings({ form, exit }: { form: ReturnType<typeof useAcc
     void run('load', async () => setAccount(await call<Account>('/api/team/account')));
   }, [run, setAccount, me?.name, me?.email]);
 
-  if (!account) return error ? <Banner status="error" title={error} /> : null;
+  if (!account) return error ? <Banner status="error" title={error} role="alert" /> : null;
   const add = () =>
     run('add', async () => {
       const started = await call<{ ceremony: string; options: { publicKey: Record<string, unknown> } }>(
@@ -653,9 +631,9 @@ export function AccountSettings({ form, exit }: { form: ReturnType<typeof useAcc
     });
 
   return (
-    <VStack gap={6}>
-      {error && <Banner status="error" title={error} />}
-      <VStack gap={3}>
+    <div className="flex flex-col gap-6">
+      {error && <Banner status="error" title={error} role="alert" />}
+      <div className="flex flex-col gap-3">
         <Heading level={3}>You</Heading>
         <TextInput label="Name" value={name} onChange={(value) => edit('name', value)} autoComplete="name" />
         <TextInput
@@ -664,55 +642,50 @@ export function AccountSettings({ form, exit }: { form: ReturnType<typeof useAcc
           value={email}
           onChange={(value) => edit('email', value)}
           autoComplete="email"
-          isOptional
+          optional
         />
-        <HStack>
+        <div className="flex">
           <Button
-            label="Save"
             variant="primary"
-            isLoading={busy === 'save'}
-            isDisabled={!changed || !name.trim() || (!!busy && busy !== 'save')}
             onClick={() => void save()}
-          />
-        </HStack>
-      </VStack>
+            disabled={!changed || !name.trim() || (!!busy && busy !== 'save')}
+            loading={busy === 'save'}
+          >
+            Save
+          </Button>
+        </div>
+      </div>
 
       {/* Members get no homes on Windows. */}
       {account.home !== null && <HomeSection home={account.home} />}
 
       {account.sso && (
-        <VStack gap={3}>
-          <HStack gap={1} vAlign="center">
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-1">
             <Heading level={3}>Company account</Heading>
-            <InfoTip
-              label="About your company account"
-              content={`Once linked, you sign in with ${account.sso}, which also sets your role here. You keep your tasks and home.`}
-            />
-          </HStack>
+            <InfoTip label="About your company account">{`Once linked, you sign in with ${account.sso}, which also sets your role here. You keep your tasks and home.`}</InfoTip>
+          </div>
           {account.linked ? (
             <Text>You sign in with {account.sso}.</Text>
           ) : (
-            <HStack>
-              <Button label={`Link ${account.sso} account`} isDisabled={!!busy} onClick={() => setLinking(true)} />
-            </HStack>
+            <div className="flex">
+              <Button onClick={() => setLinking(true)} disabled={!!busy}>{`Link ${account.sso} account`}</Button>
+            </div>
           )}
-        </VStack>
+        </div>
       )}
 
       {(!account.sso || account.role === 'admin') && (
-        <VStack gap={3}>
-          <HStack gap={1} vAlign="center">
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-1">
             <Heading level={3}>Passkeys</Heading>
-            <InfoTip
-              label="About passkeys"
-              content={
-                account.sso
-                  ? `Only admins have passkeys. They sign you in when ${account.sso} can't be reached. Removing one signs out the browsers that signed in with it.`
-                  : 'You sign in with any of these. Removing one signs out the browsers that signed in with it.'
-              }
-            />
-          </HStack>
-          <List hasDividers edge="flush" aria-label="Your passkeys">
+            <InfoTip label="About passkeys">
+              {account.sso
+                ? `Only admins have passkeys. They sign you in when ${account.sso} can't be reached. Removing one signs out the browsers that signed in with it.`
+                : 'You sign in with any of these. Removing one signs out the browsers that signed in with it.'}
+            </InfoTip>
+          </div>
+          <List aria-label="Your passkeys" divided>
             {account.passkeys.map((passkey) => (
               <PasskeyRow
                 key={passkey.id}
@@ -724,63 +697,54 @@ export function AccountSettings({ form, exit }: { form: ReturnType<typeof useAcc
               />
             ))}
           </List>
-          <HStack gap={2} wrap="wrap">
-            <Button
-              label="Add a passkey"
-              isLoading={busy === 'add'}
-              isDisabled={!!busy && busy !== 'add'}
-              onClick={() => void add()}
-            />
-          </HStack>
-        </VStack>
+          <div className="flex flex-wrap gap-3">
+            <Button onClick={() => void add()} disabled={!!busy && busy !== 'add'} loading={busy === 'add'}>
+              Add a passkey
+            </Button>
+          </div>
+        </div>
       )}
 
       <AccessTokens />
 
-      <VStack gap={3}>
+      <div className="flex flex-col gap-3">
         <Heading level={3}>Sessions</Heading>
-        <HStack gap={2} wrap="wrap">
-          <Button label="Sign out" onClick={() => exit.requestClose(signOut, 'Discard and sign out')} />
-          <Button
-            label="Sign out everywhere"
-            variant="destructive"
-            isDisabled={!!busy}
-            onClick={() => setSigningOut(true)}
-          />
-        </HStack>
-      </VStack>
+        <div className="flex flex-wrap gap-3">
+          <Button onClick={() => exit.requestClose(signOut, 'Discard and sign out')}>Sign out</Button>
+          <Button variant="destructive" onClick={() => setSigningOut(true)} disabled={!!busy}>
+            Sign out everywhere
+          </Button>
+        </div>
+      </div>
 
-      <AlertDialog
-        isOpen={removing !== null}
-        onOpenChange={(open) => !open && setRemoving(null)}
-        width={alertWidth}
+      <ConfirmDialog
         title="Remove this passkey?"
         description={`${removing?.label ?? 'It'} can no longer sign in, and browsers signed in with it are signed out.${removing?.current ? ' This browser too.' + exit.warning : ''}`}
-        actionLabel="Remove passkey"
-        isActionLoading={busy === 'remove'}
-        onAction={() => removing && void remove(removing).then(() => setRemoving(null))}
+        open={removing !== null}
+        loading={busy === 'remove'}
+        action="Remove passkey"
+        onConfirm={() => removing && void remove(removing).then(() => setRemoving(null))}
+        onClose={() => setRemoving(null)}
       />
-      <AlertDialog
-        isOpen={linking}
-        onOpenChange={setLinking}
-        width={alertWidth}
+      <ConfirmDialog
         title={`Link your ${account.sso} account?`}
         description={`You go to ${account.sso} to sign in. From then on, it sets your role here: if your account there isn’t an admin’s, you become a member and lose your passkeys. A link can’t be undone.${exit.warning}`}
-        actionLabel="Continue"
-        actionVariant="primary"
-        isActionLoading={busy === 'link'}
-        onAction={() => void link().then(() => setLinking(false))}
+        open={linking}
+        loading={busy === 'link'}
+        action="Continue"
+        onConfirm={() => void link().then(() => setLinking(false))}
+        harmless
+        onClose={() => setLinking(false)}
       />
-      <AlertDialog
-        isOpen={signingOut}
-        onOpenChange={setSigningOut}
-        width={alertWidth}
+      <ConfirmDialog
         title="Sign out everywhere?"
         description={`Every browser you signed in with is signed out, this one too, and their terminals close.${account.passkeys.length ? ' Your passkeys stay.' : ''}${account.sso ? ` Your access tokens aren’t revoked, but if ${account.sso} gave oodi no way to check on you, they stop working until you sign in again.` : ' Your access tokens keep working.'}${exit.warning}`}
-        actionLabel="Sign out everywhere"
-        isActionLoading={busy === 'sign-out'}
-        onAction={() => void signOutEverywhere()}
+        open={signingOut}
+        loading={busy === 'sign-out'}
+        action="Sign out everywhere"
+        onConfirm={() => void signOutEverywhere()}
+        onClose={() => setSigningOut(false)}
       />
-    </VStack>
+    </div>
   );
 }

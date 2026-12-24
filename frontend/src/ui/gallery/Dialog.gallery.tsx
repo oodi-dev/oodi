@@ -36,6 +36,7 @@ export default function Dialogs() {
           Its height is that of its content, unless it is fixed.
         </Dialog>
       )}
+      <Preview />
       <Heading level={3}>A form with popups, and a dialog over it</Heading>
       <Form />
     </>
@@ -101,5 +102,25 @@ function Form() {
         }}
       />
     </div>
+  );
+}
+
+function Preview() {
+  const [open, setOpen] = useState(false);
+  const [large, setLarge] = useState(false);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Preview</Button>
+      <Dialog
+        open={open}
+        title="Preview"
+        clearBackdrop
+        fullscreen={large ? 'always' : false}
+        onClose={() => (large ? setLarge(false) : setOpen(false))}
+        onCloseButton={() => setOpen(false)}
+      >
+        <Button onClick={() => setLarge(!large)}>{large ? 'Shrink' : 'Fill screen'}</Button>
+      </Dialog>
+    </>
   );
 }

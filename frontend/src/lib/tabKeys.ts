@@ -9,7 +9,9 @@ export const TABLIST = '[role="tablist"], [data-tab-strip]';
 /** Enter a field directly. Its label's info tip stays in the Tab order. */
 export function firstControl(root: HTMLElement | null): HTMLElement | undefined {
   return [...(root?.querySelectorAll<HTMLElement>(CONTROLS) ?? [])].find(
-    (item) => !item.matches(':disabled, .astryx-field-label + button') && item.checkVisibility(),
+    (item) =>
+      !item.matches(':disabled, [aria-disabled="true"], [data-info-tip], .astryx-field-label + button') &&
+      item.checkVisibility(),
   );
 }
 
