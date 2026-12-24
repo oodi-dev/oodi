@@ -14,8 +14,9 @@ const UNITS = [
   ['minute', MINUTE],
 ] as const;
 
-const numeric = new Intl.RelativeTimeFormat(undefined, { numeric: 'always' });
-const worded = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+// Not `yesterday`, which 47 hours ago may not be.
+const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'always' });
+const NOW = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(0, 'second');
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const full = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'long' });
@@ -28,12 +29,11 @@ export function formatTime(value: number, format: TimeFormat, now = Date.now() /
   const age = now - value;
   if (format === 'date') return date.format(value * 1000);
   if (format === 'auto' && Math.abs(age) > RECENT) return dateTime.format(value * 1000);
-  if (age < MINUTE && age >= -SKEW) return worded.format(0, 'second');
+  if (age < MINUTE && age >= -SKEW) return NOW;
   // Up to the next minute, so what expires in 10 minutes doesn't start at 9.
   const distance = age < 0 ? Math.ceil(-age / MINUTE) * MINUTE : age;
   const [unit, length] = UNITS.find(([, length]) => distance >= length)!;
-  const count = Math.floor(distance / length) * (age < 0 ? 1 : -1);
-  return (unit === 'day' && Math.abs(count) === 1 ? worded : numeric).format(count, unit);
+  return relative.format(Math.floor(distance / length) * (age < 0 ? 1 : -1), unit);
 }
 
 /** With the weekday, seconds, and time zone. */

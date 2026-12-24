@@ -16,7 +16,8 @@ describe('relative times', () => {
     expect(relative(-59)).toBe(now);
     expect(relative(-MINUTE)).toBe(words(-1, 'minute'));
     expect(relative(-2 * HOUR + 1)).toBe(words(-1, 'hour'));
-    expect(relative(-DAY)).toBe(words(-1, 'day', 'auto'));
+    expect(relative(-DAY)).toBe(words(-1, 'day'));
+    expect(relative(-2 * DAY + 1)).toBe(words(-1, 'day'));
     expect(relative(-29 * DAY)).toBe(words(-29, 'day'));
     expect(relative(-400 * DAY)).toBe(words(-1, 'year'));
   });
@@ -24,7 +25,7 @@ describe('relative times', () => {
     expect(relative(10 * MINUTE - 1)).toBe(words(10, 'minute'));
     expect(relative(45)).toBe(words(1, 'minute'));
     expect(relative(HOUR - 5)).toBe(words(1, 'hour'));
-    expect(relative(DAY)).toBe(words(1, 'day', 'auto'));
+    expect(relative(DAY)).toBe(words(1, 'day'));
   });
   test('a server clock that is slightly ahead is now', () => {
     expect(relative(30)).toBe(words(0, 'second', 'auto'));
