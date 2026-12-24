@@ -48,6 +48,7 @@ export function Checkbox({
   const input = useRef<HTMLInputElement>(null);
   const messageId = useId();
   const message = error || description;
+  const reason = disabled ? disabledReason : undefined;
   useLayoutEffect(() => {
     // A press resets it.
     input.current!.indeterminate = indeterminate;
@@ -55,8 +56,7 @@ export function Checkbox({
   return (
     <div className={cn('flex min-w-0 flex-col gap-0.5', className)}>
       <div className="flex min-w-0 items-center gap-1">
-        {/* The input has the description, as it has the focus. */}
-        <Tooltip content={disabled ? disabledReason : undefined} isLabel>
+        <Tooltip content={reason} isLabel>
           <label
             className={cn(
               // A row of its own for a finger: with a `touch-target`, one below another would take its presses.
@@ -66,8 +66,7 @@ export function Checkbox({
           >
             <span className="relative flex shrink-0">
               <input
-                aria-description={disabled ? disabledReason : undefined}
-                aria-describedby={message ? messageId : undefined}
+                aria-describedby={message || reason ? messageId : undefined}
                 {...native}
                 ref={input}
                 type="checkbox"
@@ -92,14 +91,15 @@ export function Checkbox({
         </Tooltip>
         {tip != null && <InfoTip label={`About ${label}`}>{tip}</InfoTip>}
       </div>
-      {message && (
-        <div
-          id={messageId}
-          className={cn('ps-6 type-supporting pointer-coarse:ps-7', error ? 'text-error' : 'text-secondary')}
-        >
-          {message}
-        </div>
-      )}
+      <div id={messageId} className="contents">
+        {/* The tooltip is on the label, and the focus on the input. */}
+        {reason && <span className="sr-only">{reason}</span>}
+        {message && (
+          <div className={cn('ps-6 type-supporting pointer-coarse:ps-7', error ? 'text-error' : 'text-secondary')}>
+            {message}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

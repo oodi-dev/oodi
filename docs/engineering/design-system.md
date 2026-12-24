@@ -240,9 +240,8 @@ control: `label`, `tip`, `description`, `error`, `disabledReason`. A
 
 **Tabs.** `TabList` needs a `label`. Arrows, Home, and End move the focus, and
 Enter or Space opens the tab, as opening one can load or move things. Tab leaves
-the row from the focused tab. With
-`keepMounted`, a `TabPanel` keeps its content while another shows. For a few
-filters of one list, use a `SegmentedControl`.
+the row from the focused tab. With `keepMounted`, a `TabPanel` keeps its content
+while another shows. For a few filters of one list, use a `SegmentedControl`.
 
 **Banners.** `error` and `warning` are for what the user should act on or know.
 Pass `role="alert"` for one that appears after an action. `actions` go below the

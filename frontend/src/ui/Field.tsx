@@ -70,6 +70,7 @@ export interface FieldProps {
  * A label, a control, and what to say about it. The control is one that takes Base UI's field,
  * as those in `src/ui/` do, or with `group` several, which name
  * themselves. `messageId` is for these too: the id of what is said below, which their element refers to.
+ * `reason` is why it is disabled, for screen readers, as a tooltip shows it.
  */
 export function Field({
   label,
@@ -82,9 +83,10 @@ export function Field({
   optional = false,
   group = false,
   messageId,
+  reason,
   className,
   children,
-}: FieldProps & { group?: boolean; messageId?: string; children: ReactNode }) {
+}: FieldProps & { group?: boolean; messageId?: string; reason?: string; children: ReactNode }) {
   const name = cn('type-label text-primary', hideLabel && 'sr-only');
   return (
     <Base.Root data-field invalid={!!error} className={cn('flex min-w-0 flex-col gap-1', className)}>
@@ -106,6 +108,8 @@ export function Field({
       </div>
       {children}
       <div id={messageId} className="contents">
+        {/* Not the tooltip's `aria-description`, which a message below would replace. */}
+        {reason && <Base.Description className="sr-only">{reason}</Base.Description>}
         {error ? (
           <Base.Error match className="type-supporting text-error">
             {error}

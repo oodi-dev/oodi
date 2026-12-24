@@ -40,12 +40,13 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
   const { field, rest } = splitField(props);
   const { options, value, onChange, size = 'md', disabled = false, disabledReason, onKeyDown, ...native } = rest;
   const messageId = useId();
-  const said = !!(field.error || field.warning) || field.description != null;
+  const reason = disabled ? disabledReason : undefined;
+  const said = !!(field.error || field.warning || reason) || field.description != null;
   // With no choice yet, the first is the tab stop.
   const stop = options.some((option) => option.value === value) ? value : options[0]?.value;
   return (
-    <Field {...field} group messageId={messageId}>
-      <Tooltip content={disabled ? disabledReason : undefined}>
+    <Field {...field} group messageId={messageId} reason={reason}>
+      <Tooltip content={reason} isLabel>
         <div
           aria-describedby={said ? messageId : undefined}
           {...native}

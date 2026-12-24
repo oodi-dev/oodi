@@ -37,7 +37,10 @@ async function checkNames(root: Locator, context: string) {
 const describes = (locator: Locator) => locator.getAttribute('aria-description');
 /** What `aria-describedby` refers to. */
 const messageOf = (locator: Locator) =>
-  locator.evaluate((el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent);
+  locator.evaluate((el) => {
+    const parts = (id: string) => [...(document.getElementById(id)?.childNodes ?? [])].map((part) => part.textContent);
+    return (el.getAttribute('aria-describedby') ?? '').split(' ').flatMap(parts).join(' ');
+  });
 const isWithin = (locator: Locator) => locator.evaluate((el) => el.contains(document.activeElement));
 const focused = (locator: Locator) => poll(() => hasFocus(locator), { message: `focus on ${locator}` });
 
@@ -353,7 +356,8 @@ try {
       assert.equal(tint, 'none', `${state}: no tint under the mouse`);
       assert(await hasFocus(selector), `${state} keeps focus`);
     }
-    assert.equal(await describes(field('Branch, disabled')), 'The task runs already');
+    assert.equal(await messageOf(field('Branch, disabled')), 'The task runs already');
+    assert.equal(await messageOf(field('Unused profile')), 'The draft has one For the next task');
     assert.equal(await field('Branch, invalid').getAttribute('aria-invalid'), 'true');
   });
   await step('text fields: names, descriptions, and errors', async () => {
@@ -491,7 +495,7 @@ try {
     await page.keyboard.press('ArrowRight');
     await focused(disabled.first());
     assert.equal(await picks.innerText(), '4 picked');
-    assert.equal(await describes(control('Outcome, disabled')), 'The task runs already');
+    assert.equal(await messageOf(control('Outcome, disabled')), 'The task runs already');
     // Without a choice, the first is the tab stop, and nothing is checked.
     const side = control('Side');
     assert.equal(await messageOf(side), 'Which version to keep.');
@@ -525,7 +529,7 @@ try {
       assert.equal(await disabled.isChecked(), checked);
       assert(await hasFocus(disabled));
     }
-    assert.equal(await describes(box('Plan first, disabled')), 'The task runs already');
+    assert.equal(await messageOf(box('Plan first, disabled')), 'The task runs already');
     assert.equal(await describes(main.locator('label').filter({ hasText: 'Plan first, disabled' })), null);
     await box('Plan first, rest').click();
     assert.equal(await changes.innerText(), '1 changed');

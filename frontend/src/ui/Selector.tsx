@@ -77,6 +77,7 @@ export function Selector<T extends string>({
   ...field
 }: SelectorProps<T>) {
   const inactive = disabled || loading;
+  const reason = disabled ? disabledReason : undefined;
   const popup = usePopup({ open, onOpenChange, label: field.label, sheet: true, inactive });
   const [query, setQuery] = useState('');
   // Held from the first focus or opening until the focus is elsewhere, so an answer with many options doesn't drop it.
@@ -176,7 +177,9 @@ export function Selector<T extends string>({
       // As with a native control, a disabled one isn't.
       required={field.required && !disabled}
     >
-      <Tooltip content={disabled ? disabledReason : undefined}>{trigger}</Tooltip>
+      <Tooltip content={reason} isLabel>
+        {trigger}
+      </Tooltip>
       <Base.Portal {...popup.portal}>
         <Base.Positioner {...popup.positioner} side={side} align={align} alignItemWithTrigger={false}>
           <Base.Popup
@@ -212,7 +215,7 @@ export function Selector<T extends string>({
     </Base.Root>
   );
   return (
-    <Field {...field}>
+    <Field {...field} reason={reason}>
       {filters ? (
         <Base.FilterProvider autoHighlight value={query} onValueChange={setQuery}>
           {root}
