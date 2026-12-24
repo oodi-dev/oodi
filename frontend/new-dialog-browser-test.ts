@@ -923,7 +923,8 @@ try {
     });
     await connect(own);
     await request({ kind: 'task' }, own);
-    const models = picker('task', 'Model', own).first();
+    // Earlier tasks may leave a planner's before it.
+    const models = form('task', own).locator('[data-task-form-stage="implement"]').getByRole('combobox', { name: 'Model' });
     await choose(picker('task', 'Implementer agent', own), 'Claude Code');
     await models.click();
     await own.getByRole('option', { name: 'Model 2' }).waitFor();

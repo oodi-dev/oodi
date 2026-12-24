@@ -91,8 +91,10 @@ export function Selector<T extends string>({
     if (!held || isOpen) return;
     const release = () => {
       const active = document.activeElement;
-      if (!active || active === document.body || active === element.current) return;
-      if (active.closest(`[${POPUP}]`) === element.current!.closest(`[${POPUP}]`)) setHeld(false);
+      // Its dialog may be going away.
+      const own = element.current;
+      if (!own || !active || active === document.body || active === own) return;
+      if (active.closest(`[${POPUP}]`) === own.closest(`[${POPUP}]`)) setHeld(false);
     };
     release();
     document.addEventListener('focusin', release);
