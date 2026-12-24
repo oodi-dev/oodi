@@ -1438,6 +1438,8 @@ mod link_tests {
         let start = |task: &mut crate::tasks::Task| {
             let mut step = Step::new(StepKind::Implement, None, task.implementer.clone());
             step.pane_id = Some(pane);
+            step.launched = true;
+            task.implementer_pane = Some(pane);
             task.phase = Phase::Running;
             task.steps.push(step);
         };
@@ -1458,10 +1460,14 @@ mod link_tests {
             next_any(&mut from_link).await,
             LinkIn::TaskStep(None)
         ));
-        // A follow-up's step is known before its prompt.
+        // A follow-up's step is known before its prompt, which launches it.
         {
             let mgr = state.read().await;
-            mgr.tasks.update(task, start);
+            mgr.tasks.update(task, |task| {
+                let agent = task.implementer.clone();
+                task.steps
+                    .push(Step::new(StepKind::SelfReview, Some(0), agent));
+            });
             mgr.chats
                 .send(pane, HostCommand::prompt("Fix it"), true)
                 .unwrap();
