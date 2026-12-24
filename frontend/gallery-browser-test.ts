@@ -642,9 +642,11 @@ try {
         process,
         wide: el.scrollWidth > el.clientWidth,
         fits: fit.every((c) => c.scrollWidth <= c.clientWidth),
+        // Also text in parts, as `{host}:{port}` is.
+        cutsParts: el.querySelector('tbody tr')!.children[3].firstElementChild?.matches('.truncate'),
       };
     });
-    assert(sizes.wide && sizes.fits, JSON.stringify(sizes));
+    assert(sizes.wide && sizes.fits && sizes.cutsParts, JSON.stringify(sizes));
     assert(sizes.address.cut && sizes.address.width >= 96 && sizes.process.width >= 96, JSON.stringify(sizes));
     // The names stay in view, and nothing shows through them.
     const names = table.getByRole('columnheader', { name: 'Port', exact: true });

@@ -2,7 +2,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { cn } from './cn';
-import { CutOff } from './CutOff';
+import { CutOff, isText } from './CutOff';
 import { Menu } from './Menu';
 
 export interface BreadcrumbsProps extends ComponentProps<'nav'> {
@@ -43,7 +43,7 @@ export interface BreadcrumbProps extends Omit<ComponentProps<'li'>, 'onClick'> {
 
 /** A step. Without `to`, `onClick`, or `menu` it is text, or whatever controls it holds. */
 export function Breadcrumb({ current = false, to, onClick, menu, className, children, ...props }: BreadcrumbProps) {
-  const text = typeof children === 'string' ? <CutOff className="truncate">{children}</CutOff> : children;
+  const text = isText(children) ? <CutOff className="truncate">{children}</CutOff> : children;
   const look = {
     'aria-current': current ? ('page' as const) : undefined,
     className: cn(

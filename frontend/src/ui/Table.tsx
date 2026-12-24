@@ -2,7 +2,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from './cn';
-import { CutOff } from './CutOff';
+import { CutOff, isText } from './CutOff';
 
 export interface TableProps extends ComponentProps<'table'> {
   /** Lines between the rows. */
@@ -46,7 +46,8 @@ export interface TableRowProps extends ComponentProps<'tr'> {
   selected?: boolean | 'inactive';
 }
 
-/** With `onClick`, it needs the same action for the keyboard: a button in the row, or keys of the screen. */
+/** With `onClick`, it needs the same action for the keyboard: a button in the row, or keys of the screen.
+ * Controls in the row stop their own clicks, or those select it too. */
 export function TableRow({ selected, className, ...props }: TableRowProps) {
   return (
     <tr
@@ -82,9 +83,9 @@ const cell = cva('px-2 py-1 align-middle', {
 });
 type Cell = VariantProps<typeof cell>;
 
-/** Strings in a `truncate` column. Other content cuts itself off, as `Text` with `lines` does. */
+/** Text in a `truncate` column. Other content cuts itself off, as `Text` with `lines` does. */
 const contentOf = (children: ReactNode, column: Cell['column']) =>
-  column === 'truncate' && typeof children === 'string' ? (
+  column === 'truncate' && isText(children) ? (
     <CutOff as="div" className="truncate">
       {children}
     </CutOff>

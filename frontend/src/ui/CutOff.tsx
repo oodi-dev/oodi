@@ -1,8 +1,14 @@
 import { Tooltip as Base } from '@base-ui/react/tooltip';
-import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { Children, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { usePopup } from './popup';
 import { tip } from './surface';
 import { TOOLTIP_DELAY } from './Tooltip';
+
+/** Only text, also in parts, such as `{host}:{port}`. */
+export const isText = (children: ReactNode) => {
+  const parts = Children.toArray(children);
+  return parts.length > 0 && parts.every((part) => typeof part === 'string' || typeof part === 'number');
+};
 
 export interface CutOffProps extends ComponentProps<'span'> {
   as?: 'span' | 'p' | 'div';

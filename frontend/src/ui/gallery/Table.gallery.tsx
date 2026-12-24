@@ -86,7 +86,9 @@ function Ports() {
                 </TableCell>
                 <TableCell column="truncate">{row.address}</TableCell>
                 <TableCell column="fit">{row.state}</TableCell>
-                <TableCell column="truncate">{row.process}</TableCell>
+                <TableCell column="truncate">
+                  {row.process} (user {501})
+                </TableCell>
                 <TableCell column="fit" align="end">
                   {row.conns}
                 </TableCell>
