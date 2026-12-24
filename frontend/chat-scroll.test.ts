@@ -764,6 +764,20 @@ test('a swipe can start with a wobble or a pause before scrolling', async () => 
   }
 });
 
+test('an idle wheel releases held output even after moving partway down', async () => {
+  chat.settle();
+  chat.wheel(-60);
+  chat.message(48);
+  chat.frame();
+  chat.drag(20);
+  chat.frame();
+  chat.end();
+  expect(chat.gap).toBe(28);
+  await Bun.sleep(80);
+  chat.settle();
+  expect(chat.read()).toMatchObject({ following: true, gap: 0 });
+});
+
 test('End with a caret in the dock leaves the spring following the reply', () => {
   Object.assign(document, { getSelection: () => ({ anchorNode: chat.dockBox }) });
   springing();

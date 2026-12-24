@@ -422,7 +422,7 @@ export class ChatScroll {
     // Only a turn in pixels says how far.
     if (scrolled || deltaMode || top - goal < 1) return;
     const rollback = from !== undefined && from - goal >= 1 ? from : undefined;
-    this.unlessScrolled(() => (this.el.scrollTop = goal), rollback);
+    this.afterInput(() => (this.el.scrollTop = goal), rollback);
   };
 
   private onTouchStart = ({ touches }: TouchEvent) => {
@@ -487,7 +487,7 @@ export class ChatScroll {
 
   private leaveForScroll(pageUp = false) {
     this.leave();
-    this.unlessScrolled(() => {
+    this.afterInput(() => {
       // Restarting the spring here can cancel a late Page Up before its first frame.
       const page = pageUp ? this.el.clientHeight - this.dock.clientHeight : 0;
       if (page > 0 && this.el.scrollTop > 0) {
@@ -502,8 +502,8 @@ export class ChatScroll {
 
   /** At rest only the browser scrolls. Hold any output that gets here first. */
   private waitAtRest() {
-    this.unlessScrolled(() => {
-      if (this.bottom() !== this.seen.bottom) this.catchUp();
+    this.afterInput(() => {
+      if (!this.frame && !this.readerLeft() && (this.bottom() !== this.seen.bottom || !this.atBottom())) this.catchUp();
     });
   }
 
@@ -518,15 +518,15 @@ export class ChatScroll {
 
   private stillWaiting = (top: number) => top === this.awaiting?.top || top === this.awaiting?.rollback;
 
-  /** Wait for a native scroll that may not come. A mode change cancels the check. */
-  private unlessScrolled(run: () => void, rollback?: number) {
+  /** Release held output while following, or recover missing movement while away. A mode change cancels the check. */
+  private afterInput(run: () => void, rollback?: number) {
     this.forgetInput();
     this.awaiting = { top: this.seen.top, rollback };
     // In a frame, as a busy page hears of the browser's scrolls only then.
     const check = () => {
       const waiting = this.stillWaiting(this.el.scrollTop);
       this.awaiting = undefined;
-      if (waiting) run();
+      if (this.is('following') || waiting) run();
     };
     this.inputTimer = setTimeout(() => (this.inputFrame = requestAnimationFrame(check)), INPUT_MS);
   }
@@ -560,8 +560,9 @@ export class ChatScroll {
     // A newly shown pane can get its layout only now.
     if (this.saved) return this.restore();
     if (this.is('following')) {
-      // The spring follows any bottom by itself. A reader's scroll is left to its event.
+      // Hold output until the reader scrolls or the input check runs.
       if (this.stillWaiting(el.scrollTop) && this.bottom() > this.seen.bottom) return;
+      // The spring follows any bottom by itself. A reader's scroll is left to its event.
       if (!this.frame && !this.readerLeft()) this.catchUp();
       return;
     }

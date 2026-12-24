@@ -242,6 +242,7 @@ last, as `readingPlace.ts` and `index.css` go by that. A message is an
 At rest, a swipe, wheel or key that scrolls up holds back new output until
 the native scroll or the same 50ms check. A reply starting between input
 and scroll can otherwise move the reader down or cancel Page Up entirely.
+If the reader moved partway down instead, catch up with the held output.
 
 Record a new size only once it is dealt with, and while away only in
 `resized`. Elsewhere it loses the reader's line, or output that came with it.
