@@ -50,6 +50,11 @@
       gap: 0;
     }
   }
+  @container (height < 420px) {
+    [data-chat-requests] {
+      --request-controls: 284px;
+    }
+  }
   @container (height >= 420px) {
     [data-chat-dock] [data-chat-requests] {
       max-height: min(26rem, max(15.5rem, 45cqh));
@@ -209,7 +214,7 @@
     order: 1;
   }
   [data-chat-requests] [data-request-text] {
-    max-height: clamp(1lh, 100cqh - 284px, 112px);
+    max-height: clamp(1lh, 100cqh - var(--request-controls, 272px), 112px);
   }
   [data-chat-row="question"] [data-request-text] {
     min-height: 1lh;
