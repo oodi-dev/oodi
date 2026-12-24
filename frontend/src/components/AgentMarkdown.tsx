@@ -1,42 +1,147 @@
-import { Icon } from '@astryxdesign/core/Icon';
-import { HStack } from '@astryxdesign/core/Layout';
-import { Link } from '@astryxdesign/core/Link';
-import { Markdown, type MarkdownComponents } from '@astryxdesign/core/Markdown';
 import { ImageIcon } from 'lucide-react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import ReactMarkdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { chatMarkdown, streamingMarkdown } from '../lib/chat/markdown';
+import { loadedRenderTex, loadRenderTex, type RenderTex } from '../lib/katexLoad';
+import { Code, CodeBlock } from '../ui/Code';
+import { Link } from '../ui/Link';
+import { MarkdownBody } from '../ui/MarkdownBody';
+import { ScrollArea } from '../ui/ScrollArea';
 
-/**
- * Every link opens in a new tab without access to oodi, whatever its form
- * (Astryx does so only for lowercase `http(s)://`); images aren't loaded.
- */
-export const MARKDOWN_COMPONENTS: MarkdownComponents = {
-  link: ({ href, children }) => (
-    <Link href={href} target="_blank" rel="noopener noreferrer">
-      {children}
-    </Link>
+const InLink = createContext(false);
+
+const components: Components = {
+  a: ({ href, children }) =>
+    href ? (
+      <Link href={href} bare>
+        <InLink value>{children}</InLink>
+      </Link>
+    ) : (
+      <>{children}</>
+    ),
+  // Never fetch an image or nest a link inside another link.
+  img: function Image({ src, alt }) {
+    const label = (
+      <>
+        <ImageIcon aria-hidden className="inline size-3.5" /> {alt || 'Image'}
+      </>
+    );
+    return useContext(InLink) || !src || typeof src !== 'string' ? (
+      label
+    ) : (
+      <Link href={src} bare>
+        {label}
+      </Link>
+    );
+  },
+  p: ({ node, children }) => {
+    const first = node?.children[0];
+    if (first?.type === 'element' && first.tagName === 'input')
+      return (
+        <p>
+          <label>{children}</label>
+        </p>
+      );
+    if (first?.type === 'text' && first.value.startsWith('$$'))
+      return <p className="whitespace-pre-wrap">{children}</p>;
+    return <p>{children}</p>;
+  },
+  table: ({ children }) => (
+    <ScrollArea axis="x" label="Table">
+      <table>{children}</table>
+    </ScrollArea>
   ),
-  image: ({ src, alt }) => (
-    <Link href={src} target="_blank" rel="noopener noreferrer">
-      <HStack gap={0.5} vAlign="center" className="inline-flex">
-        <Icon icon={ImageIcon} size="xsm" />
-        {alt || 'Image'}
-      </HStack>
-    </Link>
-  ),
+  code: ({ children }) => <Code>{children}</Code>,
+  pre: ({ node }) => {
+    const code = node?.children[0];
+    if (code?.type !== 'element') return null;
+    const content = code.children[0];
+    const fence = String(code.properties.className ?? '').replace(/^language-/, '');
+    const diff = fence === 'diff' || fence.startsWith('diff-');
+    const language = diff ? fence.slice(5) : fence;
+    const title = diff
+      ? language
+        ? language + ' diff'
+        : 'diff'
+      : language && language !== 'plaintext'
+        ? language
+        : undefined;
+    return (
+      <CodeBlock
+        code={content?.type === 'text' ? content.value : ''}
+        language={language}
+        title={title}
+        diff={diff}
+        wrap
+        collapsible
+        copyLabel="Copy code"
+      />
+    );
+  },
 };
 
-// No raw HTML or remote images. Links open outside the task.
+const withMath: Components = {
+  ...components,
+  span: ({ node, children }) => {
+    const value = node?.properties['data-tex'];
+    if (typeof value !== 'string') return <>{children}</>;
+    return <ChatMath value={value} source={String(children)} block={node?.properties['data-display'] === 'block'} />;
+  },
+};
+
+// Raw HTML stays text. Keep react-markdown's URL filtering for links and images.
 export function AgentMarkdown({
   text,
+  math = false,
   streaming = false,
-  components = MARKDOWN_COMPONENTS,
 }: {
   text: string;
+  math?: boolean;
   streaming?: boolean;
-  components?: MarkdownComponents;
 }) {
+  const source = streaming ? streamingMarkdown(text) : text;
   return (
-    <Markdown density="compact" contentWidth="100%" isStreaming={streaming} autolink="gfm" components={components}>
-      {text}
-    </Markdown>
+    <MarkdownBody>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, [chatMarkdown, { math, source }]]}
+        components={math ? withMath : components}
+      >
+        {source}
+      </ReactMarkdown>
+    </MarkdownBody>
+  );
+}
+
+/** KaTeX once loaded; the source until then, or if KaTeX rejects it. */
+function ChatMath({ source, value, block }: { source: string; value: string; block: boolean }) {
+  const [render, setRender] = useState<RenderTex | null>(loadedRenderTex);
+  useEffect(() => {
+    if (render) return;
+    let live = true;
+    // A failure is reported by useMathLoad, which turns math off.
+    loadRenderTex().then(
+      (r) => live && setRender(() => r),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [render]);
+  const html = useMemo(() => render?.(value, block) ?? null, [render, value, block]);
+  if (html === null) return block ? <span className="block whitespace-pre-wrap">{source}</span> : source;
+  // KaTeX's HTML, rendered with trust: false, needs raw elements.
+  return block ? (
+    <span className="block overflow-x-auto overflow-y-hidden" dangerouslySetInnerHTML={{ __html: html }} />
+  ) : (
+    // A formula too wide for the message scrolls within it. inline-flex keeps
+    // the text baseline (a scrolling inline-block loses it); the padding,
+    // offset by margins, leaves room for ink outside KaTeX's boxes, like an
+    // italic f's overhang, which the scroll container would clip.
+    <span
+      className="-mx-1.5 -my-1 inline-flex max-w-full overflow-x-auto overflow-y-hidden px-1.5 py-1"
+      data-chat-math-inline
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
   );
 }

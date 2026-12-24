@@ -201,6 +201,9 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `CopyButton` | Copies text, and shows how that went |
 | `ScrollArea` | Content that scrolls, also by keyboard |
 | `MessageList` | The messages of a chat, as a `log` for screen readers |
+| `Message`, `MessageNotice` | A named sender article, or a centered notice with optional dividers |
+| `ToolCalls` | Calls with status, line counts, file links and collapsible details |
+| `MarkdownBody` | Compact typography around rendered chat messages and task reports |
 | `JumpToLatest` | The button above a chat's composer that goes back to the newest message |
 | `LoadingText` | A loading or connection state in words |
 | `Thumbnail` | A small preview of an image, with a button that removes it |
@@ -449,6 +452,17 @@ center an empty state. The chat has a [scroller of its own](chat.md#following-li
 **Chats.** Each message in a `MessageList` is an `article` with a name. Set `busy`
 while one is written, so that screen readers read it once it is complete. Keep
 `JumpToLatest` mounted and give it `visible`, as it reserves its place.
+
+Use `Message` inside the list and `MessageNotice` for an entry without a sender.
+`ToolCalls` takes a stable key per call and `openPath` for its file links. A
+pending call waits with a still clock. See [Chat](chat.md#transcript-rows).
+Use `MarkdownBody` in `AgentMarkdown` for chat and task reports. Its compact
+spacing leaves code controls and KaTeX to their own renderers. Use `Prose`
+for a Markdown file preview and `Prose dense` for documentation in an editor
+popup. `Link bare` keeps the source
+label as the entire accessible name. `CodeBlock collapsible` lets readers fold
+titled blocks of ten or more lines. Set `copyLabel` when the button needs a
+fixed name across languages and file names.
 
 **Metadata lists** put the values below their labels where the list, not the
 window, is narrower than 28rem. So their container needs a width of its own.

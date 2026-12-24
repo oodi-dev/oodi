@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Chat messages and task reports use oodi’s Markdown and code styles.
+  Pending tool calls show a still clock, and file links in a call open the
+  editor directly from the keyboard
+  ([#668](https://github.com/oodi-dev/oodi/pull/668)).
 - The editor's tabs, search, and menus, Neovim's popups, the browser, VS Code's
   prompts, and scrollback search match the rest. On phones their menus open as
   sheets and tabs and fields are 44px tall. In the editor's tabs, arrows move the

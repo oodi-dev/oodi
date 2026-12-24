@@ -254,6 +254,18 @@ dependencies too.
   snapshot build get a plain `cargo build` in the worktree, honoring its Cargo
   target directory. CI jobs never share backends.
 
+## Chat messages
+
+`chat-browser-test.ts` covers Markdown, the LaTeX toggle and retry, permission
+clocks, line counts, diffs and opening a file by keyboard. `chat-markdown.test.ts`
+checks math, prices mixed with Markdown, unfinished displays, footnotes and
+every prefix of streaming list, emphasis, link and table samples. Task reports
+share the renderer, so also run `report-tasks-browser-test.ts` and the gallery.
+`chat-scroll-browser-test.ts` checks the polite log and named articles, a
+pending call in an open and folded group, focus while new calls and code
+arrive, wrapping and touch targets, list spacing and scrolling a wide table
+inside the message on phones. The gallery checks nested task checkbox names.
+
 ## Chat scrolling
 
 `chat-scroll.test.ts` checks the changes of state in `ChatScroll` against a
@@ -359,11 +371,13 @@ bottom without following. Wait for the bottom within 1px before a wheel up,
 since a spring still closing the last pixels in WebKit overwrites it. After
 a resize a following chat must reach the bottom with no further output. Compare
 its last line with the dock, and check a pane-only change on its first frame.
+For a reply sent just after a resize, check the spring gap on the first
+frame containing the new row. React can commit it after a paint of the old
+transcript. Still check every frame for a step back.
 Also change the height of the pane alone. WebKit then clamps differently than
-as the window resizes. Keep streamed text short: without reduced motion it
-shows at 10 characters a frame, and CI can draw as few as 12 frames a second.
-Wait for its last line too. With slow frames `settled` can return between two
-fades, before all the text shows. After a wheel, wait for the position it
+as the window resizes. Markdown updates with each delta, but the last line
+can still be waiting for a closing marker. Wait for the
+last line before measuring the reply. After a wheel, wait for the position it
 should reach: WebKit on Linux animates there over several frames.
 
 ## Workspace restarts
