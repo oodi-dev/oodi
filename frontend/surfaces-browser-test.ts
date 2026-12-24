@@ -168,6 +168,14 @@ for (const { name: device, phone, options } of testDevices) {
         await editor.locator('[data-lsp-state="failed"]').waitFor();
         await editor.locator('.cm-lsp-code-lens').first().waitFor();
         await capture('editor', editor);
+        if (before) return;
+        // Narrow panes show only the dot. A press tells the rest, also on touchscreens.
+        const dot = editor.locator('[data-lsp-state="failed"]');
+        const details = page.getByRole('tooltip').filter({ hasText: 'oodi-missing-lsp' });
+        await press(dot);
+        await details.waitFor();
+        await press(dot);
+        await details.waitFor({ state: 'hidden' });
       });
       await step(on('find and replace'), async () => {
         await text.focus();
@@ -235,8 +243,9 @@ for (const { name: device, phone, options } of testDevices) {
         await menu.waitFor({ state: 'hidden' });
       });
       await step(on('no open files'), async () => {
-        for (const path of [main, notes])
-          await command(page, { type: 'editor_view', pane_id: pane, op: { kind: 'close', path } });
+        await press(tab('notes.md').locator('[data-tab-close]'));
+        await tab('notes.md').waitFor({ state: 'detached' });
+        await command(page, { type: 'editor_view', pane_id: pane, op: { kind: 'close', path: main } });
         await command(page, { type: 'editor_view', pane_id: pane, op: { kind: 'show' } });
         await editor.getByText('No open files').first().waitFor();
         await capture('empty', editor.getByRole('tabpanel'));
@@ -305,8 +314,7 @@ for (const { name: device, phone, options } of testDevices) {
       await page.evaluate(() => import('/test-fixtures/surfaces.tsx' as string));
       await page.waitForFunction(() => window.surfaces !== undefined);
       const surface = page.getByRole('region', { name: 'Surface' });
-      const show = (what: SurfaceName | null, pumblend = 0) =>
-        page.evaluate(({ what, pumblend }) => window.surfaces.show(what, pumblend), { what, pumblend });
+      const show = (what: SurfaceName | null) => page.evaluate((what) => window.surfaces.show(what), what);
       const log = () => page.evaluate(() => window.surfaces.log.splice(0));
       await step(on("Neovim's widgets"), async () => {
         for (const name of ['completion', 'signature', 'cmdline', 'messages', 'floats'] as const) {
@@ -315,8 +323,10 @@ for (const { name: device, phone, options } of testDevices) {
           await capture(`nvim-${name}`, surface, name === 'messages');
           if (name === 'completion') {
             // A signature gives way to the word.
-            const word = surface.getByRole('list').getByText('open_pane', { exact: true });
-            assert(await word.evaluate((el) => el.clientWidth > el.scrollWidth / 2), on('a cut off word'));
+            for (const name of ['open_pane', 'open_panes']) {
+              const word = surface.getByRole('list').getByText(name, { exact: true });
+              assert(before || (await word.evaluate((el) => el.clientWidth >= el.scrollWidth)), on(`${name} is cut off`));
+            }
             await press(surface.getByText('open_panes', { exact: true }));
             assert.deepEqual(await log(), ['select 1']);
           }

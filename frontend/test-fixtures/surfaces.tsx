@@ -96,16 +96,16 @@ const FLOATS = [frame(1, {}), frame(2, { top: 220, focused: true }), frame(3, { 
 
 declare global {
   interface Window {
-    surfaces: { show: (what: SurfaceName | null, pumblend?: number) => void; log: string[] };
+    surfaces: { show: (what: SurfaceName | null) => void; log: string[] };
   }
 }
 
 function Fixture() {
-  const [shown, setShown] = useState<{ what: SurfaceName | null; pumblend: number }>({ what: null, pumblend: 0 });
+  const [shown, setShown] = useState<SurfaceName | null>(null);
   const background = useStore((s) => s.config?.theme.background);
   const log = window.surfaces?.log ?? [];
-  window.surfaces = { show: (what, pumblend = 0) => setShown({ what, pumblend }), log };
-  if (!shown.what) return null;
+  window.surfaces = { show: setShown, log };
+  if (!shown) return null;
   const grid = {
     rows: Math.floor(innerHeight / CELL.height),
     cols: Math.floor(innerWidth / CELL.width),
@@ -119,9 +119,9 @@ function Fixture() {
       aria-label="Surface"
       className="btm-mono"
       style={{ position: 'fixed', inset: 0, zIndex: 100, background }}
-      key={shown.what}
+      key={shown}
     >
-      {shown.what === 'menu' ? (
+      {shown === 'menu' ? (
         <div style={{ position: 'absolute', right: 40, bottom: 40, display: 'flex', gap: 24 }}>
           <EditorMenu
             editor="neovim"
@@ -138,7 +138,7 @@ function Fixture() {
             onShutDown={note('shut down')}
           />
         </div>
-      ) : shown.what === 'floats' ? (
+      ) : shown === 'floats' ? (
         <NvimFloatFrames
           floats={FLOATS}
           titles={{ 1: 'Hover', 2: 'A title that is longer than its window has room for', 3: 'Blended' }}
@@ -146,12 +146,12 @@ function Fixture() {
         />
       ) : (
         <NvimWidgets
-          state={{ ...EMPTY, ...STATES[shown.what] }}
+          state={{ ...EMPTY, ...STATES[shown] }}
           grid={grid}
           onSelect={(index) => log.push(`select ${index}`)}
           onDismissPanel={note('dismiss')}
           onExpire={() => {}}
-          pumblend={shown.pumblend}
+          pumblend={0}
         />
       )}
     </section>

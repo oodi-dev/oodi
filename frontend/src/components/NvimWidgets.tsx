@@ -505,7 +505,7 @@ function MenuList({
     return () => observer.disconnect();
   }, [menu.selected, menu.items]);
   return (
-    <div ref={scrollRef} className="max-h-80 min-h-0 overflow-y-auto">
+    <div ref={scrollRef} className="relative max-h-80 min-h-0 overflow-y-auto">
       <List aria-label="Completions">
         {menu.items.map((item, i) => (
           <ListRow
@@ -534,7 +534,8 @@ function MenuList({
                 )}
               </span>
             }
-            meta={item.kind && <Token>{item.kind}</Token>}
+            // On phones the icon says it, so that the word has room.
+            meta={item.kind && <Token className={cn(kindIcons[item.kind] && 'max-md:sr-only')}>{item.kind}</Token>}
           />
         ))}
       </List>
