@@ -3,7 +3,9 @@ import type { ComponentProps } from 'react';
 import { blendGlass, POPUP_GLASS } from '../lib/popupGlass';
 import { cn } from './cn';
 
-const card = cva('min-w-0 rounded-lg border border-border type-body text-primary', {
+export const cardFrame = 'min-w-0 rounded-lg border border-border type-body';
+
+const card = cva([cardFrame, 'text-primary'], {
   variants: {
     /** `none` groups content in a page. The others are for one over other content, such as a terminal. */
     elevation: { none: 'bg-surface', md: 'bg-popover shadow-md', lg: 'bg-popover shadow-lg' },

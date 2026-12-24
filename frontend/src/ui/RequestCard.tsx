@@ -1,7 +1,8 @@
+import { cva } from 'class-variance-authority';
 import { useState } from 'react';
 import type { Answer, PermissionOption, Question } from '../generated/protocol';
 import { BaseButton, Button } from './Button';
-import { Card } from './Card';
+import { cardFrame } from './Card';
 import { TextInput } from './Field';
 import { isComposing } from './keys';
 import { Text } from './Text';
@@ -27,19 +28,21 @@ export function requestDetails(row: Permission | Questions) {
     .join('\n\n');
 }
 
+const requestCard = cva(
+  [cardFrame, 'flex min-h-0 max-w-full flex-col gap-1 overflow-y-auto overscroll-contain wrap-anywhere p-2'],
+  { variants: { kind: { permission: 'bg-warning-muted', question: 'bg-accent-muted' } } },
+);
+
 /** Keep mounted and key by the occurrence of the request to preserve unfinished answers. */
 export function RequestCard({ request, ...props }: RequestCardProps) {
   return (
-    <Card
-      data-request-card
-      className="flex min-h-0 max-w-full flex-col gap-1 overflow-y-auto overscroll-contain wrap-anywhere p-2"
-    >
+    <div data-request-card className={requestCard({ kind: request.kind })}>
       {request.kind === 'permission' ? (
         <PermissionForm {...props} request={request} />
       ) : (
         <QuestionForm {...props} request={request} />
       )}
-    </Card>
+    </div>
   );
 }
 
@@ -47,6 +50,7 @@ const action = 'compact-request:pointer-fine:min-h-6 pointer-coarse:min-h-11 poi
 const choice =
   action + ' whitespace-normal py-0.5 focus-ring-inset compact-request:px-1 compact-request:type-supporting';
 
+// Tint the text and buttons. The input has its own surface.
 function PermissionForm({
   request: row,
   disabled,
@@ -56,7 +60,10 @@ function PermissionForm({
   const [reason, setReason] = useState('');
   return (
     <>
-      <div data-request-text className="flex flex-col gap-1 overflow-y-auto overscroll-contain whitespace-pre-wrap">
+      <div
+        data-request-text
+        className="flex flex-col gap-1 overflow-y-auto overscroll-contain whitespace-pre-wrap on-tint text-on-warning-muted"
+      >
         <Text weight="semibold" className="shrink-0">
           {row.title}
         </Text>
@@ -78,7 +85,7 @@ function PermissionForm({
             disabled={disabled}
           />
         )}
-        <div className="flex flex-wrap items-center gap-1 max-w-full">
+        <div className="flex flex-wrap items-center gap-1 max-w-full on-tint text-on-warning-muted">
           {row.options.map((option, i) => (
             <BaseButton
               className={choice}
@@ -121,7 +128,7 @@ function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & {
     onAnswer({ option_id: null, text: null, answers, selections });
   };
   const actions = (
-    <div className="flex flex-wrap gap-1 shrink-0">
+    <div className="flex flex-wrap gap-1 shrink-0 on-selected">
       {(!single || single.multi_select || !!custom[single.id]) && (
         <Button
           size="sm"
@@ -151,7 +158,7 @@ function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & {
           <div key={question.id} className={single ? 'contents' : 'flex flex-col gap-1 shrink-0'}>
             <div
               data-request-text={single ? '' : undefined}
-              className="flex flex-col overflow-y-auto overscroll-contain whitespace-pre-wrap"
+              className="flex flex-col overflow-y-auto overscroll-contain whitespace-pre-wrap on-selected"
             >
               {question.header && (
                 <Text variant="supporting" data-question-header>
@@ -166,7 +173,7 @@ function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & {
                 single && question.options.length > 0 && question.options.length <= 2 ? '' : undefined
               }
             >
-              <div className="flex flex-wrap items-center gap-1 overflow-y-auto overscroll-contain">
+              <div className="flex flex-wrap items-center gap-1 overflow-y-auto overscroll-contain on-selected">
                 {question.options.map((option) => (
                   <BaseButton
                     className={choice}

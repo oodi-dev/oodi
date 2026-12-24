@@ -1084,6 +1084,7 @@ try {
     assert(await answer.isDisabled());
     await button('Lint').first().click();
     await button('Browser tests').first().click();
+    await checkContrast(main, 'selected answers on a question card');
     await button('Lint').first().click();
     assert.equal(await button('Lint').first().getAttribute('aria-pressed'), 'false');
     await main.getByRole('textbox', { name: 'Other answer' }).nth(1).fill('A, B');

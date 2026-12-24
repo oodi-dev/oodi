@@ -474,8 +474,11 @@ A `Thumbnail` in the attachments slot takes the image's `name`, `src`,
 `selected` and `onRemove`. Give it at least 44px on touchscreens.
 
 `RequestCard` takes a `request` with `kind` set to `permission` or `question`,
-`onAnswer`, and optionally `disabled` and `canExplainDenial`. It keeps the
-choices and write-ins. Key it by the occurrence of the request and keep it
+`onAnswer`, and optionally `disabled` and `canExplainDenial`. Permissions use
+the muted warning color and questions use the muted accent. Only text and
+buttons use the matching text colors. Inputs keep their own surface and
+text colors. The card keeps the choices and write-ins.
+Key it by the occurrence of the request and keep it
 mounted until resolved. Use `requestDetails(request)` for the full text,
 including option descriptions, in a `Dialog`. The parent supplies navigation,
 the region name and focus. See [Questions during a turn](chat.md#questions-during-a-turn).
