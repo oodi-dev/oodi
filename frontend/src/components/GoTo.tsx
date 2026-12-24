@@ -106,7 +106,7 @@ function GoToPalette({ send }: Props) {
     [epics, tasks, workspaces, sessions, agentPanes, memberNames],
   );
 
-  const [query, setQuery] = useState(() => useStore.getState().goToInitialQuery);
+  const [query, setQuery] = useState('');
   const [scope, setScope] = useState<GoToScope>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const helpId = useId();
@@ -116,7 +116,7 @@ function GoToPalette({ send }: Props) {
   }, [helpOpen]);
   // What to select once the list for the next query or scope shows: the current place on opening, as Recent has it.
   const [select] = useState<{ current: string | null }>(() => {
-    return { current: !query && current.selected ? entryId(current.selected) : null };
+    return { current: current.selected ? entryId(current.selected) : null };
   });
 
   const list = useMemo(() => goToList(ladder, data, recent, scope, query), [ladder, data, recent, scope, query]);

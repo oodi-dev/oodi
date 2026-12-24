@@ -26,7 +26,7 @@ const PAGE_ACTIONS = ['page-needs-you', 'page-epics', 'page-tasks', 'page-worksp
 export const KEY_SECTIONS: { title: string; actions: string[] }[] = [
   {
     title: 'Navigation',
-    actions: ['toggle-page', 'return-to-window', 'page-sessions', 'parent', 'location-menu', ...PAGE_ACTIONS],
+    actions: ['toggle-page', 'return-to-window', 'page-sessions', 'parent', 'session-menu', ...PAGE_ACTIONS],
   },
   {
     title: 'Create',

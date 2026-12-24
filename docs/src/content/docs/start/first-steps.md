@@ -31,9 +31,9 @@ network use (hover one for its numbers), a reconnecting spinner and the
 [tailnet](../features/remote-access.mdx) button when they apply, and buttons
 for appearance, settings, key bindings, and About. Its arrow button collapses
 it to icons. The [location bar](../agents/index.md#location-bar) above the
-panes shows where you are, such as the session, its window tabs, and the
-pane, with the pane tools on its right. On narrow screens a status bar below
-the panes holds them instead.
+panes shows the session and numbered tabs for all its windows. Workspace
+windows also have links to their epic, task and workspace beside the tools.
+On narrow screens the status bar below the panes holds the tabs and tools.
 
 - `<prefix> + ?` lists every key binding.
 - `<prefix> + :` or `Cmd+Shift+P` (`Ctrl+Shift+P` on Windows and Linux)
@@ -94,9 +94,9 @@ when starting its server.
 | `<prefix> + L`       | Back to the last session                       |
 | `<prefix> + $`       | Rename the session                             |
 
-In a plain window, open the session name in the location bar to switch
-sessions, create a new one, or rename or kill the current one. **All sessions…**
-opens **Go to** with the sessions and windows filter.
+In any desktop window, click the session name or press `<prefix> + >`.
+Type to filter the list of sessions. You can also create a session or
+rename or kill the current one from this menu.
 
 **Go to** finds any place by name: epics, tasks, workspaces, sessions,
 windows, and panes running an agent. Type a few letters of a name, branch, or

@@ -1887,7 +1887,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         <HStack className="min-w-0 flex-1 overflow-hidden">
           <Breadcrumb onNavigate={navigate} singleLine={narrow || touch} />
         </HStack>
-        {fileConnectionState !== 'connected' && (
+        {(fileConnectionState === 'connecting' || fileConnectionState === 'reconnecting') && (
           // Beside Branch changes, the text would leave no room for the path.
           <LoadingText isCompact={touch || (narrow && isGitMode)}>
             {CONNECTION_STATE_LABEL[fileConnectionState]}

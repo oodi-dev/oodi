@@ -29,7 +29,7 @@ import type { AgentCli } from '../generated/protocol';
 import { Overlay, PickerItem } from '../state/types';
 import { paneIdsInOrder } from '../state/layout';
 import { ladderOf } from '../lib/ladder';
-import { openLastStepMenu, parentRoute } from '../lib/location';
+import { openSessionMenu, parentRoute } from '../lib/location';
 import { adjacentSession, SYSTEM_SESSION_TIP } from '../state/sessionNavigation';
 import { sortWindows } from '../state/windowMru';
 import {
@@ -846,14 +846,13 @@ export function runAction(
       store.setGoToOpen(true);
       break;
     case 'parent': {
-      // Up a level from the location bar's last step.
       const route = parsePagePath(window.location.pathname);
       const up = parentRoute(ladderOf(store), route, route ? null : paneId);
       if (up) store.navigateFn?.(up);
       break;
     }
-    case 'location-menu':
-      if (!openLastStepMenu()) store.showToast('No location menu here', 'info', { id: 'no-location-menu' });
+    case 'session-menu':
+      if (!openSessionMenu()) store.showToast('No session menu here', 'info', { id: 'no-session-menu' });
       break;
     case 'recent-windows':
       // The recent windows view owns the keyboard while open (the hook early-returns below).
