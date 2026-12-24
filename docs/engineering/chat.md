@@ -578,8 +578,10 @@ the write-in to leave more transcript visible.
 Multi-question forms scroll together above Answer and Skip.
 Keep at least one line of request text and one row of choices when shown.
 If even those and the write-in cannot fit together, the card itself
-scrolls. Contain scrolling at the card so a swipe over the choices can
-reach the write-in without moving the transcript.
+scrolls. On touchscreens a swipe over the choices can continue to the
+write-in within the card. With a fine pointer, contain the wheel at
+each scrollable part too. WebKit can pass it through a card that fits
+and stop following the reply.
 
 Short panes put the send controls beside Message and shrink attachments during
 a request to keep Remove in view.

@@ -62,7 +62,7 @@ function PermissionForm({
     <>
       <div
         data-request-text
-        className="flex min-h-lh flex-col gap-1 overflow-y-auto whitespace-pre-wrap on-tint text-on-warning-muted"
+        className="flex min-h-lh flex-col gap-1 overflow-y-auto pointer-fine:overscroll-contain whitespace-pre-wrap on-tint text-on-warning-muted"
       >
         <Text weight="semibold" className="shrink-0">
           {row.title}
@@ -155,13 +155,17 @@ function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & {
   return (
     <>
       <div
-        className={single ? 'contents' : 'flex min-h-control-sm flex-col gap-2 overflow-y-auto pointer-coarse:min-h-11'}
+        className={
+          single
+            ? 'contents'
+            : 'flex min-h-control-sm flex-col gap-2 overflow-y-auto pointer-fine:overscroll-contain pointer-coarse:min-h-11'
+        }
       >
         {row.questions.map((question) => (
           <div key={question.id} className={single ? 'contents' : 'flex flex-col gap-1 shrink-0'}>
             <div
               data-request-text={single ? '' : undefined}
-              className="flex min-h-lh flex-col overflow-y-auto whitespace-pre-wrap on-selected"
+              className="flex min-h-lh flex-col overflow-y-auto pointer-fine:overscroll-contain whitespace-pre-wrap on-selected"
             >
               {question.header && (
                 <Text variant="supporting" data-question-header>
@@ -176,7 +180,7 @@ function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & {
                 single && question.options.length > 0 && question.options.length <= 2 ? '' : undefined
               }
             >
-              <div className="flex min-h-6 flex-wrap items-center gap-1 overflow-y-auto on-selected empty:hidden pointer-coarse:min-h-11">
+              <div className="flex min-h-6 flex-wrap items-center gap-1 overflow-y-auto pointer-fine:overscroll-contain on-selected empty:hidden pointer-coarse:min-h-11">
                 {question.options.map((option) => (
                   <BaseButton
                     className={choice}
