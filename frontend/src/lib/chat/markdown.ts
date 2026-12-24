@@ -5,15 +5,40 @@ import type { Processor } from 'unified';
 
 const digit = (code: number | null) => code !== null && code >= 48 && code <= 57;
 
-function enableMath(processor: Processor) {
+// Only a paired, standalone $$ fence takes precedence over Markdown blocks.
+// Otherwise remark-math can consume the rest of a reply, even after a blank line.
+function pairedDisplay(lines: string[], line: number, column: number) {
+  const opener = lines[line - 1];
+  if (opener.slice(column - 1).trimEnd() !== '$$') return false;
+  // The continuation of a list item has spaces in place of its marker.
+  const prefix = opener.slice(0, column - 1).replace(/(?:[-+*]|\d+[.)])(?=\s)/g, (m) => ' '.repeat(m.length));
+  for (let i = line; i < lines.length; i++) {
+    if (!lines[i].trim()) continue;
+    if (!lines[i].startsWith(prefix)) return false;
+    const next = lines[i].slice(prefix.length);
+    if (/^ {0,3}\$\$[ \t]*$/.test(next)) return true;
+    if (/^\s*(?:>|```|~~~)/.test(next) || next.includes('$$')) return false;
+  }
+  return false;
+}
+
+function enableMath(processor: Processor, source: string) {
   remarkMath.call(processor);
   const extensions = processor.data().micromarkExtensions!;
   const math = extensions[extensions.length - 1];
-  // The text tokenizer pairs both $ and $$, including multi-line TeX.
-  // The flow tokenizer consumes everything to EOF on an unfinished display.
-  delete math.flow;
-  const dollars = math.text!['$'.charCodeAt(0)]!;
-  if (Array.isArray(dollars)) throw new Error('Expected one math tokenizer');
+  const dollar = '$'.charCodeAt(0);
+  const block = math.flow![dollar]!;
+  const dollars = math.text![dollar]!;
+  if (Array.isArray(dollars) || Array.isArray(block)) throw new Error('Expected one math tokenizer per context');
+  const lines = source.split(/\r\n?|\n/);
+  // remark-math shares its block construct between processors.
+  math.flow![dollar] = {
+    ...block,
+    tokenize(effects, ok, reject) {
+      const { line, column } = this.now();
+      return pairedDisplay(lines, line, column) ? block.tokenize.call(this, effects, ok, reject) : reject;
+    },
+  };
   const tokenize = dollars.tokenize;
   dollars.tokenize = function (effects, ok, reject) {
     const start = this.now();
@@ -33,16 +58,15 @@ function enableMath(processor: Processor) {
   };
 }
 
-export function chatMarkdown(this: Processor, { math }: { math: boolean }) {
-  if (math) enableMath(this);
-  return (root: Root, file: { value: unknown }) => {
-    const text = String(file.value);
+export function chatMarkdown(this: Processor, { math, source: text }: { math: boolean; source: string }) {
+  if (math) enableMath(this, text);
+  return (root: Root) => {
     const source = (node: Nodes) => text.slice(node.position!.start.offset!, node.position!.end.offset!);
     function visit(node: Nodes) {
       // Keep paragraphs around blocks in tight items and around each task's own label.
       if (node.type === 'list' && node.children.some((item) => item.checked != null || item.children.length > 1))
         node.spread = true;
-      if (node.type === 'inlineMath') {
+      if (node.type === 'inlineMath' || node.type === 'math') {
         const raw = source(node);
         node.data = {
           hName: 'span',

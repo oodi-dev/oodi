@@ -100,10 +100,14 @@ export function AgentMarkdown({
   math?: boolean;
   streaming?: boolean;
 }) {
+  const source = streaming ? streamingMarkdown(text) : text;
   return (
     <MarkdownBody>
-      <ReactMarkdown remarkPlugins={[remarkGfm, [chatMarkdown, { math }]]} components={math ? withMath : components}>
-        {streaming ? streamingMarkdown(text) : text}
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, [chatMarkdown, { math, source }]]}
+        components={math ? withMath : components}
+      >
+        {source}
       </ReactMarkdown>
     </MarkdownBody>
   );

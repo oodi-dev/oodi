@@ -6,7 +6,9 @@ import remarkGfm from 'remark-gfm';
 import { chatMarkdown, streamingMarkdown } from './src/lib/chat/markdown';
 
 const render = (source: string) =>
-  renderToStaticMarkup(createElement(Markdown, { remarkPlugins: [remarkGfm, [chatMarkdown, { math: true }]] }, source));
+  renderToStaticMarkup(
+    createElement(Markdown, { remarkPlugins: [remarkGfm, [chatMarkdown, { math: true, source }]] }, source),
+  );
 
 test('Markdown leaves TeX intact, including underscores and quoted displays', () => {
   const result = render('Euler: $e^{i\\pi} + 1 = 0$\n\n> $$\n> a_1 + a_2\n> $$\n\n$$x^2$$');
@@ -26,6 +28,22 @@ test('an open display keeps its source until the closing fence arrives', () => {
   expect(render(start)).not.toContain('data-tex=');
   expect(render(start)).toContain(start);
   expect(render(start + '\n$$')).toContain('data-tex="\\int x dx"');
+  const code = render(start + '\n\n```sh\necho $$\n$$\n```');
+  expect(code).not.toContain('data-tex=');
+  expect(code).toContain('<code class="language-sh">echo $$');
+});
+
+test('a fenced formula can contain blank lines and signs that look like bullets', () => {
+  for (const [text, tex] of [
+    ['Compute:\n$$\na = 1\n+ 2\n$$\nNext.', 'a = 1\n+ 2'],
+    ['$$\nx\n\n- y\n$$', 'x\n\n- y'],
+    ['> $$\n> - x\n> $$', '- x'],
+    ['1. $$\n   + b\n   $$', '+ b'],
+  ]) {
+    const html = render(text);
+    expect(html).toContain(`data-tex="${tex}" data-display="block"`);
+    expect(html).not.toContain('<ul>');
+  }
 });
 
 test('a display ending on the last line of TeX leaves later Markdown intact', () => {
@@ -51,7 +69,7 @@ test('footnotes stay local plain text without links or IDs', () => {
   const input = 'Text[^1]\n\n[^1]: note';
   for (const math of [false, true]) {
     const html = renderToStaticMarkup(
-      createElement(Markdown, { remarkPlugins: [remarkGfm, [chatMarkdown, { math }]] }, input),
+      createElement(Markdown, { remarkPlugins: [remarkGfm, [chatMarkdown, { math, source: input }]] }, input),
     );
     expect(html).toBe('<p>Text[^1]</p>\n<p>[^1]: note</p>');
   }

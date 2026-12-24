@@ -197,10 +197,11 @@ partial links and table headers, and closes unfinished emphasis for display.
 The final reply always uses the original Markdown.
 
 Only a chat with **Render LaTeX** on parses dollar math. `chatMarkdown`
-uses the text tokenizer of `remark-math` for both single and double dollars.
-It accepts a display ending on the last line of TeX and rejects prices
-before consuming the text between them. An unmatched display leaves
-later paragraphs to Markdown. Keep the lazy KaTeX load, source on
+uses the block tokenizer of `remark-math` only for paired, standalone
+`$$` fences. Otherwise a line like `+ 2` in a display could become a list.
+The text tokenizer also accepts a display ending on the last line of TeX
+and rejects prices before consuming the text between them. An unmatched
+display leaves later paragraphs to Markdown. Keep the lazy KaTeX load, source on
 parse failure, and retry after load failure. A wide formula scrolls inside
 its own line.
 
