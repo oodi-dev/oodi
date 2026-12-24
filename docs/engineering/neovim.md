@@ -28,7 +28,7 @@ on the surface canvas, minus cells under visible windows (Neovim leaves closed
 splits' separators there), and a canvas per window or float, positioned from
 `win_pos`/`win_float_pos` in a host div that lets the mouse through to them.
 Mouse events go to the grid under the pointer, with grid-relative cells.
-Floats get an Astryx card frame behind their canvas (`NvimFloatFrames`): the
+Floats get a `Card` frame behind their canvas (`NvimFloatFrames`): the
 border reported by `win_viewport_margins` is cropped, its title is fetched for
 the frame, and cells with the NormalFloat background stay transparent.
 'winblend' arrives as `blend` on each cell's highlight: it sets the frame's
@@ -60,13 +60,12 @@ steps follow 'mousescroll'; 'mousemoveevent' sends hover moves, and 'mousehide'
 hides the pointer while typing. `suspend` (CTRL-Z) hides the surface, and a
 bell flashes it.
 `lib/nvimWidgets.ts` reduces cmdline, popupmenu, and message events and
-publishes them once per `flush`; `NvimWidgets.tsx` renders them as Astryx
-components. Short messages (echo, `vim.notify`, errors) are expiring toasts;
+publishes them once per `flush`; `NvimWidgets.tsx` renders them with
+`src/ui/` components. Short messages (echo, `vim.notify`, errors) are expiring toasts;
 multi-line output (`:ls`, `:!cmd`, `:messages`, prompts) is a panel the next
 normal-mode key dismisses. Neovim never sends `msg_clear` in normal use, so
-oodi owns dismissal. Fenced code in completion and signature docs is
-highlighted by its fence language with highlight.js in the terminal theme's
-colors (`lib/syntax.ts`, shared with file previews).
+oodi owns dismissal. Fenced code in completion and signature docs is a
+`CodeBlock`, highlighted by its fence language and as translucent as its popup.
 
 The plugin in `extras/nvim` (`require("oodi")`) sets itself up after user
 config unless the config called `setup()` first. It forwards completion docs
@@ -78,7 +77,7 @@ progress (`oodi_progress`: `LspProgress` becomes a progress-message, and every
 Neovim's own file I/O progress shows only its result, since 0.12 never finishes
 the one for reads), and completion kind icons from mini.icons
 (`oodi.kinds.icons()`, requested after attach; `oodi_kind_icons` on
-colorscheme changes). Astryx typography falls back to the bundled Nerd Font so
+colorscheme changes). `src/ui/` typography falls back to the bundled Nerd Font so
 such glyphs render outside the grid too. These
 `rpcnotify(0, …)` messages are a private protocol between the plugin and
 `NvimSurface.tsx`: change both together. `oodi.health` (`:checkhealth oodi`)

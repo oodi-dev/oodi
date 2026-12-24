@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ClientConfig, LayoutRect } from '../state/types';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
-import { activeLineColor } from '../ui/tokens';
-import { ZOOMED_Z, surfaceRectStyle } from '../state/layout';
+import { CompositionInput } from '../ui/CompositionInput';
+import { surfaceStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import {
   getCursorAnimationDuration,
@@ -627,16 +627,7 @@ export function NvimSurface({
       inert={!visible}
       aria-hidden={!visible}
       data-pane-tinted={!focused || undefined}
-      style={{
-        position: 'absolute',
-        ...surfaceRectStyle(rect),
-        // Mirrors TerminalPane's focus line.
-        borderTop: `2px solid ${zoomed ? theme.magenta : focused ? activeLineColor(theme) : 'var(--btm-inactive-tint, transparent)'}`,
-        zIndex: zoomed ? ZOOMED_Z + 1 : 30,
-        overflow: 'hidden',
-        visibility: visible ? undefined : 'hidden',
-        background: transparent ? 'transparent' : theme.background,
-      }}
+      style={surfaceStyle({ rect, visible, focused, zoomed, theme, transparent })}
       onMouseDown={() => {
         if (!focused) onActivate();
         inputRef.current?.focus();
@@ -656,17 +647,12 @@ export function NvimSurface({
           pumblend={pumblend}
         />
       )}
-      <textarea
+      <CompositionInput
         ref={inputRef}
         aria-label="Neovim input"
         data-nvim-input
         // Unseen under the failure, which has the keyboard.
         inert={failed}
-        autoCapitalize="off"
-        autoComplete="off"
-        spellCheck={false}
-        // Invisible until an IME composition, which it then shows at the cursor.
-        className="absolute top-0 left-0 h-px min-w-px resize-none overflow-hidden border-0 bg-body p-0 text-primary underline opacity-0 outline-none field-sizing-content data-composing:z-50 data-composing:opacity-100"
       />
       {status !== 'connected' && (
         <SurfaceStatus

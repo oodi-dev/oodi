@@ -168,6 +168,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Palette` | A search over the page with its results, as the command palette and Go to |
 | `Tooltip`, `InfoTip` | A few words on hover and focus, and a longer explanation behind a button |
 | `TextInput`, `TextArea`, `Field` | Text, and the label and messages around any control |
+| `Caret`, `CompositionInput` | The cursor in a line that isn't a field, and the unseen input of a canvas |
 | `Checkbox` | A choice that a button applies later, with its label beside it |
 | `Switch` | A setting that takes effect immediately |
 | `ColorSwatch` | Native RGB picker that preserves a CSS color's alpha |
@@ -182,6 +183,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Banner` | A message in the page about what is around it |
 | `Divider` | A line between the parts of a page. Rows have `List divided` |
 | `Card` | A box around things that belong together. With `onClick`, one of several to open or select |
+| `Cover` | Over a pane that starts, failed, or needs an answer first |
 | `CenteredPage` | A page of its own with one thing in its middle, such as signing in |
 | `Link`, `ActionLink` | A link in or beside text, or a button on a name that opens in place |
 | `RunningTotalChart`, `LineKey` | Cumulative values over time and the matching line sample in a table |
@@ -315,7 +317,8 @@ it is closed and the focus has left it.
 color put a separately named `ColorSwatch` in `icon`. A pick keeps a translucent
 value's alpha and makes a fully transparent one opaque. `TextArea` with `fill`
 takes the remaining height. Its `action` can be a `CopyButton` inside a read-only
-field.
+field. In a toolbar whose height must stay, `errorInside` puts a `TextInput`'s error
+behind an icon in the field.
 
 Fields fill their container, so give them a width: `w-80 max-w-full`, and
 `max-md:w-full` where a phone has a line for each. `Field` with `group` is for
@@ -374,6 +377,9 @@ A named `Spinner` covers work with no known percentage.
 Enter or Space opens the tab, as opening one can load or move things. Tab leaves
 the row from the focused tab. With `keepMounted`, a `TabPanel` keeps its content
 while another shows. For a few filters of one list, use a `SegmentedControl`.
+With `onClose`, a tab gets a ×, and the middle button and Delete do the same. Return
+false if it stays, such as to ask first. `unsaved` shows a dot in the place of the ×.
+A `disabled` tab has neither.
 
 **Section navigation.** Give `SectionNav` a label. Up, Down, Home and End
 open the focused section. With `standalone` (a phone list) or `searching`
@@ -473,6 +479,12 @@ the keyboard. The viewer handles row navigation and provides keyboard
 shortcuts for its hints. Give a `ResizeHandle` a label and the pointer handler
 from `useSidebarResize`.
 
+**Over a pane.** `Card` takes `elevation`, `focused` for the one of several with the
+keyboard, and `glass`: true for the editor's popups, or a percentage as in Neovim's
+'winblend'. A `CodeBlock` with `glass` in it blends as much. `Prose` with `dense` is
+for documentation in a popup. `surfaceStyle` (`state/layout.ts`) is the box and focus
+line of what covers a pane.
+
 **Code.** `NumberedCode` and `CodeBlock` use the syntax roles in
 `lib/syntax.ts` with readable palette tokens. In a file preview, pass
 `targetLine` to mark a search match. For `CodeBlock`, limit its height
@@ -489,7 +501,8 @@ solid accent row so the counts inherit its ink and the bar uses shapes.
 page, and `lg`, with the spinner above, for a pane or dialog that loads as a
 whole. `Spinner` with a `label` is for places without room for them.
 
-**Tooltips** don't show on touchscreens. Use an `InfoTip`, or text in the page,
+**Tooltips** don't show on touchscreens, except with `onPress`, for an element that
+does nothing else when pressed. Use an `InfoTip`, or text in the page,
 for what users need there. `Text` with `lines`, button labels, and a `ListRow`'s
 strings show in full on hover when they are cut off (`CutOff.tsx`). Among small
 targets that wrap, such as a task's chips, `passThrough` lets the pointer go through

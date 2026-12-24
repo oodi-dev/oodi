@@ -1,7 +1,7 @@
 // Adapted from shadcn/ui's field, input, and textarea; see third-party/shadcn-ui/NOTICE.
 import { Field as Base } from '@base-ui/react/field';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { Check, X } from 'lucide-react';
+import { Check, CircleAlert, X } from 'lucide-react';
 import {
   useRef,
   type ChangeEvent,
@@ -11,7 +11,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { IconButton } from './Button';
+import { BaseButton, IconButton } from './Button';
 import { cn } from './cn';
 import { InfoTip } from './InfoTip';
 
@@ -84,9 +84,16 @@ export function Field({
   group = false,
   messageId,
   reason,
+  hideError = false,
   className,
   children,
-}: FieldProps & { group?: boolean; messageId?: string; reason?: string; children: ReactNode }) {
+}: FieldProps & {
+  group?: boolean;
+  messageId?: string;
+  reason?: string;
+  hideError?: boolean;
+  children: ReactNode;
+}) {
   const name = cn('type-label text-primary', hideLabel && 'sr-only');
   return (
     // `relative`, else a hidden label makes what is around a scroll area scroll.
@@ -112,7 +119,7 @@ export function Field({
         {/* Not the tooltip's `aria-description`, which a message below would replace. */}
         {reason && <Base.Description className="sr-only">{reason}</Base.Description>}
         {error ? (
-          <Base.Error match className="type-supporting text-error">
+          <Base.Error match className={hideError ? 'sr-only' : 'type-supporting text-error'}>
             {error}
           </Base.Error>
         ) : (
@@ -165,15 +172,30 @@ export interface TextInputProps extends TextProps, Native<'input'> {
   clearable?: boolean;
   /** The value passed a check. */
   success?: boolean;
+  /** The error is behind an icon in the field, for a toolbar whose height stays. */
+  errorInside?: boolean;
 }
 
 /** One line of text. Native attributes and events, such as `autoComplete` and `onKeyDown`, go to the input. */
 export function TextInput(props: TextInputProps) {
   const { field, rest } = splitField(props);
-  const { value, onChange, size, mono, icon, success, clearable, autoFocus, disabled = false, ref, ...native } = rest;
+  const {
+    value,
+    onChange,
+    size,
+    mono,
+    icon,
+    success,
+    errorInside = false,
+    clearable,
+    autoFocus,
+    disabled = false,
+    ref,
+    ...native
+  } = rest;
   const element = useRef<HTMLInputElement>(null);
   return (
-    <Field {...field}>
+    <Field {...field} hideError={errorInside}>
       <span className={cn(control({ size, disabled }), box)} onMouseDown={focusInput}>
         {icon && <span className="flex shrink-0 text-secondary">{icon}</span>}
         <Base.Control
@@ -193,6 +215,21 @@ export function TextInput(props: TextInputProps) {
           className={cn(input, mono ? 'type-code' : 'type-body')}
         />
         {success && !field.error && <Check role="img" aria-label="Valid" className="shrink-0 text-success" />}
+        {errorInside && field.error && (
+          <BaseButton
+            variant="inherit"
+            size="xs"
+            square
+            aria-label={field.error}
+            tooltip={field.error}
+            tooltipProps={{ onPress: true }}
+            className="-me-0.5 text-error"
+            // The focus stays in the field.
+            onMouseDown={(event) => event.preventDefault()}
+          >
+            <CircleAlert className="size-4" />
+          </BaseButton>
+        )}
         {clearable && value && !disabled && !native.readOnly && (
           <IconButton
             size="sm"

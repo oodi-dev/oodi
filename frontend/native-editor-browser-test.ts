@@ -1065,9 +1065,10 @@ try {
     assert.equal(await dot('busy').evaluate((button) => button.getAnimations({ subtree: true }).length), 0);
     console.log("PASS a working server's dot stays still");
 
-    // The status is reachable by keyboard: focus shows its tooltip.
-    await page.keyboard.press('Shift');
+    // The status is reachable by keyboard: moving there shows its tooltip.
     await dot('busy').focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
     await page.getByRole('tooltip').filter({ hasText: 'stall: Indexing' }).waitFor();
     await dot('busy').blur();
     console.log("PASS a server's status shows on keyboard focus");

@@ -1,29 +1,9 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentProps,
-  type CSSProperties,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
-import { Light as SyntaxHighlighter } from 'react-syntax-highlighter';
 import remarkGfm from 'remark-gfm';
-import { Card } from '@astryxdesign/core/Card';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Text } from '@astryxdesign/core/Text';
-import { Token } from '@astryxdesign/core/Token';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { ProgressCard } from './ProgressCard';
 import { floatFrameZ, type FloatFrame, type NvimGrid } from '../lib/nvimGrid';
-import { buildSyntaxStyle, syntaxLanguage } from '../lib/syntax';
-import { useStore } from '../state/store';
 import type {
   Chunk,
   Cmdline,
@@ -35,6 +15,16 @@ import type {
   SignatureHelp,
   WidgetState,
 } from '../lib/nvimWidgets';
+import { IconButton } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { Caret } from '../ui/Caret';
+import { cn } from '../ui/cn';
+import { CodeBlock } from '../ui/Code';
+import { Prose } from '../ui/Document';
+import { List, ListRow } from '../ui/ListRow';
+import { StateDot } from '../ui/StateDot';
+import { Text } from '../ui/Text';
+import { Token } from '../ui/Token';
 
 const FIRSTC_LABELS: Record<string, string> = {
   '/': 'Search',
@@ -78,10 +68,8 @@ export function NvimWidgets({ state, grid, onSelect, onDismissPanel, onExpire, p
   return (
     <>
       {(messages.length > 0 || progress.length > 0) && (
-        <VStack
-          gap={1}
-          hAlign="end"
-          className="pointer-events-none absolute inset-x-2 top-2 z-40"
+        <div
+          className="pointer-events-none absolute inset-x-2 top-2 z-40 flex flex-col items-end gap-1"
           onMouseDown={(e) => e.preventDefault()}
         >
           {progress.map((p) => (
@@ -90,14 +78,14 @@ export function NvimWidgets({ state, grid, onSelect, onDismissPanel, onExpire, p
           {messages.map((m) => (
             <MessageCard key={m.key} message={m} grid={grid} />
           ))}
-        </VStack>
+        </div>
       )}
       {(showmode.length > 0 || showcmd.length > 0 || ruler.length > 0) && (
-        <HStack gap={1} className="pointer-events-none absolute right-2 z-40" style={{ bottom }}>
-          {showmode.length > 0 && <Token size="sm" color="orange" label={chunkText(showmode)} />}
-          {showcmd.length > 0 && <Token size="sm" label={chunkText(showcmd)} />}
-          {ruler.length > 0 && <Token size="sm" label={chunkText(ruler)} />}
-        </HStack>
+        <div className="pointer-events-none absolute right-2 z-40 flex gap-1" style={{ bottom }}>
+          {showmode.length > 0 && <Token color="orange">{chunkText(showmode)}</Token>}
+          {showcmd.length > 0 && <Token>{chunkText(showcmd)}</Token>}
+          {ruler.length > 0 && <Token>{chunkText(ruler)}</Token>}
+        </div>
       )}
       {gridMenu && (
         <GridPopupmenu
@@ -115,27 +103,19 @@ export function NvimWidgets({ state, grid, onSelect, onDismissPanel, onExpire, p
       )}
       {(cmdline || panel) && (
         // Bottom-left, just above the statusline: output panel, then cmdline completion, then the cmdline.
-        <VStack
-          gap={1}
-          hAlign="start"
-          className="pointer-events-none absolute inset-x-0 z-40 px-2"
+        <div
+          className="pointer-events-none absolute inset-x-0 z-40 flex flex-col items-start gap-1 px-2"
           style={{ bottom }}
           onMouseDown={(e) => e.preventDefault()}
         >
           {panel && <PanelCard panel={panel} grid={grid} onDismiss={onDismissPanel} />}
           {cmdlineMenu && (
-            <Card
-              padding={0.5}
-              elevation="med"
-              width="min(100%, 48rem)"
-              className="pointer-events-auto"
-              style={blendStyle(pumblend)}
-            >
+            <Card elevation="md" glass={pumblend} className="pointer-events-auto w-full max-w-3xl p-0.5">
               <MenuList menu={cmdlineMenu} kindIcons={kindIcons} onSelect={onSelect} />
             </Card>
           )}
           {cmdline && <CmdlineCard cmdline={cmdline} block={block} grid={grid} />}
-        </VStack>
+        </div>
       )}
     </>
   );
@@ -143,25 +123,23 @@ export function NvimWidgets({ state, grid, onSelect, onDismissPanel, onExpire, p
 
 const chunkText = (chunks: Chunk[]) => chunks.map((c) => c.text).join('');
 
-const DOT_VARIANTS: Record<MessageLevel, 'error' | 'warning' | 'accent'> = {
-  error: 'error',
-  warning: 'warning',
-  info: 'accent',
-};
+const DOTS = { error: 'error', warning: 'attention', info: 'info' } as const satisfies Record<MessageLevel, string>;
+
+/** Centered on the first line. */
+const LevelDot = ({ level }: { level: MessageLevel }) => (
+  <span className="flex h-lh shrink-0 items-center">
+    <StateDot shape={DOTS[level]} label={level} />
+  </span>
+);
 
 /** A short Neovim message (echo, `vim.notify`, errors, search count, …). */
 function MessageCard({ message, grid }: { message: Message; grid: NvimGrid }) {
   return (
-    <Card padding={2} elevation="med" maxWidth="min(60ch, 100%)" className="pointer-events-auto">
-      <HStack gap={2} align="start">
-        {/* Center the dot on the first line. */}
-        <HStack align="center" className="h-lh shrink-0">
-          <StatusDot label={message.level} variant={DOT_VARIANTS[message.level]} />
-        </HStack>
-        <Text type="code" className="min-w-0 whitespace-pre-wrap">
-          <Chunks chunks={message.content} grid={grid} />
-        </Text>
-      </HStack>
+    <Card elevation="md" className="pointer-events-auto flex max-w-lg items-start gap-2 p-2">
+      <LevelDot level={message.level} />
+      <Text variant="code" className="min-w-0 wrap-anywhere whitespace-pre-wrap">
+        <Chunks chunks={message.content} grid={grid} />
+      </Text>
     </Card>
   );
 }
@@ -169,39 +147,24 @@ function MessageCard({ message, grid }: { message: Message; grid: NvimGrid }) {
 /** Multi-line output; the next normal-mode key or the close button dismisses it. */
 function PanelCard({ panel, grid, onDismiss }: { panel: OutputPanel; grid: NvimGrid; onDismiss: () => void }) {
   return (
-    <Card padding={2} elevation="high" width="100%" className="pointer-events-auto">
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center">
-          <Text weight="semibold" className="flex-1">
-            {panel.title}
-          </Text>
-          <Text size="sm" color="secondary">
-            Any key to dismiss
-          </Text>
-          <IconButton
-            label="Dismiss output"
-            tooltip="Dismiss output"
-            icon={<X />}
-            variant="ghost"
-            size="sm"
-            onClick={onDismiss}
-          />
-        </HStack>
-        <VStack className="max-h-80 overflow-y-auto">
-          {panel.lines.map((line, i) => (
-            <HStack key={i} gap={2} align="start">
-              {line.level !== 'info' && (
-                <HStack align="center" className="h-lh shrink-0">
-                  <StatusDot label={line.level} variant={DOT_VARIANTS[line.level]} />
-                </HStack>
-              )}
-              <Text type="code" display="block" className="min-w-0 whitespace-pre-wrap">
-                <Chunks chunks={line.content} grid={grid} />
-              </Text>
-            </HStack>
-          ))}
-        </VStack>
-      </VStack>
+    <Card elevation="lg" className="pointer-events-auto flex w-full flex-col gap-1 p-2">
+      <div className="flex items-center gap-2">
+        <Text weight="semibold" className="min-w-0 flex-1 wrap-anywhere">
+          {panel.title}
+        </Text>
+        <Text variant="supporting">Any key to dismiss</Text>
+        <IconButton label="Dismiss output" icon={<X />} size="sm" onClick={onDismiss} />
+      </div>
+      <div className="flex max-h-80 flex-col overflow-y-auto">
+        {panel.lines.map((line, i) => (
+          <div key={i} className="flex items-start gap-2">
+            {line.level !== 'info' && <LevelDot level={line.level} />}
+            <Text as="div" variant="code" className="min-w-0 wrap-anywhere whitespace-pre-wrap">
+              <Chunks chunks={line.content} grid={grid} />
+            </Text>
+          </div>
+        ))}
+      </div>
     </Card>
   );
 }
@@ -234,10 +197,8 @@ function SignatureCard({
   const [start, end] = paramRange(label, signature.param);
   return (
     <Card
-      padding={2}
-      elevation="med"
-      maxWidth="min(80ch, 90%)"
-      className="absolute z-40 overflow-y-auto"
+      elevation="md"
+      className="absolute z-40 flex max-w-[min(var(--container-2xl),90%)] flex-col gap-1 overflow-y-auto p-2"
       onMouseDown={(e) => e.preventDefault()}
       style={
         placeBelow
@@ -245,35 +206,20 @@ function SignatureCard({
           : { left: anchor.left, bottom: `calc(100% - ${anchor.top}px)`, maxHeight: spaceAbove }
       }
     >
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center">
-          <Text type="code" className="min-w-0 flex-1 whitespace-pre-wrap">
-            {label.slice(0, start)}
-            <Text type="code" weight="bold" color="accent">
-              {label.slice(start, end)}
-            </Text>
-            {label.slice(end)}
+      <div className="flex items-center gap-2">
+        <Text variant="code" className="min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap">
+          {label.slice(0, start)}
+          <Text variant="code" weight="bold" color="accent">
+            {label.slice(start, end)}
           </Text>
-          {signature.count > 1 && <Token size="sm" label={`${signature.index}/${signature.count}`} />}
-        </HStack>
-        {signature.param_doc && <Markdown text={signature.param_doc} />}
-        {signature.doc && <Markdown text={signature.doc} />}
-      </VStack>
+          {label.slice(end)}
+        </Text>
+        {signature.count > 1 && <Token>{`${signature.index}/${signature.count}`}</Token>}
+      </div>
+      {signature.param_doc && <Markdown text={signature.param_doc} className="max-h-40 overflow-y-auto" />}
+      {signature.doc && <Markdown text={signature.doc} className="max-h-40 overflow-y-auto" />}
     </Card>
   );
-}
-
-/**
- * A translucent card for 'winblend'/'pumblend' (0–100), blurring what's behind it by
- * `popup-blur`, like the native editor's popups. Text drawn on it stays opaque.
- */
-function blendStyle(blend: number): CSSProperties | undefined {
-  if (blend <= 0) return undefined;
-  return {
-    '--btm-blend-alpha': `${100 - blend}%`,
-    backgroundColor: `color-mix(in srgb, var(--color-background-card) ${100 - blend}%, transparent)`,
-    backdropFilter: 'blur(var(--btm-popup-blur, 2px))',
-  } as CSSProperties;
 }
 
 /** Space between a float's content and its frame. */
@@ -306,64 +252,60 @@ export function NvimFloatFrames({
     return (
       <Card
         key={f.grid}
-        padding={0}
-        elevation="med"
-        className={`pointer-events-none absolute ${f.focused ? 'border-accent' : ''}`}
+        data-nvim-float={f.grid}
+        data-focused={f.focused || undefined}
+        elevation="md"
+        focused={f.focused}
+        glass={f.blend}
+        className="pointer-events-none absolute"
         style={{
           left,
           top,
           width: right - left,
           height: bottom - top,
           zIndex: floatFrameZ(f.order),
-          ...blendStyle(f.blend),
         }}
       >
         {title && (
-          <HStack vAlign="center" className="px-2" style={{ height: TITLE_HEIGHT }}>
-            <Text size="sm" weight="semibold" maxLines={1}>
+          <div className="flex items-center px-2" style={{ height: TITLE_HEIGHT }}>
+            <Text variant="supporting" color="primary" weight="semibold" lines={1}>
               {title}
             </Text>
-          </HStack>
+          </div>
         )}
       </Card>
     );
   });
 }
 
-function Markdown({ text }: { text: string }) {
+/** Documentation from a language server. */
+function Markdown({ text, className }: { text: string; className?: string }) {
   return (
-    <VStack className="prose prose-sm dark:prose-invert max-h-40 max-w-none overflow-y-auto [&_pre]:whitespace-pre-wrap">
+    <Prose dense wrapCode className={className}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={DOC_COMPONENTS}>
         {text}
       </ReactMarkdown>
-    </VStack>
+    </Prose>
   );
 }
 
-/** Fenced code in LSP docs, highlighted by its fence language in the terminal theme's colors. */
+/** Fenced code in it, highlighted by its fence's language. */
 function DocCodeBlock({ node, children, ...props }: ComponentProps<'pre'> & ExtraProps) {
-  const theme = useStore((s) => s.config?.theme ?? null);
-  const style = useMemo(
-    () =>
-      theme && {
-        ...buildSyntaxStyle(theme),
-        hljs: {
-          // Translucent with 'pumblend', like its card.
-          background: `color-mix(in srgb, ${theme.background} var(--btm-blend-alpha, 100%), transparent)`,
-          color: theme.foreground,
-        },
-      },
-    [theme],
-  );
   const code = node?.children[0];
-  if (!style || code?.type !== 'element' || code.tagName !== 'code') return <pre {...props}>{children}</pre>;
+  if (code?.type !== 'element' || code.tagName !== 'code') return <pre {...props}>{children}</pre>;
   const classes = code.properties.className;
   const fence = Array.isArray(classes) ? classes.map(String).find((c) => c.startsWith('language-')) : undefined;
   const text = code.children.map((c) => (c.type === 'text' ? c.value : '')).join('');
   return (
-    <SyntaxHighlighter language={fence ? syntaxLanguage(fence.slice('language-'.length)) : 'plaintext'} style={style}>
-      {text.replace(/\n$/, '')}
-    </SyntaxHighlighter>
+    <CodeBlock
+      code={text}
+      language={fence?.slice('language-'.length)}
+      size="sm"
+      wrap
+      copy={false}
+      glass
+      className="not-prose my-2"
+    />
   );
 }
 
@@ -372,23 +314,21 @@ const DOC_COMPONENTS: Components = { pre: DocCodeBlock };
 function CmdlineCard({ cmdline, block, grid }: { cmdline: Cmdline; block: Chunk[][]; grid: NvimGrid }) {
   const label = FIRSTC_LABELS[cmdline.firstc] ?? (cmdline.prompt ? 'Input' : null);
   return (
-    <Card padding={2} elevation="high" width="min(100%, 48rem)" className="pointer-events-auto">
-      <VStack gap={1}>
-        {block.map((line, i) => (
-          <Text key={i} type="code" color="secondary" display="block" className="whitespace-pre">
-            <Chunks chunks={line} grid={grid} />
-          </Text>
-        ))}
-        <HStack gap={2} vAlign="center">
-          {label && <Token size="sm" color="blue" label={label} />}
-          <Text type="code" display="block" className="min-w-0 flex-1 overflow-hidden whitespace-pre">
-            {cmdline.firstc === ':' && ':'}
-            {cmdline.prompt}
-            {' '.repeat(cmdline.indent)}
-            <CmdlineText cmdline={cmdline} grid={grid} />
-          </Text>
-        </HStack>
-      </VStack>
+    <Card elevation="lg" className="pointer-events-auto flex w-full max-w-3xl flex-col gap-1 p-2">
+      {block.map((line, i) => (
+        <Text key={i} as="div" variant="code" color="secondary" className="whitespace-pre">
+          <Chunks chunks={line} grid={grid} />
+        </Text>
+      ))}
+      <div className="flex items-center gap-2">
+        {label && <Token color="blue">{label}</Token>}
+        <Text as="div" variant="code" className="min-w-0 flex-1 overflow-hidden whitespace-pre">
+          {cmdline.firstc === ':' && ':'}
+          {cmdline.prompt}
+          {' '.repeat(cmdline.indent)}
+          <CmdlineText cmdline={cmdline} grid={grid} />
+        </Text>
+      </div>
     </Card>
   );
 }
@@ -415,13 +355,11 @@ function CmdlineText({ cmdline, grid }: { cmdline: Cmdline; grid: NvimGrid }) {
     <>
       <Chunks chunks={before} grid={grid} />
       {special ? (
-        <Text type="code" color="accent">
+        <Text variant="code" color="accent">
           {special.c}
         </Text>
       ) : (
-        <Text type="code" className="-mr-0.5 animate-pulse border-l-2 border-accent" aria-hidden>
-          {'\u200b'}
-        </Text>
+        <Caret />
       )}
       <Chunks chunks={after} grid={grid} />
     </>
@@ -435,7 +373,7 @@ function Chunks({ chunks, grid }: { chunks: Chunk[]; grid: NvimGrid }): ReactNod
     return (
       <Text
         key={i}
-        type="code"
+        variant="code"
         weight={s.bold ? 'bold' : undefined}
         // Highlight colors come from the user's Neovim colorscheme.
         style={{ color: s.color, background: s.background, fontStyle: s.italic ? 'italic' : undefined }}
@@ -450,7 +388,7 @@ function Chunks({ chunks, grid }: { chunks: Chunk[]; grid: NvimGrid }): ReactNod
 function KindIcon({ icon, color, hidden }: { icon: string; color: string | null; hidden?: boolean }) {
   return (
     // Colors come from the user's colorscheme.
-    <Text type="code" aria-hidden className={hidden ? 'invisible' : undefined} style={color ? { color } : undefined}>
+    <Text variant="code" aria-hidden className={cn(hidden && 'invisible')} style={color ? { color } : undefined}>
       {icon}
     </Text>
   );
@@ -511,53 +449,32 @@ function GridPopupmenu({
     return () => observer.disconnect();
   }, [anchor.left, anchor.top, anchor.height, menu.items, info, onPlacement]);
   return (
-    <HStack
+    <div
       ref={popupRef}
-      gap={1}
-      vAlign={side === 'above' ? 'end' : 'start'}
-      width="max-content"
-      maxWidth="100%"
-      className="absolute z-40"
+      className={cn('absolute z-40 flex w-max max-w-full gap-1', side === 'above' ? 'items-end' : 'items-start')}
       onMouseDown={(e) => e.preventDefault()}
     >
       <Card
         ref={menuRef}
-        padding={0.5}
-        elevation="med"
-        maxWidth="60ch"
-        className="flex min-h-0 min-w-0 flex-col overflow-hidden"
-        style={blendStyle(blend)}
+        data-nvim-menu
+        elevation="md"
+        glass={blend}
+        className="flex min-h-0 max-w-lg flex-col overflow-hidden p-0.5"
       >
         <MenuList menu={menu} kindIcons={kindIcons} onSelect={onSelect} />
       </Card>
-      {info && <InfoCard info={info} blend={blend} cardRef={infoRef} />}
-    </HStack>
-  );
-}
-
-/** Documentation for the selected completion item (Markdown, as LSP servers send it). */
-function InfoCard({
-  info,
-  blend,
-  cardRef,
-}: {
-  info: string;
-  blend: number;
-  cardRef: RefObject<HTMLDivElement | null>;
-}) {
-  return (
-    <Card
-      ref={cardRef}
-      padding={2}
-      elevation="med"
-      maxWidth="60ch"
-      className="prose prose-sm dark:prose-invert max-h-80 min-w-0 overflow-y-auto [&_pre]:whitespace-pre-wrap"
-      style={blendStyle(blend)}
-    >
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={DOC_COMPONENTS}>
-        {info}
-      </ReactMarkdown>
-    </Card>
+      {info && (
+        <Card
+          ref={infoRef}
+          data-nvim-info
+          elevation="md"
+          glass={blend}
+          className="max-h-80 max-w-lg overflow-y-auto p-2"
+        >
+          <Markdown text={info} />
+        </Card>
+      )}
+    </div>
   );
 }
 
@@ -570,7 +487,7 @@ function MenuList({
   kindIcons: KindIcons;
   onSelect: (i: number) => void;
 }) {
-  const scrollRef = useRef<HTMLElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const placeholder = menu.items.map((item) => kindIcons[item.kind]?.icon).find(Boolean);
   useLayoutEffect(() => {
     const scroll = scrollRef.current!;
@@ -588,15 +505,15 @@ function MenuList({
     return () => observer.disconnect();
   }, [menu.selected, menu.items]);
   return (
-    <VStack ref={scrollRef} className="max-h-80 min-h-0 overflow-y-auto">
-      <List density="compact">
+    <div ref={scrollRef} className="relative max-h-80 min-h-0 overflow-y-auto">
+      <List aria-label="Completions">
         {menu.items.map((item, i) => (
-          <ListItem
+          <ListRow
             key={i}
-            label={item.word}
-            isSelected={i === menu.selected}
+            dense
+            selected={i === menu.selected}
             onClick={() => onSelect(i)}
-            startContent={
+            media={
               kindIcons[item.kind] ? (
                 <KindIcon {...kindIcons[item.kind]} />
               ) : (
@@ -604,21 +521,24 @@ function MenuList({
                 placeholder && <KindIcon icon={placeholder} color={null} hidden />
               )
             }
-            endContent={
-              (item.kind || item.menu) && (
-                <HStack gap={1} vAlign="center">
-                  {item.menu && (
-                    <Text type="code" size="sm" color="secondary" maxLines={1}>
-                      {item.menu}
-                    </Text>
-                  )}
-                  {item.kind && <Token size="sm" label={item.kind} />}
-                </HStack>
-              )
+            title={
+              // A long signature gives way to the word.
+              <span className="flex items-center gap-2 overflow-hidden">
+                <Text variant="code" className="max-w-full shrink-0 grow truncate">
+                  {item.word}
+                </Text>
+                {item.menu && (
+                  <Text variant="supporting" lines={1}>
+                    {item.menu}
+                  </Text>
+                )}
+              </span>
             }
+            // On phones the icon says it, so that the word has room.
+            meta={item.kind && <Token className={cn(kindIcons[item.kind] && 'max-md:sr-only')}>{item.kind}</Token>}
           />
         ))}
       </List>
-    </VStack>
+    </div>
   );
 }

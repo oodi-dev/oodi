@@ -19,6 +19,11 @@ export default function Tooltips() {
           </button>
         </Tooltip>
       </div>
+      <Tooltip content="fake: ready" onPress>
+        <button type="button" className="focus-ring self-start rounded-sm">
+          A press, or a tap, opens it too
+        </button>
+      </Tooltip>
       <Text as="p">Among small buttons, the pointer goes through it.</Text>
       <div className="flex w-40 flex-wrap gap-1">
         {[1, 2, 3, 4].map((pane) => (

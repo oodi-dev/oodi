@@ -36,6 +36,7 @@
   --color-on-accent: var(--color-on-accent);
   --color-neutral: var(--color-neutral);
   --color-overlay: var(--color-overlay);
+  --color-backdrop: var(--color-backdrop);
   --color-overlay-hover: var(--color-overlay-hover);
   --color-overlay-pressed: var(--color-overlay-pressed);
   --color-tint-hover: var(--color-tint-hover);

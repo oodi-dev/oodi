@@ -13,8 +13,13 @@ actions, saved state, and API types can change in any release.
 - Chat messages and task reports use oodi’s Markdown and code styles.
   Pending tool calls show a still clock, and file links in a call open the
   editor directly from the keyboard
-  ([T444](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A444-chat-message-rows)).
-
+  ([#668](https://github.com/oodi-dev/oodi/pull/668)).
+- The editor's tabs, search, and menus, Neovim's popups, the browser, VS Code's
+  prompts, and scrollback search match the rest. On phones their menus open as
+  sheets and tabs and fields are 44px tall. In the editor's tabs, arrows move the
+  focus and Enter opens the file. Long signatures no longer push the word out of
+  Neovim's completion menu
+  ([#666](https://github.com/oodi-dev/oodi/pull/666)).
 - The command palette and Go to match the rest. On phones their results are at
   least 44px tall
   ([#667](https://github.com/oodi-dev/oodi/pull/667)).
@@ -47,6 +52,15 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- The browser's page gets the keyboard when it answers right as the browser opens
+  or retries. The address bar could keep it
+  ([#666](https://github.com/oodi-dev/oodi/pull/666)).
+- Enter or Escape that ends an input method's conversion no longer steps through or
+  closes the editor's Find and scrollback search, or leaves the browser's address bar
+  ([#666](https://github.com/oodi-dev/oodi/pull/666)).
+- **Close epic** no longer counts the last consent to cancel tasks for a moment when
+  its confirmation opens again
+  ([#666](https://github.com/oodi-dev/oodi/pull/666)).
 - In the command palette and Go to, a mouse at rest no longer takes the highlight
   from the best match as results change under it
   ([#667](https://github.com/oodi-dev/oodi/pull/667)).

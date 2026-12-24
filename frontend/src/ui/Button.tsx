@@ -134,7 +134,7 @@ export interface ButtonProps extends BaseProps {
   /** What the label doesn't say, such as why it is disabled. */
   tooltip?: string;
   /** Where the tooltip goes among other buttons, and whether the pointer goes through it. */
-  tooltipProps?: Pick<TooltipProps, 'side' | 'passThrough'>;
+  tooltipProps?: Pick<TooltipProps, 'side' | 'passThrough' | 'onPress'>;
   /** While there is no room for the label, which becomes the tooltip. An `IconButton` instead would lose the focus. */
   iconOnly?: boolean;
 }

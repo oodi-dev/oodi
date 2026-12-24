@@ -1,3 +1,4 @@
+import { Card } from '../Card';
 import { CodeBlock } from '../Code';
 import { Heading } from '../Text';
 
@@ -38,6 +39,12 @@ export default function CodeBlocks() {
       <CodeBlock size="sm" label="Command" code={COMMAND} wrap copy={false} />
       <CodeBlock size="sm" label="Output" code={OUTPUT} className="max-h-40" />
       <CodeBlock size="sm" title="frontend/src/lib/drafts.ts" code={DIFF} diff />
+      <Heading level={3}>Wrapped, with a language</Heading>
+      <CodeBlock label="Wrapped" code={RUST} language="rust" wrap className="max-w-xs" />
+      <Heading level={3}>In a popup that lets the terminal through</Heading>
+      <Card elevation="md" glass={30} className="max-w-md p-3">
+        <CodeBlock label="Glass" code={RUST} language="rust" size="sm" glass />
+      </Card>
       <Heading level={3}>Without a known language, on one line that scrolls</Heading>
       <CodeBlock label="Long line" code={COMMAND} language="unknown" className="max-w-md" />
     </>
