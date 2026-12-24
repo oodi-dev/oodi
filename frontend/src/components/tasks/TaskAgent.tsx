@@ -1,12 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Button } from '@astryxdesign/core/Button';
-import { Text } from '@astryxdesign/core/Text';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import { paneIdsInOrder } from '../../state/layout';
 import { STARTUP_THEME } from '../../state/startupTheme';
-import { LoadingText } from '../LoadingText';
+import { Button } from '../../ui/Button';
+import { LoadingText } from '../../ui/LoadingText';
+import { Text } from '../../ui/Text';
 import type { LayoutRect, PaneState, SessionState } from '../../state/types';
 import { usePaneTerminal } from '../../hooks/usePaneTerminal';
 import { CONNECTION_STATE_LABEL } from '../../lib/connectionState';
@@ -115,59 +114,56 @@ export function TaskAgent({
   }, []);
 
   return (
-    <VStack
+    <div
       ref={panelRef}
-      gap={2}
       data-task-agent-panel={paneId}
-      className="@min-[50rem]/detail:min-h-0 @min-[50rem]/detail:flex-1 @min-[50rem]/detail:gap-0"
+      className="flex flex-col gap-2 @min-[50rem]/detail:min-h-0 @min-[50rem]/detail:flex-1 @min-[50rem]/detail:gap-0"
     >
-      <HStack gap={2} vAlign="center" wrap="wrap" className="@min-[50rem]/detail:px-4 @min-[50rem]/detail:py-2">
-        <VStack gap={0.5} className="min-w-0 flex-1">
-          <HStack gap={2} vAlign="center" className="min-w-0">
-            <Text type="label" data-task-agent-role>
+      <div className="flex flex-wrap items-center gap-2 @min-[50rem]/detail:px-4 @min-[50rem]/detail:py-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          {/* Without room for a few letters of it, the agent wraps out of the line. */}
+          <div className="flex max-h-lh min-w-0 flex-wrap items-center gap-x-2 overflow-hidden">
+            <Text variant="label" lines={1} data-task-agent-role>
               {role}
             </Text>
             {agent && (
-              <Text type="supporting" color="secondary" maxLines={1}>
+              <Text variant="supporting" lines={1} className="min-w-12 flex-1">
                 {agent}
               </Text>
             )}
-          </HStack>
+          </div>
           {place && (
-            <Text type="supporting" color="secondary" maxLines={1} className="btm-mono" data-task-agent-place>
+            <Text variant="supporting" lines={1} mono data-task-agent-place>
               {place.session.name} › {place.window.name} › pane {place.number}
             </Text>
           )}
-        </VStack>
-        <HStack gap={2} vAlign="center">
+        </div>
+        <div className="flex items-center gap-2">
           {chat && chatHidden && (
             <Button
-              label="Show the chat"
               size="sm"
               variant="ghost"
               data-page-action={chatAction}
               onClick={() => (run && chatAction ? run(chatAction) : useStore.getState().toggleChat(paneId, true))}
-            />
+            >
+              Show the chat
+            </Button>
           )}
           {claim && !showChat && (
             <Button
-              label="Fit to this screen"
               size="sm"
-              variant="secondary"
               tooltip="Another viewer set this pane's size"
               data-page-action={fitAction}
               onClick={() => (run && fitAction ? run(fitAction) : claim.fit())}
-            />
+            >
+              Fit to this screen
+            </Button>
           )}
-          <Button
-            label="Open window"
-            size="sm"
-            variant="secondary"
-            data-page-action={openAction}
-            onClick={() => onGoToPane(paneId)}
-          />
-        </HStack>
-      </HStack>
+          <Button size="sm" data-page-action={openAction} onClick={() => onGoToPane(paneId)}>
+            Open window
+          </Button>
+        </div>
+      </div>
       <div
         ref={boxRef}
         data-task-agent={paneId}
@@ -176,7 +172,7 @@ export function TaskAgent({
         // sliver of what follows, so it fills the area once scrolled to and shrinks with the iOS keyboard; at
         // least room for a chat's header, a few messages, and its composer (useFocusInView keeps it in view).
         // Beside the details (see AgentSplit), the rest of the view's height.
-        className="relative isolate h-[calc(100cqh-4.5rem)] min-h-64 w-full overflow-hidden @min-[50rem]/detail:h-auto @min-[50rem]/detail:min-h-0 @min-[50rem]/detail:flex-1"
+        className="relative isolate h-[calc(100cqh-(--spacing(18)))] min-h-64 w-full overflow-hidden @min-[50rem]/detail:h-auto @min-[50rem]/detail:min-h-0 @min-[50rem]/detail:flex-1"
         style={{ background }}
         onKeyDownCapture={(e) => {
           if (!onDoubleEscape) return;
@@ -211,7 +207,7 @@ export function TaskAgent({
           <TaskTerminal paneId={paneId} onClaim={setClaim} focusRef={focusTerminal} />
         )}
       </div>
-    </VStack>
+    </div>
   );
 }
 
@@ -370,10 +366,9 @@ function TaskTerminal({
       />
       {connection !== 'connected' && (slow || connectionError) && (
         <LoadingText
-          isLoading={!connectionError}
+          loading={!connectionError}
           // Over the terminal, which shows its last screen while it reconnects.
-          style={{ zIndex: 1 }}
-          className="absolute inset-0 justify-center"
+          className="absolute inset-0 z-1 justify-center"
         >
           {connectionError ?? CONNECTION_STATE_LABEL[connection]}
         </LoadingText>

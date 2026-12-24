@@ -35,11 +35,6 @@
   }
 }
 
-/* Over an epic row's next button, the tooltip lets the pointer reach it. */
-[role="tooltip"]:has([data-epic-chip-tip]) {
-  pointer-events: none;
-}
-
 [data-chat-settings-toggle],
 [data-chat-preview],
 [data-chat-now] + svg {
@@ -504,24 +499,6 @@
   }
 }
 
-/* Tasks (TasksView.tsx): each stage's steps take its color as their accent. */
-.btm-task-stage[data-task-stage='plan'] {
-  --btm-stage: var(--color-text-purple);
-}
-.btm-task-stage[data-task-stage='research'],
-.btm-task-stage[data-task-stage='implement'] {
-  --btm-stage: var(--color-text-blue);
-}
-.btm-task-stage[data-task-stage='review'] {
-  --btm-stage: var(--color-text-orange);
-}
-.btm-task-stage[data-task-stage='report'],
-.btm-task-stage[data-task-stage='merge'] {
-  --btm-stage: var(--color-text-teal);
-}
-.btm-task-stage {
-  --color-accent: var(--btm-stage);
-}
 /* The status shimmers while agents work. */
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .btm-task-shimmer {
@@ -546,6 +523,15 @@
   padding: 0;
   border: 0;
   cursor: pointer;
+}
+/* Apart from the next by a pixel at each side, and never out of the track. The legend's are spans. */
+button.btm-timeline-seg {
+  --btm-seg-inset: 1px;
+  left: min(100% - 2px, var(--btm-seg-at) + var(--btm-seg-inset));
+  width: max(2px, var(--btm-seg-width) - 2 * var(--btm-seg-inset));
+}
+button.btm-timeline-seg[data-overlay] {
+  --btm-seg-inset: 0px;
 }
 .btm-timeline-seg:focus-visible {
   outline: 2px solid var(--color-text-primary);
@@ -621,6 +607,23 @@
 .btm-timeline-cont[data-timeline-continues='after'] {
   right: 1px;
   border-inline-start: 5px solid var(--color-text-primary);
+}
+.btm-timeline-grid {
+  position: absolute;
+  left: min(100% - 1px, var(--btm-grid-at));
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--color-border);
+}
+.btm-timeline-grid[data-day] {
+  background: var(--color-border-emphasized);
+}
+/* The axis stays over the rows that scroll under it. */
+.btm-timeline-head {
+  position: sticky;
+  top: 0;
+  background: var(--btm-frame);
 }
 /* An idle span collapsed in active time: a faint band within its row, under the bars. */
 .btm-timeline-break {
@@ -864,6 +867,11 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
 .btm-focus-ring:focus-visible {
   outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color);
   outline-offset: 0;
+}
+
+/* The pages take keys for the page as a whole, which shows no focus. */
+[data-pages-view]:focus-visible {
+  outline: none;
 }
 
 /* A page's section (list, detail) with the keyboard. */

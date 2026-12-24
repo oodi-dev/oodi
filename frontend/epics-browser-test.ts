@@ -177,7 +177,7 @@ try {
     for (const where of ['[data-epic-page="1"] [data-epic-status="idle"]', '[data-epic-row="1"] [data-epic-row-status="idle"]'])
       await page.locator(`${where} [data-state-shape="done"]`).waitFor();
     // Ordinary states and counts are plain text.
-    assert.equal(await page.locator('[data-epic-page="1"] .astryx-badge, [data-epic-row="1"] .astryx-badge').count(), 0);
+    assert.equal(await page.locator('[data-epic-page="1"] :is(.astryx-badge, [data-badge]), [data-epic-row="1"] .astryx-badge').count(), 0);
     // The Epics page lists it, selected, and the nav keeps it as recent.
     await page.locator('[data-epic-list] [data-epic-row="1"] [aria-current="true"]').waitFor();
     await page.locator('[data-epic-row="1"]').getByText('Storage').waitFor();
@@ -884,7 +884,7 @@ try {
     await expectNoTip(page);
     // Cut short, its focus shows one tooltip with its full name.
     const longTip = `Switch to pane ${await longPane.locator('[data-epic-chip-number]').textContent()} — ${longTitle}`;
-    assert(await longPane.locator('.truncate').evaluate((name) => name.scrollWidth > name.clientWidth), 'the long name fits');
+    assert(await longPane.getByText(longTitle).evaluate((name) => name.scrollWidth > name.clientWidth), 'the long name fits');
     await page.locator('[data-pages-view]').focus();
     await pressOn(page, '1');
     for (let i = 0; i < 5 && !(await focusMatches(page, own)); i++) await pressOn(page, 'j');

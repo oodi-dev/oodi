@@ -5,18 +5,11 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
   type Ref,
 } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { InfoTip } from '@astryxdesign/core/InfoTip';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Button } from '@astryxdesign/core/Button';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
 import type { TaskView as Task } from '../../generated/protocol';
 import { PHONE_QUERY } from '../../lib/touch';
 import {
@@ -31,6 +24,12 @@ import {
   taskStatus,
 } from '../../lib/tasks';
 import { useStore } from '../../state/store';
+import { Button, IconButton } from '../../ui/Button';
+import { InfoTip } from '../../ui/InfoTip';
+import { SegmentedControl } from '../../ui/SegmentedControl';
+import { Text } from '../../ui/Text';
+import { Tooltip } from '../../ui/Tooltip';
+import { useMediaQuery } from '../../ui/useMediaQuery';
 import { EpicBadge } from './References';
 import {
   ROLES,
@@ -130,19 +129,28 @@ export function ModeSwitch({
   action?: string;
 }) {
   return (
-    <span className="contents" data-page-action={action}>
-      <SegmentedControl label="Time scale" value={mode} onChange={(v) => onChange(v as TimeMode)} size="sm">
-        <SegmentedControlItem value="active" label="Active time" />
-        <SegmentedControlItem value="wall" label="Wall clock" />
-      </SegmentedControl>
-    </span>
+    <SegmentedControl
+      label="Time scale"
+      hideLabel
+      size="sm"
+      options={[
+        { value: 'active', label: 'Active time' },
+        { value: 'wall', label: 'Wall clock' },
+      ]}
+      value={mode}
+      onChange={onChange}
+      data-page-action={action}
+    />
   );
 }
 
-function Swatch({ role }: { role: SegmentRole }) {
+function Swatch({ role, faded, children }: { role: SegmentRole; faded?: boolean; children: string }) {
   return (
-    <span className="relative inline-block h-3.5 w-5 shrink-0" aria-hidden="true">
-      <span className="btm-timeline-seg" data-timeline-segment={role} style={{ left: 0, right: 0 }} />
+    <span className="flex items-center gap-1">
+      <span className={`relative inline-block h-3.5 shrink-0 ${faded ? 'w-3' : 'w-5'}`} aria-hidden="true">
+        <span className="btm-timeline-seg inset-x-0" data-timeline-segment={role} data-faded={faded} />
+      </span>
+      <Text variant="supporting">{children}</Text>
     </span>
   );
 }
@@ -150,37 +158,22 @@ function Swatch({ role }: { role: SegmentRole }) {
 /** What each color and pattern means, for the roles shown. */
 export function TimelineLegend({ roles, restarted }: { roles: Set<SegmentRole>; restarted: boolean }) {
   return (
-    <HStack gap={3} wrap="wrap" vAlign="center" className="gap-y-1" data-timeline-legend>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-timeline-legend>
       {ROLES.filter((role) => roles.has(role)).map((role) => (
-        <HStack key={role} gap={1} vAlign="center">
-          <Swatch role={role} />
-          <Text type="supporting" color="secondary">
-            {ROLE_LABELS[role]}
-          </Text>
-        </HStack>
+        <Swatch key={role} role={role}>
+          {ROLE_LABELS[role]}
+        </Swatch>
       ))}
       {restarted && (
-        <HStack gap={1} vAlign="center">
-          <span className="relative inline-block h-3.5 w-3 shrink-0" aria-hidden="true">
-            <span
-              className="btm-timeline-seg opacity-40"
-              data-timeline-segment="implement"
-              style={{ left: 0, right: 0 }}
-            />
-          </span>
-          <Text type="supporting" color="secondary">
-            Restarted
-          </Text>
-        </HStack>
+        <Swatch role="implement" faded>
+          Restarted
+        </Swatch>
       )}
-      <InfoTip
-        label="About the timeline"
-        content={
-          TIMELINE_TIP +
-          (roles.has('ci') || roles.has('merge') ? ' Outlined spans show checks, muted ones the merge queue.' : '')
-        }
-      />
-    </HStack>
+      <InfoTip label="About the timeline">
+        {TIMELINE_TIP +
+          (roles.has('ci') || roles.has('merge') ? ' Outlined spans show checks, muted ones the merge queue.' : '')}
+      </InfoTip>
+    </div>
   );
 }
 
@@ -203,21 +196,21 @@ function SegmentDetails({ segment, now }: { segment: Segment; now: number }) {
   if (segment.after?.length) lines.push(`After ${taskRefs(segment.after)}`);
   const summary = step && !wait && !segment.faded ? step.report?.summary.split('\n', 1)[0] : null;
   return (
-    <VStack gap={0.5} className="max-w-80">
-      <Text type="inherit" color="inherit" display="block" weight="semibold">
+    <span className="flex flex-col gap-0.5">
+      <Text variant="inherit" weight="semibold">
         {segmentName(segment)}
       </Text>
       {lines.map((line, i) => (
-        <Text key={i} type="inherit" color="inherit" display="block" hasTabularNumbers>
+        <Text key={i} variant="inherit" tabular>
           {line}
         </Text>
       ))}
       {summary && (
-        <Text type="inherit" color="inherit" display="block" maxLines={2}>
+        <Text variant="inherit" lines={2}>
           {summary}
         </Text>
       )}
-    </VStack>
+    </span>
   );
 }
 
@@ -258,12 +251,10 @@ function SegmentBar({
   const [open, setOpen] = useState(false);
   const left = scale.x(segment.start) * 100;
   const width = Math.max(0, scale.x(segment.end) * 100 - left);
-  const inset = segment.overlay ? 0 : 1;
   return (
     <Tooltip
       content={open ? <SegmentDetails segment={segment} now={now} /> : segmentTime(segment, now)}
       onOpenChange={setOpen}
-      hasHoverIndication={false}
     >
       <button
         type="button"
@@ -274,10 +265,8 @@ function SegmentBar({
         data-continues-before={continuesBefore(segment) || undefined}
         data-continues-after={continuesAfter(segment) || undefined}
         aria-label={segmentLabel(segment)}
-        style={{
-          left: `min(calc(100% - 2px), calc(${left}% + ${inset}px))`,
-          width: `max(2px, calc(${width}% - ${inset * 2}px))`,
-        }}
+        data-overlay={segment.overlay || undefined}
+        style={{ '--btm-seg-at': `${left}%`, '--btm-seg-width': `${width}%` } as CSSProperties}
         onClick={onSegment && (() => onSegment(segment))}
       />
     </Tooltip>
@@ -325,8 +314,9 @@ export function TimelineTrack({
         <span
           key={`${tick.day}-${tick.time}`}
           aria-hidden="true"
-          className={`absolute top-0 bottom-0 w-px ${tick.day ? 'bg-[var(--color-border-emphasized)]' : 'bg-[var(--color-border)]'}`}
-          style={{ left: `min(calc(100% - 1px), ${tick.at * 100}%)` }}
+          className="btm-timeline-grid"
+          data-day={tick.day || undefined}
+          style={{ '--btm-grid-at': `${tick.at * 100}%` } as CSSProperties}
         />
       ))}
       {ordered.map((segment, index) => (
@@ -350,9 +340,8 @@ function Axis({ marks, ref }: { marks: Tick[]; ref?: Ref<HTMLDivElement> }) {
       {marks.map((tick) => (
         <Text
           key={`${tick.day}-${tick.time}`}
-          type="supporting"
-          color="secondary"
-          hasTabularNumbers
+          variant="supporting"
+          tabular
           data-timeline-tick
           className={`absolute top-0 whitespace-nowrap ${tick.align === 'start' ? '' : tick.align === 'end' ? '-translate-x-full' : '-translate-x-1/2'}`}
           style={{ left: `${tick.at * 100}%` }}
@@ -391,13 +380,11 @@ export function TaskTimelineRow({
   const scale = timeScale(segments, mode, width);
   const marks = ticks(scale, width);
   return (
-    <VStack gap={1} data-task-timeline={task.id}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Text type="label">Timeline</Text>
-        <span className="ms-auto">
-          <ModeSwitch mode={mode} onChange={setMode} action={action} />
-        </span>
-      </HStack>
+    <div className="flex flex-col gap-1" data-task-timeline={task.id}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Text variant="label">Timeline</Text>
+        <ModeSwitch mode={mode} onChange={setMode} action={action} />
+      </div>
       <Axis marks={marks} ref={axisRef} />
       <TimelineTrack
         task={task}
@@ -408,7 +395,7 @@ export function TaskTimelineRow({
         onSegment={onSegment}
       />
       <TimelineLegend roles={rolesOf(segments)} restarted={segments.some((s) => s.faded)} />
-    </VStack>
+    </div>
   );
 }
 
@@ -518,53 +505,47 @@ export function TaskTimeline({
   const marks = ticks(scale, width);
   return (
     <div ref={root} className="contents">
-      <VStack gap={2} className="min-h-0" data-task-timeline-all>
-        <HStack gap={3} vAlign="center" wrap="wrap" className="gap-y-2">
+      <div className="flex min-h-0 flex-col gap-2" data-task-timeline-all>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {day != null && (
-            <HStack gap={1} vAlign="center" data-timeline-day={day}>
+            <div className="flex items-center gap-1" data-timeline-day={day}>
               <IconButton
                 label="Previous day"
-                tooltip="Previous day (←)"
+                shortcut="left"
                 data-page-action="timeline-previous-day"
                 icon={<ChevronLeft />}
-                variant="ghost"
                 size="sm"
-                isDisabled={previous == null}
+                disabled={previous == null}
                 onClick={() => goTo(previous, -1)}
               />
-              <Text type="label" className="min-w-24 text-center" tabIndex={-1} data-timeline-day-label>
+              <Text variant="label" className="min-w-24 text-center" tabIndex={-1} data-timeline-day-label>
                 {dayLabel(day, now)}
               </Text>
               <IconButton
                 label="Next day"
-                tooltip="Next day (→)"
+                shortcut="right"
                 data-page-action="timeline-next-day"
                 icon={<ChevronRight />}
-                variant="ghost"
                 size="sm"
-                isDisabled={next == null}
+                disabled={next == null}
                 onClick={() => goTo(next, 1)}
               />
               {day !== latest && (
-                <Button
-                  label="Latest"
-                  variant="ghost"
-                  size="sm"
-                  data-page-action="timeline-latest"
-                  onClick={() => goTo(latest, 1)}
-                />
+                <Button variant="ghost" size="sm" data-page-action="timeline-latest" onClick={() => goTo(latest, 1)}>
+                  Latest
+                </Button>
               )}
-            </HStack>
+            </div>
           )}
           <ModeSwitch mode={mode} onChange={setMode} action="timeline-scale" />
           <TimelineLegend roles={rolesOf(all)} restarted={all.some((s) => s.faded)} />
-        </HStack>
+        </div>
         <div className="min-h-0 overflow-x-hidden overflow-y-auto" data-timeline-scroller>
           <div
-            className={`grid items-center gap-x-3 ${stacked ? 'grid-cols-1 gap-y-0.5' : 'grid-cols-[14rem_1fr] gap-y-1'}`}
+            className={`grid items-center gap-x-3 ${stacked ? 'grid-cols-1 gap-y-0.5' : 'grid-cols-[--spacing(56)_1fr] gap-y-1'}`}
           >
-            {!stacked && <span className="sticky bg-(--btm-frame) top-0 z-10 self-stretch" />}
-            <span className="sticky bg-(--btm-frame) top-0 z-[5]">
+            {!stacked && <span className="btm-timeline-head z-10 self-stretch" />}
+            <span className="btm-timeline-head z-5">
               {/* Drafts alone have no time to show. */}
               {all.length > 0 && <Axis marks={marks} ref={axisRef} />}
             </span>
@@ -580,12 +561,12 @@ export function TaskTimeline({
                 <div className={`flex min-w-0 items-center gap-1.5 self-stretch ${stacked ? 'pt-1.5' : 'py-0.5'}`}>
                   <button
                     type="button"
-                    className="min-w-0 flex-1 cursor-pointer self-stretch text-start"
+                    className="btm-focus-ring min-w-0 flex-1 cursor-pointer self-stretch text-start"
                     data-timeline-row-button
                     aria-label={`${taskRef(task.id)} ${task.title}: ${taskStatus(task)}`}
                   >
-                    <Text maxLines={1} type="supporting">
-                      <Text type="inherit" color="secondary" hasTabularNumbers>
+                    <Text variant="supporting" lines={1}>
+                      <Text variant="inherit" tabular>
                         {taskRef(task.id)}
                       </Text>{' '}
                       {task.title}
@@ -596,15 +577,13 @@ export function TaskTimeline({
                 {segments.length ? (
                   <TimelineTrack task={task} segments={segments} scale={scale} gridlines={marks} now={now} />
                 ) : (
-                  <Text type="supporting" color="secondary">
-                    {taskStatus(task)}
-                  </Text>
+                  <Text variant="supporting">{taskStatus(task)}</Text>
                 )}
               </div>
             ))}
           </div>
         </div>
-      </VStack>
+      </div>
     </div>
   );
 }

@@ -2,8 +2,8 @@ import { MetadataItem, MetadataList } from '../MetadataList';
 import { StateDot } from '../StateDot';
 import { Heading, Text } from '../Text';
 
-const Facts = ({ id }: { id: string }) => (
-  <MetadataList aria-labelledby={id}>
+const Facts = ({ id, dense }: { id: string; dense?: boolean }) => (
+  <MetadataList dense={dense} aria-labelledby={id}>
     <MetadataItem label="Address">
       <Text variant="code">https://studio.example.net</Text>
     </MetadataItem>
@@ -33,6 +33,10 @@ export default function MetadataLists() {
       <div className="max-w-xs">
         <Facts id="narrow" />
       </div>
+      <Heading level={3} id="dense">
+        Dense
+      </Heading>
+      <Facts id="dense" dense />
     </>
   );
 }

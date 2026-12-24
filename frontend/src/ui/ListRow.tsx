@@ -31,7 +31,9 @@ export interface ListRowProps extends Omit<ComponentProps<'li'>, 'title' | 'chil
   meta?: ReactNode;
   /** The row's own controls, with whatever wraps together with them. */
   actions?: ReactNode;
-  /** Opens the row. Everything but `actions` is one button, so no control is inside another. */
+  /** A column at the row's end, beside the text also with `wrap`: an age, above a link of the row's. */
+  end?: ReactNode;
+  /** Opens the row. Everything but `actions` and `end` is one button, so no control is inside another. */
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   /** The action's name when the content alone doesn't name it. */
   actionLabel?: string;
@@ -40,7 +42,7 @@ export interface ListRowProps extends Omit<ComponentProps<'li'>, 'title' | 'chil
   disabled?: boolean;
   /** `start` puts the rest on the first line of a longer text. */
   align?: 'center' | 'start';
-  /** Gives `actions` a line of their own where the row is narrower than 42rem. */
+  /** Gives `actions` a line of their own where the row is narrower than 42rem, or the window than 48rem. */
   wrap?: boolean;
 }
 
@@ -57,6 +59,7 @@ export function ListRow({
   description,
   meta,
   actions,
+  end,
   onClick,
   actionLabel,
   selected = false,
@@ -73,7 +76,7 @@ export function ListRow({
     'flex min-w-0 flex-1 gap-2 px-2 py-1.5 text-start type-body text-primary',
     start ? 'items-start' : 'items-center',
     disabled && 'opacity-50',
-    wrap && '@max-2xl:basis-full',
+    wrap && end == null && 'narrow-row:basis-full',
   );
   const content = (
     <>
@@ -92,6 +95,8 @@ export function ListRow({
         'rounded-md group-data-divided/list:rounded-none',
         selected && 'bg-accent-muted on-selected',
         wrap && '@container',
+        // A press on the text at the end is on the row's button too (below), but not one on a control.
+        end != null && onClick && 'lift-controls relative isolate',
         className,
       )}
       {...props}
@@ -100,9 +105,9 @@ export function ListRow({
         className={cn(
           'flex',
           start ? 'items-start' : 'items-center',
-          wrap && '@max-2xl:flex-wrap',
+          wrap && 'narrow-row:flex-wrap',
           // Else a small control's `touch-target` reaches over the next row's.
-          actions != null && 'pointer-coarse:min-h-11',
+          (actions != null || end != null) && 'pointer-coarse:min-h-11',
         )}
       >
         {onClick ? (
@@ -115,6 +120,7 @@ export function ListRow({
               body,
               'focus-ring-inset rounded-md not-aria-disabled:cursor-pointer not-aria-disabled:hover:veil-hover ' +
                 'not-aria-disabled:active:veil-pressed pointer-coarse:min-h-11',
+              end != null && 'static after:absolute after:inset-0 after:z-10',
             )}
             onClick={disabled ? undefined : onClick}
           >
@@ -128,13 +134,24 @@ export function ListRow({
             className={cn(
               'flex shrink-0 items-center gap-1 py-0.5 pe-2',
               !onClick && 'group-data-divided/list:pe-0',
-              wrap && 'min-w-0 @max-2xl:basis-full @max-2xl:flex-wrap @max-2xl:ps-2 @max-2xl:pb-1.5',
+              wrap &&
+                'min-w-0 narrow-row:order-last narrow-row:basis-full narrow-row:flex-wrap narrow-row:ps-2 narrow-row:pb-1.5',
               // The same between the lines.
-              wrap && 'pointer-coarse:gap-y-4 pointer-coarse:@max-2xl:py-2',
-              wrap && !onClick && '@max-2xl:group-data-divided/list:ps-0',
+              wrap && 'pointer-coarse:gap-y-4 pointer-coarse:narrow-row:py-2',
+              wrap && !onClick && 'narrow-row:group-data-divided/list:ps-0',
             )}
           >
             {actions}
+          </div>
+        )}
+        {end != null && (
+          <div
+            className={cn(
+              'flex shrink-0 flex-col items-end gap-1 py-1.5 pe-2',
+              !onClick && 'group-data-divided/list:pe-0',
+            )}
+          >
+            {end}
           </div>
         )}
       </div>
