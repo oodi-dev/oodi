@@ -1081,6 +1081,7 @@ export function ConfigPage({ config, send, request }: Props) {
           }}
           tip={WINDOW_GRID_TIP}
           integer
+          deferTyping
         />,
       ),
       range(
@@ -1116,6 +1117,7 @@ export function ConfigPage({ config, send, request }: Props) {
             if (value !== null) update('scrollback', value);
           }}
           integer
+          deferTyping
         />,
       ),
       toggle(

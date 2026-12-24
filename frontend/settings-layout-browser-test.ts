@@ -380,6 +380,13 @@ try {
           if (section === 'Wallpaper') {
             await pick('Add shader layer', 'Aurora');
             await dialog.getByRole('textbox', { name: 'Color A value', exact: true }).waitFor();
+            await pick('Add shader layer', 'Grid');
+            await dialog.getByRole('switch', { name: 'Layer 2 enabled' }).waitFor();
+            const overflow = await dialog.locator('footer').evaluate((footer) => {
+              const column = footer.parentElement!;
+              return column.scrollHeight - column.clientHeight;
+            });
+            assert.equal(overflow, 0, 'the footer should stay pinned while the shader controls scroll');
           }
           if (section === 'Config file') {
             const file = dialog.getByRole('textbox', { name: 'Generated TOML' });

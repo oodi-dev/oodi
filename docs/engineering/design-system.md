@@ -243,7 +243,8 @@ windows. `clearBackdrop` leaves the page visible for live previews. Use
 `Dialog` uses itself. With `flush`, a form that has its own buttons renders both,
 as each form of the New dialog does. Keep at least `pt-2.5` inside the
 scroller when the first field has a tip. Its button and focus ring extend
-above the label.
+above the label. Keep `DialogBody` positioned so absolute screen-reader labels
+scroll with its contents and cannot push the footer off screen.
 
 **Menus and popovers** take their button as `trigger`. Pass it `disabled` or
 `loading` and they don't open. A context menu's actions need another way in.
@@ -294,8 +295,11 @@ pinch zoom to the browser. Keep Base UI on pointer events here, as its native to
 keeps changing the value after the browser cancels a pointer to scroll.
 
 `NumberInput` takes optional bounds and step, and `integer` for whole numbers.
-Clearing it gives `null`. The Base UI number field is a textbox. Up and Down
-step, Shift steps by ten, and Home and End go to the bounds when set.
+By default it reports values as you type. With `deferTyping`, Enter or blur
+commits the text, including a cleared value (`null`). Use it for expensive
+previews. Changing **Scrollback lines** rebuilds every terminal. Settings
+ignores `null` so the old value returns. The Base UI number field is a textbox.
+Up and Down step, Shift steps by ten, and Home and End go to the bounds when set.
 The minus and plus buttons work by touch and pointer without extra Tab stops.
 
 **Disclosures and progress.** Give `Collapsible` a `label` without interactive
