@@ -190,7 +190,7 @@ follows, which tests read. Keep the content its first child and the dock its
 last, as `readingPlace.ts` and `index.css` go by that. A message is an
 `article` in the list: the newest one's identity decides **New messages**.
 
-`ChatScroll` sees six things:
+`ChatScroll` sees seven things:
 
 - **Scroll events.** `seen` is the position and the sizes dealt with. While
   following, a position above it is a reader's scroll, so even 3px up stops
@@ -203,20 +203,46 @@ last, as `readingPlace.ts` and `index.css` go by that. A message is an
   model menus, pause and ended rows, plan and pane titles, compared by
   reference. Add new header inputs there. `PlanCard` has its own for its fold
   state. None may change per token, so streamed text reads no geometry.
-- **Wheels** up while the chat moves by itself, on the spring or by a jump in the
-  last 50ms, which stop following at once. WebKit scrolls on another thread, and
-  the chat's writes undo a single step there before its event comes. The last
-  one still does so after leaving, so a step that hasn't shown after 50ms is made
-  again. Until then the last write's `scrollend` doesn't follow again. Wheels with Ctrl and those that
+- **Wheels** up stop following on the spring, while output waits for layout,
+  or until 50ms after the browser reports a jump. A busy layout can take
+  longer than that to deliver the jump's scroll event. Use the wheel's
+  timestamp, as its delivery can take time too. WebKit scrolls on another thread.
+  It can lose the step and undo the last jump, either before or after the
+  wheel event. Remember both positions. After 50ms, finish a missing pixel
+  step from the last position reached while following. If the chat has only
+  undone the jump, count that distance toward the step. Leave a full step
+  alone even if it lands exactly where the jump started. Only jumps have
+  shown this reversal in WebKit. A spring's small advances can match real
+  trackpad movements, so the spring only replaces a step with no movement.
+  Until the check the last write's `scrollend`
+  doesn't follow again. Wheels with Ctrl and those that
   something inside the transcript takes don't count. A box with
   `overscroll-behavior: contain`, such as a request, takes them even if all of
   it fits. WebKit on a Mac still scrolls the transcript over one that fits.
+- **Touch.** Wait for 4px of travel before deciding the direction. A single
+  finger moving down stops a spring or a jump before it can take back part
+  of the swipe. If nothing scrolls, resume after 50ms. Further downward
+  movement of the same finger can stop it again. The listeners are passive.
+  The browser handles distance and momentum.
 - **Keys** that scroll up (Page Up, Home, Up, Shift+Space) in the transcript, also
   while the chat moves by itself. WebKit animates them, and any write ends that.
-  If nothing has scrolled after 50ms, the chat follows on.
+  During a reply, if nothing has scrolled after 50ms, the chat follows on, except for plain
+  Page Up in the log. Restarting the spring can cancel that key before it
+  moves, so in that case scroll up by the height visible above the dock.
+  Any native movement cancels this fallback.
+  WebKit can leave the caret in Message when Shift+Tab focuses the log or
+  a link inside it. Then Home and End still act on the draft. In that case
+  the log handles plain Home and End, leaving the selection alone. End
+  keeps an active spring following the growing reply. Fields
+  and nested boxes that can scroll in that direction keep their keys.
 - **New messages**, by a `MutationObserver`. One can come between a reader's
   scroll up and its event, so `changed` looks for that scroll first. It does so
   once per message, not per token.
+
+At rest, a swipe, wheel or key that scrolls up holds back new output until
+the native scroll or the same 50ms check. A reply starting between input
+and scroll can otherwise move the reader down or cancel Page Up entirely.
+If the reader moved partway down instead, catch up with the held output.
 
 Record a new size only once it is dealt with, and while away only in
 `resized`. Elsewhere it loses the reader's line, or output that came with it.

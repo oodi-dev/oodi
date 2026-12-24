@@ -264,7 +264,9 @@ fake layout, frame by frame. Four browser test files run in Chromium and WebKit.
 `chat-scroll-browser-test.ts` leaving a reply and coming back, in light and
 dark. All but the planner's run on a desktop and a phone and open their chat with
 `openFollowingChat` (`chat-browser-utils.ts`). `data-chat-following` on the
-scroller says whether it follows.
+scroller says whether it follows. Test stacks also expose
+`data-chat-scroll-mode`. Read it with `scrollDetails` for the position, gap,
+scroll and client heights and focused element in the same layout.
 
 Following is sensitive to timing. After changing it, run them all in each engine
 and color scheme, a few times (`--repeat`):
@@ -295,10 +297,23 @@ What Playwright's browsers can't show:
 - The planner's split needs a wide window, so `chat-resize-browser-test.ts` is
   desktop only. `chat-scroll-browser-test.ts` turns a phone on its side.
 
-One step of a wheel amid a reply must leave it. Require the spring's gap when
-the event comes, then the new position, as WebKit can stop following and still
-lose the step. Test it with reduced motion too, where output jumps. For keys, hold
-them (`delay`), as WebKit animates them. Playwright's doesn't scroll on Up at all. `settled` doesn't return while a reply streams.
+One wheel step or swipe amid a reply must leave it. Use passive listeners like
+the chat's. WebKit can apply the step before delivering the event. Record the
+highest `scrollTop` while following in a `ResizeObserver` registered after the
+chat's and sample once more at the event. Use that high point for the spring
+gap and both distance bounds. Measuring from the event alone can demand a
+second step. Test with reduced motion too, where output jumps.
+
+Hold keys during a reply (`delay`), as WebKit animates them. Playwright's
+WebKit doesn't scroll on Up at all. `settled` doesn't return while a reply streams.
+
+Give Chromium's CDP touch samples evenly spaced timestamps. A pause after
+several fast round trips can make a downward finger fling in reverse, even
+in a static scroll box. Exercise both a drag and a flick.
+
+Use `clickInPlace` for visible dock controls during replies. If the control
+moves, Playwright can retry a locator click with `scrollIntoView` aligned to
+the bottom. That moves the transcript up before the click and stops following.
 
 `chat-follow-browser-test.ts` holds the fake Claude's resumed turn at the
 chat socket and delivers it in chosen commits. The
