@@ -262,8 +262,8 @@ Page Down by ten, and Home and End go to the bounds. `formatValue` supplies
 the visible and spoken value. Keep `bg-thumb` against `bg-track` on both sides.
 The tokens check 3:1 contrast on every bundled scheme and the gallery test
 checks the rendered colors. With touch and pen, a tap on the track applies
-on release and a horizontal drag updates live. Vertical swipes scroll the
-page. Keep Base UI on pointer events here, as its native touch listener
+on release and a horizontal drag updates live. Leave vertical swipes and
+pinch zoom to the browser. Keep Base UI on pointer events here, as its native touch listener
 keeps changing the value after the browser cancels a pointer to scroll.
 
 `NumberInput` takes optional bounds and step, and `integer` for whole numbers.

@@ -48,11 +48,17 @@ export function Slider({ min, max, step = 1, value, onChange, formatValue = Stri
         className="flex min-w-0 items-center gap-2"
       >
         <Base.Control
-          className="relative flex h-control-sm min-w-0 flex-1 touch-pan-y items-center select-none not-data-disabled:cursor-pointer pointer-coarse:h-11"
+          className="relative flex h-control-sm min-w-0 flex-1 touch-pan-y touch-pinch-zoom items-center select-none not-data-disabled:cursor-pointer pointer-coarse:h-11"
           // Use pointer events alone. Base UI's native touch listener keeps dragging after pointercancel.
           onTouchStartCapture={(event) => event.stopPropagation()}
-          onPointerDownCapture={(event) => {
+          onPointerDown={(event) => {
             if (event.pointerType === 'mouse' || disabled || event.button !== 0) return;
+            // A second finger can start a pinch before the browser cancels both pointers.
+            if (!event.isPrimary) {
+              if (press.current) press.current.scrolling = true;
+              event.preventBaseUIHandler();
+              return;
+            }
             press.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
           }}
           onPointerMove={(event) => {

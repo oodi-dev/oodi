@@ -883,6 +883,17 @@ try {
     await session.send('Input.dispatchMouseEvent', { ...pen, type: 'mouseReleased', buttons: 0 });
     assert.equal(await opacity.getAttribute('aria-valuenow'), '0');
 
+    // Both fingers of a pinch land on the track. Neither one should set the value.
+    const pinch = (type: 'touchStart' | 'touchMove', offsets: number[]) =>
+      session.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: offsets.map((offset, id) => ({ id, x: thumb.x + offset, y: center })),
+      });
+    await pinch('touchStart', [45, 110]);
+    await pinch('touchMove', [43, 160]);
+    await finger('touchEnd');
+    assert.equal(await opacity.getAttribute('aria-valuenow'), '0');
+
     // Scroll from the track, including a little horizontal movement. Even a transient change dirties Settings.
     const size = frame.getByRole('slider', { name: 'Font size, hover' });
     const track = await frame
