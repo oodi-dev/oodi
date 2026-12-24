@@ -926,7 +926,7 @@ try {
       implementer: { cli: 'claude', model: null, effort: null },
       draft: true,
     });
-    /** What a tap 2px inside the top and bottom of each control of the form reaches instead. */
+    /** What taps 2px inside the top and bottom of each control of the form reach instead. */
     const strays = (kind: NewKind) =>
       form(kind, small).evaluate((form) => {
         const controls = form.querySelectorAll<HTMLElement>(
@@ -937,13 +937,18 @@ try {
           // Base UI's inputs for forms are hidden.
           if (!control.checkVisibility() || control.ariaHidden === 'true') continue;
           control.scrollIntoView({ block: 'center' });
-          const { left, width, top, bottom } = control.getBoundingClientRect();
-          for (const y of [top + 2, bottom - 2]) {
-            const hit = document.elementFromPoint(left + width / 2, y);
-            // An input's box takes its presses too.
-            if (hit && !control.contains(hit) && !(control.matches('input, textarea') && hit.contains(control)))
-              missed.push(`${control.ariaLabel ?? (control.textContent || control.tagName)}: ${hit.outerHTML.slice(0, 200)}`);
-          }
+          const box = control.getBoundingClientRect();
+          const { left, top, bottom } = box;
+          // The visible part of a link that is cut off.
+          const right = Math.min(box.right, control.closest('.truncate')?.getBoundingClientRect().right ?? Infinity);
+          const reached = [top + 2, bottom - 2].flatMap((y) =>
+            [0.1, 0.3, 0.5, 0.7, 0.9].map((x) => document.elementFromPoint(left + (right - left) * x, y)!),
+          );
+          // An input's box takes its presses too.
+          const other = reached.find(
+            (hit) => !control.contains(hit) && !(control.matches('input, textarea') && hit.contains(control)),
+          );
+          if (other) missed.push(`${control.ariaLabel ?? (control.textContent || control.tagName)}: ${other.outerHTML.slice(0, 200)}`);
         }
         return missed;
       });
