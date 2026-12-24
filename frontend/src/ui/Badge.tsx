@@ -1,5 +1,6 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import type { ComponentProps, ReactNode } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import { cn } from './cn';
 
 const badge = cva(
@@ -36,5 +37,29 @@ export function Badge({ variant, icon, className, children, ...props }: BadgePro
       {icon}
       <span className="truncate">{children}</span>
     </span>
+  );
+}
+
+export interface BadgeLinkProps extends Omit<ComponentProps<'a'>, 'href'>, VariantProps<typeof badge> {
+  /** A page of oodi. */
+  to: string;
+  children: string;
+}
+
+/** A badge that opens what it names, such as a row's epic. */
+export function BadgeLink({ variant, className, children, ...props }: BadgeLinkProps) {
+  return (
+    <RouterLink
+      data-badge={variant ?? 'neutral'}
+      className={cn(
+        badge({ variant }),
+        // A line, as the text doesn't read on a tint over its tint.
+        'focus-ring touch-target relative inset-ring-current hover:inset-ring active:inset-ring-2',
+        className,
+      )}
+      {...props}
+    >
+      <span className="truncate">{children}</span>
+    </RouterLink>
   );
 }

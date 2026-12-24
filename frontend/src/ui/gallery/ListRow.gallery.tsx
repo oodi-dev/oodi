@@ -1,6 +1,7 @@
 import { Bot, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { Badge } from '../Badge';
+import { MemoryRouter } from 'react-router-dom';
+import { Badge, BadgeLink } from '../Badge';
 import { Button, IconButton } from '../Button';
 import { KeyCap } from '../KeyCap';
 import { List, ListRow } from '../ListRow';
@@ -23,7 +24,7 @@ const TASKS = [
 export default function ListRows() {
   const [selected, setSelected] = useState<number>(431);
   return (
-    <>
+    <MemoryRouter>
       <Heading level={3} id="tasks">
         Rows that open
       </Heading>
@@ -48,6 +49,34 @@ export default function ListRows() {
                 <Text variant="supporting" tabular>
                   {age}
                 </Text>
+              </>
+            }
+            selected={id === selected}
+            onClick={() => setSelected(id)}
+          />
+        ))}
+      </List>
+      <Heading level={3} id="linked">
+        With a link below their age
+      </Heading>
+      <List aria-labelledby="linked">
+        {TASKS.map(({ id, title, shape, state, age }) => (
+          <ListRow
+            key={id}
+            align="start"
+            wrap
+            media={<StateDot shape={shape} label={state} />}
+            title={<Text lines={1}>{title}</Text>}
+            description={state}
+            actions={id === 431 && <Button size="sm">Go to pane</Button>}
+            end={
+              <>
+                <Text variant="supporting" tabular>
+                  {age}
+                </Text>
+                <BadgeLink to="/epics/44" variant="blue">
+                  E44
+                </BadgeLink>
               </>
             }
             selected={id === selected}
@@ -104,7 +133,7 @@ export default function ListRows() {
           </List>
         )}
       </States>
-    </>
+    </MemoryRouter>
   );
 }
 

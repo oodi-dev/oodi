@@ -436,7 +436,7 @@ try {
     await expectRow(page, rows.first());
     await page.keyboard.press('ArrowDown');
     await expectRow(page, rows.nth(1));
-    assert.equal(await view.locator('[data-agent-tile]:has(input:checked)').getAttribute('data-agent-tile'), second);
+    assert.equal(await view.locator('[data-agent-tile]:has(> [aria-current])').getAttribute('data-agent-tile'), second);
   });
 
   await step('mixed widths keep every control inside their tiles in short windows', async () => {

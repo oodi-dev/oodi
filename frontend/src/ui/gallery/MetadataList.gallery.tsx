@@ -1,9 +1,10 @@
+import { InfoTip } from '../InfoTip';
 import { MetadataItem, MetadataList } from '../MetadataList';
 import { StateDot } from '../StateDot';
 import { Heading, Text } from '../Text';
 
-const Facts = ({ id }: { id: string }) => (
-  <MetadataList aria-labelledby={id}>
+const Facts = ({ id, dense }: { id: string; dense?: boolean }) => (
+  <MetadataList dense={dense} aria-labelledby={id}>
     <MetadataItem label="Address">
       <Text variant="code">https://studio.example.net</Text>
     </MetadataItem>
@@ -15,6 +16,12 @@ const Facts = ({ id }: { id: string }) => (
       <Text as="div" color="secondary">
         Since this morning
       </Text>
+    </MetadataItem>
+    <MetadataItem label="Usage" controls>
+      <span className="flex items-center gap-1">
+        1.2M in / 84K out
+        <InfoTip label="About usage">Tokens in and out.</InfoTip>
+      </span>
     </MetadataItem>
     <MetadataItem label="Disk (/System/Volumes/Data)">412 GiB of 926 GiB</MetadataItem>
   </MetadataList>
@@ -33,6 +40,10 @@ export default function MetadataLists() {
       <div className="max-w-xs">
         <Facts id="narrow" />
       </div>
+      <Heading level={3} id="dense">
+        Dense
+      </Heading>
+      <Facts id="dense" dense />
     </>
   );
 }

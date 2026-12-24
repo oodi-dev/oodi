@@ -59,6 +59,7 @@
   "settings-layout-browser-test.ts": 48,
   "svg-preview-browser-test.ts": 12,
   "task-dots-browser-test.ts": 19,
+  "task-pages-browser-test.ts": 220,
   "tasks-browser-test.ts": 354,
   "tasks-checks-browser-test.ts": 106,
   "team-access-tokens-browser-test.ts": 17,

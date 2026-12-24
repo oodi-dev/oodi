@@ -171,7 +171,7 @@ try {
       .locator('[data-task-group]')
       .evaluateAll((groups) =>
         groups
-          .filter((group) => group.parentElement!.querySelector('.astryx-status-dot')!.getAnimations().length)
+          .filter((group) => group.querySelector('[data-state-shape]')!.getAnimations().length)
           .map((group) => (group as HTMLElement).dataset.taskGroup),
       );
   assert.deepEqual(await pulsingGroups(), ['attention']);

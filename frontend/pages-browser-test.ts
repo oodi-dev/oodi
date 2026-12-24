@@ -327,19 +327,20 @@ try {
     }
   }
 
-  // A focused tile's outline is inside it, as it clips its content.
+  // A focused tile's outline is around it, clear of the next one and not clipped.
   const tileOutline = await page
-    .locator('[data-agent-tile] input')
+    .locator('[data-agent-tile] > button')
     .first()
-    .evaluate((input: HTMLElement) => {
+    .evaluate((button: HTMLElement) => {
       const before = document.activeElement as HTMLElement | null;
-      input.focus({ focusVisible: true } as FocusOptions);
-      const style = getComputedStyle(input.closest('.astryx-card')!);
-      const outline = [style.outlineStyle, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)];
+      button.focus({ focusVisible: true } as FocusOptions);
+      const style = getComputedStyle(button);
+      const outline = [style.outlineStyle, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)] as const;
       before?.focus();
-      return outline;
+      return { outline, clipped: getComputedStyle(button.parentElement!).overflow !== 'visible' };
     });
-  assert.deepEqual(tileOutline, ['solid', 0]);
+  assert.equal(tileOutline.outline[0], 'solid');
+  assert(tileOutline.outline[1] <= 6 && !tileOutline.clipped, JSON.stringify(tileOutline));
 
   section("the pages' place beside the nav, and routes");
   // The pages sit beside the side nav, not in a dialog.
@@ -410,14 +411,14 @@ try {
   assert.deepEqual(tileIds, rowIds);
   const selectedTile = () =>
     page.evaluate(
-      () => document.querySelector('[data-agent-tile]:has(input:checked)')?.getAttribute('data-agent-tile') ?? null,
+      () => document.querySelector('[data-agent-tile]:has(> [aria-current])')?.getAttribute('data-agent-tile') ?? null,
     );
   const pressAndExpect = async (key: string, expected: string) => {
     await page.keyboard.press(key);
     await waitForAsync(
       page,
       (expected) =>
-        document.querySelector('[data-agent-tile]:has(input:checked)')?.getAttribute('data-agent-tile') === expected,
+        document.querySelector('[data-agent-tile]:has(> [aria-current])')?.getAttribute('data-agent-tile') === expected,
       expected,
     );
   };
@@ -610,6 +611,7 @@ try {
   const agentCount = (summary: string) =>
     [...summary.matchAll(/(\d+) (?:blocked|done|working|waiting|idle)/g)].reduce((n, [, count]) => n + +count, 0);
   await sessionMenu.click();
+  await page.getByRole('listbox').waitFor();
   // Session names are identifiers, in the terminal font; All sessions isn't.
   assert.equal(await sessionOption(filteredName).locator('.btm-mono').count(), 1);
   assert.equal(await sessionOption('All sessions').locator('.btm-mono').count(), 0);
@@ -685,11 +687,11 @@ try {
   });
   assert(created.ok);
   const agentless = (await created.json()).id as string;
-  // The chevron opens the menu with focus on it, so Esc closes only the menu.
-  const box = (await sessionMenu.locator('..').boundingBox())!;
+  // The chevron opens the menu with focus in it, so Esc closes only the menu.
+  const box = (await sessionMenu.boundingBox())!;
   await page.mouse.click(box.x + box.width - 8, box.y + box.height / 2);
   await page.getByRole('listbox').waitFor();
-  await waitForAsync(page, () => document.activeElement?.getAttribute('role') === 'combobox');
+  await waitForAsync(page, () => !!document.activeElement?.closest('[role="listbox"]'));
   await page.keyboard.press('Escape');
   await page.getByRole('listbox').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('[data-pages-view]').count(), 1, 'Esc in the menu must not close the grid');
@@ -878,9 +880,9 @@ try {
         while (j < tiles.length && !breaks[j]) j++;
         const row = tiles.slice(i, j);
         // CHROME_W, CHROME_H, and MIN_TILE_W in PagesView.tsx.
-        const width = row.reduce((sum, t) => sum + Math.max(96, t.natural.w * scale + 16), 0) + gap * (row.length - 1);
+        const width = row.reduce((sum, t) => sum + Math.max(96, t.natural.w * scale + 18), 0) + gap * (row.length - 1);
         if (width > w - 2 * pad + 0.5) return false;
-        height += gap + Math.max(...row.map((t) => t.natural.h * scale + 76));
+        height += gap + Math.max(...row.map((t) => t.natural.h * scale + 78));
         i = j;
       }
       return height <= h - 2 * pad + 0.5;
@@ -1224,13 +1226,15 @@ try {
     assert.match((await sessionMenu.textContent())!, /All sessions/);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  // Keys keep working in the menu: Escape returns to the trigger, and Enter picks the option.
+  // Keys keep working in the menu: they go to its options, Escape returns to the trigger, and Enter picks the option.
   const menuState = (open: boolean) =>
     waitForAsync(
       page,
       (open) => {
         const trigger = document.querySelector('[data-pages-view] [role="combobox"]')!;
-        return document.activeElement === trigger && trigger.getAttribute('aria-expanded') === String(open);
+        const focused = document.activeElement!;
+        const own = open ? !!focused.closest('[role="listbox"]') : focused === trigger;
+        return own && trigger.getAttribute('aria-expanded') === String(open);
       },
       open,
     );
@@ -1665,7 +1669,7 @@ try {
     const footers = await page.evaluate(() => {
       const view = document.querySelector('[data-pages-view]')!.getBoundingClientRect();
       const shown = (el: Element) => el.getBoundingClientRect().height > 0;
-      const own = [...document.querySelectorAll('[data-pages-view] .astryx-layout-footer')].filter(shown);
+      const own = [...document.querySelectorAll('[data-pages-view] footer')].filter(shown);
       const app = [...document.querySelectorAll('.astryx-layout-footer')].filter(
         (el) => shown(el) && !el.closest('[data-pages-view]'),
       );

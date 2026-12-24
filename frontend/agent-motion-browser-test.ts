@@ -121,7 +121,7 @@ try {
     await go('/live');
     // The list's header is beside it.
     const header = (group: string) =>
-      page.locator(`:has(> [data-agent-group="${group}"])`).locator('.astryx-status-dot').first();
+      page.locator(`[data-agent-group="${group}"] [data-agent-state] [data-state-shape]`);
     await header('blocked').waitFor();
     await expectPulse(page, header('blocked'), "the blocked group's header");
 

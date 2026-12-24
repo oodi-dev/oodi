@@ -149,12 +149,13 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | Component | For |
 | --- | --- |
 | `Text`, `Heading` | Text in a role. `supporting` is secondary by default. `mono` is for identifiers, `lines` cuts text off, `color="inherit"` takes the ink of an accent fill |
-| `Button`, `IconButton`, `ButtonLink` | Actions, and a link that looks like one |
+| `Button`, `IconButton`, `ButtonLink` | Actions, and a link that looks like one: `to` is a page of oodi, `href` another site |
 | `Spinner` | Loading, fetching, and submitting |
-| `Badge` | What the user should notice or act on, category tags, and counts |
+| `Badge`, `BadgeLink` | What the user should notice or act on, category tags, and counts. `BadgeLink` opens what it names, such as a row's epic |
 | `KeyCap` | A key or chord, such as `esc` or `C-p` |
 | `List`, `ListRow` | Rows that open, have controls, or only show something |
 | `StateDot` | The state of a task, epic, or agent, or a notification's level |
+| `HueIcon` | An icon in a category color, as of a role or a form's section |
 | `StatusIcon` | How one step goes, such as a tool call: pending, running, done, or failed |
 | `Dialog`, `ConfirmDialog` | A modal, and the question before an action |
 | `Menu`, `ContextMenu` | Actions, with `MenuItem`, `MenuCheckboxItem`, `MenuRadioGroup`, `MenuGroup`, and `MenuSeparator` |
@@ -174,6 +175,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `SectionNav` | Vertical navigation beside a section, or on its own |
 | `Tabs`, `TabList`, `Tab`, `TabPanel` | Views in one place |
 | `Banner` | A message in the page about what is around it |
+| `Divider` | A line between the parts of a page. Rows have `List divided` |
 | `Card` | A box around things that belong together. With `onClick`, one of several to open or select |
 | `Link` | A link in or beside text |
 | `Token` | A short fact in a toolbar or beside a name: a mode, a scope, a branch, a state with its dot |
@@ -210,6 +212,8 @@ buttons over content such as a terminal.
   label names its row (`Remove MacBook`), `false` for none (the phone controls),
   and the key that does the same as `shortcut`. On a `Button`, `shortcut` alone
   shows just the key.
+- `iconOnly` hides a `Button`'s label while there is no room for it, and keeps the
+  focus when that changes. Don't swap it for an `IconButton`.
 - On touchscreens a button takes presses in 44px of height. Where that isn't
   enough, or a scroll area ends at the button, give it `pointer-coarse:min-h-11`.
   Stacked small buttons need 16px between them there, which `ListRow` sees to.
@@ -221,9 +225,13 @@ buttons over content such as a terminal.
 **Rows.** With `onClick` everything in a `ListRow` but `actions` is one button.
 The row's own controls go in `actions`, beside that button, so the row isn't
 clickable as a whole and no control is inside another. `meta` is for what isn't
-a control: an age, a badge, a key. `selected` sets `aria-current`, the fill, and
-`on-selected`. `wrap` gives `actions` a line of their own in a row narrower than
-42rem. `actionLabel` names the button when its contents would give it a longer name.
+a control: an age, a badge, a key. `end` is a column at the row's end, for an age
+above a link of the row's: its text opens the row too, its controls don't. The
+row's own text still shows in full on hover. It
+stays beside the text when `wrap` gives `actions` a line of their own, which it
+does in a row narrower than 42rem or a window narrower than 768px. Content that
+adapts to that takes the `narrow-row:` variant. `selected` sets `aria-current`,
+the fill, and `on-selected`. `actionLabel` names the button when its contents would give it a longer name.
 Other props, such as `data-*`, go to the `li`.
 
 **Dialogs.** Sizes are those of `lib/dialogSize.ts`. L and XL fill the screen
@@ -364,12 +372,18 @@ takes `selected`, or `selected="inactive"` while the keyboard is in another
 part of the screen. The cell that names its row is a `header`. On touchscreens,
 rows that open or hold controls are 44px high, and so is a header that sorts.
 
+**Hidden text** (`sr-only`, a field's `hideLabel`) is positioned. An element that
+scrolls without a `ScrollArea` is `relative`, or that text makes the page scroll too.
+
 **Scroll areas** need a `label`. They are a tab stop only while there is
 something to scroll to. Their `ref` is the element that scrolls. Give them a box
 with `className`, and the content its padding. The chat has a scroller of its own.
 
 **Metadata lists** put the values below their labels where the list, not the
-window, is narrower than 28rem. So their container needs a width of its own. The heading goes before the list, as for `List`.
+window, is narrower than 28rem. So their container needs a width of its own.
+`dense` is for a panel's facts, with smaller labels that stay beside the values.
+An item with a small selector or info tip takes `controls`, which makes its row 44px
+high on touchscreens. The heading goes before the list, as for `List`.
 
 **Times** are in seconds, as the server sends them. `auto` is for the past: it is
 relative for a week, then the date and time. `relative` is for what is still to
@@ -387,7 +401,14 @@ whole. `Spinner` with a `label` is for places without room for them.
 
 **Tooltips** don't show on touchscreens. Use an `InfoTip`, or text in the page,
 for what users need there. `Text` with `lines`, button labels, and a `ListRow`'s
-strings show in full on hover when they are cut off (`CutOff.tsx`).
+strings show in full on hover when they are cut off (`CutOff.tsx`). Among small
+targets that wrap, such as a task's chips, `passThrough` lets the pointer go through
+a tooltip to the target it covers (`tooltipProps` on a button).
+
+**Empty states** announce their title and description, politely, when they
+appear or change. One in a hidden page stays silent. `flex-1` centers one in a column.
+Don't add `min-h-0` or a fixed height: in a short window it would cover what is
+above it instead of scrolling.
 
 **Without a `label`**, `Spinner`, `StateDot`, and `StatusIcon` are hidden from
 screen readers, as the text beside them says it. Alone, they need one.
@@ -487,4 +508,4 @@ triggers take ours through `render`.
 - `lib/stateShapes.tsx` and `KeyHint.tsx` draw the state dots and key caps for
   Astryx. They share the shapes' names and the key parsing with `src/ui/`.
 - `.btm-focus-ring` in `index.css` draws the outline without an offset, for
-  plain buttons in screens that aren't migrated.
+  the Timeline's rows.

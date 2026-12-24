@@ -1,40 +1,26 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import {
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  LayoutPanel,
-  HStack,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import { Card } from '@astryxdesign/core/Card';
-import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
-import { Heading } from '@astryxdesign/core/Heading';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Button } from '@astryxdesign/core/Button';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
-import { SelectableCard } from '@astryxdesign/core/SelectableCard';
-import { Text } from '@astryxdesign/core/Text';
-import { Kbd } from '@astryxdesign/core/Kbd';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Icon } from '@astryxdesign/core/Icon';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { ToggleButton } from '@astryxdesign/core/ToggleButton';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Selector, SelectorOption, type SelectorOptionData } from '@astryxdesign/core/Selector';
-import { Bot, Ellipsis, Eye, EyeOff, Menu, MessagesSquare, Plus, RotateCcw, X, type LucideIcon } from 'lucide-react';
+  Bot,
+  Ellipsis,
+  Eye,
+  EyeOff,
+  Menu as MenuIcon,
+  MessagesSquare,
+  Plus,
+  RotateCcw,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import { forgeKey, useStore } from '../state/store';
 import { AGENT_CLIS } from '../generated/protocol';
 import { ClientMessage, ControlRequest } from '../protocol/messages';
 import { paneOwner } from '../lib/needsYou';
-import { PANE_HAIRLINE, paneIdsInOrder } from '../state/layout';
+import { paneIdsInOrder } from '../state/layout';
 import type { AgentStatus, PaneGit } from '../state/types';
 import { AgentStatusBadge } from './PaneTitleBar';
 import { AGENTS } from './AgentIcon';
 import { ForgeBadge } from './ForgeBadge';
-import { getAnimations } from '../state/configDefaults';
 import { AGENT_SHAPE, AGENT_GROUP_LABELS, formatSince, groupAgents, summarizeAgents } from '../lib/agentGroups';
 import { formatCost, formatTokens, recentUsage } from '../lib/agentUsage';
 import { MirrorPane } from './MirrorPane';
@@ -56,7 +42,17 @@ import { NewDialog } from './tasks/NewDialog';
 import { NEW_LABELS, type NewKind, type NewRequest } from '../lib/newItem';
 import { cycleTabs, enterTabPanel, TABLIST } from '../lib/tabKeys';
 import { NARROW_QUERY, PHONE_QUERY } from '../lib/touch';
-import { shapeDot } from '../lib/stateShapes';
+import { Button, IconButton } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { Divider } from '../ui/Divider';
+import { EmptyState } from '../ui/EmptyState';
+import { KeyCap } from '../ui/KeyCap';
+import { List, ListRow } from '../ui/ListRow';
+import { Menu, MenuItem } from '../ui/Menu';
+import { Selector } from '../ui/Selector';
+import { StateDot } from '../ui/StateDot';
+import { Heading, Text } from '../ui/Text';
+import { useMediaQuery } from '../ui/useMediaQuery';
 import { ReconnectingIndicator } from './ConnectionBanner';
 import { ChatContext } from './ChatContext';
 import { LocationActions } from './LocationBar';
@@ -147,24 +143,28 @@ function buildEntries(
 }
 
 /**
- * Session names are identifiers, so they take the terminal font; their agents' states follow.
- * SelectorOption's inline layout never shrinks the label, so the row is our own: the name
- * ellipsizes first, down to half the row (its width sets that floor), then the summary.
+ * A session in the menu: its name, in the terminal's font as it is an identifier, then its agents' states.
+ * The name ellipsizes first, down to half the row (its width sets that floor), then the summary.
  */
-const sessionLabel = (option: SelectorOptionData) => (
-  <SelectorOption
-    label={
-      <span className="flex w-full min-w-0 items-baseline gap-2" title={`${option.label} ${option.description}`}>
+const sessionOption = (value: string, label: string, entries: AgentPaneEntry[]) => {
+  const summary = `(${summarizeAgents(entries.map((e) => e.agentStatus.state))})`;
+  return {
+    value,
+    label,
+    content: (
+      <span className="flex w-full min-w-0 items-baseline gap-2" title={`${label} ${summary}`}>
         <span className="w-1/2 shrink-[1000000] basis-[max-content]">
-          <span className={`block truncate ${option.value === ALL_SESSIONS ? '' : 'btm-mono'}`}>{option.label}</span>
+          <Text variant="inherit" mono={value !== ALL_SESSIONS} className="block truncate">
+            {label}
+          </Text>
         </span>
-        <Text type="supporting" color="secondary" maxLines={1} className="min-w-0">
-          {option.description}
+        <Text variant="supporting" className="min-w-0 truncate">
+          {summary}
         </Text>
       </span>
-    }
-  />
-);
+    ),
+  };
+};
 
 const paneLabel = (entry: AgentPaneEntry) =>
   entry.paneTitle ||
@@ -227,11 +227,10 @@ function useNow(active: boolean) {
   return now;
 }
 
-const SIDEBAR_WIDTH = 320;
 const selectedAgentRow = () => '[data-agent-row][data-selected]';
-// Per-tile chrome around the terminal (its inset, and the header and detail rows).
-const CHROME_W = 16;
-const CHROME_H = 76;
+// Per-tile chrome around the terminal (its border and inset, and the header and detail rows).
+const CHROME_W = 18;
+const CHROME_H = 78;
 // Below this, a tile's state moves to its detail row and its actions to a menu.
 const COMPACT_TILE_W = 400;
 // Leave room for the full state and the menu before showing the badge or the age.
@@ -404,7 +403,6 @@ function MemberPages({ route, send, request }: Props) {
   const chatContexts = useStore((s) => s.chatContexts);
   const forges = useStore((s) => s.forges);
   const config = useStore((s) => s.config);
-  const animations = getAnimations(config);
   const navigate = useNavigate();
   const isNarrow = useMediaQuery(NARROW_QUERY);
   // The nav is a drawer here, and the view has no status bar to open it from.
@@ -434,17 +432,19 @@ function MemberPages({ route, send, request }: Props) {
     // The focused row or button may leave the list, which would drop focus out of the view.
     dialogRef.current?.focus();
   };
-  const sessionOptions = useMemo(() => {
-    const summary = (entries: AgentPaneEntry[]) => `(${summarizeAgents(entries.map((e) => e.agentStatus.state))})`;
-    return [
-      { value: ALL_SESSIONS, label: 'All sessions', description: summary(allEntries) },
-      ...allSessions.map((session) => ({
-        value: session.id,
-        label: session.name,
-        description: summary(allEntries.filter((entry) => entry.sessionId === session.id)),
-      })),
-    ];
-  }, [allSessions, allEntries]);
+  const sessionOptions = useMemo(
+    () => [
+      sessionOption(ALL_SESSIONS, 'All sessions', allEntries),
+      ...allSessions.map(({ id, name }) =>
+        sessionOption(
+          id,
+          name,
+          allEntries.filter((entry) => entry.sessionId === id),
+        ),
+      ),
+    ],
+    [allSessions, allEntries],
+  );
   // Everything below lists, numbers, and acts on the filtered agents only.
   const entries = useMemo(
     () => (sessionFilter ? allEntries.filter((entry) => entry.sessionId === sessionFilter) : allEntries),
@@ -776,7 +776,7 @@ function MemberPages({ route, send, request }: Props) {
       viewport.scrollHeight <= viewport.clientHeight
     )
       return;
-    const card = viewport.querySelector<HTMLElement>('[data-agent-tile]:has(input:checked)');
+    const card = viewport.querySelector<HTMLElement>('[data-agent-tile]:has(> [aria-current])');
     if (!card) return;
     const target =
       card.offsetHeight > viewport.clientHeight ? (card.querySelector('[data-agent-title]') ?? card) : card;
@@ -1173,8 +1173,8 @@ function MemberPages({ route, send, request }: Props) {
   const since = (entry: AgentPaneEntry) => (entry.since == null ? null : formatSince(entry.since, now));
 
   const sidebar = (
-    <VStack
-      gap={3}
+    <div
+      className="flex flex-col gap-3 p-4"
       onFocusCapture={(e) => {
         const row = e.target.closest<HTMLElement>('[data-agent-row]');
         rowFocus.current = row ? { row, eye: !!e.target.closest('[data-agent-eye]') } : null;
@@ -1183,194 +1183,170 @@ function MemberPages({ route, send, request }: Props) {
         rowFocus.current = null;
       }}
     >
-      {/* A click outside the trigger's button (the chevron; anywhere in WebKit) leaves focus on the dialog. */}
-      <VStack
-        onClick={(e) => {
-          if (e.currentTarget.contains(e.target as Node))
-            e.currentTarget.querySelector<HTMLElement>('[role="combobox"]')?.focus();
+      <Selector
+        label="Session"
+        hideLabel
+        size="sm"
+        variant="button"
+        options={sessionOptions}
+        value={sessionFilter ?? ALL_SESSIONS}
+        onChange={(value) => {
+          setSessionFilter(value === ALL_SESSIONS ? null : value);
+          // After the selector returns focus to its trigger, which would take the grid's keys.
+          requestAnimationFrame(() => dialogRef.current?.focus());
         }}
-      >
-        <Selector
-          label="Session"
-          isLabelHidden
-          size="sm"
-          variant="secondary"
-          width="100%"
-          placement="below"
-          options={sessionOptions}
-          renderOption={sessionLabel}
-          renderValue={sessionLabel}
-          value={sessionFilter ?? ALL_SESSIONS}
-          onChange={(value) => {
-            setSessionFilter(value === ALL_SESSIONS ? null : value);
-            // After the selector returns focus to its trigger, which would take the grid's keys.
-            requestAnimationFrame(() => dialogRef.current?.focus());
-          }}
-        />
-      </VStack>
-      <HStack gap={2} vAlign="center" hAlign="between">
-        <Text type="supporting" hasTabularNumbers>
+      />
+      <div className="flex items-center justify-between gap-2">
+        <Text variant="supporting" tabular>
           {shown.length
             ? `${shown.length} of ${entries.length} shown`
             : `${entries.length} agent${entries.length === 1 ? '' : 's'}`}
         </Text>
         {entries.length > 0 && (
           <Button
-            label={allShown ? 'Hide all' : 'Show all'}
             variant="ghost"
             size="sm"
             onClick={() => {
               setShown(allShown ? [] : entries.map((entry) => entry.paneId));
               dialogRef.current?.focus();
             }}
-          />
+          >
+            {allShown ? 'Hide all' : 'Show all'}
+          </Button>
         )}
-      </HStack>
-      {entries.length === 0 && (
-        <Text type="supporting" color="secondary">
-          No agents in this session. Press s for the next one.
-        </Text>
-      )}
+      </div>
+      {entries.length === 0 && <Text variant="supporting">No agents in this session. Press s for the next one.</Text>}
       {groups.map(([group, members]) => (
-        <List
-          key={group}
-          density="compact"
-          data-agent-group={group}
-          header={
-            <HStack gap={2} vAlign="center">
-              <StatusDot
-                {...shapeDot(AGENT_SHAPE[group])}
-                label={AGENT_GROUP_LABELS[group]}
-                isPulsing={animations && group === 'blocked'}
-                data-agent-state={group}
-              />
-              <Text type="label">{AGENT_GROUP_LABELS[group]}</Text>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {members.length}
-              </Text>
-            </HStack>
-          }
-        >
-          {members.map((entry) => {
-            const isShown = shownIds.has(entry.paneId);
-            const i = number(entry);
-            const agent = entry.agentStatus.agent ? AGENTS.get(entry.agentStatus.agent) : undefined;
-            const detail = paneDetail(entry);
-            const branch = entry.git?.branch;
-            const time = since(entry);
-            return (
-              <ListItem
-                key={entry.paneId}
-                data-agent-row={entry.paneId}
-                data-page-action="agent-go-to-pane"
-                data-shown={isShown || undefined}
-                isSelected={entry === selected}
-                align="start"
-                startContent={
-                  <Icon
-                    icon={agent?.logo ?? Bot}
-                    size="sm"
-                    color="primary"
-                    label={agent?.name ?? entry.agentStatus.agent ?? 'Agent'}
-                  />
-                }
-                label={
-                  <Text maxLines={1}>
-                    {entry.owner && `${entry.owner} · `}
-                    {paneLabel(entry)}
-                  </Text>
-                }
-                description={
-                  <VStack gap={0.5}>
-                    {entry.context && (
-                      <Text type="supporting" maxLines={1}>
-                        {entry.context}
-                      </Text>
-                    )}
-                    {detail && (
-                      <Text type="supporting" maxLines={2}>
-                        {detail}
-                      </Text>
-                    )}
-                    <Text type="supporting" color="secondary" maxLines={1} className="btm-mono">
-                      {entry.sessionName} › {entry.windowName}.{entry.paneIndex}
-                      {branch && branch !== entry.windowName && ` · ${branch}`}
+        <div key={group} className="flex flex-col gap-1" data-agent-group={group}>
+          <div className="flex items-center gap-2 px-2">
+            <span className="flex" data-agent-state={group}>
+              <StateDot shape={AGENT_SHAPE[group]} pulse={group === 'blocked'} />
+            </span>
+            <Text variant="label" id={`agents-${group}`}>
+              {AGENT_GROUP_LABELS[group]}
+            </Text>
+            <Text variant="supporting" tabular>
+              {members.length}
+            </Text>
+          </div>
+          <List aria-labelledby={`agents-${group}`}>
+            {members.map((entry) => {
+              const isShown = shownIds.has(entry.paneId);
+              const i = number(entry);
+              const agent = entry.agentStatus.agent ? AGENTS.get(entry.agentStatus.agent) : undefined;
+              const Logo = agent?.logo ?? Bot;
+              const detail = paneDetail(entry);
+              const branch = entry.git?.branch;
+              const time = since(entry);
+              return (
+                <ListRow
+                  key={entry.paneId}
+                  data-agent-row={entry.paneId}
+                  data-page-action="agent-go-to-pane"
+                  data-shown={isShown || undefined}
+                  data-selected={entry === selected || undefined}
+                  selected={entry === selected}
+                  align="start"
+                  media={
+                    <Logo
+                      className="size-4"
+                      role="img"
+                      aria-label={agent?.name ?? entry.agentStatus.agent ?? 'Agent'}
+                    />
+                  }
+                  title={
+                    <Text lines={1}>
+                      {entry.owner && `${entry.owner} · `}
+                      {paneLabel(entry)}
                     </Text>
-                  </VStack>
-                }
-                endContent={
-                  <HStack gap={1} vAlign="center">
-                    {time && (
-                      <Text
-                        type="supporting"
-                        color="secondary"
-                        hasTabularNumbers
-                        aria-label={`${AGENT_GROUP_LABELS[group]} for ${time}`}
-                      >
-                        {time}
+                  }
+                  description={
+                    <span className="flex flex-col gap-0.5">
+                      {entry.context && (
+                        <Text variant="supporting" lines={1}>
+                          {entry.context}
+                        </Text>
+                      )}
+                      {detail && (
+                        <Text variant="supporting" lines={2}>
+                          {detail}
+                        </Text>
+                      )}
+                      <Text variant="supporting" lines={1} mono>
+                        {entry.sessionName} › {entry.windowName}.{entry.paneIndex}
+                        {branch && branch !== entry.windowName && ` · ${branch}`}
                       </Text>
-                    )}
-                    {i < 9 && <Kbd keys={String(i + 1)} />}
-                    <ToggleButton
+                    </span>
+                  }
+                  meta={
+                    <>
+                      {time && (
+                        <Text variant="supporting" tabular>
+                          <span className="sr-only">{AGENT_GROUP_LABELS[group]} for </span>
+                          {time}
+                        </Text>
+                      )}
+                      {i < 9 && <KeyCap keys={String(i + 1)} />}
+                    </>
+                  }
+                  actions={
+                    <IconButton
                       label={isShown ? 'Hide live pane' : 'Show live pane'}
-                      tooltip={isShown ? 'Hide live pane (space)' : 'Show live pane (space)'}
-                      icon={<EyeOff />}
-                      pressedIcon={<Eye />}
-                      isIconOnly
+                      shortcut="space"
+                      icon={isShown ? <Eye /> : <EyeOff />}
                       size="sm"
-                      isPressed={isShown}
+                      aria-pressed={isShown}
                       data-agent-eye
                       data-page-action="agent-show"
-                      onPressedChange={(_, e) => {
-                        e.stopPropagation();
+                      onClick={() => {
                         setSelectedId(entry.paneId);
                         toggleShown(entry);
                         // A focused button would take Enter from the grid.
                         dialogRef.current?.focus();
                       }}
                     />
-                  </HStack>
-                }
-                onClick={() => select(entry)}
-              />
-            );
-          })}
-        </List>
+                  }
+                  onClick={() => select(entry)}
+                />
+              );
+            })}
+          </List>
+        </div>
       ))}
-    </VStack>
+    </div>
   );
 
   const tiles = (
     // Rows are `packed.lines`, ended by breaks rather than wrapped by width.
-    <HStack
+    <div
       ref={areaRef}
       data-agent-tiles
       onFocusCapture={(e) => {
-        tileFocus.current = e.currentTarget.contains(e.target) ? e.target : null;
+        // A tile's menu is in a portal, and goes with its tile's layout.
+        const own = e.currentTarget.contains(e.target) || e.target.closest('[role="menu"]');
+        tileFocus.current = own ? e.target : null;
       }}
       onBlurCapture={() => {
         tileFocus.current = null;
       }}
-      wrap="wrap"
-      vAlign="center"
-      isScrollable
       className={clsx(
         // Apart, unlike a window's panes: their agents may share no session or repository.
-        'h-full min-h-0 min-w-0 flex-1 gap-x-3 p-3',
-        shown.length ? 'content-start' : 'content-center justify-center',
-        !tilesShown && !allSized && 'opacity-0',
+        'relative flex h-full min-h-0 min-w-0 flex-1 flex-wrap items-center gap-x-3 overflow-auto p-3',
+        shown.length ? 'content-start' : 'content-center-safe justify-center',
       )}
+      // Until their sizes are known: `invisible` would not hide the terminals, which set their own.
+      style={{ opacity: tilesShown || allSized ? undefined : 0 }}
     >
       {shown.length === 0 &&
         (entries.length ? (
           <EmptyState
-            icon={<Icon icon={Eye} size="lg" color="secondary" />}
+            icon={<Eye />}
             title="No live agents shown"
             description="Use an agent's eye button, or select it and press Space, to watch it here."
           />
         ) : (
           <EmptyState
-            icon={<Icon icon={Bot} size="lg" color="secondary" />}
+            icon={<Bot />}
             title="No agents in this session"
             description="Choose another session, or All sessions, in the session menu."
           />
@@ -1432,204 +1408,166 @@ function MemberPages({ route, send, request }: Props) {
           ];
           // The row gap, as a line of its own (gap-x-3's height).
           const rowBreak = packed.lines.some((line, row) => row > 0 && line[0] === i) && (
-            <VStack key={`break-${entry.paneId}`} aria-hidden className="h-3 basis-full" />
+            <div key={`break-${entry.paneId}`} aria-hidden className="h-3 basis-full" />
           );
           return [
             rowBreak,
             // An unsized tile keeps its mirror mounted, which reports the size.
-            <VStack
+            <Card
               key={entry.paneId}
               data-agent-tile={entry.paneId}
-              width={width}
-              height={packed.heights[i] ?? FALLBACK_SIZE.h}
-              className={size ? 'relative grow overflow-hidden rounded-lg' : 'pointer-events-none absolute opacity-0'}
-              style={{ boxShadow: PANE_HAIRLINE, background: terminalBg }}
+              data-page-action="agent-go-to-pane"
+              label={[entry.owner, entry.sessionName, entry.windowName, name].filter(Boolean).join(' › ')}
+              selected={entry === selected}
+              onClick={() => select(entry)}
+              className={size ? 'grow' : 'pointer-events-none absolute'}
+              style={{
+                width,
+                height: packed.heights[i] ?? FALLBACK_SIZE.h,
+                background: terminalBg,
+                opacity: size ? undefined : 0,
+              }}
             >
-              <SelectableCard
-                label={[entry.owner, entry.sessionName, entry.windowName, name].filter(Boolean).join(' › ')}
-                isSelected={entry === selected}
-                onChange={() => select(entry)}
-                variant="transparent"
-                padding={0}
-                height="100%"
-                // Its focus outline goes inside, as the tile clips it.
-                className="overflow-hidden rounded-[inherit] border-0 -outline-offset-2 shadow-none"
-              >
-                <VStack gap={0} className="h-full min-h-0">
-                  <HStack gap={2} vAlign="center" className="mt-1 h-7 min-w-0 shrink-0 px-2">
-                    {n < 9 && <Kbd keys={String(n + 1)} />}
-                    <Text maxLines={1} className="min-w-0 flex-1" data-agent-title>
-                      {brief ? (
-                        (entry.owner ?? shortName)
-                      ) : (
-                        <>
-                          {entry.owner && `${entry.owner} · `}
-                          <Text color="secondary" className="btm-mono">
-                            {entry.sessionName}
-                          </Text>{' '}
-                          <Text className="btm-mono">{entry.windowName}</Text> <Text color="secondary">{name}</Text>
-                        </>
+              {/* Clipped here, as the card's focus outline is outside it. */}
+              <div className="flex h-full min-h-0 flex-col overflow-hidden">
+                <div className="mt-1 flex h-7 min-w-0 shrink-0 items-center gap-2 px-2">
+                  {n < 9 && <KeyCap keys={String(n + 1)} />}
+                  <Text lines={1} className="flex-1" data-agent-title>
+                    {brief ? (
+                      (entry.owner ?? shortName)
+                    ) : (
+                      <>
+                        {entry.owner && `${entry.owner} · `}
+                        <Text variant="inherit" color="secondary" mono>
+                          {entry.sessionName}
+                        </Text>{' '}
+                        <Text variant="inherit" mono>
+                          {entry.windowName}
+                        </Text>{' '}
+                        <Text variant="inherit" color="secondary">
+                          {name}
+                        </Text>
+                      </>
+                    )}
+                  </Text>
+                  {!compact && (
+                    <div className="flex shrink-0 items-center gap-1">
+                      <AgentStatusBadge status={entry.agentStatus} />
+                      {time && (
+                        <Text variant="supporting" tabular>
+                          {time}
+                        </Text>
                       )}
-                    </Text>
-                    {!compact && (
-                      <HStack gap={1} vAlign="center" className="shrink-0">
-                        <AgentStatusBadge status={entry.agentStatus} />
-                        {time && (
-                          <Text type="supporting" color="secondary" hasTabularNumbers>
-                            {time}
-                          </Text>
-                        )}
-                        {actions.map((action) => (
-                          <IconButton
-                            key={action.action}
-                            label={action.label}
-                            tooltip={`${action.label} (${action.key})`}
-                            icon={<action.icon />}
-                            variant="ghost"
-                            size="sm"
-                            data-page-action={action.action}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              action.run();
-                            }}
-                          />
-                        ))}
-                      </HStack>
-                    )}
-                  </HStack>
-                  {/* Compact, the state leads the detail row and the actions are a menu, so the title has the width. */}
-                  <HStack
-                    gap={brief ? 1 : 2}
-                    vAlign="center"
-                    className="mb-1 h-6 min-w-0 shrink-0 px-2"
-                    data-agent-detail
-                  >
-                    {brief && (
-                      <Text
-                        type="supporting"
-                        maxLines={1}
-                        className="min-w-0 flex-1"
-                        data-agent-state={entry.agentStatus.state}
-                      >
-                        {entry.agentStatus.state}
-                      </Text>
-                    )}
-                    {compact && !brief && (
-                      <HStack
-                        gap={1}
-                        vAlign="center"
-                        className="min-w-0 shrink overflow-hidden"
-                        data-agent-state={entry.agentStatus.state}
-                      >
-                        <AgentStatusBadge status={entry.agentStatus} className="min-w-0" />
-                        {time && width >= AGE_TILE_W && (
-                          <Text type="supporting" color="secondary" hasTabularNumbers className="shrink-0">
-                            {time}
-                          </Text>
-                        )}
-                      </HStack>
-                    )}
-                    {!brief && (
-                      <Text type="supporting" color="secondary" maxLines={1} className="min-w-0 flex-1">
-                        {detail}
-                      </Text>
-                    )}
-                    {!compact &&
-                      (status ? (
-                        <ForgeBadge status={status} size="sm" />
-                      ) : (
-                        entry.git?.branch && (
-                          <Text type="supporting" color="secondary" maxLines={1} className="btm-mono max-w-1/3 min-w-0">
-                            {entry.git.branch}
-                          </Text>
-                        )
+                      {actions.map((action) => (
+                        <IconButton
+                          key={action.action}
+                          label={action.label}
+                          shortcut={action.key}
+                          icon={<action.icon />}
+                          size="sm"
+                          data-page-action={action.action}
+                          onClick={action.run}
+                        />
                       ))}
-                    {!compact && context && <ChatContext context={context} supporting className="shrink-0" />}
-                    {!compact && spent && (
-                      <Text
-                        type="supporting"
-                        color="secondary"
-                        hasTabularNumbers
-                        className="shrink-0"
-                        aria-label={`Reported usage in the last 24 hours: ${spent}`}
-                      >
-                        {spent}
-                      </Text>
-                    )}
-                    {compact && (
-                      <DropdownMenu
-                        alignment="end"
-                        hasChevron={false}
-                        renderTrigger={(trigger) => (
-                          <IconButton
-                            {...trigger}
-                            label="Agent actions"
-                            tooltip="Agent actions"
-                            icon={<Ellipsis />}
-                            variant="ghost"
-                            size="sm"
-                            className="shrink-0"
-                            data-page-actions
-                            onClick={(e) => {
-                              // The card would select instead.
-                              e.preventDefault();
-                              e.stopPropagation();
-                              trigger.onClick?.(e);
-                            }}
-                          />
-                        )}
-                        items={actions.map((action) => ({
-                          id: action.action,
-                          label: action.label,
-                          icon: action.icon,
-                          variant: action.action === 'agent-kill' ? 'destructive' : 'default',
-                          endContent: <Kbd keys={action.key} />,
-                          onClick: () => {
+                    </div>
+                  )}
+                </div>
+                {/* Compact, the state leads the detail row and the actions are a menu, so the title has the width. */}
+                <div
+                  className={clsx('mb-1 flex h-6 min-w-0 shrink-0 items-center px-2', brief ? 'gap-1' : 'gap-2')}
+                  data-agent-detail
+                >
+                  {brief && (
+                    <Text variant="supporting" lines={1} className="flex-1" data-agent-state={entry.agentStatus.state}>
+                      {entry.agentStatus.state}
+                    </Text>
+                  )}
+                  {compact && !brief && (
+                    <div
+                      className="flex min-w-0 shrink items-center gap-1 overflow-hidden"
+                      data-agent-state={entry.agentStatus.state}
+                    >
+                      <AgentStatusBadge status={entry.agentStatus} className="min-w-0" />
+                      {time && width >= AGE_TILE_W && (
+                        <Text variant="supporting" tabular className="shrink-0">
+                          {time}
+                        </Text>
+                      )}
+                    </div>
+                  )}
+                  {!brief && (
+                    <Text variant="supporting" lines={1} className="flex-1">
+                      {detail}
+                    </Text>
+                  )}
+                  {!compact &&
+                    (status ? (
+                      <ForgeBadge status={status} size="sm" />
+                    ) : (
+                      entry.git?.branch && (
+                        <Text variant="supporting" lines={1} mono className="max-w-1/3">
+                          {entry.git.branch}
+                        </Text>
+                      )
+                    ))}
+                  {!compact && context && <ChatContext context={context} supporting className="shrink-0" />}
+                  {!compact && spent && (
+                    <Text variant="supporting" tabular className="shrink-0">
+                      <span className="sr-only">Reported usage in the last 24 hours: </span>
+                      {spent}
+                    </Text>
+                  )}
+                  {compact && (
+                    <Menu
+                      label="Agent actions"
+                      align="end"
+                      trigger={<IconButton label="Agent actions" icon={<Ellipsis />} size="sm" data-page-actions />}
+                    >
+                      {actions.map((action) => (
+                        <MenuItem
+                          key={action.action}
+                          icon={<action.icon />}
+                          destructive={action.action === 'agent-kill'}
+                          meta={<KeyCap keys={action.key} />}
+                          onClick={() => {
                             action.run();
                             // After the menu returns focus to its trigger.
                             requestAnimationFrame(() => {
                               if (action.action !== 'agent-chat') dialogRef.current?.focus();
                             });
-                          },
-                        }))}
+                          }}
+                        >
+                          {action.label}
+                        </MenuItem>
+                      ))}
+                    </Menu>
+                  )}
+                </div>
+                <div data-agent-mirror className="relative min-h-0 w-full flex-1 overflow-hidden">
+                  {/* Only while shown: a hidden mirror can't report its size, and closing clears expiries. */}
+                  {open && view === 'live' && !naturals[entry.paneId] && (
+                    <SizeDeadline paneId={entry.paneId} onExpire={sizeTimedOut} />
+                  )}
+                  {mirrorsReady && (
+                    // Scaled to the tile, but never past the pane's own size.
+                    <div
+                      className="absolute inset-2"
+                      style={{ maxWidth: naturals[entry.paneId]?.w, maxHeight: naturals[entry.paneId]?.h }}
+                    >
+                      <MirrorPane
+                        tileOrder={tileOrder}
+                        paneId={entry.paneId}
+                        visible={open && view === 'live'}
+                        onNaturalSize={(w, h) => reportSize(entry.paneId, w, h)}
                       />
-                    )}
-                  </HStack>
-                  <VStack
-                    data-agent-mirror
-                    className="relative min-h-0 w-full flex-1 overflow-hidden"
-                    style={{ background: terminalBg }}
-                  >
-                    {/* Only while shown: a hidden mirror can't report its size, and closing clears expiries. */}
-                    {open && view === 'live' && !naturals[entry.paneId] && (
-                      <SizeDeadline paneId={entry.paneId} onExpire={sizeTimedOut} />
-                    )}
-                    {mirrorsReady && (
-                      // Scaled to the tile, but never past the pane's own size.
-                      <div
-                        className="absolute inset-2"
-                        style={{ maxWidth: naturals[entry.paneId]?.w, maxHeight: naturals[entry.paneId]?.h }}
-                      >
-                        <MirrorPane
-                          tileOrder={tileOrder}
-                          paneId={entry.paneId}
-                          visible={open && view === 'live'}
-                          onNaturalSize={(w, h) => reportSize(entry.paneId, w, h)}
-                        />
-                      </div>
-                    )}
-                  </VStack>
-                </VStack>
-              </SelectableCard>
-              {/* As a pane's focus line, in place of the card's ring. */}
-              {entry === selected && (
-                <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-accent" />
-              )}
-            </VStack>,
+                    </div>
+                  )}
+                </div>
+              </div>
+            </Card>,
           ];
         })}
-    </HStack>
+    </div>
   );
 
   const hasSidebar = view === 'live' && allEntries.length > 0;
@@ -1663,12 +1601,11 @@ function MemberPages({ route, send, request }: Props) {
   );
 
   return (
-    <Card
+    <div
       ref={dialogRef}
       tabIndex={-1}
-      padding={0}
       // Hidden, it stays mounted, so its live panes and state are kept. Flush like a pane, on the rail's glass.
-      className={`btm-toolbar-glass absolute inset-0 overflow-hidden rounded-none border-0 outline-none ${open ? '' : 'hidden'}`}
+      className={`btm-toolbar-glass absolute inset-0 flex-col overflow-hidden ${open ? 'flex' : 'hidden'}`}
       role="region"
       aria-label="Pages"
       // Set only while shown.
@@ -1692,168 +1629,155 @@ function MemberPages({ route, send, request }: Props) {
           scope={sessionFilter}
           onClose={closeBroadcast}
         />
-        <Layout
-          header={
-            // Wider screens show the title and actions in the location bar.
-            navDrawer ? (
-              <LayoutHeader padding={3} hasDivider>
-                <HStack gap={3} vAlign="center">
-                  <IconButton
-                    ref={menuRef}
-                    label="Menu"
-                    tooltip="Menu"
-                    icon={<Menu />}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => useStore.getState().setMobileNavOpen(true)}
-                  />
-                  <Heading level={4} accessibilityLevel={2} className="shrink-0" data-page-title>
-                    {PAGE_TITLES[view]}
-                  </Heading>
-                  <ReconnectingIndicator />
-                  <HStack gap={2} vAlign="center" hAlign="end" className="min-w-0 flex-1">
-                    {pageActions}
-                  </HStack>
-                </HStack>
-              </LayoutHeader>
-            ) : undefined
-          }
-          start={
-            hasSidebar && !isNarrow ? (
-              <LayoutPanel
+        {/* Wider screens show the title and actions in the location bar. */}
+        {navDrawer && (
+          <>
+            <header className="flex shrink-0 items-center gap-3 p-3">
+              <IconButton
+                ref={menuRef}
+                label="Menu"
+                icon={<MenuIcon />}
+                size="sm"
+                onClick={() => useStore.getState().setMobileNavOpen(true)}
+              />
+              <Heading level={2} size={4} className="shrink-0" data-page-title>
+                {PAGE_TITLES[view]}
+              </Heading>
+              <ReconnectingIndicator />
+              <div className="flex min-w-0 flex-1 items-center justify-end gap-2">{pageActions}</div>
+            </header>
+            <Divider />
+          </>
+        )}
+        <div className="flex min-h-0 flex-1">
+          {hasSidebar && !isNarrow && (
+            <>
+              <div
                 ref={list.viewportRef}
                 data-agent-list
-                width={SIDEBAR_WIDTH}
-                padding={0}
-                hasDivider
-                label="Agent list"
-              >
-                <div className="p-4">{sidebar}</div>
-              </LayoutPanel>
-            ) : undefined
-          }
-          content={
-            <LayoutContent padding={view === 'usage' ? 4 : 0}>
-              <VStack
-                id="page-live"
-                data-tab-panel
                 role="region"
-                aria-label="Live agents"
-                gap={0}
-                className={view === 'live' ? 'h-full min-h-0' : 'hidden'}
+                aria-label="Agent list"
+                className="relative w-80 shrink-0 overflow-auto"
               >
-                {allEntries.length === 0 ? (
-                  <VStack hAlign="center" vAlign="center" className="h-full">
-                    <EmptyState
-                      icon={<Icon icon={Bot} size="lg" color="secondary" />}
-                      title="No agents detected"
-                      description={`Start ${AGENT_CLIS.map(({ label }, i) => (i === AGENT_CLIS.length - 1 ? `or ${label}` : label)).join(', ')} in a pane.`}
-                    />
-                  </VStack>
-                ) : (
-                  <>
-                    {/* Narrow screens stack the list above the tiles; without tiles, it takes the height. */}
-                    {isNarrow && (
-                      <VStack
+                {sidebar}
+              </div>
+              <Divider vertical />
+            </>
+          )}
+          <div className={clsx('relative min-w-0 flex-1 overflow-auto', view === 'usage' && 'p-4')}>
+            <div
+              id="page-live"
+              data-tab-panel
+              role="region"
+              aria-label="Live agents"
+              className={view === 'live' ? 'flex h-full min-h-0 flex-col' : 'hidden'}
+            >
+              {allEntries.length === 0 ? (
+                <EmptyState
+                  className="flex-1"
+                  icon={<Bot />}
+                  title="No agents detected"
+                  description={`Start ${AGENT_CLIS.map(({ label }, i) => (i === AGENT_CLIS.length - 1 ? `or ${label}` : label)).join(', ')} in a pane.`}
+                />
+              ) : (
+                <>
+                  {/* Narrow screens stack the list above the tiles; without tiles, it takes the height. */}
+                  {isNarrow && (
+                    <>
+                      <div
                         ref={list.viewportRef}
                         data-agent-list
-                        className={
-                          shown.length
-                            ? 'max-h-1/3 shrink-0 overflow-auto border-b border-border p-4'
-                            : 'min-h-0 flex-1 overflow-auto p-4'
-                        }
+                        className={clsx(
+                          'relative overflow-auto',
+                          shown.length ? 'max-h-1/3 shrink-0' : 'min-h-0 flex-1',
+                        )}
                       >
                         {sidebar}
-                      </VStack>
-                    )}
-                    {(shown.length > 0 || !isNarrow) && tiles}
-                  </>
-                )}
-              </VStack>
-              {view === 'epics' && open && (
-                <VStack id="page-epics" data-tab-panel role="region" aria-label="Epics" className="h-full">
-                  <EpicsView
-                    key={visit.generation}
-                    send={send}
-                    request={request}
-                    onGoToPane={goToPane}
-                    selectedId={epicId}
-                    onSelect={selectEpic}
-                    onNew={create}
-                  />
-                </VStack>
+                      </div>
+                      {shown.length > 0 && <Divider />}
+                    </>
+                  )}
+                  {(shown.length > 0 || !isNarrow) && tiles}
+                </>
               )}
-              {isTasksPage(view) && open && (
-                <VStack id="page-tasks" data-tab-panel role="region" aria-label={PAGE_TITLES[view]} className="h-full">
-                  <TasksView
-                    key={visit.generation}
-                    send={send}
-                    request={request}
-                    onGoToPane={goToPane}
-                    selectedId={taskId}
-                    onSelect={selectTask}
-                    layout={tasksLayout}
-                    onLayoutChange={changeTasksLayout}
-                    onNew={create}
-                    filter={taskQuery.text}
-                    onFilterChange={setTaskFilter}
-                    linkFolds={linkFolds}
-                    onLinkFoldsChange={(folds) =>
-                      setTaskQuery((query) => ({ ...query, link: query.link && { ...query.link, folds } }))
-                    }
-                    needsYou={view === 'needs-you'}
-                  />
-                </VStack>
-              )}
-              {view === 'workspaces' && open && (
-                <VStack id="page-workspaces" data-tab-panel role="region" aria-label="Workspaces" className="h-full">
-                  <WorkspacesView
-                    key={visit.generation}
-                    send={send}
-                    request={request}
-                    onGoToPane={goToPane}
-                    selectedId={workspaceId}
-                    onSelect={selectWorkspace}
-                    onNew={create}
-                  />
-                </VStack>
-              )}
-              {view === 'usage' && open && (
-                <VStack id="page-usage" data-tab-panel role="region" aria-label="Usage" className="relative h-full">
-                  <AgentUsageView />
-                </VStack>
-              )}
-            </LayoutContent>
-          }
-          footer={
-            <LayoutFooter
-              hasDivider
-              padding={2}
-              // Clear the home indicator; none above the keyboard. Its inner element pads too.
-              style={{ paddingBottom: 'var(--btm-safe-bottom, env(safe-area-inset-bottom, 0px))' }}
-            >
-              {/* Hints wrap in tight rows; with the nav a drawer (phones, narrow screens), one row scrolls, its scrollbar thin for mice. */}
-              <HStack
-                gap={4}
-                wrap={navDrawer ? 'nowrap' : 'wrap'}
-                className={clsx(
-                  navDrawer ? 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]' : 'gap-y-1',
-                  // A task's terminal or chat, or the page's editor, takes every key but the prefix: no page key
-                  // works there. Hidden, not removed, so the footer keeps its height and the terminal its size.
-                  inSurface && 'invisible',
-                )}
-                aria-hidden={inSurface || undefined}
-                inert={inSurface || undefined}
-                data-page-hints
-                data-page-hints-hidden={inSurface || undefined}
-              >
-                {footerHints.map((h) => (
-                  <KeyHint key={h.action} keys={h.keys} label={h.label} onPress={pressHint} />
-                ))}
-              </HStack>
-            </LayoutFooter>
-          }
-        />
+            </div>
+            {view === 'epics' && open && (
+              <div id="page-epics" data-tab-panel role="region" aria-label="Epics" className="h-full">
+                <EpicsView
+                  key={visit.generation}
+                  send={send}
+                  request={request}
+                  onGoToPane={goToPane}
+                  selectedId={epicId}
+                  onSelect={selectEpic}
+                  onNew={create}
+                />
+              </div>
+            )}
+            {isTasksPage(view) && open && (
+              <div id="page-tasks" data-tab-panel role="region" aria-label={PAGE_TITLES[view]} className="h-full">
+                <TasksView
+                  key={visit.generation}
+                  send={send}
+                  request={request}
+                  onGoToPane={goToPane}
+                  selectedId={taskId}
+                  onSelect={selectTask}
+                  layout={tasksLayout}
+                  onLayoutChange={changeTasksLayout}
+                  onNew={create}
+                  filter={taskQuery.text}
+                  onFilterChange={setTaskFilter}
+                  linkFolds={linkFolds}
+                  onLinkFoldsChange={(folds) =>
+                    setTaskQuery((query) => ({ ...query, link: query.link && { ...query.link, folds } }))
+                  }
+                  needsYou={view === 'needs-you'}
+                />
+              </div>
+            )}
+            {view === 'workspaces' && open && (
+              <div id="page-workspaces" data-tab-panel role="region" aria-label="Workspaces" className="h-full">
+                <WorkspacesView
+                  key={visit.generation}
+                  send={send}
+                  request={request}
+                  onGoToPane={goToPane}
+                  selectedId={workspaceId}
+                  onSelect={selectWorkspace}
+                  onNew={create}
+                />
+              </div>
+            )}
+            {view === 'usage' && open && (
+              <div id="page-usage" data-tab-panel role="region" aria-label="Usage" className="relative h-full">
+                <AgentUsageView />
+              </div>
+            )}
+          </div>
+        </div>
+        <Divider />
+        {/* Clear the home indicator; none above the keyboard. */}
+        <footer className="shrink-0 pb-(--safe-bottom)">
+          {/* Hints wrap in tight rows; with the nav a drawer (phones, narrow screens), one row scrolls, its scrollbar thin for mice. */}
+          <div
+            className={clsx(
+              'flex gap-x-4 p-2',
+              navDrawer ? 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]' : 'flex-wrap gap-y-1',
+              // A task's terminal or chat, or the page's editor, takes every key but the prefix: no page key
+              // works there. Hidden, not removed, so the footer keeps its height and the terminal its size.
+              inSurface && 'invisible',
+            )}
+            aria-hidden={inSurface || undefined}
+            inert={inSurface || undefined}
+            data-page-hints
+            data-page-hints-hidden={inSurface || undefined}
+          >
+            {footerHints.map((h) => (
+              <KeyHint key={h.action} keys={h.keys} label={h.label} onPress={pressHint} />
+            ))}
+          </div>
+        </footer>
       </PageKeysContext.Provider>
       {/* After the page, whose controls come first in the document. */}
       <NewDialog
@@ -1864,7 +1788,7 @@ function MemberPages({ route, send, request }: Props) {
         onEpicCreated={(id) => navigate(epicPath(id))}
         onWorkspaceCreated={(id) => navigate(workspacePath(id))}
       />
-    </Card>
+    </div>
   );
 }
 
@@ -1878,17 +1802,10 @@ function NewButton({
   iconOnly: boolean;
   onClick: (request: NewRequest) => void;
 }) {
-  const label = NEW_LABELS[kind];
   return (
-    <Button
-      label={label}
-      isIconOnly={iconOnly}
-      tooltip={iconOnly ? label : undefined}
-      icon={<Plus />}
-      variant="primary"
-      size="sm"
-      onClick={() => onClick({ kind })}
-    />
+    <Button variant="primary" size="sm" icon={<Plus />} iconOnly={iconOnly} onClick={() => onClick({ kind })}>
+      {NEW_LABELS[kind]}
+    </Button>
   );
 }
 

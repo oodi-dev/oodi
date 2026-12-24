@@ -1,12 +1,9 @@
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text } from '@astryxdesign/core/Text';
+import { useId } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { blockedAgentRows } from '../../lib/needsYou';
-import { shapeDot } from '../../lib/stateShapes';
-import { getAnimations } from '../../state/configDefaults';
-import { useStore } from '../../state/store';
+import { List, ListRow } from '../../ui/ListRow';
+import { StateDot } from '../../ui/StateDot';
+import { Text } from '../../ui/Text';
 
 export function BlockedAgents({
   rows,
@@ -15,55 +12,65 @@ export function BlockedAgents({
   rows: ReturnType<typeof blockedAgentRows>;
   onOpen: (id: string) => void;
 }) {
-  const animate = useStore((s) => getAnimations(s.config));
+  const id = useId();
   return (
-    <List
-      density="compact"
-      header={
-        <HStack gap={2} vAlign="center">
-          <StatusDot {...shapeDot('attention')} label="Blocked" isPulsing={animate} />
-          <Text type="label">Blocked agents outside tasks</Text>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {rows.length}
-          </Text>
-        </HStack>
-      }
-    >
-      {rows.map(({ pane, owner, title, location, context, question }, index) => (
-        <ListItem
-          key={pane.id}
-          data-blocked-agent={pane.id}
-          data-page-action="agent-open"
-          data-page-section-focus={index === 0 || undefined}
-          label={
-            <Text maxLines={2} className="[overflow-wrap:anywhere]">
-              {owner ? (
-                <>
-                  <span className="btm-mono">{owner}</span> {title}
-                </>
-              ) : (
-                <span className="btm-mono">{location}</span>
-              )}
-            </Text>
-          }
-          description={
-            <VStack gap={0.5}>
-              <Text type="supporting" maxLines={3} className="[overflow-wrap:anywhere]">
-                {question}
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-2 px-2">
+        <StateDot shape="attention" label="Blocked" pulse />
+        <Text variant="label" id={id}>
+          Blocked agents outside tasks
+        </Text>
+        <Text variant="supporting" tabular>
+          {rows.length}
+        </Text>
+      </div>
+      <List aria-labelledby={id}>
+        {rows.map(({ pane, owner, title, location, context, question }, index) => (
+          <ListRow
+            key={pane.id}
+            data-blocked-agent={pane.id}
+            data-page-action="agent-open"
+            data-page-section-focus={index === 0 || undefined}
+            align="start"
+            title={
+              <Text lines={2} className="wrap-anywhere">
+                {owner ? (
+                  <>
+                    <Text variant="inherit" mono>
+                      {owner}
+                    </Text>{' '}
+                    {title}
+                  </>
+                ) : (
+                  <Text variant="inherit" mono>
+                    {location}
+                  </Text>
+                )}
               </Text>
-              {(owner || context) && (
-                <Text type="supporting" color="secondary" maxLines={2} className="[overflow-wrap:anywhere]">
-                  {context}
-                  {owner && context && ' · '}
-                  {owner && <span className="btm-mono">{location}</span>}
+            }
+            description={
+              <span className="flex flex-col gap-0.5">
+                <Text variant="supporting" lines={3} className="wrap-anywhere">
+                  {question}
                 </Text>
-              )}
-            </VStack>
-          }
-          endContent={<ChevronRight className="size-4" aria-hidden />}
-          onClick={() => onOpen(pane.id)}
-        />
-      ))}
-    </List>
+                {(owner || context) && (
+                  <Text variant="supporting" lines={2} className="wrap-anywhere">
+                    {context}
+                    {owner && context && ' · '}
+                    {owner && (
+                      <Text variant="inherit" mono>
+                        {location}
+                      </Text>
+                    )}
+                  </Text>
+                )}
+              </span>
+            }
+            meta={<ChevronRight className="size-4" aria-hidden />}
+            onClick={() => onOpen(pane.id)}
+          />
+        ))}
+      </List>
+    </div>
   );
 }

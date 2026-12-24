@@ -316,6 +316,16 @@
   }
 }
 
+/* A row without room for its controls beside its text. */
+@custom-variant narrow-row {
+  @container (width < 42rem) {
+    @slot;
+  }
+  @media (width < 48rem) {
+    @slot;
+  }
+}
+
 /* Around a text field, as the ring of the box it is in. Its other controls have their own. */
 @custom-variant field-focus (&:has(:is(input, textarea):focus-visible));
 @utility focus-ring-field {

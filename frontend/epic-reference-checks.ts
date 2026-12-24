@@ -428,7 +428,13 @@ export async function checkReferences(page: Page, { url, repo, agents, rest }: S
         await link.scrollIntoViewIfNeeded();
         await settled(phone);
         const box = (await link.boundingBox())!;
-        assert(box.x >= 0 && box.x + box.width <= width && box.height >= 32, `${width}px ${route}: ${JSON.stringify(box)}`);
+        assert(box.x >= 0 && box.x + box.width <= width, `${width}px ${route}: ${JSON.stringify(box)}`);
+        // A badge takes taps around it too.
+        const taps = await link.evaluate((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          return [-15, 15].map((dy) => el.contains(document.elementFromPoint(x + width / 2, y + height / 2 + dy)));
+        });
+        assert.deepEqual(taps, [true, true], `${width}px ${route}: 30px takes taps`);
         const own = await link.evaluate((el) => {
           const button = el.closest('[data-task-row], [data-epic-row], [data-workspace-row]')!.querySelector('button')!;
           const { x, width } = button.getBoundingClientRect();
