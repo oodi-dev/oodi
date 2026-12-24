@@ -81,20 +81,42 @@ async function tooltipPresses(browser: Browser) {
     await tooltip.waitFor({ state: 'detached' });
   };
 
-  // One press beats the delay. A new hover and returning keyboard focus still open it.
+  const staysClosed = async (name: string) => {
+    await closed();
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0, `${name}: reopened after dismissal`);
+    await button.hover({ position: { x: 4, y: 4 } });
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0, `${name}: reopened on movement within the button`);
+  };
+
+  // Space and the mouse click on release. Hover must not win while either is held.
+  await button.focus();
+  for (const input of ['Space', 'mouse']) {
+    await button.hover();
+    await page.clock.runFor(delay - 1);
+    if (input === 'Space') await page.keyboard.down('Space');
+    else await page.mouse.down();
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0, `opened while holding ${input}`);
+    if (input === 'Space') await page.keyboard.up('Space');
+    else await page.mouse.up();
+    await ready.waitFor();
+    await button.press('Enter');
+    await closed();
+    await leave();
+  }
+
+  // Dragging off cancels the press. A fresh hover and returning focus still open it.
   await button.hover();
-  await button.click();
-  await ready.waitFor();
-  await page.clock.runFor(delay);
-  assert(await ready.isVisible());
-  await button.click();
-  await closed();
+  await page.mouse.down();
   await leave();
+  await page.mouse.up();
   await button.hover();
   await page.clock.runFor(delay);
   await ready.waitFor();
   await button.click();
-  await closed();
+  await staysClosed('hover');
   await preview.getByRole('button', { name: '3', exact: true }).focus();
   await page.keyboard.press(tabKey(page));
   await focused(button);
@@ -109,18 +131,23 @@ async function tooltipPresses(browser: Browser) {
     Space: () => button.press('Space'),
     tap: () => button.tap(),
   })) {
+    // A single press opens immediately and stays open past the hover deadline.
+    await button.hover();
+    await press();
+    await ready.waitFor();
+    await page.clock.runFor(delay);
+    assert(await ready.isVisible(), `${name}: closed after a single press`);
+    await press();
+    await closed();
+    await leave();
+
     // Let the hover delay expire while the second press is closing the tooltip.
     await button.hover();
     await press();
     await ready.waitFor();
     await page.clock.runFor(delay - 1);
     await press();
-    await closed();
-    await page.clock.runFor(delay);
-    assert.equal(await ready.count(), 0, `${name}: reopened after the second press`);
-    await button.hover({ position: { x: 4, y: 4 } });
-    await page.clock.runFor(delay);
-    assert.equal(await ready.count(), 0, `${name}: reopened on movement within the button`);
+    await staysClosed(name);
 
     await press();
     await ready.waitFor();
@@ -129,6 +156,20 @@ async function tooltipPresses(browser: Browser) {
     await press();
     await closed();
     await leave();
+  }
+
+  // Start fresh for touch alone, without hovering or focusing the button.
+  await page.reload();
+  assert(!(await button.evaluate((el) => el.matches(':hover, :focus'))));
+  for (let i = 0; i < 2; i++) {
+    await button.tap();
+    await ready.waitFor();
+    await page.clock.runFor(delay);
+    assert(await ready.isVisible());
+    await button.tap();
+    await closed();
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0);
   }
   await page.close();
 }
