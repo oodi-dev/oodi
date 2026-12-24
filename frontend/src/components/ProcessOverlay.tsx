@@ -14,7 +14,7 @@ import { getTerminalFontSize } from '@/state/configDefaults';
 import { clsx } from 'clsx';
 import { stepIndex } from '@/lib/utils';
 import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
-import { useViewerFocus } from '@/hooks/useViewerFocus';
+import { activatesViewerButton, useViewerFocus } from '@/hooks/useViewerFocus';
 import { usePressHint } from '@/hooks/usePressHint';
 import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY } from '@/lib/touch';
 import { buildUsageRows, isUsageFolded, usageParentIndex, usageScope, type UsageRow } from '@/lib/paneUsage';
@@ -189,6 +189,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (!rootRef.current?.contains(document.activeElement)) return;
+      if (activatesViewerButton(e)) return;
       // Let the global keybinding handler consume prefix sequences.
       if (useStore.getState().prefixActive) return;
 

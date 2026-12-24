@@ -41,7 +41,7 @@ import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY } from '@/lib/touch';
 import { clsx } from 'clsx';
 import { getParent, joinPath, stepIndex } from '@/lib/utils';
 import { getSmoothScrollDuration, getTerminalFontSize } from '@/state/configDefaults';
-import { useViewerFocus } from '@/hooks/useViewerFocus';
+import { activatesViewerButton, useViewerFocus } from '@/hooks/useViewerFocus';
 import { usePressHint } from '@/hooks/usePressHint';
 import { smoothScrollBy } from '@/lib/smoothScroll';
 import { CONNECTION_STATE_LABEL } from '@/lib/connectionState';
@@ -1049,6 +1049,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       // A fresh press past an end wraps; a held key stops there.
       const step = (index: number, delta: number, count: number) => stepIndex(index, delta, count, !e.repeat);
       if (commitModalOpen || createModalOpen || gitPopup || !rootRef.current?.contains(document.activeElement)) return;
+      if (activatesViewerButton(e)) return;
 
       if (document.activeElement?.hasAttribute('data-native-keys')) {
         if (['Enter', ' ', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
@@ -1057,7 +1058,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       }
       if (touch) {
         const button = document.activeElement instanceof HTMLButtonElement;
-        if (button && (e.key === 'Enter' || e.key === ' ') && !e.ctrlKey && !e.altKey && !e.metaKey) return;
         if (e.key === 'Tab' && (button || moreActions || pendingDiscard || pendingDelete)) return;
       }
 

@@ -199,6 +199,12 @@ try {
             await expectViewerFocus('status diff change keeps navigation');
             await page.keyboard.press('k');
             await dialog.getByText('console.log(host, port);', { exact: true }).waitFor();
+            // Leave the keyboard cursor on a section with no file to open.
+            await page.keyboard.press('k');
+            const compare = dialog.getByRole('button', { name: 'Branch changes', exact: true });
+            await compare.press('Enter');
+            await dialog.getByRole('button', { name: 'Status', exact: true }).press('Space');
+            await compare.waitFor();
           }
           await close();
           await open('process');
@@ -302,7 +308,8 @@ try {
           if (touch) await sort.tap();
           else await sort.click();
           assert.equal(await column.getAttribute('aria-sort'), 'descending');
-          await close();
+          await dialog.getByRole('button', { name: 'Close process viewer' }).press('Enter');
+          await dialog.waitFor({ state: 'hidden' });
           assert.deepEqual(errors, []);
           await page.close();
         });

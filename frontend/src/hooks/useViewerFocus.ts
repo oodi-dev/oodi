@@ -1,5 +1,17 @@
 import { useLayoutEffect, type MouseEvent, type RefObject } from 'react';
 
+/** The browser clicks the button for a physical key. A hint sends a viewer command instead. */
+export function activatesViewerButton(event: KeyboardEvent) {
+  return (
+    event.isTrusted &&
+    event.target instanceof HTMLButtonElement &&
+    (event.key === 'Enter' || event.key === ' ') &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey
+  );
+}
+
 /** Keep shortcuts working when a panel hides or replaces its focused child. */
 export function useViewerFocus(ref: RefObject<HTMLElement | null>, active: boolean, selectPane: () => void) {
   useLayoutEffect(() => {
