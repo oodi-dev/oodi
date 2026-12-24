@@ -598,6 +598,15 @@ impl Poll {
     }
 }
 
+/// What a step whose agent can't start needs of the user.
+fn cant_start(
+    failure: &crate::chat::transcript::StartFailure,
+    pane: Uuid,
+) -> (AttentionReason, Option<String>, Option<Uuid>) {
+    let message = format!("The agent couldn't start. {}", failure.message);
+    (AttentionReason::AgentError, Some(message), Some(pane))
+}
+
 fn watching(task: &Task) -> bool {
     task.current_step()
         .is_some_and(|step| step.launched && step.report.is_none())
@@ -811,7 +820,16 @@ resolved, or choose Clean up to discard the worktree's changes and stop programs
                 watch.since = Instant::now();
                 watch.settled_since = None;
             }
-            attend(state, task, None).await;
+            // An agent that can't start may need the user before the limit
+            // resets. Kept while it's tried again, until it starts.
+            let need = {
+                let mgr = state.read().await;
+                task.step_pane(step).and_then(|pane| {
+                    let failure = mgr.chats.state(pane)?.start_failure?;
+                    Some(cant_start(&failure, pane))
+                })
+            };
+            attend(state, task, need).await;
             return Ok(());
         }
         // Unless the user marked it done meanwhile.
@@ -973,8 +991,7 @@ its input with Ctrl+U in the pane, or submit it."
             ));
         }
         if let Some(failure) = unstarted.filter(|_| !task.steps[index].dismissed) {
-            let message = format!("The agent couldn't start. {}", failure.message);
-            return Some((AttentionReason::AgentError, Some(message), Some(pane)));
+            return Some(cant_start(&failure, pane));
         }
         let Some(status) = status else {
             if let Some(failure) = failure.filter(|_| !task.steps[index].dismissed) {
@@ -4875,6 +4892,51 @@ mod tests {
         assert!(seen.limit_wait.is_none() && seen.attention.is_none());
         assert_eq!(seen.steps[0].waits.len(), 1);
         assert_eq!(open_limit_waits(&seen.steps[0].waits), 0);
+
+        // An agent too old to resume needs the user, though the pause stays.
+        let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;
+        hit_the_limit(&state, pane, conn, 1, resets_at).await;
+        let failed = crate::chat::event::SeqEvent {
+            seq: 3,
+            at: 0,
+            event: crate::chat::event::ChatEvent::StartFailed {
+                message: "Too old.".into(),
+                unsent: None,
+                model: None,
+                effort: None,
+            },
+        };
+        show_chat(&state, pane, conn, vec![failed]).await;
+        state.read().await.chats.detach(pane, conn);
+        runner.step(&state, &task).await.unwrap();
+        let seen = get(&state, task.id).await;
+        let asks = |task: &Placed| {
+            let attention = task.attention.as_ref().unwrap();
+            assert_eq!(attention.reason, AttentionReason::AgentError);
+            let message = attention.message.as_deref();
+            assert_eq!(message, Some("The agent couldn't start. Too old."));
+            assert!(task.limit_wait.is_some());
+        };
+        asks(&seen);
+        // Still, while it's tried again, until it starts.
+        let conn = {
+            let mgr = state.read().await;
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let chat = mgr.chats.info(pane).unwrap();
+            mgr.chats.attach(pane, chat, true, tx).1
+        };
+        runner.step(&state, &seen).await.unwrap();
+        asks(&get(&state, task.id).await);
+        let started = crate::chat::event::SeqEvent {
+            seq: 4,
+            at: 0,
+            event: crate::chat::event::ChatEvent::TurnStarted,
+        };
+        show_chat(&state, pane, conn, vec![started]).await;
+        let seen = get(&state, task.id).await;
+        runner.step(&state, &seen).await.unwrap();
+        let seen = get(&state, task.id).await;
+        assert!(seen.limit_wait.is_none() && seen.attention.is_none());
 
         // With resuming off, the limit is the agent error it was.
         let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;

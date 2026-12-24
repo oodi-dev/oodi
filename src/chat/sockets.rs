@@ -13,7 +13,7 @@ use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
 use super::event::{AgentCli, HostCommand, HostMessage, HostSettings, ServerToHost};
-use super::store::{ChatServerMessage, Launch, PaneChat, Shown};
+use super::store::{ChatServerMessage, Expiry, Launch, PaneChat, Shown};
 use crate::ws::control::broadcast_state;
 use crate::ws::control::ServerMessage;
 use crate::ws::keepalive::{self, Keepalive};
@@ -202,6 +202,7 @@ async fn host_socket(
                                 broadcast_state(&mgr);
                             }
                         }
+                        Ok(HostMessage::Finish) => state.read().await.chats.accept(pane_id, conn),
                         Ok(HostMessage::Bye { tui }) => {
                             bye = Some(tui);
                             break;
@@ -897,14 +898,28 @@ pub async fn start(state: &AppState, pane_id: Uuid, launch: Launch) -> Result<()
     )
     .await
     {
-        state.read().await.chats.take_launch(pane_id);
+        state.read().await.chats.cancel_launch(pane_id, launched);
         return Err(error.to_string());
     }
     // A chat already over its terminal hides why its shell runs no host.
     let state = state.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(super::store::LAUNCH_TIMEOUT).await;
-        state.read().await.chats.launch_expired(pane_id, launched);
+        let mut deadline = launched + super::store::LAUNCH_TIMEOUT;
+        loop {
+            tokio::time::sleep_until(deadline.into()).await;
+            let mgr = state.read().await;
+            match mgr
+                .chats
+                .expire_launch(pane_id, launched, std::time::Instant::now())
+            {
+                Expiry::Pending(until) => deadline = until,
+                Expiry::Failed(message) => {
+                    set_start_failure(&mgr, pane_id, Some(message));
+                    return;
+                }
+                Expiry::Settled => return,
+            }
+        }
     });
     Ok(())
 }
@@ -1247,6 +1262,53 @@ pub(super) mod link_tests {
             mgr.find_pane(pane).unwrap().chat.is_none() && mgr.agent_status(pane).is_none()
         })
         .await;
+    }
+
+    #[tokio::test]
+    async fn waiting_for_a_prompt_says_the_agent_couldnt_start() {
+        let (state, _url, pane) = server().await;
+        let info = PaneChat {
+            id: Uuid::new_v4(),
+            agent: AgentCli::Claude,
+            session_id: None,
+            limit: None,
+        };
+        let (tx, mut commands) = mpsc::unbounded_channel();
+        let conn = {
+            let mut mgr = state.write().await;
+            let (_, conn, _) = mgr.chats.attach(pane, info.clone(), true, tx);
+            mgr.find_pane_mut(pane).unwrap().chat = Some(info);
+            let (_, shown) = mgr.chats.shown(pane).unwrap();
+            set_shown(&mut mgr, pane, shown);
+            conn
+        };
+        let sending = tokio::spawn({
+            let state = state.clone();
+            async move {
+                let wait = Duration::from_secs(10);
+                crate::automation::send_prompt(&state, pane, "hello", true, wait).await
+            }
+        });
+        // Its host takes the prompt while its agent starts, which then fails.
+        assert!(matches!(
+            commands.recv().await,
+            Some(ServerToHost::Command { .. })
+        ));
+        {
+            let mut mgr = state.write().await;
+            let shown = mgr.chats.set_waiting(pane, conn, true).unwrap();
+            set_shown(&mut mgr, pane, shown);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let failed = ChatEvent::StartFailed {
+            message: "Claude Code 2.1.200 is too old.".into(),
+            unsent: Some("hello".into()),
+            model: None,
+            effort: None,
+        };
+        host_events(&state, pane, conn, vec![at(1, failed)]).await;
+        let error = sending.await.unwrap().err().unwrap().to_string();
+        assert!(error.contains("2.1.200 is too old"), "{error}");
     }
 
     #[tokio::test]

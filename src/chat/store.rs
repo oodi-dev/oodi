@@ -581,6 +581,33 @@ pub struct Changes {
     pub start_failure: Option<Option<String>>,
 }
 
+/// A launch until its host has linked.
+struct Launching {
+    launch: Launch,
+    /// Tells it from later ones.
+    id: Instant,
+    /// The host has `LAUNCH_TIMEOUT` from here: the start, then its fetch.
+    since: Instant,
+    fetched: bool,
+}
+
+impl Launching {
+    fn deadline(&self) -> Instant {
+        self.since + LAUNCH_TIMEOUT
+    }
+}
+
+/// What became of a launch by its deadline.
+#[derive(Debug, PartialEq)]
+pub enum Expiry {
+    /// It has until then.
+    Pending(Instant),
+    /// It linked, another took its place, or the pane's terminal shows why.
+    Settled,
+    /// Its chat now says so, with this message.
+    Failed(String),
+}
+
 /// A launch waiting for its `oodi agent-host` to ask for it.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Launch {
@@ -608,7 +635,7 @@ pub fn chat_file(dir: &Path, id: Uuid) -> PathBuf {
 #[derive(Default)]
 pub struct Chats {
     chats: Mutex<HashMap<Uuid, Chat>>,
-    launches: Mutex<HashMap<Uuid, (Instant, Launch)>>,
+    launches: Mutex<HashMap<Uuid, Launching>>,
     dir: Mutex<Option<PathBuf>>,
     next_conn: AtomicU64,
     /// `[chat] resume-after-limit` is off.
@@ -1016,6 +1043,13 @@ impl Chats {
         tx: mpsc::UnboundedSender<ServerToHost>,
     ) -> (u64, u64, Option<Uuid>) {
         let conn = self.next_conn.fetch_add(1, Ordering::Relaxed) + 1;
+        {
+            let mut launches = self.launches.lock().unwrap();
+            let linked = |a: &Launching| a.fetched && a.launch.chat.is_none_or(|id| id == info.id);
+            if launches.get(&pane).is_some_and(linked) {
+                launches.remove(&pane);
+            }
+        }
         let mut chats = self.chats.lock().unwrap();
         let mut replaced = None;
         if chats.get(&pane).is_some_and(|chat| chat.info.id != info.id) {
@@ -1259,28 +1293,38 @@ impl Chats {
         )
     }
 
-    /// The pane never ran the host `launch` waited for: gives the launch up
-    /// and says so in its chat, if the pane still shows it. Returns whether
-    /// it did.
-    pub fn launch_expired(&self, pane: Uuid, started: Instant) -> bool {
-        let launch = {
+    /// Gives up launch `id` if no host linked for it in time, and says so in
+    /// its chat, if the pane still shows it.
+    pub fn expire_launch(&self, pane: Uuid, id: Instant, now: Instant) -> Expiry {
+        let Launching {
+            launch, fetched, ..
+        } = {
             let mut launches = self.launches.lock().unwrap();
-            if launches.get(&pane).is_none_or(|(at, _)| *at != started) {
-                return false;
+            match launches.get(&pane) {
+                Some(attempt) if attempt.id == id => {
+                    if now < attempt.deadline() {
+                        return Expiry::Pending(attempt.deadline());
+                    }
+                }
+                _ => return Expiry::Settled,
             }
-            launches.remove(&pane).expect("checked").1
+            launches.remove(&pane).expect("checked")
         };
         let mut chats = self.chats.lock().unwrap();
         let Some(chat) = chats
             .get_mut(&pane)
             .filter(|chat| chat.host.is_none() && launch.chat == Some(chat.info.id))
         else {
-            return false;
+            return Expiry::Settled;
         };
+        let what = if fetched {
+            "The agent's host didn't connect in time."
+        } else {
+            "The pane's shell didn't start the agent in time."
+        };
+        let message = format!("{what} Show the terminal to see why, then try again.");
         let event = chat.transcript.prepare(ChatEvent::StartFailed {
-            message: "The pane's shell didn't start the agent in time. Show the terminal to see \
-why, then try again."
-                .into(),
+            message: message.clone(),
             unsent: launch.prompt,
             model: launch.model,
             effort: launch.effort,
@@ -1294,7 +1338,18 @@ why, then try again."
         chat.send_viewers(&ChatServerMessage::Events {
             events: vec![event],
         });
-        true
+        Expiry::Failed(message)
+    }
+
+    /// Tells the host the last event held, after the commands sent before.
+    pub fn accept(&self, pane: Uuid, conn: u64) {
+        let chats = self.chats.lock().unwrap();
+        let Some(chat) = chats.get(&pane) else { return };
+        if let Some(host) = chat.host.as_ref().filter(|host| host.conn == conn) {
+            let _ = host.tx.send(ServerToHost::Accepted {
+                last_seq: chat.transcript.last_seq(),
+            });
+        }
     }
 
     /// Forwards the first answer. A failed send leaves the request pending.
@@ -1508,23 +1563,45 @@ why, then try again."
         }
     }
 
-    /// Keeps `launch` for the pane's host, returning when, unless one waits.
+    /// Keeps `launch` until its host links, returning its id, unless another
+    /// is under way.
     pub fn set_launch(&self, pane: Uuid, launch: Launch) -> Option<Instant> {
         let mut launches = self.launches.lock().unwrap();
         if launches
             .get(&pane)
-            .is_some_and(|(when, _)| when.elapsed() < LAUNCH_TIMEOUT)
+            .is_some_and(|attempt| Instant::now() < attempt.deadline())
         {
             return None;
         }
         let now = Instant::now();
-        launches.insert(pane, (now, launch));
+        let attempt = Launching {
+            launch,
+            id: now,
+            since: now,
+            fetched: false,
+        };
+        launches.insert(pane, attempt);
         Some(now)
     }
 
+    /// Gives the pane's launch to its host, once. It's kept until that links.
     pub fn take_launch(&self, pane: Uuid) -> Option<Launch> {
-        let (when, launch) = self.launches.lock().unwrap().remove(&pane)?;
-        (when.elapsed() < LAUNCH_TIMEOUT).then_some(launch)
+        let mut launches = self.launches.lock().unwrap();
+        let now = Instant::now();
+        let attempt = launches
+            .get_mut(&pane)
+            .filter(|attempt| !attempt.fetched && now < attempt.deadline())?;
+        attempt.fetched = true;
+        attempt.since = now;
+        Some(attempt.launch.clone())
+    }
+
+    /// Launch `id` never reached the pane's shell.
+    pub fn cancel_launch(&self, pane: Uuid, id: Instant) {
+        let mut launches = self.launches.lock().unwrap();
+        if launches.get(&pane).is_some_and(|attempt| attempt.id == id) {
+            launches.remove(&pane);
+        }
     }
 
     /// What to write since the last save.
@@ -2639,13 +2716,51 @@ mod tests {
         };
         let started = chats.set_launch(pane, launch.clone()).unwrap();
         assert!(chats.set_launch(pane, launch.clone()).is_none());
-        assert!(chats.launch_expired(pane, started));
+        let expire = |id, after| chats.expire_launch(pane, id, Instant::now() + after);
+        assert!(matches!(
+            expire(started, Duration::ZERO),
+            Expiry::Pending(_)
+        ));
+        assert!(matches!(expire(started, LAUNCH_TIMEOUT), Expiry::Failed(_)));
         let failure = chats.start_failure(pane).unwrap();
         assert_eq!((failure.seq, failure.unsent.as_deref()), (3, Some("hello")));
         assert!(chats.paused(pane));
-        // One a host took isn't.
-        let started = chats.set_launch(pane, launch).unwrap();
-        chats.take_launch(pane).unwrap();
-        assert!(!chats.launch_expired(pane, started));
+
+        // So is one a host fetched, once, and never linked for.
+        let started = chats.set_launch(pane, launch.clone()).unwrap();
+        assert_eq!(chats.take_launch(pane), Some(launch.clone()));
+        assert_eq!(chats.take_launch(pane), None);
+        assert!(chats.set_launch(pane, launch.clone()).is_none());
+        assert!(
+            matches!(expire(started, LAUNCH_TIMEOUT * 2), Expiry::Failed(m) if m.contains("connect"))
+        );
+        let failure = chats.start_failure(pane).unwrap();
+        assert_eq!((failure.seq, failure.unsent.as_deref()), (4, Some("hello")));
+        // Linking late, it goes on from there, and its prompt is sent once.
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (last, conn, _) = chats.attach(pane, chats.info(pane).unwrap(), true, tx);
+        assert_eq!(last, 4);
+        let sent = ChatEvent::UserMessage {
+            text: "hello".into(),
+            images: 0,
+            queued: false,
+            now: false,
+            automated: true,
+        };
+        chats.host_events(pane, conn, vec![at(5, sent)]).unwrap();
+        assert_eq!(chats.state(pane).unwrap().start_failure, None);
+        chats.detach(pane, conn);
+
+        // A retry's own time counts, not the last one's.
+        let first = chats.set_launch(pane, launch.clone()).unwrap();
+        chats.launches.lock().unwrap().get_mut(&pane).unwrap().since -= LAUNCH_TIMEOUT;
+        let second = chats.set_launch(pane, launch).unwrap();
+        assert_eq!(expire(first, LAUNCH_TIMEOUT * 2), Expiry::Settled);
+        assert!(chats.take_launch(pane).is_some());
+        // One whose host links isn't given up.
+        let (tx, _rx) = mpsc::unbounded_channel();
+        chats.attach(pane, chats.info(pane).unwrap(), true, tx);
+        assert_eq!(expire(second, LAUNCH_TIMEOUT * 2), Expiry::Settled);
+        assert_eq!(chats.start_failure(pane), None);
     }
 }

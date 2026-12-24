@@ -13,13 +13,32 @@ const HIDDEN: &str = "[hidden]";
 static ESCAPES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])").unwrap()
 });
-/// `Bearer x`, `api_key=x`, `"token": "x"`: the name stays.
-static NAMED: LazyLock<Regex> = LazyLock::new(|| {
+/// A line that may hold a credential: only words known to be harmless stay.
+static CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?i)((?:\bauthorization|\bcookie)["']?\s*[:=]\s*|\b(?:bearer|basic)\s+|[\w-]*(?:key|token|secret|passw(?:or)?d|credentials?)["']?\s*[:=]\s*["']?)(\S.*)"#,
+        r"(?i)api[_-]?key|keys?(?:[^a-z]|$)|token|secret|passw|passphrase|passcode|pwd|credential|cookie|bearer|authorization|\bbasic\s|\bauth\b",
     )
     .unwrap()
 });
+static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"[^\s"'`=:,;()\[\]{}<>|]+"#).unwrap());
+/// What names a credential: `api_key`, `--auth-token`, `GH_TOKEN`.
+static NAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?i:(?:(?:x|api|access|refresh|client|auth|oauth|id|session|private|public|secret|bearer)[_-]?)*(?:key|token|secret|password|passwd|passphrase|credential|cookie|authorization|auth)s?)$|^--?[a-z-]*(?:key|token|secret|password|passphrase|credential|cookie|auth)s?$|^[A-Z][A-Z0-9]*_(?:[A-Z0-9]+_)*(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS?)$",
+    )
+    .unwrap()
+});
+const HARMLESS: &str = " a access account again agent an and api are argument as at authentication bad be \
+bearer by can cannot check claude code codex config copilot could denied empty end \
+environment error errors exit exited expected expired failed failure fatal file flag for found from \
+get given grok has have hidden http https in incorrect input invalid is it json line log \
+logged login /login logout missing must need needs new no not of old on opencode open option or \
+output parameter parsing permission please position provide provided read refused rejected request \
+required response run set settings sign signed status start started session opened model changed permissions thread syntaxerror the this to try typeerror unable \
+unauthorized unexpected unknown unset unsupported update use used valid value variable warning was \
+while with wrong you your 401 403 404 429 500 couldn didn doesn isn wasn t ";
+static REPEATED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\[hidden\](?:[\s"'=:,;]*\[hidden\])+"#).unwrap());
 static USERINFO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"://[^/\s@]+@").unwrap());
 static KNOWN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\b(?:sk|pk|rk|gh[a-z]|github_pat|glpat|xox[a-z]|xai|AKIA|AIza)[-_A-Za-z0-9]{8,}")
@@ -38,26 +57,27 @@ impl Tail {
     pub fn from_env() -> Self {
         let secrets = std::env::vars_os()
             .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
-            .filter(|(name, value)| secret_name(name) && value.len() >= 6)
-            .map(|(_, value)| value)
-            .collect();
-        Self {
-            lines: VecDeque::new(),
-            secrets,
-        }
+            .filter(|(name, value)| secret_name(name) && value.len() >= 4)
+            .map(|(_, value)| value);
+        let mut tail = Self::default();
+        secrets.for_each(|secret| tail.hide(&secret));
+        tail
     }
 
-    pub fn push(&mut self, line: &str) {
-        let line = ESCAPES.replace_all(line, "");
-        let line: String = line
-            .chars()
-            .map(|c| if c == '\t' { ' ' } else { c })
-            .filter(|c| !c.is_control() && !bidi(*c))
-            .collect();
-        let mut line = self.redact(line.trim_end());
-        if line.trim().is_empty() {
-            return;
-        }
+    /// Leaves `secret` out of later lines.
+    pub fn hide(&mut self, secret: &str) {
+        // Such as a private key's.
+        let lines = secret.lines().filter(|line| line.len() >= 4);
+        self.secrets.extend(lines.map(str::to_owned));
+        // One may contain another.
+        self.secrets
+            .sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+    }
+
+    /// Keeps `line`, returning what may be shown of it, if anything.
+    pub fn push(&mut self, line: &str) -> Option<String> {
+        let shown = self.clean(line)?;
+        let mut line = shown.clone();
         if let Some((end, _)) = line.char_indices().nth(MAX_LINE) {
             line.truncate(end);
             line.push('…');
@@ -66,6 +86,29 @@ impl Tail {
             self.lines.pop_front();
         }
         self.lines.push_back(line);
+        Some(shown)
+    }
+
+    /// `text`'s end, as this keeps it.
+    pub fn end_of(&self, text: &str) -> Option<String> {
+        let mut tail = Self {
+            lines: VecDeque::new(),
+            secrets: self.secrets.clone(),
+        };
+        for line in text.lines() {
+            tail.push(line);
+        }
+        tail.text()
+    }
+
+    fn clean(&self, line: &str) -> Option<String> {
+        let line = ESCAPES.replace_all(line, "");
+        let line: String = line
+            .chars()
+            .map(|c| if c == '\t' { ' ' } else { c })
+            .filter(|c| !c.is_control() && !bidi(*c))
+            .collect();
+        Some(self.redact(line.trim_end())).filter(|line| !line.trim().is_empty())
     }
 
     pub fn text(&self) -> Option<String> {
@@ -83,8 +126,21 @@ impl Tail {
         for secret in &self.secrets {
             line = line.replace(secret, HIDDEN);
         }
-        let line = NAMED.replace_all(&line, |found: &Captures| format!("{}{HIDDEN}", &found[1]));
-        let line = USERINFO.replace_all(&line, format!("://{HIDDEN}@"));
+        let mut line = USERINFO
+            .replace_all(&line, format!("://{HIDDEN}@"))
+            .into_owned();
+        if CREDENTIAL.is_match(&line) {
+            line = WORD
+                .replace_all(&line, |found: &Captures| {
+                    if harmless(&found[0]) {
+                        found[0].to_owned()
+                    } else {
+                        HIDDEN.to_owned()
+                    }
+                })
+                .into_owned();
+            line = REPEATED.replace_all(&line, HIDDEN).into_owned();
+        }
         let line = KNOWN.replace_all(&line, HIDDEN);
         OPAQUE
             .replace_all(&line, |found: &Captures| {
@@ -103,11 +159,12 @@ impl Tail {
     }
 }
 
-/// `text`'s end, as `Tail` keeps it.
-pub fn end_of(text: &str) -> Option<String> {
-    let mut tail = Tail::from_env();
-    text.lines().for_each(|line| tail.push(line));
-    tail.text()
+/// Whether `word` can't be the credential its line is about.
+fn harmless(word: &str) -> bool {
+    let word = word.trim_end_matches(['.', '!', '?', '…']);
+    !word.contains(char::is_alphanumeric)
+        || NAME.is_match(word)
+        || HARMLESS.contains(&format!(" {} ", word.to_lowercase()))
 }
 
 fn secret_name(name: &str) -> bool {
@@ -150,10 +207,9 @@ mod tests {
 
     #[test]
     fn hides_credentials() {
-        let mut tail = Tail {
-            secrets: vec!["hunter2!".into()],
-            ..Tail::default()
-        };
+        let mut tail = Tail::default();
+        tail.hide("hunter2!");
+        tail.hide("ab1!");
         let cases = [
             ("login as hunter2! failed", "login as [hidden] failed"),
             ("Invalid API key: sk-ant-abc", "Invalid API key: [hidden]"),
@@ -161,8 +217,30 @@ mod tests {
                 "bad key sk-ant-api03-xyz987 given",
                 "bad key [hidden] given",
             ),
-            ("Authorization: Bearer abc", "Authorization: [hidden]"),
-            (r#"{"access_token":"abc"}"#, r#"{"access_token":"[hidden]"#),
+            (
+                "Authorization: Bearer abc",
+                "Authorization: Bearer [hidden]",
+            ),
+            (
+                r#"{"access_token":"abc"}"#,
+                r#"{"access_token":"[hidden]"}"#,
+            ),
+            (
+                "error: --api-key demo-value is invalid",
+                "error: --api-key [hidden] is invalid",
+            ),
+            ("--password demo-value", "--password [hidden]"),
+            (
+                "demo-value is not a valid token.",
+                "[hidden] is not a valid token.",
+            ),
+            ("token: demo thing", "token: [hidden]"),
+            ("Invalid API key", "Invalid API key"),
+            (
+                "Codex couldn't read token x1",
+                "Codex couldn't read token [hidden]",
+            ),
+            ("sent ab1! twice", "sent [hidden] twice"),
             ("ANTHROPIC_API_KEY=abc", "ANTHROPIC_API_KEY=[hidden]"),
             ("get https://me:pw@host/x", "get https://[hidden]@host/x"),
             ("got 9f8e7d6c5b4a39281706f5e4d3c2b1a0", "got [hidden]"),
@@ -177,7 +255,7 @@ mod tests {
         ];
         for (line, shown) in cases {
             tail.lines.clear();
-            tail.push(line);
+            assert_eq!(tail.push(line).as_deref(), Some(shown));
             assert_eq!(tail.text().as_deref(), Some(shown));
         }
         assert!(secret_name("GH_TOKEN") && secret_name("OPENAI_API_KEY"));

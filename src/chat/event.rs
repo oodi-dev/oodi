@@ -562,6 +562,8 @@ pub enum HostMessage {
     Events {
         events: Vec<SeqEvent>,
     },
+    /// No event follows: asks for `Accepted`.
+    Finish,
     /// The agent ended; the host exits.
     Bye {
         #[serde(default)]
@@ -587,6 +589,9 @@ pub enum ServerToHost {
         #[serde(default)]
         automated: bool,
     },
+    /// The last event the server holds. Every command sent before a failed
+    /// start reached it comes first, as none follows.
+    Accepted { last_seq: u64 },
     /// The number of the task step the pane's agent runs now, if any.
     TaskStep { step: Option<usize> },
 }

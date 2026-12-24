@@ -1995,6 +1995,22 @@ try {
   await page.keyboard.press('Control+d');
   await paneOf(old).waitFor({ state: 'detached', timeout: 20_000 });
 
+  // An agent that runs, but refuses the session, keeps the message too.
+  const refuses = join(agents, 'refuse-thread');
+  writeFileSync(refuses, '');
+  const refused = await createChat(page, { pane_id: first, agent: 'codex', prompt: 'hello refused' });
+  const refusal = surface(page, refused).locator('[data-chat-start-failure]');
+  await refusal.getByText("Codex couldn't start the thread: not signed in").waitFor({ timeout: 20_000 });
+  await refusal.getByText('Not sent yet: hello refused').waitFor();
+  rmSync(refuses);
+  await surface(page, refused).getByRole('button', { name: 'Try again', exact: true }).click();
+  await shows(page, refused, 'You said: hello refused');
+  await waitState(page, refused, 'done');
+  assert.equal(await refusal.count(), 0);
+  assert.equal(chatLog('codex').filter((entry) => entry.prompt === 'hello refused').length, 1);
+  assert((await page.request.delete(`${url}/api/panes/${refused}`)).ok());
+  await paneOf(refused).waitFor({ state: 'detached', timeout: 20_000 });
+
   section('Antigravity, Grok and OpenCode');
   // Antigravity CLI over ACP, ending the chat.
   const agy = await createChat(page, { pane_id: first, agent: 'agy', prompt: 'hello agy' });

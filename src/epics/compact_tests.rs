@@ -703,7 +703,13 @@ async fn a_restart_resumes_the_agent_once_then_shows_what_it_did() {
     Runner::default().pass(&state).await;
     let c = phase(&state, id).await.unwrap();
     let pane = c.pane.unwrap();
-    state.read().await.chats.take_launch(pane);
+    let launch = state.read().await.chats.take_launch(pane).unwrap();
+    state.write().await.find_pane_mut(pane).unwrap().chat = Some(crate::chat::store::PaneChat {
+        id: launch.chat.unwrap(),
+        agent: launch.agent,
+        session_id: None,
+        limit: None,
+    });
     // Its chat had a session, then oodi restarted: no host, no program.
     let conn = turn(&state, pane, Some("session-1"), TurnEnd::Interrupted).await;
     {

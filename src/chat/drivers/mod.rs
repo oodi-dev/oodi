@@ -125,12 +125,39 @@ impl Out {
     }
 }
 
+/// Whether the agent takes prompts yet.
+#[derive(Debug, PartialEq)]
+pub enum Startup {
+    Starting,
+    Ready,
+    Failed(StartError),
+}
+
+/// Why the agent's session didn't open.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StartError {
+    pub message: String,
+    /// It refused the model asked for, so a retry uses its default.
+    pub model: bool,
+}
+
+impl From<String> for StartError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            model: false,
+        }
+    }
+}
+
 pub trait Driver: Send {
     /// The agent's arguments after its program.
     fn args(&self) -> Vec<String>;
     /// What to write once the agent runs.
     fn start(&mut self, out: &mut Out);
     fn receive(&mut self, message: Value, out: &mut Out);
+    /// Until this is ready, the host keeps prompts back.
+    fn startup(&self) -> Startup;
     fn host_command(
         &mut self,
         command: HostCommand,
@@ -283,14 +310,6 @@ pub(crate) fn kind_from(name: &str) -> ToolKind {
         "fetch" => ToolKind::Fetch,
         _ => ToolKind::Other,
     }
-}
-
-/// A prompt refused because the agent's session never opened.
-pub fn refused(error: &str) -> String {
-    format!(
-        "{}. End the chat and start a new one.",
-        error.trim_end_matches('.')
-    )
 }
 
 #[cfg(test)]

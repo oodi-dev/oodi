@@ -110,23 +110,28 @@ the host's agent is outside the pane's foreground group. The fake agents
 
 Once the host has linked, everything that keeps the agent from starting ends
 in `Host::start_failed`: the CLI isn't found, is too old or doesn't say its
-version, its setup or spawn fails, or it exits before it answers. An exit
-within `EARLY_EXIT` with no turn run or running counts too. It sends one saved
+version, its setup or spawn fails, it exits or refuses before its session is
+open, or that takes longer than `STARTUP_TIMEOUT`. An exit within
+`EARLY_EXIT` with no turn run or running counts too. It sends one saved
 `ChatEvent::StartFailed` and prints it. Add new startup steps to `spawn` in
 `host.rs` so their errors take this path. `min_version` is the only source of
-the minimums, for Health as well (`needs_newer`).
+the minimums, for Health as well (`needs_newer`). The version check and the
+agent use the same absolute path, as `PATH` can be relative to the pane.
 
 The event isn't a turn's end. `ChatState.start_failure` keeps it and
 `last_turn` stays, as it drives the usage-limit pause. The task runner, epic
 compaction and workspaces read `Chats::start_failure`. Any later event except
 `TurnEnded` and `Background`, which a new host can send for the old one's
 work, clears it. It doesn't show while a host is `retrying`. A paused chat
-whose agent can't start keeps its pause and tries again after `backoff`.
+whose agent can't start keeps its pause and tries again after `backoff`. Its
+task asks for attention meanwhile, until the agent starts.
 
-The host holds commands until the agent's first line (at most
-`READY_TIMEOUT`), and the driver's first events with them, so a failed start
-leaves no user message and no session ID. Prompts still held go into the
-event as `unsent`, with the model and effort asked for. **Try again** is
+Each driver's `startup` says when its session takes prompts, or why none
+opened: Claude answered `initialize`, Codex opened the thread, or an ACP agent
+opened the session and took the model. Until then the host holds commands and
+the driver's events, except the agent's own requests and their answers. So a
+failed start leaves no user message and no session ID. Held prompts go into
+the event as `unsent`, with the model and effort asked for. **Try again** is
 `resume`, which puts them in the new `Launch`. So a message is recorded and
 sent once, by the start that works. The resume prompt of a paused chat is
 left out, as the resumer sends it again. Image data isn't kept.
@@ -135,19 +140,24 @@ Meanwhile the host says so (`waiting` in its hello, then
 `HostMessage::Waiting`), and the chat shows as working. Otherwise a task
 would take an agent that starts slowly for one that stopped.
 
-Before exiting, the host sends `LinkOut::Finish`: the link closes its socket
-and waits for the server to close it too, which it does after taking every
-event. If the link is down, it finishes after the next welcome's replay.
-`FINISH_TIMEOUT` bounds this.
+Before exiting, the host sends `Finish` until the server answers `Accepted`
+with the last sequence number it holds, reconnecting and replaying within
+`FINISH_TIMEOUT`. A closed socket confirms nothing. The answer goes through
+the same queue as commands, and the server refuses prompts once it knows of
+the failure. So a prompt sent just before arrives first, and the host sends
+the failure again with that prompt added.
 
 `stderr.rs` keeps the last lines of stderr for these messages, and for a
 first turn cut short. Events are saved and sent to browsers, so it strips
-control characters and hides values that look like credentials or match a
-secret in the host's environment. Never add OpenCode's `debug config` output.
+control characters and hides secrets of the host's environment and values
+that look like credentials. In a line that mentions a credential, only words
+in a short list stay. The pane's terminal gets the same text. Never add
+OpenCode's `debug config` output.
 
 A failure before the host links prints in the terminal, which a new chat
-doesn't cover yet. A resumed chat does, so if no host takes its launch within
-`LAUNCH_TIMEOUT`, the server records the failure itself (`launch_expired`).
+doesn't cover yet. A resumed chat does, so the server keeps its launch until
+the host links. `expire_launch` records the failure itself if the host doesn't
+fetch the launch, or doesn't link after that, within `LAUNCH_TIMEOUT` each.
 
 ## Pane identity
 
