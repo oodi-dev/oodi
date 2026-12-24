@@ -5,6 +5,9 @@ export default function LoadingTexts() {
   return (
     <>
       <LoadingText>Reconnecting…</LoadingText>
+      <LoadingText truncate className="w-20">
+        Reconnecting…
+      </LoadingText>
       <LoadingText size="md">Collecting host information…</LoadingText>
       <div>
         <LoadingText compact>Reconnecting, on a narrow rail</LoadingText>

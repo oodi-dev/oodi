@@ -66,6 +66,54 @@ async function showSettings(chat: Locator) {
   if (await toggle.isVisible()) await toggle.click();
 }
 
+const showChat = (page: Page, pane: string, shown: boolean) =>
+  page.evaluate(async ({ pane, shown }) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.getState().toggleChat(pane, shown);
+  }, { pane, shown });
+
+async function checkHiddenMenus(page: Page, pane: string) {
+  const chat = surface(page, pane);
+  const header = chat.locator('[data-chat-header]');
+  const actions = header.getByRole('button', { name: 'Chat actions' });
+  const close = page.getByRole('menuitem', { name: 'End the chat and close the pane' });
+
+  await actions.click();
+  await close.waitFor();
+  await showChat(page, pane, false);
+  await chat.waitFor({ state: 'hidden' });
+  await close.waitFor({ state: 'detached' });
+  await showChat(page, pane, true);
+  await actions.waitFor();
+  assert.equal(await close.count(), 0);
+
+  const { session_id, index } = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const session = useStore.getState().allSessions[0];
+    return { session_id: session.id as string, index: session.active_window as number };
+  });
+  assert.notEqual(index, 0);
+  await actions.click();
+  await close.waitFor();
+  await command(page, { type: 'switch_window', session_id, index: 0 });
+  await chat.waitFor({ state: 'hidden' });
+  await close.waitFor({ state: 'detached' });
+  await command(page, { type: 'switch_window', session_id, index });
+  await actions.waitFor();
+  assert.equal(await close.count(), 0);
+
+  const model = header.getByRole('button', { name: 'fake-gpt', exact: true });
+  await model.click();
+  const menu = page.getByRole('menu', { name: 'Model' });
+  await menu.getByRole('menuitemradio', { checked: true }).waitFor();
+  await atChatSize(chat, 300, 600, async () => {
+    await model.waitFor({ state: 'hidden' });
+    await menu.waitFor({ state: 'detached' });
+  });
+  await model.waitFor();
+  assert.equal(await menu.count(), 0);
+}
+
 async function checkSplitHeader(page: Page, pane: string, draft: string) {
   const chat = surface(page, pane);
   const header = chat.locator('[data-chat-header]');
@@ -149,9 +197,9 @@ async function checkSplitHeader(page: Page, pane: string, draft: string) {
     }
     assert.deepEqual(visited, [...actions].reverse().concat('Auto', 'high effort'), `Shift+Tab at ${width}px`);
     await page.keyboard.press('Enter');
-    const high = page.getByRole('menuitem', { name: 'high', exact: true });
+    const high = page.getByRole('menuitemradio', { name: 'high', checked: true, exact: true });
     await high.waitFor();
-    await page.getByRole('menuitem').and(page.locator(':focus')).waitFor();
+    await page.getByRole('menuitemradio').and(page.locator(':focus')).waitFor();
     await page.keyboard.press('Escape');
     await high.waitFor({ state: 'hidden' });
     await button('high effort').and(page.locator(':focus')).waitFor();
@@ -272,7 +320,8 @@ async function checkRequestFits(chat: Locator) {
 async function checkChatEviction(source: Page, pane: string) {
   const page = await source.context().newPage();
   await page.setViewportSize({ width: 1200, height: 800 });
-  let socket: WebSocketRoute;
+  let socket!: WebSocketRoute;
+  const snapshot = Promise.withResolvers<void>();
   let seq = 0;
   const message = (
     text: string,
@@ -282,7 +331,8 @@ async function checkChatEviction(source: Page, pane: string) {
   const send = (event: SeqEvent) => socket.send(JSON.stringify({ type: 'events', events: [event] }));
   await page.routeWebSocket(`**/ws/chat/${pane}*`, (ws) => {
     socket = ws;
-    ws.connectToServer().onMessage((data) => {
+    ws.connectToServer().onMessage(async (data) => {
+      await snapshot.promise;
       const reply: ChatServerMessage = JSON.parse(String(data));
       if (reply.type === 'snapshot' && reply.chat) {
         reply.chat.events = Array.from({ length: 400 }, (_, i) =>
@@ -306,6 +356,13 @@ async function checkChatEviction(source: Page, pane: string) {
     );
     await button.waitFor({ state: 'hidden' });
   };
+  const header = chat.locator('[data-chat-header]');
+  const visibleSpinners = chat.locator('[data-spinner]:visible');
+  await scroller.getByText('Loading…', { exact: true }).waitFor();
+  await header.getByText('Reconnecting…', { exact: true }).waitFor();
+  assert.equal(await visibleSpinners.count(), 1, 'only the transcript shows a spinner during initial load');
+  assert.equal(await scroller.locator('[data-spinner]:visible').count(), 1);
+  snapshot.resolve();
   await shows(page, pane, 'History 399');
   await following();
   const append = async (type: 'assistant_delta' | 'assistant_message' = 'assistant_message') => {
@@ -407,6 +464,20 @@ async function checkChatEviction(source: Page, pane: string) {
   assert(await scroller.evaluate((el) => !el.hasAttribute('data-chat-following')));
   await button.click();
   await following();
+
+  // After the first snapshot, a lost connection leaves only the header spinner.
+  await page.routeWebSocket(`**/ws/chat/${pane}*`, () => {});
+  await socket.close();
+  await atChatSize(chat, 243, 600, async () => {
+    const reconnecting = header.getByText('Reconnecting…', { exact: true });
+    await reconnecting.waitFor();
+    await settled(page);
+    assert.equal(await visibleSpinners.count(), 1);
+    assert(await header.locator('[data-spinner]').isVisible());
+    assert(await reconnecting.evaluate((el) =>
+      el.clientWidth < el.scrollWidth && getComputedStyle(el).textOverflow === 'ellipsis',
+    ), 'the narrow header truncates the connection state');
+  });
   await page.close();
 }
 
@@ -921,7 +992,7 @@ try {
 
   // Its effort is in the header, with the efforts its model takes.
   await surface(page, claude).getByRole('button', { name: 'max effort', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'low', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'low', checked: false, exact: true }).click();
   await surface(page, claude).getByRole('button', { name: 'low effort', exact: true }).waitFor();
   assert(
     chatLog('claude').some(
@@ -1244,12 +1315,7 @@ try {
   await layoutChat.getByRole('button', { name: /^(Scroll to bottom|New messages)$/ }).waitFor();
   await inspect.press('Enter');
   await details.waitFor();
-  const showChat = (shown: boolean) =>
-    page.evaluate(async ({ pane, shown }) => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      useStore.getState().toggleChat(pane, shown);
-    }, { pane: claude, shown });
-  await showChat(false);
+  await showChat(page, claude, false);
   // Role queries omit a modal under an inert chat even when it still blocks the terminal.
   await page.locator('dialog:modal').waitFor({ state: 'detached' });
   await settled(page);
@@ -1258,7 +1324,7 @@ try {
       .getByRole('button', { name: /^(Scroll to bottom|New messages)$/, includeHidden: true })
       .isVisible()),
   );
-  await showChat(true);
+  await showChat(page, claude, true);
   await inspect.waitFor();
   await composer(page, claude).and(page.locator(':focus')).waitFor();
   await checkCompactChat();
@@ -1361,7 +1427,7 @@ try {
   }
   // There the effort is still picked from the header.
   await surface(page, claude).getByRole('button', { name: 'low effort', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'max', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'max', checked: false, exact: true }).click();
   await until('max effort from a narrow header', () =>
     chatLog('claude').some(
       (e) => (e.control as { settings?: { effortLevel?: string } } | undefined)?.settings?.effortLevel === 'max',
@@ -1815,7 +1881,8 @@ try {
   const codexMode = (name: string) => surface(page, codex).getByRole('button', { name, exact: true });
   await showSettings(surface(page, codex));
   await codexMode('Auto').click();
-  await page.getByRole('menuitem', { name: 'Ask', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Auto', checked: true, exact: true }).waitFor();
+  await page.getByRole('menuitemradio', { name: 'Ask', checked: false, exact: true }).click();
   await say(page, codex, 'hello codex');
   await codexMode('Ask').waitFor();
   const switched = chatLog('codex').findLast((e) => e.mode)?.mode as Record<string, unknown>;
@@ -2126,7 +2193,7 @@ try {
   await showSettings(ocChat);
   await ocChat.getByRole('button', { name: 'high effort', exact: true }).waitFor();
   await ocChat.getByRole('button', { name: 'local/other', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'local/test', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'local/test', checked: false, exact: true }).click();
   await ocChat.getByRole('button', { name: 'local/test', exact: true }).waitFor();
   await ocChat.getByRole('button', { name: 'Chat actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Continue in the TUI', exact: true }).click();
@@ -2152,7 +2219,7 @@ try {
   await showSettings(surface(page, copilot));
   await surface(page, copilot).getByRole('button', { name: 'high effort', exact: true }).waitFor();
   await surface(page, copilot).getByRole('button', { name: 'Copilot Fast', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Copilot Standard', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Copilot Standard', checked: false, exact: true }).click();
   await surface(page, copilot).getByRole('button', { name: 'Copilot Standard', exact: true }).waitFor();
   await surface(page, copilot).getByRole('button', { name: 'Chat actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Continue in the TUI', exact: true }).click();
@@ -2287,6 +2354,8 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   await signIn(page);
   const codex = await checkRequestFocus(page);
+  section('hidden headers close their portaled menus');
+  await checkHiddenMenus(page, codex);
   section('one pane on a narrow screen with the map');
   // With a fine pointer, narrow screens dock the map beside the composer.
   await page.setViewportSize({ width: 375, height: 660 });
@@ -2404,6 +2473,19 @@ try {
   await keys.tap();
   await page.getByRole('button', { name: 'Esc', exact: true }).waitFor();
   const phoneChat = surface(page, pane_id);
+  await input.fill('four choices');
+  await page.keyboard.press('Enter');
+  const prompt = phoneChat.locator('[data-request-text]');
+  await prompt.getByText('Which approach?', { exact: true }).waitFor();
+  for (const [width, height] of [[173, 700], [200, 700], [243, 600], [300, 600]]) {
+    await atChatSize(phoneChat, width, height, async () => {
+      await settled(page);
+      const text = await prompt.evaluate((el) => [el.clientHeight, el.scrollHeight]);
+      assert.equal(text[0], text[1], `the question fits at ${width}×${height}`);
+    });
+  }
+  await phoneChat.getByRole('button', { name: 'Skip', exact: true }).tap();
+  await waitState(page, pane_id, 'done');
   await input.fill('slow job');
   await page.keyboard.press('Enter');
   const stop = phoneChat.getByRole('button', { name: 'Stop', exact: true });

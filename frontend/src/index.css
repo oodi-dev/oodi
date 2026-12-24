@@ -61,6 +61,10 @@
     }
   }
   @container (height >= 420px) {
+    /* Keep a single question and its header readable. Long choices scroll. */
+    [data-chat-row="question"] [data-request-text] {
+      min-height: 2lh;
+    }
     [data-chat-dock] [data-chat-requests] {
       max-height: min(26rem, max(15.5rem, 45cqh));
     }

@@ -587,7 +587,9 @@ make them work together, so build new popups on `usePopup`:
   was pressed or had it. If several dialogs close at once, it goes to what opened
   the first.
 - **A popup closes** with the dialog around it, also one with `keepMounted`, and
-  when its trigger becomes disabled.
+  when its trigger becomes disabled, hidden or inert. `usePopup` watches
+  the trigger's size for container queries and its ancestors for changes
+  such as a pane switch. Portals otherwise remain interactive.
 - **Key bindings** are off while the focus is in a popup or a sheet is open
   (`popupHasFocus` in `useKeybindings.ts`), also over a window.
 - **Never pass Base UI's `disabled` to a trigger.** It cancels keys, so Escape

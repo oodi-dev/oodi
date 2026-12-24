@@ -14,7 +14,7 @@ import { BaseButton, Button, IconButton } from '../ui/Button';
 import { Collapsible } from '../ui/Collapsible';
 import { Dialog, DialogBody } from '../ui/Dialog';
 import { LoadingText } from '../ui/LoadingText';
-import { Menu, MenuItem } from '../ui/Menu';
+import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem } from '../ui/Menu';
 import { RequestCard, requestDetails } from '../ui/RequestCard';
 import { StateDot } from '../ui/StateDot';
 import { Text } from '../ui/Text';
@@ -27,7 +27,6 @@ import {
   ChevronRight,
   ChevronDown,
   ChevronUp,
-  Check,
   Ellipsis,
   Sigma,
   Maximize2,
@@ -241,7 +240,7 @@ export function ChatSurface({
       {/* Held at its final size while the box moves; the container the header's @max-* classes measure. */}
       <div ref={contentRef} className="[container-type:size] absolute inset-0 flex flex-col">
         {titleBar}
-        <div className="flex flex-wrap items-center gap-1 shrink-0 px-2 py-1" data-chat-header>
+        <div className="flex flex-wrap items-center gap-1 shrink-0 px-2 py-1" data-chat-header data-loading-header>
           <div data-chat-info className="flex flex-wrap items-center gap-1 min-w-0 flex-1">
             {meta && <meta.logo role="img" aria-label={cliLabel(agent)} className="size-4 shrink-0" />}
             <div data-chat-settings-toggle>
@@ -268,24 +267,27 @@ export function ChatSurface({
               )}
               {(efforts.length > 0 || effort) && (
                 <Menu label="Effort" trigger={setting(effortLabel(effort), !canSend || !efforts.length)}>
-                  {efforts.map((value) => (
-                    <MenuItem
-                      key={value}
-                      meta={value === effort && <Check aria-hidden />}
-                      onClick={() => pickEffort(value)}
-                    >
-                      {value}
-                    </MenuItem>
-                  ))}
+                  <MenuRadioGroup value={effort} onChange={pickEffort}>
+                    {efforts.map((value) => (
+                      <MenuRadioItem key={value} value={value}>
+                        {value}
+                      </MenuRadioItem>
+                    ))}
+                  </MenuRadioGroup>
                 </Menu>
               )}
               {view && view.info.modes.length > 0 && (
                 <Menu label="Mode" trigger={setting(modeLabel(view), !canSend)}>
-                  {view.info.modes.map((mode) => (
-                    <MenuItem key={mode.id} onClick={() => connection.send({ type: 'set_mode', mode: mode.id })}>
-                      {mode.name}
-                    </MenuItem>
-                  ))}
+                  <MenuRadioGroup
+                    value={view.info.mode}
+                    onChange={(mode) => connection.send({ type: 'set_mode', mode })}
+                  >
+                    {view.info.modes.map((mode) => (
+                      <MenuRadioItem key={mode.id} value={mode.id}>
+                        {mode.name}
+                      </MenuRadioItem>
+                    ))}
+                  </MenuRadioGroup>
                 </Menu>
               )}
             </div>
@@ -505,11 +507,13 @@ function ModelMenu({ view, canSend, onPick }: { view: ChatView; canSend: boolean
       ) : choices.length === 0 ? (
         <MenuItem disabled>{list?.error ? 'Models unavailable' : 'No models'}</MenuItem>
       ) : (
-        choices.map((model) => (
-          <MenuItem key={model.id} description={model.description} onClick={() => onPick(model.id)}>
-            {model.label}
-          </MenuItem>
-        ))
+        <MenuRadioGroup value={view.info.model ?? list?.default?.id ?? null} onChange={onPick}>
+          {choices.map((model) => (
+            <MenuRadioItem key={model.id} value={model.id} description={model.description}>
+              {model.label}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
       )}
     </Menu>
   );
@@ -553,7 +557,7 @@ function useEfforts(view: ChatView | null): { effort: string | null; efforts: st
 const effortLabel = (effort: string | null) => (effort ? `${effort} effort` : 'Default effort');
 
 function StateToken({ view, connected }: { view: ChatView | null; connected: boolean }) {
-  if (!connected) return <LoadingText>Reconnecting…</LoadingText>;
+  if (!connected) return <LoadingText truncate>Reconnecting…</LoadingText>;
   if (!view) return null;
   if (!view.live && view.startFailure) return <Token color="red">Couldn’t start</Token>;
   if (!view.live) return <Token>Ended</Token>;

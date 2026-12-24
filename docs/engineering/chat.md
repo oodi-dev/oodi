@@ -174,9 +174,13 @@ details has no window layout and omits the number.
 
 The header uses `Menu` for the model, effort, mode and chat actions. On
 phones each opens a sheet. Keep the same triggers across resizes. The
-state is a `Token` with a `StateDot` or a `LoadingText` while reconnecting.
-In a compact header let the state shrink before the actions wrap. A change
-in header height can move a reader, so keep its inputs on `CommitGuard`.
+model, effort and mode use radio items so the selected value is announced.
+When the chat hides or its settings fold away, close the portaled menu.
+The state is a `Token` with a `StateDot` or a truncating `LoadingText` while
+reconnecting. Mark the header with `data-loading-header` so the transcript
+has the only spinner during initial load.
+A change in header height can move a reader, so keep its inputs on
+`CommitGuard`.
 Size the header with `100cqw` from the same container as its breakpoints.
 In WebKit, stretching it to the available width can drop a line before
 the split layout takes effect. The browser then moves the transcript
@@ -566,8 +570,10 @@ even with a reason.
 Short panes give wrapped actions priority over the transcript. Below
 200px of scroller height, the panel header previews the request and describes
 the focused card. Long option lists scroll above the write-in field and
-actions. In a short pane at least 360px wide, one or two choices for a
-single question sit beside the write-in to leave more transcript visible.
+actions. At normal heights on touchscreens, reserve two lines for the
+question and its header before the choices take the rest. In a short pane
+at least 360px wide, one or two choices for a single question sit beside
+the write-in to leave more transcript visible.
 Multi-question forms scroll together above Answer and Skip.
 
 Short panes put the send controls beside Message and shrink attachments during

@@ -490,6 +490,12 @@ try {
     await page.keyboard.press('Enter');
     await actions.waitFor({ state: 'detached' });
     assert.equal(await status.innerText(), 'Delete');
+    // The menu is outside the part of the screen that became inert.
+    const portaled = await open('Task actions');
+    await main.evaluate((el) => el.setAttribute('inert', ''));
+    await portaled.waitFor({ state: 'detached' });
+    await main.evaluate((el) => el.removeAttribute('inert'));
+    assert.equal(await portaled.count(), 0);
     // Escape gives the focus back at once.
     await focused((await open('Long menu')).getByRole('menuitem', { name: 'Item 1', exact: true }));
     assert.equal(await pressQuickly(['Escape']), 'Long menu');
