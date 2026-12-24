@@ -4,9 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { chromium, webkit, type Browser, type Page } from 'playwright';
+import type { Browser, Page } from 'playwright';
 import type { EpicView, Workspace } from './src/generated/protocol';
-import { launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
+import { engines, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -180,7 +180,7 @@ async function checkVisibleResize(
     await settled(page);
     return id;
   };
-  const follows = () => scroller.evaluate((el) => el.hasAttribute('data-astryx-scroll-anchoring'));
+  const follows = () => scroller.evaluate((el) => el.hasAttribute('data-chat-following'));
   /** For a few frames at most `within` px from the bottom. */
   const following = async (when: string, within = 10) => {
     let last: unknown;
@@ -189,7 +189,7 @@ async function checkVisibleResize(
         last = await scroller.evaluate(async (el, within) => {
           for (let i = 0; i < 5; i++) {
             const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
-            const follow = el.hasAttribute('data-astryx-scroll-anchoring');
+            const follow = el.hasAttribute('data-chat-following');
             if (!follow || gap >= within) return { gap, follow };
             await new Promise(requestAnimationFrame);
           }
@@ -271,7 +271,7 @@ async function checkVisibleResize(
         range: el.scrollHeight - el.clientHeight,
         client: el.clientHeight,
         header: el.closest('[data-chat-pane]')!.querySelector('[data-chat-header]')!.clientHeight,
-        follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+        follow: el.hasAttribute('data-chat-following'),
         detail:
           document.querySelector('[data-epic-page]')!.scrollTop ||
           document.querySelector('[data-epic-details]')!.scrollTop,
@@ -416,7 +416,7 @@ async function checkVisibleResize(
     scroller.evaluate((el) => ({
       top: el.scrollTop,
       gap: el.scrollHeight - el.clientHeight - el.scrollTop,
-      follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+      follow: el.hasAttribute('data-chat-following'),
     }));
   /** Later output leaves the reader where they are, until New messages. */
   const staysAway = async (top: number) => {
@@ -432,7 +432,7 @@ async function checkVisibleResize(
     assert(!(await follows()));
     const release = await hold('scrollend');
     await wheel(5000);
-    // ChatLayout still waits for it.
+    // The chat still waits for it.
     assert(!(await follows()));
     // Shorter, so the bottom moves away from the reader.
     await resize(short);
@@ -740,7 +740,7 @@ async function checkVisibleResize(
     await reply(SHORT);
     await inPane(800, async (set) => {
       const few = lines(4, (i) => `Tail ${i}.`);
-      // ChatLayout jumps with reduced motion.
+      // It jumps with reduced motion.
       for (const within of reduced ? [0.5] : [12, 5, 3, 1.5, 0.5]) {
         await set(800);
         await following(`before ${within}px`, 1);
@@ -785,7 +785,7 @@ async function checkVisibleResize(
       }
       await chat.evaluate((el, width) => (el.style.width = width), width);
       // Less than a pixel more text can round the list's height up, and nothing scrolls either.
-      const list = chat.locator('.astryx-chat-message-list');
+      const list = chat.getByRole('log');
       for (const more of [0.2, 0.4, 0.6, 0.8, 1]) {
         await list.evaluate((el, more) => (el.style.paddingBottom = `${more}px`), more);
         await settled(page);
@@ -829,7 +829,7 @@ async function checkVisibleResize(
 }
 
 const planner = await startPlanner(url, token);
-for (const type of [chromium, webkit]) {
+for (const type of engines) {
   const browser = await launchBrowser(type);
   try {
     // Two pages of the same chat, whose synthetic text stays in each.

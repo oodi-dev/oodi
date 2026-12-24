@@ -1,8 +1,8 @@
 /** Chat keeps a reader’s place, or keeps following, across switches to another session and back. */
 import assert from 'node:assert/strict';
-import { chromium, webkit, type Locator } from 'playwright';
+import type { Locator } from 'playwright';
 import type { SessionSnapshot } from './src/generated/protocol';
-import { command, launchBrowser, poll, settled, step } from './browser-test-utils';
+import { command, engines, launchBrowser, poll, settled, step, testDevices } from './browser-test-utils';
 import { openFollowingChat } from './chat-browser-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -18,7 +18,9 @@ async function checkSessionTrips(
   { reduced, scenario }: SessionTrial,
   showChat: (shown: boolean) => Promise<void>,
   atBottom: (when: string) => Promise<unknown>,
+  wheel: (by: number) => Promise<void>,
   identity: () => Promise<void>,
+  phone: boolean,
 ) {
   const page = chat.page();
   const scroller = chat.locator('[data-chat-scroller]');
@@ -55,6 +57,13 @@ async function checkSessionTrips(
   }, destination);
   assert.equal(home.pane, pane);
   const visit = async (target: typeof home) => {
+    if (phone) {
+      await page.evaluate(async (route) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().navigateFn(route);
+      }, target.route);
+      return arrived(target);
+    }
     await page.getByRole('button', { name: 'Go to', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Go to', exact: true });
     await dialog.getByRole('combobox').fill('s ' + target.name);
@@ -96,33 +105,31 @@ async function checkSessionTrips(
   };
 
   const output = scenario === 'output';
-  // The entire fixture is one assistant row. Measure the first fully visible line of text.
+  // The fixture is one assistant row, before the replies. Measure the first fully visible line of text.
   const reading = () =>
     scroller.evaluate((el) => {
       const top = el.getBoundingClientRect().top;
       const dock = el.lastElementChild!.getBoundingClientRect().top;
-      const walker = document.createTreeWalker(el.querySelector('[data-chat-row="assistant"]')!, NodeFilter.SHOW_TEXT);
+      const walker = document.createTreeWalker(el.querySelector('[role=log]')!, NodeFilter.SHOW_TEXT);
       const range = document.createRange();
       while (walker.nextNode()) {
-        const match = /^Line (\d+) of a long reply\.$/.exec(walker.currentNode.textContent!);
-        if (!match) continue;
+        const line = walker.currentNode.textContent!;
+        if (!/^(Line \d+ of a long reply\.|Session reply \d+)$/.test(line)) continue;
         range.selectNodeContents(walker.currentNode);
         const rect = range.getBoundingClientRect();
         if (rect.width && rect.top >= top && rect.bottom <= dock)
           return {
-            line: Number(match[1]),
+            line,
             offset: rect.top - top,
             top: el.scrollTop,
-            follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+            follow: el.hasAttribute('data-chat-following'),
           };
       }
       throw new Error('no visible fixture line');
     });
 
   const scrollAndReturn = async (top: number) => {
-    const box = (await scroller.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + 60);
-    await page.mouse.wheel(0, -35);
+    await wheel(-35);
     await poll(async () => (await reading()).top < top, { message: 'scroll up after return' });
     await settled(page);
     const moved = await reading();
@@ -164,7 +171,7 @@ async function checkSessionTrips(
         await settled(page);
         await atBottom('before scrolling away');
         await scroller.evaluate((el) => (el.scrollTop -= 550));
-        await poll(() => scroller.evaluate((el) => !el.hasAttribute('data-astryx-scroll-anchoring')), {
+        await poll(() => scroller.evaluate((el) => !el.hasAttribute('data-chat-following')), {
           message: 'scrolled away before returning',
         });
         await reply();
@@ -189,11 +196,7 @@ async function checkSessionTrips(
           { smooth, route: other.route },
         );
         if (smooth) await unread.click();
-        else {
-          const box = (await scroller.boundingBox())!;
-          await page.mouse.move(box.x + box.width / 2, box.y + 60);
-          await page.mouse.wheel(0, 700);
-        }
+        else await wheel(700);
         await hidden();
         gap = await departure.evaluate((read) => read());
         await departure.dispose();
@@ -253,7 +256,7 @@ async function checkSessionTrips(
       await scroller.evaluate((el) => (el.scrollTop -= 550));
       await poll(async () => !(await reading()).follow, { message: 'reading older messages' });
       const before = await reading();
-      assert(before.top > 0 && before.line > 0, JSON.stringify(before));
+      assert(before.top > 0 && before.line.startsWith('Line '), JSON.stringify(before));
       await showChat(false);
       assert(await scroller.evaluate((el) => el.clientHeight > 0));
       await showChat(true);
@@ -292,6 +295,44 @@ async function checkSessionTrips(
       await scrollAndReturn(before.top);
     });
   }
+  // A window dragged taller, or a phone whose keyboard closed, with the chat in the background.
+  await step(destination + ' taller on return', async () => {
+    const size = page.viewportSize()!;
+    const small = { ...size, height: size.height - 250 };
+    await page.setViewportSize(small);
+    await atBottom('in the smaller window');
+    await scroller.evaluate((el) => (el.scrollTop -= 100));
+    const spot = () =>
+      scroller.evaluate((el) => ({
+        top: el.scrollTop,
+        gap: el.scrollHeight - el.clientHeight - el.scrollTop,
+        follow: el.hasAttribute('data-chat-following'),
+      }));
+    await poll(async () => !(await spot()).follow, { message: 'reading near the bottom' });
+    if (output) {
+      await reply();
+      await unread.waitFor();
+    }
+    await settled(page);
+    const before = await spot();
+    await visit(other);
+    await page.setViewportSize(size);
+    await visit(home);
+    const back = await spot();
+    assert(back.gap < 1, JSON.stringify({ before, back }));
+    // absence: no scroll event takes it for the reader's return.
+    await page.waitForTimeout(200);
+    assert(!(await spot()).follow);
+    assert.equal(await unread.isVisible(), output);
+    await page.setViewportSize(small);
+    await settled(page);
+    assert.deepEqual(await spot(), before);
+    await page.setViewportSize(size);
+    await reply();
+    await unread.waitFor();
+    await unread.click();
+    await atBottom('after the taller return');
+  });
   await visit(other);
   if (output) await reply();
   await visit(home);
@@ -333,20 +374,24 @@ async function checkSessionTrips(
   await identity();
 }
 
-for (const type of [chromium, webkit]) {
-  const trials: SessionTrial[] = [{ reduced: false, scenario: 'smooth' }];
-  for (const reduced of [false, true]) {
-    for (const scenario of ['wheel', 'quiet', 'output'] as const) trials.push({ reduced, scenario });
-  }
-  for (const trial of trials) {
-    const browser = await launchBrowser(type);
-    try {
-      const page = await browser.newPage({ viewport: { width: 1300, height: 900 } });
-      await page.emulateMedia({ reducedMotion: trial.reduced ? 'reduce' : 'no-preference' });
-      const { chat, pane, showChat, atBottom, identity } = await openFollowingChat(page, url, token);
-      await checkSessionTrips(chat, pane, type.name(), trial, showChat, atBottom, identity);
-    } finally {
-      await browser.close();
+const trials: SessionTrial[] = [{ reduced: false, scenario: 'smooth' }];
+for (const reduced of [false, true]) {
+  for (const scenario of ['wheel', 'quiet', 'output'] as const) trials.push({ reduced, scenario });
+}
+for (const type of engines) {
+  for (const { name, phone, options } of testDevices) {
+    for (const trial of trials) {
+      const browser = await launchBrowser(type);
+      try {
+        const page = await browser.newPage(options);
+        await page.emulateMedia({ reducedMotion: trial.reduced ? 'reduce' : 'no-preference' });
+        const opened = await openFollowingChat(page, url, token);
+        const { chat, pane, showChat, atBottom, wheel, identity } = opened;
+        const where = `${type.name()}-${name}`;
+        await checkSessionTrips(chat, pane, where, trial, showChat, atBottom, wheel, identity, phone);
+      } finally {
+        await browser.close();
+      }
     }
   }
 }

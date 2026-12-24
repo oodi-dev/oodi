@@ -19,6 +19,7 @@ import { __unstable__loadDesignSystem as loadDesignSystem } from 'tailwindcss';
  */
 export const MIGRATED: string[] = [
   'components/AccessTokens.tsx',
+  'components/ChatScroller.tsx',
   'components/ConfigPage.tsx',
   'components/ConnectSettings.tsx',
   'components/FormFields.tsx',

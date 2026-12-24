@@ -1,6 +1,6 @@
 /**
  * Run with `bun browser-test-stack.ts task-pages-browser-test.ts`. `OODI_TEST_SCHEME` (`light`, `dark`) and
- * `OODI_TEST_DEVICE` (`desktop`, `phone`, `narrow phone`) run a part of it.
+ * `OODI_TEST_DEVICE` (`desktop`, or `phone` for both widths) run a part of it.
  */
 // Tasks, Workspaces and Live agents in both color schemes, on a desktop, a phone and the narrowest screen:
 // what takes a press, what scrolls, and what is cut off.
@@ -10,7 +10,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { webkit, type Browser, type Locator, type Page } from 'playwright';
-import { hasFocus, launchBrowser, poll, setColorScheme, settled, signIn, step, waitForAsync } from './browser-test-utils';
+import {
+  hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, testDevices, waitForAsync,
+} from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -368,10 +370,7 @@ try {
     );
     await api(`/panes/${pane}/notify`, { hook_event_name: 'PermissionRequest', session_id: pane, tool_name: 'Bash' });
   }
-  const { OODI_TEST_SCHEME: onlyScheme, OODI_TEST_DEVICE: onlyDevice } = process.env;
-  const schemes = (['light', 'dark'] as const).filter((scheme) => !onlyScheme || scheme === onlyScheme);
-  const devices = DEVICES.filter(({ name }) => !onlyDevice || name === onlyDevice);
-  assert(schemes.length && devices.length, 'an unknown OODI_TEST_SCHEME or OODI_TEST_DEVICE');
+  const devices = DEVICES.filter(({ touch }) => testDevices.some(({ phone }) => phone === touch));
   for (const scheme of schemes)
     for (const device of devices) await check(device.touch ? safari : chromium, scheme, device);
   console.log('Task pages browser test passed');

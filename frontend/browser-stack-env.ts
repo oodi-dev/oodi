@@ -35,10 +35,13 @@ export async function claimPort(ports: number[], preferred = 0) {
   }
 }
 
+/** What a caller may choose for the tests' browsers (`browser-test-utils.ts`). */
+const CHOICES = ['OODI_TEST_BROWSER', 'OODI_TEST_ENGINE', 'OODI_TEST_SCHEME', 'OODI_TEST_DEVICE'];
+
 /** The caller's environment without oodi pane variables or shell/editor config. */
 export function baseEnv() {
   const env = { ...process.env };
-  for (const key of Object.keys(env)) if (key.startsWith('OODI_') && key !== 'OODI_TEST_BROWSER') delete env[key];
+  for (const key of Object.keys(env)) if (key.startsWith('OODI_') && !CHOICES.includes(key)) delete env[key];
   delete env.ENV;
   delete env.BASH_ENV;
   // `test-editor` (`test-bin`) is the server's `$EDITOR`.

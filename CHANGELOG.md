@@ -45,6 +45,14 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- In Safari, turning the wheel up one step or pressing Page Up while a chat reply
+  streams in stops following it. The chat could scroll straight back down
+  ([T442](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A442-chat-scroller)).
+- A chat reply that arrives as the chat changes its height scrolls in smoothly
+  instead of jumping
+  ([T442](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A442-chat-scroller)).
+- An empty chat says **Send a message to start** once its agent runs
+  ([T442](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A442-chat-scroller)).
 - Tasks, Needs you, and Workspaces no longer flash or announce an empty list
   while loading ([#656](https://github.com/oodi-dev/oodi/pull/656)).
 - A chat agent can report a follow-up step immediately without getting stuck

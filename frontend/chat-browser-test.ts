@@ -3,18 +3,21 @@ import assert from 'node:assert/strict';
 import { atChatSize, checkChatLayout, checkChatSizes } from './chat-browser-utils';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { devices, webkit, type Locator, type Page, type WebSocketRoute } from 'playwright';
+import { chromium, devices, webkit, type Locator, type Page, type WebSocketRoute } from 'playwright';
 import type { ChatServerMessage, SeqEvent } from './src/generated/protocol';
 import {
   command,
   dismissNotifications,
+  engineOr,
   expectActionKeys,
   expectPageHints,
   holdLimitResumes,
   launchBrowser,
   poll,
+  schemeOr,
   section,
   settled,
+  tabKey,
   waitForAsync,
 } from './browser-test-utils';
 
@@ -54,6 +57,9 @@ const firstPane = (page: Page) =>
 const surface = (page: Page, pane: string) => page.locator(`[data-chat-pane="${pane}"]`);
 const composer = (page: Page, pane: string) =>
   surface(page, pane).getByRole('combobox', { name: 'Message', exact: true });
+
+/** WebKit would offer them over the chat. Headless Chromium starts out declining. */
+const declineNotifications = () => Object.defineProperty(Notification, 'permission', { value: 'denied' });
 
 async function showSettings(chat: Locator) {
   const toggle = chat.getByRole('button', { name: 'Chat settings', expanded: false });
@@ -134,7 +140,7 @@ async function checkSplitHeader(page: Page, pane: string, draft: string) {
     // Skip the transcript, then visit the header in reverse tab order.
     const visited: string[] = [];
     for (let i = 0; i < 10 && visited.at(-1) !== 'high effort'; i++) {
-      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press(tabKey(page, true));
       const name = await header.evaluate((el) => {
         const focused = el.querySelector(':focus');
         return focused?.getAttribute('aria-label') ?? focused?.textContent;
@@ -155,27 +161,21 @@ async function checkSplitHeader(page: Page, pane: string, draft: string) {
 }
 
 async function checkComposerDock(input: Locator, forcedColors = false) {
-  // Guard the CSS selectors against changes to Astryx's dock markup.
+  // index.css goes by the dock's place in the scroller, and the button's in the dock.
   const dock = await input.evaluate((el) => {
     const container = el.closest('[data-chat-scroller]')?.lastElementChild;
-    const blur = container?.lastElementChild?.previousElementSibling;
     const chat = el.closest('[data-chat-pane]');
-    const blurStyle = blur && getComputedStyle(blur);
     const dockStyle = container && getComputedStyle(container);
     return {
       hasComposer: container?.lastElementChild?.contains(el),
       floating: container?.firstElementChild && getComputedStyle(container.firstElementChild).position === 'absolute',
-      hasBlur: [blurStyle?.backdropFilter, blurStyle?.getPropertyValue('-webkit-backdrop-filter')].some((filter) =>
-        filter?.includes('blur('),
-      ),
-      blurDisplay: blurStyle?.display,
       fade: dockStyle?.backgroundImage,
       dockBackground: dockStyle?.backgroundColor,
       chatBackground: chat && getComputedStyle(chat).backgroundColor,
     };
   });
   const details = JSON.stringify(dock);
-  assert(dock.hasComposer && dock.hasBlur && dock.blurDisplay === 'none', details);
+  assert(dock.hasComposer, details);
   assert.equal(dock.floating, false, details);
   assert(dock.chatBackground, details);
   if (forcedColors) {
@@ -188,10 +188,11 @@ async function checkComposerDock(input: Locator, forcedColors = false) {
 // Clicked where it shows. A locator click first scrolls its target into view,
 // which for the docked composer can scroll a transcript still catching up with
 // a reply up a little, as a reader would, so the chat stops following.
-async function clickInPlace(target: Locator) {
+async function clickInPlace(target: Locator, focuses = true) {
   await target.waitFor();
   const box = (await target.boundingBox())!;
   await target.page().mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  if (!focuses) return;
   await until('the click focused it', () => target.evaluate((el) => el.contains(document.activeElement)));
 }
 
@@ -300,7 +301,7 @@ async function checkChatEviction(source: Page, pane: string) {
   const following = async () => {
     await until('following after eviction', () =>
       scroller.evaluate(
-        (el) => el.hasAttribute('data-astryx-scroll-anchoring') && el.scrollHeight - el.clientHeight - el.scrollTop < 1,
+        (el) => el.hasAttribute('data-chat-following') && el.scrollHeight - el.clientHeight - el.scrollTop < 1,
       ),
     );
     await button.waitFor({ state: 'hidden' });
@@ -333,7 +334,7 @@ async function checkChatEviction(source: Page, pane: string) {
     if (sameHeight) {
       // No net resize to start the spring until the next line.
       await settled(page);
-      assert(await scroller.evaluate((el) => el.hasAttribute('data-astryx-scroll-anchoring')));
+      assert(await scroller.evaluate((el) => el.hasAttribute('data-chat-following')));
       send(message(`Live ${seq}\n\nNext line`, 'assistant_message', String(seq)));
       await shows(page, pane, 'Next line');
     }
@@ -351,24 +352,36 @@ async function checkChatEviction(source: Page, pane: string) {
   await settled(page);
   assert(
     await scroller.evaluate(
-      (el) =>
-        !el.hasAttribute('data-astryx-scroll-anchoring') && el.scrollHeight - el.clientHeight - el.scrollTop > 400,
+      (el) => !el.hasAttribute('data-chat-following') && el.scrollHeight - el.clientHeight - el.scrollTop > 400,
     ),
   );
   await button.click();
   await following();
-  // Model a spring still 20px behind when a taller row expires.
-  const top = await scroller.evaluate((el) => {
-    el.style.paddingBottom = '20px';
-    return el.scrollTop;
-  });
-  await settled(page);
-  assert.equal(await scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop), 20);
-  await append();
-  assert((await scroller.evaluate((el) => el.scrollHeight - el.clientHeight)) < top);
-  await following();
-  await scroller.evaluate((el) => el.style.removeProperty('padding-bottom'));
-  await settled(page);
+  // A taller row expires while the spring is still short of the bottom, and past the new one.
+  const spring = await scroller.evaluate(
+    async (el, { pane, grown, next }) => {
+      const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+      const receive = (event: SeqEvent) => chatConnection(pane).receive({ type: 'events', events: [event] });
+      const frame = () => new Promise(requestAnimationFrame);
+      const range = () => el.scrollHeight - el.clientHeight;
+      receive(grown);
+      // Its first steps are small, whatever the frame rate.
+      for (let i = 0; i < 100 && range() - el.scrollTop < 1; i++) await frame();
+      await frame();
+      const { scrollTop: top } = el;
+      const gap = range() - top;
+      receive(next);
+      for (let i = 0; i < 100 && range() >= top; i++) await frame();
+      return { top, gap, range: range(), follow: el.hasAttribute('data-chat-following') };
+    },
+    {
+      pane,
+      grown: message(`Live ${seq}\n\nAnother line`, 'assistant_message', String(seq)),
+      next: message('After the spring'),
+    },
+  );
+  assert(spring.gap >= 1 && spring.range < spring.top && spring.follow, JSON.stringify(spring));
+  await shows(page, pane, 'After the spring');
   await following();
   await evict();
 
@@ -391,7 +404,7 @@ async function checkChatEviction(source: Page, pane: string) {
   }
   await chat.evaluate((el) => (el.style.display = 'flex'));
   await chat.getByRole('button', { name: 'New messages' }).waitFor();
-  assert(await scroller.evaluate((el) => !el.hasAttribute('data-astryx-scroll-anchoring')));
+  assert(await scroller.evaluate((el) => !el.hasAttribute('data-chat-following')));
   await button.click();
   await following();
   await page.close();
@@ -412,7 +425,7 @@ async function checkRequestFocus(page: Page) {
   const input = composer(page, pane);
   const card = chat.locator('[data-chat-request]');
   const focused = (target: Locator) => target.evaluate((el) => el === document.activeElement);
-  const tabTo = async (target: Locator, key = 'Shift+Tab') => {
+  const tabTo = async (target: Locator, key = tabKey(page, true)) => {
     await target.waitFor();
     for (let i = 0; i < 12 && !(await focused(target)); i++) await page.keyboard.press(key);
     assert(await focused(target), `${key} did not reach ${target}`);
@@ -478,7 +491,7 @@ async function checkRequestFocus(page: Page) {
   await waitState(page, pane, 'done');
   await settled(page);
   assert(await focused(actions), 'answer stole focus from Chat actions');
-  await tabTo(input, 'Tab');
+  await tabTo(input, tabKey(page));
 
   for (const size of [
     { width: 1300, height: 900 },
@@ -625,9 +638,7 @@ async function checkRequestFocus(page: Page) {
   // A resize amid the last reply's scrolling can stop the chat following.
   await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
   await bottom();
-  await until('following after the resize', () =>
-    scroller.evaluate((el) => el.hasAttribute('data-astryx-scroll-anchoring')),
-  );
+  await until('following after the resize', () => scroller.evaluate((el) => el.hasAttribute('data-chat-following')));
   await say(page, pane, 'async question pair');
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   await panel.getByText('1 of 2').waitFor();
@@ -636,7 +647,8 @@ async function checkRequestFocus(page: Page) {
   await shows(page, pane, 'Progress.');
   const draft = panel.getByLabel('Other answer');
   await draft.fill('Green');
-  await clickInPlace(button('Next request'));
+  // Safari on a Mac doesn't focus a clicked button.
+  await clickInPlace(button('Next request'), page.context().browser()!.browserType() !== webkit);
   const why = panel.getByRole('textbox', { name: 'Your answer' });
   assert.equal(await why.getAttribute('placeholder'), 'Your answer…');
   await why.fill('Because');
@@ -690,9 +702,7 @@ async function checkRequestFocus(page: Page) {
   await button('Collapse request').click();
   const marker = chat.locator('[data-chat-marker]').filter({ hasText: 'Which color?' });
   await marker.focus();
-  await until('reading older messages', () =>
-    scroller.evaluate((el) => !el.hasAttribute('data-astryx-scroll-anchoring')),
-  );
+  await until('reading older messages', () => scroller.evaluate((el) => !el.hasAttribute('data-chat-following')));
   const top = await scroller.evaluate((el) => el.scrollTop);
   await marker.press('Enter');
   await settled(page);
@@ -714,9 +724,7 @@ async function checkRequestFocus(page: Page) {
   await settled(page);
   await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
   await bottom();
-  await until('following before opening', () =>
-    scroller.evaluate((el) => el.hasAttribute('data-astryx-scroll-anchoring')),
-  );
+  await until('following before opening', () => scroller.evaluate((el) => el.hasAttribute('data-chat-following')));
   const frames = await scroller.evaluateHandle((el) => {
     const log = { positions: [] as number[], newMessages: false, stop: false };
     function sample() {
@@ -812,9 +820,10 @@ async function checkSplitRequest(page: Page, pane: string) {
   await shows(page, pane, 'Received continue');
 }
 
-const browser = await launchBrowser();
+const browser = await launchBrowser(engineOr(chromium));
 try {
   const context = await browser.newContext({ viewport: { width: 1300, height: 900 } });
+  await context.addInitScript(declineNotifications);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -1229,7 +1238,11 @@ try {
   // Role queries omit a modal under an inert chat even when it still blocks the terminal.
   await page.locator('dialog:modal').waitFor({ state: 'detached' });
   await settled(page);
-  assert(!(await layoutChat.locator('.astryx-chat-layout-scroll-button').isVisible()));
+  assert(
+    !(await layoutChat
+      .getByRole('button', { name: /^(Scroll to bottom|New messages)$/, includeHidden: true })
+      .isVisible()),
+  );
   await showChat(true);
   await inspect.waitFor();
   await composer(page, claude).and(page.locator(':focus')).waitFor();
@@ -1525,19 +1538,19 @@ try {
   // It starts out following the newest message.
   await until('following the newest', () =>
     scroller.evaluate(
-      (el) => el.hasAttribute('data-astryx-scroll-anchoring') && el.scrollHeight - el.scrollTop - el.clientHeight < 10,
+      (el) => el.hasAttribute('data-chat-following') && el.scrollHeight - el.scrollTop - el.clientHeight < 10,
     ),
   );
   assert(!(await newMessages.isVisible()), 'New messages while following');
   // Scrolled directly: under the pointer, a code block or formula may take the wheel.
   const scrollTo = (top: 'top' | 'bottom') =>
     scroller.evaluate((el, top) => el.scrollTo({ top: top === 'top' ? 0 : el.scrollHeight, behavior: 'instant' }), top);
-  // Both ChatLayout and the scroll button unlock in their (async) scroll listeners, which show the button.
+  // The chat stops following in its (async) scroll listener, which shows the button.
   const unlocked = () =>
     surface(page, claude).evaluate((root) => {
       const button = root.querySelector('[aria-label="Scroll to bottom"]');
       const el = root.querySelector('[data-chat-scroller]')!;
-      return !el.hasAttribute('data-astryx-scroll-anchoring') && !!button && !button.closest('[inert]');
+      return !el.hasAttribute('data-chat-following') && !!button && !button.closest('[inert]');
     });
   await scroller.evaluate((el) => el.scrollTo({ top: 120, behavior: 'instant' }));
   await until('scrolled up', () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight > 200));
@@ -1552,9 +1565,9 @@ try {
       const top = await scroller.evaluate((el) => el.scrollTop);
       // Keep focus on the scroll button through the toggle. Inspect the first hidden
       // frame before a fade can finish. Role queries already omit the inert chat.
-      const hidden = await toggle.evaluate(async (toggle) => {
+      const hidden = await toggle.evaluate(async (toggle, name) => {
         const chat = toggle.closest('[data-chat-pane]')!;
-        const control = chat.querySelector<HTMLElement>('.astryx-chat-layout-scroll-button')!;
+        const control = chat.querySelector<HTMLElement>(`[aria-label="${name}"]`)!;
         const box = control.getBoundingClientRect();
         toggle.click();
         await new Promise(requestAnimationFrame);
@@ -1562,12 +1575,12 @@ try {
         return (
           chat.hasAttribute('inert') && getComputedStyle(control).visibility === 'hidden' && !!hit && !chat.contains(hit)
         );
-      });
+      }, name);
       assert(hidden, name + ' over the terminal with ' + reducedMotion);
       await settled(page);
-      const pill = layoutChat.locator('.astryx-chat-layout-scroll-button');
+      const pill = layoutChat.getByRole('button', { name, exact: true, includeHidden: true });
       assert(!(await pill.isVisible()));
-      await pill.locator('button').evaluate((el) => el.focus());
+      await pill.evaluate((el) => el.focus());
       assert(!(await layoutChat.evaluate((el) => el.contains(document.activeElement))));
       await page.getByRole('button', { name: 'Show chat', exact: true }).first().click();
       await composer(page, claude).and(page.locator(':focus')).waitFor();
@@ -1582,9 +1595,12 @@ try {
   await scrollTo('top');
   await until('unlocked after jumping', unlocked);
   await checkComposerDock(composer(page, claude));
-  await page.emulateMedia({ forcedColors: 'active' });
-  await checkComposerDock(composer(page, claude), true);
-  await page.emulateMedia({ forcedColors: null });
+  // WebKit matches the media query, but forces no colors.
+  if (browser.browserType() === chromium) {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await checkComposerDock(composer(page, claude), true);
+    await page.emulateMedia({ forcedColors: null });
+  }
   const away = await page.request.post(`${url}/api/panes/${claude}/prompt`, {
     data: { prompt: 'while away', timeout_ms: 20_000 },
   });
@@ -1607,7 +1623,7 @@ try {
   await page.waitForTimeout(300);
   assert(!(await newMessages.isVisible()), 'New messages while following');
   await until('following the reply', atBottom);
-  // Clicked while the reply streams, it reaches the bottom and follows it, as ChatLayout does.
+  // Clicked while the reply streams, it reaches the bottom and follows it.
   await scrollTo('top');
   await until('scrolled up again', () => scroller.evaluate((el) => el.scrollTop < 1));
   await until('unlocked again', unlocked);
@@ -1617,7 +1633,7 @@ try {
   await newMessages.click();
   await until('following the stream', () =>
     scroller.evaluate(
-      (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 10 && el.hasAttribute('data-astryx-scroll-anchoring'),
+      (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 10 && el.hasAttribute('data-chat-following'),
     ),
   );
   assert((await long).ok());
@@ -1963,10 +1979,12 @@ try {
   const tryAgain = surface(page, old).getByRole('button', { name: 'Try again', exact: true });
   const tooOld = async () => {
     await notice.getByText('Claude Code 2.1.200 is too old').waitFor({ timeout: 20_000 });
-    const text = await notice.innerText();
+    // WebKit's innerText leaves out what is scrolled out of view.
+    const text = (await notice.textContent())!;
     for (const part of ['2.1.336 or newer', '/claude', 'Not sent yet: hello old version'])
       assert(text.includes(part), text);
     await tryAgain.waitFor();
+    assert.equal(await surface(page, old).getByText('Send a message to start.').count(), 0);
   };
   await tooOld();
   await page.reload();
@@ -1985,7 +2003,7 @@ try {
   writeFileSync(exits, '\x1b[31mCannot read the settings\x1b[0m\ntoken=abc123\n');
   await tryAgain.click();
   await notice.getByText('claude exited (exit status: 4).').waitFor({ timeout: 20_000 });
-  const why = await notice.innerText();
+  const why = (await notice.textContent())!;
   assert(why.includes('\nCannot read the settings\ntoken=[hidden]'), why);
   // Updated, the same chat works and the message goes out once.
   rmSync(exits);
@@ -2228,9 +2246,10 @@ try {
 }
 
 // Answer requests with the keyboard, then split the chat to check the pane map.
-const fine = await launchBrowser();
+const fine = await launchBrowser(engineOr(chromium));
 try {
   const context = await fine.newContext({ viewport: { width: 1300, height: 900 } });
+  await context.addInitScript(declineNotifications);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -2295,7 +2314,7 @@ try {
     await clearOfMap(`the message at ${size}`);
     const seen: (string | null)[] = [];
     for (let i = 0; i < 6 && seen.at(-1) !== 'Send'; i++) {
-      await page.keyboard.press('Tab');
+      await page.keyboard.press(tabKey(page));
       seen.push(await clearOfMap(`after ${i + 1} Tab at ${size}`));
     }
     assert.equal(seen.at(-1), 'Send', `${size}: ${seen.join(', ')}`);
@@ -2327,9 +2346,9 @@ try {
 }
 
 // On a phone, the composer sits above the dock.
-const phone = await launchBrowser(webkit);
+const phone = await launchBrowser(engineOr(webkit));
 try {
-  const context = await phone.newContext({ ...devices['iPhone 15'], colorScheme: 'dark' });
+  const context = await phone.newContext({ ...devices['iPhone 15'], colorScheme: schemeOr('dark') });
   const page = await context.newPage();
   await signIn(page);
   const pane = await firstPane(page);

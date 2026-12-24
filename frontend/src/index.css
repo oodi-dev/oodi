@@ -73,14 +73,9 @@
   text-overflow: ellipsis;
 }
 
-/* ChatLayout's dock blurs the transcript under it with a backdrop-filter layer
-   (before the composer), which Chrome lets smear the frame's rounded corners
-   and iOS paints over the composer. The dock's own background fades the
-   transcript out instead: a parent's background always paints under its
-   children. */
-[data-chat-scroller] > :last-child > :nth-last-child(2) {
-  display: none;
-}
+/* The chat's dock fades the transcript out under it with its background, which
+   always paints under its children. A backdrop-filter layer smeared the frame's
+   rounded corners in Chrome, and iOS painted it over the composer. */
 [data-chat-scroller] > :last-child {
   background: linear-gradient(to bottom, transparent, var(--btm-chat-background) 24px);
 }
@@ -91,14 +86,16 @@
   }
 }
 
+/* It only holds the focus for the text in it (keepFocus), so it shows no ring. */
+[data-chat-scroller] > :last-child > :last-child:focus {
+  outline: none;
+}
+
 /* LowestHeight, in the transcript and in the dock. The middle box can scroll by
    its own height, so a smaller parent clamps its position. The transcript's
    leaves out the chat's own height, which lowers the bottom too. The constant
    keeps it above zero. Eight times the size, as positions are whole pixels but
    heights aren't (LOWEST_SCALE). Scroll anchoring would undo the clamp in Chromium. */
-[data-chat-scroller] > :first-child {
-  position: relative;
-}
 [data-chat-lowest-height] {
   position: absolute;
   inset: 0;
@@ -128,16 +125,6 @@
 [data-chat-has-requests] > :last-child > :first-child {
   position: absolute;
   inset: auto 0 100%;
-  pointer-events: none;
-}
-[data-chat-scroller] .astryx-chat-layout-scroll-button:not([inert]) {
-  pointer-events: auto;
-}
-/* Astryx explicitly shows the pill and fades it out. Hide it with the pane
-   immediately, keeping the dock height and unread tracking intact. */
-[data-chat-pane][inert] .astryx-chat-layout-scroll-button {
-  visibility: hidden;
-  transition: none;
   pointer-events: none;
 }
 [data-chat-has-requests] [data-chat-dock] {
