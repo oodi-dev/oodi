@@ -80,6 +80,15 @@ export function WindowTabs({
       // A named group, not a nav landmark: it sits in the Location landmark or the status bar's toolbar.
       role="group"
       aria-label="Windows"
+      onBlur={(event) => {
+        // Leaving the strip without picking the focused tab should reveal the selection again.
+        if (maxWidth == null || event.currentTarget.contains(event.relatedTarget)) return;
+        event.currentTarget.querySelector('[aria-current="true"]')?.scrollIntoView({
+          inline: 'start',
+          block: 'nearest',
+          behavior: 'instant',
+        });
+      }}
       className={className}
       style={maxWidth != null ? { maxWidth } : undefined}
     >

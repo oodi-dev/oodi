@@ -928,6 +928,14 @@ try {
     await shot(page, 'tight');
     await checkTab('[aria-current="true"]');
     await windowTabs(page).locator('[aria-current="true"]').focus();
+    await page.keyboard.press('Home');
+    await settled(page);
+    await checkTab('button:focus');
+    await page.keyboard.press('Tab');
+    await settled(page);
+    assert.equal(await windowTabs(page).locator(':focus').count(), 0);
+    await checkTab('[aria-current="true"]');
+    await windowTabs(page).locator('[aria-current="true"]').focus();
     await page.keyboard.press('ArrowLeft');
     await settled(page);
     await checkTab('button:focus');
