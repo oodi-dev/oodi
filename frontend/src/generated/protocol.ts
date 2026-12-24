@@ -294,7 +294,15 @@ resets_at?: number, } | { "type": "session_info", info: SessionInfo, } | { "type
 /**
  * What started it, as the agent says (Claude: `clear`, `manual`, `auto`).
  */
-trigger: string | null, } | { "type": "background", tasks: Array<BackgroundTask>, } | { "type": "prompt_suggestion", text: string, } | { "type": "error", message: string, };
+trigger: string | null, } | { "type": "background", tasks: Array<BackgroundTask>, } | { "type": "prompt_suggestion", text: string, } | { "type": "start_failed", message: string,
+/**
+ * The messages it never got, for the next start.
+ */
+unsent: string | null,
+/**
+ * What the chat was started with, for the next start.
+ */
+model: string | null, effort: string | null, } | { "type": "error", message: string, };
 
 // prettier-ignore
 export type SeqEvent = { seq: number,
@@ -325,7 +333,15 @@ resets_at?: number, } | { "type": "session_info", info: SessionInfo, } | { "type
 /**
  * What started it, as the agent says (Claude: `clear`, `manual`, `auto`).
  */
-trigger: string | null, } | { "type": "background", tasks: Array<BackgroundTask>, } | { "type": "prompt_suggestion", text: string, } | { "type": "error", message: string, });
+trigger: string | null, } | { "type": "background", tasks: Array<BackgroundTask>, } | { "type": "prompt_suggestion", text: string, } | { "type": "start_failed", message: string,
+/**
+ * The messages it never got, for the next start.
+ */
+unsent: string | null,
+/**
+ * What the chat was started with, for the next start.
+ */
+model: string | null, effort: string | null, } | { "type": "error", message: string, });
 
 // prettier-ignore
 export type ChatImage = { mime: string,
@@ -394,6 +410,17 @@ at: number,
 resets_at: number | null, };
 
 // prettier-ignore
+export type StartFailure = { message: string,
+/**
+ * The messages the agent never got, sent once it starts.
+ */
+unsent: string | null, model: string | null, effort: string | null, seq: number,
+/**
+ * Unix milliseconds.
+ */
+at: number, };
+
+// prettier-ignore
 export type ChatState = { running: boolean, info: SessionInfo,
 /**
  * How full the context window was last reported.
@@ -415,7 +442,11 @@ suggestion: string | null,
  * The agent's background work, as last reported; a new host's agent
  * has none.
  */
-background: Array<BackgroundTask>, };
+background: Array<BackgroundTask>,
+/**
+ * Why the agent couldn't start, until one does.
+ */
+start_failure: StartFailure | null, };
 
 // prettier-ignore
 export type LimitRecord = {

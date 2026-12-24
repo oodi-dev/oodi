@@ -598,6 +598,15 @@ impl Poll {
     }
 }
 
+/// What a step whose agent can't start needs of the user.
+fn cant_start(
+    failure: &crate::chat::transcript::StartFailure,
+    pane: Uuid,
+) -> (AttentionReason, Option<String>, Option<Uuid>) {
+    let message = format!("The agent couldn't start. {}", failure.message);
+    (AttentionReason::AgentError, Some(message), Some(pane))
+}
+
 fn watching(task: &Task) -> bool {
     task.current_step()
         .is_some_and(|step| step.launched && step.report.is_none())
@@ -811,7 +820,16 @@ resolved, or choose Clean up to discard the worktree's changes and stop programs
                 watch.since = Instant::now();
                 watch.settled_since = None;
             }
-            attend(state, task, None).await;
+            // An agent that can't start may need the user before the limit
+            // resets. Kept while it's tried again, until it starts.
+            let need = {
+                let mgr = state.read().await;
+                task.step_pane(step).and_then(|pane| {
+                    let failure = mgr.chats.state(pane)?.start_failure?;
+                    Some(cant_start(&failure, pane))
+                })
+            };
+            attend(state, task, need).await;
             return Ok(());
         }
         // Unless the user marked it done meanwhile.
@@ -942,9 +960,10 @@ its input with Ctrl+U in the pane, or submit it."
     /// Whether the step's agent waits for the user, and why.
     async fn observe(&mut self, state: &AppState, task: &Task, index: usize) -> Need {
         let pane = task.steps[index].pane_id?;
-        let (exists, status, failure) = {
+        let (exists, status, failure, unstarted) = {
             let mgr = state.read().await;
             let chat = task.interface == Interface::Chat;
+            let unstarted = mgr.chats.start_failure(pane).filter(|_| chat);
             let status = mgr
                 .agent_status(pane)
                 .filter(|status| !chat || status.source.as_deref() == Some("chat"));
@@ -958,7 +977,7 @@ its input with Ctrl+U in the pane, or submit it."
                 }
                 None
             });
-            (mgr.find_pane(pane).is_some(), status, failure)
+            (mgr.find_pane(pane).is_some(), status, failure, unstarted)
         };
         let watch = self
             .watches
@@ -970,6 +989,9 @@ its input with Ctrl+U in the pane, or submit it."
                 Some("The step's pane was closed. Restart the step to start a new agent.".into()),
                 None,
             ));
+        }
+        if let Some(failure) = unstarted.filter(|_| !task.steps[index].dismissed) {
+            return Some(cant_start(&failure, pane));
         }
         let Some(status) = status else {
             if let Some(failure) = failure.filter(|_| !task.steps[index].dismissed) {
@@ -4324,6 +4346,63 @@ mod tests {
         assert!(get(&state, task.id).await.attention.is_none());
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_chat_whose_agent_cant_start_asks_for_attention_with_the_reason() {
+        use crate::chat::event::{ChatEvent, SeqEvent};
+        let (mut runner, state, task, pane, _rx, conn) = stalled_chat().await;
+        let failed = SeqEvent {
+            seq: 1,
+            at: now_millis(),
+            event: ChatEvent::StartFailed {
+                message: "Claude Code 2.1.200 is too old.".into(),
+                unsent: Some("Fix it".into()),
+                model: None,
+                effort: None,
+            },
+        };
+        show_chat(&state, pane, conn, vec![failed]).await;
+        let says_why = async |runner: &mut Runner| {
+            runner
+                .step(&state, &get(&state, task.id).await)
+                .await
+                .unwrap();
+            let attention = get(&state, task.id).await.task.attention.unwrap();
+            assert_eq!(attention.reason, AttentionReason::AgentError);
+            assert_eq!(attention.pane_id, Some(pane));
+            assert_eq!(
+                attention.message.as_deref(),
+                Some("The agent couldn't start. Claude Code 2.1.200 is too old.")
+            );
+        };
+        // At once, and the same after its host is gone.
+        says_why(&mut runner).await;
+        {
+            let mut mgr = state.write().await;
+            assert!(mgr.chats.detach(pane, conn));
+            mgr.end_host(pane);
+        }
+        says_why(&mut runner).await;
+        says_why(&mut Runner::default()).await;
+
+        // Tried again, its agent runs the step.
+        let conn = {
+            let mgr = state.read().await;
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let chat = mgr.chats.info(pane).unwrap();
+            mgr.chats.attach(pane, chat, true, tx).1
+        };
+        let started = SeqEvent {
+            seq: 2,
+            at: now_millis(),
+            event: ChatEvent::TurnStarted,
+        };
+        show_chat(&state, pane, conn, vec![started]).await;
+        let task = get(&state, task.id).await;
+        runner.step(&state, &task).await.unwrap();
+        assert!(get(&state, task.id).await.attention.is_none());
+    }
+
     /// Feeds the chat in `pane` a turn that hit a usage limit resetting at
     /// `resets_at`, after `seq - 1` events, and shows its status as the
     /// chat's host would.
@@ -4813,6 +4892,51 @@ mod tests {
         assert!(seen.limit_wait.is_none() && seen.attention.is_none());
         assert_eq!(seen.steps[0].waits.len(), 1);
         assert_eq!(open_limit_waits(&seen.steps[0].waits), 0);
+
+        // An agent too old to resume needs the user, though the pause stays.
+        let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;
+        hit_the_limit(&state, pane, conn, 1, resets_at).await;
+        let failed = crate::chat::event::SeqEvent {
+            seq: 3,
+            at: 0,
+            event: crate::chat::event::ChatEvent::StartFailed {
+                message: "Too old.".into(),
+                unsent: None,
+                model: None,
+                effort: None,
+            },
+        };
+        show_chat(&state, pane, conn, vec![failed]).await;
+        state.read().await.chats.detach(pane, conn);
+        runner.step(&state, &task).await.unwrap();
+        let seen = get(&state, task.id).await;
+        let asks = |task: &Placed| {
+            let attention = task.attention.as_ref().unwrap();
+            assert_eq!(attention.reason, AttentionReason::AgentError);
+            let message = attention.message.as_deref();
+            assert_eq!(message, Some("The agent couldn't start. Too old."));
+            assert!(task.limit_wait.is_some());
+        };
+        asks(&seen);
+        // Still, while it's tried again, until it starts.
+        let conn = {
+            let mgr = state.read().await;
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let chat = mgr.chats.info(pane).unwrap();
+            mgr.chats.attach(pane, chat, true, tx).1
+        };
+        runner.step(&state, &seen).await.unwrap();
+        asks(&get(&state, task.id).await);
+        let started = crate::chat::event::SeqEvent {
+            seq: 4,
+            at: 0,
+            event: crate::chat::event::ChatEvent::TurnStarted,
+        };
+        show_chat(&state, pane, conn, vec![started]).await;
+        let seen = get(&state, task.id).await;
+        runner.step(&state, &seen).await.unwrap();
+        let seen = get(&state, task.id).await;
+        assert!(seen.limit_wait.is_none() && seen.attention.is_none());
 
         // With resuming off, the limit is the agent error it was.
         let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;

@@ -14,5 +14,6 @@ pub mod render;
 mod report_command;
 pub mod resume;
 pub mod sockets;
+mod stderr;
 pub mod store;
 pub mod transcript;

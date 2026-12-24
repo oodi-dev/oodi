@@ -80,7 +80,16 @@ fn command(
     args: &[OsString],
     env: impl Fn(&str) -> Option<OsString>,
 ) -> Result<Command, String> {
-    let mut command = Command::new(program(agent, &env));
+    command_at(agent, program(agent, &env), args, env)
+}
+
+fn command_at(
+    agent: AgentCli,
+    program: OsString,
+    args: &[OsString],
+    env: impl Fn(&str) -> Option<OsString>,
+) -> Result<Command, String> {
+    let mut command = Command::new(program);
     let telemetry = if agent.supports_telemetry() {
         Telemetry::from_env(&env)?
     } else {
@@ -241,10 +250,14 @@ fn command(
     Ok(command)
 }
 
-/// The agent with telemetry set up, on pipes, in its own process group (so a
+/// The agent at `program` with telemetry set up, on pipes, in its own process group (so a
 /// Ctrl-C in the pane reaches only the caller), killed when dropped.
-pub fn piped(agent: AgentCli, args: &[OsString]) -> Result<tokio::process::Command, String> {
-    let mut command = command(agent, args, |name| std::env::var_os(name))?;
+pub fn piped(
+    agent: AgentCli,
+    program: OsString,
+    args: &[OsString],
+) -> Result<tokio::process::Command, String> {
+    let mut command = command_at(agent, program, args, |name| std::env::var_os(name))?;
     command
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())

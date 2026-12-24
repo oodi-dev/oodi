@@ -188,7 +188,7 @@ impl Printer {
                 };
                 let _ = write!(out, "{DIM}── {label} ──{RESET}\r\n");
             }
-            ChatEvent::Error { message } => {
+            ChatEvent::Error { message } | ChatEvent::StartFailed { message, .. } => {
                 let _ = write!(out, "{RED}{}{RESET}\r\n", crlf(message));
             }
             ChatEvent::Background { tasks } => {

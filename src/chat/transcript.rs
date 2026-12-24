@@ -34,6 +34,22 @@ pub struct LastTurn {
     pub resets_at: Option<u64>,
 }
 
+/// Why the agent couldn't start, and what its next start needs.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
+pub struct StartFailure {
+    pub message: String,
+    /// The messages the agent never got, sent once it starts.
+    pub unsent: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub seq: u64,
+    /// Unix milliseconds.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub at: u64,
+}
+
 /// What the events say now.
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
@@ -53,11 +69,39 @@ pub struct ChatState {
     /// The agent's background work, as last reported; a new host's agent
     /// has none.
     pub background: Vec<BackgroundTask>,
+    /// Why the agent couldn't start, until one does.
+    pub start_failure: Option<StartFailure>,
 }
 
 impl ChatState {
     fn apply(&mut self, event: &SeqEvent) {
+        // A new host may end the old one's turn and work before it fails.
+        if !matches!(
+            event.event,
+            ChatEvent::TurnEnded { .. } | ChatEvent::Background { .. }
+        ) {
+            self.start_failure = None;
+        }
         match &event.event {
+            ChatEvent::StartFailed {
+                message,
+                unsent,
+                model,
+                effort,
+            } => {
+                self.running = false;
+                self.pending.clear();
+                self.background.clear();
+                self.suggestion = None;
+                self.start_failure = Some(StartFailure {
+                    message: message.clone(),
+                    unsent: unsent.clone(),
+                    model: model.clone(),
+                    effort: effort.clone(),
+                    seq: event.seq,
+                    at: event.at,
+                });
+            }
             ChatEvent::TurnStarted => {
                 self.running = true;
                 self.suggestion = None;

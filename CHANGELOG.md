@@ -17,6 +17,12 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- When a chat's agent can't start, the chat says why and what to do, for
+  example that the Claude Code it found is older than chats support. It could
+  say only "The agent isn't running". **Try again** starts the agent in the
+  same chat and sends the message it never got. Tasks, epics and workspaces
+  show the reason too, and Health warns about agents too old for chats
+  ([T456](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A456-chat-agent-start-failure)).
 - When Neovim or the browser can't start, the pane reliably says why. It could
   say only that the connection closed
   ([T427](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A427-speed-up-browser-ci)).

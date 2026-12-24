@@ -7,6 +7,7 @@
 // With $OODI_FAKE_AGENTS/no-models, Codex lists no models.
 // Claude with `--prompt-suggestions true` suggests a next prompt after a turn
 // whose prompt says "suggest", once the result is out, as Claude Code does.
+// Codex refuses new threads while $OODI_FAKE_AGENTS/refuse-thread exists.
 // Claude in a task step hits a usage limit first while
 // $OODI_FAKE_AGENTS/limit exists (removing it), and does the step once resumed.
 // Claude's "background work" starts a background shell that runs until
@@ -652,6 +653,10 @@ async function codex() {
         break;
       case 'thread/start':
         chatting = true;
+        if (dir && existsSync(join(dir, 'refuse-thread'))) {
+          send({ id: message.id, error: { code: -32600, message: 'not signed in' } });
+          break;
+        }
         log({ thread: params });
         reply({ thread: { id: thread }, model: params.model ?? 'fake-gpt', ...opened(params) });
         break;

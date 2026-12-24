@@ -13,7 +13,7 @@ use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
 use super::event::{AgentCli, HostCommand, HostMessage, HostSettings, ServerToHost};
-use super::store::{ChatServerMessage, Launch, PaneChat, Shown};
+use super::store::{ChatServerMessage, Expiry, Launch, PaneChat, Shown};
 use crate::ws::control::broadcast_state;
 use crate::ws::control::ServerMessage;
 use crate::ws::keepalive::{self, Keepalive};
@@ -69,6 +69,7 @@ async fn host_socket(
         agent,
         session_id,
         last_seq: host_seq,
+        waiting,
     }))) = crate::team::while_valid(principal, hello).await
     else {
         return;
@@ -114,6 +115,7 @@ async fn host_socket(
             }
         }
         let (last_seq, conn, replaced) = mgr.chats.attach(pane_id, info.clone(), host_seq == 0, tx);
+        mgr.chats.set_waiting(pane_id, conn, waiting);
         if let Some(old) = replaced
             .or(previous)
             .filter(|old| *old != info.id && !mgr.tasks.keeps_chat(*old))
@@ -193,6 +195,20 @@ async fn host_socket(
                     let Message::Text(text) = message else { continue };
                     match serde_json::from_str::<HostMessage>(&text) {
                         Ok(HostMessage::Events { events }) => host_events(&state, pane_id, conn, events).await,
+                        Ok(HostMessage::Waiting { waiting }) => {
+                            let mut mgr = state.write().await;
+                            if let Some(shown) = mgr.chats.set_waiting(pane_id, conn, waiting) {
+                                set_shown(&mut mgr, pane_id, shown);
+                                broadcast_state(&mgr);
+                            }
+                        }
+                        Ok(HostMessage::Finish) => {
+                            let mut mgr = state.write().await;
+                            if let Some(shown) = mgr.chats.accept(pane_id, conn) {
+                                set_shown(&mut mgr, pane_id, shown);
+                                broadcast_state(&mgr);
+                            }
+                        }
                         Ok(HostMessage::Bye { tui }) => {
                             bye = Some(tui);
                             break;
@@ -331,7 +347,11 @@ async fn host_events(
         changes
     };
     let Some(changes) = changes else { return };
-    if changes.shown.is_none() && changes.session_id.is_none() && changes.permissions.is_empty() {
+    if changes.shown.is_none()
+        && changes.session_id.is_none()
+        && changes.permissions.is_empty()
+        && changes.start_failure.is_none()
+    {
         return;
     }
     let mut mgr = state.write().await;
@@ -340,6 +360,9 @@ async fn host_events(
     }
     if let Some(shown) = changes.shown {
         set_shown(&mut mgr, pane_id, shown);
+    }
+    if let Some(failure) = changes.start_failure {
+        set_start_failure(&mgr, pane_id, failure);
     }
     if let Some(session_id) = changes.session_id {
         if let Some(chat) = mgr.find_pane_mut(pane_id).and_then(|p| p.chat.as_mut()) {
@@ -401,6 +424,32 @@ fn set_shown(mgr: &mut crate::session::manager::SessionManager, pane_id: Uuid, s
         return;
     };
     mgr.set_host_status(pane_id, shown.status(agent), shown.failure);
+}
+
+/// Shows why the pane's chat's agent couldn't start, or that it did, on the
+/// workspace it was started for.
+fn set_start_failure(
+    mgr: &crate::session::manager::SessionManager,
+    pane_id: Uuid,
+    failure: Option<String>,
+) {
+    let Some(chat) = mgr.chats.info(pane_id).map(|chat| chat.id) else {
+        return;
+    };
+    let ours = |ws: &crate::workspaces::Workspace| {
+        ws.agent
+            .as_ref()
+            .is_some_and(|a| a.pane_id == Some(pane_id) && a.chat_id == Some(chat))
+    };
+    for ws in mgr.workspaces.list().into_iter().filter(ours) {
+        mgr.workspaces.update(ws.id, |ws| {
+            if ours(ws) {
+                if let Some(agent) = &mut ws.agent {
+                    agent.error = failure.clone();
+                }
+            }
+        });
+    }
 }
 
 /// The host closed without saying bye: its agent ends unless it comes back
@@ -786,8 +835,17 @@ pub fn check_command(command: &HostCommand) -> Result<(), String> {
     Ok(())
 }
 
-/// Starts a host for the pane's chat, resuming its agent's session.
+/// Starts a host for the pane's chat, resuming its agent's session. After a
+/// failed start, it starts as that one would have, with what wasn't sent.
 pub async fn resume(state: &AppState, pane_id: Uuid) -> Result<(), String> {
+    let saved = state
+        .read()
+        .await
+        .find_pane(pane_id)
+        .and_then(|pane| pane.chat.clone());
+    if let Some(chat) = saved {
+        load(state, pane_id, &chat).await;
+    }
     let launch = {
         let mgr = state.read().await;
         let pane = mgr.find_pane(pane_id).ok_or("the pane is gone")?;
@@ -795,12 +853,17 @@ pub async fn resume(state: &AppState, pane_id: Uuid) -> Result<(), String> {
         if mgr.chats.live(pane_id) {
             return Err("the chat's agent is already running".into());
         }
+        let failed = mgr.chats.start_failure(pane_id);
+        let (prompt, model, effort) =
+            failed.map_or((None, None, None), |f| (f.unsent, f.model, f.effort));
         Launch {
             agent: chat.agent,
+            model,
+            effort,
             resume: chat.session_id.clone(),
             chat: Some(chat.id),
+            prompt,
             add_dirs: crate::epics::context::agent_dirs(&mgr, pane_id),
-            ..Launch::default()
         }
     };
     start(state, pane_id, launch).await
@@ -809,7 +872,7 @@ pub async fn resume(state: &AppState, pane_id: Uuid) -> Result<(), String> {
 /// Types `oodi agent-host` into the pane's shell, which asks for `launch`,
 /// so the agent gets the user's environment.
 pub async fn start(state: &AppState, pane_id: Uuid, launch: Launch) -> Result<(), String> {
-    let command = {
+    let (command, launched) = {
         let mgr = state.read().await;
         let pane = mgr.find_pane(pane_id).ok_or("the pane is gone")?;
         if let (Some(shell), Some(foreground)) = (pane.pty.shell_pid(), pane.pty.foreground_pgrp())
@@ -821,11 +884,13 @@ pub async fn start(state: &AppState, pane_id: Uuid, launch: Launch) -> Result<()
         if pane.pty.input_tx.draft() {
             return Err("the shell may hold a draft; clear it before resuming the chat".into());
         }
-        if !mgr.chats.set_launch(pane_id, launch) {
-            return Err("a chat is already starting in this pane".into());
-        }
+        let launched = mgr
+            .chats
+            .set_launch(pane_id, launch)
+            .ok_or("a chat is already starting in this pane")?;
         // Leading space: kept out of shell history.
-        format!(" {} agent-host", pane.pty.shell_bin())
+        let command = format!(" {} agent-host", pane.pty.shell_bin());
+        (command, launched)
     };
     if let Err(error) = crate::automation::send_keys(
         state,
@@ -839,9 +904,29 @@ pub async fn start(state: &AppState, pane_id: Uuid, launch: Launch) -> Result<()
     )
     .await
     {
-        state.read().await.chats.take_launch(pane_id);
+        state.read().await.chats.cancel_launch(pane_id, launched);
         return Err(error.to_string());
     }
+    // A chat already over its terminal hides why its shell runs no host.
+    let state = state.clone();
+    tokio::spawn(async move {
+        let mut deadline = launched + super::store::LAUNCH_TIMEOUT;
+        loop {
+            tokio::time::sleep_until(deadline.into()).await;
+            let mgr = state.read().await;
+            match mgr
+                .chats
+                .expire_launch(pane_id, launched, std::time::Instant::now())
+            {
+                Expiry::Pending(until) => deadline = until,
+                Expiry::Failed(message) => {
+                    set_start_failure(&mgr, pane_id, Some(message));
+                    return;
+                }
+                Expiry::Settled => return,
+            }
+        }
+    });
     Ok(())
 }
 
@@ -964,7 +1049,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod link_tests {
+pub(super) mod link_tests {
     use super::super::event::{ChatEvent, SeqEvent};
     use super::super::host::{link, LinkIn, LinkOut};
     use super::*;
@@ -972,7 +1057,7 @@ mod link_tests {
     use crate::session::AgentState;
     use std::sync::Arc;
 
-    async fn server() -> (AppState, String, Uuid) {
+    pub(in crate::chat) async fn server() -> (AppState, String, Uuid) {
         let (exit_tx, _) = mpsc::unbounded_channel();
         let (meta_tx, _) = mpsc::unbounded_channel();
         let mut manager = SessionManager::new(
@@ -1014,7 +1099,7 @@ mod link_tests {
         }
     }
 
-    async fn until(state: &AppState, check: impl Fn(&SessionManager) -> bool) {
+    pub(in crate::chat) async fn until(state: &AppState, check: impl Fn(&SessionManager) -> bool) {
         for _ in 0..200 {
             if check(&*state.read().await) {
                 return;
@@ -1033,6 +1118,7 @@ mod link_tests {
             agent: crate::tasks::AgentCli::Codex,
             session_id: Some("thread-1".into()),
             last_seq: 0,
+            waiting: false,
         });
         let (in_tx, mut from_link) = mpsc::unbounded_channel();
         let (to_link, out_rx) = mpsc::unbounded_channel();
@@ -1185,6 +1271,53 @@ mod link_tests {
     }
 
     #[tokio::test]
+    async fn waiting_for_a_prompt_says_the_agent_couldnt_start() {
+        let (state, _url, pane) = server().await;
+        let info = PaneChat {
+            id: Uuid::new_v4(),
+            agent: AgentCli::Claude,
+            session_id: None,
+            limit: None,
+        };
+        let (tx, mut commands) = mpsc::unbounded_channel();
+        let conn = {
+            let mut mgr = state.write().await;
+            let (_, conn, _) = mgr.chats.attach(pane, info.clone(), true, tx);
+            mgr.find_pane_mut(pane).unwrap().chat = Some(info);
+            let (_, shown) = mgr.chats.shown(pane).unwrap();
+            set_shown(&mut mgr, pane, shown);
+            conn
+        };
+        let sending = tokio::spawn({
+            let state = state.clone();
+            async move {
+                let wait = Duration::from_secs(10);
+                crate::automation::send_prompt(&state, pane, "hello", true, wait).await
+            }
+        });
+        // Its host takes the prompt while its agent starts, which then fails.
+        assert!(matches!(
+            commands.recv().await,
+            Some(ServerToHost::Command { .. })
+        ));
+        {
+            let mut mgr = state.write().await;
+            let shown = mgr.chats.set_waiting(pane, conn, true).unwrap();
+            set_shown(&mut mgr, pane, shown);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let failed = ChatEvent::StartFailed {
+            message: "Claude Code 2.1.200 is too old.".into(),
+            unsent: Some("hello".into()),
+            model: None,
+            effort: None,
+        };
+        host_events(&state, pane, conn, vec![at(1, failed)]).await;
+        let error = sending.await.unwrap().err().unwrap().to_string();
+        assert!(error.contains("2.1.200 is too old"), "{error}");
+    }
+
+    #[tokio::test]
     async fn codex_permission_alerts_come_from_pending_requests() {
         use axum::body::Body;
         use axum::http::{header, Request};
@@ -1319,6 +1452,7 @@ mod link_tests {
             agent: crate::tasks::AgentCli::Claude,
             session_id: None,
             last_seq: 0,
+            waiting: false,
         });
         let (in_tx, mut from_link) = mpsc::unbounded_channel();
         let (to_link, out_rx) = mpsc::unbounded_channel();
@@ -1378,6 +1512,7 @@ mod link_tests {
             agent: crate::tasks::AgentCli::Claude,
             session_id: None,
             last_seq: 0,
+            waiting: false,
         });
         let (in_tx, mut from_link) = mpsc::unbounded_channel();
         let (to_link, out_rx) = mpsc::unbounded_channel();
@@ -1417,6 +1552,7 @@ mod link_tests {
             agent: crate::tasks::AgentCli::Agy,
             session_id: None,
             last_seq: 0,
+            waiting: false,
         });
         let (in_tx, mut from_link) = mpsc::unbounded_channel();
         let (_to_link, out_rx) = mpsc::unbounded_channel();

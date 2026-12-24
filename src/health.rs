@@ -789,12 +789,24 @@ async fn agent_check(
         &run_as,
     )
     .await;
-    program(
+    let result = program(
         &name,
         &purpose,
         agent_version(program_name, path, &run_as).await,
         (HealthStatus::Missing, None),
-    )
+    );
+    supported(agent, result)
+}
+
+/// Warns about an agent too old for chats.
+fn supported(agent: crate::agents::AgentCli, mut result: HealthCheck) -> HealthCheck {
+    if result.status == HealthStatus::Ok && agent.supports_chat() {
+        if let Some(min) = crate::chat::drivers::needs_newer(agent, &result.value) {
+            result.status = HealthStatus::Warning;
+            result.note = Some(format!("Too old for chats, which need {min} or newer."));
+        }
+    }
+    result
 }
 
 /// One of the native editor's language servers, found as it finds them.
@@ -1380,6 +1392,26 @@ pub(crate) mod tests {
         .await;
         assert!(missing.path.is_none());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn agents_too_old_for_chats_get_a_warning() {
+        use crate::agents::AgentCli;
+        for agent in AgentCli::ALL {
+            let min = crate::chat::drivers::min_version(agent)
+                .map(|n| n.to_string())
+                .join(".");
+            let found =
+                |version: &str| supported(agent, check("Agent", "", HealthStatus::Ok, version));
+            let old = found("0.0.1");
+            assert_eq!(old.status, HealthStatus::Warning);
+            assert!(old.note.unwrap().contains(&min));
+            let current = found(&min);
+            assert_eq!(current.status, HealthStatus::Ok);
+            assert_eq!(current.note, None);
+        }
+        let missing = check("Agent", "", HealthStatus::Missing, "Not found");
+        assert_eq!(supported(AgentCli::Claude, missing).note, None);
     }
 
     #[cfg(unix)]

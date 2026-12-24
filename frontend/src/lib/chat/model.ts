@@ -15,6 +15,7 @@ import type {
   ResetKind,
   SeqEvent,
   SessionInfo,
+  StartFailure,
   ToolKind,
   ToolStatus,
   TurnEnd,
@@ -108,6 +109,8 @@ export interface ChatView {
   prompted: boolean;
   /** Work the agent started that resumes it once it ends. */
   background: BackgroundTask[];
+  /** Why the agent couldn't start, until one does. */
+  startFailure: StartFailure | null;
   lastSeq: number;
   /** Bumped on every change. */
   version: number;
@@ -143,6 +146,7 @@ export function emptyView(snapshot: ChatSnapshot): ChatView {
     suggestion: null,
     prompted: false,
     background: [],
+    startFailure: null,
     lastSeq: 0,
     version: 0,
   };
@@ -202,6 +206,7 @@ export function applySnapshot(view: ChatView, snapshot: ChatSnapshot) {
   // Not echoed by now, a prompt sent before a reconnect was lost.
   view.prompted = false;
   view.background = snapshot.state.background;
+  view.startFailure = snapshot.state.start_failure;
   // An agent can reuse request IDs. Only the exact pending event is open.
   const pending = new Map(snapshot.state.pending.map((event) => [String(event.seq), event]));
   for (const row of view.rows) {
@@ -272,7 +277,27 @@ function trim(view: ChatView) {
 function push(view: ChatView, event: SeqEvent) {
   const index = indexOf(view);
   const key = `${event.seq}`;
+  // As the server's `ChatState` has it.
+  if (event.type !== 'turn_ended' && event.type !== 'background') view.startFailure = null;
   switch (event.type) {
+    // Shown above the transcript, not in it.
+    case 'start_failed':
+      view.running = false;
+      view.background = [];
+      view.suggestion = null;
+      for (const row of openRequests(view.rows)) {
+        row.done = true;
+        row.rev++;
+      }
+      view.startFailure = {
+        message: event.message,
+        unsent: event.unsent,
+        model: event.model,
+        effort: event.effort,
+        seq: event.seq,
+        at: event.at,
+      };
+      break;
     case 'user_message':
       view.suggestion = null;
       view.prompted = false;
