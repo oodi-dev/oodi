@@ -1,12 +1,9 @@
-import { Grid } from '@astryxdesign/core/Grid';
-import { Heading } from '@astryxdesign/core/Heading';
-import { InfoTip } from '@astryxdesign/core/InfoTip';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { ProgressBar } from '@astryxdesign/core/ProgressBar';
-import { Text } from '@astryxdesign/core/Text';
+import { InfoTip } from '../ui/InfoTip';
+import { ProgressBar } from '../ui/ProgressBar';
+import { Heading, Text } from '../ui/Text';
 import type { AgentLimits, LimitSeverity } from '../generated/protocol';
 import { formatLimitPercent, formatLimitReset, limitsAreStale } from '../lib/agentUsage';
-import { Spinner } from '@astryxdesign/core/Spinner';
+import { Spinner } from '../ui/Spinner';
 
 const LIMITS_TIP = 'For the accounts logged in on this server, including use outside oodi.';
 
@@ -19,54 +16,54 @@ const VARIANTS: Record<LimitSeverity, 'accent' | 'warning' | 'error'> = {
 export function AgentLimitsPanel({ agents, now }: { agents: AgentLimits[] | null; now: number }) {
   if (agents === null)
     return (
-      <HStack gap={2} vAlign="center" data-agent-limits-loading>
+      <div data-agent-limits-loading className="flex gap-2 items-center">
         <Heading level={3}>Plan limits</Heading>
-        <Spinner size="sm" aria-label="Reading plan limits" />
-      </HStack>
+        <Spinner size="sm" label="Reading plan limits" />
+      </div>
     );
   if (agents.length === 0) return null;
   return (
-    <VStack gap={3} className="w-full" data-agent-limits>
-      <HStack gap={1} vAlign="center">
+    <div data-agent-limits className="flex flex-col gap-3 w-full">
+      <div className="flex gap-1 items-center">
         <Heading level={3}>Plan limits</Heading>
-        <InfoTip label="About plan limits" content={LIMITS_TIP} />
-      </HStack>
-      <Grid columns={{ minWidth: 280, max: 2 }} gap={6}>
+        <InfoTip label="About plan limits">{LIMITS_TIP}</InfoTip>
+      </div>
+      <div className="grid grid-cols-1 gap-6 @xl:grid-cols-2">
         {agents.map((agent) => (
-          <VStack key={agent.agent} gap={3} className="min-w-0" data-agent-limit-agent={agent.agent}>
-            <HStack gap={2} wrap="wrap" vAlign="center">
+          <div key={agent.agent} data-agent-limit-agent={agent.agent} className="flex flex-col gap-3 min-w-0">
+            <div className="flex gap-2 items-center flex-wrap">
               <Text weight="semibold">{agent.agent}</Text>
               {agent.plan && (
-                <Text type="supporting" color="secondary" className="btm-mono">
+                <Text variant="supporting" mono className="wrap-anywhere">
                   {agent.plan}
                 </Text>
               )}
               {limitsAreStale(agent.updated_at, now) && (
-                <Text type="supporting" color="secondary" data-agent-limit-stale>
+                <Text variant="supporting" data-agent-limit-stale>
                   Last read{' '}
                   {new Date(agent.updated_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </Text>
               )}
-            </HStack>
+            </div>
             {agent.limits.map((limit) => (
-              <VStack key={limit.label} gap={1} data-agent-limit={limit.label} data-severity={limit.severity}>
+              <div
+                key={limit.label}
+                data-agent-limit={limit.label}
+                data-severity={limit.severity}
+                className="flex flex-col gap-1"
+              >
                 <ProgressBar
                   label={limit.label}
                   value={limit.percent}
                   variant={VARIANTS[limit.severity]}
-                  hasValueLabel
-                  formatValueLabel={formatLimitPercent}
+                  formatValue={formatLimitPercent}
                 />
-                {limit.resets_at !== null && (
-                  <Text type="supporting" color="secondary">
-                    {formatLimitReset(limit.resets_at, now)}
-                  </Text>
-                )}
-              </VStack>
+                {limit.resets_at !== null && <Text variant="supporting">{formatLimitReset(limit.resets_at, now)}</Text>}
+              </div>
             ))}
-          </VStack>
+          </div>
         ))}
-      </Grid>
-    </VStack>
+      </div>
+    </div>
   );
 }

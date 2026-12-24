@@ -92,7 +92,7 @@ export function BaseButton({
         aria-labelledby={loading && !props['aria-label'] ? content : undefined}
         {...props}
         type={type}
-        aria-busy={loading || undefined}
+        aria-busy={loading || props['aria-busy']}
         aria-disabled={inactive || undefined}
         className={cn(button({ variant, size, square, disabled: disabled && !loading }), className)}
         onClick={handleClick}

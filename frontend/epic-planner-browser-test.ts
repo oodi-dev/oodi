@@ -567,7 +567,7 @@ try {
     const row = page.locator('[data-epic-row="4"] [data-epic-row-planner="running"]');
     for (const planner of [section, row]) {
       await planner.getByText('Planner running', { exact: true }).waitFor();
-      assert.equal(await planner.locator('.astryx-badge').count(), 0);
+      assert.equal(await planner.locator('[data-badge]').count(), 0);
     }
     const ws = (await planner4())!;
     assert.equal(ws.repo_root, repo);
@@ -692,7 +692,7 @@ try {
     await panel.waitFor({ state: 'detached' });
     const row = page.locator('[data-epic-row="4"] [data-epic-row-planner="stopped"]');
     for (const planner of [section, row]) {
-      await planner.locator('.astryx-badge[data-variant="warning"]', { hasText: 'Planner stopped' }).waitFor();
+      await planner.locator('[data-badge="warning"]', { hasText: 'Planner stopped' }).waitFor();
     }
     // Its pane is still there to go to.
     await section.locator(`[data-epic-planner-pane="${pane}"]`).waitFor();
@@ -949,7 +949,7 @@ try {
     await page.goto(`${url}/epics/${id}`);
     const section = page.locator(`[data-epic-page="${id}"] [data-epic-planner="failed"]`);
     await section.waitFor({ timeout: 30_000 });
-    await section.locator('.astryx-badge[data-variant="error"]', { hasText: 'Planner setup failed' }).waitFor();
+    await section.locator('[data-badge="error"]', { hasText: 'Planner setup failed' }).waitFor();
     await page.locator('[data-pages-view]').focus();
     await settled(page);
     await expectPageHints(page, ['r: retry planner setup'], ['p:']);

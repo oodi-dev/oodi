@@ -1,21 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { shapeDot } from '../../lib/stateShapes';
-import { List, ListItem } from '@astryxdesign/core/List';
+import { StateDot } from '../../ui/StateDot';
+import { List, ListRow } from '../../ui/ListRow';
 import { FilterMiss } from './FilterMiss';
-import { LoadingText } from '../LoadingText';
-import { Button } from '@astryxdesign/core/Button';
-import { Text } from '@astryxdesign/core/Text';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Collapsible } from '@astryxdesign/core/Collapsible';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Icon } from '@astryxdesign/core/Icon';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
-import { ArrowLeft, Layers, Plus } from 'lucide-react';
+import { Divider } from '../../ui/Divider';
+import { LoadingText } from '../../ui/LoadingText';
+import { Button } from '../../ui/Button';
+import { Text } from '../../ui/Text';
+import { Badge } from '../../ui/Badge';
+import { Collapsible } from '../../ui/Collapsible';
+import { EmptyState } from '../../ui/EmptyState';
+import { TextInput } from '../../ui/Field';
+import { useMediaQuery } from '../../ui/useMediaQuery';
+import { ArrowLeft, Layers, Plus, Search } from 'lucide-react';
 import { NARROW_QUERY } from '../../lib/touch';
 import type { EpicView, Resolution, TaskView as Task } from '../../generated/protocol';
 import type { ClientMessage, ControlRequest } from '../../protocol/messages';
@@ -387,7 +385,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       run: (_ctx, e) => {
         const target = e?.target as Element | undefined;
         const section = target && sectionOf(target);
-        if (!section || !target?.matches('input, textarea')) return false;
+        if (!section || !target?.matches('input, textarea, [role="switch"]')) return false;
         focusSection(section);
       },
     },
@@ -893,32 +891,30 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
 
   const back = (
     <Button
-      label="All epics"
       icon={<ArrowLeft />}
       variant="ghost"
       size="sm"
       className="justify-self-start self-start"
       data-page-action="epics-back"
       onClick={() => onSelect(null)}
-    />
+    >
+      All epics
+    </Button>
   );
 
   const empty = (
-    <VStack hAlign="center" vAlign="center" className="h-full">
+    <div className="flex flex-1 flex-col justify-center">
       <EmptyState
-        icon={<Icon icon={Layers} size="lg" color="secondary" />}
+        icon={<Layers />}
         title="No epics yet"
         description="An epic groups tasks toward one goal. Its docs are quoted in every prompt of its tasks' agents, and a planner agent can split the goal into tasks."
         actions={
-          <Button
-            label="New epic"
-            icon={<Plus />}
-            data-page-action="epic-new"
-            onClick={() => onNew({ kind: 'epic' })}
-          />
+          <Button icon={<Plus />} variant="primary" data-page-action="epic-new" onClick={() => onNew({ kind: 'epic' })}>
+            New epic
+          </Button>
         }
       />
-    </VStack>
+    </div>
   );
 
   const row = (epic: EpicView) => (
@@ -947,11 +943,11 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         <TextInput
           type="search"
           label="Filter epics"
-          isLabelHidden
+          hideLabel
           placeholder="Filter by title or E number"
           size="sm"
-          startIcon="search"
-          hasClear
+          icon={<Search />}
+          clearable
           value={filter}
           onChange={setFilter}
           onKeyDown={(e) => {
@@ -969,21 +965,23 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       </div>
       {(narrow || selected || missing) && noMatch}
       {openEpics.length > 0 && (
-        <List density="compact" data-epic-list="open" header={<SectionHeader label="Open" count={openEpics.length} />}>
-          {openEpics.map(row)}
-        </List>
+        <div>
+          <SectionHeader label="Open" count={openEpics.length} />
+          <List data-epic-list="open" aria-label="Open epics">
+            {openEpics.map(row)}
+          </List>
+        </div>
       )}
       {closedEpics.length > 0 && (
         <Collapsible
-          isOpen={closedShown}
-          isDisabled={closedForced}
+          open={closedShown}
+          disabled={closedForced}
           onOpenChange={toggleClosed}
-          chevronPosition="start"
           data-epic-section="closed"
           data-page-action="epics-toggle-closed"
-          trigger={<SectionHeader label="Closed" count={closedEpics.length} />}
+          label={<SectionHeader label="Closed" count={closedEpics.length} />}
         >
-          <List density="compact" data-epic-list="closed" aria-label="Closed epics">
+          <List data-epic-list="closed" aria-label="Closed epics">
             {closedEpics.map(row)}
           </List>
         </Collapsible>
@@ -992,11 +990,8 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
   );
 
   return (
-    <HStack
+    <div
       ref={rootRef}
-      gap={0}
-      className="h-full min-h-0"
-      vAlign="stretch"
       data-epic-view
       onFocus={(e) => {
         // A dialog the section opened (New doc, a confirmation) leaves it the section.
@@ -1017,20 +1012,23 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         updateFocus(e.target);
       }}
       onBlur={onBlur}
+      className="flex h-full min-h-0"
     >
       {keys.confirm}
       {showList && (
-        <VStack
+        <div
           className={
-            narrow ? 'min-w-0 flex-1 overflow-auto p-4' : 'w-80 shrink-0 overflow-auto border-e border-border p-4'
+            narrow
+              ? 'relative flex min-w-0 flex-1 flex-col gap-3 overflow-auto p-4'
+              : 'relative flex w-80 shrink-0 flex-col gap-3 overflow-auto p-4'
           }
-          gap={3}
           tabIndex={-1}
           data-page-section="list"
         >
           {list}
-        </VStack>
+        </div>
       )}
+      {showList && !narrow && <Divider vertical />}
       {showDetail && (
         <div
           className="@container-size/detail relative flex min-h-0 min-w-0 flex-1 flex-col"
@@ -1070,42 +1068,44 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
               back={narrow && back}
             />
           ) : missing ? (
-            <VStack hAlign="center" vAlign="center" className="h-full" data-epic-missing>
+            <div data-epic-missing className="relative flex min-h-0 flex-1 flex-col overflow-auto">
               <EmptyState
-                icon={<Icon icon={Layers} size="lg" color="secondary" />}
+                icon={<Layers />}
+                className="flex-1"
                 title={`No epic E${selectedId}`}
                 description="It was deleted, or the link is out of date."
                 actions={
                   <Button
-                    label="All epics"
                     icon={<ArrowLeft />}
                     variant="secondary"
                     data-page-action="epics-back"
                     onClick={() => onSelect(null)}
-                  />
+                  >
+                    All epics
+                  </Button>
                 }
               />
-            </VStack>
+            </div>
           ) : (
-            <VStack className="min-h-0 flex-1 overflow-auto p-4" gap={4}>
+            <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-4">
               {nothing ? empty : noMatch}
-            </VStack>
+            </div>
           )}
         </div>
       )}
-    </HStack>
+    </div>
   );
 }
 
 /** A section's header: its label and count. */
 function SectionHeader({ label, count }: { label: string; count: number }) {
   return (
-    <HStack as="span" gap={2} vAlign="center">
-      <Text type="label">{label}</Text>
-      <Text type="supporting" color="secondary" hasTabularNumbers data-epic-section-count>
+    <span className="flex gap-2 items-center">
+      <Text variant="label">{label}</Text>
+      <Text variant="supporting" tabular data-epic-section-count>
         {count}
       </Text>
-    </HStack>
+    </span>
   );
 }
 
@@ -1129,51 +1129,56 @@ function EpicRow({
   const planner = usePlannerState(epic).state;
   const deleting = useStore((s) => s.epicActionsPending.has(`${epic.id}:delete`));
   return (
-    <ListItem
+    <ListRow
       data-epic-row={epic.id}
       data-page-action="epic-open"
       data-page-section-focus={isSelected || undefined}
-      isSelected={isSelected}
+      selected={isSelected}
       align="start"
-      label={
-        <Text maxLines={1}>
-          <Text type="inherit" color="secondary" hasTabularNumbers>
+      title={
+        <Text lines={1}>
+          <Text variant="inherit" color="secondary" tabular>
             E{epic.id}
           </Text>{' '}
           {epic.title}
         </Text>
       }
       description={
-        <VStack gap={0.5}>
-          <HStack gap={1.5} vAlign="center" wrap="wrap">
+        <span className="flex flex-col gap-0.5">
+          <span className="flex gap-1.5 items-center flex-wrap">
             {epic.compaction?.phase === 'review' && (
-              <Badge label="Compaction ready to review" variant="warning" data-epic-row-compaction />
+              <Badge variant="warning" data-epic-row-compaction>
+                Compaction ready to review
+              </Badge>
             )}
             {deleting ? (
               <span data-epic-row-deleting>
-                <LoadingText isStatus={false}>Deleting…</LoadingText>
+                <LoadingText announce={false}>Deleting…</LoadingText>
               </span>
             ) : (
-              <HStack gap={1.5} vAlign="center" className="min-w-0" data-epic-row-status={status}>
-                <StatusDot {...shapeDot(EPIC_SHAPE[status])} label={EPIC_STATUS_LABELS[status]} aria-hidden />
-                <Text type="supporting" maxLines={1} data-epic-row-progress>
+              <span data-epic-row-status={status} className="flex gap-1.5 items-center min-w-0">
+                <StateDot shape={EPIC_SHAPE[status]} />
+                <Text variant="supporting" lines={1} data-epic-row-progress>
                   {EPIC_STATUS_LABELS[status]} · {progressText(epicProgress(tasks))}
                 </Text>
-              </HStack>
+              </span>
             )}
-          </HStack>
+          </span>
           {planner !== 'none' && (
-            <HStack gap={1.5} vAlign="center" data-epic-row-planner={planner}>
+            <span data-epic-row-planner={planner} className="flex gap-1.5 items-center">
               <PlannerStatus state={planner} />
-            </HStack>
+            </span>
           )}
-        </VStack>
+        </span>
       }
-      endContent={
-        <VStack gap={1} hAlign="end">
-          <EpicTokens tokens={epic.tokens} label={formatTokens(epic.tokens).replace(' tokens', '')} />
+      end={
+        <>
+          {/* Above the row button for hover. A press still opens the epic. */}
+          <span className="relative z-20 inline-flex cursor-pointer" onClick={onSelect}>
+            <EpicTokens tokens={epic.tokens} label={formatTokens(epic.tokens).replace(' tokens', '')} />
+          </span>
           {waiting > 0 && <NeedsYouBadge epic={epic.id} count={waiting} />}
-        </VStack>
+        </>
       }
       onClick={onSelect}
     />

@@ -26,14 +26,13 @@ const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: narrow });
 const press = (key: string) => pressKey(page, key);
 const filter = page.locator('[data-page-filter] input');
-/** Epics' column still has its divider inside. */
-const checkColumn = async (width = 288) => {
+const checkColumn = async () => {
   assert.equal(await filter.count(), 1);
   assert.deepEqual(await page.locator('[data-page-filter]').evaluate((el) => {
     const field = el.getBoundingClientRect();
     const column = el.closest('[data-page-section="list"]')!.getBoundingClientRect();
     return [column.width, field.left - column.left, field.top - column.top, field.width, field.height];
-  }), [320, 16, 16, width, 28]);
+  }), [320, 16, 16, 288, 28]);
 };
 const resetFilter = page.getByRole('button', { name: 'Clear filter', exact: true });
 const clearMiss = async (message: string) => {
@@ -434,7 +433,7 @@ try {
       await settled(page);
       // The input itself makes room for its clear button when the query is nonempty.
       const field = page.locator('[data-page-filter]');
-      await checkColumn(kind === 'epic' ? 287 : 288);
+      await checkColumn();
       const width = (await field.boundingBox())!.width;
       await filter.fill('a');
       await settled(page);

@@ -182,7 +182,8 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Divider` | A line between the parts of a page. Rows have `List divided` |
 | `Card` | A box around things that belong together. With `onClick`, one of several to open or select |
 | `CenteredPage` | A page of its own with one thing in its middle, such as signing in |
-| `Link` | A link in or beside text |
+| `Link`, `ActionLink` | A link in or beside text, or a button on a name that opens in place |
+| `RunningTotalChart`, `LineKey` | Cumulative values over time and the matching line sample in a table |
 | `Token` | A short fact in a toolbar or beside a name: a mode, a scope, a branch, a state with its dot |
 | `Table` and its parts | Rows with the same columns |
 | `MetadataList`, `MetadataItem` | Facts about one thing, as names and values |
@@ -242,6 +243,9 @@ does in a row narrower than 42rem or a window narrower than 768px. Content that
 adapts to that takes the `narrow-row:` variant. `selected` sets `aria-current`,
 the fill, and `on-selected`. `actionLabel` names the button when its contents would give it a longer name.
 Other props, such as `data-*`, go to the `li`.
+In a `divided` list, rows without an opening action are flush with the edges.
+Where the list has room on both sides, use `-mx-2 px-2` on such rows to extend
+the selection fill past the content without narrowing the controls.
 Use `dense` for a single-line summary such as a changed file. The row uses
 supporting type with tight leading. A clickable row still has 44px of height
 on touchscreens.
@@ -364,6 +368,15 @@ text where there is no room.
 
 **Links.** `to` is a page of oodi and `href` another site, which opens in a new
 tab and says so. Links are underlined on hover, and always in a `Banner`.
+Use `ActionLink` for a button on a name that opens in place, such as an epic's
+document. It wraps long names and takes `mono` for paths.
+
+**Running totals.** Give `RunningTotalChart` two or more equally spaced Unix
+timestamps in seconds and a cumulative value per timestamp for each line.
+Use a different `stroke` for each line. Labels may repeat across agents.
+`format` prints values in the key. Use `formatAxis` when labels need to be
+shorter, as with costs. The pointer and Left and Right move through time.
+`LineKey` draws the same color and dash pattern beside a name in a table.
 
 **Tokens and badges.** A `Badge` is a pill for what the user should notice, and
 for counts. A `Token` is a square label for a fact. Its colors are categories, as

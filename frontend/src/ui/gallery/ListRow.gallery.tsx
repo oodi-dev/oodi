@@ -112,7 +112,7 @@ export default function ListRows() {
         ))}
       </List>
       <List aria-label="Keys" divided>
-        <ListRow title="Search" meta={<KeyCap keys="/" />} />
+        <ListRow selected className="-mx-2 px-2" title="Search" meta={<KeyCap keys="/" />} />
         <ListRow title="Command palette" meta={<KeyCap keys="ctrl+p" />} />
       </List>
       <Heading level={3}>With the keyboard&apos;s place, while the focus is in a filter</Heading>

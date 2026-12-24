@@ -782,7 +782,7 @@ try {
       assert.deepEqual(rows.map((row) => row.path).sort(), ['index.md', 'log.md', long].sort());
       // Beside a large count's badge too.
       const compactAll = epicPage.getByRole('button', { name: 'Compact all' });
-      await epicPage.locator('[data-epic-docs] [data-epic-tokens] .astryx-badge').first().waitFor();
+      await epicPage.locator('[data-epic-docs] [data-epic-tokens] [data-badge]').first().waitFor();
       const cut = await compactAll.evaluate((el) =>
         [el, ...el.querySelectorAll('*')].some((part) => part.clientWidth > 0 && part.scrollWidth > part.clientWidth),
       );
