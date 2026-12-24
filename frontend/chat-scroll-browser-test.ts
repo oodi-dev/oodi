@@ -249,13 +249,19 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
 
   if (!phone)
     await check('the keyboard scrolls the list, and comes back', async () => {
-      // WebKit can leave the caret in Message when focus moves to the log.
+      // Keep the caret in Message in WebKit. Focus alone can scroll the transcript.
+      const log = chat.getByRole('log');
+      const focusLog = () => log.evaluate((el) => el.focus({ preventScroll: true }));
       await input.focus();
-      await chat.getByRole('log').focus();
+      await focusLog();
+      assert(await hasFocus(log));
+      const before = await place();
+      assert(before.follow && before.gap < 1, `before PageUp: ${JSON.stringify(before)}`);
       await page.keyboard.press('PageUp');
       await poll(async () => !(await place()).follow, { message: 'PageUp' });
       await atRest();
       const { top } = await place();
+      assert(top < before.top - 200, `PageUp from ${before.top} to ${top}`);
       await receive('While reading.');
       await settled(page);
       assert.equal((await place()).top, top);
@@ -263,7 +269,7 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
       await atBottom('after End');
       for (const key of ['PageUp', 'Home']) {
         // WebKit takes the focus away with a click on a button.
-        await chat.getByRole('log').evaluate((el) => el.focus({ preventScroll: true }));
+        await focusLog();
         const stop = await stream();
         await poll(async () => (await place()).gap > 5, { message: 'the spring' });
         const { top } = await place();
