@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { webkit, type Browser, type Locator, type Page } from 'playwright';
 import {
-  hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, testDevices, waitForAsync,
+  hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, testDevices, touchMisses, waitForAsync,
 } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -127,22 +127,6 @@ try {
       useStore.getState().toggleChat(pane, false);
     }, chat);
 
-  /** What takes a press at the edges of the 44px around each control's middle, unless it is the control. */
-  const misses = (controls: Locator) =>
-    controls.evaluateAll((all) =>
-      all.flatMap((el) => {
-        el.scrollIntoView({ block: 'center' });
-        const { left, right, top, bottom } = el.getBoundingClientRect();
-        const middle = (top + bottom) / 2;
-        return [left + 2, (left + right) / 2, right - 2].flatMap((x) =>
-          [middle - 21, middle + 21].flatMap((y) => {
-            const hit = document.elementFromPoint(x, y);
-            if (hit && el.contains(hit)) return [];
-            return [`${el.ariaLabel ?? el.textContent}: ${hit?.closest('button, a')?.ariaLabel ?? hit?.tagName}`];
-          }),
-        );
-      }),
-    );
   /** Boxes around the page's own scroll area that scroll too, or anything wider than its box. */
   const strays = (page: Page, scroller: string) =>
     page.locator(scroller).evaluate((el) => {
@@ -206,7 +190,7 @@ try {
         assert.deepEqual(await strays(page, scroller), [], `T${id}`);
         const facts = page.locator('[data-task-detail] dl').getByRole('button').or(page.getByRole('combobox', { name: field }));
         assert((await facts.count()) >= 3, `${await facts.count()} controls`);
-        if (touch) assert.deepEqual(await misses(facts), [], `T${id}`);
+        if (touch) assert.deepEqual(await touchMisses(facts), [], `T${id}`);
         await checkSelector(field, options);
       }
     });
@@ -230,7 +214,7 @@ try {
       for (const button of buttons) {
         const box = (await button.boundingBox())!;
         assert(box.x >= bounds.x && box.x + box.width <= bounds.x + bounds.width, `${button}: ${JSON.stringify(box)}`);
-        if (touch) assert.deepEqual(await misses(button), []);
+        if (touch) assert.deepEqual(await touchMisses(button), []);
       }
       const role = panel.locator('[data-task-agent-role]');
       assert(await role.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the role is cut off');
@@ -265,7 +249,7 @@ try {
       await below.waitFor();
       await settled(page);
       assert.deepEqual(await strays(page, '[data-timeline-scroller]'), []);
-      if (touch) assert.deepEqual(await misses(page.locator('[data-timeline-scroller] [data-task-epic-badge]')), []);
+      if (touch) assert.deepEqual(await touchMisses(page.locator('[data-timeline-scroller] [data-task-epic-badge]')), []);
       const segment = above.locator('[data-timeline-segment]').last();
       const badge = (await below.locator('[data-task-epic-badge]').boundingBox())!;
       const box = (await segment.boundingBox())!;

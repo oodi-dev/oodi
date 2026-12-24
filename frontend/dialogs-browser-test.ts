@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { webkit, type Locator, type Page } from 'playwright';
 import {
   checkContrast, command, hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, tabKey, testDevices,
-  waitForAsync,
+  touchMisses, waitForAsync,
 } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -64,7 +64,11 @@ for (const { name: device, phone, options } of testDevices) {
       await page.route('**/api/info', (route) => route.fulfill({ json: INFO }));
       await page.route('**/api/system', (route) => route.fulfill({ json: SYSTEM }));
       await page.route('**/api/update', (route) => route.fulfill({ json: { state: 'current', latest: '0.0.1' } }));
-      await page.route('**/api/pair', (route) => route.fulfill({ json: { code: 'c0de', expires_in: 600 } }));
+      let codes = 0;
+      let canPair = true;
+      await page.route('**/api/pair', (route) =>
+        canPair ? route.fulfill({ json: { code: `c0de${++codes}`, expires_in: 600 } }) : route.fulfill({ status: 500 }),
+      );
       await page.route('**/api/multipass', (route) => route.fulfill({ json: SANDBOX }));
       await page.route('**/api/health/stream', (route) =>
         route.fulfill({ body: HEALTH.map((event) => JSON.stringify(event) + '\n').join('') }),
@@ -78,11 +82,15 @@ for (const { name: device, phone, options } of testDevices) {
         await page.evaluate(() => document.fonts.ready);
         if (shots) await page.screenshot({ path: `${shots}-${device}-${scheme}-${name}.png`, animations: 'disabled' });
         await checkContrast(target, `${device} ${scheme} ${name}`);
+        // A checkbox in a list is its whole row, and a label's tip leaves room to the field below.
+        const controls = target.locator('button:not([data-info-tip]), input:not(li input, [aria-hidden]), textarea');
+        if (phone) assert.deepEqual(await touchMisses(controls), [], name);
       };
       const on = (name: string) => `${name}, ${scheme}, on a ${device}`;
 
       await step(on('sign-in'), async () => {
-        await page.goto(url);
+        // A cold Vite takes a while.
+        await page.goto(url, { timeout: 30_000 });
         const field = page.getByLabel('Access token');
         await field.fill('wrong');
         await press(page.getByRole('button', { name: 'Connect', exact: true }));
@@ -176,6 +184,8 @@ for (const { name: device, phone, options } of testDevices) {
         assert(await hasFocus(dialog.getByRole('textbox', { name: 'Prompt' })));
         // A press anywhere in a row counts, but not for an agent that can't take a prompt.
         const first = dialog.getByRole('checkbox', { name: 'Claude Code 1' });
+        const heights = await dialog.getByRole('listitem').evaluateAll((rows) => rows.map((row) => row.clientHeight));
+        if (phone) assert(Math.min(...heights) >= 44, `${heights}`);
         assert(await first.isChecked());
         await pressAt(dialog.getByText('work › agent-1'));
         assert(!(await first.isChecked()));
@@ -342,6 +352,22 @@ for (const { name: device, phone, options } of testDevices) {
         const tailnet = page.getByRole('dialog', { name: 'Tailnet' });
         await tailnet.getByRole('img', { name: 'QR code' }).waitFor();
         await capture('tailnet', tailnet);
+        // Each copy of the link has a code of its own. Only Chromium lets a test read it.
+        if (!phone) await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+        const copyLink = tailnet.getByRole('button', { name: 'Copy sign-in link' });
+        const shownCodes = codes;
+        await press(copyLink);
+        await tailnet.getByText('Copied', { exact: true }).waitFor({ state: 'attached' });
+        assert.equal(codes, shownCodes + 1);
+        if (!phone)
+          assert.equal(
+            await page.evaluate(() => navigator.clipboard.readText()),
+            `https://engine.example.ts.net/pair?code=c0de${codes}`,
+          );
+        canPair = false;
+        await press(copyLink);
+        await tailnet.getByText('Couldn’t copy', { exact: true }).waitFor({ state: 'attached' });
+        canPair = true;
         await page.keyboard.press('Escape');
         await tailnet.waitFor({ state: 'hidden' });
         await setState(page, { sandboxHealth: null, tailscale: null });
