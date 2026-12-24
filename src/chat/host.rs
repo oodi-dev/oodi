@@ -508,6 +508,10 @@ impl Host {
             });
             out.events = shown;
             self.opening.extend::<Vec<_>>(kept);
+            // Answered or withdrawn: the agent goes on.
+            if !out.events.is_empty() {
+                self.startup_deadline = tokio::time::Instant::now() + STARTUP_TIMEOUT;
+            }
         }
         self.apply(out);
     }
@@ -650,7 +654,6 @@ impl Host {
         if !self.ready {
             match &command {
                 HostCommand::Answer { .. } => {
-                    self.startup_deadline = tokio::time::Instant::now() + STARTUP_TIMEOUT;
                     let mut out = Out::default();
                     if let Err(message) = self.driver.host_command(command, automated, &mut out) {
                         out.event(ChatEvent::Error { message });
@@ -2160,6 +2163,32 @@ echo '{"id":3,"result":{"config":{}}}'; echo '{"id":2,"result":{"thread":{"id":"
         // Once.
         host.settle_startup().unwrap();
         assert_eq!(host.transcript.state().prompts, 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_startup_limit_starts_over_after_a_question() {
+        let mut host = host();
+        host.ready = false;
+        let ask = |host: &mut Host, event| {
+            let mut out = Out::default();
+            out.event(event);
+            host.take(out);
+        };
+        let question = ChatEvent::Question {
+            request_id: "q".into(),
+            questions: Vec::new(),
+        };
+        ask(&mut host, question);
+        tokio::time::advance(STARTUP_TIMEOUT * 2).await;
+        // Withdrawn by the agent.
+        let done = ChatEvent::RequestDone {
+            request_id: "q".into(),
+            outcome: None,
+        };
+        ask(&mut host, done);
+        assert!(host.transcript.state().pending.is_empty());
+        let left = host.startup_deadline - tokio::time::Instant::now();
+        assert_eq!(left, STARTUP_TIMEOUT);
     }
 
     #[test]
