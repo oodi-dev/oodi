@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { Locator, Page } from 'playwright';
+import { webkit, type Locator, type Page } from 'playwright';
 import type { ChatServerMessage, SeqEvent } from './src/generated/protocol';
 import { poll, settled, waitForAsync } from './browser-test-utils';
 
@@ -133,6 +133,7 @@ export async function openFollowingChat(page: Page, url: string, token: string) 
   const newMessages = chat.getByRole('button', { name: 'New messages', exact: true });
   const terminal = await page.locator(`[data-pane-id="${pane}"] [data-pane-terminal]`).elementHandle();
   assert(terminal);
+  const touch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
 
   const place = () =>
     scroller.evaluate((el) => ({
@@ -175,8 +176,25 @@ export async function openFollowingChat(page: Page, url: string, token: string) 
         }),
       { message: `at the bottom ${when}` },
     );
+  /** Turns the wheel over the transcript, or scrolls it where a browser has no wheel. */
+  const wheel = async (by: number) => {
+    if (touch && page.context().browser()!.browserType() === webkit)
+      return scroller.evaluate((el, by) => void (el.scrollTop += by), by);
+    const box = (await scroller.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 60);
+    await page.mouse.wheel(0, by);
+  };
   const showChat = async (shown: boolean) => {
-    if (shown) await page.getByRole('button', { name: 'Show chat', exact: true }).first().click();
+    // A phone has it in a menu.
+    if (touch)
+      await page.evaluate(
+        async ({ pane, shown }) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().toggleChat(pane, shown);
+        },
+        { pane, shown },
+      );
+    else if (shown) await page.getByRole('button', { name: 'Show chat', exact: true }).first().click();
     else await chat.getByRole('button', { name: 'Show the terminal', exact: true }).click();
     await chat.waitFor({ state: shown ? 'visible' : 'hidden' });
     await settled(page);
@@ -194,5 +212,20 @@ export async function openFollowingChat(page: Page, url: string, token: string) 
     assert(await terminal.evaluate((el) => el.isConnected), 'the same terminal');
     assert.equal(sockets.filter((url) => url.includes(pane)).length, 1, 'one socket for this chat');
   };
-  return { chat, pane, gate, scroller, input, ready, newMessages, place, following, say, atBottom, showChat, identity };
+  return {
+    chat,
+    pane,
+    gate,
+    scroller,
+    input,
+    ready,
+    newMessages,
+    place,
+    following,
+    say,
+    atBottom,
+    wheel,
+    showChat,
+    identity,
+  };
 }

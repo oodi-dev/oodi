@@ -3,18 +3,21 @@ import assert from 'node:assert/strict';
 import { atChatSize, checkChatLayout, checkChatSizes } from './chat-browser-utils';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { devices, webkit, type Locator, type Page, type WebSocketRoute } from 'playwright';
+import { chromium, devices, webkit, type Locator, type Page, type WebSocketRoute } from 'playwright';
 import type { ChatServerMessage, SeqEvent } from './src/generated/protocol';
 import {
   command,
   dismissNotifications,
+  engineOr,
   expectActionKeys,
   expectPageHints,
   holdLimitResumes,
   launchBrowser,
   poll,
+  schemeOr,
   section,
   settled,
+  tabKey,
   waitForAsync,
 } from './browser-test-utils';
 
@@ -54,6 +57,9 @@ const firstPane = (page: Page) =>
 const surface = (page: Page, pane: string) => page.locator(`[data-chat-pane="${pane}"]`);
 const composer = (page: Page, pane: string) =>
   surface(page, pane).getByRole('combobox', { name: 'Message', exact: true });
+
+/** WebKit would offer them over the chat. Headless Chromium starts out declining. */
+const declineNotifications = () => Object.defineProperty(Notification, 'permission', { value: 'denied' });
 
 async function showSettings(chat: Locator) {
   const toggle = chat.getByRole('button', { name: 'Chat settings', expanded: false });
@@ -134,7 +140,7 @@ async function checkSplitHeader(page: Page, pane: string, draft: string) {
     // Skip the transcript, then visit the header in reverse tab order.
     const visited: string[] = [];
     for (let i = 0; i < 10 && visited.at(-1) !== 'high effort'; i++) {
-      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press(tabKey(page, true));
       const name = await header.evaluate((el) => {
         const focused = el.querySelector(':focus');
         return focused?.getAttribute('aria-label') ?? focused?.textContent;
@@ -182,10 +188,11 @@ async function checkComposerDock(input: Locator, forcedColors = false) {
 // Clicked where it shows. A locator click first scrolls its target into view,
 // which for the docked composer can scroll a transcript still catching up with
 // a reply up a little, as a reader would, so the chat stops following.
-async function clickInPlace(target: Locator) {
+async function clickInPlace(target: Locator, focuses = true) {
   await target.waitFor();
   const box = (await target.boundingBox())!;
   await target.page().mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  if (!focuses) return;
   await until('the click focused it', () => target.evaluate((el) => el.contains(document.activeElement)));
 }
 
@@ -418,7 +425,7 @@ async function checkRequestFocus(page: Page) {
   const input = composer(page, pane);
   const card = chat.locator('[data-chat-request]');
   const focused = (target: Locator) => target.evaluate((el) => el === document.activeElement);
-  const tabTo = async (target: Locator, key = 'Shift+Tab') => {
+  const tabTo = async (target: Locator, key = tabKey(page, true)) => {
     await target.waitFor();
     for (let i = 0; i < 12 && !(await focused(target)); i++) await page.keyboard.press(key);
     assert(await focused(target), `${key} did not reach ${target}`);
@@ -484,7 +491,7 @@ async function checkRequestFocus(page: Page) {
   await waitState(page, pane, 'done');
   await settled(page);
   assert(await focused(actions), 'answer stole focus from Chat actions');
-  await tabTo(input, 'Tab');
+  await tabTo(input, tabKey(page));
 
   for (const size of [
     { width: 1300, height: 900 },
@@ -640,7 +647,8 @@ async function checkRequestFocus(page: Page) {
   await shows(page, pane, 'Progress.');
   const draft = panel.getByLabel('Other answer');
   await draft.fill('Green');
-  await clickInPlace(button('Next request'));
+  // Safari on a Mac doesn't focus a clicked button.
+  await clickInPlace(button('Next request'), page.context().browser()!.browserType() !== webkit);
   const why = panel.getByRole('textbox', { name: 'Your answer' });
   assert.equal(await why.getAttribute('placeholder'), 'Your answer…');
   await why.fill('Because');
@@ -812,9 +820,10 @@ async function checkSplitRequest(page: Page, pane: string) {
   await shows(page, pane, 'Received continue');
 }
 
-const browser = await launchBrowser();
+const browser = await launchBrowser(engineOr(chromium));
 try {
   const context = await browser.newContext({ viewport: { width: 1300, height: 900 } });
+  await context.addInitScript(declineNotifications);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -1586,9 +1595,12 @@ try {
   await scrollTo('top');
   await until('unlocked after jumping', unlocked);
   await checkComposerDock(composer(page, claude));
-  await page.emulateMedia({ forcedColors: 'active' });
-  await checkComposerDock(composer(page, claude), true);
-  await page.emulateMedia({ forcedColors: null });
+  // WebKit matches the media query, but forces no colors.
+  if (browser.browserType() === chromium) {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await checkComposerDock(composer(page, claude), true);
+    await page.emulateMedia({ forcedColors: null });
+  }
   const away = await page.request.post(`${url}/api/panes/${claude}/prompt`, {
     data: { prompt: 'while away', timeout_ms: 20_000 },
   });
@@ -1967,7 +1979,8 @@ try {
   const tryAgain = surface(page, old).getByRole('button', { name: 'Try again', exact: true });
   const tooOld = async () => {
     await notice.getByText('Claude Code 2.1.200 is too old').waitFor({ timeout: 20_000 });
-    const text = await notice.innerText();
+    // WebKit's innerText leaves out what is scrolled out of view.
+    const text = (await notice.textContent())!;
     for (const part of ['2.1.336 or newer', '/claude', 'Not sent yet: hello old version'])
       assert(text.includes(part), text);
     await tryAgain.waitFor();
@@ -1990,7 +2003,7 @@ try {
   writeFileSync(exits, '\x1b[31mCannot read the settings\x1b[0m\ntoken=abc123\n');
   await tryAgain.click();
   await notice.getByText('claude exited (exit status: 4).').waitFor({ timeout: 20_000 });
-  const why = await notice.innerText();
+  const why = (await notice.textContent())!;
   assert(why.includes('\nCannot read the settings\ntoken=[hidden]'), why);
   // Updated, the same chat works and the message goes out once.
   rmSync(exits);
@@ -2233,9 +2246,10 @@ try {
 }
 
 // Answer requests with the keyboard, then split the chat to check the pane map.
-const fine = await launchBrowser();
+const fine = await launchBrowser(engineOr(chromium));
 try {
   const context = await fine.newContext({ viewport: { width: 1300, height: 900 } });
+  await context.addInitScript(declineNotifications);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -2300,7 +2314,7 @@ try {
     await clearOfMap(`the message at ${size}`);
     const seen: (string | null)[] = [];
     for (let i = 0; i < 6 && seen.at(-1) !== 'Send'; i++) {
-      await page.keyboard.press('Tab');
+      await page.keyboard.press(tabKey(page));
       seen.push(await clearOfMap(`after ${i + 1} Tab at ${size}`));
     }
     assert.equal(seen.at(-1), 'Send', `${size}: ${seen.join(', ')}`);
@@ -2332,9 +2346,9 @@ try {
 }
 
 // On a phone, the composer sits above the dock.
-const phone = await launchBrowser(webkit);
+const phone = await launchBrowser(engineOr(webkit));
 try {
-  const context = await phone.newContext({ ...devices['iPhone 15'], colorScheme: 'dark' });
+  const context = await phone.newContext({ ...devices['iPhone 15'], colorScheme: schemeOr('dark') });
   const page = await context.newPage();
   await signIn(page);
   const pane = await firstPane(page);

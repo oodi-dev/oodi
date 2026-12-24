@@ -36,7 +36,7 @@ export async function claimPort(ports: number[], preferred = 0) {
 }
 
 /** What a caller may choose for the tests' browsers (`browser-test-utils.ts`). */
-const CHOICES = ['OODI_TEST_BROWSER', 'OODI_TEST_ENGINE', 'OODI_TEST_SCHEME'];
+const CHOICES = ['OODI_TEST_BROWSER', 'OODI_TEST_ENGINE', 'OODI_TEST_SCHEME', 'OODI_TEST_DEVICE'];
 
 /** The caller's environment without oodi pane variables or shell/editor config. */
 export function baseEnv() {

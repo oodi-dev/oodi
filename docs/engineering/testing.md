@@ -252,8 +252,8 @@ fake layout, frame by frame. Four browser test files run in Chromium and WebKit.
 `chat-follow-browser-test.ts` has header and width changes,
 `chat-session-browser-test.ts` switches between sessions,
 `chat-resize-browser-test.ts` a visible epic planner, and
-`chat-scroll-browser-test.ts` leaving a reply and coming back, on a desktop and
-a phone, in light and dark. All but the planner's open their chat with
+`chat-scroll-browser-test.ts` leaving a reply and coming back, in light and
+dark. All but the planner's run on a desktop and a phone and open their chat with
 `openFollowingChat` (`chat-browser-utils.ts`). `data-chat-following` on the
 scroller says whether it follows.
 
@@ -264,9 +264,27 @@ and color scheme, a few times (`--repeat`):
 OODI_TEST_ENGINE=webkit OODI_TEST_SCHEME=dark just test-browser-files --repeat 3 chat-follow-browser-test.ts
 ```
 
-`OODI_TEST_ENGINE` limits files that loop over `engines` to one of them, so both
-can run at once. `OODI_TEST_SCHEME` sets the color scheme of contexts that don't
-choose one.
+`OODI_TEST_ENGINE` (`chromium` or `webkit`) limits files that loop over `engines`
+to one of them, so both can run at once. `OODI_TEST_DEVICE` (`desktop` or
+`phone`) does so for `testDevices`. `OODI_TEST_SCHEME` (`light` or `dark`) sets
+the color scheme of contexts that don't choose one. Any other value is an error.
+`chat-browser-test.ts` runs once, its desktop parts in Chromium and its phone
+part in a dark WebKit, unless `OODI_TEST_ENGINE` or `OODI_TEST_SCHEME` choose
+others. On a phone `chat-follow-browser-test.ts` runs without reduced motion
+only, unless `OODI_TEST_DEVICE` is set.
+
+What Playwright's browsers can't show:
+
+- Mobile WebKit has neither a wheel nor swipes, so tests set `scrollTop` there.
+  Momentum, the on-screen keyboard and VoiceOver need a real iPhone.
+- WebKit on a Mac scrolls the transcript when a wheel turns over a request that
+  fits, despite `overscroll-behavior: contain`. Only Chromium checks that case.
+- WebKit matches `forced-colors` but forces none.
+- WebKit on a Mac skips buttons with Tab, so use `tabKey`. A click doesn't focus
+  them either.
+- WebKit's `innerText` leaves out text that is scrolled out of view.
+- The planner's split needs a wide window, so `chat-resize-browser-test.ts` is
+  desktop only. `chat-scroll-browser-test.ts` turns a phone on its side.
 
 One step of a wheel amid a reply must leave it. Require the spring's gap when
 the event comes, then the new position, as WebKit can stop following and still
@@ -294,6 +312,10 @@ Use a text range to compare the same line and offset after terminal cover,
 Go to and later replies. The whole reply is a single row and follow can
 stay off even at the wrong position. Count only the scroller’s own events,
 since the two height boxes scroll independently.
+
+One trip makes the pane taller while the chat is hidden, so that the reader
+comes back at the bottom. They must stay away until the pane has its old height
+again, with the same line at the same offset.
 
 For interrupted returns, navigate from the transcript’s scroll listener.
 Enable animations for **New messages** and require an intermediate
