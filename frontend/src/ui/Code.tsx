@@ -46,8 +46,8 @@ function Diff({ code }: { code: string }) {
     const look = LINES[line[0] as keyof typeof LINES] ?? '';
     return (
       <span key={index} className={cn('-mx-3 block px-3', look)}>
-        {/* Keeps the height of an empty line. */}
-        {line || '\u200b'}
+        {/* Keeps the height of an empty line, and copies as one. */}
+        {line || '\n'}
       </span>
     );
   });

@@ -740,6 +740,12 @@ try {
     await entry.focus();
     assert.match(await copied(), /^ export function save\(\) \{\n- {2}write\(draft\);\n\+/);
     await main.evaluate(() => Reflect.deleteProperty(navigator, 'clipboard'));
+    // Selected by hand, an empty line of a diff has nothing hidden in it.
+    const selected = await main.getByRole('group', { name: 'frontend/src/lib/drafts.ts' }).evaluate((el) => {
+      getSelection()!.selectAllChildren(el.querySelector('code')!);
+      return getSelection()!.toString();
+    });
+    assert.match(selected, /write\(changes\(draft\)\);\n\n }/);
     const output = main.getByRole('group', { name: 'Output' });
     assert(await output.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth));
     assert(await main.getByRole('group', { name: 'Long line' }).evaluate((el) => el.scrollWidth > el.clientWidth));
