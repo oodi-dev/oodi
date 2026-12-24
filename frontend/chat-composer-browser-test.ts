@@ -25,6 +25,7 @@ assert(token, 'OODI_AUTH_TOKEN is required');
 
 interface FakeRecognition {
   state: 'new' | 'listening' | 'stopping' | 'ended';
+  heard?: { isFinal: boolean; 0: { transcript: string } }[];
   onresult: (event: object) => void;
   onerror: (event: object) => void;
   onend: () => void;
@@ -234,6 +235,17 @@ async function checkComposer(page: Page, phone: boolean, name: string, cwd: stri
     await following('after sending now');
   });
 
+  await check('Ctrl+Enter sends a word as typed when idle', async () => {
+    await input.focus();
+    await page.keyboard.type('idle /re');
+    await commands.waitFor();
+    await key('Control+Enter');
+    await sent('idle /re').waitFor();
+    await reads('');
+    await ready.waitFor({ state: 'attached' });
+    await following('after sending');
+  });
+
   await check('input methods keep Enter', async () => {
     await input.focus();
     await page.keyboard.type('kana /');
@@ -244,7 +256,74 @@ async function checkComposer(page: Page, phone: boolean, name: string, cwd: stri
     assert.equal(await takesConversion(input), false);
     assert.equal(await takesConversion(input, { ctrlKey: true }), false);
     assert.equal(await text(), 'kana /');
+    const close = async (when: string) => {
+      for (const [name, code] of [
+        ['c', 'KeyC'],
+        ['d', 'KeyD'],
+        ['Process', 'KeyC'],
+        ['Process', 'KeyD'],
+      ]) {
+        assert.equal(await takesConversion(input, { key: name, code, ctrlKey: true }), false, `${name} ${code}, ${when}`);
+      }
+      await settled(page);
+      assert.equal(await chat.locator('[data-chat-hint]').count(), 0, when);
+    };
+    await close('with a draft');
+    assert.equal(await text(), 'kana /');
     await input.fill('');
+    await close('empty');
+    assert(await chat.isVisible());
+    await say('slow job');
+    await stop.waitFor();
+    await close('during a turn');
+    assert(await stop.isVisible(), 'the turn runs on');
+    await key('Escape');
+    await ready.waitFor({ state: 'attached' });
+  });
+
+  await check('a list stays off the text when the chat changes size', async () => {
+    const width = phone ? 390 : 420;
+    const reachable = () =>
+      input.evaluate((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        const popup = document.querySelector('[role="listbox"]')!.closest('[popover]')!.getBoundingClientRect();
+        const box = el.closest('[data-composer]')!.getBoundingClientRect();
+        const beside = popup.bottom <= box.top || popup.top >= box.bottom;
+        return beside && el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      });
+    await atChatSize(chat, width, 600, async () => {
+      await input.focus();
+      await page.keyboard.type('/');
+      await commands.waitFor();
+      for (const height of [540, 400, 600]) {
+        await atChatSize(chat, width, height, () => poll(reachable, { message: `the text at ${height}px` }));
+      }
+      await key('Escape');
+      await input.fill('');
+    });
+  });
+
+  await check('a long word doesn’t slow down typing', async () => {
+    // Chromium takes seconds itself to wrap such a word in Geist.
+    const font = (family: string) =>
+      chat.locator('[data-chat-input]').evaluate((el, family) => void ((el as HTMLElement).style.fontFamily = family), family);
+    await font('sans-serif');
+    await input.fill('x'.repeat(100_000));
+    const ms = await input.evaluate((el) => {
+      const area = el as HTMLTextAreaElement;
+      area.focus();
+      area.setSelectionRange(area.value.length, area.value.length);
+      const start = performance.now();
+      document.execCommand('insertText', false, ' ');
+      return performance.now() - start;
+    });
+    // By a pattern that starts anew at each letter, it takes seconds.
+    assert(ms < 1000, `${ms}ms`);
+    await page.keyboard.type('/');
+    await commands.waitFor();
+    await key('Escape');
+    await input.fill('');
+    await font('');
   });
 
   await check('grows up to ten lines', async () => {
@@ -295,6 +374,8 @@ async function checkComposer(page: Page, phone: boolean, name: string, cwd: stri
   });
 
   await check('Up and Down go through sent messages', async () => {
+    // Home doesn't move it in WebKit on a Mac.
+    const toStart = () => input.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(0, 0));
     await say('first');
     await sent('first').waitFor();
     await ready.waitFor({ state: 'attached' });
@@ -305,7 +386,7 @@ async function checkComposer(page: Page, phone: boolean, name: string, cwd: stri
     // At the end of a text, Up is for the caret.
     await key('ArrowUp');
     await reads('new');
-    await key('Home');
+    await toStart();
     await key('ArrowUp');
     await reads('second');
     await key('ArrowUp');
@@ -314,6 +395,56 @@ async function checkComposer(page: Page, phone: boolean, name: string, cwd: stri
     await reads('second');
     await key('ArrowDown');
     await reads('new');
+    // Sending or changing a recalled message ends the visit, and its draft doesn't come back.
+    await toStart();
+    await key('ArrowUp');
+    await key('ArrowUp');
+    await reads('first');
+    await key('Enter');
+    await reads('');
+    await ready.waitFor({ state: 'attached' });
+    await page.keyboard.type('first');
+    await key('ArrowDown');
+    await key('ArrowDown');
+    await reads('first');
+    await toStart();
+    await key('ArrowUp');
+    await key('ArrowRight');
+    await page.keyboard.type('!');
+    await key('ArrowDown');
+    await key('ArrowDown');
+    await reads('first!');
+    await input.fill('');
+  });
+
+  await check('a long list goes back to the best match', async () => {
+    // Takes the number of the host's next event, so a reload must follow.
+    await chat.evaluate(async (_, pane) => {
+      const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+      const { view } = chatConnection(pane).state;
+      const commands = Array.from({ length: 40 }, (_, i) => ({ name: `command-${i}`, description: null }));
+      const event = { type: 'session_info', info: { ...view.info, commands } };
+      chatConnection(pane).receive({ type: 'events', events: [{ seq: view.lastSeq + 1, at: Date.now(), ...event }] });
+    }, pane);
+    await input.focus();
+    await page.keyboard.type('/');
+    await option('/command-39').waitFor();
+    const popup = page.locator('[popover]').filter({ has: commands });
+    const inView = () =>
+      popup.evaluate((el) => {
+        const row = el.querySelector('[aria-selected="true"]')!.getBoundingClientRect();
+        const { top, bottom } = el.getBoundingClientRect();
+        return row.top >= top && row.bottom <= bottom;
+      });
+    await popup.evaluate((el) => void (el.scrollTop = el.scrollHeight));
+    assert(!(await inView()));
+    await page.keyboard.type('c');
+    await poll(inView, { message: 'the highlight in view' });
+    assert.equal(await active(), '/command-0');
+    await key('ArrowUp');
+    assert.equal(await active(), '/command-39');
+    await poll(inView, { message: 'the last one in view' });
+    await key('Escape');
     await input.fill('');
   });
 
@@ -359,14 +490,25 @@ async function checkComposer(page: Page, phone: boolean, name: string, cwd: stri
 
   if (!phone) {
     /** What the browser tells the newest recognition. */
-    const tell = (event: { hear?: string; final?: boolean; error?: string; end?: boolean }) =>
-      page.evaluate(({ hear, final, error, end }) => {
+    const tell = (event: { error?: string; end?: boolean }) =>
+      page.evaluate(({ error, end }) => {
         const own = (window as unknown as FakeWindow).recognitions.at(-1)!;
-        if (hear) own.onresult({ resultIndex: 0, results: [{ isFinal: final, 0: { transcript: hear } }] });
         if (error) own.onerror({ error });
         if (end) own.onend();
       }, event);
-    const hear = (text: string, final = true) => tell({ hear: text, final });
+    /** One result, from `index` on: by default the newest that isn't final, or another. */
+    const hear = (text: string, final = true, index?: number) =>
+      page.evaluate(
+        ({ text, final, index }) => {
+          const own = (window as unknown as FakeWindow).recognitions.at(-1)!;
+          own.heard ??= [];
+          const open = own.heard.findIndex(({ isFinal }) => !isFinal);
+          const at = index ?? (open < 0 ? own.heard.length : open);
+          own.heard[at] = { isFinal: final, 0: { transcript: text } };
+          own.onresult({ resultIndex: at, results: own.heard });
+        },
+        { text, final, index },
+      );
     const last = () => page.evaluate(() => (window as unknown as FakeWindow).recognitions.at(-1)?.state);
     const start = chat.getByRole('button', { name: 'Start dictation', exact: true });
     const stopDictation = chat.getByRole('button', { name: 'Stop dictation', exact: true });
@@ -400,6 +542,30 @@ async function checkComposer(page: Page, phone: boolean, name: string, cwd: stri
       await tell({ end: true });
       await start.waitFor();
       assert.equal(await interim.count(), 0);
+      await input.fill('');
+    });
+
+    await check('dictation shows all it isn’t sure of', async () => {
+      await start.click();
+      await stopDictation.waitFor();
+      const shows = async (want: string) => {
+        await poll(async () => (await interim.textContent()) === want, { message: want });
+      };
+      await hear('one', false);
+      await hear(' two', false, 1);
+      await shows('one two');
+      await hear(' twice', false, 1);
+      await shows('one twice');
+      await hear('one');
+      await reads('one ');
+      await shows('twice');
+      // The same final result again.
+      await hear('one', true, 0);
+      await hear(' twice', true, 1);
+      await reads('one twice ');
+      await shows('Listening…');
+      await tell({ end: true });
+      await start.waitFor();
       await input.fill('');
     });
 
@@ -496,6 +662,30 @@ async function checkComposer(page: Page, phone: boolean, name: string, cwd: stri
   });
 }
 
+/** Cmd+Enter through the app's own shortcuts, also on other systems. */
+async function checkMacKeys(page: Page, name: string) {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }));
+  const { chat, input, ready, say } = await openFollowingChat(page, url, token!);
+  const sent = (text: string) => chat.locator('[data-chat-row="user"]').getByText(text, { exact: true });
+  const stop = chat.getByRole('button', { name: 'Stop', exact: true });
+  await step(`${name}: Cmd+Enter on a Mac`, async () => {
+    for (const running of [false, true])
+      for (const draft of [`plain ${running}`, `list ${running} /re`]) {
+        if (running) {
+          await say('slow job');
+          await stop.waitFor();
+        }
+        await input.focus();
+        await page.keyboard.type(draft);
+        if (draft.endsWith('/re')) await page.getByRole('listbox', { name: 'Commands', exact: true }).waitFor();
+        await page.keyboard.press('Meta+Enter');
+        await sent(draft).waitFor();
+        assert.equal(await input.inputValue(), '');
+        await ready.waitFor({ state: 'attached' });
+      }
+  });
+}
+
 const cwd = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-composer-')));
 mkdirSync(path.join(cwd, 'notes'));
 writeFileSync(path.join(cwd, 'notes', 'roadmap.md'), '# Roadmap\n');
@@ -503,6 +693,11 @@ try {
   for (const type of engines) {
     const browser = await launchBrowser(type);
     try {
+      if (testDevices.some(({ phone }) => !phone)) {
+        const page = await browser.newPage();
+        await checkMacKeys(page, type.name());
+        await page.close();
+      }
       // Each in a chat of its own.
       for (const device of testDevices)
         for (const colorScheme of schemes) {

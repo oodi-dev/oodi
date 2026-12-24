@@ -51,6 +51,7 @@ import { openFileBrowserFiles } from '../lib/openFileBrowserFiles';
 import { pasteImage } from '../lib/pasteImage';
 import { inPaneTerminal, macEditKey } from '../lib/macEditKeys';
 import { isTouchPrimary } from '../lib/touch';
+import { IS_MAC } from '../lib/nvimKeys';
 import { sendToNvim } from '../components/NvimSurface';
 import { sendPrefixToBrowser } from '../components/BrowserSurface';
 import { sendPrefixToVscode } from '../components/VscodeSurface';
@@ -464,6 +465,9 @@ export function useKeybindings(
       ) {
         // PaneTerminal translates Cmd editing chords; other surfaces never see them.
         if (macosEditKeysRef.current && macEditKey(e) !== null && inPaneTerminal(e.target)) return;
+        // A chat's message box sends by Cmd+Enter.
+        if (IS_MAC && isSubmitChord(e) && e.target instanceof Element && e.target.matches('[data-chat-input] textarea'))
+          return;
         e.stopPropagation();
         return;
       }

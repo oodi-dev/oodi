@@ -92,13 +92,18 @@ export function useDictation({
     const own = new Recognition();
     own.continuous = true;
     own.interimResults = true;
+    /** By the index of their result, as one can come again. */
+    const typed: string[] = [];
     own.onresult = ({ resultIndex, results }) => {
       if (session.current !== own) return;
       let unsure = '';
-      for (const { isFinal, 0: best } of Array.from(results).slice(resultIndex)) {
-        if (!isFinal) unsure += best.transcript;
-        else if (best.transcript.trim()) latest.current.onText(best.transcript);
-      }
+      Array.from(results).forEach(({ isFinal, 0: { transcript } }, i) => {
+        if (!isFinal) unsure += transcript;
+        else if (i >= resultIndex && typed[i] !== transcript) {
+          typed[i] = transcript;
+          if (transcript.trim()) latest.current.onText(transcript);
+        }
+      });
       setInterim(unsure.trim());
     };
     own.onerror = ({ error }) => {

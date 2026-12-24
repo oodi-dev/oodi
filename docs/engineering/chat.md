@@ -445,12 +445,14 @@ mounted and focusable after the chat ends (`readOnly` and `aria-disabled`, not
 
 1. Escape stops the turn (`ChatSurface`, in the capture phase), unless the
    text box is `aria-expanded`: then its list closes.
-2. Ctrl+Enter sends now, also with a list open. Ctrl+C and Ctrl+D
+2. Ctrl+Enter sends, during a turn at once, and with a list open too. So does
+   Cmd+Enter on a Mac, which `useKeybindings` lets through. Ctrl+C and Ctrl+D
    (`useCloseKeys`) wait for a list to close.
 3. The open list: arrows, Enter, Tab, and Escape.
 4. Tab and Right take the agent's suggested prompt.
 5. Enter sends. Up at the start of the text, and Down at its end, go through
-   the messages sent since the page loaded.
+   the messages sent since the page loaded. Sending, clearing, or typing ends
+   that.
 
 Keys that belong to an input method (`isComposing` in `ui/keys.ts`) skip all
 of them.
@@ -459,7 +461,8 @@ of them.
 pane's directory after a pause in typing, with `searchPaths`. The word before
 the caret decides. Once Escape closed a list, it stays closed while that word
 grows. The list is a manual popover, as panes and the row beside a question
-would clip it. Focus stays in the text.
+would clip it. It checks each frame where the box is, as that can move without
+changing its size. Focus stays in the text.
 
 **Edits by code**, such as a pick, a recalled message, or dictated words, go
 through `insertText`, which uses `execCommand('insertText')`. Setting the
@@ -473,7 +476,7 @@ whole lines. The text scrolls inside. Text and padding of both must match.
 **Dictation** (`useDictation`) uses the browser's speech recognition in the
 page's language. Each composer has its own, and only one of its recognitions
 counts, so late results are dropped. Words the browser is sure of are typed at
-the caret, and the others show below the text until then. Leaving the chat
+the caret, and all the others show below the text until then. Leaving the chat
 ends it. A second press on **Stop dictation** doesn't wait for the last words.
 Focus stays in another text field. Phones have no button, as their keyboards
 dictate.

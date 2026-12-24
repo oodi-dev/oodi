@@ -52,10 +52,12 @@ interface Query {
 function queryAt(area: HTMLTextAreaElement, sources: readonly SuggestionSource[], last: Query | null): Query | null {
   const { value, selectionStart: caret, selectionEnd } = area;
   if (caret !== selectionEnd) return null;
-  const word = /\S*$/.exec(value.slice(0, caret))![0];
-  const character = word[0];
+  // Not by `/\S*$/`, which takes seconds after a long word.
+  let start = caret;
+  while (start > 0 && !/\s/.test(value[start - 1])) start--;
+  const character = value.slice(start, caret)[0];
   if (!sources.some((source) => source.character === character)) return null;
-  const query: Query = { character, start: caret - word.length, text: word.slice(1) };
+  const query: Query = { character, start, text: value.slice(start + 1, caret) };
   const same = last?.character === character && last.start === query.start && last.closed !== undefined;
   if (same && query.text.startsWith(last.closed!)) query.closed = last.closed;
   return query;
@@ -174,23 +176,31 @@ export function Composer({
   };
   const close = () => setQuery((query) => query && { ...query, closed: query.text });
 
-  /** Where Up and Down are in `history`, and the text they started from. */
+  /** Where Up and Down are in `history`, and the text they started from. Any other change of the text ends it. */
   const recalled = useRef<{ index: number; draft: string }>(null);
+  const recalling = useRef(false);
+  const edited = useRef(value);
+  useLayoutEffect(() => {
+    // Sent or cleared.
+    if (value !== edited.current) recalled.current = null;
+    edited.current = value;
+  }, [value]);
   /** Shows an earlier text all selected, so that Up and Down go on from it. Returns whether there is one. */
   const recall = (by: -1 | 1): boolean => {
     const { selectionStart, selectionEnd } = area.current!;
     const all = selectionStart === 0 && selectionEnd === value.length;
     if (!all && (selectionStart !== selectionEnd || selectionStart !== (by < 0 ? 0 : value.length))) return false;
-    const last = recalled.current;
-    const at = last && history[last.index] === value ? last : { index: history.length, draft: value };
+    const at = recalled.current ?? { index: history.length, draft: value };
     const index = Math.max(0, at.index + by);
     if (index > history.length || (index === history.length && at.index === index)) return false;
     recalled.current = index < history.length ? { index, draft: at.draft } : null;
     area.current!.select();
     const text = history[index] ?? at.draft;
     if (text !== value) {
+      recalling.current = true;
       if (text) insertText(area.current!, text);
       else document.execCommand('delete');
+      recalling.current = false;
       area.current!.select();
     }
     return true;
@@ -310,6 +320,8 @@ export function Composer({
               className="absolute inset-0 size-full resize-none overflow-y-auto border-0 bg-transparent wrap-break-word outline-none"
               onChange={({ currentTarget }) => {
                 setQuery((last) => queryAt(currentTarget, suggestions, last));
+                if (!recalling.current) recalled.current = null;
+                edited.current = currentTarget.value;
                 onChange(currentTarget.value);
               }}
               // The caret can leave the word, but doesn't open a list by moving into one.
@@ -343,7 +355,7 @@ export function Composer({
         {open && (status ?? `${items.length} ${items.length === 1 ? 'suggestion' : 'suggestions'}`)}
       </div>
       {open && (
-        <SuggestionPopup anchor={frame} onClose={close} highlighted={optionId(index)}>
+        <SuggestionPopup anchor={frame} onClose={close} highlighted={optionId(index)} items={items}>
           {status ? (
             <div aria-hidden className="p-2 text-center type-supporting text-secondary">
               {status}
@@ -404,12 +416,15 @@ function useSuggestions(source: SuggestionSource | undefined, query: string) {
 function SuggestionPopup({
   anchor,
   highlighted,
+  items,
   onClose,
   children,
 }: {
   anchor: { current: HTMLElement | null };
   /** The id of the option to keep in view. */
   highlighted: string;
+  /** The options, which can change under the same id. */
+  items: readonly Suggestion[];
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -439,13 +454,18 @@ function SuggestionPopup({
         maxHeight: `${Math.max(0, Math.min(MAX_HEIGHT, up ? above : below))}px`,
       });
     };
-    place();
-    const observer = new ResizeObserver(place);
-    observer.observe(box);
-    const viewport = window.visualViewport;
-    window.addEventListener('resize', place);
-    viewport?.addEventListener('resize', place);
-    viewport?.addEventListener('scroll', place);
+    // The box moves without a change of its size too, as when a split is resized.
+    let last = '';
+    let frame = 0;
+    const follow = () => {
+      const { left, top, width, height } = box.getBoundingClientRect();
+      const { offsetTop, height: visible } = window.visualViewport ?? { offsetTop: 0, height: window.innerHeight };
+      const now = [left, top, width, height, offsetTop, visible, window.innerWidth].join();
+      if (now !== last) place();
+      last = now;
+      frame = requestAnimationFrame(follow);
+    };
+    follow();
     const remove = addLayer({
       element,
       isOpen: () => true,
@@ -454,15 +474,12 @@ function SuggestionPopup({
     });
     return () => {
       remove();
-      observer.disconnect();
-      window.removeEventListener('resize', place);
-      viewport?.removeEventListener('resize', place);
-      viewport?.removeEventListener('scroll', place);
+      cancelAnimationFrame(frame);
     };
   }, [anchor]);
   useLayoutEffect(() => {
     document.getElementById(highlighted)?.scrollIntoView({ block: 'nearest' });
-  }, [highlighted]);
+  }, [highlighted, items]);
   return (
     <div
       ref={popup}

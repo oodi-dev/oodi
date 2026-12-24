@@ -370,17 +370,15 @@ export function ChatComposer({
     event.preventDefault();
     acceptGhost();
   };
-  // Ctrl+Enter (Cmd+Enter on macOS too) sends now while a turn runs;
-  // otherwise it sends as Enter does. Taken in the capture phase, before an
-  // open `/` or `@` list would take the Enter as a pick.
+  // Ctrl+Enter (Cmd+Enter on macOS too) sends now while a turn runs, and else
+  // as Enter does. Taken in the capture phase, before an open `/` or `@` list
+  // would take the Enter as a pick.
   const onSendNowKey = (event: React.KeyboardEvent) => {
     if (
-      !running ||
       event.key !== 'Enter' ||
       event.shiftKey ||
       event.altKey ||
       !(event.ctrlKey || (IS_MAC && event.metaKey)) ||
-      isComposing(event.nativeEvent) ||
       event.target !== inputRef.current
     )
       return;
@@ -419,6 +417,8 @@ export function ChatComposer({
     <div
       className="flex flex-col"
       onKeyDownCapture={(event) => {
+        // The input method's.
+        if (isComposing(event.nativeEvent)) return;
         onSendNowKey(event);
         if (!event.isPropagationStopped()) closeKeys.onKeyDownCapture(event);
       }}
