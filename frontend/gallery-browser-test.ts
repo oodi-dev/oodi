@@ -1,6 +1,6 @@
 /** Run with `just test-browser-files gallery-browser-test.ts` or Vite alone. */
 import assert from 'node:assert/strict';
-import type { Locator } from 'playwright';
+import { webkit, type Locator } from 'playwright';
 import { checkContrast, hasFocus, launchBrowser, poll, step } from './browser-test-utils';
 import { contrastRatio } from './src/ui/color';
 import { CONFIG_DEFAULTS } from './src/state/configDefaults';
@@ -749,6 +749,219 @@ try {
     assert(wide[1].x >= wide[0].x + wide[0].width);
     await phone.click();
   });
+  await step('tables: the area around them scrolls, and only some columns truncate', async () => {
+    await show('Table');
+    const area = main.getByRole('group', { name: 'Port list' });
+    const table = area.getByRole('table', { name: 'Ports', exact: true });
+    // The phone width is still on.
+    const sizes = await area.evaluate((el) => {
+      const [address, process] = [1, 3].map((column) => {
+        const cell = el.querySelector('tbody tr:nth-child(3)')!.children[column];
+        return {
+          width: cell.getBoundingClientRect().width,
+          cut: cell.firstElementChild!.scrollWidth > cell.clientWidth,
+        };
+      });
+      const fit = [...el.querySelectorAll('tbody tr')].flatMap((row) => [row.children[2], row.children[4]]);
+      return {
+        address,
+        process,
+        wide: el.scrollWidth > el.clientWidth,
+        fits: fit.every((c) => c.scrollWidth <= c.clientWidth),
+        // Also text in parts, as `{host}:{port}` is.
+        cutsParts: el.querySelector('tbody tr')!.children[3].firstElementChild?.matches('.truncate'),
+      };
+    });
+    assert(sizes.wide && sizes.fits && sizes.cutsParts, JSON.stringify(sizes));
+    assert(sizes.address.cut && sizes.address.width >= 96 && sizes.process.width >= 96, JSON.stringify(sizes));
+    // The names stay in view, and nothing shows through them.
+    const names = table.getByRole('columnheader', { name: 'Port', exact: true });
+    const top = async () => (await names.boundingBox())!.y;
+    const before = await top();
+    await area.evaluate((el) => el.scrollTo(0, 120));
+    assert.equal(await top(), before);
+    await area.evaluate((el) => el.scrollTo(0, 0));
+    // A name sorts by its column, and again the other way around.
+    const first = () => table.getByRole('rowheader').first().innerText();
+    const sortBy = (name: string) => table.getByRole('button', { name, exact: true }).click();
+    assert.equal(await names.getAttribute('aria-sort'), 'ascending');
+    await sortBy('Port');
+    assert.equal(await names.getAttribute('aria-sort'), 'descending');
+    assert.match(await first(), /9011/);
+    await sortBy('Process');
+    assert.equal(await names.getAttribute('aria-sort'), null);
+    assert.equal(await table.locator('[aria-sort]').innerText(), 'Process');
+    await sortBy('Port');
+    // A row's own controls don't select it.
+    const selected = table.locator('tr[aria-selected="true"]');
+    assert.match(await selected.innerText(), /8004/);
+    await table.getByRole('button', { name: 'Show connections for port 5173' }).click();
+    await table.getByRole('table', { name: 'Connections for port 5173' }).waitFor();
+    assert.match(await selected.innerText(), /8004/);
+    await table.getByRole('cell', { name: '127.0.0.1', exact: true }).first().click();
+    assert.match(await selected.innerText(), /5173/);
+  });
+  await step('scroll areas are a tab stop only while they scroll, and keep the focus', async () => {
+    await show('ScrollArea');
+    const area = main.getByRole('group', { name: 'Branches' });
+    const stop = (index: string) =>
+      poll(async () => (await area.getAttribute('tabindex')) === index, { message: `tabindex ${index}` });
+    await stop('-1');
+    const height = () => main.evaluate(() => document.scrollingElement!.scrollHeight);
+    const before = await height();
+    await main.getByRole('button', { name: 'Fill' }).click();
+    await stop('0');
+    assert.equal(await height(), before, 'hidden text in it adds nothing to the page');
+    await main.getByRole('button', { name: 'Empty' }).focus();
+    await page.keyboard.press('Tab');
+    assert(await hasFocus(area));
+    await page.keyboard.press('End');
+    await poll(() => area.evaluate((el) => el.scrollTop > 0));
+    await main.getByRole('button', { name: 'Empty' }).evaluate((el: HTMLElement) => el.click());
+    await stop('-1');
+    assert(await hasFocus(area));
+    assert.equal(await main.getByRole('group', { name: 'Commit' }).getAttribute('tabindex'), '0');
+  });
+  await step('cards: a press anywhere but on their controls, and the keyboard', async () => {
+    await show('Card');
+    const card = (name: string) => main.getByRole('button', { name, exact: true });
+    const status = main.getByRole('status');
+    const says = async (text: string) => assert.equal(await status.innerText(), text);
+    await card('notes › main').click();
+    await says('notes › main is selected, muted 0×');
+    // On content that is positioned too, which its button covers.
+    const { x, y } = (await main.getByText('$ just dev').nth(1).boundingBox())!;
+    await page.mouse.click(x + 20, y + 15);
+    await says('oodi › task-436 is selected, muted 0×');
+    assert.equal(await card('oodi › task-436').getAttribute('aria-current'), 'true');
+    assert.equal(await card('notes › main').getAttribute('aria-current'), null);
+    await main.getByRole('button', { name: 'Mute notes › main' }).click();
+    await says('oodi › task-436 is selected, muted 1×');
+    await main.getByRole('button', { name: 'Actions for notes › main' }).click();
+    await body.getByRole('menuitem', { name: 'Unmute' }).click();
+    await says('oodi › task-436 is selected, muted 0×');
+    await main.getByText('Follow', { exact: true }).nth(2).click();
+    assert(await main.getByRole('checkbox', { name: 'Follow' }).nth(2).isChecked());
+    await says('oodi › task-436 is selected, muted 0×');
+    await card('notes › main').focus();
+    await page.keyboard.press('Enter');
+    await says('notes › main is selected, muted 0×');
+  });
+  await step('code: copies as given, scrolls, and says how it went', async () => {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await show('CodeBlock');
+    const copied = () => page.evaluate(() => navigator.clipboard.readText());
+    await main.getByRole('button', { name: 'Copy src/owner.rs' }).click();
+    await main.getByText('Copied', { exact: true }).waitFor();
+    // Reading needs the focus in this document, not in the preview's.
+    await entry.focus();
+    const code = await copied();
+    assert(code.startsWith("/// A pane's owner") && code.endsWith('}\n}'), code);
+    // Without the API, as over plain HTTP.
+    await main.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }));
+    const copy = main.getByRole('button', { name: 'Copy frontend/src/lib/drafts.ts' });
+    await copy.click();
+    await main.getByText('Copied', { exact: true }).last().waitFor();
+    assert(await hasFocus(copy), 'copying gives the focus back');
+    await entry.focus();
+    assert.match(await copied(), /^ export function save\(\) \{\n- {2}write\(draft\);\n\+/);
+    await main.evaluate(() => Reflect.deleteProperty(navigator, 'clipboard'));
+    // Selected by hand, an empty line of a diff has nothing hidden in it.
+    const selected = await main.getByRole('group', { name: 'frontend/src/lib/drafts.ts' }).evaluate((el) => {
+      getSelection()!.selectAllChildren(el.querySelector('code')!);
+      return getSelection()!.toString();
+    });
+    assert.match(selected, /write\(changes\(draft\)\);\n\n }/);
+    const output = main.getByRole('group', { name: 'Output' });
+    assert(await output.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth));
+    assert(await main.getByRole('group', { name: 'Long line' }).evaluate((el) => el.scrollWidth > el.clientWidth));
+    assert(await main.getByRole('group', { name: 'Command' }).evaluate((el) => el.scrollWidth <= el.clientWidth));
+    // In the scheme's colors.
+    const [comment, keyword] = await Promise.all(
+      ["/// A pane's owner", 'pub'].map((text) =>
+        main
+          .getByText(text, { exact: false })
+          .first()
+          .evaluate((el) => getComputedStyle(el).color),
+      ),
+    );
+    assert.notEqual(comment, keyword);
+  });
+  await step('code: copies without HTTPS in WebKit, which needs a selection for it', async () => {
+    const other = await launchBrowser(webkit);
+    try {
+      const page = await other.newPage();
+      page.setDefaultTimeout(10_000);
+      await page.goto(`${url}/gallery.html?entry=CodeBlock`);
+      const main = page.getByTitle('Preview').contentFrame().locator('#root > main');
+      const copy = main.getByRole('button', { name: 'Copy frontend/src/lib/drafts.ts' });
+      await copy.waitFor();
+      const copied = main.evaluate((el) => {
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+        return new Promise<string>((resolve) =>
+          el.ownerDocument.addEventListener('copy', (event) => resolve((event.target as HTMLTextAreaElement).value), {
+            once: true,
+          }),
+        );
+      });
+      await copy.click();
+      await main.getByText('Copied', { exact: true }).waitFor();
+      assert.match(await copied, /^ export function save\(\) \{\n- {2}write\(draft\);\n\+/);
+    } finally {
+      await other.close();
+    }
+  });
+  await step('breadcrumbs: links, buttons, menus, and where the user is', async () => {
+    await show('Breadcrumbs');
+    const location = main.getByRole('navigation', { name: 'Location' });
+    await location.getByRole('link', { name: 'Sessions' }).waitFor();
+    assert.equal(await location.locator('[aria-current="page"]').innerText(), 'task-436');
+    await location.getByRole('button', { name: 'oodi' }).click();
+    await body.getByRole('menuitem', { name: 'notes' }).click();
+    await location.getByRole('button', { name: 'notes' }).waitFor();
+    const path = main.getByRole('navigation', { name: 'Current directory', exact: true });
+    assert.equal(await path.getByRole('listitem').count(), 8);
+    await path.getByRole('button', { name: 'repos' }).click();
+    assert.equal(await path.locator('[aria-current="page"]').innerText(), 'repos');
+    assert.equal(await path.getByRole('button', { name: 'repos' }).count(), 0);
+  });
+  await step('tokens and thumbnails can be removed', async () => {
+    await show('Token');
+    await main.getByRole('button', { name: 'Remove This session' }).click();
+    await main.getByText('All sessions').waitFor();
+    await main.getByRole('link', { name: 'PR 647, rest (opens in a new tab)' }).waitFor();
+    assert.equal(await main.getByText('System session').evaluate((el) => el.clientWidth), 1);
+    await show('Thumbnail');
+    const status = main.getByRole('status');
+    const remove = main.getByRole('button', { name: 'Remove desktop.png' });
+    const visible = () => remove.evaluate((el) => el.checkVisibility({ opacityProperty: true }));
+    await page.mouse.move(0, 0);
+    assert(!(await visible()));
+    await remove.focus();
+    assert(await visible(), 'the keyboard finds it');
+    await main.getByRole('img', { name: 'broken.heic' }).first().hover();
+    assert.equal(await status.innerText(), 'broken.heic');
+    await remove.click();
+    await remove.waitFor({ state: 'detached' });
+    assert.equal(await main.getByRole('img', { name: 'desktop.png' }).count(), 1);
+  });
+  await step('avatars fall back to initials, and times keep up with the clock', async () => {
+    await show('Avatar');
+    const member = (name: string) => main.getByRole('listitem').filter({ hasText: name });
+    await member('Grace Hopper').locator('img').waitFor();
+    assert.equal(await member('Grace Hopper').getByText('GH', { exact: true }).count(), 0);
+    await member('Ada Lovelace').getByText('AL', { exact: true }).waitFor();
+    await member('linus').getByText('L', { exact: true }).waitFor();
+    assert.equal(await main.locator('[data-member-avatar="Edsger"]').innerText(), 'E');
+    assert.equal(await member('Edsger').locator('img').count(), 0);
+    await page.clock.install();
+    await show('Timestamp');
+    const now = main.locator('time').first();
+    assert.equal(await now.innerText(), 'now');
+    await page.clock.fastForward(130_000);
+    await main.getByText('2 minutes ago', { exact: true }).waitFor();
+    assert.match((await describes(now))!, /\d{4}.*\d:\d\d:\d\d/);
+  });
   await step('identifiers take the terminal font and weight, unless they are emphasized', async () => {
     await show('Text');
     const weights = await main
@@ -970,6 +1183,41 @@ try {
       });
       assert.deepEqual(misses, [], list);
     }
+    // Nor to the row below a table's header, or the next row's button.
+    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Table');
+    const ports = frame.getByRole('table', { name: 'Ports', exact: true });
+    await ports.waitFor();
+    const taken = await ports.evaluate((el) => {
+      const area = el.closest('[role="group"]')!;
+      area.scrollIntoView({ block: 'center' });
+      const middle = area.getBoundingClientRect().x + area.clientWidth / 2;
+      const rows = [...el.querySelectorAll('tr')].slice(0, 4);
+      return rows.flatMap((row) => {
+        const { y, height } = row.getBoundingClientRect();
+        // At the sort button or a row's own, where its reach is, and beside it.
+        const button = row.querySelector('button')!.getBoundingClientRect();
+        const hits = [button.x + button.width / 2, middle].flatMap((at) =>
+          [y + 1, y + height - 1].map((edge) => document.elementFromPoint(at, edge)),
+        );
+        return height >= 44 && hits.every((hit) => row.contains(hit)) ? [] : [`${height}: ${row.textContent}`];
+      });
+    });
+    assert.deepEqual(taken, []);
+    // Nor to the crumbs on the line above or below.
+    await touch.setViewportSize({ width: 360, height: 720 });
+    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Breadcrumbs');
+    const crumbs = frame.getByRole('navigation', { name: 'Current directory', exact: true }).getByRole('button');
+    await crumbs.first().waitFor();
+    const reached = await crumbs.evaluateAll((all) => {
+      const lines = new Set(all.map((el) => el.getBoundingClientRect().y));
+      const own = all.filter((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        const hits = [y + 1, y + height - 1].map((edge) => document.elementFromPoint(x + width / 2, edge));
+        return hits.every((hit) => hit && el.contains(hit));
+      });
+      return { lines: lines.size, all: all.length, own: own.length };
+    });
+    assert(reached.lines > 1 && reached.own === reached.all, JSON.stringify(reached));
     await touch.close();
   });
   assert.deepEqual(errors, []);

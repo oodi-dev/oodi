@@ -130,13 +130,26 @@ export function fileSyntaxLanguage(path: string): string {
 
 type HljsStyle = Record<string, CSSProperties>;
 
+type SyntaxColor =
+  | 'background'
+  | 'foreground'
+  | 'brightBlack'
+  | 'red'
+  | 'brightRed'
+  | 'yellow'
+  | 'green'
+  | 'cyan'
+  | 'blue'
+  | 'magenta'
+  | 'brightMagenta';
+
 /**
  * Maps oodi's Theme (ANSI palette from base16/24 translation) to hljs token
  * styles. The ANSI colors correspond to base16 roles:
  *   red=base08, green=base0B, yellow=base0A, blue=base0D,
  *   magenta=base0E, cyan=base0C, brightBlack=base03, brightRed=base09
  */
-export function buildSyntaxStyle(theme: Theme): HljsStyle {
+export function buildSyntaxStyle(theme: Pick<Theme, SyntaxColor>): HljsStyle {
   return {
     hljs: {
       display: 'block',

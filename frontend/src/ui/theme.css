@@ -172,6 +172,33 @@
 }
 
 @layer components {
+  /* What is pressed for itself, above a card's own button (`z-10`, and its utilities win over this). */
+  .lift-controls
+    :where(
+      button,
+      a,
+      input,
+      select,
+      textarea,
+      summary,
+      label,
+      [contenteditable],
+      [role='button'],
+      [role='link'],
+      [role='checkbox'],
+      [role='switch'],
+      [role='radio'],
+      [role='slider'],
+      [role='spinbutton'],
+      [role='combobox'],
+      [role='textbox'],
+      [role='tab'],
+      [role='option']
+    ) {
+    position: relative;
+    z-index: 20;
+  }
+
   /* Code-like chrome (paths, keys, stats, Neovim) stays on the terminal font and
      weight; the remaps reach Astryx components that set body font or weight. */
   .btm-mono {
