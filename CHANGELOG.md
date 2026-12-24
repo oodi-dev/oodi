@@ -8,6 +8,13 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- **Recent** and **Go to** with an empty search list each window once as
+  `session:window`, such as `oodi:main`. Switching panes leaves the list
+  unchanged. Type `s ` or `p ` in **Go to** to find sessions or panes
+  ([T454](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A454-recent-windows)).
+
 ### Fixed
 
 - When Neovim or the browser can't start, the pane reliably says why. It could
