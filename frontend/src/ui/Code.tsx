@@ -1,4 +1,5 @@
-import { memo, useMemo, type ComponentProps } from 'react';
+import { ChevronRight } from 'lucide-react';
+import { memo, useId, useState, useMemo, type ComponentProps } from 'react';
 import { Light as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { BLENDED_BODY } from '../lib/popupGlass';
 import { buildSyntaxStyle, syntaxLanguage } from '../lib/syntax';
@@ -91,6 +92,9 @@ export interface CodeBlockProps extends Omit<ComponentProps<'div'>, 'title' | 'c
   wrap?: boolean;
   /** Shows a button that copies the code. */
   copy?: boolean;
+  copyLabel?: string;
+  /** Titled blocks of ten or more lines can be folded. */
+  collapsible?: boolean;
   /** `sm` is for details, such as a tool call's. */
   size?: 'sm' | 'md';
   /** Blends as much as the `glass` card it is in. */
@@ -106,6 +110,8 @@ export function CodeBlock({
   diff = false,
   wrap = false,
   copy = true,
+  copyLabel,
+  collapsible = false,
   size = 'md',
   glass = false,
   className,
@@ -115,10 +121,29 @@ export function CodeBlock({
   const code = useMemo(() => given.replace(/\n$/, ''), [given]);
   const known = language ? syntaxLanguage(language) : 'plaintext';
   const isPlain = known === 'plaintext' || code.length > MAX_HIGHLIGHTED;
-  const button = copy && <CopyButton text={code} label={title ? `Copy ${title}` : 'Copy code'} size="sm" />;
+  const id = useId();
+  const canFold = collapsible && title && code.split('\n', 10).length === 10;
+  const [folded, setFolded] = useState(false);
+  if (!canFold && folded) setFolded(false);
+  const button = copy && (
+    <CopyButton
+      text={code}
+      label={copyLabel ?? (title ? `Copy ${title}` : 'Copy code')}
+      size="sm"
+      className="pointer-coarse:min-w-11"
+    />
+  );
+  const heading = (
+    <Text variant="supporting" mono lines={1} className="flex-1">
+      {title}
+    </Text>
+  );
   return (
     <div
-      className={cn('flex min-w-0 flex-col overflow-hidden rounded-md border border-border bg-body', className)}
+      className={cn(
+        'relative flex min-w-0 flex-col overflow-hidden rounded-md border border-border bg-body',
+        className,
+      )}
       style={glass ? { ...BLENDED_BODY, ...style } : style}
       {...props}
     >
@@ -129,13 +154,24 @@ export function CodeBlock({
             copy && 'pointer-coarse:min-h-11',
           )}
         >
-          <Text variant="supporting" mono lines={1} className="flex-1">
-            {title}
-          </Text>
+          {canFold ? (
+            <button
+              type="button"
+              aria-expanded={!folded}
+              aria-controls={id}
+              className="flex min-h-control-sm min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-md text-start hover:veil-hover focus-ring-inset pointer-coarse:min-h-11"
+              onClick={() => setFolded(!folded)}
+            >
+              <ChevronRight aria-hidden className={cn('size-4 shrink-0 text-secondary', !folded && 'rotate-90')} />
+              {heading}
+            </button>
+          ) : (
+            heading
+          )}
           {button}
         </div>
       )}
-      <div className="flex min-h-0 flex-1">
+      <div id={id} className={cn('min-h-0 flex-1', folded ? 'hidden' : 'flex')}>
         <ScrollArea label={label} axis={wrap ? 'y' : 'both'} className="min-w-0 flex-1">
           <pre
             className={cn(

@@ -1,5 +1,4 @@
 import {
-  memo,
   useImperativeHandle,
   useId,
   type Ref,
@@ -7,31 +6,19 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
-import {
-  ChatMessage,
-  ChatMessageBubble,
-  ChatSystemMessage,
-  ChatToolCalls,
-  type ChatToolCallItem,
-} from '@astryxdesign/core/Chat';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
-import { CodeBlock } from '@astryxdesign/core/CodeBlock';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
-import { Link } from '@astryxdesign/core/Link';
-import { AgentMarkdown, MARKDOWN_COMPONENTS } from './AgentMarkdown';
-import type { MarkdownComponents } from '@astryxdesign/core/Markdown';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Token } from '@astryxdesign/core/Token';
@@ -61,20 +48,11 @@ import { dialogSize } from '../lib/dialogSize';
 import { chatConnection, type ChatConnectionState } from '../lib/chat/connection';
 import { ChatComposer } from './ChatComposer';
 import { ChatContext } from './ChatContext';
+import { ChatRows, requestTitle } from './ChatRows';
 import { ChatScroller, CommitGuard, type ChatScrollRef } from './ChatScroller';
-import { LoadingText } from './LoadingText';
 import { shortCount } from '../lib/chat/context';
-import { loadedRenderTex, loadRenderTex, type RenderTex } from '../lib/katexLoad';
-import {
-  backgroundSummary,
-  editDiff,
-  editStats,
-  MAX_ROWS,
-  toolTarget,
-  type ChatView,
-  type RequestRow,
-  type Row,
-} from '../lib/chat/model';
+import { loadedRenderTex, loadRenderTex } from '../lib/katexLoad';
+import { backgroundSummary, type ChatView, type RequestRow, type Row } from '../lib/chat/model';
 import { usePaneMotion } from '../lib/paneMotion';
 import { isTouchPrimary, PHONE_QUERY } from '../lib/touch';
 import { windowAttended } from '../lib/windowAttention';
@@ -83,7 +61,6 @@ import { cliLabel } from '../lib/agents';
 import { resumeTime, taskAgentPane } from '../lib/tasks';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
-import { MessageList } from '../ui/MessageList';
 import { isComposing } from '../ui/keys';
 import { activeLineColor } from '../ui/tokens';
 import type { ClientConfig, LayoutRect } from '../state/types';
@@ -214,12 +191,15 @@ export function ChatSurface({
     if (document.activeElement === document.body) inputRef.current?.focus();
   }, [view?.pending, active, canSend]);
 
-  const openPath = (path: string, line: number | null) => {
-    const absolute = path.startsWith('/') || !root ? path : `${root.replace(/\/$/, '')}/${path}`;
-    send({ type: 'editor_view', pane_id: paneId, op: { kind: 'open', path: absolute, line } });
-    useStore.getState().toggleChat(paneId, false);
-    onOpenFile?.();
-  };
+  const openPath = useCallback(
+    (path: string, line: number | null) => {
+      const absolute = path.startsWith('/') || !root ? path : `${root.replace(/\/$/, '')}/${path}`;
+      send({ type: 'editor_view', pane_id: paneId, op: { kind: 'open', path: absolute, line } });
+      useStore.getState().toggleChat(paneId, false);
+      onOpenFile?.();
+    },
+    [root, send, paneId, onOpenFile],
+  );
 
   const { effort, efforts } = useEfforts(view);
   const pickEffort = (value: string) => connection.send({ type: 'set_effort', effort: value });
@@ -692,18 +672,6 @@ function PlanCard({ entries, scroll }: { entries: { content: string; status: str
   );
 }
 
-/** Rows, with runs of tool calls as one group. */
-type Block = { key: string; rows: Row[] };
-function blocks(rows: Row[]): Block[] {
-  const out: Block[] = [];
-  for (const row of rows) {
-    const last = out[out.length - 1];
-    if (row.kind === 'tool' && last?.rows[0].kind === 'tool') last.rows.push(row);
-    else out.push({ key: row.key, rows: [row] });
-  }
-  return out;
-}
-
 function Transcript({
   panel,
   paneId,
@@ -728,7 +696,6 @@ function Transcript({
   composer: ReactNode;
 }) {
   const connection = chatConnection(paneId);
-  const grouped = useMemo(() => (view ? blocks(view.rows) : []), [view, view?.version]);
   const reveal = useCallback((key: string) => panel.current?.(key, 'marker'), [panel]);
   // Stable, so rows that didn't change aren't rendered again.
   const answer = useCallback(
@@ -758,162 +725,10 @@ function Transcript({
       }
     >
       <CommitGuard scroll={scroll} hidden={hidden} />
-      <MessageList
-        busy={!!view?.running}
-        // Rows above the last context reset: the agent no longer sees them.
-        className="[&_[data-chat-row]:has(~[data-chat-row=reset])]:opacity-60"
-        empty={
-          !grouped.length &&
-          (loaded ? (
-            // The header says why it isn't running.
-            view?.live && (
-              <Text color="secondary" className="p-4">
-                Send a message to start.
-              </Text>
-            )
-          ) : (
-            <LoadingText size="base" isStatus={false} className="p-4">
-              Loading…
-            </LoadingText>
-          ))
-        }
-      >
-        {hidden > 0 && (
-          <ChatSystemMessage variant="divider">
-            {hidden} earlier {hidden === 1 ? 'entry' : 'entries'} not shown (at most {MAX_ROWS})
-          </ChatSystemMessage>
-        )}
-        {grouped.map((block) =>
-          block.rows[0].kind === 'tool' ? (
-            <ToolGroup key={block.key} rows={block.rows} pending={view!.pending} openPath={openPath} />
-          ) : (
-            <RowView key={block.key} row={block.rows[0]} rev={block.rows[0].rev} math={math} reveal={reveal} />
-          ),
-        )}
-      </MessageList>
+      <ChatRows view={view} loaded={loaded} math={math} openPath={openPath} reveal={reveal} />
     </ChatScroller>
   );
 }
-
-const RowView = memo(function RowView({
-  row,
-  math,
-  reveal,
-}: {
-  row: Row;
-  rev: number;
-  math: boolean;
-  reveal: (key: string) => void;
-}) {
-  switch (row.kind) {
-    case 'user':
-      return (
-        <ChatMessage sender="user" density="compact" data-chat-row="user">
-          <ChatMessageBubble
-            metadata={
-              row.queued || row.now || row.images ? (
-                <Text size="sm" color="secondary">
-                  {[
-                    row.queued && 'Sent during a turn',
-                    row.now && 'Sent now',
-                    row.images && `${row.images} image${row.images > 1 ? 's' : ''}`,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Text>
-              ) : undefined
-            }
-          >
-            <Text className={`whitespace-pre-wrap ${WRAP}`}>{row.text}</Text>
-          </ChatMessageBubble>
-        </ChatMessage>
-      );
-    case 'assistant':
-      return (
-        <ChatMessage sender="assistant" density="compact" data-chat-row="assistant">
-          <ChatMessageBubble variant="ghost">
-            <AgentMarkdown
-              text={row.text}
-              streaming={row.streaming}
-              components={math ? MATH_COMPONENTS : MARKDOWN_COMPONENTS}
-            />
-          </ChatMessageBubble>
-        </ChatMessage>
-      );
-    case 'thinking':
-      return (
-        <ChatMessage sender="assistant" density="compact" data-chat-row="thinking">
-          <Collapsible
-            defaultIsOpen={false}
-            chevronPosition="start"
-            trigger={
-              <Text size="sm" color="secondary">
-                {row.streaming ? 'Thinking…' : 'Thought'}
-              </Text>
-            }
-          >
-            <Text size="sm" color="secondary" className="whitespace-pre-wrap">
-              {row.text}
-            </Text>
-          </Collapsible>
-        </ChatMessage>
-      );
-    case 'permission':
-    case 'question': {
-      const title = requestTitle(row);
-      if (row.done)
-        return (
-          <ChatSystemMessage data-chat-row={`${row.kind}-done`} className={WRAP}>
-            {title}
-            {row.outcome ? ` · ${row.outcome}` : ''}
-          </ChatSystemMessage>
-        );
-      return (
-        <button
-          type="button"
-          data-chat-marker={row.kind}
-          className="block max-w-full truncate text-left text-sm underline cursor-pointer"
-          onClick={() => reveal(row.key)}
-        >
-          {row.kind === 'question' ? 'Question' : 'Permission'} · {title}
-        </button>
-      );
-    }
-    case 'turn':
-      if (row.reason === 'done') return null;
-      return (
-        <ChatSystemMessage data-chat-row="turn" className={WRAP}>
-          {row.reason === 'interrupted'
-            ? 'Interrupted'
-            : row.reason === 'superseded'
-              ? 'Stopped for the next message'
-              : row.reason === 'limit'
-                ? `Stopped at a limit${row.message ? `: ${row.message}` : ''}`
-                : row.reason === 'usage_limit'
-                  ? `Stopped at a usage limit${row.message ? `: ${row.message}` : ''}`
-                  : `The turn failed${row.message ? `: ${row.message}` : ''}`}
-        </ChatSystemMessage>
-      );
-    case 'error':
-      return (
-        <ChatSystemMessage data-chat-row="error" className={WRAP}>
-          {row.message}
-        </ChatSystemMessage>
-      );
-    case 'reset':
-      return (
-        <ChatSystemMessage variant="divider" data-chat-row="reset">
-          {row.reset === 'cleared'
-            ? 'Context cleared'
-            : row.trigger === 'auto'
-              ? 'Context compacted automatically'
-              : 'Context compacted'}
-        </ChatSystemMessage>
-      );
-    default:
-      return null;
-  }
-});
 
 /**
  * Loads KaTeX while the pane's math is on. A failed load turns it off, so the
@@ -937,153 +752,6 @@ function useMathLoad(paneId: string, on: boolean) {
       live = false;
     };
   }, [paneId, on]);
-}
-
-/** KaTeX once loaded; the source until then, or if KaTeX rejects it. */
-function ChatMath({ value, display }: { value: string; display: 'inline' | 'block' }) {
-  const block = display === 'block';
-  const [render, setRender] = useState<RenderTex | null>(loadedRenderTex);
-  useEffect(() => {
-    if (render) return;
-    let live = true;
-    // A failure is reported by useMathLoad, which turns math off.
-    loadRenderTex().then(
-      (r) => live && setRender(() => r),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [render]);
-  const html = useMemo(() => render?.(value, block) ?? null, [render, value, block]);
-  if (html === null)
-    return block ? (
-      <Text type="inherit" display="block" className="whitespace-pre-wrap">{`$$\n${value}\n$$`}</Text>
-    ) : (
-      <Text type="inherit">{`$${value}$`}</Text>
-    );
-  // KaTeX's HTML, rendered with trust: false, needs raw elements.
-  return block ? (
-    <div className="overflow-x-auto overflow-y-hidden" dangerouslySetInnerHTML={{ __html: html }} />
-  ) : (
-    // A formula too wide for the message scrolls within it. inline-flex keeps
-    // the text baseline (a scrolling inline-block loses it); the padding,
-    // offset by margins, leaves room for ink outside KaTeX's boxes, like an
-    // italic f's overhang, which the scroll container would clip.
-    <span
-      className="-mx-1.5 -my-1 inline-flex max-w-full overflow-x-auto overflow-y-hidden px-1.5 py-1"
-      data-chat-math-inline
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
-  );
-}
-
-const MATH_COMPONENTS: MarkdownComponents = { ...MARKDOWN_COMPONENTS, math: ChatMath };
-
-function ToolGroup({
-  rows,
-  pending,
-  openPath,
-}: {
-  rows: Row[];
-  pending: RequestRow[];
-  openPath: (path: string, line: number | null) => void;
-}) {
-  // Only the user can continue these.
-  const waits = (row: Row | undefined) =>
-    row?.kind === 'tool' &&
-    (row.status === 'running' || row.status === 'pending') &&
-    pending.some((request) => request.kind === 'permission' && request.toolCallId === row.id);
-  const calls: ChatToolCallItem[] = rows.flatMap((row) => {
-    if (row.kind !== 'tool') return [];
-    const stats = editStats(row.edits);
-    const target = row.edits.length || row.locations.length ? undefined : toolTarget(row);
-    return [
-      {
-        key: row.id,
-        name: row.title,
-        target: target === row.title ? undefined : target,
-        status: waits(row)
-          ? 'pending'
-          : row.status === 'completed'
-            ? 'complete'
-            : row.status === 'failed'
-              ? 'error'
-              : row.status,
-        additions: stats.additions || undefined,
-        deletions: stats.deletions || undefined,
-        errorMessage: row.status === 'failed' ? (row.output ?? undefined) : undefined,
-        stats: (waits(row) || row.locations.length > 0 || row.edits.length > 0) && (
-          <HStack gap={1} className="inline-flex" data-chat-call-waits={waits(row) || undefined}>
-            {[...new Set([...row.edits.map((e) => e.path), ...row.locations.map((l) => l.path)])]
-              .slice(0, 3)
-              .map((path) => {
-                const line = row.locations.find((l) => l.path === path)?.line ?? null;
-                return (
-                  <Link
-                    key={path}
-                    href="#"
-                    data-chat-path={path}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      openPath(path, line);
-                    }}
-                  >
-                    {path.slice(path.lastIndexOf('/') + 1)}
-                    {line ? `:${line}` : ''}
-                  </Link>
-                );
-              })}
-          </HStack>
-        ),
-        resultDetail: <ToolDetail row={row} />,
-      },
-    ];
-  });
-  return (
-    <ChatMessage sender="assistant" density="compact" data-chat-row="tools">
-      {/* Each call's detail stays collapsed. */}
-      <ChatToolCalls
-        calls={calls}
-        defaultIsExpanded
-        data-chat-calls-wait={waits(rows[rows.length - 1]) ? 'last' : rows.some(waits) ? 'some' : undefined}
-      />
-    </ChatMessage>
-  );
-}
-
-function ToolDetail({ row }: { row: Extract<Row, { kind: 'tool' }> }) {
-  if (row.edits.length)
-    return (
-      <VStack gap={1}>
-        {row.edits.map((edit, i) => (
-          <CodeBlock
-            key={i}
-            title={edit.path}
-            code={editDiff(edit)}
-            isDiff
-            size="sm"
-            width="100%"
-            maxHeight={320}
-            hasLanguageLabel={false}
-          />
-        ))}
-      </VStack>
-    );
-  const input = toolTarget(row);
-  const output = row.output?.trim();
-  if (!output && !input) return null;
-  return (
-    <VStack gap={1}>
-      {input && <CodeBlock code={input} size="sm" width="100%" isWrapped hasCopyButton={false} />}
-      {output && <CodeBlock code={output} size="sm" width="100%" maxHeight={320} />}
-    </VStack>
-  );
-}
-
-function requestTitle(row: RequestRow) {
-  return row.kind === 'permission' ? row.title : row.questions.map((q) => q.question).join(' ');
 }
 
 function requestDetails(row: RequestRow) {

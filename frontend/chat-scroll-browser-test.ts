@@ -418,6 +418,112 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
       await atBottom('without the request');
     });
 
+  await check('tool calls keep focus and open details as a group grows', async () => {
+    const log = chat.getByRole('log');
+    assert.equal(await log.getAttribute('aria-live'), 'polite');
+    await log.getByRole('article', { name: 'Message from user' }).first().waitFor();
+    const tools = log.getByRole('article', { name: 'Message from assistant' }).last();
+    const call = {
+      type: 'tool_call',
+      kind: 'execute',
+      id: 'one',
+      title: 'Build',
+      input: { command: 'just build' },
+      locations: [],
+      edits: [],
+    };
+    await send(call);
+    const build = tools.getByRole('button', { name: 'Running Build just build' });
+    await build.waitFor();
+    assert.equal(await tools.getByRole('button').count(), 1);
+    await build.press('Enter');
+    await tools.getByRole('group', { name: 'Code' }).waitFor();
+    await send({ ...call, id: 'two', title: 'Test', input: { command: 'just test' } });
+    const group = tools.getByRole('button', { name: '2 tool calls', expanded: true });
+    await group.waitFor();
+    assert(await hasFocus(build));
+    const update = { type: 'tool_update', id: 'two', status: 'pending', title: null, output: null, edits: [] };
+    await send(update);
+    const test = tools.getByRole('button', { name: 'Pending Test just test' });
+    await test.locator('[data-status="pending"]').waitFor();
+    await atBottom('after the second call');
+    if (phone) {
+      for (const button of [build, test, group]) assert((await button.boundingBox())!.height >= 44);
+      await group.tap();
+    } else await group.press('Space');
+    const summary = tools.getByRole('button', { name: 'Pending Test just test 2', expanded: false });
+    await summary.locator('[data-status="pending"]').waitFor();
+    assert.equal(await tools.getByRole('button').count(), 1);
+    assert.equal(await summary.locator('[data-spinner]').count(), 0);
+    await send({ ...update, status: 'failed', output: 'No tests' });
+    const failed = tools.getByRole('button', { name: 'Error: No tests Test just test 2' });
+    await failed.press('Enter');
+    await tools.getByRole('group', { name: 'Code' }).waitFor();
+    assert(await hasFocus(group));
+    await checkContrast(tools, name);
+  });
+
+  await check('streamed code wraps, folds and keeps focus', async () => {
+    const reply = chat.getByRole('article', { name: 'Message from assistant' }).last();
+    const text = ['```rust', ...Array(10).fill('let value = 2;'), '// ' + 'word'.repeat(180)].join('\n');
+    await send({ type: 'assistant_delta', id: 'fence', text });
+    const toggle = reply.getByRole('button', { name: 'rust', exact: true });
+    const code = reply.getByRole('group', { name: 'rust' });
+    await code.waitFor();
+    await atBottom('after the code');
+    assert(await code.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await toggle.press('Space');
+    await code.waitFor({ state: 'hidden' });
+    await send({ type: 'assistant_message', id: 'fence', text: text + '\n```\n\nDone.' });
+    await reply.getByText('Done.').waitFor();
+    assert(await hasFocus(toggle));
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    await toggle.press('Enter');
+    await code.waitFor();
+    const copy = reply.getByRole('button', { name: 'Copy code', exact: true });
+    if (phone) {
+      assert((await toggle.boundingBox())!.height >= 44);
+      assert((await copy.boundingBox())!.width >= 44);
+    }
+    await checkContrast(reply, name);
+  });
+
+  await check('a wide table scrolls within the message and list blocks have space', async () => {
+    await receive(
+      [
+        '| Component | Before | After | Improvement |',
+        '| --- | --- | --- | --- |',
+        '| SessionManager | 1,024 ms | 512 ms | 50% |',
+        '',
+        '1. Step:',
+        '   ```sh',
+        '   just check',
+        '   ```',
+        '   Then test.',
+      ].join('\n'),
+    );
+    const reply = chat.getByRole('article', { name: 'Message from assistant' }).last();
+    const table = reply.getByRole('group', { name: 'Table' });
+    await table.getByRole('cell', { name: 'SessionManager' }).waitFor();
+    if (phone) {
+      await table.and(page.locator('[tabindex="0"]')).waitFor();
+      assert(
+        await table.evaluate((el) => {
+          el.scrollLeft = el.scrollWidth;
+          return el.scrollLeft > 0;
+        }),
+      );
+    }
+    const gaps = await reply.getByRole('listitem').evaluate((item) => {
+      const [before, code, after] = Array.from(item.children, (child) => child.getBoundingClientRect());
+      return [code.top - before.bottom, after.top - code.bottom];
+    });
+    assert(
+      gaps.every((gap) => gap >= 4),
+      JSON.stringify(gaps),
+    );
+  });
+
   assert(await scroller.evaluate((el) => el.scrollWidth <= el.clientWidth), 'nothing scrolls sideways');
   await identity();
 }

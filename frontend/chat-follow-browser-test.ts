@@ -50,7 +50,7 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
       writeFileSync(join(agents!, 'background-done'), '');
       await poll(() => events.at(-1)?.type === 'turn_ended', { message: 'the resumed turn' });
       const text = events.findIndex((event) => event.type === 'assistant_delta');
-      // With the finished message: a delta alone fades its text in after the commit.
+      // Include the finished message in the same commit.
       const end = events.findIndex((event) => event.type === 'assistant_message') + 1;
       assert(text > 0 && end > text && events.slice(0, text).some((event) => event.type === 'turn_started'));
       const log = await chat.evaluate(
@@ -554,7 +554,6 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
             const seq = connection.state.view.lastSeq + 1;
             const at = Date.now();
             const events: object[] = [{ seq, at, type: 'assistant_delta', id, text }];
-            // A delta alone fades its text in after the commit.
             if (early !== 'delta') events.push({ seq: seq + 1, at, type: 'assistant_message', id, text });
             const button = document.createElement('button');
             button.onclick = () => connection.receive({ type: 'events', events });

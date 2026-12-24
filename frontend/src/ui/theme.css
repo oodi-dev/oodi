@@ -329,6 +329,11 @@
   }
 }
 
+/* A breakpoint that narrows the bubble as the pane grows can break scroll following. */
+@utility message-width {
+  max-width: min(100%, max(80%, --spacing(70)));
+}
+
 /* A row without room for its controls beside its text. */
 @custom-variant narrow-row {
   @container (width < 42rem) {
