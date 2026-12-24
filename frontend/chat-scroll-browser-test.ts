@@ -12,7 +12,7 @@ import {
   step,
   testDevices,
 } from './browser-test-utils';
-import { openFollowingChat } from './chat-browser-utils';
+import { openFollowingChat, scrollDetails } from './chat-browser-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -24,7 +24,12 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
     url,
     token!,
   );
-  const check = (what: string, run: () => Promise<void>) => step(`${name}: ${what}`, run);
+  const check = (what: string, run: () => Promise<void>) =>
+    step(`${name}: ${what}`, run).catch(async (error) => {
+      const details = await scroller.evaluate(scrollDetails, undefined, { timeout: 1000 }).catch(() => 'no scroller');
+      if (error instanceof Error) error.message += `\nChat: ${JSON.stringify(details)}`;
+      throw error;
+    });
   const button = chat.getByRole('button', { name: /^(Scroll to bottom|New messages)$/ });
   const press = () => (phone ? button.tap() : button.click());
   const receive = (text: string, type = 'assistant_message') =>
@@ -83,20 +88,24 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
     return { x: box.x + box.width / 2, y: box.y + box.height / 3 };
   };
   /** One step up by the reader. The browser scrolls, unless it can't in a test. */
-  const stepUp = async () => {
+  const stepUp = async (flick: boolean) => {
     const { x, y } = await middle();
     if (!phone) return page.mouse.wheel(0, -60);
     // Playwright has no swipes, and no input for them in WebKit.
     if (type !== chromium) return scroller.evaluate((el) => void (el.scrollTop -= 60));
     const session = await page.context().newCDPSession(page);
-    const touch = (type: string, dy?: number) =>
+    // Give the finger a steady speed. Uneven CDP round trips can make Chromium fling in reverse.
+    const interval = flick ? 20 : 50;
+    const start = Date.now() - 6 * interval;
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', step: number) =>
       session.send('Input.dispatchTouchEvent', {
-        type: type as 'touchStart',
-        touchPoints: dy === undefined ? [] : [{ x, y: y + dy }],
+        type,
+        timestamp: (start + step * interval) / 1000,
+        touchPoints: type === 'touchEnd' ? [] : [{ x, y: y + 15 * step }],
       });
     await touch('touchStart', 0);
-    for (let dy = 15; dy <= 75; dy += 15) await touch('touchMove', dy);
-    await touch('touchEnd');
+    for (let step = 1; step <= 5; step++) await touch('touchMove', step);
+    await touch('touchEnd', 6);
     await session.detach();
   };
 
@@ -117,33 +126,50 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
       await atBottom(`before step ${attempt}`);
       // Jumps in every frame would undo most steps in WebKit.
       const stop = await stream(jumps ? 16 : undefined);
-      // The spring's gap when the step comes, and where the chat was.
-      const spring = await scroller.evaluateHandle((el) => {
-        const seen = { gap: 0, top: 0 };
-        const note = () =>
-          Object.assign(seen, { top: el.scrollTop, gap: el.scrollHeight - el.clientHeight - el.scrollTop });
-        for (const type of ['wheel', 'touchmove']) el.addEventListener(type, note, { capture: true, once: true });
+      // WebKit can scroll before delivering a passive wheel event. Keep the highest position while following.
+      const input = !phone ? 'wheel' : type === chromium ? 'touchmove' : null;
+      const probe = await scroller.evaluateHandle((el, input) => {
+        if (!input) return null;
+        const seen = { top: el.scrollTop, eventTop: -1, gap: 0 };
+        const observer = new ResizeObserver(() => {
+          if (el.hasAttribute('data-chat-following')) seen.top = Math.max(seen.top, el.scrollTop);
+        });
+        observer.observe(el.firstElementChild!);
+        const note = () => {
+          observer.disconnect();
+          seen.eventTop = el.scrollTop;
+          seen.top = Math.max(seen.top, seen.eventTop);
+          seen.gap = el.scrollHeight - el.clientHeight - seen.top;
+        };
+        el.addEventListener(input, note, { capture: true, passive: true, once: true });
         return seen;
-      });
+      }, input);
       if (jumps)
         await page.waitForTimeout(200 + 10 * attempt); // absence: nothing says when it is between two jumps.
       else await poll(async () => (await place()).gap > 5, { message: 'the spring' });
-      await stepUp();
+      await stepUp(attempt % 2 === 1);
       await poll(async () => !(await place()).follow, { message: `step ${attempt} up` });
-      const at = await spring.jsonValue();
+      const at = await probe.jsonValue();
+      await probe.dispose();
       // The browser may take several frames, and a flick goes on.
-      if (at.top) await poll(async () => (await place()).top <= at.top - 30, { message: `where step ${attempt} went` });
+      if (at) {
+        assert(at.eventTop >= 0, `missing ${input} at step ${attempt}`);
+        await poll(async () => (await place()).top <= at.top - 30, {
+          message: `where step ${attempt} went from ${JSON.stringify(at)}`,
+        });
+      }
       await atRest();
       const away = await place();
       const details = JSON.stringify({ at, away });
-      if (at.top) assert((jumps || at.gap > 0) && away.top >= at.top - (phone ? 300 : 100), details);
+      if (at) assert((jumps || at.gap > 0) && away.top >= at.top - (phone ? 300 : 100), details);
       // The reply goes on without the reader.
       await poll(async () => (await place()).gap > away.gap + 200, { message: 'more of the reply' });
       const later = await place();
       assert(!later.follow && later.top === away.top, JSON.stringify({ away, later }));
       await stop.evaluate((stop) => stop());
       await settled(page);
-      assert.equal((await place()).top, away.top);
+      const final = await scroller.evaluate(scrollDetails);
+      assert.equal(final.top, away.top, JSON.stringify({ at, away, final }));
       await press();
     }
     await atBottom('after the button');
@@ -236,11 +262,19 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
 
   if (!phone)
     await check('the keyboard scrolls the list, and comes back', async () => {
-      await chat.getByRole('log').focus();
+      // Keep the caret in Message in WebKit. Focus alone can scroll the transcript.
+      const log = chat.getByRole('log');
+      const focusLog = () => log.evaluate((el) => el.focus({ preventScroll: true }));
+      await input.focus();
+      await focusLog();
+      assert(await hasFocus(log));
+      const before = await place();
+      assert(before.follow && before.gap < 1, `before PageUp: ${JSON.stringify(before)}`);
       await page.keyboard.press('PageUp');
       await poll(async () => !(await place()).follow, { message: 'PageUp' });
       await atRest();
       const { top } = await place();
+      assert(top < before.top - 200, `PageUp from ${before.top} to ${top}`);
       await receive('While reading.');
       await settled(page);
       assert.equal((await place()).top, top);
@@ -248,7 +282,7 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
       await atBottom('after End');
       for (const key of ['PageUp', 'Home']) {
         // WebKit takes the focus away with a click on a button.
-        await chat.getByRole('log').evaluate((el) => el.focus({ preventScroll: true }));
+        await focusLog();
         const stop = await stream();
         await poll(async () => (await place()).gap > 5, { message: 'the spring' });
         const { top } = await place();

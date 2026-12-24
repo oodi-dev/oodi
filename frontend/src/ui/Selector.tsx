@@ -4,6 +4,7 @@ import { Check, ChevronsUpDown, Search } from 'lucide-react';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { cn } from './cn';
 import { control, Field, type FieldProps } from './Field';
+import { isComposing } from './keys';
 import { POPUP } from './layers';
 import { usePopup, type OpenState, type Placement } from './popup';
 import { Spinner } from './Spinner';
@@ -119,9 +120,10 @@ export function Selector<T extends string>({
       onKeyDown={(event) => {
         // Typing opens it and filters, also until the search field has the focus. Base UI would pick a match.
         if (!filters || inactive || event.key.length !== 1 || (event.key === ' ' && !query)) return;
-        if (event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing) return;
-        event.preventDefault();
+        if (event.ctrlKey || event.altKey || event.metaKey) return;
         event.preventBaseUIHandler();
+        if (isComposing(event.nativeEvent)) return;
+        event.preventDefault();
         setQuery((query) => query + event.key);
         popup.change(true);
       }}
@@ -202,6 +204,8 @@ export function Selector<T extends string>({
                 <Base.Input
                   aria-label={typeof search === 'string' ? search : `Search ${field.label}`}
                   placeholder={typeof search === 'string' ? search : 'Search'}
+                  // Base UI would pick with the Enter that ends a conversion.
+                  onKeyDown={(event) => isComposing(event.nativeEvent) && event.preventBaseUIHandler()}
                   className="min-h-control-lg min-w-0 flex-1 bg-transparent type-body text-primary outline-none placeholder:text-secondary pointer-coarse:min-h-11"
                 />
               </div>

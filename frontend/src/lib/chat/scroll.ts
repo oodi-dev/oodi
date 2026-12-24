@@ -43,13 +43,14 @@ const FRAME_MS = 1000 / 60;
 
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** Whether a wheel turned up over `target`, or a key there, scrolls something inside `viewport` instead. */
-function takesScrollUp(target: EventTarget | null, viewport: Element) {
+/** Whether an inner scroller can take the input instead. */
+function takesScroll(target: EventTarget | null, viewport: Element, direction: 'up' | 'down' = 'up') {
   for (let box = target as Element | null; box && box !== viewport; box = box.parentElement) {
     const { overflowY, overscrollBehaviorY } = getComputedStyle(box);
     if (!/auto|scroll/.test(overflowY)) continue;
     // One with `contain` keeps the wheel to itself even if everything in it fits.
-    if (box.scrollTop > 0 || overscrollBehaviorY !== 'auto') return true;
+    if (overscrollBehaviorY !== 'auto') return true;
+    if (direction === 'up' ? box.scrollTop > 0 : box.scrollHeight - box.clientHeight - box.scrollTop >= 1) return true;
   }
   return false;
 }
@@ -79,10 +80,11 @@ export class ChatScroll {
   private tick = 0;
 
   private lowestFrame = 0;
-  /** When `jump` last moved the chat. */
-  private jumped = -Infinity;
-  /** Where the chat left for a scroll that has yet to show. */
-  private awaiting?: number;
+  /** WebKit can roll a jump back to its starting position around a wheel event. */
+  private lastJump?: { from: number; reported?: number };
+  private finger?: { x: number; y: number; swiping: boolean };
+  /** Positions that don't yet show the reader's scroll. */
+  private awaiting?: { top: number; rollback?: number };
   private inputTimer?: ReturnType<typeof setTimeout>;
   private inputFrame = 0;
   private contentWidth = 0;
@@ -119,6 +121,8 @@ export class ChatScroll {
     viewport.addEventListener('scroll', this.onScroll, { passive: true });
     viewport.addEventListener('scrollend', this.onScrollEnd);
     viewport.addEventListener('wheel', this.onWheel, { passive: true });
+    viewport.addEventListener('touchstart', this.onTouchStart, { passive: true });
+    viewport.addEventListener('touchmove', this.onTouchMove, { passive: true });
     viewport.addEventListener('keydown', this.onKeyDown);
     for (const box of lowest) box.addEventListener('scroll', this.onLowered, { passive: true });
     this.become('following');
@@ -132,6 +136,8 @@ export class ChatScroll {
     viewport.removeEventListener('scroll', this.onScroll);
     viewport.removeEventListener('scrollend', this.onScrollEnd);
     viewport.removeEventListener('wheel', this.onWheel);
+    viewport.removeEventListener('touchstart', this.onTouchStart);
+    viewport.removeEventListener('touchmove', this.onTouchMove);
     viewport.removeEventListener('keydown', this.onKeyDown);
     for (const box of lowest) box.removeEventListener('scroll', this.onLowered);
     this.stopSpring();
@@ -200,6 +206,7 @@ export class ChatScroll {
 
   private become(mode: Mode) {
     this.mode = mode;
+    if (import.meta.env.VITE_OODI_TEST) this.el.dataset.chatScrollMode = mode;
     this.forgetInput();
     const following = mode === 'following';
     this.el.toggleAttribute('data-chat-following', following);
@@ -239,7 +246,7 @@ export class ChatScroll {
     this.stopSpring();
     const { scrollTop } = this.el;
     this.el.scrollTop = this.el.scrollHeight;
-    if (this.el.scrollTop !== scrollTop) this.jumped = performance.now();
+    if (this.el.scrollTop !== scrollTop) this.lastJump = { from: scrollTop };
     this.record();
     if (this.seen.bottom > 0) this.filled = true;
   }
@@ -344,6 +351,8 @@ export class ChatScroll {
 
   private onScroll = () => {
     const { el } = this;
+    // A busy layout can outlast INPUT_MS before WebKit even reports the jump.
+    if (this.lastJump) this.lastJump.reported ??= performance.now();
     // A hidden pane says nothing about the reader.
     if (!el.clientHeight) return;
     if (this.is('following')) {
@@ -362,7 +371,7 @@ export class ChatScroll {
     this.show({ scrolledUp: this.gap() > BUTTON });
     // Already dealt with, or not the reader's.
     if (this.held && (top === seen.top || this.anchored())) return;
-    if (top < seen.top) {
+    if (top < seen.top && !this.stillWaiting(top)) {
       // Only the browser moves a reader up and closer to the bottom, as the transcript or the dock shrinks.
       const lowered = this.atBottom() || (seen.bottom - seen.top > NEAR && this.gap() <= NEAR);
       if (lowered && !this.is('away')) return;
@@ -384,7 +393,7 @@ export class ChatScroll {
   private onScrollEnd = () => {
     if (!this.el.clientHeight || this.is('following')) return;
     // From the chat's own last write.
-    if (this.el.scrollTop === this.awaiting) return;
+    if (this.stillWaiting(this.el.scrollTop)) return;
     this.resized();
     if (this.held || this.is('following')) return;
     if (this.gap() <= NEAR) {
@@ -400,39 +409,124 @@ export class ChatScroll {
    * WebKit scrolls off the main thread, where the chat's own writes undo a step up before its event. The last one still
    * does so after leaving, so a step that got lost is made again.
    */
-  private onWheel = ({ deltaY, deltaMode, ctrlKey, target }: WheelEvent) => {
+  private onWheel = ({ deltaY, deltaMode, ctrlKey, target, timeStamp }: WheelEvent) => {
     // With Ctrl it zooms. Less than a pixel may not scroll at all.
-    if (deltaY > -1 || ctrlKey || !this.moving() || takesScrollUp(target, this.el)) return;
-    const scrolled = this.el.scrollTop < this.seen.top;
+    if (deltaY > -1 || ctrlKey || !this.is('following') || takesScroll(target, this.el)) return;
+    if (!this.moving(timeStamp)) return this.waitAtRest();
+    const top = this.el.scrollTop;
+    const from = this.recentJump(timeStamp);
+    // Count a reversed jump toward the step, whether it happens before or after the event.
+    const goal = Math.max(top, this.seen.top) + deltaY;
+    const scrolled = top < this.seen.top && top !== from;
     this.leave();
     // Only a turn in pixels says how far.
-    if (!scrolled && !deltaMode) this.unlessScrolled((top) => (this.el.scrollTop = top + deltaY));
+    if (scrolled || deltaMode || top - goal < 1) return;
+    const rollback = from !== undefined && from - goal >= 1 ? from : undefined;
+    this.afterInput(() => (this.el.scrollTop = goal), rollback);
   };
 
-  /** The writes also end a scroll by a key. It starts only after this, so it isn't lost once the chat has left. */
-  private onKeyDown = ({ key, shiftKey, target }: KeyboardEvent) => {
+  private onTouchStart = ({ touches }: TouchEvent) => {
+    const touch = touches.length === 1 && touches[0];
+    this.finger = touch ? { x: touch.clientX, y: touch.clientY, swiping: false } : undefined;
+  };
+
+  private onTouchMove = ({ touches, target, timeStamp }: TouchEvent) => {
+    const finger = this.finger;
+    if (!finger || touches.length !== 1) {
+      this.finger = undefined;
+      return;
+    }
+    const { clientX, clientY } = touches[0];
+    const dy = clientY - finger.y;
+    if (!finger.swiping) {
+      // A finger can wobble before it picks a direction.
+      const dx = Math.abs(clientX - finger.x);
+      if (Math.max(dx, Math.abs(dy)) < 4) return;
+      if (dy <= dx || takesScroll(target, this.el)) {
+        this.finger = undefined;
+        return;
+      }
+      finger.swiping = true;
+    }
+    // A pause can outlast the input check. Protect further movement of the same finger.
+    finger.y = clientY;
+    if (dy <= 0 || !this.is('following')) return;
+    // A jump between touchmove and scroll takes back part of the swipe. Leave the distance to the browser.
+    if (!this.moving(timeStamp)) return this.waitAtRest();
+    if (!this.readerLeft()) this.leaveForScroll();
+  };
+
+  private onKeyDown = (event: KeyboardEvent) => {
+    const { key, shiftKey, target } = event;
     const up = key === 'ArrowUp' || key === 'PageUp' || key === 'Home' || (key === ' ' && shiftKey);
-    // In the dock they are for the text.
-    if (!up || !this.moving() || !this.content.contains(target as Node) || takesScrollUp(target, this.el)) return;
+    if ((!up && key !== 'End') || event.defaultPrevented || !this.content.contains(target as Node)) return;
+    if ((target as Element).closest('input, textarea, select, [contenteditable]')) return;
+    const plainInLog =
+      !shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && this.elements.list.contains(target as Node);
+    // WebKit can still send Home and End to the composer's caret after Tab moved focus to the log.
+    if (
+      (key === 'Home' || key === 'End') &&
+      plainInLog &&
+      this.dock.contains(document.getSelection()?.anchorNode ?? null) &&
+      !takesScroll(target, this.el, key === 'Home' ? 'up' : 'down')
+    ) {
+      event.preventDefault();
+      if (key === 'End') {
+        if (!this.is('following')) this.toBottom();
+        return;
+      }
+      if (!this.bottom()) return;
+      this.el.scrollTop = 0;
+      return this.leave();
+    }
+    // Any write would end WebKit's native scroll.
+    if (!up || !this.is('following') || takesScroll(target, this.el)) return;
+    if (!this.moving(event.timeStamp)) return this.waitAtRest();
+    this.leaveForScroll(plainInLog && key === 'PageUp');
+  };
+
+  private leaveForScroll(pageUp = false) {
     this.leave();
-    this.unlessScrolled(() => {
+    this.afterInput(() => {
+      // Restarting the spring here can cancel a late Page Up before its first frame.
+      const page = pageUp ? this.el.clientHeight - this.dock.clientHeight : 0;
+      if (page > 0 && this.el.scrollTop > 0) {
+        this.el.scrollTop -= page;
+        return;
+      }
       this.become('following');
       if (reducedMotion()) this.jump();
       else this.spring();
     });
-  };
+  }
 
-  /** Whether the chat moves by itself, on the spring or as output makes it jump. */
-  private moving = () => this.is('following') && (!!this.frame || performance.now() - this.jumped < INPUT_MS);
+  /** At rest only the browser scrolls. Hold any output that gets here first. */
+  private waitAtRest() {
+    this.afterInput(() => {
+      if (!this.frame && !this.readerLeft() && (this.bottom() !== this.seen.bottom || !this.atBottom())) this.catchUp();
+    });
+  }
 
-  /** After leaving for a scroll that may not come. */
-  private unlessScrolled(run: (top: number) => void) {
-    const { top } = this.seen;
-    this.awaiting = top;
+  /** Use the input time, as a busy page can take longer than INPUT_MS to deliver it. */
+  private recentJump(at: number) {
+    const jump = this.lastJump;
+    return jump && (jump.reported === undefined || at - jump.reported < INPUT_MS) ? jump.from : undefined;
+  }
+
+  private moving = (at: number) =>
+    !!this.frame || this.recentJump(at) !== undefined || this.bottom() > this.seen.bottom;
+
+  private stillWaiting = (top: number) => top === this.awaiting?.top || top === this.awaiting?.rollback;
+
+  /** Release held output while following, or recover missing movement while away. A mode change cancels the check. */
+  private afterInput(run: () => void, rollback?: number) {
+    this.forgetInput();
+    this.awaiting = { top: this.seen.top, rollback };
     // In a frame, as a busy page hears of the browser's scrolls only then.
     const check = () => {
+      const waiting = this.stillWaiting(this.el.scrollTop);
       this.awaiting = undefined;
-      if (this.is('away') && this.el.scrollTop === top) run(top);
+      if (this.is('following') || waiting) run();
     };
     this.inputTimer = setTimeout(() => (this.inputFrame = requestAnimationFrame(check)), INPUT_MS);
   }
@@ -466,6 +560,8 @@ export class ChatScroll {
     // A newly shown pane can get its layout only now.
     if (this.saved) return this.restore();
     if (this.is('following')) {
+      // Hold output until the reader scrolls or the input check runs.
+      if (this.stillWaiting(el.scrollTop) && this.bottom() > this.seen.bottom) return;
       // The spring follows any bottom by itself. A reader's scroll is left to its event.
       if (!this.frame && !this.readerLeft()) this.catchUp();
       return;

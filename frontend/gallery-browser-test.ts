@@ -1,7 +1,7 @@
 /** Run with `just test-browser-files gallery-browser-test.ts` or Vite alone. */
 import assert from 'node:assert/strict';
 import { webkit, type Locator } from 'playwright';
-import { checkContrast, hasFocus, launchBrowser, poll, step } from './browser-test-utils';
+import { checkContrast, hasFocus, launchBrowser, poll, step, takesConversion } from './browser-test-utils';
 import { contrastRatio } from './src/ui/color';
 import { CONFIG_DEFAULTS } from './src/state/configDefaults';
 
@@ -368,6 +368,8 @@ try {
     await focused(search);
     await page.keyboard.type('repo-42');
     await list.getByRole('option', { name: 'repo-41' }).waitFor({ state: 'detached' });
+    assert(!(await takesConversion(search)));
+    await focused(search);
     await page.keyboard.press('Enter');
     await search.waitFor({ state: 'hidden' });
     assert.match(await repository.innerText(), /repo-42/);
@@ -378,6 +380,8 @@ try {
     // Typing on the closed one opens and filters it, and picks nothing.
     await search.waitFor({ state: 'hidden' });
     await focused(repository);
+    assert(!(await takesConversion(repository, { key: 'r' })));
+    assert.equal(await search.count(), 0);
     await page.keyboard.type('repo-17');
     await list.getByRole('option', { name: 'repo-16' }).waitFor({ state: 'detached' });
     assert.equal(await search.inputValue(), 'repo-17');
@@ -475,6 +479,9 @@ try {
     assert.equal(await count.inputValue(), '24');
     const deferred = main.getByRole('textbox', { name: 'Recent windows on Enter or blur' });
     await deferred.fill('0');
+    assert.equal(await count.inputValue(), '24');
+    assert(!(await takesConversion(deferred)));
+    assert.equal(await deferred.inputValue(), '0');
     assert.equal(await count.inputValue(), '24');
     await deferred.press('Enter');
     assert(await hasFocus(deferred));
@@ -832,6 +839,36 @@ try {
       await focused(answer === 'Cancel' ? field : opener);
     }
     assert.equal(await form.count(), 0);
+  });
+  await step('palettes: names, contrast, and focus', async () => {
+    await show('Palette');
+    const palette = body.getByRole('dialog', { name: 'Commands' });
+    const query = palette.getByRole('combobox', { name: 'Search commands' });
+    for (const name of ['Open palette', 'Open wide palette']) {
+      const opener = main.getByRole('button', { name, exact: true });
+      await opener.click();
+      await focused(query);
+      await checkNames(palette, name);
+      await checkContrast(palette, name);
+      await query.fill('split');
+      await palette.getByRole('option').nth(1).waitFor({ state: 'detached' });
+      await page.keyboard.press('Enter');
+      await palette.waitFor({ state: 'detached' });
+      await main.getByText('Split pane ran.').waitFor();
+      await focused(opener);
+    }
+  });
+  await step('options: a press runs one, but not a disabled one', async () => {
+    await show('ListRow');
+    const option = (name: RegExp) => main.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name });
+    const ran = (name: string) => main.getByText(`${name} ran.`, { exact: true }).waitFor();
+    await option(/^Rename symbol/).click();
+    await ran('Rename symbol');
+    const off = option(/^Stage hunk/);
+    assert.equal(await off.getAttribute('aria-disabled'), 'true');
+    assert.notEqual(await off.evaluate((el) => getComputedStyle(el.querySelector('div div')!).cursor), 'pointer');
+    await off.click({ force: true });
+    await ran('Rename symbol');
   });
   await step('a row opens beside its own controls, not around them', async () => {
     await show('ListRow');

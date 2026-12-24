@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/ui/Button';
 import { Dialog } from '@/ui/Dialog';
 import { Banner } from '@/ui/Banner';
+import { isComposing } from '@/ui/keys';
 
 interface GitCommitModalProps {
   open: boolean;
@@ -79,7 +80,7 @@ export function GitCommitModal({ open, onOpenChange, onCommit }: GitCommitModalP
       }
       onMouseDown={(event) => event.stopPropagation()}
       onKeyDownCapture={(event) => {
-        if (event.key === 'Enter' && event.ctrlKey && !event.nativeEvent.isComposing && !committing) {
+        if (event.key === 'Enter' && event.ctrlKey && !isComposing(event.nativeEvent) && !committing) {
           event.preventDefault();
           void commit();
         }

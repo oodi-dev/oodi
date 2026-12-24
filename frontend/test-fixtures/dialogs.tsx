@@ -1,8 +1,11 @@
-// Dialogs and cards that need a running agent or language server to show, for `dialogs-browser-test.ts`.
+// Dialogs and cards that need a repository, a running agent or a language server to show, for `dialogs-browser-test.ts`.
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AgentBroadcastDialog, type BroadcastTarget } from '../src/components/AgentBroadcastDialog';
 import { ConfirmDialog } from '../src/components/ConfirmDialog';
+import { CreateEntryModal } from '../src/components/files/CreateEntryModal';
+import { GitCommitModal } from '../src/components/files/GitCommitModal';
+import { GitPopup } from '../src/components/files/GitPopup';
 import { OodiTheme } from '../src/components/OodiTheme';
 import { ProgressCard } from '../src/components/ProgressCard';
 import { WhichKey } from '../src/components/WhichKey';
@@ -49,7 +52,14 @@ const TARGETS = [
   },
 ];
 
-type Shown = 'cards' | 'confirm' | 'broadcast' | null;
+const HEAD = {
+  name: 'main', is_head: true, upstream: null, upstream_gone: false, ahead: 0, behind: 0, commit: 'c0ffee1', subject: 'Initial',
+};
+const REFS = {
+  branch: 'main', upstream: null, local_branches: [HEAD], remote_branches: [], remotes: [], stashes: [], worktrees: [],
+};
+
+type Shown = 'cards' | 'confirm' | 'broadcast' | 'create' | 'commit' | 'branch' | null;
 declare global {
   interface Window {
     dialogs: { show: (what: Shown) => void; found: (items: RunningProgram[]) => void; log: string[] };
@@ -108,6 +118,29 @@ function Fixture() {
         targets={TARGETS}
         scope={null}
         onClose={() => show(null)}
+      />
+      <CreateEntryModal
+        open={shown === 'create'}
+        onOpenChange={() => show(null)}
+        onCreate={async (name) => void log.push(`create ${name}`)}
+      />
+      <GitCommitModal
+        open={shown === 'commit'}
+        onOpenChange={() => show(null)}
+        onCommit={async (subject) => void log.push(`commit ${subject}`)}
+      />
+      <GitPopup
+        kind={shown === 'branch' ? 'branch' : null}
+        sessionId=""
+        paneId=""
+        onClose={() => show(null)}
+        onLeave={() => show(null)}
+        loadRefs={async () => REFS}
+        run={async (op) => {
+          log.push(`${op.kind} ${'name' in op ? op.name : ''}`);
+          return '';
+        }}
+        runWorktree={async () => ''}
       />
     </>
   );

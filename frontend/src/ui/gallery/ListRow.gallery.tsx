@@ -121,6 +121,8 @@ export default function ListRows() {
           <ListRow key={name} title={name} selected={!index} cursor={!index} onClick={() => {}} />
         ))}
       </List>
+      <Heading level={3}>Options of a field, with keys below where there is no room</Heading>
+      <Options />
       <Heading level={3}>Dense summary</Heading>
       <List aria-label="Changed files" mono>
         <ListRow dense title="src/main.ts" meta="+4" onClick={() => {}} />
@@ -145,6 +147,36 @@ export default function ListRows() {
         )}
       </States>
     </MemoryRouter>
+  );
+}
+
+function Options() {
+  const [ran, setRan] = useState('Nothing');
+  return (
+    <>
+      <div role="listbox" aria-label="Commands" className="max-w-80">
+        {['Format document', 'Rename symbol', 'Stage hunk'].map((name, index) => (
+          <ListRow
+            key={name}
+            role="option"
+            aria-selected={!index}
+            title={name}
+            description="A description that wraps, as an option has no tooltip."
+            meta={
+              <>
+                <KeyCap keys="ctrl+shift+i" />
+                <KeyCap keys="alt+f" />
+              </>
+            }
+            selected={!index}
+            cursor={!index}
+            disabled={index === 2}
+            onClick={() => setRan(name)}
+          />
+        ))}
+      </div>
+      <Text variant="supporting">{ran} ran.</Text>
+    </>
   );
 }
 

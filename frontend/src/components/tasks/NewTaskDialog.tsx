@@ -37,6 +37,7 @@ import { Checkbox } from '../../ui/Checkbox';
 import { Dialog, DialogBody, DialogFooter } from '../../ui/Dialog';
 import { TextArea, TextInput } from '../../ui/Field';
 import { FormSection, type FormSectionProps } from '../../ui/FormSection';
+import { isComposing } from '../../ui/keys';
 import { Popover } from '../../ui/Popover';
 import { SegmentedControl } from '../../ui/SegmentedControl';
 import { Selector } from '../../ui/Selector';
@@ -257,7 +258,7 @@ function SaveProfileButton({
             setError(null);
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            if (e.key === 'Enter' && !isComposing(e.nativeEvent)) {
               e.preventDefault();
               void save();
             }

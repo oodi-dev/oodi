@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { webkit, type Locator, type Page } from 'playwright';
 import {
-  checkContrast, command, hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, tabKey, testDevices,
+  checkContrast, command, hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, tabKey, takesConversion, testDevices,
   touchMisses, waitForAsync,
 } from './browser-test-utils';
 
@@ -242,21 +242,13 @@ for (const { name: device, phone, options } of testDevices) {
         assert(await dialog.isVisible());
         await page.keyboard.press('Escape');
         await closed();
-        // Enter that ends an input method's conversion isn't an answer. Safari says so only by its code.
+        // Enter that ends an input method's conversion isn't an answer.
         await show(page, { mode: 'prompt', value: '', action: 'new-worktree' });
         const branch = dialog.getByRole('textbox', { name: 'Branch' });
         await branch.waitFor();
-        for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
-          const handled = await branch.evaluate(
-            (input, init) =>
-              !input.dispatchEvent(
-                new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init }),
-              ),
-            init,
-          );
-          await settled(page);
-          assert(!handled && (await dialog.isVisible()), JSON.stringify(init));
-        }
+        assert(!(await takesConversion(branch)));
+        await settled(page);
+        assert(await dialog.isVisible());
         await branch.press('Enter');
         await closed();
         await show(page, {
@@ -271,6 +263,28 @@ for (const { name: device, phone, options } of testDevices) {
         assert.equal(await row('Fira Code').getAttribute('aria-current'), 'true');
         await page.keyboard.press('Escape');
         await closed();
+
+        const ran = () => page.evaluate(() => window.dialogs.log.splice(0));
+        await ran();
+        for (const [shown, name, keys, logged] of [
+          ['create', 'Name', 'Enter', 'create añejo'], ['commit', 'Subject', 'Control+Enter', 'commit añejo'],
+          ['branch', 'Branch name', 'Enter', 'create_branch añejo'],
+        ] as const) {
+          await page.evaluate((shown) => window.dialogs.show(shown), shown);
+          await dialog.waitFor();
+          if (shown === 'branch') await page.keyboard.press('c');
+          const field = dialog.getByRole('textbox', { name, exact: true });
+          await field.fill('añejo');
+          assert(!(await takesConversion(field, { ctrlKey: keys !== 'Enter' })));
+          await settled(page);
+          assert(await field.isVisible());
+          assert.deepEqual(await ran(), [], shown);
+          await field.press(keys);
+          await poll(async () => (await page.evaluate(() => window.dialogs.log.length)) > 0);
+          assert.deepEqual(await ran(), [logged]);
+          await page.evaluate(() => window.dialogs.show(null));
+          await closed();
+        }
 
         const ask = async (pickLabel?: string) => {
           await page.evaluate(async (pickLabel) => {

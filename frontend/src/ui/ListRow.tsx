@@ -25,7 +25,7 @@ export function List({ mono, divided = false, className, ...props }: ListProps) 
 export interface ListRowProps extends Omit<ComponentProps<'li'>, 'title' | 'children' | 'onClick'> {
   /** An icon, avatar, or dot before the text. */
   media?: ReactNode;
-  /** A string is cut off after one line. Other content lays itself out, here and in `description`. */
+  /** A string is cut off after one line, or wraps in an option. Other content lays itself out, here and in `description`. */
   title: ReactNode;
   description?: ReactNode;
   /** After the text: an age, a badge, a key. No controls. */
@@ -34,8 +34,12 @@ export interface ListRowProps extends Omit<ComponentProps<'li'>, 'title' | 'chil
   actions?: ReactNode;
   /** A column at the row's end, beside the text also with `wrap`: an age, above a link of the row's. */
   end?: ReactNode;
-  /** Opens the row. Everything but `actions` and `end` is one button, so no control is inside another. */
-  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
+  /**
+   * Opens the row. Everything but `actions` and `end` is one button, so no control is inside another.
+   * With `role="option"` the row itself takes it, as the keyboard is in a field, and `meta` goes
+   * below the text where there is no room beside it.
+   */
+  onClick?: (event: MouseEvent<HTMLElement>) => void;
   /** The action's name when the content alone doesn't name it. */
   actionLabel?: string;
   /** Single-line summaries. Clickable rows keep their touch height. */
@@ -51,8 +55,8 @@ export interface ListRowProps extends Omit<ComponentProps<'li'>, 'title' | 'chil
   wrap?: boolean;
 }
 
-const line = (text: ReactNode, className?: string) =>
-  typeof text === 'string' ? (
+const line = (text: ReactNode, wraps: boolean, className?: string) =>
+  typeof text === 'string' && !wraps ? (
     <CutOff className={cn('truncate', className)}>{text}</CutOff>
   ) : (
     <span className={className}>{text}</span>
@@ -65,7 +69,7 @@ export function ListRow({
   meta,
   actions,
   end,
-  onClick,
+  onClick: onPress,
   actionLabel,
   dense = false,
   selected = false,
@@ -77,6 +81,9 @@ export function ListRow({
   ...props
 }: ListRowProps) {
   const start = align === 'start';
+  const option = props.role === 'option';
+  const onClick = option ? undefined : onPress;
+  const inactive = option && disabled;
   const slot = cn('flex shrink-0 items-center gap-1', start && 'min-h-lh');
   const current = selected || undefined;
   const body = cn(
@@ -85,22 +92,44 @@ export function ListRow({
     start ? 'items-start' : 'items-center',
     disabled && 'opacity-50',
     wrap && end == null && 'narrow-row:basis-full',
+    option && 'rounded-md pointer-coarse:min-h-11',
+    option && !disabled && 'cursor-pointer hover:veil-hover active:veil-pressed',
   );
   // The button reaches over `end` too. The text is above that, so it still shows in full on hover.
   const extended = end != null && !!onClick;
+  const text = (
+    <span
+      className={cn(
+        'flex min-w-0 flex-col',
+        // From its full width, so `meta` wraps before the text does.
+        option ? 'flex-auto wrap-anywhere' : 'flex-1',
+        extended && 'relative z-20',
+      )}
+    >
+      {line(title, option)}
+      {description != null && line(description, option, 'type-supporting text-secondary')}
+    </span>
+  );
   const content = (
     <>
       {media != null && <span className={slot}>{media}</span>}
-      <span className={cn('flex min-w-0 flex-1 flex-col', extended && 'relative z-20')}>
-        {line(title)}
-        {description != null && line(description, 'type-supporting text-secondary')}
-      </span>
-      {meta != null && <span className={slot}>{meta}</span>}
+      {option ? (
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          {text}
+          {meta != null && <span className="ms-auto flex min-w-0 items-center gap-1">{meta}</span>}
+        </span>
+      ) : (
+        <>
+          {text}
+          {meta != null && <span className={slot}>{meta}</span>}
+        </>
+      )}
     </>
   );
   return (
     <li
-      aria-current={onClick ? undefined : current}
+      aria-current={onClick || option ? undefined : current}
+      onClick={option && !disabled ? onPress : undefined}
       className={cn(
         'rounded-md group-data-divided/list:rounded-none',
         selected && 'bg-accent-muted on-selected',
@@ -111,6 +140,8 @@ export function ListRow({
         className,
       )}
       {...props}
+      // After Base UI's.
+      {...(inactive && { 'aria-disabled': true })}
     >
       <div
         className={cn(

@@ -46,6 +46,7 @@
   "page-forms-browser-test.ts": 220,
   "pages-browser-test.ts": 160,
   "pages-filter-browser-test.ts": 127,
+  "palettes-browser-test.ts": 35,
   "pane-corner-browser-test.ts": 16,
   "pane-layout-browser-test.ts": 44,
   "pane-surfaces-browser-test.ts": 53,
