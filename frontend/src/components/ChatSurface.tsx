@@ -1,6 +1,5 @@
 import {
   memo,
-  PureComponent,
   useImperativeHandle,
   useId,
   type Ref,
@@ -18,10 +17,8 @@ import {
   ChatComposerDrawer,
   ChatComposerInput,
   ChatDictationButton,
-  ChatLayout,
   ChatMessage,
   ChatMessageBubble,
-  ChatMessageList,
   ChatSendButton,
   ChatSystemMessage,
   ChatToolCalls,
@@ -30,7 +27,6 @@ import {
   type ChatComposerTriggerItem,
   type ChatToolCallItem,
   useChatDictation,
-  useChatLayoutContext,
 } from '@astryxdesign/core/Chat';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Button } from '@astryxdesign/core/Button';
@@ -78,7 +74,7 @@ import { dialogSize } from '../lib/dialogSize';
 import { IS_MAC } from '../lib/nvimKeys';
 import { chatConnection, type ChatConnectionState } from '../lib/chat/connection';
 import { ChatContext } from './ChatContext';
-import { ChatScrollButton, LowestHeight, PaneScroll, newChatFollow, type ChatFollow } from './ChatScrollButton';
+import { ChatScroller, CommitGuard, type ChatScrollRef } from './ChatScroller';
 import { LoadingText } from './LoadingText';
 import { shortCount } from '../lib/chat/context';
 import { loadedRenderTex, loadRenderTex, type RenderTex } from '../lib/katexLoad';
@@ -101,6 +97,7 @@ import { cliLabel } from '../lib/agents';
 import { resumeTime, taskAgentPane } from '../lib/tasks';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
+import { MessageList } from '../ui/MessageList';
 import { activeLineColor } from '../ui/tokens';
 import type { ClientConfig, LayoutRect } from '../state/types';
 import type { ClientMessage } from '../protocol/messages';
@@ -252,9 +249,7 @@ export function ChatSurface({
   const agent = view?.agent ?? chat.agent;
   const meta = AGENTS.get(agent);
   const [settings, setSettings] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const follow = useRef<ChatFollow>(null!);
-  follow.current ??= newChatFollow();
+  const scroll: ChatScrollRef = useRef(null);
   return (
     <div
       ref={rootRef}
@@ -425,7 +420,7 @@ export function ChatSurface({
             {!titleBar && paneIndex !== undefined && <PaneNumber index={paneIndex} isActive={!inactive} />}
           </HStack>
         </HStack>
-        {view?.plan && <PlanCard entries={view.plan} scrollRef={scrollRef} follow={follow} />}
+        {view?.plan && <PlanCard entries={view.plan} scroll={scroll} />}
         {loaded && view?.pause && (
           <HStack gap={1} vAlign="center" wrap="wrap" className="shrink-0 px-2 pb-1" data-chat-pause>
             <Text size="sm" weight="semibold" className="min-w-0">
@@ -477,10 +472,10 @@ export function ChatSurface({
             />
           </HStack>
         )}
-        {/* None of these change per token. */}
-        <HeaderResize
-          scrollRef={scrollRef}
-          follow={follow}
+        {/* What sets the header's height. "Waiting" can take a line that "Working" leaves. */}
+        <CommitGuard
+          scroll={scroll}
+          paneVisible={paneVisible}
           titled={!!titleBar}
           settings={settings}
           connected={connected}
@@ -498,14 +493,12 @@ export function ChatSurface({
           context={view?.context}
           startFailure={view?.startFailure}
         />
-        <PaneScroll visible={paneVisible} follow={follow} />
         <Transcript
           panel={panel}
           paneId={paneId}
           visible={visible}
           view={view}
-          scrollRef={scrollRef}
-          follow={follow}
+          scroll={scroll}
           loaded={loaded}
           canSend={canSend}
           math={math}
@@ -668,15 +661,7 @@ function StateToken({ view, connected }: { view: ChatView | null; connected: boo
 /** Long words (paths, URLs) break rather than widen the row past the chat. */
 const WRAP = '[overflow-wrap:anywhere]';
 
-function PlanCard({
-  entries,
-  scrollRef,
-  follow,
-}: {
-  entries: { content: string; status: string }[];
-  scrollRef: RefObject<HTMLDivElement | null>;
-  follow: RefObject<ChatFollow>;
-}) {
+function PlanCard({ entries, scroll }: { entries: { content: string; status: string }[]; scroll: ChatScrollRef }) {
   const plan = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
   const [open, setOpen] = useState<boolean>();
@@ -693,7 +678,7 @@ function PlanCard({
   const isOpen = open ?? !compact;
   return (
     <>
-      <HeaderResize scrollRef={scrollRef} follow={follow} isOpen={isOpen} />
+      <CommitGuard scroll={scroll} isOpen={isOpen} />
       <Collapsible
         className="shrink-0 px-3"
         data-chat-plan
@@ -743,103 +728,12 @@ function blocks(rows: Row[]): Block[] {
   return out;
 }
 
-type EarlierEntriesProps = {
-  hidden: number;
-  scrollRef: React.RefObject<HTMLDivElement | null>;
-  follow: React.RefObject<ChatFollow>;
-};
-
-type ScrollSnapshot = { top: number; atBottom: boolean };
-
-/** The transcript, if it's laid out and ChatLayout follows its newest message. */
-function followingScroller({ current: el }: React.RefObject<HTMLDivElement | null>) {
-  return el?.clientHeight && el.hasAttribute('data-astryx-scroll-anchoring') ? el : null;
-}
-
-/** Its position before a commit, once an earlier resize that clamped it is recorded. */
-function positionBefore(el: HTMLElement, { current: follow }: React.RefObject<ChatFollow>) {
-  // The event is still queued. ChatScrollButton takes the reader to the bottom.
-  if (follow.clamped()) el.dispatchEvent(new Event('scroll'));
-  const top = el.scrollTop;
-  // Still above the last position seen, a reader's scroll is queued: the spring only moves down.
-  const reader = top < follow.seenTop;
-  if (reader) follow.readerScrolled();
-  return { top, reader };
-}
-
-// Eviction needs geometry on both sides of React's DOM mutations.
-class EarlierEntries extends PureComponent<EarlierEntriesProps, unknown, ScrollSnapshot | null> {
-  getSnapshotBeforeUpdate() {
-    const el = followingScroller(this.props.scrollRef);
-    if (!el) return null;
-    const { top } = positionBefore(el, this.props.follow);
-    return { top, atBottom: el.scrollHeight - el.clientHeight - top < 1 };
-  }
-
-  componentDidUpdate(prev: EarlierEntriesProps, _state: unknown, before: ScrollSnapshot | null) {
-    if (!before || this.props.hidden <= prev.hidden) return;
-    const el = followingScroller(this.props.scrollRef);
-    if (!el) return;
-    const bottom = el.scrollHeight - el.clientHeight;
-    if (bottom - el.scrollTop >= 1) {
-      // WebKit can clamp between removing the old row and inserting the new one.
-      if (el.scrollTop >= before.top) return;
-      // Restore an in-flight spring or pending reader scroll within the final range.
-      el.scrollTop = before.atBottom ? bottom : Math.min(before.top, bottom);
-      if (bottom - el.scrollTop >= 1) return;
-    }
-    // Both listeners need the clamped position before more streamed text arrives.
-    el.dispatchEvent(new Event('scroll'));
-  }
-
-  render() {
-    const { hidden } = this.props;
-    return hidden > 0 ? (
-      <ChatSystemMessage variant="divider">
-        {hidden} earlier {hidden === 1 ? 'entry' : 'entries'} not shown (at most {MAX_ROWS})
-      </ChatSystemMessage>
-    ) : null;
-  }
-}
-
-type HeaderResizeProps = {
-  scrollRef: React.RefObject<HTMLDivElement | null>;
-  follow: React.RefObject<ChatFollow>;
-  /** The rest is what sets the height above the transcript, compared by reference. */
-  [input: string]: unknown;
-};
-
-// "Waiting" can take a line that "Working" leaves. The taller transcript's
-// bottom is then higher up, and the browser clamps scrollTop to it.
-class HeaderResize extends PureComponent<HeaderResizeProps, unknown, { top: number; reader: boolean } | null> {
-  getSnapshotBeforeUpdate() {
-    const { scrollRef, follow } = this.props;
-    const el = followingScroller(scrollRef);
-    return el && positionBefore(el, follow);
-  }
-
-  componentDidUpdate(_prev: HeaderResizeProps, _state: unknown, before: { top: number; reader: boolean } | null) {
-    const el = before && followingScroller(this.props.scrollRef);
-    if (!el || el.scrollTop >= before.top) return;
-    const bottom = el.scrollHeight - el.clientHeight;
-    // WebKit can clamp before this commit's new rows are in.
-    if (bottom - el.scrollTop >= 1) el.scrollTop = Math.min(before.top, bottom);
-    // Both listeners need the clamped position before more text arrives. Above the bottom, the event would unlock them.
-    if (!before.reader && el.scrollTop < before.top && bottom - el.scrollTop < 1) el.dispatchEvent(new Event('scroll'));
-  }
-
-  render() {
-    return null;
-  }
-}
-
 function Transcript({
   panel,
   paneId,
   visible,
   view,
-  scrollRef,
-  follow,
+  scroll,
   loaded,
   canSend,
   math,
@@ -850,8 +744,7 @@ function Transcript({
   paneId: string;
   visible: boolean;
   view: ChatView | null;
-  scrollRef: RefObject<HTMLDivElement | null>;
-  follow: RefObject<ChatFollow>;
+  scroll: ChatScrollRef;
   loaded: boolean;
   canSend: boolean;
   math: boolean;
@@ -866,15 +759,13 @@ function Transcript({
     (requestId: string, fields: Answer) => connection.send({ type: 'answer', request_id: requestId, ...fields }),
     [connection],
   );
-  const hasRequests = view && view.pending.length > 0;
+  const hasRequests = !!view?.pending.length;
+  const hidden = view?.hidden ?? 0;
   return (
-    <ChatLayout
-      ref={scrollRef}
-      data-chat-scroller
-      data-chat-has-requests={hasRequests ? '' : undefined}
-      density="compact"
-      style={{ containerType: 'size' }}
-      composer={
+    <ChatScroller
+      scroll={scroll}
+      hasRequests={hasRequests}
+      dock={
         <div className="min-w-0 w-full" data-chat-dock>
           {hasRequests && (
             <RequestPanel
@@ -889,26 +780,33 @@ function Transcript({
           {composer}
         </div>
       }
-      scrollButton={<ChatScrollButton scrollRef={scrollRef} follow={follow} />}
     >
-      <ChatMessageList
-        density="compact"
-        isStreaming={!!view?.running}
+      <CommitGuard scroll={scroll} hidden={hidden} />
+      <MessageList
+        busy={!!view?.running}
         // Rows above the last context reset: the agent no longer sees them.
         className="[&_[data-chat-row]:has(~[data-chat-row=reset])]:opacity-60"
-        emptyState={
-          loaded ? (
-            <Text color="secondary" className="p-4">
-              Send a message to start.
-            </Text>
+        empty={
+          !grouped.length &&
+          (loaded ? (
+            // The header says why it isn't running.
+            view?.live && (
+              <Text color="secondary" className="p-4">
+                Send a message to start.
+              </Text>
+            )
           ) : (
             <LoadingText size="base" isStatus={false} className="p-4">
               Loading…
             </LoadingText>
-          )
+          ))
         }
       >
-        <EarlierEntries hidden={view?.hidden ?? 0} scrollRef={scrollRef} follow={follow} />
+        {hidden > 0 && (
+          <ChatSystemMessage variant="divider">
+            {hidden} earlier {hidden === 1 ? 'entry' : 'entries'} not shown (at most {MAX_ROWS})
+          </ChatSystemMessage>
+        )}
         {grouped.map((block) =>
           block.rows[0].kind === 'tool' ? (
             <ToolGroup key={block.key} rows={block.rows} pending={view!.pending} openPath={openPath} />
@@ -916,9 +814,8 @@ function Transcript({
             <RowView key={block.key} row={block.rows[0]} rev={block.rows[0].rev} math={math} reveal={reveal} />
           ),
         )}
-      </ChatMessageList>
-      <LowestHeight />
-    </ChatLayout>
+      </MessageList>
+    </ChatScroller>
   );
 }
 
@@ -935,7 +832,7 @@ const RowView = memo(function RowView({
   switch (row.kind) {
     case 'user':
       return (
-        <ChatMessage sender="user" data-chat-row="user">
+        <ChatMessage sender="user" density="compact" data-chat-row="user">
           <ChatMessageBubble
             metadata={
               row.queued || row.now || row.images ? (
@@ -957,7 +854,7 @@ const RowView = memo(function RowView({
       );
     case 'assistant':
       return (
-        <ChatMessage sender="assistant" data-chat-row="assistant">
+        <ChatMessage sender="assistant" density="compact" data-chat-row="assistant">
           <ChatMessageBubble variant="ghost">
             <AgentMarkdown
               text={row.text}
@@ -969,7 +866,7 @@ const RowView = memo(function RowView({
       );
     case 'thinking':
       return (
-        <ChatMessage sender="assistant" data-chat-row="thinking">
+        <ChatMessage sender="assistant" density="compact" data-chat-row="thinking">
           <Collapsible
             defaultIsOpen={false}
             chevronPosition="start"
@@ -1169,7 +1066,7 @@ function ToolGroup({
     ];
   });
   return (
-    <ChatMessage sender="assistant" data-chat-row="tools">
+    <ChatMessage sender="assistant" density="compact" data-chat-row="tools">
       {/* Each call's detail stays collapsed. */}
       <ChatToolCalls
         calls={calls}
@@ -1246,11 +1143,9 @@ function RequestPanel({
   useLayoutEffect(() => {
     if (!visible) inspect(null);
   }, [visible]);
-  const layout = useChatLayoutContext();
+  const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const scroller = layout?.scrollContainerRef.current;
-    const pane = scroller?.parentElement;
-    if (!pane) return;
+    const pane = root.current!.closest('[data-chat-scroller]')!.parentElement!;
     // A folding plan can briefly shrink the scroller during a resize.
     let short = false;
     const observer = new ResizeObserver(() => {
@@ -1261,7 +1156,7 @@ function RequestPanel({
     });
     observer.observe(pane);
     return () => observer.disconnect();
-  }, [layout]);
+  }, []);
   const index = Math.max(
     0,
     pending.findIndex((row) => row.key === selected),
@@ -1290,7 +1185,7 @@ function RequestPanel({
   const toggle = collapsed ? 'Expand request' : 'Collapse request';
   const kind = current.kind === 'question' ? 'Question' : 'Permission';
   return (
-    <div data-chat-requests className="flex flex-col mb-1 min-w-0 min-h-0">
+    <div ref={root} data-chat-requests className="flex flex-col mb-1 min-w-0 min-h-0">
       <HStack gap={1} vAlign="center" className="shrink-0">
         <IconButton
           label={toggle}

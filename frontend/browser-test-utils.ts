@@ -4,8 +4,10 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   chromium,
+  webkit,
   type Browser,
   type BrowserContext,
+  type BrowserContextOptions,
   type BrowserType,
   type LaunchOptions,
   type Locator,
@@ -392,6 +394,51 @@ const traceDir = process.env.OODI_TEST_TRACES;
 const traceName = path.basename(process.argv[1] ?? 'test', '.ts');
 let traces = 0;
 
+/** What an environment variable chooses, if anything. A typo must not pass by running nothing. */
+function choice<T extends string>(name: string, options: readonly T[]): T | undefined {
+  const value = process.env[name];
+  if (!value) return;
+  if (!options.includes(value as T)) throw new Error(`${name} is "${value}". Use ${options.join(' or ')}.`);
+  return value as T;
+}
+
+const engine = choice('OODI_TEST_ENGINE', ['chromium', 'webkit']);
+const colorScheme = choice('OODI_TEST_SCHEME', ['light', 'dark']);
+const device = choice('OODI_TEST_DEVICE', ['desktop', 'phone']);
+
+/** For tests that run in both, or only in `OODI_TEST_ENGINE`. */
+export const engines = [chromium, webkit].filter((type) => !engine || type.name() === engine);
+
+/** For a test that runs in one, by default `type`. */
+export const engineOr = (type: BrowserType) => (engine ? engines[0] : type);
+
+/** Tab to every control: Safari on a Mac skips buttons without Option. */
+export const tabKey = (page: Page, shift = false) =>
+  [
+    shift && 'Shift',
+    page.context().browser()!.browserType() === webkit && process.platform === 'darwin' && 'Alt',
+    'Tab',
+  ]
+    .filter(Boolean)
+    .join('+');
+
+/** For a context whose scheme matters, by default `scheme`. */
+export const schemeOr = (scheme: 'light' | 'dark') => colorScheme ?? scheme;
+
+const DEVICES = {
+  desktop: { viewport: { width: 1300, height: 900 } },
+  phone: { viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true },
+} satisfies Record<string, BrowserContextOptions>;
+export type Device = keyof typeof DEVICES;
+
+/** For tests that run on both, or only on `OODI_TEST_DEVICE`. */
+export const testDevices = (['desktop', 'phone'] as const)
+  .filter((name) => !device || name === device)
+  .map((name) => ({ name, phone: name === 'phone', options: DEVICES[name] }));
+
+/** The schemes of a test that sets its own, or only `OODI_TEST_SCHEME`. */
+export const schemes = (['light', 'dark'] as const).filter((scheme) => !colorScheme || scheme === colorScheme);
+
 /**
  * Launch a browser (headless; Chromium honors `OODI_TEST_BROWSER`) whose
  * contexts record a Playwright trace, including those `newPage` makes. Each
@@ -406,6 +453,11 @@ export async function launchBrowser(type: BrowserType = chromium, options: Launc
     channel: type === chromium ? process.env.OODI_TEST_BROWSER : undefined,
     ...options,
   });
+  const newPlain = browser.newContext.bind(browser);
+  const newContext = (options?: BrowserContextOptions) =>
+    newPlain(colorScheme ? { colorScheme, ...options } : options);
+  // Playwright's `newPage` calls it too.
+  browser.newContext = newContext;
   if (!traceDir) return browser;
   mkdirSync(traceDir, { recursive: true });
   const open = new Set<BrowserContext>();
@@ -421,9 +473,8 @@ export async function launchBrowser(type: BrowserType = chromium, options: Launc
     }
     return saving;
   };
-  const newContext = browser.newContext.bind(browser);
-  browser.newContext = async (...args) => {
-    const context = await newContext(...args);
+  browser.newContext = async (options) => {
+    const context = await newContext(options);
     // DOM snapshots break mobile-browser-test.ts in WebKit (its minimap never shows).
     const snapshots = type.name() !== 'webkit';
     await context.tracing.start({ screenshots: true, snapshots, title: traceName });
@@ -713,11 +764,15 @@ export async function openSettingsSection(settings: Locator | Page, name: string
 
 export async function setColorScheme(page: Page, colorScheme: 'light' | 'dark') {
   await page.emulateMedia({ colorScheme });
-  await waitForAsync(page, async (scheme) => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    const { terminalColorMode } = await import('/src/ui/tokens.ts' as string);
-    return terminalColorMode(useStore.getState().config.theme) === scheme;
-  }, colorScheme);
+  await waitForAsync(
+    page,
+    async (scheme) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const { terminalColorMode } = await import('/src/ui/tokens.ts' as string);
+      return terminalColorMode(useStore.getState().config.theme) === scheme;
+    },
+    colorScheme,
+  );
   await settled(page);
 }
 
@@ -738,10 +793,11 @@ export async function checkPickerSelection(current: Locator, hovered: Locator) {
 
   await page.emulateMedia({ forcedColors: 'active' });
   await settled(page);
-  const outline = (row: Locator) => row.evaluate((el) => {
-    const style = getComputedStyle(el);
-    return [style.outlineStyle, style.outlineWidth, style.outlineOffset];
-  });
+  const outline = (row: Locator) =>
+    row.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return [style.outlineStyle, style.outlineWidth, style.outlineOffset];
+    });
   assert.deepEqual(await outline(current), ['solid', '2px', '-2px']);
   assert.notDeepEqual(await outline(hovered), ['solid', '2px', '-2px']);
   await page.emulateMedia({ forcedColors: 'none' });

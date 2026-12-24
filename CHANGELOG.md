@@ -8,15 +8,6 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
-### Added
-
-- Report tasks can accept their report automatically once their work is done,
-  so tasks that depend on them and an epic's planner go on while you're away.
-  Choose **Accept once the work is done** under **Acceptance**, or use
-  `--report --auto-accept` or `oodi task set-accept ID auto`. If accepting
-  would discard work or stop programs, the task asks you instead
-  ([T455](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A455-auto-accept-reports)).
-
 ### Changed
 
 - Files, Git, and the process viewer use the same controls as the New dialog.
@@ -37,6 +28,36 @@ actions, saved state, and API types can change in any release.
   on oodi's own components. On phones a draft fills the screen, and menus open
   as sheets at the bottom
   ([T433](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A433-new-dialog-design-system)).
+
+### Fixed
+
+- In Safari, turning the wheel up one step or pressing Page Up while a chat reply
+  streams in stops following it. The chat could scroll straight back down
+  ([T442](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A442-chat-scroller)).
+- A chat reply that arrives as the chat changes its height scrolls in smoothly
+  instead of jumping
+  ([T442](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A442-chat-scroller)).
+- An empty chat says **Send a message to start** once its agent runs
+  ([T442](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A442-chat-scroller)).
+- Tasks, Needs you, and Workspaces no longer flash or announce an empty list
+  while loading ([#656](https://github.com/oodi-dev/oodi/pull/656)).
+- A chat agent can report a follow-up step immediately without getting stuck
+  waiting for approval of its own report
+  ([T449](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A449-browser-races)).
+
+## [0.0.264] - 2026-12-24
+
+### Added
+
+- Report tasks can accept their report automatically once their work is done,
+  so tasks that depend on them and an epic's planner go on while you're away.
+  Choose **Accept once the work is done** under **Acceptance**, or use
+  `--report --auto-accept` or `oodi task set-accept ID auto`. If accepting
+  would discard work or stop programs, the task asks you instead
+  ([T455](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A455-auto-accept-reports)).
+
+### Changed
+
 - The desktop location bar shows a searchable session menu and numbered tabs
   for every window. Workspace windows link to their epic, task and workspace.
   Pages show their title and actions. The `>` prefix action is now
@@ -49,11 +70,6 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
-- Tasks, Needs you, and Workspaces no longer flash or announce an empty list
-  while loading ([#656](https://github.com/oodi-dev/oodi/pull/656)).
-- A chat agent can report a follow-up step immediately without getting stuck
-  waiting for approval of its own report
-  ([T449](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A449-browser-races)).
 - Opening a task's branch or step changes no longer leaves **Connecting…**
   in the Files header
   ([T458](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A458-files-idle-status)).
