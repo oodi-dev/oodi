@@ -249,10 +249,24 @@ for (const [device, options] of Object.entries(DEVICES)) {
         await close();
       });
       await step(on('recent windows'), async () => {
-        await setState(page, { recentWindowsOpen: true });
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().setRecentWindowsOpen(true);
+        });
+        const recent = page.locator('[data-recent-windows]');
+        // Each window's terminals, once they show their prompts.
+        await waitForAsync(page, () => {
+          const tiles = [...document.querySelectorAll('[data-recent-windows] [data-recent-window]')];
+          const shown = (tile: Element) => [...tile.querySelectorAll('.term-row')].some((row) => row.textContent?.trim());
+          return tiles.length > 1 && tiles.every(shown);
+        });
         await shot('recent-windows');
+        // Not the thumbnails, whose inactive panes are dimmed.
+        for (const title of await recent.locator('*:has(+ [data-recent-window])').all())
+          await checkContrast(title, on('recent window'));
+        await checkContrast(recent.locator('footer'), on('recent windows'));
         await page.keyboard.press('Escape');
-        await page.locator('[data-recent-windows]').waitFor({ state: 'detached' });
+        await recent.waitFor({ state: 'detached' });
       });
       await step(on('notifications'), async () => {
         await page.evaluate(async () => {
