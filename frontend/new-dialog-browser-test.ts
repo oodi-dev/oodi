@@ -992,6 +992,14 @@ try {
     const remove = form('task', small).getByRole('button', { name: 'Remove stage 1' });
     const apart = (await middle(remove)) - (await middle(picker('task', 'Fixes', small).first()));
     assert(Math.abs(apart) <= 1, `the remove button is ${apart}px off`);
+    // Lines and buttons end where the form does.
+    const end = async (target: Locator) => {
+      const box = (await target.boundingBox())!;
+      return Math.round(box.x + box.width);
+    };
+    const edge = await end(picker('task', 'Merging', small));
+    assert.equal(await end(remove), edge, 'the stage fills its line');
+    assert.equal(await end(button('task', 'Create task', small)), edge, 'the buttons are at the end');
     await discard('task', small);
     await tab('Epic', small).click();
     await field('epic', 'Primary repository', small).fill(repo);

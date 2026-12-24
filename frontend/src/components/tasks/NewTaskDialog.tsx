@@ -321,7 +321,7 @@ export function AgentFields({
     ...(agent.model && !list.some((m) => m.id === agent.model) ? [{ value: agent.model, label: agent.model }] : []),
   ];
   return (
-    <div className="flex flex-wrap items-start gap-x-2 gap-y-3">
+    <div className="flex flex-wrap items-start gap-x-2 gap-y-3 max-md:grow">
       <Selector
         label={`${label} agent`}
         className="w-45 max-md:grow"
@@ -428,7 +428,7 @@ export function StageFields({
         models={models[(stage.reviewer ?? implementer).cli]}
         onChange={(reviewer) => onChange({ reviewer })}
       />
-      <div className="flex items-end gap-2">
+      <div className="flex items-end gap-2 max-md:grow">
         <Selector
           label={report ? 'Revisions' : 'Fixes'}
           tip={
@@ -1312,7 +1312,7 @@ export function NewTaskForm({
           />
           <SubmitHint label={keyLabel} />
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
           {draft && onDelete && (
             <Button variant="ghost" disabled={!!submitting} onClick={onDelete}>
               Delete
