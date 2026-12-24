@@ -202,7 +202,13 @@ async fn host_socket(
                                 broadcast_state(&mgr);
                             }
                         }
-                        Ok(HostMessage::Finish) => state.read().await.chats.accept(pane_id, conn),
+                        Ok(HostMessage::Finish) => {
+                            let mut mgr = state.write().await;
+                            if let Some(shown) = mgr.chats.accept(pane_id, conn) {
+                                set_shown(&mut mgr, pane_id, shown);
+                                broadcast_state(&mgr);
+                            }
+                        }
                         Ok(HostMessage::Bye { tui }) => {
                             bye = Some(tui);
                             break;

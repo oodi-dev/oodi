@@ -1232,12 +1232,7 @@ impl Chats {
             return None;
         }
         chat.waiting = waiting;
-        let shown = chat.shown(self.enabled());
-        if chat.shown.as_ref() == Some(&shown) {
-            return None;
-        }
-        chat.shown = Some(shown.clone());
-        Some(shown)
+        self.shown_change(chat)
     }
 
     /// The state the pane's agent should show now, for a host that just
@@ -1342,14 +1337,28 @@ impl Chats {
     }
 
     /// Tells the host the last event held, after the commands sent before.
-    pub fn accept(&self, pane: Uuid, conn: u64) {
-        let chats = self.chats.lock().unwrap();
-        let Some(chat) = chats.get(&pane) else { return };
-        if let Some(host) = chat.host.as_ref().filter(|host| host.conn == conn) {
-            let _ = host.tx.send(ServerToHost::Accepted {
-                last_seq: chat.transcript.last_seq(),
-            });
+    /// Returns what the pane shows now, if that changed.
+    pub fn accept(&self, pane: Uuid, conn: u64) -> Option<Shown> {
+        let mut chats = self.chats.lock().unwrap();
+        let chat = chats.get_mut(&pane)?;
+        let host = chat.host.as_ref().filter(|host| host.conn == conn)?;
+        let _ = host.tx.send(ServerToHost::Accepted {
+            last_seq: chat.transcript.last_seq(),
+        });
+        // One that reconnected only for this starts no agent.
+        chat.retrying = false;
+        chat.waiting = false;
+        self.shown_change(chat)
+    }
+
+    /// What the pane shows now, if that changed.
+    fn shown_change(&self, chat: &mut Chat) -> Option<Shown> {
+        let shown = chat.shown(self.enabled());
+        if chat.shown.as_ref() == Some(&shown) {
+            return None;
         }
+        chat.shown = Some(shown.clone());
+        Some(shown)
     }
 
     /// Forwards the first answer. A failed send leaves the request pending.
@@ -2696,6 +2705,21 @@ mod tests {
             .send(pane, HostCommand::prompt("more"), false)
             .unwrap_err();
         assert!(error.contains("too old"), "{error}");
+        // Its host reconnects only to know it was told, then takes nothing more.
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (_, conn, _) = chats.attach(pane, chat.clone(), false, tx);
+        chats.set_waiting(pane, conn, true);
+        chats.accept(pane, conn);
+        let (_, shown) = chats.shown(pane).unwrap();
+        assert_eq!(shown.failure.as_deref(), Some("too old"));
+        assert!(chats
+            .send(pane, HostCommand::prompt("more"), false)
+            .is_err());
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(ServerToHost::Accepted { last_seq: 1 })
+        ));
+        assert!(rx.try_recv().is_err());
         chats.save_all();
 
         let restarted = Chats::default();

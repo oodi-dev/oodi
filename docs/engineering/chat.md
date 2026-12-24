@@ -145,7 +145,8 @@ with the last sequence number it holds, reconnecting and replaying within
 `FINISH_TIMEOUT`. A closed socket confirms nothing. The answer goes through
 the same queue as commands, and the server refuses prompts once it knows of
 the failure. So a prompt sent just before arrives first, and the host sends
-the failure again with that prompt added.
+the failure again with that prompt added. As a reconnect sets `retrying`,
+`Finish` ends it again.
 
 `stderr.rs` keeps the last lines of stderr for these messages, and for a
 first turn cut short. Events are saved and sent to browsers, so it strips
