@@ -1,7 +1,10 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from './cn';
 
-/** Facts about one thing, as names and values. Name it with `aria-labelledby` and the heading before it. */
+/**
+ * Facts about one thing, as names and values. Name it with `aria-labelledby` and the heading before it.
+ * It fills its container, which needs a width of its own: in one as wide as its content, it has none.
+ */
 export function MetadataList({ className, ...props }: ComponentProps<'dl'>) {
   return <dl className={cn('@container flex flex-col gap-2 type-body', className)} {...props} />;
 }

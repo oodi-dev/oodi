@@ -286,7 +286,7 @@ Each column says how it gets its width, in its `TableHead` and its cells:
 - `wrap`, the default, shares the width and wraps.
 - `fit` is as wide as its content, for numbers and states.
 - `truncate` shares the width and cuts text off, down to 6rem. Then the table
-  stops shrinking, and the area scrolls. Strings show in full on hover; other
+  stops shrinking, and the area scrolls. Text shows in full on hover; other
   content needs `Text` with `lines`.
 
 `align="end"` is for numbers. `onSort` makes a column's name a button, and
@@ -300,7 +300,7 @@ something to scroll to. Their `ref` is the element that scrolls. Give them a box
 with `className`, and the content its padding. The chat has a scroller of its own.
 
 **Metadata lists** put the values below their labels where the list, not the
-window, is narrower than 28rem. The heading goes before the list, as for `List`.
+window, is narrower than 28rem. So their container needs a width of its own. The heading goes before the list, as for `List`.
 
 **Times** are in seconds, as the server sends them. `auto` is for the past: it is
 relative for a week, then the date and time. `relative` is for what is still to
