@@ -453,6 +453,11 @@ export async function launchBrowser(type: BrowserType = chromium, options: Launc
     channel: type === chromium ? process.env.OODI_TEST_BROWSER : undefined,
     ...options,
   });
+  const newPlain = browser.newContext.bind(browser);
+  const newContext = (options?: BrowserContextOptions) =>
+    newPlain(colorScheme ? { colorScheme, ...options } : options);
+  // Playwright's `newPage` calls it too.
+  browser.newContext = newContext;
   if (!traceDir) return browser;
   mkdirSync(traceDir, { recursive: true });
   const open = new Set<BrowserContext>();
@@ -468,9 +473,8 @@ export async function launchBrowser(type: BrowserType = chromium, options: Launc
     }
     return saving;
   };
-  const newContext = browser.newContext.bind(browser);
   browser.newContext = async (options) => {
-    const context = await newContext(colorScheme ? { colorScheme, ...options } : options);
+    const context = await newContext(options);
     // DOM snapshots break mobile-browser-test.ts in WebKit (its minimap never shows).
     const snapshots = type.name() !== 'webkit';
     await context.tracing.start({ screenshots: true, snapshots, title: traceName });

@@ -90,10 +90,11 @@ async function checkAlerts(type: BrowserType, { name, phone, options }: (typeof 
       const window = session.windows[session.active_window];
       return window.panes[window.active_pane].id as string;
     });
+    // A split would leave each run's chat narrower than the last.
     const created = await fetch(`${url}/api/chats`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ pane_id: first, agent: 'codex' }),
+      body: JSON.stringify({ pane_id: first, window: true, agent: 'codex' }),
     });
     const reply = await created.text();
     assert(created.ok, reply);
