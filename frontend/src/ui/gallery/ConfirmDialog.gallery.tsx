@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button } from '../Button';
 import { ConfirmDialog } from '../Dialog';
+import { KeyHint } from '../KeyHint';
 import { Text } from '../Text';
 
 export default function ConfirmDialogs() {
@@ -28,6 +29,7 @@ export default function ConfirmDialogs() {
         title="Kill pane?"
         description="The program in it ends."
         action="Kill pane"
+        hints={<KeyHint keys={['esc']} label="cancel" />}
         onClose={close}
         onConfirm={() => {
           setResult('Pane killed');

@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from 'react';
 import type { RunningProgram } from '../generated/protocol';
-import { hintKey } from '../components/KeyHint';
+import { hintKey } from '../ui/keys';
 
 /** What a confirmation says; `y` confirms, `n` and `esc` refuse, and refusing is the default. */
 export interface ConfirmSpec {

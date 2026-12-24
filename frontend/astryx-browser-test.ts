@@ -1373,14 +1373,14 @@ try {
   const health = page.getByRole('tabpanel', { name: 'Health' });
   await health.getByText('Git mode, worktrees, and the branch names on sessions.').waitFor();
   if (agy) {
-    const checking = health.getByRole('progressbar', { name: 'Checking the server' });
+    const checking = health.getByRole('status').filter({ hasText: 'Checking the server…' });
     assert(await checking.isVisible());
     // Its row says so in text: one spinner for all checks.
     await health.locator('[data-health-checking]').first().waitFor();
-    assert.equal(await health.getByRole('progressbar').count(), 1);
+    assert.equal(await health.locator('[data-spinner]').count(), 1);
     // With animations off, spinners stay but don't turn.
     assert.equal(
-      await checking.evaluate((el) => el.querySelector(':scope > span[aria-hidden="true"]')!.getAnimations().length),
+      await checking.locator('[data-spinner] svg').evaluate((svg) => svg.getAnimations().length),
       0,
     );
     rmSync(path.join(agy, 'hold'));
@@ -1419,10 +1419,10 @@ try {
   const system = page.getByRole('tabpanel', { name: 'System' });
   await system.getByText('Shell', { exact: true }).waitFor();
   await page.keyboard.press('ArrowDown');
-  assert.equal(await page.evaluate(() => document.activeElement?.id), 'info-system');
+  assert(await system.evaluate((panel) => panel === document.activeElement));
   await page.keyboard.press('PageDown');
   await page.waitForFunction(() => {
-    let scroller = document.getElementById('info-system')?.parentElement;
+    let scroller = document.activeElement?.parentElement;
     while (scroller && scroller.scrollHeight <= scroller.clientHeight) scroller = scroller.parentElement;
     return scroller && scroller.scrollTop > 0;
   });

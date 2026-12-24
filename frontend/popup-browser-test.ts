@@ -70,9 +70,10 @@ try {
   const record = await popup.evaluateHandle((root) => {
     const events = { cancelable: [] as boolean[], closed: false };
     const dialog = root.closest('dialog')!;
-    dialog.addEventListener('cancel', (event) => {
+    // On the window, as ui/layers.ts stops it there.
+    window.addEventListener('cancel', (event) => {
       if (event.isTrusted && event.target === dialog) events.cancelable.push(event.cancelable);
-    }, { passive: true });
+    }, { capture: true, passive: true });
     dialog.addEventListener('close', () => {
       events.closed = true;
     }, { passive: true });

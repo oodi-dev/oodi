@@ -1,0 +1,295 @@
+/**
+ * Run with `bun browser-test-stack.ts dialogs-browser-test.ts`. `OODI_TEST_SCHEME` and `OODI_TEST_DEVICE` run a
+ * part of it, and `OODI_DIALOG_SCREENSHOTS` saves each dialog at that path prefix.
+ */
+// Sign-in, the smaller dialogs and what floats over a pane, in both color schemes, in Chromium on a desktop
+// and WebKit on a phone: names, contrast, touch areas and focus.
+import assert from 'node:assert/strict';
+import { webkit, type Locator, type Page } from 'playwright';
+import {
+  checkContrast, command, hasFocus, launchBrowser, schemes, setColorScheme, settled, signIn, step, testDevices,
+  waitForAsync,
+} from './browser-test-utils';
+
+const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+const token = process.env.OODI_AUTH_TOKEN;
+assert(token, 'OODI_AUTH_TOKEN is required');
+const shots = process.env.OODI_DIALOG_SCREENSHOTS;
+
+const GB = 1024 ** 3;
+const INFO = {
+  version: '0.0.1', profile: null, config_file: '/home/ada/.config/oodi/config.toml',
+  state_file: '/home/ada/.local/state/oodi/state.json', token_file: '/home/ada/.config/oodi/token',
+  token_source: 'token file', listen_address: '127.0.0.1:8004', executable: '/usr/local/bin/oodi',
+  log_files: '/home/ada/.local/state/oodi/logs', instance: 'test', pid: 1,
+};
+const SYSTEM = {
+  user: 'ada', host_name: 'engine', os: 'Ubuntu 24.04 LTS', os_id: 'ubuntu', arch: 'x86_64', model: 'Analytical 1',
+  kernel: '6.8.0', uptime: 93_784, shell: 'fish 4.0.0', cpu: { brand: 'Example CPU', threads: 16, mhz: 3200 },
+  memory: { used: 12 * GB, total: 32 * GB }, swap: { used: 3 * GB, total: 4 * GB },
+  disks: [{ mount: '/', file_system: 'ext4', usage: { used: 470 * GB, total: 500 * GB }, removable: false }],
+  addresses: [{ interface: 'eth0', address: '192.0.2.10/24' }], load: [0.5, 0.75, 1], processes: 321, locale: 'en_US',
+};
+const check = (name: string, status: string, value: string, note: string | null = null) => ({
+  name, status, value, note, path: status === 'ok' ? `/usr/bin/${name.toLowerCase()}` : null, purpose: `What ${name} is for.`,
+});
+const CHECKS = [
+  check('Git', 'ok', '2.51.0'), check('Neovim', 'missing', 'Not found'),
+  check('ripgrep', 'warning', '11.0.0', 'Too old for search in files.'), check('fd', 'error', 'Failed', 'It did not start.'),
+];
+const HEALTH = [
+  { type: 'plan', groups: [{ title: 'Programs', checks: CHECKS.map(({ name }) => name) }], path: ['/usr/local/bin', '/usr/bin'] },
+  ...CHECKS.map((check, index) => ({ type: 'check', group: 0, index, check })),
+];
+const SANDBOX = {
+  instance: 'oodi-sandbox', state: 'Running', release: '24.04 LTS', cpus: 4, panes: 2,
+  memory: { used: 2 * GB, total: 8 * GB }, disk: { used: 9 * GB, total: 40 * GB },
+};
+
+const setState = (page: Page, change: object) =>
+  page.evaluate(async (change) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.setState(change);
+  }, change);
+const show = (page: Page, overlay: object | null) => setState(page, { overlay });
+
+for (const { name: device, phone, options } of testDevices) {
+  const browser = await launchBrowser(phone ? webkit : undefined);
+  try {
+    for (const scheme of schemes) {
+      const page = await browser.newPage({ ...options, colorScheme: scheme });
+      page.setDefaultTimeout(10_000);
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.route('**/api/info', (route) => route.fulfill({ json: INFO }));
+      await page.route('**/api/system', (route) => route.fulfill({ json: SYSTEM }));
+      await page.route('**/api/update', (route) => route.fulfill({ json: { state: 'current', latest: '0.0.1' } }));
+      await page.route('**/api/pair', (route) => route.fulfill({ json: { code: 'c0de', expires_in: 600 } }));
+      await page.route('**/api/multipass', (route) => route.fulfill({ json: SANDBOX }));
+      await page.route('**/api/health/stream', (route) =>
+        route.fulfill({ body: HEALTH.map((event) => JSON.stringify(event) + '\n').join('') }),
+      );
+      const press = (target: Locator) => (phone ? target.tap() : target.click());
+      /** Where the text is, though its row's control is over it. */
+      const pressAt = (text: Locator) => (phone ? text.tap({ force: true }) : text.click({ force: true }));
+      const capture = async (name: string, target: Locator) => {
+        await target.waitFor();
+        await settled(page);
+        await page.evaluate(() => document.fonts.ready);
+        if (shots) await page.screenshot({ path: `${shots}-${device}-${scheme}-${name}.png`, animations: 'disabled' });
+        await checkContrast(target, `${device} ${scheme} ${name}`);
+      };
+      const on = (name: string) => `${name}, ${scheme}, on a ${device}`;
+
+      await step(on('sign-in'), async () => {
+        await page.goto(url);
+        const field = page.getByLabel('Access token');
+        await field.fill('wrong');
+        await press(page.getByRole('button', { name: 'Connect', exact: true }));
+        await page.getByRole('alert').getByText('The access token is incorrect.').waitFor();
+        assert(await field.isEditable());
+        if (shots) await page.screenshot({ path: `${shots}-${device}-${scheme}-sign-in.png` });
+        await checkContrast(page.locator('#access-token'), on('sign-in'));
+      });
+      await signIn(page, url);
+      await waitForAsync(page, async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return useStore.getState().terminals.size > 0 && !!useStore.getState().config;
+      });
+      await setColorScheme(page, scheme);
+      await page.evaluate(() => import('/test-fixtures/dialogs.tsx' as string));
+      await page.waitForFunction(() => window.dialogs !== undefined);
+      const dialog = page.getByRole('dialog').or(page.getByRole('alertdialog')).filter({ visible: true });
+      const closed = () => dialog.waitFor({ state: 'hidden' });
+      const pane = await page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return [...useStore.getState().terminals.keys()][0] as string;
+      });
+
+      await step(on('info'), async () => {
+        for (const [tab, name] of [['about', 'About'], ['system', 'System'], ['health', 'Health']]) {
+          await show(page, { mode: 'info', title: 'About oodi', tab });
+          const panel = page.getByRole('tabpanel', { name });
+          await panel.waitFor();
+          if (tab === 'about') await panel.getByText('Up to date (latest release: 0.0.1)').waitFor();
+          if (tab === 'system') await panel.getByText('This browser').waitFor();
+          if (tab === 'health') await panel.getByText(/^Needs attention/).waitFor();
+          await capture(`info-${tab}`, dialog);
+          await show(page, null);
+          await closed();
+        }
+      });
+      await step(on('keys'), async () => {
+        await show(page, { mode: 'keys', title: 'Key bindings', view: 'windows' });
+        await capture('keys', dialog);
+        await press(page.getByRole('tab', { name: 'Editor', exact: true }));
+        await page.getByRole('tabpanel', { name: 'Editor' }).waitFor();
+        await capture('keys-editor', dialog);
+        await page.keyboard.press('Escape');
+        await closed();
+      });
+      await step(on('confirmations'), async () => {
+        await show(page, {
+          mode: 'confirm', title: 'Kill window "logs"?', description: 'Its 2 panes close, and anything running in them stops.',
+          actionLabel: 'Kill window',
+        });
+        await capture('confirm', dialog);
+        assert(await hasFocus(dialog.getByRole('button', { name: 'Cancel' })));
+        // Not with a modifier.
+        await page.keyboard.press('Control+n');
+        assert(await dialog.isVisible());
+        await page.keyboard.press('n');
+        await closed();
+        await page.evaluate(() => window.dialogs.show('confirm'));
+        await page.getByText('Checking what runs…').waitFor();
+        await page.evaluate(() => window.dialogs.found([{ pane_id: 'a', window: 'server', program: 'cargo' }]));
+        await page.getByText('server: cargo').waitFor();
+        await capture('page-confirm', dialog);
+        assert(await hasFocus(dialog.getByRole('button', { name: 'Back' })));
+        // Its option is required.
+        await page.keyboard.press('y');
+        assert(await dialog.isVisible());
+        await press(dialog.getByRole('checkbox', { name: 'Keep the branch' }));
+        await page.keyboard.press('y');
+        await closed();
+        assert.deepEqual(await page.evaluate(() => window.dialogs.log.splice(0)), ['confirm true 1']);
+      });
+      await step(on('broadcast'), async () => {
+        await page.evaluate(() => window.dialogs.show('broadcast'));
+        await capture('broadcast', dialog);
+        assert(await hasFocus(dialog.getByRole('textbox', { name: 'Prompt' })));
+        // A press anywhere in a row counts, but not for an agent that can't take a prompt.
+        const first = dialog.getByRole('checkbox', { name: 'Claude Code 1' });
+        assert(await first.isChecked());
+        await pressAt(dialog.getByText('work › agent-1'));
+        assert(!(await first.isChecked()));
+        await pressAt(dialog.getByText('work › agent-3'));
+        assert(!(await dialog.getByRole('checkbox', { name: 'Claude Code 3' }).isChecked()));
+        await press(dialog.getByRole('button', { name: 'Select all' }));
+        assert(await first.isChecked());
+        await page.keyboard.press('Escape');
+        await closed();
+      });
+      await step(on('prompt and picker'), async () => {
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const { config } = useStore.getState();
+          useStore.setState({
+            config: { ...config, multipass: true },
+            overlay: {
+              mode: 'prompt', value: 'work', action: 'new-session',
+              sandbox: { enabled: true, mount: '/home/ada/engine', shell: 'fish' },
+            },
+          });
+        });
+        await capture('prompt', dialog);
+        const name = dialog.getByRole('textbox', { name: 'Name' });
+        assert(await hasFocus(name));
+        // Enter does nothing without a mount.
+        await dialog.getByRole('textbox', { name: 'Mount' }).fill('');
+        await name.press('Enter');
+        assert(await dialog.isVisible());
+        await page.keyboard.press('Escape');
+        await closed();
+        await show(page, {
+          mode: 'picker', title: 'Choose a font',
+          items: ['JetBrains Mono', 'Fira Code', 'Cascadia Code'].map((label, i) => ({ id: label, label, active: !i })),
+        });
+        await capture('picker', dialog);
+        const row = (name: string) => dialog.getByRole('button', { name });
+        assert(await hasFocus(row('JetBrains Mono')));
+        await page.keyboard.press('j');
+        await page.waitForFunction(() => document.activeElement?.textContent === 'Fira Code');
+        assert.equal(await row('Fira Code').getAttribute('aria-current'), 'true');
+        await page.keyboard.press('Escape');
+        await closed();
+      });
+      await step(on('config error'), async () => {
+        const setError = (error: string | null) =>
+          page.evaluate(async (error) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            const { config, serverConfig } = useStore.getState();
+            useStore.setState({
+              config: { ...config, config_error: error },
+              serverConfig: { ...serverConfig, config_error: error },
+            });
+          }, error);
+        await setError('TOML parse error at line 3, column 1\n  |\n3 | fontsize = "big"\n  | ^^^^^^^^\nunknown field `fontsize`');
+        const showError = page.getByRole('button', { name: 'Show error' });
+        await showError.waitFor();
+        await capture('config-banner', page.locator('[data-status="error"]'));
+        await press(showError);
+        await dialog.getByText('/home/ada/.config/oodi/config.toml').waitFor();
+        await capture('config-error', dialog);
+        // Fixing the file closes it.
+        await setError(null);
+        await closed();
+      });
+      await step(on('Multipass and Tailnet'), async () => {
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.setState({
+            sandboxHealth: { instance: 'oodi-sandbox', level: 'ok', summary: 'running', chat_agents: {} },
+            tailscale: { state: 'serving', url: 'https://engine.example.ts.net' },
+          });
+        });
+        await press(page.getByRole('button', { name: 'Multipass sandbox: running' }).filter({ visible: true }));
+        const sandbox = page.getByRole('dialog', { name: 'Multipass sandbox' });
+        await sandbox.getByRole('button', { name: 'Restart' }).waitFor();
+        await capture('multipass', sandbox);
+        await page.keyboard.press('Escape');
+        await sandbox.waitFor({ state: 'hidden' });
+        await press(page.getByRole('button', { name: 'Tailnet', exact: true }).filter({ visible: true }));
+        const tailnet = page.getByRole('dialog', { name: 'Tailnet' });
+        await tailnet.getByRole('img', { name: 'QR code' }).waitFor();
+        await capture('tailnet', tailnet);
+        await page.keyboard.press('Escape');
+        await tailnet.waitFor({ state: 'hidden' });
+        await setState(page, { sandboxHealth: null, tailscale: null });
+      });
+      await step(on('cards'), async () => {
+        await page.evaluate(() => window.dialogs.show('cards'));
+        await capture('cards', page.getByRole('region', { name: 'Cards' }));
+        await page.evaluate(() => window.dialogs.show(null));
+      });
+      await step(on('pane widgets'), async () => {
+        const run = async (text: string) => {
+          const response = await page.request.post(`${url}/api/panes/${pane}/input`, { data: { text, keys: ['Enter'] } });
+          assert(response.ok());
+        };
+        const widget = page.locator('[data-pane-widget]:not(.opacity-0)');
+        const gone = () => page.locator('[data-pane-widget]').waitFor({ state: 'detached' });
+        await run(`clear; printf 'alpha\\tfirst note\\nbeta\\ngamma\\n' | "$OODI_BIN" pick --multi --prompt Choose`);
+        await widget.getByText('gamma').waitFor();
+        await press(widget.getByText('beta'));
+        await widget.getByText(/1 marked/).waitFor();
+        await capture('picker-pane', widget);
+        assert(await hasFocus(widget.getByRole('textbox', { name: 'Choose' })));
+        assert.equal(await widget.getByRole('img', { name: 'Marked' }).count(), 1);
+        await page.keyboard.press('Escape');
+        await gone();
+        await run('clear; "$OODI_BIN" confirm "Deploy the site?"');
+        await capture('confirm-pane', widget);
+        await page.keyboard.press('Escape');
+        await gone();
+        await run('clear; "$OODI_BIN" input --prompt Branch');
+        await capture('input-pane', widget);
+        await page.keyboard.press('Escape');
+        await gone();
+      });
+      await step(on('popup'), async () => {
+        await command(page, { type: 'open_popup', pane_id: pane, command: 'echo ready; cat', title: 'Release notes' });
+        const popup = page.locator('[data-popup]');
+        await dialog.and(page.getByLabel('Release notes')).waitFor();
+        await page.waitForFunction(() => document.querySelector<HTMLElement>('[data-popup] [data-pane-terminal]')?.innerText.includes('ready'));
+        if (shots) await page.screenshot({ path: `${shots}-${device}-${scheme}-popup.png` });
+        await press(popup.getByRole('button', { name: 'Close popup' }));
+        await popup.waitFor({ state: 'hidden' });
+      });
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}

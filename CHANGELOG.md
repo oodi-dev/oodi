@@ -19,6 +19,11 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Sign-in and the smaller dialogs match the rest: **About**, **Key bindings**,
+  confirmations, prompts, pickers, **Broadcast prompt**, config errors, popups,
+  and the Multipass and Tailnet panels. On phones **Key bindings** fills the
+  screen and rows and fields are 44px tall
+  ([T450](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A450-migrate-sign-in-and-small-dialogs)).
 - Needs you, Tasks, Workspaces, and Live agents match the New dialog. A task's
   steps use the gray state shapes of the lists, with amber only for the step that
   needs you, and **Merging** and **Acceptance** open as sheets on phones

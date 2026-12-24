@@ -23,6 +23,8 @@ export interface CheckboxProps extends Omit<
   error?: string | null;
   /** Ignores presses, but keeps focus. */
   disabled?: boolean;
+  /** At the end of the row, such as a state. The checkbox then fills its container, and a press anywhere in it counts. */
+  end?: ReactNode;
   /** Why it is disabled, as its tooltip. */
   disabledReason?: string;
   /** For layout. */
@@ -41,6 +43,7 @@ export function Checkbox({
   error,
   disabled = false,
   disabledReason,
+  end,
   className,
   onClick,
   ...native
@@ -53,15 +56,22 @@ export function Checkbox({
     // A press resets it.
     input.current!.indeterminate = indeterminate;
   }, [indeterminate, checked]);
-  return (
-    <div className={cn('flex min-w-0 flex-col gap-0.5', className)}>
+  const isRow = end != null;
+  const box = (
+    <div
+      className={cn(
+        'flex min-w-0 flex-col gap-0.5',
+        isRow ? cn('flex-1 py-1', !disabled && 'cursor-pointer') : className,
+      )}
+    >
       <div className="flex min-w-0 items-center gap-1">
         <Tooltip content={reason} isLabel>
           <label
             className={cn(
               // A row of its own for a finger: with a `touch-target`, one below another would take its presses.
-              'inline-flex min-h-control-sm min-w-0 items-center gap-2 type-label text-primary select-none pointer-coarse:min-h-11',
+              'inline-flex min-w-0 items-center gap-2 type-label text-primary select-none',
               disabled ? 'opacity-50' : 'cursor-pointer',
+              isRow ? 'after:absolute after:inset-0' : 'min-h-control-sm pointer-coarse:min-h-11',
             )}
           >
             <span className="relative flex shrink-0">
@@ -100,6 +110,20 @@ export function Checkbox({
           </div>
         )}
       </div>
+    </div>
+  );
+  if (!isRow) return box;
+  return (
+    <div
+      className={cn(
+        'relative flex min-w-0 items-center gap-2 rounded-md px-2 pointer-coarse:min-h-11',
+        !disabled && 'hover:veil-hover active:veil-pressed',
+        className,
+      )}
+    >
+      {box}
+      {/* Above the label, for its tooltip. */}
+      <div className="relative flex shrink-0 items-center gap-1">{end}</div>
     </div>
   );
 }

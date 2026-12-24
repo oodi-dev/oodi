@@ -247,6 +247,8 @@ export interface ConfirmDialogProps extends Pick<DialogProps, 'open' | 'onClose'
   loading?: boolean;
   /** Can't be confirmed yet. */
   disabled?: boolean;
+  /** `KeyHint`s for the keys that do the same as its buttons, where there is room. */
+  hints?: ReactNode;
   /** Below the description, such as an option. */
   children?: ReactNode;
 }
@@ -261,12 +263,18 @@ export function ConfirmDialog({
   harmless = false,
   loading = false,
   disabled = false,
+  hints,
   onClose,
   children,
   ...props
 }: ConfirmDialogProps) {
   const refuse = useRef<HTMLButtonElement>(null);
   const descriptionId = useId();
+  const { open } = props;
+  // It may ask something else while open, and Enter has to stay safe then.
+  useLayoutEffect(() => {
+    if (open) refuse.current?.focus({ preventScroll: true });
+  }, [open, title]);
   return (
     <Dialog
       {...props}
@@ -279,6 +287,7 @@ export function ConfirmDialog({
       initialFocus={refuse}
       footer={
         <>
+          {hints != null && <div className="me-auto flex items-center gap-3 max-sm:hidden">{hints}</div>}
           <Button ref={refuse} onClick={onClose}>
             {cancel}
           </Button>

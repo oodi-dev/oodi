@@ -1,55 +1,28 @@
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { keyText, viewBinds } from '../lib/viewKeys';
-import { isPagePath } from '../lib/views';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { dialogSize, useAlertWidth } from '../lib/dialogSize';
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
-import {
-  CommandPalette,
-  CommandPaletteFooter,
-  CommandPaletteInput,
-  useCommandPaletteContext,
-} from '@astryxdesign/core/CommandPalette';
-import { createStaticSource } from '@astryxdesign/core/Typeahead';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Selector } from '@astryxdesign/core/Selector';
-import { Button } from '@astryxdesign/core/Button';
-import { Text } from '@astryxdesign/core/Text';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Layout, LayoutContent, LayoutFooter, HStack, VStack, Section } from '@astryxdesign/core/Layout';
-import { SegmentedControl } from '../ui/SegmentedControl';
-import { InfoDialog } from './InfoDialog';
-import { ConfigErrorDialog } from './ConfigErrorBanner';
-import { useStore } from '../state/store';
-import type { ClientMessage } from '../protocol/messages';
-import { PROMPT_TITLES } from '../state/types';
-import type { ClientConfig, Command, KeyView, NewSessionSandbox, Runtime, SessionState } from '../state/types';
-import { getPrefix, getVscodeKeys } from '../state/configDefaults';
-import { KeyHint } from './KeyHint';
-import { actionLabel, capitalize } from '../lib/actionLabel';
-import { actionAvailable } from '../lib/actionAvailable';
-import { runAction } from '../hooks/useKeybindings';
-import { EDITOR_COMMANDS } from '../lib/nativeEditor/registry';
-import { cmKeyCap, editorKeys, type EditorKey } from '../lib/nativeEditor/keyHelp';
-import { OPEN_SETTINGS, workbenchKeysFor } from '../lib/workbenchKeys';
-import { EditorKeys } from './EditorKeys';
-import { KEY_SECTIONS, KeysDialog } from './KeysDialog';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { usePressHint } from '../hooks/usePressHint';
-import { smartCase } from '../lib/smartCase';
-import { plainTextInput } from '../lib/touch';
-import { isDesktopApp, openDesktopWindow, switchDesktopServer } from '../lib/desktopApp';
+import { confirmKeys } from '../lib/confirmKeys';
+import type { ClientMessage } from '../protocol/messages';
+import { useStore } from '../state/store';
+import { PROMPT_TITLES } from '../state/types';
+import type { ClientConfig, NewSessionSandbox, Runtime, SessionState } from '../state/types';
+import { Button } from '../ui/Button';
+import { ConfirmDialog, Dialog, DialogBody } from '../ui/Dialog';
+import { TextInput } from '../ui/Field';
+import { KeyHint } from '../ui/KeyHint';
+import { List, ListRow } from '../ui/ListRow';
+import { SegmentedControl } from '../ui/SegmentedControl';
+import { Selector } from '../ui/Selector';
+import { Text } from '../ui/Text';
+import { CommandPalette } from './CommandPalette';
+import { ConfigErrorDialog } from './ConfigErrorBanner';
+import { InfoDialog } from './InfoDialog';
+import { KeysDialog } from './KeysDialog';
 
 interface Props {
   sessionId: string;
   send: (message: ClientMessage) => void;
   config: ClientConfig | null;
 }
-
-const ACTION_ID_PREFIX = 'action:';
-
-/** 480px, within the visual viewport less a gutter on each side. */
-const PALETTE_HEIGHT = 'min(480px, calc(var(--btm-viewport-height, 100dvh) - 2rem))';
 
 /** The active pane's worktree, else its directory (a sandbox's mount, as its cwd may be the guest's own). */
 function defaultMount(sessionId: string): string {
@@ -59,112 +32,6 @@ function defaultMount(sessionId: string): string {
   if (pane?.git) return pane.git.worktree_root;
   if (session?.runtime.type === 'multipass') return session.runtime.mounts[0] ?? '';
   return pane?.cwd ?? '';
-}
-
-// Desktop app only, where just macOS has a menu for them.
-const SWITCH_SERVER: Command = {
-  id: 'switch-server',
-  label: 'desktop: switch server',
-  description: "Return to the desktop app's server picker.",
-  confirm: null,
-};
-const NEW_WINDOW: Command = {
-  id: 'new-desktop-window',
-  label: 'desktop: new window',
-  description: 'Open another desktop app window, on its server picker.',
-  confirm: null,
-};
-
-/** A palette entry, with the keys that run it without the prefix. */
-type PaletteItem = Command & { editorKeys?: EditorKey[] };
-
-/** An action's `[root-keys]`, as palette keys. */
-function rootKeys(action: string, config: ClientConfig | null): EditorKey[] {
-  return (config?.root_binds ?? []).filter((bind) => bind.action === action).map((bind) => ({ caps: [bind.key] }));
-}
-
-/** An action's root keys, then VS Code's if they're on, as palette keys. */
-function chordKeys(action: string, config: ClientConfig | null): EditorKey[] {
-  const root = rootKeys(action, config);
-  if (!getVscodeKeys(config)) return root;
-  return [...root, ...workbenchKeysFor(action).map((key) => ({ caps: [cmKeyCap(key)] }))];
-}
-
-/** Keybinding actions as palette entries, after the server's own commands, with the view's prefix keys. */
-function actionCommands(commands: Command[], config: ClientConfig | null, view: KeyView): PaletteItem[] {
-  const keys = new Map<string, string[]>();
-  for (const bind of viewBinds(config, view)) keys.set(bind.action, [...(keys.get(bind.action) ?? []), bind.key]);
-  const actions = new Set([
-    ...KEY_SECTIONS.flatMap((section) => section.actions),
-    ...(config?.binds ?? []).map((bind) => bind.action),
-    ...keys.keys(),
-  ]);
-  const prefix = getPrefix(config);
-  const vim = config?.vim_mode ? { binds: config.vim_binds } : null;
-  return [...actions]
-    .filter((action) => action !== 'command-palette' && !commands.some((command) => command.id === action))
-    .filter((action) => actionAvailable(action, config))
-    .map((action) => {
-      const bound = keys.get(action);
-      return {
-        id: `${ACTION_ID_PREFIX}${action}`,
-        label: actionLabel(action, config?.popups),
-        description: bound ? `${prefix}, then ${bound.map(keyText).join(' or ')}` : '',
-        confirm: null,
-        editorKeys: EDITOR_COMMANDS.includes(action)
-          ? [...rootKeys(action, config), ...editorKeys(action, vim)]
-          : chordKeys(action, config),
-      };
-    });
-}
-
-/**
- * Palette input that keeps the first result highlighted whenever the query or results change,
- * and cycles through the results with Ctrl-N/P.
- */
-function TopHighlightedInput() {
-  const palette = useCommandPaletteContext();
-  // The palette clears its highlight on every keystroke, even if the results stay the same.
-  const search = palette?.search;
-  const resultsKey = palette?.selectableItems.map((item) => item.value).join('\n') ?? '';
-  const count = palette?.selectableItems.length ?? 0;
-  const setHighlightedIndex = palette?.setHighlightedIndex;
-  useEffect(() => {
-    setHighlightedIndex?.(count > 0 ? 0 : -1);
-  }, [search, resultsKey, count, setHighlightedIndex]);
-  return (
-    <CommandPaletteInput
-      ref={plainTextInput}
-      onKeyDown={(event) => {
-        if (!palette || !count || !event.ctrlKey || (event.key !== 'n' && event.key !== 'p')) return;
-        event.preventDefault();
-        const step = event.key === 'n' ? 1 : -1;
-        setHighlightedIndex?.((Math.max(palette.highlightedIndex, step > 0 ? -1 : 0) + step + count) % count);
-      }}
-    />
-  );
-}
-
-/** Names the query that found nothing. */
-function NoCommandsFound() {
-  const search = useCommandPaletteContext()?.search.trim();
-  return search ? <>No commands match “{search}”.</> : <>No commands</>;
-}
-
-function CommandHints({ pressHint }: { pressHint: (keys: string) => void }) {
-  const palette = useCommandPaletteContext();
-  return (
-    <>
-      {!!palette?.selectableItems.length && (
-        <>
-          <KeyHint keys={['up', 'down']} label="navigate" onPress={pressHint} />
-          <KeyHint keys={['ctrl+n', 'ctrl+p']} label="cycle" onPress={pressHint} />
-          <KeyHint keys={['enter']} label="run" onPress={pressHint} />
-        </>
-      )}
-      <KeyHint keys={['esc']} label="close" onPress={pressHint} />
-    </>
-  );
 }
 
 function killConfirmation(session: SessionState, send: Props['send']) {
@@ -180,7 +47,6 @@ function killConfirmation(session: SessionState, send: Props['send']) {
 }
 
 export function Overlay({ sessionId, send, config }: Props) {
-  const alertWidth = useAlertWidth();
   const overlay = useStore((state) => state.overlay);
   const setOverlay = useStore((state) => state.setOverlay);
   const targetId = overlay?.mode === 'kill-session' || overlay?.mode === 'prompt' ? overlay.targetSessionId : null;
@@ -191,40 +57,12 @@ export function Overlay({ sessionId, send, config }: Props) {
   useEffect(() => {
     if (targetId && !targetSession) setOverlay(null);
   }, [targetId, targetSession, setOverlay]);
-  const navigate = useNavigate();
-  const view: KeyView = isPagePath(useLocation().pathname) ? 'pages' : 'windows';
   const [pickerIndex, setPickerIndex] = useState(0);
   const [applied, setApplied] = useState<string | null>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
-  // The palette or picker dialog, for hint taps.
+  // For hint taps.
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pressHint = usePressHint(dialogRef);
-  const commands = useMemo<PaletteItem[]>(
-    () =>
-      overlay?.mode === 'command'
-        ? [
-            ...overlay.commands.map((command) =>
-              command.id === 'open-config' ? { ...command, editorKeys: chordKeys(OPEN_SETTINGS, config) } : command,
-            ),
-            ...(isDesktopApp() ? [SWITCH_SERVER, NEW_WINDOW] : []),
-            ...actionCommands(overlay.commands, config, view),
-          ]
-        : [],
-    [overlay, config, view],
-  );
-  const source = useMemo(() => {
-    const base = createStaticSource(commands);
-    return {
-      ...base,
-      // Smart case, unlike `createStaticSource`.
-      search: (query: string) => {
-        const q = query.trim();
-        if (!q) return commands;
-        const matches = smartCase(q);
-        return commands.filter((command) => matches(command.label));
-      },
-    };
-  }, [commands]);
   const pickerTitle = overlay?.mode === 'picker' ? overlay.title : null;
   useEffect(() => {
     if (overlay?.mode !== 'picker') return;
@@ -238,144 +76,33 @@ export function Overlay({ sessionId, send, config }: Props) {
   }, [overlay?.mode, pickerTitle]);
   useEffect(() => {
     if (overlay?.mode === 'picker') {
-      const selected = overlay.pickLabel ? 'button[aria-current="true"]' : '[aria-selected="true"] button';
-      pickerRef.current?.querySelector<HTMLElement>(selected)?.focus();
+      pickerRef.current?.querySelector<HTMLElement>('button[aria-current="true"]')?.focus();
     }
   }, [pickerIndex, overlay?.mode, config]);
   if (!overlay || (targetId && !targetSession)) return null;
   const close = () => setOverlay(overlay.mode === 'confirm' ? (overlay.returnTo ?? null) : null);
-  const changeOpen = (open: boolean) => {
-    if (!open) close();
-  };
   if (overlay.mode === 'info') return <InfoDialog initialTab={overlay.tab} onClose={close} />;
   if (overlay.mode === 'config-error') return <ConfigErrorDialog onClose={close} />;
   if (overlay.mode === 'confirm' || overlay.mode === 'kill-session') {
     const confirmation = overlay.mode === 'confirm' ? overlay : killConfirmation(targetSession!, send);
+    const confirm = () => {
+      confirmation.onConfirm();
+      close();
+    };
     return (
-      <AlertDialog
-        isOpen
-        onOpenChange={changeOpen}
-        width={alertWidth}
-        // Titles name windows, sessions, and branches.
-        className="[overflow-wrap:anywhere]"
+      <ConfirmDialog
+        open
+        onClose={close}
         title={confirmation.title}
         description={confirmation.description}
-        actionLabel={confirmation.actionLabel}
-        onAction={() => {
-          confirmation.onConfirm();
-          close();
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'y') {
-            event.preventDefault();
-            confirmation.onConfirm();
-            close();
-          }
-          if (event.key === 'n') {
-            event.preventDefault();
-            close();
-          }
-          event.stopPropagation();
-        }}
+        action={confirmation.actionLabel}
+        onConfirm={confirm}
+        onKeyDown={(event) => confirmKeys(event, confirm, close)}
       />
     );
   }
   if (overlay.mode === 'command')
-    return (
-      <CommandPalette
-        ref={dialogRef}
-        isOpen
-        label={overlay.title}
-        // Fixed height keeps the input still while results change; it shrinks
-        // to the visual viewport, centered in it, and the results scroll.
-        maxHeight={PALETTE_HEIGHT}
-        style={{ height: PALETTE_HEIGHT, insetBlock: '0 calc(100% - var(--btm-viewport-height, 100%))' }}
-        searchSource={source}
-        input={<TopHighlightedInput />}
-        emptySearchText={<NoCommandsFound />}
-        footer={
-          <CommandPaletteFooter>
-            <CommandHints pressHint={pressHint} />
-          </CommandPaletteFooter>
-        }
-        onOpenChange={(open) => {
-          if (!open && useStore.getState().overlay === overlay) setOverlay(null);
-        }}
-        onValueChange={(id) => {
-          const command = commands.find((item) => item.id === id);
-          if (!command) return;
-          const state = useStore.getState();
-          if (id.startsWith(ACTION_ID_PREFIX)) {
-            // Close first: actions may open their own overlay.
-            setOverlay(null);
-            runAction(id.slice(ACTION_ID_PREFIX.length), sessionId, send, (name) =>
-              navigate(`/s/${encodeURIComponent(name)}`),
-            );
-            return;
-          }
-          if (id === 'open-config') {
-            setOverlay(null);
-            state.setSettingsOpen(true);
-            return;
-          }
-          if (id === SWITCH_SERVER.id) {
-            setOverlay(null);
-            switchDesktopServer();
-            return;
-          }
-          if (id === NEW_WINDOW.id) {
-            setOverlay(null);
-            openDesktopWindow();
-            return;
-          }
-          if (id === 'about') {
-            setOverlay({ mode: 'info', title: 'About oodi' });
-            return;
-          }
-          if (id === 'system-info') {
-            setOverlay({ mode: 'info', title: 'About oodi', tab: 'system' });
-            return;
-          }
-          if (id === 'health') {
-            setOverlay({ mode: 'info', title: 'About oodi', tab: 'health' });
-            return;
-          }
-          if (id === 'toggle-latex') {
-            const pane = state.getActivePaneId(sessionId);
-            if (pane) state.toggleLatex(pane);
-            setOverlay(null);
-            return;
-          }
-          const run = () => send({ type: 'run_command', command: id, session_id: sessionId });
-          if (command.confirm) {
-            const label = capitalize(command.label);
-            setOverlay({
-              mode: 'confirm',
-              title: `${label}?`,
-              description: command.confirm,
-              actionLabel: label,
-              onConfirm: run,
-            });
-          } else {
-            run();
-            setOverlay(null);
-          }
-        }}
-        renderItem={(item) => (
-          <HStack gap={2} vAlign="center" className="w-full">
-            <VStack gap={0.5} className="min-w-0 flex-1">
-              <Text className="btm-mono">{item.label}</Text>
-              {item.description && <Text color="secondary">{item.description}</Text>}
-            </VStack>
-            {!!item.editorKeys?.length && (
-              <span className="flex-none">
-                <EditorKeys keys={item.editorKeys} />
-              </span>
-            )}
-          </HStack>
-        )}
-      />
-    );
+    return <CommandPalette overlay={overlay} sessionId={sessionId} send={send} config={config} />;
   if (overlay.mode === 'prompt') {
     const newSession = overlay.action === 'new-session';
     const canSandbox = newSession && !!config?.multipass;
@@ -386,6 +113,7 @@ export function Overlay({ sessionId, send, config }: Props) {
     };
     const setSandbox = (change: Partial<NewSessionSandbox>) =>
       setOverlay({ ...overlay, sandbox: { ...sandbox, ...change } });
+    const ready = !canSandbox || !sandbox.enabled || !!sandbox.mount.trim();
     const submit = () => {
       const name = overlay.value.trim();
       const target = overlay.targetSessionId ?? sessionId;
@@ -402,84 +130,78 @@ export function Overlay({ sessionId, send, config }: Props) {
       else if (name) send({ type: 'rename_session', session_id: target, name });
       close();
     };
-    // Closing refocuses the pane before Enter's default action,
-    // which would then type a newline into it.
-    const keepEnter = (event: KeyboardEvent) => {
-      if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault();
+    const submitOnEnter = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+      // Closing refocuses the pane before Enter's default action,
+      // which would then type a newline into it.
+      event.preventDefault();
+      if (ready) submit();
     };
     return (
-      <Dialog isOpen onOpenChange={changeOpen} purpose="form" {...dialogSize('S')}>
-        <Layout
-          header={<DialogHeader title={PROMPT_TITLES[overlay.action]} onOpenChange={changeOpen} />}
-          content={
-            <LayoutContent padding={4}>
-              <VStack gap={3}>
-                <TextInput
-                  label={overlay.action === 'new-worktree' ? 'Branch' : 'Name'}
-                  value={overlay.value}
-                  hasAutoFocus
-                  onChange={(value) => setOverlay({ ...overlay, value })}
-                  onEnter={submit}
-                  onKeyDown={keepEnter}
-                />
-                {canSandbox && (
-                  <SegmentedControl
-                    label="Runs on"
-                    tip="The sandbox is a shared Ubuntu VM in Multipass that sees only the directory you mount."
-                    value={sandbox.enabled ? 'multipass' : 'local'}
-                    options={[
-                      { value: 'local', label: 'This machine' },
-                      { value: 'multipass', label: 'Sandbox' },
-                    ]}
-                    onChange={(value) =>
-                      setSandbox({
-                        enabled: value === 'multipass',
-                        mount: sandbox.mount || defaultMount(sessionId),
-                      })
-                    }
-                  />
-                )}
-                {canSandbox && sandbox.enabled && (
-                  <>
-                    <TextInput
-                      label="Mount"
-                      description="The sandbox can change files in this directory on the host."
-                      labelTooltip="Choose a project directory. It mounts at the same path, along with the repository's .git directory for a linked worktree. Your home directory and its parents are excluded."
-                      value={sandbox.mount}
-                      onChange={(mount) => setSandbox({ mount })}
-                      onEnter={submit}
-                      onKeyDown={keepEnter}
-                    />
-                    <Selector
-                      label="Shell"
-                      value={sandbox.shell}
-                      options={[
-                        { value: 'bash', label: 'bash' },
-                        { value: 'zsh', label: 'zsh' },
-                        { value: 'fish', label: 'fish' },
-                      ]}
-                      onChange={(shell) => setSandbox({ shell: shell as NewSessionSandbox['shell'] })}
-                      presentation="adaptive"
-                    />
-                  </>
-                )}
-              </VStack>
-            </LayoutContent>
-          }
-          footer={
-            <LayoutFooter hasDivider>
-              <HStack gap={2} hAlign="end">
-                <Button label="Cancel" onClick={close} />
-                <Button
-                  label={newSession ? 'Create' : 'Save'}
-                  variant="primary"
-                  isDisabled={canSandbox && sandbox.enabled && !sandbox.mount.trim()}
-                  onClick={submit}
-                />
-              </HStack>
-            </LayoutFooter>
-          }
-        />
+      <Dialog
+        open
+        onClose={close}
+        closedBy="closerequest"
+        size="S"
+        title={PROMPT_TITLES[overlay.action]}
+        footer={
+          <>
+            <Button onClick={close}>Cancel</Button>
+            <Button variant="primary" disabled={!ready} onClick={submit}>
+              {newSession ? 'Create' : 'Save'}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <TextInput
+            label={overlay.action === 'new-worktree' ? 'Branch' : 'Name'}
+            value={overlay.value}
+            autoFocus
+            onChange={(value) => setOverlay({ ...overlay, value })}
+            onKeyDown={submitOnEnter}
+          />
+          {canSandbox && (
+            <SegmentedControl
+              label="Runs on"
+              tip="The sandbox is a shared Ubuntu VM in Multipass that sees only the directory you mount."
+              value={sandbox.enabled ? 'multipass' : 'local'}
+              options={[
+                { value: 'local', label: 'This machine' },
+                { value: 'multipass', label: 'Sandbox' },
+              ]}
+              onChange={(value) =>
+                setSandbox({
+                  enabled: value === 'multipass',
+                  mount: sandbox.mount || defaultMount(sessionId),
+                })
+              }
+            />
+          )}
+          {canSandbox && sandbox.enabled && (
+            <>
+              <TextInput
+                label="Mount"
+                mono
+                description="The sandbox can change files in this directory on the host."
+                tip="Choose a project directory. It mounts at the same path, along with the repository's .git directory for a linked worktree. Your home directory and its parents are excluded."
+                value={sandbox.mount}
+                onChange={(mount) => setSandbox({ mount })}
+                onKeyDown={submitOnEnter}
+              />
+              <Selector
+                label="Shell"
+                value={sandbox.shell}
+                options={[
+                  { value: 'bash', label: 'bash' },
+                  { value: 'zsh', label: 'zsh' },
+                  { value: 'fish', label: 'fish' },
+                ]}
+                onChange={(shell) => setSandbox({ shell })}
+              />
+            </>
+          )}
+        </div>
       </Dialog>
     );
   }
@@ -495,11 +217,11 @@ export function Overlay({ sessionId, send, config }: Props) {
     return (
       <Dialog
         ref={dialogRef}
-        isOpen
-        onOpenChange={changeOpen}
-        {...dialogSize('M')}
+        open
+        onClose={close}
+        flush
+        title={overlay.title}
         onKeyDown={(event) => {
-          event.stopPropagation();
           const count = overlay.items.length;
           if (!count) return;
           const direction =
@@ -521,52 +243,48 @@ export function Overlay({ sessionId, send, config }: Props) {
             select(pickerIndex, true);
           }
         }}
+        footer={
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
+            <KeyHint keys={['up', 'down']} label="navigate" onPress={pressHint} />
+            {overlay.pickLabel ? (
+              <KeyHint keys={['enter']} label={overlay.pickLabel} onPress={() => select(pickerIndex, true)} />
+            ) : (
+              <>
+                <KeyHint keys={['space']} label="apply" onPress={pressHint} />
+                <KeyHint keys={['enter']} label="confirm" onPress={pressHint} />
+                <Button onClick={close} className="ms-auto">
+                  Done
+                </Button>
+              </>
+            )}
+          </div>
+        }
       >
-        <Layout
-          header={<DialogHeader title={overlay.title} onOpenChange={changeOpen} />}
-          content={
-            <LayoutContent ref={pickerRef} padding={0}>
-              {/* Focus follows the selection there, which already shows it. */}
-              <List density="compact" className={overlay.pickLabel ? '[--focus-outline-style:none]' : undefined}>
-                {overlay.items.map((item, index) => (
-                  <ListItem
-                    key={item.id}
-                    label={item.label}
-                    isSelected={index === pickerIndex}
-                    onFocus={overlay.pickLabel ? () => setPickerIndex(index) : undefined}
-                    endContent={
-                      (applied === null ? item.active : applied === item.id) ? (
-                        <Text color="secondary">Applied</Text>
-                      ) : undefined
-                    }
-                    onClick={() => select(index, !!overlay.pickLabel)}
-                  />
-                ))}
-              </List>
-              {!overlay.items.length && (
-                <Section variant="transparent">
-                  <Text color="secondary">No items available.</Text>
-                </Section>
-              )}
-            </LayoutContent>
-          }
-          footer={
-            <LayoutFooter hasDivider>
-              <HStack gap={4} vAlign="center">
-                <KeyHint keys={['up', 'down']} label="navigate" onPress={pressHint} />
-                {overlay.pickLabel ? (
-                  <KeyHint keys={['enter']} label={overlay.pickLabel} onPress={() => select(pickerIndex, true)} />
-                ) : (
-                  <>
-                    <KeyHint keys={['space']} label="apply" onPress={pressHint} />
-                    <KeyHint keys={['enter']} label="confirm" onPress={pressHint} />
-                    <Button label="Done" onClick={close} className="ms-auto" />
-                  </>
-                )}
-              </HStack>
-            </LayoutFooter>
-          }
-        />
+        <DialogBody ref={pickerRef} className="p-2 pt-0">
+          {overlay.items.length ? (
+            // Focus follows the selection there, which already shows it.
+            <List aria-label={overlay.title} className={overlay.pickLabel ? '[--focus-outline-style:none]' : undefined}>
+              {overlay.items.map((item, index) => (
+                <ListRow
+                  key={item.id}
+                  title={item.label}
+                  selected={index === pickerIndex}
+                  onFocus={overlay.pickLabel ? () => setPickerIndex(index) : undefined}
+                  meta={
+                    (applied === null ? item.active : applied === item.id) ? (
+                      <Text color="secondary">Applied</Text>
+                    ) : undefined
+                  }
+                  onClick={() => select(index, !!overlay.pickLabel)}
+                />
+              ))}
+            </List>
+          ) : (
+            <Text as="p" color="secondary" className="px-2">
+              No items available.
+            </Text>
+          )}
+        </DialogBody>
       </Dialog>
     );
   }

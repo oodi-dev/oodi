@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { dialogSize } from '../lib/dialogSize';
-import { Layout, LayoutContent } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
 import { useStore } from '../state/store';
+import { Banner } from '../ui/Banner';
+import { Button } from '../ui/Button';
+import { CodeBlock } from '../ui/Code';
+import { Dialog } from '../ui/Dialog';
+import { Text } from '../ui/Text';
 
 /** Stays until config.toml loads again; the server keeps the last good config meanwhile. */
 export function ConfigErrorBanner() {
@@ -13,17 +12,16 @@ export function ConfigErrorBanner() {
   return (
     <Banner
       status="error"
-      container="section"
+      edge
       title="Config error: config.toml was rejected"
-      description="oodi keeps using the last valid config, or the defaults, until the file loads."
-      endContent={
-        <Button
-          label="Show error"
-          size="sm"
-          onClick={() => setOverlay({ mode: 'config-error', title: 'Config error' })}
-        />
+      actions={
+        <Button size="sm" onClick={() => setOverlay({ mode: 'config-error', title: 'Config error' })}>
+          Show error
+        </Button>
       }
-    />
+    >
+      oodi keeps using the last valid config, or the defaults, until the file loads.
+    </Banner>
   );
 }
 
@@ -45,32 +43,19 @@ export function ConfigErrorDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (error === null) onClose();
   }, [error, onClose]);
-  const changeOpen = (open: boolean) => {
-    if (!open) onClose();
-  };
   return (
-    <Dialog isOpen onOpenChange={changeOpen} {...dialogSize('M')}>
-      <Layout
-        header={<DialogHeader title="config.toml was rejected" onOpenChange={changeOpen} />}
-        content={
-          <LayoutContent padding={4}>
-            <div className="flex min-w-0 flex-col gap-3">
-              <Text>
-                Resolve the problem below, then save config.toml on the server again. oodi reloads it when it changes.
-              </Text>
-              {path && (
-                <Text type="code" className="select-text break-all">
-                  {path}
-                </Text>
-              )}
-              <Text color="secondary">Original error</Text>
-              <Text type="code" className="whitespace-pre-wrap [overflow-wrap:anywhere] select-text">
-                {error}
-              </Text>
-            </div>
-          </LayoutContent>
-        }
-      />
+    <Dialog open onClose={onClose} title="config.toml was rejected">
+      <div className="flex min-w-0 flex-col gap-3">
+        <Text as="p">
+          Resolve the problem below, then save config.toml on the server again. oodi reloads it when it changes.
+        </Text>
+        {path && (
+          <Text mono className="wrap-anywhere select-text">
+            {path}
+          </Text>
+        )}
+        <CodeBlock title="Original error" code={error ?? ''} wrap />
+      </div>
     </Dialog>
   );
 }

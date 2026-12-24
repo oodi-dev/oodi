@@ -1,41 +1,23 @@
 import { useEffect, useState, type SVGProps } from 'react';
-import { Copy } from 'lucide-react';
-import { Popover } from '@astryxdesign/core/Popover';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
 import type { TailscaleStatus } from '../generated/protocol';
 import { useStore } from '../state/store';
+import { IconButton } from '../ui/Button';
+import { CopyButton } from '../ui/CopyButton';
+import { Popover } from '../ui/Popover';
 import { QrCode } from '../ui/QrCode';
+import { StateDot } from '../ui/StateDot';
+import { Text } from '../ui/Text';
 
-// Tailscale's nine-dot mark. Sized in em: WebKit collapses an unsized SVG flex item to 0x0.
+/** Tailscale's nine-dot mark. */
 function TailscaleGlyph(props: SVGProps<SVGSVGElement>) {
   const lit = new Set([3, 4, 5, 7]);
   return (
-    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" {...props}>
+    <svg viewBox="0 0 24 24" fill="currentColor" {...props}>
       {Array.from({ length: 9 }, (_, i) => (
         <circle key={i} cx={4 + (i % 3) * 8} cy={4 + Math.floor(i / 3) * 8} r={3} fillOpacity={lit.has(i) ? 1 : 0.3} />
       ))}
     </svg>
   );
-}
-
-/** Copies `text`; a function's promise is written as it settles, within the click, as Safari requires. */
-function copyText(text: string | (() => Promise<string>), copied: string, error: string) {
-  const { showToast } = useStore.getState();
-  const failed = () => showToast(error, 'error');
-  // Absent outside secure contexts, e.g. plain HTTP from another machine.
-  if (!navigator.clipboard?.writeText) return failed();
-  const written =
-    typeof text === 'string'
-      ? navigator.clipboard.writeText(text)
-      : typeof ClipboardItem !== 'undefined'
-        ? navigator.clipboard.write([
-            new ClipboardItem({ 'text/plain': text().then((value) => new Blob([value], { type: 'text/plain' })) }),
-          ])
-        : text().then((value) => navigator.clipboard.writeText(value));
-  written.then(() => showToast(copied, 'success'), failed);
 }
 
 /** A code `/pair` exchanges once for this server's sign-in. */
@@ -68,92 +50,65 @@ function PairingQr({ url }: { url: string }) {
       clearTimeout(timer);
     };
   }, []);
-  if (failed) return <Text type="supporting">Could not create a sign-in code.</Text>;
+  if (failed) return <Text variant="supporting">Could not create a sign-in code.</Text>;
   if (!code) return <div className="size-48" />;
-  // Each copy gets its own code: the shown one may have been scanned.
-  const copyLink = () =>
-    copyText(
-      () => issuePairingCode().then(({ code }) => `${url}/pair?code=${code}`),
-      'Sign-in link copied',
-      'Could not copy the sign-in link',
-    );
   return (
-    <VStack gap={1} hAlign="center">
+    <div className="flex flex-col items-center gap-2">
       <QrCode text={`${url}/pair?code=${code}`} />
-      <HStack gap={1} vAlign="center">
-        <Text type="supporting">
+      <div className="flex items-center gap-1">
+        <Text variant="supporting">
           Scan to open oodi on a phone or tablet on your tailnet, or copy the link to another computer. Each code signs
           in once.
         </Text>
-        <IconButton
+        <CopyButton
           label="Copy sign-in link"
-          tooltip="Copy sign-in link"
-          variant="ghost"
           size="sm"
-          icon={<Copy />}
-          onClick={copyLink}
+          // Each copy gets its own code: the shown one may have been scanned.
+          text={() => issuePairingCode().then(({ code }) => `${url}/pair?code=${code}`)}
         />
-      </HStack>
-    </VStack>
+      </div>
+    </div>
   );
 }
 
-// Popover content stays mounted while closed; codes are issued only while open.
-function Details({ status, open }: { status: TailscaleStatus; open: boolean }) {
+// Mounted only while the popover is open, as it issues codes.
+function Details({ status }: { status: TailscaleStatus }) {
   const teamUrl = useStore((s) => s.config?.team_url ?? null);
-  if (status.state === 'starting')
-    return (
-      <Text color="secondary" className="btm-sans">
-        Setting up tailscale serve…
-      </Text>
-    );
+  if (status.state === 'starting') return <Text color="secondary">Setting up tailscale serve…</Text>;
   if (status.state === 'error')
     return (
-      <VStack gap={1} className="btm-sans">
-        <Text>{status.message}</Text>
-        <Text type="supporting">oodi keeps retrying.</Text>
-      </VStack>
+      <div className="flex flex-col gap-1">
+        <Text className="wrap-anywhere">{status.message}</Text>
+        <Text variant="supporting">oodi keeps retrying.</Text>
+      </div>
     );
   return (
-    <VStack gap={2} className="btm-sans">
-      <HStack gap={1} vAlign="center">
-        <Text type="code" className="break-all select-text">
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-1">
+        <Text mono className="wrap-anywhere select-text">
           {status.url}
         </Text>
-        <IconButton
-          label="Copy address"
-          tooltip="Copy address"
-          variant="ghost"
-          size="sm"
-          icon={<Copy />}
-          onClick={() =>
-            copyText(status.url, 'Tailnet address copied', 'Could not copy the tailnet address; select it to copy it')
-          }
-        />
-      </HStack>
+        <CopyButton label="Copy address" size="sm" text={status.url} />
+      </div>
       {teamUrl ? (
         // Pairing codes sign in with the token, which team mode refuses.
-        <Text type="supporting">
-          Members sign in with their passkeys at <span className="select-text break-all">{teamUrl}</span>, not here.
+        <Text variant="supporting">
+          Members sign in with their passkeys at <span className="wrap-anywhere select-text">{teamUrl}</span>, not here.
         </Text>
       ) : (
         <>
           {/* Relayed tabs can't issue pairing codes, which sign in with the token. */}
-          {open && !useStore.getState().config?.relayed && <PairingQr url={status.url} />}
-          <Text type="supporting">Or open the address and sign in with this server's access token.</Text>
+          {!useStore.getState().config?.relayed && <PairingQr url={status.url} />}
+          <Text variant="supporting">Or open the address and sign in with this server's access token.</Text>
         </>
       )}
-    </VStack>
+    </div>
   );
 }
 
-/**
- * The tailnet address of a server started with `--tailscale`: a footer icon of the side nav, whose
- * row sets its size, or the phone dock's `lg` button.
- */
-export function TailscaleButton({ size, tooltips = true }: { size?: 'lg'; tooltips?: boolean }) {
+/** The tailnet address of a server started with `--tailscale`, in the side nav's footer, or `lg` in the phone dock. */
+export function TailscaleButton({ size = 'sm', tooltips = true }: { size?: 'sm' | 'lg'; tooltips?: boolean }) {
   const status = useStore((state) => state.tailscale);
-  const [open, setOpen] = useState(false);
   if (!status) return null;
   const label =
     status.state === 'serving' ? 'Tailnet' : status.state === 'error' ? 'Tailnet: not serving' : 'Tailnet: starting';
@@ -161,30 +116,30 @@ export function TailscaleButton({ size, tooltips = true }: { size?: 'lg'; toolti
     <span className="relative inline-flex">
       <Popover
         label="Tailnet"
-        placement="above"
-        alignment="start"
-        width={360}
-        onOpenChange={setOpen}
-        content={<Details status={status} open={open} />}
+        side="top"
+        align="start"
+        className="w-90"
+        trigger={
+          <IconButton
+            label={label}
+            tooltip={tooltips ? label : false}
+            size={size}
+            icon={
+              <TailscaleGlyph
+                opacity={status.state === 'serving' ? 1 : 0.5}
+                className={size === 'lg' ? 'size-5' : undefined}
+              />
+            }
+          />
+        }
       >
-        <IconButton
-          label={label}
-          tooltip={tooltips ? label : undefined}
-          variant="ghost"
-          size={size}
-          icon={<TailscaleGlyph opacity={status.state === 'serving' ? 1 : 0.5} />}
-        />
+        <Details status={status} />
       </Popover>
-      {/* On the corner, as the About button's update dot, so it doesn't widen the row. */}
+      {/* On the corner, as the About button's update dot, so it doesn't widen the row. The button's name says it. */}
       {status.state === 'error' && (
-        <StatusDot
-          variant="warning"
-          label="Tailnet not serving"
-          // The button's name already says it.
-          aria-hidden
-          data-tailscale-dot
-          className="pointer-events-none absolute end-0.5 top-0.5"
-        />
+        <span data-tailscale-dot className="pointer-events-none absolute end-0.5 top-0.5 flex">
+          <StateDot shape="attention" />
+        </span>
       )}
     </span>
   );

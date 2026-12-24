@@ -30,7 +30,10 @@ function copyByCommand(text: string, button: Element): boolean {
   }
 }
 
-async function copyText(text: string, button: Element): Promise<boolean> {
+type Text = string | (() => Promise<string>);
+
+async function copyText(text: Text, button: Element): Promise<boolean> {
+  if (typeof text !== 'string') return copyLater(text, button);
   // The command only works during the press, so not after waiting for a missing API.
   if (!navigator.clipboard?.writeText) return copyByCommand(text, button);
   try {
@@ -41,12 +44,25 @@ async function copyText(text: string, button: Element): Promise<boolean> {
   }
 }
 
+/** Safari only allows copying within the press, so it gets the text as a promise. */
+async function copyLater(load: () => Promise<string>, button: Element): Promise<boolean> {
+  try {
+    if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined')
+      return await copyText(await load(), button);
+    const text = load().then((value) => new Blob([value], { type: 'text/plain' }));
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const ICONS = { idle: Copy, copied: Check, failed: CircleAlert };
 const MESSAGES = { idle: '', copied: 'Copied', failed: 'Couldn’t copy' };
 
 export interface CopyButtonProps extends Pick<ButtonProps, 'variant' | 'size' | 'className' | 'disabled'> {
-  /** What it copies. */
-  text: string;
+  /** What it copies, or a function that gets it, for a value made on each press. */
+  text: Text;
   /** Names it if several are in view, such as `Copy address`. */
   label?: string;
   /** Shows the label beside the icon. */

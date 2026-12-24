@@ -1,5 +1,6 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import type { ComponentProps } from 'react';
+import { POPUP_GLASS } from '../lib/popupGlass';
 import { cn } from './cn';
 
 const card = cva('min-w-0 rounded-lg border border-border type-body text-primary', {
@@ -20,24 +21,41 @@ type Choice =
     }
   | { onClick?: never; label?: never; selected?: never };
 
-export type CardProps = Omit<ComponentProps<'div'>, 'onClick'> & VariantProps<typeof card> & Choice;
+export type CardProps = Omit<ComponentProps<'div'>, 'onClick'> &
+  VariantProps<typeof card> &
+  Choice & {
+    /** Lets what is below show through, as `popup-opacity` and `popup-blur` say. For the editor's popups. */
+    glass?: boolean;
+  };
 
 /**
  * A bordered panel. It has no padding: add `p-3`, or `px-3` around a divided `List`. Don't clip one with
  * `onClick`, as its focus ring is outside: clip its content instead. Nor put its controls in something with
  * a stacking context of its own (`z-*`, `opacity-*`, a transform), as they would end up below its button.
  */
-export function Card({ elevation, onClick, label, selected = false, className, children, ...props }: CardProps) {
+export function Card({
+  elevation,
+  glass = false,
+  onClick,
+  label,
+  selected = false,
+  className,
+  style: given,
+  children,
+  ...props
+}: CardProps) {
   const look = card({ elevation });
+  const style = glass ? { ...POPUP_GLASS, ...given } : given;
   if (!onClick)
     return (
-      <div className={cn(look, className)} {...props}>
+      <div className={cn(look, className)} style={style} {...props}>
         {children}
       </div>
     );
   return (
     <div
       className={cn(look, 'lift-controls relative isolate hover:veil-hover active:veil-pressed', className)}
+      style={style}
       {...props}
     >
       {children}

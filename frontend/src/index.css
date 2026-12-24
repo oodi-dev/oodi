@@ -24,9 +24,8 @@
   }
 }
 
-/* Keep the keyboard cursor distinct from pointer hover and multi-pick marks. */
-[role="option"][data-highlighted]:has([data-go-to-row]),
-.btm-pick-current {
+/* Go to's keyboard cursor, distinct from pointer hover, as `keyboard-cursor`. */
+[role="option"][data-highlighted]:has([data-go-to-row]) {
   box-shadow: inset 3px 0 var(--color-text-primary);
 
   @media (forced-colors: active) {

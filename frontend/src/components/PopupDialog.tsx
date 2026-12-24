@@ -1,24 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { Dialog } from '@astryxdesign/core/Dialog';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { X } from 'lucide-react';
 import type { PopupSummary } from '../generated/protocol';
 import type { ClientMessage } from '../protocol/messages';
 import { usePaneTerminal } from '../hooks/usePaneTerminal';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
-import { LoadingText } from './LoadingText';
 import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
-import { NARROW_QUERY, TOUCH_QUERY } from '../lib/touch';
-import { dialogSize } from '../lib/dialogSize';
+import { TOUCH_QUERY } from '../lib/touch';
 import { useTerminalOptions } from './TerminalPane';
 import { MobileKeyBar } from './MobileKeyBar';
 import { PaneSearch } from './PaneSearch';
 import { PaneWidget } from './PaneWidget';
 import { useControlReconnect } from '../hooks/useControlReconnect';
+import { IconButton } from '../ui/Button';
+import { Dialog } from '../ui/Dialog';
+import { Divider } from '../ui/Divider';
+import { LoadingText } from '../ui/LoadingText';
+import { Text } from '../ui/Text';
+import { useMediaQuery } from '../ui/useMediaQuery';
 
 interface Props {
   popup: PopupSummary;
@@ -47,11 +46,9 @@ export function PopupDialog(props: Props) {
 }
 
 function OpenPopupDialog({ popup, sessionId, send }: Props) {
-  const narrow = useMediaQuery(NARROW_QUERY);
   const touch = useMediaQuery(TOUCH_QUERY);
   const config = useStore((s) => s.config);
   const termOptions = useTerminalOptions(config);
-  const rootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const visibleRef = useRef(true);
   const { term, connection, connectionError, initialReplayRendered } = usePaneTerminal({
@@ -80,9 +77,8 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
     term?.setTheme(config?.theme ?? STARTUP_THEME);
   }, [config?.theme, term]);
 
-  // Until the replay shows, keys go nowhere rather than to the close button.
-  useEffect(() => rootRef.current?.focus(), []);
-  // Focus the program once shown, and again when a dialog over it closes.
+  // Until the replay shows, the dialog itself has the focus, so keys go nowhere.
+  // Focus the program then, and again when a dialog over it closes.
   const otherModalOpen = useOtherModalOpen();
   // The connection banner, during an upgrade.
   const disconnected = useControlReconnect().blocking;
@@ -100,32 +96,32 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
   const recentWindowsCovered = useStore(recentWindowsCover);
   return (
     <Dialog
-      isOpen={!recentWindowsCovered}
-      onOpenChange={() => {}}
-      purpose="required"
+      open={!recentWindowsCovered}
+      keepMounted
+      onClose={() => {}}
+      closedBy="none"
+      size="XL"
+      flush
       aria-label={popup.title}
-      padding={0}
-      {...dialogSize('XL', { fullscreen: narrow })}
     >
-      <VStack ref={rootRef} tabIndex={-1} className="h-full min-h-0 overflow-hidden outline-none" data-popup={popup.id}>
-        <HStack gap={3} vAlign="center" className="min-w-0 flex-none border-b border-border px-3 py-1.5">
-          <Text size="sm" className="btm-mono min-w-0 flex-1 truncate">
+      <div className="flex min-h-0 flex-1 flex-col" data-popup={popup.id}>
+        <div className="flex min-w-0 flex-none items-center gap-3 px-3 py-1.5">
+          <Text variant="supporting" color="primary" mono lines={1} className="flex-1">
             {popup.title}
           </Text>
           {connection !== 'connected' && (
-            <LoadingText isLoading={!connectionError}>
+            <LoadingText loading={!connectionError}>
               {connectionError ?? CONNECTION_STATE_LABEL[connection]}
             </LoadingText>
           )}
           <IconButton
             label="Close popup"
-            tooltip="Close popup"
             icon={<X />}
-            variant="ghost"
             size="sm"
             onClick={() => send({ type: 'close_popup', id: popup.id })}
           />
-        </HStack>
+        </div>
+        <Divider />
         <div className="relative min-h-0 flex-1" style={{ background }}>
           <div
             ref={containerRef}
@@ -146,7 +142,7 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
         </div>
         {/* The dialog is modal, so the app's key bar can't be reached under it. */}
         {touch && <MobileKeyBar sessionId={sessionId} send={send} />}
-      </VStack>
+      </div>
     </Dialog>
   );
 }

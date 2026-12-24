@@ -316,6 +316,16 @@
   }
 }
 
+/* The keyboard's place in a list while the focus is in a text field: an edge that a
+   hovered or marked row doesn't have. */
+@utility keyboard-cursor {
+  box-shadow: inset 3px 0 var(--color-text-primary);
+  @media (forced-colors: active) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 /* A row without room for its controls beside its text. */
 @custom-variant narrow-row {
   @container (width < 42rem) {

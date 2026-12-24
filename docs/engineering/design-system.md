@@ -153,6 +153,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Spinner` | Loading, fetching, and submitting |
 | `Badge`, `BadgeLink` | What the user should notice or act on, category tags, and counts. `BadgeLink` opens what it names, such as a row's epic |
 | `KeyCap` | A key or chord, such as `esc` or `C-p` |
+| `KeyHint` | One or more key caps with a label. With `onPress`, each key also takes taps without moving focus |
 | `List`, `ListRow` | Rows that open, have controls, or only show something |
 | `StateDot` | The state of a task, epic, or agent, or a notification's level |
 | `HueIcon` | An icon in a category color, as of a role or a form's section |
@@ -177,6 +178,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Banner` | A message in the page about what is around it |
 | `Divider` | A line between the parts of a page. Rows have `List divided` |
 | `Card` | A box around things that belong together. With `onClick`, one of several to open or select |
+| `CenteredPage` | A page of its own with one thing in its middle, such as signing in |
 | `Link` | A link in or beside text |
 | `Token` | A short fact in a toolbar or beside a name: a mode, a scope, a branch, a state with its dot |
 | `Table` and its parts | Rows with the same columns |
@@ -234,7 +236,8 @@ stays beside the text when `wrap` gives `actions` a line of their own, which it
 does in a row narrower than 42rem or a window narrower than 768px. Content that
 adapts to that takes the `narrow-row:` variant. `selected` sets `aria-current`,
 the fill, and `on-selected`. `actionLabel` names the button when its contents would give it a longer name.
-Other props, such as `data-*`, go to the `li`.
+Other props, such as `data-*`, go to the `li`. `cursor` adds an edge that marks the
+keyboard's place while the focus stays in a text field, as in `oodi pick`.
 
 **Dialogs.** Sizes are those of `lib/dialogSize.ts`. L and XL fill the screen
 below 768px, and `fullscreen` changes that. `closedBy` says how the user can ask
@@ -247,7 +250,9 @@ children that scroll themselves, `keepMounted` for a form that outlives closing.
 Use `fullscreen="always"` for a compact layout that includes short landscape
 windows. `clearBackdrop` leaves the page visible for live previews. Use
 `onCloseButton` when Close exits directly while Escape and Back go up a level.
-`ConfirmDialog` focuses Cancel.
+`ConfirmDialog` focuses Cancel, again if its `title` changes while it is open.
+Pass `confirmKeys` (`lib/confirmKeys.ts`) as `onKeyDown` for `y` and `n`, and
+`hints` to show such keys where there is room.
 
 `DialogBody` and `DialogFooter` are the scrolling part and the buttons, which
 `Dialog` uses itself. With `flush`, a form that has its own buttons renders both,
@@ -283,6 +288,7 @@ several controls that name themselves. On touchscreens, fields are 44px high.
 control: `label`, `tip`, `description`, `error`, `disabledReason`. A
 `SegmentedControl`'s options can't have descriptions, so explain them in its
 `tip`, and take a `Selector` for longer labels. Disabled ones keep the focus.
+A `Checkbox` with `end`, such as an agent's state, is a row that is pressed anywhere.
 
 A `Switch` takes `checked`, `onChange`, and `tip` like a `Checkbox`. Use it for an
 immediate change such as including a document. While `loading` or `disabled` it
@@ -348,7 +354,11 @@ for counts. A `Token` is a square label for a fact. Its colors are categories, a
 in a forge's states, and amber (`yellow`) is still only for what needs the user.
 It can be a link (`to`, `href`) or have `onRemove`, not both.
 
-**Cards** with `onClick` take a `label`, and `selected` sets `aria-current`.
+**Cards** over a terminal take an `elevation`, and `glass` follows `popup-opacity`
+and `popup-blur`. A `CopyButton`'s `text` can be a function for a value made on each
+press, such as a one-time link.
+
+Cards with `onClick` take a `label`, and `selected` sets `aria-current`.
 Their button lies over the content, and `lift-controls` puts the controls inside
 above it, so a press on one is only that control's. Three things follow:
 

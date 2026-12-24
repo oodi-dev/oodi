@@ -1,16 +1,15 @@
+import { Check } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Card } from '@astryxdesign/core/Card';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
 import type { WidgetRequest } from '../generated/protocol';
 import { isCancelKey, usePaneWidget, type PaneWidgetProps } from '../hooks/usePaneWidget';
-import { KeyHint } from './KeyHint';
 import { usePressHint } from '../hooks/usePressHint';
 import { filterPick, pickHaystack, pickLabel } from '../lib/pickFilter';
-import { plainTextInput } from '../lib/touch';
 import { stepIndex } from '../lib/utils';
+import { Card } from '../ui/Card';
+import { TextInput } from '../ui/Field';
+import { KeyHint } from '../ui/KeyHint';
+import { List, ListRow } from '../ui/ListRow';
+import { Text } from '../ui/Text';
 
 /** Rows drawn; the count and a final row say when there are more. */
 const MAX_ROWS = 200;
@@ -28,7 +27,7 @@ export function PanePicker(props: PaneWidgetProps) {
   const [marked, setMarked] = useState<ReadonlySet<number>>(new Set());
   const multi = request?.multi ?? false;
   const pressHint = usePressHint(cardRef);
-  const scrollRef = useRef<HTMLElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useLayoutEffect(() => {
@@ -78,67 +77,67 @@ export function PanePicker(props: PaneWidgetProps) {
   };
 
   return (
-    <Card {...cardProps} maxWidth="72ch">
-      <HStack gap={1} vAlign="center" className="shrink-0">
+    <Card {...cardProps}>
+      <div className="flex shrink-0 items-center gap-2">
         <TextInput
-          ref={(input) => {
-            plainTextInput(input);
-            inputRef.current = input;
-          }}
+          ref={inputRef}
           label={request?.prompt ?? 'Filter'}
-          isLabelHidden
+          hideLabel
           size="sm"
+          mono
           placeholder={request?.prompt ?? 'Filter'}
+          autoCapitalize="off"
           autoComplete="off"
+          autoCorrect="off"
           value={query}
           onChange={(value) => {
             setEdited(value);
             setSelected(0);
           }}
           onKeyDown={onKeyDown}
-          containerClassName="min-w-0 flex-1"
+          className="flex-1"
         />
-        <Text size="sm" color="secondary" textWrap="nowrap" className="tabular-nums">
+        <Text variant="supporting" tabular className="whitespace-nowrap">
           {marked.size > 0 && `${marked.size} marked · `}
           {total}/{items?.length ?? 0}
         </Text>
-      </HStack>
-      <VStack
+      </div>
+      <div
         ref={scrollRef}
-        className="max-h-80 min-h-0 flex-1 overflow-y-auto"
+        className="relative -mx-1 max-h-80 min-h-0 flex-1 overflow-y-auto"
         onMouseDown={(e) => e.preventDefault()}
       >
         {failed ? (
-          <Text size="sm" color="secondary">
+          <Text as="p" variant="supporting" className="px-1">
             Couldn't load this list. Esc cancels.
           </Text>
         ) : (
-          <List density="compact">
+          <List aria-label={request?.prompt ?? 'Choices'}>
             {indices.map((index, row) => (
-              <ListItem
+              <ListRow
                 key={index}
-                startContent={
+                media={
                   multi && (
-                    <Text type="code" className={marked.has(index) ? '' : 'invisible'}>
-                      ✓
-                    </Text>
+                    <span className="flex size-4">
+                      {marked.has(index) && <Check role="img" aria-label="Marked" className="size-full" />}
+                    </span>
                   )
                 }
-                label={
+                title={
                   // The label stays whole; the description gives way.
-                  <HStack gap={3} hAlign="between" vAlign="center" className="min-w-0">
-                    <Text type="code" maxLines={1} className="max-w-full shrink-0">
+                  <span className="flex min-w-0 items-center justify-between gap-3">
+                    <Text variant="code" lines={1} className="max-w-full shrink-0">
                       {pickLabel(items![index].label)}
                     </Text>
                     {items![index].description && (
-                      <Text type="code" size="sm" color="secondary" maxLines={1} className="min-w-0">
+                      <Text variant="supporting" mono lines={1}>
                         {items![index].description}
                       </Text>
                     )}
-                  </HStack>
+                  </span>
                 }
-                className={row === selected ? 'btm-pick-current' : undefined}
-                isSelected={row === selected}
+                selected={row === selected}
+                cursor={row === selected}
                 onClick={() => {
                   if (!multi) return answer({ type: 'pick', indices: [index] });
                   setSelected(row);
@@ -149,16 +148,16 @@ export function PanePicker(props: PaneWidgetProps) {
           </List>
         )}
         {total > indices.length && (
-          <Text size="sm" color="secondary">
+          <Text as="p" variant="supporting" className="px-2">
             {total - indices.length} more; type to narrow
           </Text>
         )}
-      </VStack>
+      </div>
       {multi && (
-        <HStack gap={4} className="shrink-0">
+        <div className="flex shrink-0 gap-4">
           <KeyHint keys={['tab']} label="mark" onPress={pressHint} />
           <KeyHint keys={['enter']} label="choose" onPress={pressHint} />
-        </HStack>
+        </div>
       )}
     </Card>
   );

@@ -1,4 +1,5 @@
 /** Key names in hints and binds: `ctrl+p`, tmux's `C-p`, `esc`, `G`. */
+import type { KeyModifiers } from '../lib/paneTerminal';
 import { IS_MAC } from '../lib/nvimKeys';
 
 /** `KeyboardEvent.key` values with the names hints use. */
@@ -69,3 +70,27 @@ export const keyText = (keys: string, isApple = IS_MAC) =>
   keyCaps(keys, isApple)
     .map(({ name }) => name)
     .join('+');
+
+// Hint key names as KeyboardEvent.key values.
+const KEY_VALUES: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(KEY_NAMES).map(([value, name]) => [name, value])),
+  esc: 'Escape',
+  escape: 'Escape',
+  enter: 'Enter',
+  tab: 'Tab',
+  backspace: 'Backspace',
+};
+
+/** The key and modifiers a hint key such as `ctrl+d`, `G`, or `esc` stands for. */
+export function hintKey(keys: string): { key: string; modifiers: KeyModifiers } {
+  const { modifiers, key } = parseKeys(keys);
+  const value = KEY_VALUES[key.toLowerCase()] ?? key;
+  return {
+    key: value,
+    modifiers: {
+      ctrlKey: modifiers.includes('ctrl'),
+      altKey: modifiers.includes('alt'),
+      shiftKey: modifiers.includes('shift') || (value.length === 1 && value !== value.toLowerCase()),
+    },
+  };
+}
