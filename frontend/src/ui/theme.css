@@ -334,6 +334,15 @@
   max-width: min(100%, max(80%, --spacing(70)));
 }
 
+/* The chat has to fit wrapped choices beside the draft in short splits. */
+@custom-variant compact-request {
+  @container (width < 280px) or (height < 420px) {
+    [data-chat-requests] & {
+      @slot;
+    }
+  }
+}
+
 /* A row without room for its controls beside its text. */
 @custom-variant narrow-row {
   @container (width < 42rem) {

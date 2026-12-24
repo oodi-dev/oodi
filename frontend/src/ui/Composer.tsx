@@ -19,6 +19,7 @@ import { isComposing } from './keys';
 import { addLayer, hasEscape, POPUP } from './layers';
 import { ListRow } from './ListRow';
 import { safeEdges } from './popup';
+import { Text } from './Text';
 import { surface } from './surface';
 
 /** What a suggestion puts in the text, after its source's character, and what the list shows. */
@@ -525,3 +526,20 @@ const GAP = 4;
 const MAX_HEIGHT = 240;
 const MIN_WIDTH = 180;
 const MAX_WIDTH = 384;
+
+/** Keep the live region mounted between hints. Clear the message after the fade. */
+export function ComposerStatus({ message, error, shown }: { message?: string; error?: boolean; shown: boolean }) {
+  return (
+    <Text
+      as="div"
+      variant="supporting"
+      color={error ? 'error' : 'secondary'}
+      role="status"
+      className={cn('px-2 transition-opacity duration-fast', message && 'pt-1', !shown && 'opacity-0')}
+      data-chat-hint={message ? '' : undefined}
+      data-chat-status
+    >
+      {message}
+    </Text>
+  );
+}

@@ -3,7 +3,7 @@
 ## UI and theme
 
 oodi's own [design system](design-system.md) in `src/ui/` draws the app. Only
-the chat and the phone's dock and pane map still use Astryx, which it replaces.
+the phone's dock and pane map still use Astryx, which it replaces.
 `frontend/AGENTS.md` says which to use. `OodiTheme.tsx` derives the tokens
 for both from the resolved terminal palette and font family, including settings
 previews. Semantic colors, contrast, and scales belong in `ui/tokens.ts`, such as
@@ -110,10 +110,9 @@ spinner only where it hides the list. Until the process viewer's first snapshot,
 its list says "Loading processes" and the header has no count. That spinner sits
 below the list's scroll area: inside it, WebKit stopped taking taps in the viewer
 later on (`mobile-browser-test.ts`).
-Other loading indicators use `Spinner` with a `label`. In the chat, Astryx's
-theme motion doesn't stop its spinner's rotor, so with `animations = false`
-`OodiTheme` sets `data-no-animations` on the root and `index.css` removes the
-rotor's animation (also in `Button`'s `isLoading`).
+Other loading indicators use `Spinner` with a `label`.
+`animate-turn` and `animate-attention` respect `data-no-animations` on
+the root. `OodiTheme` sets it when animations are off.
 A `Spinner` is only for loading, fetching, and submitting. The Health tab has
 one for all its checks, whose rows say "Checking…".
 
@@ -170,7 +169,7 @@ Merging. A task's steps take the same shapes, as the `status` of their `Step`:
 filled under way, a ring when done, dashed when still to come.
 Amber is only for what needs the user (Needs you, a blocked agent, the Needs
 you count), and errors stay red. `StateDot` draws the shape alone when text
-beside it names the state, else its `label` does. In the chat and the phone's
+beside it names the state, else its `label` does. In the phone's
 dock and map, each is still Astryx's `StatusDot` with `variant="neutral"` and an
 `icon` that cuts its plate into the shape with the dot's ink, the surface color
 (`shapeDot` in `lib/stateShapes.tsx`). `tokens.test.ts` checks the gray against it. The nav's Recent rows show no dot (no colored dots

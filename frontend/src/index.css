@@ -24,6 +24,39 @@
   }
 }
 
+[data-chat-start-failure] {
+  max-height: min(30cqh, max(3.5rem, 100cqh - 256px));
+}
+[data-chat-steps] {
+  max-height: min(10rem, 20cqh);
+}
+@container (width < 17rem) {
+  [data-chat-header] {
+    padding-inline: 4px;
+  }
+  [data-chat-info] > svg {
+    display: none;
+  }
+  [data-chat-actions] {
+    gap: 0;
+  }
+}
+@media (pointer: coarse) {
+  @container (width < 22rem) {
+    [data-chat-info] > svg {
+      display: none;
+    }
+    [data-chat-actions] {
+      gap: 0;
+    }
+  }
+  @container (height >= 420px) {
+    [data-chat-dock] [data-chat-requests] {
+      max-height: min(26rem, max(15.5rem, 45cqh));
+    }
+  }
+}
+
 [data-chat-settings-toggle],
 [data-chat-preview],
 [data-chat-now] svg {
@@ -41,6 +74,10 @@
   }
   [data-chat-info] {
     display: contents;
+  }
+  [data-chat-state] {
+    flex: 1;
+    overflow: hidden;
   }
   [data-chat-settings-toggle] {
     display: flex;
@@ -117,20 +154,6 @@
 [data-chat-requests] {
   max-height: min(26rem, max(13rem, 45cqh));
 }
-[data-chat-request] > * {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-[data-chat-choices] button {
-  max-width: 100%;
-  height: auto;
-  padding-block: 3px;
-  min-height: 28px;
-}
-[data-chat-choices] button span {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 [data-chat-requests] + [data-chat-composer-row] {
   flex-shrink: 0;
   max-height: max(44px, 100cqh - 138px);
@@ -165,12 +188,8 @@
   [data-chat-requests] > :first-child {
     gap: 0;
   }
-  [data-chat-request] > * {
+  [data-chat-requests] [data-request-card] {
     padding: 4px;
-  }
-  [data-chat-choices] button {
-    padding-inline: 5px;
-    font-size: 12px;
   }
 }
 @container (height < 420px) {
@@ -186,25 +205,22 @@
   [data-chat-requests] {
     max-height: none;
   }
-  [data-chat-request-text] [data-chat-question-header] {
+  [data-chat-requests] [data-request-text] [data-question-header] {
     order: 1;
   }
-  [data-chat-request-text] {
-    max-height: clamp(18px, 100cqh - 272px, 112px);
+  [data-chat-requests] [data-request-text] {
+    max-height: clamp(1lh, 100cqh - 284px, 112px);
   }
-  [data-chat-row="question"] [data-chat-request-text] {
-    min-height: 18px;
+  [data-chat-row="question"] [data-request-text] {
+    min-height: 1lh;
   }
-  [data-chat-permission-actions] {
+  [data-chat-requests] [data-permission-actions] {
     flex-flow: row wrap;
     align-items: center;
   }
-  [data-chat-permission-actions] > :first-child:not([data-chat-choices]) {
+  [data-chat-requests] [data-permission-actions] > [data-field] {
     flex: 1 1 8rem;
     min-width: 0;
-  }
-  [data-chat-permission-actions] > [data-chat-choices] {
-    max-width: 100%;
   }
 }
 @media (pointer: fine) {
@@ -219,6 +235,15 @@
     }
   }
 }
+@container (height < 420px) and (width >= 360px) {
+  [data-chat-requests] [data-short-choices] {
+    display: grid;
+    grid-template-columns: fit-content(40%) minmax(0, 1fr);
+    align-items: center;
+    gap: 4px;
+    min-height: 0;
+  }
+}
 @container (height < 420px) and (width < 224px) {
   [data-composer-body] {
     grid-template-columns: minmax(0, 1fr);
@@ -226,15 +251,6 @@
   [data-chat-requests] + [data-chat-composer-row] {
     max-height: max(64px, 100cqh - 138px);
   }
-}
-/* Keep one filename beside up to four previews. */
-[data-chat-images] .astryx-thumbnail {
-  min-width: 28px;
-  flex-shrink: 1;
-}
-[data-chat-images] .astryx-thumbnail[data-current] {
-  outline: 2px solid var(--color-text-primary);
-  outline-offset: -2px;
 }
 @container (width < 224px) {
   [data-composer-attachments] {
@@ -249,30 +265,30 @@
   [data-chat-has-requests] [data-composer-attachments] {
     padding: 2px 5px;
   }
-  [data-chat-has-requests] .astryx-thumbnail {
+  [data-chat-has-requests] [data-chat-images] > [data-thumbnail] {
     width: 28px;
   }
   [data-chat-requests] + [data-chat-composer-row] {
     max-height: max(76px, 100cqh - 138px);
   }
   [data-chat-requests] {
-    margin-bottom: 2px;
+    margin-bottom: 0;
   }
-  [data-chat-request] > * {
+  [data-chat-requests] [data-request-card] {
     gap: 2px;
     padding-block: 0;
   }
-  [data-chat-permission-actions] {
+  [data-chat-requests] [data-permission-actions] {
     gap: 2px;
   }
 }
 @container (height < 310px) and (width >= 440px) {
-  [data-chat-request-text] {
+  [data-chat-requests] [data-request-text] {
     max-height: 44px;
   }
 }
 @container (height < 200px) {
-  [data-chat-request-text], [data-chat-kind] {
+  [data-chat-requests] [data-request-text], [data-chat-kind] {
     display: none;
   }
   [data-chat-preview] {
@@ -772,13 +788,8 @@ dialog::backdrop {
   }
 }
 
-/* animations = false: spinners stay, without turning. */
-:root[data-no-animations] [role='progressbar'] > span[aria-hidden='true'] {
-  animation: none !important;
-}
-
 /* One spinner per view: a header's connection state drops its own while the body below shows one. */
-[data-loading-header]:has(~ * :is(.astryx-spinner, [data-spinner]):not(.hidden *)) :is(.astryx-spinner, [data-spinner]) {
+[data-loading-header]:has(~ * [data-spinner]:not(.hidden *)) [data-spinner] {
   display: none;
 }
 

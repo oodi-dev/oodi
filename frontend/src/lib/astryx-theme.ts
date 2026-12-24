@@ -22,7 +22,6 @@ export function createAstryxTheme(
     tokens: {
       ...(tokens as Partial<Record<TokenName, TokenValue>>),
       // The neutral theme fixes it at 28px.
-      '--radius-chat': 'var(--radius-container)',
     },
     components: {
       kbd: { base: { fontFamily: 'var(--font-family-code)' } },

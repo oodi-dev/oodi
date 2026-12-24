@@ -1,0 +1,229 @@
+import { useState } from 'react';
+import type { Answer, PermissionOption, Question } from '../generated/protocol';
+import { BaseButton, Button } from './Button';
+import { Card } from './Card';
+import { TextInput } from './Field';
+import { isComposing } from './keys';
+import { Text } from './Text';
+
+type Permission = { kind: 'permission'; title: string; detail: string | null; options: PermissionOption[] };
+type Questions = { kind: 'question'; questions: Question[] };
+
+interface RequestCardProps {
+  request: Permission | Questions;
+  disabled?: boolean;
+  /** Only agents that accept a reason for denial. */
+  canExplainDenial?: boolean;
+  onAnswer: (answer: Answer) => void;
+}
+
+export function requestDetails(row: Permission | Questions) {
+  if (row.kind === 'permission') return [row.title, row.detail].filter(Boolean).join('\n\n');
+  return row.questions
+    .map(({ header, question, options }) => {
+      const choices = options.map(({ label, description }) => (description ? `${label} · ${description}` : label));
+      return [header, question, ...choices].filter(Boolean).join('\n');
+    })
+    .join('\n\n');
+}
+
+/** Keep mounted and key by the occurrence of the request to preserve unfinished answers. */
+export function RequestCard({ request, ...props }: RequestCardProps) {
+  return (
+    <Card
+      data-request-card
+      className="flex min-h-0 max-w-full flex-col gap-1 overflow-y-auto overscroll-contain wrap-anywhere p-2"
+    >
+      {request.kind === 'permission' ? (
+        <PermissionForm {...props} request={request} />
+      ) : (
+        <QuestionForm {...props} request={request} />
+      )}
+    </Card>
+  );
+}
+
+const action = 'compact-request:pointer-fine:min-h-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11';
+const choice =
+  action + ' whitespace-normal py-0.5 focus-ring-inset compact-request:px-1 compact-request:type-supporting';
+
+function PermissionForm({
+  request: row,
+  disabled,
+  canExplainDenial,
+  onAnswer,
+}: RequestCardProps & { request: Permission }) {
+  const [reason, setReason] = useState('');
+  return (
+    <>
+      <div data-request-text className="flex flex-col gap-1 overflow-y-auto overscroll-contain whitespace-pre-wrap">
+        <Text weight="semibold" className="shrink-0">
+          {row.title}
+        </Text>
+        {row.detail && (
+          <Text variant="supporting" className="whitespace-pre-wrap">
+            {row.detail}
+          </Text>
+        )}
+      </div>
+      <div data-permission-actions className="flex flex-col gap-1 shrink-0">
+        {canExplainDenial && row.options.some((option) => option.id === 'deny') && (
+          <TextInput
+            label="Reason for denying (optional)"
+            hideLabel
+            placeholder="Optional reason"
+            size="sm"
+            value={reason}
+            onChange={setReason}
+            disabled={disabled}
+          />
+        )}
+        <div className="flex flex-wrap items-center gap-1 max-w-full">
+          {row.options.map((option, i) => (
+            <BaseButton
+              className={choice}
+              key={option.id}
+              size="sm"
+              variant={i === 0 ? 'primary' : 'secondary'}
+              disabled={disabled}
+              onClick={() =>
+                onAnswer({
+                  option_id: option.id,
+                  text: option.id === 'deny' ? reason.trim() || null : null,
+                  answers: {},
+                })
+              }
+            >
+              {option.label}
+            </BaseButton>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & { request: Questions }) {
+  const [picked, setPicked] = useState<Record<string, string[]>>({});
+  const [custom, setCustom] = useState<Record<string, string>>({});
+  const single = row.questions.length === 1 ? row.questions[0] : null;
+  const answered = (id: string) => !!custom[id]?.trim() || !!picked[id]?.length;
+  const submit = (choice?: string) => {
+    const answers = Object.fromEntries(
+      row.questions.map(({ id, multi_select }) => [
+        id,
+        choice ?? (custom[id]?.trim() || (multi_select ? '' : (picked[id]?.[0] ?? ''))),
+      ]),
+    );
+    const selections = Object.fromEntries(
+      row.questions.filter((q) => q.multi_select).map(({ id }) => [id, picked[id] ?? []]),
+    );
+    onAnswer({ option_id: null, text: null, answers, selections });
+  };
+  const actions = (
+    <div className="flex flex-wrap gap-1 shrink-0">
+      {(!single || single.multi_select || !!custom[single.id]) && (
+        <Button
+          size="sm"
+          className={action}
+          variant="primary"
+          disabled={disabled || row.questions.some((q) => !answered(q.id))}
+          onClick={() => submit()}
+        >
+          Answer
+        </Button>
+      )}
+      <Button
+        size="sm"
+        className={action}
+        variant="secondary"
+        disabled={disabled}
+        onClick={() => onAnswer({ option_id: null, text: null, answers: {} })}
+      >
+        Skip
+      </Button>
+    </div>
+  );
+  return (
+    <>
+      <div className={single ? 'contents' : 'flex flex-col gap-2 min-h-0 overflow-y-auto overscroll-contain'}>
+        {row.questions.map((question) => (
+          <div key={question.id} className={single ? 'contents' : 'flex flex-col gap-1 shrink-0'}>
+            <div
+              data-request-text={single ? '' : undefined}
+              className="flex flex-col overflow-y-auto overscroll-contain whitespace-pre-wrap"
+            >
+              {question.header && (
+                <Text variant="supporting" data-question-header>
+                  {question.header}
+                </Text>
+              )}
+              <Text weight="semibold">{question.question}</Text>
+            </div>
+            <div
+              className="contents"
+              data-short-choices={
+                single && question.options.length > 0 && question.options.length <= 2 ? '' : undefined
+              }
+            >
+              <div className="flex flex-wrap items-center gap-1 overflow-y-auto overscroll-contain">
+                {question.options.map((option) => (
+                  <BaseButton
+                    className={choice}
+                    aria-pressed={
+                      !single || question.multi_select ? !!picked[question.id]?.includes(option.label) : undefined
+                    }
+                    key={option.label}
+                    size="sm"
+                    tooltip={option.description ?? undefined}
+                    variant={picked[question.id]?.includes(option.label) ? 'primary' : 'secondary'}
+                    disabled={disabled}
+                    onClick={() => {
+                      if (single && !question.multi_select) {
+                        submit(option.label);
+                      } else {
+                        const prior = picked[question.id] ?? [];
+                        const next =
+                          question.multi_select && prior.includes(option.label)
+                            ? prior.filter((value) => value !== option.label)
+                            : [...(question.multi_select ? prior : []), option.label];
+                        setPicked({ ...picked, [question.id]: next });
+                        if (!question.multi_select) setCustom({ ...custom, [question.id]: '' });
+                      }
+                    }}
+                  >
+                    {option.label}
+                  </BaseButton>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1 shrink-0">
+                <div className="min-w-0 flex-auto basis-20">
+                  <TextInput
+                    label={question.options.length ? 'Other answer' : 'Your answer'}
+                    hideLabel
+                    placeholder={question.options.length ? 'Other…' : 'Your answer…'}
+                    size="sm"
+                    disabled={disabled}
+                    value={custom[question.id] ?? ''}
+                    onChange={(value) => {
+                      setCustom({ ...custom, [question.id]: value });
+                      if (!question.multi_select && value) setPicked({ ...picked, [question.id]: [] });
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && !isComposing(event.nativeEvent) && single && answered(question.id)) {
+                        event.preventDefault();
+                        submit();
+                      }
+                    }}
+                  />
+                </div>
+                {single && actions}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      {!single && actions}
+    </>
+  );
+}

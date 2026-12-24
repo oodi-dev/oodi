@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { HStack } from '@astryxdesign/core/Layout';
-import { Thumbnail } from '@astryxdesign/core/Thumbnail';
 import { ArrowUp, Mic, Square, Zap } from 'lucide-react';
 import type { ChatImage, Delivery } from '../generated/protocol';
 import { useDictation } from '../hooks/useDictation';
@@ -11,7 +9,8 @@ import { IS_MAC } from '../lib/nvimKeys';
 import { TOUCH_QUERY } from '../lib/touch';
 import { useStore } from '../state/store';
 import { Button, IconButton } from '../ui/Button';
-import { Composer, insertDictated, insertText, type SuggestionSource } from '../ui/Composer';
+import { Composer, ComposerStatus, insertDictated, insertText, type SuggestionSource } from '../ui/Composer';
+import { Thumbnail } from '../ui/Thumbnail';
 import { KeyCap } from '../ui/KeyCap';
 import { isComposing } from '../ui/keys';
 import { Text } from '../ui/Text';
@@ -36,18 +35,17 @@ function DraftImages({ images, onRemove }: { images: Attached[]; onRemove: (inde
   const [index, setIndex] = useState(0);
   const current = Math.min(index, images.length - 1);
   return (
-    <HStack
+    <div
       data-chat-images
-      gap={1}
-      vAlign="center"
-      className="w-full overflow-x-auto [contain:inline-size] [scrollbar-width:none]"
+      className="flex w-full items-center gap-1 overflow-x-auto [contain:inline-size] [scrollbar-width:none]"
     >
       {images.map((image, i) => (
         <Thumbnail
           key={i}
           src={image.url}
-          alt={image.name}
-          data-current={images.length > 1 && i === current ? '' : undefined}
+          name={image.name}
+          className="min-w-7 shrink pointer-coarse:min-w-11"
+          selected={images.length > 1 && i === current}
           onPointerEnter={() => setIndex(i)}
           onFocus={() => setIndex(i)}
           onRemove={() => onRemove(i)}
@@ -55,11 +53,11 @@ function DraftImages({ images, onRemove }: { images: Attached[]; onRemove: (inde
       ))}
       <Text
         key={`name-${current}-${images[current].name}`}
-        className="min-w-0 flex-[1_0_25px] overflow-x-auto whitespace-nowrap [scrollbar-width:thin]"
+        className="min-w-0 grow shrink-0 basis-6 overflow-x-auto whitespace-nowrap [scrollbar-width:thin]"
       >
         {images[current].name}
       </Text>
-    </HStack>
+    </div>
   );
 }
 
@@ -205,19 +203,7 @@ function useCloseKeys({
     onKeyDownCapture,
     disarm: () => !closing.current && disarm(),
     // Always there, so screen readers announce what appears in it.
-    hint: (
-      <Text
-        as="div"
-        variant="supporting"
-        color={hint?.error ? 'error' : 'secondary'}
-        role="status"
-        className={`px-2 transition-opacity duration-fast ${hint ? 'pt-1' : ''} ${shown ? 'opacity-100' : 'opacity-0'}`}
-        data-chat-hint={hint ? '' : undefined}
-        data-chat-status
-      >
-        {hint?.text ?? ''}
-      </Text>
-    ),
+    hint: <ComposerStatus message={hint?.text} error={hint?.error} shown={shown} />,
   };
 }
 
@@ -452,14 +438,14 @@ export function ChatComposer({
         note={
           dictation.listening && (
             // Its last lines.
-            <div
+            <Text
+              as="div"
+              variant="supporting"
               data-chat-interim
-              className="flex max-h-[2lh] flex-col justify-end overflow-hidden px-1 type-supporting"
+              className="flex max-h-[2lh] flex-col justify-end overflow-hidden px-1"
             >
-              <Text variant="supporting" className="wrap-anywhere">
-                {dictation.interim || 'Listening…'}
-              </Text>
-            </div>
+              <span className="wrap-anywhere">{dictation.interim || 'Listening…'}</span>
+            </Text>
           )
         }
         actions={

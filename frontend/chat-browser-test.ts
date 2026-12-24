@@ -410,6 +410,33 @@ async function checkChatEviction(source: Page, pane: string) {
   await page.close();
 }
 
+const pasteImages = (input: Locator, files: string[]) =>
+  input.evaluate(async (el, names) => {
+    const clipboardData = new DataTransfer();
+    const canvas = new OffscreenCanvas(1, 1);
+    canvas.getContext('2d');
+    const png = await canvas.convertToBlob();
+    for (const name of names) clipboardData.items.add(new File([png], name, { type: 'image/png' }));
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  }, files);
+
+// Check the full tap target before a press can scroll the control into view.
+async function checkTapTargets(controls: Locator) {
+  const missed = await controls.evaluateAll((buttons) =>
+    buttons.filter((button) => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      // WebKit's overlay scrollbar intercepts the right edge. Measure the buttons
+      // there. For a thumbnail the target extends beyond the visible button.
+      const thumbnail = button.closest('[data-thumbnail]');
+      if (!thumbnail && (width < 44 || height < 44)) return true;
+      return (thumbnail ? [-21, 21] : [0]).some((dx) => [-21, 21].some((dy) =>
+        !button.contains(document.elementFromPoint(x + width / 2 + dx, y + height / 2 + dy)),
+      ));
+    }).map((button) => button.ariaLabel ?? button.textContent),
+  );
+  assert.deepEqual(missed, []);
+}
+
 async function checkRequestFocus(page: Page) {
   // Hold the first answer until focus has left the card.
   const release = Promise.withResolvers<void>();
@@ -513,15 +540,7 @@ async function checkRequestFocus(page: Page) {
       const remove = chat.getByRole('button', { name: `Remove ${filename}`, exact: true });
       if (permission) {
         await page.keyboard.type('unsent ');
-        const paste = (files: string[]) => input.evaluate(async (el, names) => {
-          const clipboardData = new DataTransfer();
-          const canvas = new OffscreenCanvas(1, 1);
-          canvas.getContext('2d');
-          const png = await canvas.convertToBlob();
-          for (const name of names) clipboardData.items.add(new File([png], name, { type: 'image/png' }));
-          el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-        }, files);
-        await paste([filename]);
+        await pasteImages(input, [filename]);
         await image.waitFor();
         const deny = card.getByRole('button', { name: 'Deny', exact: true });
         const tip = page.getByRole('tooltip').filter({ hasText: filename });
@@ -533,7 +552,7 @@ async function checkRequestFocus(page: Page) {
           const point = await hit(deny);
           const box = (await image.boundingBox())!;
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-          await page.waitForTimeout(300); // absence: no filename tooltip after Astryx's 200ms delay
+          await page.waitForTimeout(600); // absence: no tooltip over the permission buttons
           await checkChatLayout(chat, buttons, 12);
           assert.equal(await tip.count(), 0);
           const label = chat.getByText(filename, { exact: true });
@@ -557,7 +576,7 @@ async function checkRequestFocus(page: Page) {
         }
         await page.mouse.move(0, 0);
         if (answer === 'Allow once') {
-          await paste(extra);
+          await pasteImages(input, extra);
           await chat.getByAltText('c.png').waitFor();
           for (const titles of [false, true]) {
             if (titles) await command(page, { type: 'update_config', update: { show_pane_titles: true } });
@@ -1135,7 +1154,7 @@ try {
       await checkChatLayout(surface(page, claude), [
         'Rewrite the module', 'Patch the existing one', 'Add a feature flag', 'Leave it alone for now', 'Answer', 'Skip',
       ], 24);
-      const prompt = four.locator('[data-chat-request-text]').getByText('Which approach?', { exact: true });
+      const prompt = four.locator('[data-request-text]').getByText('Which approach?', { exact: true });
       assert(await prompt.evaluate((el) => {
         const text = el.getBoundingClientRect();
         const box = el.parentElement!.getBoundingClientRect();
@@ -1248,7 +1267,6 @@ try {
   await page.setViewportSize({ width: 360, height: wideViewport.height });
   await settled(page);
   const planEntry = surface(page, claude).locator('[data-chat-plan]').getByText('Read /var/folders');
-  await planEntry.waitFor({ state: 'attached' });
   if (!(await planEntry.isVisible()))
     await surface(page, claude).locator('[data-chat-plan]').getByText('Plan · 0/1').click();
   await planEntry.waitFor();
@@ -1987,7 +2005,8 @@ try {
   mkdirSync(agents, { recursive: true });
   const oldVersion = join(agents, 'version-claude');
   writeFileSync(oldVersion, '2.1.200 (Claude Code)\n');
-  const old = await createChat(page, { pane_id: first, agent: 'claude', prompt: 'hello old version' });
+  // checkChatSizes widens the pane. A neighboring split would cover Try again.
+  const old = await createChat(page, { pane_id: first, window: true, agent: 'claude', prompt: 'hello old version' });
   const notice = surface(page, old).locator('[data-chat-start-failure]');
   const tryAgain = surface(page, old).getByRole('button', { name: 'Try again', exact: true });
   const tooOld = async () => {
@@ -2397,14 +2416,25 @@ try {
   const allow = phoneChat.getByRole('button', { name: 'Allow once' });
   await allow.waitFor();
   await checkChatLayout(phoneChat, ['Allow once', 'Always allow', 'Deny']);
+  await checkTapTargets(phoneChat.locator('[data-chat-header] button:visible, [data-chat-requests] button:visible'));
   await allow.tap();
   const yes = phoneChat.getByRole('button', { name: 'Yes', exact: true });
   await yes.waitFor();
   // The composer's buttons are 44px high.
   await checkChatLayout(phoneChat, ['Yes', 'No', 'Skip'], 110);
+  await checkTapTargets(phoneChat.locator('[data-chat-requests] button:visible'));
   await yes.tap();
   await waitState(page, pane_id, 'done');
   section('a phone');
+  await pasteImages(input, ['before.png', 'after.png']);
+  const remove = phoneChat.getByRole('button', { name: 'Remove after.png', exact: true });
+  await remove.waitFor();
+  await settled(page);
+  await checkTapTargets(phoneChat.locator('[data-chat-images] button'));
+  await remove.tap();
+  await remove.waitFor({ state: 'detached' });
+  await phoneChat.getByRole('button', { name: 'Remove before.png', exact: true }).tap();
+  await phoneChat.locator('[data-chat-images]').waitFor({ state: 'detached' });
   // Resolving the focused field on a phone shouldn't bring up the keyboard in Message.
   await input.tap();
   await page.keyboard.type('a question');
@@ -2434,26 +2464,25 @@ try {
   await keys.tap();
   const chatButton = page.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Chat' });
   const chatMenu = page.getByRole('dialog', { name: 'Chat', exact: true });
-  // A tap while the last sheet still slides out can leave the new one off-screen.
   const openChatMenu = async () => {
     await chatMenu.waitFor({ state: 'detached' });
     await chatButton.tap();
   };
   await openChatMenu();
-  await chatMenu.getByRole('button', { name: 'Hide chat', exact: true }).tap();
+  await chatMenu.getByRole('menuitem', { name: 'Hide chat', exact: true }).tap();
   await until(
     'the phone dock hid the chat',
     async () => (await surface(page, pane_id).getAttribute('aria-hidden')) === 'true',
   );
   await openChatMenu();
-  await chatMenu.getByRole('button', { name: 'Show chat', exact: true }).tap();
+  await chatMenu.getByRole('menuitem', { name: 'Show chat', exact: true }).tap();
   await until(
     'the phone dock showed the chat',
     async () => (await surface(page, pane_id).getAttribute('aria-hidden')) !== 'true',
   );
   await openChatMenu();
   const before = chatLog('codex').filter((entry) => entry.args).length;
-  await chatMenu.getByRole('button', { name: 'Codex', exact: true }).tap();
+  await chatMenu.getByRole('menuitem', { name: 'Codex', exact: true }).tap();
   await until('a chat from the phone dock', () => chatLog('codex').filter((entry) => entry.args).length > before);
   await context.close();
   section();

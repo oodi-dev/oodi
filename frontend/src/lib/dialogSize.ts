@@ -21,6 +21,3 @@ export const DIALOG_HEIGHTS: Record<DialogSize, string> = {
 };
 
 export const DIALOG_MAX_HEIGHT = '88dvh';
-
-/** Astryx `Dialog` props for a size class. */
-export const dialogSize = (size: DialogSize) => ({ width: DIALOG_WIDTHS[size], maxHeight: DIALOG_MAX_HEIGHT });

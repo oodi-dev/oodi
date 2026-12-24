@@ -1,7 +1,7 @@
 import { ArrowUp, Mic, Square } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Button, IconButton } from '../Button';
-import { Composer, type SuggestionSource } from '../Composer';
+import { Composer, ComposerStatus, type SuggestionSource } from '../Composer';
 import { KeyCap } from '../KeyCap';
 import { Text } from '../Text';
 import { States } from './States';
@@ -103,6 +103,8 @@ export default function Composers() {
           </>
         }
       />
+      <ComposerStatus shown message="Press Ctrl+C again to close" />
+      <ComposerStatus shown error message="Couldn’t close the pane" />
     </>
   );
 }
