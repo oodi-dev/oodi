@@ -1,7 +1,7 @@
 /** Run with `just test-browser-files gallery-browser-test.ts` or Vite alone. */
 import assert from 'node:assert/strict';
-import { webkit, type Locator } from 'playwright';
-import { checkContrast, hasFocus, launchBrowser, poll, step, takesConversion } from './browser-test-utils';
+import { webkit, type Browser, type Locator } from 'playwright';
+import { checkContrast, hasFocus, launchBrowser, poll, step, tabKey, takesConversion } from './browser-test-utils';
 import { contrastRatio } from './src/ui/color';
 import { CONFIG_DEFAULTS } from './src/state/configDefaults';
 
@@ -63,8 +63,87 @@ const messageOf = (locator: Locator) =>
 const isWithin = (locator: Locator) => locator.evaluate((el) => el.contains(document.activeElement));
 const focused = (locator: Locator) => poll(() => hasFocus(locator), { message: `focus on ${locator}` });
 
+async function tooltipPresses(browser: Browser) {
+  const page = await browser.newPage({ hasTouch: true });
+  page.setDefaultTimeout(10_000);
+  await page.clock.install();
+  await page.goto(`${url}/gallery.html?entry=Tooltip`);
+  const preview = page.getByTitle('Preview').contentFrame();
+  const button = preview.getByRole('button', { name: 'A press, or a tap' });
+  const tooltip = preview.getByRole('tooltip').filter({ hasText: 'fake: ready' });
+  const ready = tooltip.and(preview.locator('[data-open]'));
+  const delay = await button.evaluate(async () => (await import('/src/ui/Tooltip.tsx' as string)).TOOLTIP_DELAY);
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 60_000));
+  const closed = () => ready.waitFor({ state: 'detached' });
+  const leave = async () => {
+    await page.mouse.move(0, 0);
+    await page.clock.runFor(delay);
+    await tooltip.waitFor({ state: 'detached' });
+  };
+
+  // One press beats the delay. A new hover and returning keyboard focus still open it.
+  await button.hover();
+  await button.click();
+  await ready.waitFor();
+  await page.clock.runFor(delay);
+  assert(await ready.isVisible());
+  await button.click();
+  await closed();
+  await leave();
+  await button.hover();
+  await page.clock.runFor(delay);
+  await ready.waitFor();
+  await button.click();
+  await closed();
+  await preview.getByRole('button', { name: '3', exact: true }).focus();
+  await page.keyboard.press(tabKey(page));
+  await focused(button);
+  await ready.waitFor();
+  await button.press('Enter');
+  await closed();
+  await leave();
+
+  for (const [name, press] of Object.entries({
+    click: () => button.click(),
+    Enter: () => button.press('Enter'),
+    Space: () => button.press('Space'),
+    tap: () => button.tap(),
+  })) {
+    // Let the hover delay expire while the second press is closing the tooltip.
+    await button.hover();
+    await press();
+    await ready.waitFor();
+    await page.clock.runFor(delay - 1);
+    await press();
+    await closed();
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0, `${name}: reopened after the second press`);
+    await button.hover({ position: { x: 4, y: 4 } });
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0, `${name}: reopened on movement within the button`);
+
+    await press();
+    await ready.waitFor();
+    await page.clock.runFor(delay);
+    assert(await ready.isVisible(), `${name}: the third press keeps it open`);
+    await press();
+    await closed();
+    await leave();
+  }
+  await page.close();
+}
+
 const browser = await launchBrowser();
 try {
+  await step('pressing a tooltip takes precedence over hover in Chromium and WebKit', async () => {
+    await tooltipPresses(browser);
+    const other = await launchBrowser(webkit);
+    try {
+      await tooltipPresses(other);
+    } finally {
+      await other.close();
+    }
+  });
   const page = await browser.newPage();
   page.setDefaultTimeout(10_000);
   const errors: string[] = [];
