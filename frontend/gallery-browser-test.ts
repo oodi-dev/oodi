@@ -99,6 +99,10 @@ async function tooltipPresses(browser: Browser) {
     else await page.mouse.down();
     await page.clock.runFor(delay);
     assert.equal(await ready.count(), 0, `opened while holding ${input}`);
+    await page.mouse.move(0, 0);
+    await button.hover();
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0, `opened on reentry while holding ${input}`);
     if (input === 'Space') await page.keyboard.up('Space');
     else await page.mouse.up();
     await ready.waitFor();
@@ -106,6 +110,16 @@ async function tooltipPresses(browser: Browser) {
     await closed();
     await leave();
   }
+
+  // One held Enter produces several keydowns.
+  await page.keyboard.down('Enter');
+  await ready.waitFor();
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  assert(await ready.isVisible(), 'a repeated keydown closed the tooltip');
+  await button.press('Enter');
+  await closed();
+  await leave();
 
   // Dragging off cancels the press. A fresh hover and returning focus still open it.
   await button.hover();

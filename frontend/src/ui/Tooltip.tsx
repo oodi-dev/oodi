@@ -49,9 +49,6 @@ export function Tooltip({
   /** Whether it was open before the press, which closes it. */
   const wasOpen = useRef(false);
   const ignoreHover = useRef(false);
-  const allowHover = () => {
-    ignoreHover.current = false;
-  };
   const text = isLabel ? '' : typeof content === 'string' ? content : undefined;
   const key = shortcut && keyText(shortcut);
   return (
@@ -74,10 +71,16 @@ export function Tooltip({
         closeOnClick={!onPress}
         render={children}
         {...(onPress && {
-          onMouseEnter: allowHover,
-          onMouseLeave: allowHover,
+          onMouseEnter: (event) => {
+            // Space or the mouse button may still be down on entry.
+            ignoreHover.current = event.currentTarget.matches(':active');
+          },
+          onMouseLeave: () => {
+            ignoreHover.current = false;
+          },
           // Space and the pointer click on release, possibly after the hover delay.
           onKeyDown: (event) => {
+            if (event.key === 'Enter' && event.repeat) event.preventDefault();
             if (event.key === ' ' || event.key === 'Enter') ignoreHover.current = true;
           },
           onPointerDown: (event) => {
