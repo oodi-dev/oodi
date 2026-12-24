@@ -120,7 +120,7 @@ export function TaskAgent({
       className="flex flex-col gap-2 @min-[50rem]/detail:min-h-0 @min-[50rem]/detail:flex-1 @min-[50rem]/detail:gap-0"
     >
       <div className="flex flex-wrap items-center gap-2 @min-[50rem]/detail:px-4 @min-[50rem]/detail:py-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-1 basis-36 flex-col gap-0.5">
           {/* Without room for a few letters of it, the agent wraps out of the line. */}
           <div className="flex max-h-lh min-w-0 flex-wrap items-center gap-x-2 overflow-hidden">
             <Text variant="label" lines={1} data-task-agent-role>
@@ -138,7 +138,7 @@ export function TaskAgent({
             </Text>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-2 pointer-coarse:gap-y-4">
           {chat && chatHidden && (
             <Button
               size="sm"

@@ -1618,7 +1618,7 @@ export function TasksView({
   const blocked = agents.length > 0 && (
     <div
       data-page-section="agents"
-      className={timeline ? clsx('min-h-0 overflow-auto', shown.length && 'max-h-[40%] shrink-0') : undefined}
+      className={timeline ? clsx('relative min-h-0 overflow-auto', shown.length && 'max-h-[40%] shrink-0') : undefined}
     >
       <BlockedAgents rows={agents} onOpen={onGoToPane} />
     </div>
@@ -1708,7 +1708,7 @@ export function TasksView({
       {showList && (
         <div
           className={clsx(
-            'flex flex-col gap-3 overflow-auto p-4',
+            'relative flex flex-col gap-3 overflow-auto p-4',
             narrow || !showDetail ? 'min-w-0 flex-1' : 'w-80 shrink-0',
           )}
           tabIndex={-1}
@@ -1817,7 +1817,7 @@ export function TasksView({
               }
             />
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-4">
+            <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-4">
               {missInDetail && noMatch}
               {nothing && empty}
             </div>
@@ -2523,6 +2523,9 @@ const ACCEPT_LABELS: Record<AcceptMode, string> = {
 const USAGE_TIP =
   'Tokens in and out, cost when the agent reports it, and tool calls, from the agents’ telemetry, summed over the task’s steps, restarted attempts included. Active time leaves out the time the task waited for you. “—” means no telemetry: Antigravity reports none.';
 
+/** The facts whose value has a selector or an info tip. */
+const WITH_CONTROLS = new Set(['Usage', 'Merging', 'Acceptance', 'Approval mode']);
+
 function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pick<DetailProps, 'act' | 'isBusy'>) {
   const time = taskTime(task, now);
   const workspace = useTaskWorkspace(task);
@@ -2681,7 +2684,7 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
       {facts.map(
         ([label, value]) =>
           value && (
-            <MetadataItem key={label} label={label}>
+            <MetadataItem key={label} label={label} controls={WITH_CONTROLS.has(label)}>
               {typeof value === 'string' ? (
                 <Text mono className="break-all">
                   {value}

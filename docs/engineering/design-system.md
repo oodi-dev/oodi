@@ -226,7 +226,8 @@ buttons over content such as a terminal.
 The row's own controls go in `actions`, beside that button, so the row isn't
 clickable as a whole and no control is inside another. `meta` is for what isn't
 a control: an age, a badge, a key. `end` is a column at the row's end, for an age
-above a link of the row's: its text opens the row too, its controls don't. It
+above a link of the row's: its text opens the row too, its controls don't. The
+row's own text still shows in full on hover. It
 stays beside the text when `wrap` gives `actions` a line of their own, which it
 does in a row narrower than 42rem or a window narrower than 768px. Content that
 adapts to that takes the `narrow-row:` variant. `selected` sets `aria-current`,
@@ -371,13 +372,18 @@ takes `selected`, or `selected="inactive"` while the keyboard is in another
 part of the screen. The cell that names its row is a `header`. On touchscreens,
 rows that open or hold controls are 44px high, and so is a header that sorts.
 
+**Hidden text** (`sr-only`, a field's `hideLabel`) is positioned. An element that
+scrolls without a `ScrollArea` is `relative`, or that text makes the page scroll too.
+
 **Scroll areas** need a `label`. They are a tab stop only while there is
 something to scroll to. Their `ref` is the element that scrolls. Give them a box
 with `className`, and the content its padding. The chat has a scroller of its own.
 
 **Metadata lists** put the values below their labels where the list, not the
 window, is narrower than 28rem. So their container needs a width of its own.
-`dense` is for a panel's facts, with smaller labels that stay beside the values. The heading goes before the list, as for `List`.
+`dense` is for a panel's facts, with smaller labels that stay beside the values.
+An item with a small selector or info tip takes `controls`, which makes its row 44px
+high on touchscreens. The heading goes before the list, as for `List`.
 
 **Times** are in seconds, as the server sends them. `auto` is for the past: it is
 relative for a week, then the date and time. `relative` is for what is still to

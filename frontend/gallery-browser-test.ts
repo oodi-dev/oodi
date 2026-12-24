@@ -778,8 +778,14 @@ try {
     const wide = await Promise.all([open, chat].map(async (el) => (await el.boundingBox())!));
     assert(wide[1].x >= wide[0].x + wide[0].width);
     await phone.click();
-    // The age at a row's end opens the row, the link below it doesn't, and both stay beside the text.
+    // Its text shows in full on hover, though the row's button reaches over its end.
     const linked = main.getByRole('list', { name: 'With a link below their age' });
+    const cutOff = linked.getByText('Dialogs, menus, selectors, tooltips and text fields');
+    assert(await cutOff.evaluate((el) => el.scrollWidth > el.clientWidth), 'the title is cut off');
+    await cutOff.hover();
+    await preview.locator('[role="tooltip"]').filter({ hasText: 'Dialogs, menus' }).waitFor();
+    await page.mouse.move(0, 0);
+    // The age at a row's end opens the row, the link below it doesn't, and both stay beside the text.
     const last = linked.getByRole('listitem').filter({ hasText: 'Investigate chat scrolling' });
     // `force`: the row's button lies over it.
     await last.getByText('1d', { exact: true }).click({ force: true });

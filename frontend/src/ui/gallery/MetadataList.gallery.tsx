@@ -1,3 +1,4 @@
+import { InfoTip } from '../InfoTip';
 import { MetadataItem, MetadataList } from '../MetadataList';
 import { StateDot } from '../StateDot';
 import { Heading, Text } from '../Text';
@@ -15,6 +16,12 @@ const Facts = ({ id, dense }: { id: string; dense?: boolean }) => (
       <Text as="div" color="secondary">
         Since this morning
       </Text>
+    </MetadataItem>
+    <MetadataItem label="Usage" controls>
+      <span className="flex items-center gap-1">
+        1.2M in / 84K out
+        <InfoTip label="About usage">Tokens in and out.</InfoTip>
+      </span>
     </MetadataItem>
     <MetadataItem label="Disk (/System/Volumes/Data)">412 GiB of 926 GiB</MetadataItem>
   </MetadataList>

@@ -78,10 +78,12 @@ export function ListRow({
     disabled && 'opacity-50',
     wrap && end == null && 'narrow-row:basis-full',
   );
+  // The button reaches over `end` too. The text is above that, so it still shows in full on hover.
+  const extended = end != null && !!onClick;
   const content = (
     <>
       {media != null && <span className={slot}>{media}</span>}
-      <span className="flex min-w-0 flex-1 flex-col">
+      <span className={cn('flex min-w-0 flex-1 flex-col', extended && 'relative z-20')}>
         {line(title)}
         {description != null && line(description, 'type-supporting text-secondary')}
       </span>
@@ -96,7 +98,7 @@ export function ListRow({
         selected && 'bg-accent-muted on-selected',
         wrap && '@container',
         // A press on the text at the end is on the row's button too (below), but not one on a control.
-        end != null && onClick && 'lift-controls relative isolate',
+        extended && 'lift-controls relative isolate',
         className,
       )}
       {...props}
@@ -120,7 +122,7 @@ export function ListRow({
               body,
               'focus-ring-inset rounded-md not-aria-disabled:cursor-pointer not-aria-disabled:hover:veil-hover ' +
                 'not-aria-disabled:active:veil-pressed pointer-coarse:min-h-11',
-              end != null && 'static after:absolute after:inset-0 after:z-10',
+              extended && 'static after:absolute after:inset-0 after:z-10',
             )}
             onClick={disabled ? undefined : onClick}
           >

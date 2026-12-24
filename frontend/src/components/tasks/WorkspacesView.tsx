@@ -898,7 +898,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       />
       {showList && (
         <div
-          className={`flex flex-col gap-3 overflow-auto p-4 ${narrow ? 'min-w-0 flex-1' : 'w-80 shrink-0'}`}
+          className={`relative flex flex-col gap-3 overflow-auto p-4 ${narrow ? 'min-w-0 flex-1' : 'w-80 shrink-0'}`}
           tabIndex={-1}
           data-page-section="list"
         >
@@ -948,7 +948,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
               }
             />
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col overflow-auto p-4">{nothing ? empty : noMatch}</div>
+            <div className="relative flex min-h-0 flex-1 flex-col overflow-auto p-4">{nothing ? empty : noMatch}</div>
           )}
         </div>
       )}
@@ -997,10 +997,10 @@ function WorkspaceRow({
         </Text>
       }
       description={
-        <span className="flex flex-col items-start gap-0.5">
+        <span className="flex flex-col gap-0.5">
           {stale && <Badge>Stale</Badge>}
           {activity}
-          <Text variant="supporting" lines={1} mono className="max-w-full">
+          <Text variant="supporting" lines={1} mono>
             {[ws.repo_name ?? ws.repo, ref].filter(Boolean).join(' ')}
           </Text>
         </span>

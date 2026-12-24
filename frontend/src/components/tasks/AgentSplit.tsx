@@ -34,7 +34,8 @@ export function AgentSplit({ agent, scrollsToAgent, details, children, className
       data-agent-split={scrollsToAgent ? '' : undefined}
       {...rest}
       className={clsx(
-        'grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-auto p-4',
+        // `relative` here and below, else hidden text in it makes the page scroll.
+        'relative grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-auto p-4',
         split && scrollsToAgent && '[overflow-anchor:none]',
         split &&
           '@min-[50rem]/detail:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] @min-[50rem]/detail:grid-rows-[minmax(0,1fr)] @min-[50rem]/detail:content-stretch @min-[50rem]/detail:gap-0 @min-[50rem]/detail:overflow-hidden @min-[50rem]/detail:p-0',
@@ -47,7 +48,7 @@ export function AgentSplit({ agent, scrollsToAgent, details, children, className
         className={clsx(
           'contents',
           split &&
-            '@min-[50rem]/detail:grid @min-[50rem]/detail:min-h-0 @min-[50rem]/detail:grid-cols-[minmax(0,1fr)] @min-[50rem]/detail:content-start @min-[50rem]/detail:gap-4 @min-[50rem]/detail:overflow-auto @min-[50rem]/detail:p-4',
+            '@min-[50rem]/detail:relative @min-[50rem]/detail:grid @min-[50rem]/detail:min-h-0 @min-[50rem]/detail:grid-cols-[minmax(0,1fr)] @min-[50rem]/detail:content-start @min-[50rem]/detail:gap-4 @min-[50rem]/detail:overflow-auto @min-[50rem]/detail:p-4',
         )}
       >
         {children}

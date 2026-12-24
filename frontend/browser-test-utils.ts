@@ -185,8 +185,6 @@ const NOT_ACTIONS = [
   '[data-timeline-segment]',
   // A narrow live tile's actions menu: its items are the tile's actions, each with its key.
   '[data-page-actions]',
-  // A live tile's own button selects it, as arrows and digits do.
-  '[data-agent-tile] > button',
 ];
 
 /**

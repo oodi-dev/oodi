@@ -1416,6 +1416,7 @@ function MemberPages({ route, send, request }: Props) {
             <Card
               key={entry.paneId}
               data-agent-tile={entry.paneId}
+              data-page-action="agent-go-to-pane"
               label={[entry.owner, entry.sessionName, entry.windowName, name].filter(Boolean).join(' › ')}
               selected={entry === selected}
               onClick={() => select(entry)}

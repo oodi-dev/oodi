@@ -9,6 +9,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
+import clsx from 'clsx';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { TaskView as Task } from '../../generated/protocol';
 import { PHONE_QUERY } from '../../lib/touch';
@@ -540,7 +541,7 @@ export function TaskTimeline({
           <ModeSwitch mode={mode} onChange={setMode} action="timeline-scale" />
           <TimelineLegend roles={rolesOf(all)} restarted={all.some((s) => s.faded)} />
         </div>
-        <div className="min-h-0 overflow-x-hidden overflow-y-auto" data-timeline-scroller>
+        <div className="relative min-h-0 overflow-x-hidden overflow-y-auto" data-timeline-scroller>
           <div
             className={`grid items-center gap-x-3 ${stacked ? 'grid-cols-1 gap-y-0.5' : 'grid-cols-[--spacing(56)_1fr] gap-y-1'}`}
           >
@@ -558,7 +559,13 @@ export function TaskTimeline({
                 data-page-action="task-open"
                 onClick={() => onSelect(task.id)}
               >
-                <div className={`flex min-w-0 items-center gap-1.5 self-stretch ${stacked ? 'pt-1.5' : 'py-0.5'}`}>
+                {/* As high as its badge takes taps, so they don't reach the tracks around it. */}
+                <div
+                  className={clsx(
+                    'flex min-w-0 items-center gap-1.5 self-stretch pointer-coarse:min-h-11',
+                    stacked ? 'pt-1.5 pointer-coarse:pt-0' : 'py-0.5',
+                  )}
+                >
                   <button
                     type="button"
                     className="btm-focus-ring min-w-0 flex-1 cursor-pointer self-stretch text-start"

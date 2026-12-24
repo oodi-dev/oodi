@@ -22,14 +22,17 @@ export function MetadataList({ dense = false, className, ...props }: MetadataLis
 
 export interface MetadataItemProps extends ComponentProps<'div'> {
   label: ReactNode;
+  /** The value has small buttons on its line, which take 44px of height on touchscreens. */
+  controls?: boolean;
 }
 
 /** The value is beside its label, or below it where the list is narrower than 28rem. */
-export function MetadataItem({ label, className, children, ...props }: MetadataItemProps) {
+export function MetadataItem({ label, controls = false, className, children, ...props }: MetadataItemProps) {
   return (
     <div
       className={cn(
         'flex flex-col gap-x-3 @md:flex-row group-data-dense/metadata:flex-row group-data-dense/metadata:gap-x-2',
+        controls && 'pointer-coarse:min-h-11 pointer-coarse:items-center',
         className,
       )}
       {...props}
