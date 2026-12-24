@@ -140,6 +140,11 @@ export function AgentUsageView() {
       }
     }
     const controls = tabbables(root);
+    // Clicking a cell can focus a ScrollArea that fits. Give Tab and Down the section as their starting point.
+    if (active && active !== root && root.contains(active) && !controls.includes(active)) {
+      root.focus({ preventScroll: true });
+      active = root;
+    }
     // A focused control that went away (a cleared filter, a row) sends no blur: the one now in its place takes focus.
     const gone = lastFocus.current;
     if (gone && !gone.el.isConnected && (!active || active === document.body)) {
@@ -151,7 +156,7 @@ export function AgentUsageView() {
       } else host?.focusView();
     }
     const inPage = !!active && active !== root && root.contains(active);
-    if (inPage && active) lastFocus.current = { el: active, index: Math.max(0, controls.indexOf(active)) };
+    if (inPage && active) lastFocus.current = { el: active, index: controls.indexOf(active) };
     else if (active && active !== document.body) lastFocus.current = null;
     const next: UsageFocus = {
       inPage,

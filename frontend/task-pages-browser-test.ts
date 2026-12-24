@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { webkit, type Browser, type Locator, type Page } from 'playwright';
+import type { EpicView } from './src/generated/protocol';
 import {
   checkContrast, hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, testDevices, touchMisses, waitForAsync,
 } from './browser-test-utils';
@@ -181,7 +182,13 @@ try {
       const list = page.locator('[data-epic-row="1"]');
       await list.waitFor();
       await capture('list');
-      await press(list.getByRole('button').first());
+      const count = list.locator('[data-epic-tokens]');
+      if (!touch) {
+        await count.hover();
+        await page.getByRole('tooltip').filter({ hasText: 'Estimated tokens of the docs included in full' }).waitFor();
+        await capture('token-tip');
+      }
+      await press(count);
       await page.waitForURL(/\/epics\/1$/);
       await page.locator('[data-epic-tasks]').waitFor();
       await capture('tasks');
@@ -197,6 +204,21 @@ try {
         await capture('rows');
       }
       assert.deepEqual(await strays(page, '[data-agent-split]'), []);
+      const paragraph = 'This document opens with a long paragraph. '.repeat(5).slice(0, 200);
+      await page.evaluate(async (first_line) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const state = useStore.getState();
+        state.setEpics(state.epics.map((epic: EpicView) => epic.id === 1 ? {
+          ...epic, docs: epic.docs.map((doc) => doc.path === 'index.md' ? { ...doc, first_line } : doc),
+        } : epic));
+      }, paragraph);
+      const summary = docs.getByText(paragraph, { exact: true });
+      assert(await summary.evaluate((el) => el.scrollWidth > el.clientWidth &&
+        el.clientHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight))), 'a document summary takes one line');
+      if (!touch) {
+        await summary.hover();
+        await page.locator('[role="tooltip"]').filter({ hasText: paragraph }).waitFor();
+      }
       if (touch) {
         assert.deepEqual(await touchMisses(docs.getByRole('switch')), []);
         assert.deepEqual(await touchMisses(docs.getByRole('button', { name: /^Compact/ })), []);
@@ -228,9 +250,19 @@ try {
       }, compaction);
       await press(page.locator('[data-epic-compaction-link]'));
       const choice = page.getByRole('radiogroup', { name: 'Side for index.md' });
+      const card = page.locator('[data-epic-compaction]');
+      if (width === 320 && process.env.OODI_EPIC_SCREENSHOTS) {
+        await card.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+        await capture('compaction-header');
+      }
       await choice.scrollIntoViewIfNeeded();
       await capture('compaction');
       await expectFullLabels(choice.getByRole('radio'));
+      const conflict = page.locator('[data-compaction-conflict][aria-current="true"]');
+      const left = (await conflict.boundingBox())!.x;
+      assert((await conflict.getByText('index.md', { exact: true }).boundingBox())!.x > left, 'conflict name has padding');
+      assert((await choice.boundingBox())!.x > left, 'conflict choices have padding');
+      if (touch) assert.deepEqual(await touchMisses(card.getByRole('button')), []);
       assert.deepEqual(await strays(page, '[data-agent-split]'), []);
       await press(choice.getByRole('radio', { name: 'Keep current' }));
       await page.locator('[data-compaction-side="current"]').waitFor();

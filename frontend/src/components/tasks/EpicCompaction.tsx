@@ -192,7 +192,10 @@ export function CompactionCard({ compaction, review: state, focused, run }: Prop
       className="flex flex-col gap-3 p-3 wrap-anywhere"
     >
       <div className="flex flex-wrap items-center gap-2 pointer-coarse:gap-y-4">
-        <Text weight="medium">Compaction</Text>
+        <div className="flex items-center gap-1 pointer-coarse:min-h-11">
+          <Text weight="medium">Compaction</Text>
+          <InfoTip label="About compaction">{`An agent rewrites ${what} shorter in a Git worktree of the folder, keeping decisions, interfaces, and open questions. Nothing reaches a prompt until you accept: Accept merges it as one commit, keeping edits made meanwhile, and Revert in the history undoes it.`}</InfoTip>
+        </div>
         <Text variant="supporting" mono>
           {branch}
         </Text>
@@ -201,7 +204,6 @@ export function CompactionCard({ compaction, review: state, focused, run }: Prop
         ) : (
           <Text variant="supporting">{COMPACTION_PHASE_LABELS[compaction.phase]}</Text>
         )}
-        <InfoTip label="About compaction">{`An agent rewrites ${what} shorter in a Git worktree of the folder, keeping decisions, interfaces, and open questions. Nothing reaches a prompt until you accept: Accept merges it as one commit, keeping edits made meanwhile, and Revert in the history undoes it.`}</InfoTip>
         <div className="ml-auto flex flex-wrap gap-2 pointer-coarse:gap-y-4">
           {compaction.pane && (
             <Button
@@ -312,6 +314,7 @@ export function CompactionCard({ compaction, review: state, focused, run }: Prop
                 key={doc}
                 data-compaction-conflict={doc}
                 data-compaction-side={sides[doc]}
+                className="-mx-2 px-2"
                 selected={focused && doc === state.conflict}
                 wrap
                 title={

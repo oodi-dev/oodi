@@ -478,6 +478,19 @@ try {
       't: token type',
     ]);
     await expectActionKeys(page);
+    // A press on a number in a table that fits leaves the section in charge of the keyboard.
+    for (const name of ['Agent usage by model', 'Agent usage by pane']) {
+      const number = page.getByRole('table', { name }).getByRole('cell').nth(1);
+      for (const key of ['Tab', 'ArrowDown']) {
+        await number.click();
+        await settled(page);
+        assert((await hinted()).includes('down: controls'), `${name}: ${await hinted()}`);
+        await press(key);
+        assert.equal(await selectedView(), 'usage');
+        assert.equal(await focusName(), 'radio Total');
+      }
+    }
+    await press('Escape');
     for (const range of ['8 hours', '1 hour', '15 min']) {
       await press('[');
       assert.equal(await checked('Usage time range'), range);

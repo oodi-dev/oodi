@@ -750,8 +750,9 @@ keep the epic title and one wrapping action group above the tabs. Keep
 navigation out of that group: the tabs reach the docs, and the Planner
 section's own button goes to its pane or window. New task presets the open
 epic from any tab. The docs editor replaces the detail controls with its own
-toolbar. Included takes effect immediately. Its switch keeps the keyboard
-until Escape returns focus to the selected document name.
+toolbar. A document name can wrap. Its first line stays on one line and
+shows in full on hover. Escape from Included focuses the selected document
+name. Changing Included moves the document and focuses its name in the new list.
 
 Epic Close includes the started and draft task IDs and planner workspace
 in the confirmation subject. A change dismisses the dialog and returns
@@ -1050,8 +1051,9 @@ of its outline. Usage focuses the scroller so Page Down and Home work.
 Its parent draws the ring around the content. Clip the full-width
 table dividers only while that ring shows. `RunningTotalChart` reserves
 4px of scroll margin for its own outline. The four totals use bold
-`Heading mono`. On narrow screens each table scrolls horizontally within
-the page.
+`Heading mono`. A table that overflows horizontally joins the Tab order.
+Clicking a value in one that fits focuses the Usage section without scrolling.
+Tab and Down then reach its first control.
 
 The file browser has a separate `fileStore` for directory/search/Git selection
 state. In Files, the preview, Enter and Ctrl+Enter use the focused row from

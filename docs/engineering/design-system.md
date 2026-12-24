@@ -243,6 +243,9 @@ does in a row narrower than 42rem or a window narrower than 768px. Content that
 adapts to that takes the `narrow-row:` variant. `selected` sets `aria-current`,
 the fill, and `on-selected`. `actionLabel` names the button when its contents would give it a longer name.
 Other props, such as `data-*`, go to the `li`.
+In a `divided` list, rows without an opening action are flush with the edges.
+Where the list has room on both sides, use `-mx-2 px-2` on such rows to extend
+the selection fill past the content without narrowing the controls.
 Use `dense` for a single-line summary such as a changed file. The row uses
 supporting type with tight leading. A clickable row still has 44px of height
 on touchscreens.

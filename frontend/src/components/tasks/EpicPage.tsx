@@ -844,13 +844,7 @@ function EpicDocs({
           {doc.path}
         </ActionLink>
       }
-      description={
-        doc.first_line && (
-          <Text variant="supporting" className="wrap-anywhere">
-            {doc.first_line}
-          </Text>
-        )
-      }
+      description={doc.first_line || undefined}
       actions={
         // Enter on these isn't the page's Enter, which opens the doc.
         <div

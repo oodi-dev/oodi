@@ -1173,7 +1173,10 @@ function EpicRow({
       }
       end={
         <>
-          <EpicTokens tokens={epic.tokens} label={formatTokens(epic.tokens).replace(' tokens', '')} />
+          {/* Above the row button for hover. A press still opens the epic. */}
+          <span className="relative z-20 inline-flex cursor-pointer" onClick={onSelect}>
+            <EpicTokens tokens={epic.tokens} label={formatTokens(epic.tokens).replace(' tokens', '')} />
+          </span>
           {waiting > 0 && <NeedsYouBadge epic={epic.id} count={waiting} />}
         </>
       }
