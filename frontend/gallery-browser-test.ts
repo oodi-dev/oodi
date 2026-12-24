@@ -1094,8 +1094,8 @@ try {
     await answer.click();
     assert.deepEqual(await result(), {
       option_id: null, text: null,
-      answers: { checks: 'A, B', color: 'Blue', note: 'All done' },
-      selections: { checks: ['Browser tests'] },
+      answers: { constructor: 'A, B', color: 'Blue', note: 'All done' },
+      selections: { constructor: ['Browser tests'] },
     });
     await button('Skip').first().click();
     assert.deepEqual(await result(), { option_id: null, text: null, answers: {} });

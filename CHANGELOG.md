@@ -68,6 +68,8 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Chat can display agent questions with field names such as `constructor`
+  ([#672](https://github.com/oodi-dev/oodi/pull/672)).
 - In Safari, confirming an input method conversion in a chat answer no longer
   submits it ([#672](https://github.com/oodi-dev/oodi/pull/672)).
 - A chat message keeps its text and images if it can't be sent while oodi

@@ -14,7 +14,8 @@ const color: Question = {
   ],
 };
 const checks: Question = {
-  id: 'checks',
+  // A field from an agent can share a name with an Object property.
+  id: 'constructor',
   header: null,
   question: 'Which checks should I run?',
   multi_select: true,

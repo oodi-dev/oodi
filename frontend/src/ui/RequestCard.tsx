@@ -111,25 +111,26 @@ function PermissionForm({
 }
 
 function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & { request: Questions }) {
-  const [picked, setPicked] = useState<Record<string, string[]>>({});
-  const [custom, setCustom] = useState<Record<string, string>>({});
+  // IDs can be arbitrary form field names, including Object properties.
+  const [picked, setPicked] = useState(() => new Map<string, string[]>());
+  const [custom, setCustom] = useState(() => new Map<string, string>());
   const single = row.questions.length === 1 ? row.questions[0] : null;
-  const answered = (id: string) => !!custom[id]?.trim() || !!picked[id]?.length;
+  const answered = (id: string) => !!custom.get(id)?.trim() || !!picked.get(id)?.length;
   const submit = (choice?: string) => {
     const answers = Object.fromEntries(
       row.questions.map(({ id, multi_select }) => [
         id,
-        choice ?? (custom[id]?.trim() || (multi_select ? '' : (picked[id]?.[0] ?? ''))),
+        choice ?? (custom.get(id)?.trim() || (multi_select ? '' : (picked.get(id)?.[0] ?? ''))),
       ]),
     );
     const selections = Object.fromEntries(
-      row.questions.filter((q) => q.multi_select).map(({ id }) => [id, picked[id] ?? []]),
+      row.questions.filter((q) => q.multi_select).map(({ id }) => [id, picked.get(id) ?? []]),
     );
     onAnswer({ option_id: null, text: null, answers, selections });
   };
   const actions = (
     <div className="flex flex-wrap gap-1 shrink-0 on-selected">
-      {(!single || single.multi_select || !!custom[single.id]) && (
+      {(!single || single.multi_select || !!custom.get(single.id)) && (
         <Button
           size="sm"
           className={action}
@@ -178,24 +179,24 @@ function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & {
                   <BaseButton
                     className={choice}
                     aria-pressed={
-                      !single || question.multi_select ? !!picked[question.id]?.includes(option.label) : undefined
+                      !single || question.multi_select ? !!picked.get(question.id)?.includes(option.label) : undefined
                     }
                     key={option.label}
                     size="sm"
                     tooltip={option.description ?? undefined}
-                    variant={picked[question.id]?.includes(option.label) ? 'primary' : 'secondary'}
+                    variant={picked.get(question.id)?.includes(option.label) ? 'primary' : 'secondary'}
                     disabled={disabled}
                     onClick={() => {
                       if (single && !question.multi_select) {
                         submit(option.label);
                       } else {
-                        const prior = picked[question.id] ?? [];
+                        const prior = picked.get(question.id) ?? [];
                         const next =
                           question.multi_select && prior.includes(option.label)
                             ? prior.filter((value) => value !== option.label)
                             : [...(question.multi_select ? prior : []), option.label];
-                        setPicked({ ...picked, [question.id]: next });
-                        if (!question.multi_select) setCustom({ ...custom, [question.id]: '' });
+                        setPicked(new Map(picked).set(question.id, next));
+                        if (!question.multi_select) setCustom(new Map(custom).set(question.id, ''));
                       }
                     }}
                   >
@@ -211,10 +212,10 @@ function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & {
                     placeholder={question.options.length ? 'Other…' : 'Your answer…'}
                     size="sm"
                     disabled={disabled}
-                    value={custom[question.id] ?? ''}
+                    value={custom.get(question.id) ?? ''}
                     onChange={(value) => {
-                      setCustom({ ...custom, [question.id]: value });
-                      if (!question.multi_select && value) setPicked({ ...picked, [question.id]: [] });
+                      setCustom(new Map(custom).set(question.id, value));
+                      if (!question.multi_select && value) setPicked(new Map(picked).set(question.id, []));
                     }}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter' && !isComposing(event.nativeEvent) && single && answered(question.id)) {
