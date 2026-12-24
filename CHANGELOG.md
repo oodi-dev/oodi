@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Files, Git, and the process viewer use the same controls as the New dialog.
+  Git additions and deletions keep their signs as readable as their text
+  in light and dark themes
+  ([#660](https://github.com/oodi-dev/oodi/pull/660)).
 - Needs you, Tasks, Workspaces, and Live agents match the New dialog. A task's
   steps use the gray state shapes of the lists, with amber only for the step that
   needs you, and **Merging** and **Acceptance** open as sheets on phones

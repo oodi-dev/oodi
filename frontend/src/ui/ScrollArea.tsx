@@ -45,7 +45,7 @@ export function ScrollArea({ label, axis = 'y', className, ref, children, ...pro
       className={cn('relative focus-ring-inset', AXES[axis], className)}
     >
       {/* Grows with what is wider than the area, which the observer then sees. */}
-      <div className={cn('min-h-full', axis !== 'y' && 'w-fit min-w-full')}>{children}</div>
+      <div className={cn('flex min-h-full flex-col', axis !== 'y' && 'w-fit min-w-full')}>{children}</div>
     </div>
   );
 }

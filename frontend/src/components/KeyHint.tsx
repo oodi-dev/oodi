@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { HStack } from '@astryxdesign/core/Layout';
 import { Kbd } from '@astryxdesign/core/Kbd';
 import { Text } from '@astryxdesign/core/Text';
-import type { KeyModifiers } from '../lib/paneTerminal';
 import { KEY_NAMES, parseKeys } from '../ui/keys';
 import { clsx } from 'clsx';
 
@@ -10,30 +9,6 @@ export interface Hint {
   disabled?: boolean;
   keys: string[];
   label: ReactNode;
-}
-
-// Hint key names as KeyboardEvent.key values.
-const KEY_VALUES: Record<string, string> = {
-  ...Object.fromEntries(Object.entries(KEY_NAMES).map(([value, name]) => [name, value])),
-  esc: 'Escape',
-  escape: 'Escape',
-  enter: 'Enter',
-  tab: 'Tab',
-  backspace: 'Backspace',
-};
-
-/** The key and modifiers a hint key such as `ctrl+d`, `G`, or `esc` stands for. */
-export function hintKey(keys: string): { key: string; modifiers: KeyModifiers } {
-  const { modifiers, key } = parseKeys(keys);
-  const value = KEY_VALUES[key.toLowerCase()] ?? key;
-  return {
-    key: value,
-    modifiers: {
-      ctrlKey: modifiers.includes('ctrl'),
-      altKey: modifiers.includes('alt'),
-      shiftKey: modifiers.includes('shift') || (value.length === 1 && value !== value.toLowerCase()),
-    },
-  };
 }
 
 /** Keys Kbd draws as glyphs or a readable name; it would uppercase others. */

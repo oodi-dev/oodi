@@ -153,6 +153,8 @@ try {
   await summary.getByRole('list', { name: 'Changed files', exact: true }).waitFor();
   const changedFile = (name: string) => summary.getByRole('listitem').filter({ hasText: name });
   await changedFile('added.txt').getByText('+2', { exact: true }).waitFor();
+  const rowHeight = (await changedFile('added.txt').boundingBox())!.height;
+  assert(rowHeight <= 24, `dense summary row is ${rowHeight}px`);
   assert(await changedFile('added.txt').getByText('−0', { exact: true }).isVisible());
   assert(await changedFile('README').getByText('+2', { exact: true }).isVisible());
   assert(await changedFile('README').getByText('−1', { exact: true }).isVisible());
@@ -239,11 +241,16 @@ try {
     element.scrollTop = 0;
   });
   await backToTop.waitFor({ state: 'hidden' });
+  await addedLine.click();
   await page.setViewportSize({ width: 1440, height: 900 });
   console.log('PASS summary jumps and back-to-top visibility, mouse, keyboard and manual scrolling');
 
   await page.keyboard.press('j');
   await summary.getByRole('status').filter({ hasText: '1 file changed, 6 insertions(+), 0 deletions(−)' }).waitFor();
+  assert(
+    await preview.evaluate((el) => el.closest('dialog')!.contains(document.activeElement)),
+    'commit change keeps focus',
+  );
   assert.equal(await summary.getByRole('listitem').count(), 1);
   assert(await summary.getByText('README', { exact: true }).isVisible());
   assert(await summary.getByText('+6', { exact: true }).isVisible());
@@ -255,7 +262,7 @@ try {
   await summary.getByRole('status').filter({ hasText: '3 files changed' }).waitFor();
   await page.keyboard.press('/');
   await checkRapidFilter(page, 'Emp', 'commits');
-  assert.match(await page.locator('[data-git-log-index].bg-accent-bg').innerText(), /Empty/);
+  assert.match(await page.locator('[data-git-log-index][aria-current="true"]').innerText(), /Empty/);
   await page.keyboard.press('Escape');
   const requests = sentFrames.length;
   await checkFilterCommits(page, 'Emp', 'y');
@@ -263,7 +270,7 @@ try {
     !sentFrames.slice(requests).some((frame) => /"type":"(list_tree|read_file)"/.test(frame)),
     'a Git filter reloaded the preview of the file list behind it',
   );
-  assert.match(await page.locator('[data-git-log-index].bg-accent-bg').innerText(), /Empty/);
+  assert.match(await page.locator('[data-git-log-index][aria-current="true"]').innerText(), /Empty/);
   await page.keyboard.press('/');
   await page.keyboard.type('Empty');
   await summary.getByRole('status').filter({ hasText: '0 files changed, 0 insertions(+), 0 deletions(−)' }).waitFor();
@@ -292,7 +299,7 @@ try {
           element.getBoundingClientRect().top - element.closest('[data-preview-viewport]')!.getBoundingClientRect().top,
       );
     let last = await offset();
-    for (let stable = 0; stable < 3; ) {
+    for (let stable = 0; stable < 3;) {
       // absence: the offset holds while the chunks around it draw.
       await page.waitForTimeout(150);
       const next = await offset();

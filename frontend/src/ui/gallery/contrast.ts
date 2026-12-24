@@ -84,9 +84,7 @@ export function checks(palette: Theme, base?: BaseTheme): Check[] {
   for (const hue of HUES) {
     const color = token(`text-${hue}`);
     // Diffs tint added and removed lines with their own text color.
-    const diff = ['green', 'red'].includes(hue)
-      ? Object.fromEntries(Object.entries(surfaces).map(([name, fill]) => [name, mix(fill, color, 0.15)]))
-      : {};
+    const diff = ['green', 'red'].includes(hue) ? under(token(`diff-${hue}`), surfaces) : {};
     check(hue, color, { ...rows, tint: token(`background-${hue}`), ...suffix(', diff row', diff) });
   }
   check('on accent', token('on-accent'), states({ accent: token('accent') }));

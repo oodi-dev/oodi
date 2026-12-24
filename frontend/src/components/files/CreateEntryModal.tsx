@@ -1,11 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { Button } from '@astryxdesign/core/Button';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { dialogSize } from '../../lib/dialogSize';
-import { FormLayout } from '@astryxdesign/core/FormLayout';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Layout, LayoutContent, LayoutFooter, HStack } from '@astryxdesign/core/Layout';
+import { useEffect, useState } from 'react';
+import { Button } from '@/ui/Button';
+import { Dialog } from '@/ui/Dialog';
+import { TextInput } from '@/ui/Field';
+import { Banner } from '@/ui/Banner';
 
 interface CreateEntryModalProps {
   open: boolean;
@@ -17,14 +14,12 @@ export function CreateEntryModal({ open, onOpenChange, onCreate }: CreateEntryMo
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
     setName('');
     setCreating(false);
     setError(null);
-    window.requestAnimationFrame(() => inputRef.current?.focus());
   }, [open]);
 
   const create = async () => {
@@ -48,51 +43,40 @@ export function CreateEntryModal({ open, onOpenChange, onCreate }: CreateEntryMo
 
   return (
     <Dialog
-      isOpen={open}
-      onOpenChange={handleOpenChange}
-      purpose="form"
-      {...dialogSize('S')}
+      open={open}
+      onClose={() => handleOpenChange(false)}
+      closedBy="closerequest"
+      size="S"
+      title="New file or folder"
+      footer={
+        <>
+          <Button onClick={() => handleOpenChange(false)} disabled={creating}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={() => void create()} loading={creating} disabled={!name.trim()}>
+            Create
+          </Button>
+        </>
+      }
       onMouseDown={(event) => event.stopPropagation()}
-      onKeyDownCapture={(event) => {
-        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-          event.preventDefault();
-          void create();
-        }
-      }}
     >
-      <Layout
-        header={<DialogHeader title="New file or folder" onOpenChange={handleOpenChange} />}
-        content={
-          <LayoutContent padding={4}>
-            <FormLayout>
-              <TextInput
-                ref={inputRef}
-                label="Name"
-                description="Use / for nested paths. End with / for a folder."
-                value={name}
-                onChange={setName}
-                hasAutoFocus
-                isDisabled={creating}
-              />
-              {error && <Banner status="error" title={error} />}
-            </FormLayout>
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter hasDivider>
-            <HStack gap={2} hAlign="end">
-              <Button label="Cancel" onClick={() => handleOpenChange(false)} isDisabled={creating} />
-              <Button
-                label="Create"
-                variant="primary"
-                onClick={() => void create()}
-                isLoading={creating}
-                isDisabled={!name.trim()}
-              />
-            </HStack>
-          </LayoutFooter>
-        }
-      />
+      <div className="flex flex-col gap-3">
+        <TextInput
+          label="Name"
+          description="Use / for nested paths. End with / for a folder."
+          value={name}
+          onChange={setName}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void create();
+            }
+          }}
+          autoFocus
+          disabled={creating}
+        />
+        {error && <Banner role="alert" status="error" title={error} />}
+      </div>
     </Dialog>
   );
 }

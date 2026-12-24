@@ -44,11 +44,13 @@ export function TableBody(props: ComponentProps<'tbody'>) {
 export interface TableRowProps extends ComponentProps<'tr'> {
   /** `inactive` is the selected row while another part of the screen has the keyboard. */
   selected?: boolean | 'inactive';
+  muted?: boolean;
+  emphasized?: boolean;
 }
 
 /** With `onClick`, it needs the same action for the keyboard: a button in the row, or keys of the screen.
  * Controls in the row stop their own clicks, or those select it too. */
-export function TableRow({ selected, className, ...props }: TableRowProps) {
+export function TableRow({ selected, muted, emphasized, className, ...props }: TableRowProps) {
   return (
     <tr
       aria-selected={selected === undefined ? undefined : !!selected}
@@ -58,6 +60,8 @@ export function TableRow({ selected, className, ...props }: TableRowProps) {
         props.onClick && 'cursor-pointer hover:veil-hover active:veil-pressed pointer-coarse:h-11',
         selected === true && 'bg-accent-muted on-selected',
         selected === 'inactive' && 'veil-hover',
+        muted && 'text-secondary',
+        emphasized && 'font-medium',
         className,
       )}
       {...props}
@@ -81,7 +85,10 @@ const cell = cva('px-2 py-1 align-middle', {
   },
   defaultVariants: { column: 'wrap', align: 'start' },
 });
-type Cell = VariantProps<typeof cell>;
+type Cell = VariantProps<typeof cell> & {
+  /** Reserve this many digits for values that update in place. */
+  digits?: number;
+};
 
 /** Text in a `truncate` column. Other content cuts itself off, as `Text` with `lines` does. */
 const contentOf = (children: ReactNode, column: Cell['column']) =>
@@ -96,12 +103,24 @@ const contentOf = (children: ReactNode, column: Cell['column']) =>
 export interface TableHeadProps extends Omit<ComponentProps<'th'>, 'align'>, Cell {
   /** Makes the name a button that sorts by this column. */
   onSort?: () => void;
+  /** Full action name when the column heading is abbreviated. */
+  sortLabel?: string;
   /** The order, if the table is sorted by this column. */
   sorted?: 'ascending' | 'descending';
 }
 
 /** A column's name. */
-export function TableHead({ column, align, onSort, sorted, className, children, ...props }: TableHeadProps) {
+export function TableHead({
+  column,
+  align,
+  digits,
+  onSort,
+  sortLabel,
+  sorted,
+  className,
+  children,
+  ...props
+}: TableHeadProps) {
   const Arrow = sorted === 'ascending' ? ArrowUp : ArrowDown;
   return (
     <th
@@ -109,15 +128,18 @@ export function TableHead({ column, align, onSort, sorted, className, children, 
       aria-sort={sorted}
       className={cn(
         cell({ column, align }),
+        digits && 'box-content',
         'type-supporting font-medium text-secondary',
         sorted && 'text-primary',
         className,
       )}
       {...props}
+      style={digits ? { minWidth: `${digits}ch`, ...props.style } : props.style}
     >
       {onSort ? (
         <button
           type="button"
+          aria-label={sortLabel}
           aria-description="Sorts the table"
           onClick={onSort}
           className="focus-ring touch-target relative inline-flex max-w-full cursor-pointer items-center gap-1 rounded-sm hover:text-primary"
@@ -137,14 +159,15 @@ export interface TableCellProps extends Omit<ComponentProps<'td'>, 'align'>, Cel
   header?: boolean;
 }
 
-export function TableCell({ column, align, header = false, className, children, ...props }: TableCellProps) {
+export function TableCell({ column, align, digits, header = false, className, children, ...props }: TableCellProps) {
   // They differ only in their `ref`'s type.
   const Element = (header ? 'th' : 'td') as 'td';
   return (
     <Element
       {...(header && { scope: 'row' })}
-      className={cn(cell({ column, align }), header && 'font-normal', className)}
+      className={cn(cell({ column, align }), digits && 'box-content', header && 'font-normal', className)}
       {...props}
+      style={digits ? { minWidth: `${digits}ch`, ...props.style } : props.style}
     >
       {contentOf(children, column)}
     </Element>

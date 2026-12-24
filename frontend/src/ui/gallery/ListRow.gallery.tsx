@@ -102,7 +102,7 @@ export default function ListRows() {
           />
         ))}
       </List>
-      <List aria-label="Access tokens" divided>
+      <List aria-label="Access tokens" divided mono>
         {['Laptop', 'Backup script'].map((name) => (
           <ListRow
             key={name}
@@ -114,6 +114,11 @@ export default function ListRows() {
       <List aria-label="Keys" divided>
         <ListRow title="Search" meta={<KeyCap keys="/" />} />
         <ListRow title="Command palette" meta={<KeyCap keys="ctrl+p" />} />
+      </List>
+      <Heading level={3}>Dense summary</Heading>
+      <List aria-label="Changed files" mono>
+        <ListRow dense title="src/main.ts" meta="+4" onClick={() => {}} />
+        <ListRow dense title="src/lib.ts" meta="−2" onClick={() => {}} />
       </List>
       <Heading level={3}>States</Heading>
       <States states={['rest', 'hover', 'focus', 'pressed', 'disabled']}>

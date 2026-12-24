@@ -1,3 +1,4 @@
+import { DocumentFrame } from '@/ui/Document';
 import { useLayoutEffect, useRef } from 'react';
 import { previewUrl } from '@/lib/previewUrl';
 import { useFileStore } from '@/state/fileStore';
@@ -87,7 +88,7 @@ export function HtmlPreview() {
   return (
     <div className="flex-1 flex flex-col min-h-0">
       {/* Same origin so assets get the auth cookie; without allow-scripts nothing in it can use that. */}
-      <iframe
+      <DocumentFrame
         ref={frameRef}
         src={previewUrl(selectedFile)}
         sandbox="allow-same-origin"
@@ -95,7 +96,6 @@ export function HtmlPreview() {
         onLoad={() => {
           if (!forwardKeys()) returnFocus();
         }}
-        className="flex-1 w-full border-0 bg-white"
         title={selectedFile.split('/').pop() ?? 'HTML'}
       />
     </div>

@@ -97,6 +97,8 @@
   --color-purple-vivid: var(--color-text-purple);
   --color-red-subtle: var(--color-background-red);
   --color-red-ring: var(--color-border-red);
+  --color-diff-green: var(--color-diff-green);
+  --color-diff-red: var(--color-diff-red);
   --color-red-vivid: var(--color-text-red);
   --color-teal-subtle: var(--color-background-teal);
   --color-teal-ring: var(--color-border-teal);

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Button } from '@astryxdesign/core/Button';
-import { DEFAULT_TYPE_SCALE } from '@/ui/tokens';
+import { Button } from '@/ui/Button';
+import { ViewerPanel } from '@/ui/Viewer';
 import { canPull } from '@/lib/gitStatus';
 import { joinPath } from '@/lib/utils';
 import type { FileEntry } from '@/protocol/file-messages';
@@ -168,43 +168,49 @@ export function TouchActions({
     <Button
       key={label}
       size="sm"
-      label={label}
       className="min-h-11 min-w-0 flex-auto"
       onClick={() => {
         onExpand(false);
         if (typeof command === 'string') press(command);
         else command();
       }}
-    />
+    >
+      {label}
+    </Button>
   );
   if (!primary.length && !more.length) return null;
   return (
-    <div
+    <ViewerPanel
+      edge="top"
+      plain
       data-file-actions
-      style={DEFAULT_TYPE_SCALE}
       onMouseDown={(event) => event.preventDefault()}
       onFocus={(event) => {
         focused.current = event.target;
       }}
-      className="btm-sans flex max-h-[65%] flex-none flex-col gap-1 border-t border-border p-1"
+      className="flex max-h-[65%] flex-none flex-col gap-1 p-1"
     >
       {expanded && more.length > 0 && (
-        <div className="grid min-h-0 grid-cols-2 gap-1 overflow-y-auto overscroll-contain border-b border-border pb-1 md:grid-cols-4">
+        <ViewerPanel
+          edge="bottom"
+          className="relative grid min-h-0 grid-cols-2 gap-1 overflow-y-auto overscroll-contain pb-1 md:grid-cols-4"
+        >
           {more.map(button)}
-        </div>
+        </ViewerPanel>
       )}
       <div className="flex flex-none gap-1">
         {primary.map(button)}
         {more.length > 0 && (
           <Button
             size="sm"
-            label={expanded ? 'Less' : 'More'}
             aria-expanded={expanded}
             className="min-h-11 min-w-0 flex-auto"
             onClick={() => onExpand(!expanded)}
-          />
+          >
+            {expanded ? 'Less' : 'More'}
+          </Button>
         )}
       </div>
-    </div>
+    </ViewerPanel>
   );
 }

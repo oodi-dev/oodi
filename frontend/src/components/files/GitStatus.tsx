@@ -1,10 +1,12 @@
+import { DiffStat } from '@/ui/Diff';
+import { Text } from '@/ui/Text';
 import { useEffect, useLayoutEffect } from 'react';
 import { Plus, Pencil, Trash2, ArrowRight, FileQuestion, ChevronRight, ChevronDown } from 'lucide-react';
-import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
-import { clsx } from 'clsx';
+import { ScrollArea } from '@/ui/ScrollArea';
+import { ViewerRow } from '@/ui/Viewer';
 import { useFileStore } from '@/state/fileStore';
 import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
-import type { GitStatusResult, FileStatus, LineStats } from '@/protocol/file-messages';
+import type { GitStatusResult, FileStatus } from '@/protocol/file-messages';
 import { Placeholder } from './Placeholder';
 import { cleanStatus } from '@/lib/gitStatus';
 import { smartCase } from '@/lib/smartCase';
@@ -158,70 +160,24 @@ export function filterGitItems(items: GitItem[], query: string): GitItem[] {
   return result;
 }
 
-const STATUS_ICONS: Record<FileStatus, { Icon: typeof Plus; label: string; color: string }> = {
-  added: { Icon: Plus, label: 'Added', color: 'text-green-vivid' },
-  modified: { Icon: Pencil, label: 'Modified', color: 'text-yellow-vivid' },
-  deleted: { Icon: Trash2, label: 'Deleted', color: 'text-red-vivid' },
-  renamed: { Icon: ArrowRight, label: 'Renamed', color: 'text-purple-vivid' },
-  typechange: { Icon: FileQuestion, label: 'Type changed', color: 'text-yellow-vivid' },
+const STATUS_ICONS: Record<
+  FileStatus,
+  { Icon: typeof Plus; label: string; color: 'green' | 'yellow' | 'red' | 'purple' }
+> = {
+  added: { Icon: Plus, label: 'Added', color: 'green' },
+  modified: { Icon: Pencil, label: 'Modified', color: 'yellow' },
+  deleted: { Icon: Trash2, label: 'Deleted', color: 'red' },
+  renamed: { Icon: ArrowRight, label: 'Renamed', color: 'purple' },
+  typechange: { Icon: FileQuestion, label: 'Type changed', color: 'yellow' },
 };
 
 // Selected rows use the accent ink: semantic hues vanish on the accent background.
 function StatusIcon({ status, selected }: { status: FileStatus; selected: boolean }) {
   const { Icon, label, color } = STATUS_ICONS[status];
   return (
-    <Icon
-      role="img"
-      aria-label={label}
-      data-git-status-icon
-      className={clsx('size-3 shrink-0', selected ? 'text-on-accent' : color)}
-    />
-  );
-}
-
-function DiffStat({
-  additions,
-  deletions,
-  selected,
-  showZeroes = false,
-}: LineStats & { selected: boolean; showZeroes?: boolean }) {
-  const total = additions + deletions;
-  if (total === 0 && !showZeroes) return null;
-
-  const additionsWidth = total > 0 ? `${(additions / total) * 100}%` : '0%';
-  const deletionsWidth = total > 0 ? `${(deletions / total) * 100}%` : '0%';
-
-  return (
-    <span
-      data-git-diffstat
-      className="inline-flex shrink-0 items-center gap-1 text-[0.7em] tabular-nums whitespace-nowrap"
-      title={`${additions} additions, ${deletions} deletions`}
-      aria-label={`${additions} additions, ${deletions} deletions`}
-    >
-      {total > 0 && (
-        <span
-          data-git-change-bar
-          className={clsx(
-            'inline-flex h-1.5 w-8 overflow-hidden rounded-full',
-            selected ? 'bg-on-accent/30' : 'bg-muted/60',
-          )}
-          aria-hidden="true"
-        >
-          {additions > 0 && (
-            <span className={selected ? 'bg-on-accent' : 'bg-green-vivid'} style={{ width: additionsWidth }} />
-          )}
-          {deletions > 0 && (
-            <span className={selected ? 'bg-on-accent/60' : 'bg-red-vivid'} style={{ width: deletionsWidth }} />
-          )}
-        </span>
-      )}
-      {(additions > 0 || showZeroes) && (
-        <span className={selected ? 'text-on-accent' : 'text-green-vivid'}>+{additions}</span>
-      )}
-      {(deletions > 0 || showZeroes) && (
-        <span className={selected ? 'text-on-accent' : 'text-red-vivid'}>-{deletions}</span>
-      )}
-    </span>
+    <Text variant="inherit" color={selected ? 'inherit' : color}>
+      <Icon role="img" aria-label={label} data-git-status-icon className="size-3 shrink-0" />
+    </Text>
   );
 }
 
@@ -265,50 +221,43 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
     <div className="flex flex-1 min-h-0 flex-col">
       {items.length === 0 ? (
         <Placeholder>
-          <span className="[overflow-wrap:anywhere]">
+          <span className="wrap-anywhere">
             {all.length ? `No changes match “${filterQuery}”.` : cleanStatus(gitStatus, currentPath)}
           </span>
         </Placeholder>
       ) : (
-        <ScrollableArea
-          ref={viewportRef}
-          label="Changes"
-          axis="block"
-          data-preview-viewport
-          className="flex-1 overflow-auto"
-        >
+        <ScrollArea ref={viewportRef} label="Changes" axis="y" data-preview-viewport className="flex-1">
           <div>
             {items.map((item, i) => {
               if (item.kind === 'section-header') {
                 const expanded = expandedSections.has(item.section);
                 return (
-                  <div
+                  <ViewerRow
                     key={`header-${item.section}`}
                     data-git-index={i}
                     onClick={() => {
                       useFileStore.getState().setGitFocusedIndex(i);
                       useFileStore.getState().toggleGitSection(item.section);
                     }}
-                    className={clsx(
-                      'flex items-center gap-1.5 px-2 cursor-pointer select-none leading-tight pointer-coarse:min-h-11',
-                      i === gitFocusedIndex ? 'bg-accent-bg text-on-accent' : 'text-secondary hover:bg-overlay-hover',
-                    )}
+                    className="flex items-center gap-1.5 px-2 select-none"
+                    selection={i === gitFocusedIndex ? 'current' : 'none'}
+                    muted
                   >
                     {expanded ? (
                       <ChevronDown className="size-3.5 shrink-0" />
                     ) : (
                       <ChevronRight className="size-3.5 shrink-0" />
                     )}
-                    <span className="min-w-0 flex-1 truncate font-medium">
+                    <Text variant="inherit" className="min-w-0 flex-1 truncate" weight="medium">
                       {SECTION_LABELS[item.section] ?? item.section}
-                    </span>
+                    </Text>
                     <DiffStat
                       additions={item.additions ?? 0}
                       deletions={item.deletions ?? 0}
                       selected={i === gitFocusedIndex}
                       showZeroes
                     />
-                  </div>
+                  </ViewerRow>
                 );
               }
 
@@ -317,26 +266,24 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
               const dir = lastSlash >= 0 ? path.slice(0, lastSlash + 1) : '';
               const filename = lastSlash >= 0 ? path.slice(lastSlash + 1) : path;
               return (
-                <div
+                <ViewerRow
                   key={`${item.section}-${item.path}`}
                   data-git-index={i}
                   onClick={() => {
                     useFileStore.getState().setGitFocusedIndex(i);
                     onPreview?.();
                   }}
-                  className={clsx(
-                    'flex items-start gap-2 px-2 pl-5 cursor-pointer leading-tight pointer-coarse:min-h-11 pointer-coarse:items-center',
-                    i === gitFocusedIndex ? 'bg-accent-bg text-on-accent' : 'hover:bg-overlay-hover',
-                  )}
+                  className="flex items-start gap-2 px-2 pl-5 pointer-coarse:items-center"
+                  selection={i === gitFocusedIndex ? 'current' : 'none'}
                   title={item.oldPath ? `${item.oldPath} → ${path}` : path}
                 >
                   <span className="flex h-[1lh] shrink-0 items-center">
                     <StatusIcon status={item.status!} selected={i === gitFocusedIndex} />
                   </span>
                   {/* Long paths wrap (preferably after a slash) instead of truncating. */}
-                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                  <span className="min-w-0 flex-1 wrap-anywhere">
                     {dir && (
-                      <span className={i === gitFocusedIndex ? 'text-on-accent' : 'text-secondary'}>
+                      <Text variant="inherit" color={i === gitFocusedIndex ? 'inherit' : 'secondary'}>
                         {dir.split('/').map((segment, j, all) =>
                           j < all.length - 1 ? (
                             <span key={j}>
@@ -344,13 +291,13 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
                             </span>
                           ) : null,
                         )}
-                      </span>
+                      </Text>
                     )}
                     <span>{filename}</span>
                     {item.oldPath && (
-                      <span className={clsx('ml-2', i === gitFocusedIndex ? 'text-on-accent' : 'text-secondary')}>
+                      <Text variant="inherit" className="ml-2" color={i === gitFocusedIndex ? 'inherit' : 'secondary'}>
                         ← {item.oldPath}
-                      </span>
+                      </Text>
                     )}
                   </span>
                   <span className="flex h-[1lh] shrink-0 items-center">
@@ -360,11 +307,11 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
                       selected={i === gitFocusedIndex}
                     />
                   </span>
-                </div>
+                </ViewerRow>
               );
             })}
           </div>
-        </ScrollableArea>
+        </ScrollArea>
       )}
     </div>
   );

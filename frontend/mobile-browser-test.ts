@@ -908,7 +908,7 @@ try {
   await tapAction('Cancel');
   await page.keyboard.press('j');
   await back.tap();
-  await row('a-dir').and(page.locator('.bg-accent-bg')).waitFor();
+  await row('a-dir').and(page.locator('[aria-current="true"]')).waitFor();
   assert(!(await back.isVisible()));
   await tapAction('Filter');
   await page.keyboard.type('b.txt');
@@ -918,7 +918,7 @@ try {
   await fileDialog.getByText('Move to trash b.txt?', { exact: true }).waitFor();
   await tapAction('Cancel');
   await page.keyboard.press('j');
-  await row('a-dir').and(page.locator('.bg-accent-bg')).waitFor();
+  await row('a-dir').and(page.locator('[aria-current="true"]')).waitFor();
   await row('b.txt').tap();
   await back.tap();
   await row('b.txt').waitFor();
@@ -984,7 +984,7 @@ try {
   await tapAction('Cancel');
   await page.keyboard.press('k');
   await back.tap();
-  await page.locator('[data-git-index].bg-accent-bg').filter({ hasText: '.hidden' }).waitFor();
+  await page.locator('[data-git-index][aria-current="true"]').filter({ hasText: '.hidden' }).waitFor();
   await untracked.tap();
   await tapAction('Stage');
   await fileButton('Unstage').waitFor();
@@ -992,10 +992,10 @@ try {
   assert.equal(await fileButton('Delete').count(), 0);
   await back.tap();
   await fileDialog.getByText('STAGED CHANGES', { exact: true }).waitFor();
-  await untracked.and(page.locator('.bg-accent-bg')).waitFor();
+  await untracked.and(page.locator('[aria-current="true"]')).waitFor();
   await tapAction('Unstage');
   await fileButton('Stage').waitFor();
-  await untracked.and(page.locator('.bg-accent-bg')).waitFor();
+  await untracked.and(page.locator('[aria-current="true"]')).waitFor();
   await page.getByRole('button', { name: 'Close file browser' }).tap();
   await page.getByRole('button', { name: 'Close file browser' }).waitFor({ state: 'hidden' });
   rmSync(dir, { recursive: true, force: true });

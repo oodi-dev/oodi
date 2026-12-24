@@ -1,14 +1,14 @@
+import { Button, IconButton } from '@/ui/Button';
+import { ResizeHandle } from '@/ui/Divider';
+import { ViewerPanel } from '@/ui/Viewer';
 import { FilePath } from './FilePath';
 import { useEffect, useLayoutEffect, useCallback, useMemo, useRef, useState } from 'react';
-import { Button } from '@astryxdesign/core/Button';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Token } from '@astryxdesign/core/Token';
+import { Text } from '@/ui/Text';
+import { TextInput } from '@/ui/Field';
+import { Token } from '@/ui/Token';
 import { ChevronLeft, X } from 'lucide-react';
 import { FileConnectionError, useFileSocket } from '@/hooks/useFileSocket';
-import { DIVIDER_TOUCH_TARGET, useSidebarResize } from '@/hooks/useSidebarResize';
+import { useSidebarResize } from '@/hooks/useSidebarResize';
 import { useFileStore, type GitView } from '@/state/fileStore';
 import { useStore } from '@/state/store';
 import { TouchActions } from './files/TouchActions';
@@ -34,16 +34,16 @@ import {
   type GitItem,
 } from './files/GitStatus';
 import { FileSearch } from './files/FileSearch';
-import { KeyHint, type Hint } from './KeyHint';
-import { LoadingText } from './LoadingText';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
-import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY, plainTextInput } from '@/lib/touch';
+import { KeyHint, type Hint } from '@/ui/KeyHint';
+import { LoadingText } from '@/ui/LoadingText';
+import { useMediaQuery } from '@/ui/useMediaQuery';
+import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY } from '@/lib/touch';
 import { clsx } from 'clsx';
 import { getParent, joinPath, stepIndex } from '@/lib/utils';
 import { getSmoothScrollDuration, getTerminalFontSize } from '@/state/configDefaults';
+import { activatesViewerButton, useViewerFocus } from '@/hooks/useViewerFocus';
 import { usePressHint } from '@/hooks/usePressHint';
 import { smoothScrollBy } from '@/lib/smoothScroll';
-import { DEFAULT_TYPE_SCALE, terminalTypeScale } from '@/ui/tokens';
 import { CONNECTION_STATE_LABEL } from '@/lib/connectionState';
 import type {
   FileEntry,
@@ -130,9 +130,9 @@ function FolderPath({ path }: { path: string }) {
       dir="rtl"
       className="inline-block max-w-[calc(100%-7em)] overflow-x-auto align-bottom whitespace-pre [scrollbar-width:none]"
     >
-      <bdi dir="ltr" className="btm-mono">
+      <Text as="bdi" mono dir="ltr" variant="inherit">
         {path}
-      </bdi>
+      </Text>
     </span>
   );
 }
@@ -268,12 +268,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   useEffect(() => {
     if (narrow) store.getState().setPreviewFullscreen(false);
   }, [store, narrow]);
-
-  // Hiding a panel with focus would leave the browser without its keys.
-  useLayoutEffect(() => {
-    const active = document.activeElement;
-    if (rootRef.current?.contains(active) && !active?.checkVisibility()) rootRef.current.focus();
-  }, [narrow, previewShown, previewFullscreen]);
 
   // Keep display preferences and copied paths, but no rows or pending replies.
   useEffect(
@@ -1020,6 +1014,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     }
   }, [isActive]);
 
+  const onViewerMouseDown = useViewerFocus(rootRef, isActive, selectPane);
+
   // Auto-focus on mount.
   useEffect(() => {
     const id = window.setTimeout(() => rootRef.current?.focus(), 0);
@@ -1053,6 +1049,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       // A fresh press past an end wraps; a held key stops there.
       const step = (index: number, delta: number, count: number) => stepIndex(index, delta, count, !e.repeat);
       if (commitModalOpen || createModalOpen || gitPopup || !rootRef.current?.contains(document.activeElement)) return;
+      if (activatesViewerButton(e)) return;
 
       if (document.activeElement?.hasAttribute('data-native-keys')) {
         if (['Enter', ' ', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
@@ -1061,7 +1058,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       }
       if (touch) {
         const button = document.activeElement instanceof HTMLButtonElement;
-        if (button && (e.key === 'Enter' || e.key === ' ') && !e.ctrlKey && !e.altKey && !e.metaKey) return;
         if (e.key === 'Tab' && (button || moreActions || pendingDiscard || pendingDelete)) return;
       }
 
@@ -1740,12 +1736,9 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
 
   const selectionTokens = !isFilterActive && !isGitMode && (selectedPaths.size > 0 || yankRegister) && (
     <>
-      {selectedPaths.size > 0 && <Token size="sm" color="blue" label={`${selectedPaths.size} selected`} />}
+      {selectedPaths.size > 0 && <Token color="blue">{`${selectedPaths.size} selected`}</Token>}
       {yankRegister && (
-        <Token
-          size="sm"
-          label={`${yankRegister.paths.length} ${yankRegister.mode === 'cut' ? 'to move' : 'to copy'}`}
-        />
+        <Token>{`${yankRegister.paths.length} ${yankRegister.mode === 'cut' ? 'to move' : 'to copy'}`}</Token>
       )}
     </>
   );
@@ -1855,15 +1848,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   const listBeside = !narrow && !previewFullscreen;
 
   return (
-    <VStack
+    <ViewerPanel
       ref={rootRef}
       tabIndex={-1}
-      className="btm-mono h-full min-h-0 overflow-hidden outline-none"
-      style={terminalTypeScale(fontSize)}
-      onMouseDown={(event) => {
-        selectPane();
-        if (!(event.target instanceof HTMLInputElement)) rootRef.current?.focus();
-      }}
+      className="flex flex-col"
+      fontSize={fontSize}
+      onMouseDown={onViewerMouseDown}
       onPointerDownCapture={(event) => {
         // Dragging out of an input sends the click to a common ancestor.
         pressStartedInPrompt.current = !!(event.target as Element).closest('[data-file-hints]');
@@ -1878,62 +1868,61 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         }
       }}
     >
-      <HStack
-        gap={touch ? 1 : 3}
-        vAlign="center"
-        className="min-w-0 flex-none border-b border-border px-3 py-1.5 pointer-coarse:px-1 pointer-coarse:py-1"
+      <ViewerPanel
+        className="flex items-center gap-1 sm:gap-3 pointer-coarse:gap-1 min-w-0 flex-none px-1 sm:px-3 py-1.5 pointer-coarse:px-1 pointer-coarse:py-1"
         data-loading-header
+        edge="bottom"
       >
-        <HStack className="min-w-0 flex-1 overflow-hidden">
+        <div className="flex min-w-0 flex-1 overflow-hidden">
           <Breadcrumb onNavigate={navigate} singleLine={narrow || touch} />
-        </HStack>
+        </div>
         {(fileConnectionState === 'connecting' || fileConnectionState === 'reconnecting') && (
           // Beside Branch changes, the text would leave no room for the path.
-          <LoadingText isCompact={touch || (narrow && isGitMode)}>
+          <LoadingText compact={touch || (narrow && isGitMode)}>
             {CONNECTION_STATE_LABEL[fileConnectionState]}
           </LoadingText>
         )}
         {isFilterActive && !touch && (
-          <Text size="sm" color="secondary" className="min-w-0 max-w-[50%] max-h-[20dvh] overflow-auto wrap-anywhere">
-            Filter: <Text size="sm">{filterQuery || '…'}</Text>
+          <Text
+            variant="supporting"
+            color="secondary"
+            className="min-w-0 max-w-[50%] max-h-[20dvh] overflow-auto wrap-anywhere"
+          >
+            Filter:{' '}
+            <Text variant="supporting" color="primary">
+              {filterQuery || '…'}
+            </Text>
           </Text>
         )}
         {!touch && selectionTokens}
-        {touch && !editing && !branchChanges && (!isGitMode || gitStatus?.is_repo) && (
-          <>
+        <ViewerPanel plain={touch} className="contents">
+          {touch && !editing && !branchChanges && (!isGitMode || gitStatus?.is_repo) && (
+            <>
+              <Button size="sm" className="min-h-11" onClick={() => pressHint('/')}>
+                Filter
+              </Button>
+              {!isGitMode && (
+                <Button size="sm" className="min-h-11" onClick={() => pressHint('f')}>
+                  Search
+                </Button>
+              )}
+            </>
+          )}
+          {isGitMode && !prompting && (branchChanges || gitStatus?.is_repo) && !isFilterActive && (
             <Button
               size="sm"
-              className="btm-sans min-h-11"
-              style={DEFAULT_TYPE_SCALE}
-              label="Filter"
-              onClick={() => pressHint('/')}
-            />
-            {!isGitMode && (
-              <Button
-                size="sm"
-                className="btm-sans min-h-11"
-                style={DEFAULT_TYPE_SCALE}
-                label="Search"
-                onClick={() => pressHint('f')}
-              />
-            )}
-          </>
-        )}
-        {isGitMode && !prompting && (branchChanges || gitStatus?.is_repo) && !isFilterActive && (
-          <Button
-            size="sm"
-            variant="secondary"
-            className={touch ? 'btm-sans min-h-11' : undefined}
-            style={touch ? DEFAULT_TYPE_SCALE : undefined}
-            label={gitView === 'branch' ? 'Status' : 'Branch changes'}
-            onClick={() =>
-              gitView === 'branch' ? void enterGitMode(currentPath) : store.getState().setGitView('branch')
-            }
-          >
-            {/* Leaves the path more room. */}
-            {narrow && gitView !== 'branch' ? 'Branch' : undefined}
-          </Button>
-        )}
+              variant="secondary"
+              className={touch ? 'min-h-11' : undefined}
+              aria-label={gitView === 'branch' ? 'Status' : 'Branch changes'}
+              onClick={() =>
+                gitView === 'branch' ? void enterGitMode(currentPath) : store.getState().setGitView('branch')
+              }
+            >
+              {/* Leaves the path more room. */}
+              {gitView === 'branch' ? 'Status' : narrow ? 'Branch' : 'Branch changes'}
+            </Button>
+          )}
+        </ViewerPanel>
         <IconButton
           className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           label="Close file browser"
@@ -1943,23 +1932,15 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           size="sm"
           onClick={onClose}
         />
-      </HStack>
+      </ViewerPanel>
 
       {folderError && (
-        <HStack
-          gap={2}
-          vAlign="center"
-          className="btm-sans max-h-[30%] flex-none border-b border-border px-3 py-1"
-          style={DEFAULT_TYPE_SCALE}
-        >
-          <div
-            role="alert"
-            className="min-w-0 flex-1 self-stretch overflow-auto leading-tight [overflow-wrap:anywhere]"
-          >
-            <div className="text-error">
+        <ViewerPanel className="flex gap-2 items-center max-h-[30%] flex-none px-3 py-1" edge="bottom" plain>
+          <div role="alert" className="min-w-0 flex-1 self-stretch overflow-auto wrap-anywhere">
+            <Text as="div" color="error">
               Can’t open {folderError.path === '~' ? 'Home' : <FolderPath path={folderError.path} />}.{' '}
               {folderError.reason}
-            </div>
+            </Text>
             {folderError.retained && (
               <div>
                 Still showing <FolderPath path={currentPath} />.
@@ -1968,24 +1949,26 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           </div>
           <Button
             data-native-keys
-            label="Retry"
             className="pointer-coarse:min-h-11"
             size="sm"
             onClick={() => {
               rootRef.current?.focus();
               void navigate(folderError.path, folderError.focusTarget);
             }}
-          />
-        </HStack>
+          >
+            Retry
+          </Button>
+        </ViewerPanel>
       )}
       {touch && selectionTokens && (
-        <HStack gap={2} wrap="wrap" className="btm-sans flex-none px-2 py-1" style={DEFAULT_TYPE_SCALE}>
+        <ViewerPanel className="flex gap-2 flex-wrap flex-none px-2 py-1" plain>
           {selectionTokens}
-        </HStack>
+        </ViewerPanel>
       )}
-      <HStack className="min-h-0 min-w-0 flex-1 items-stretch overflow-hidden">
-        <VStack
+      <div className="flex min-h-0 min-w-0 flex-1 items-stretch overflow-hidden">
+        <div
           className={clsx(
+            'flex flex-col',
             'min-h-0 min-w-0 overflow-hidden',
             narrow ? 'flex-1' : 'flex-none',
             narrow && previewShown && 'hidden',
@@ -2004,7 +1987,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             </>
           ) : (
             <>
-              <VStack className={searchMode === 'off' ? 'min-h-0 flex-1' : 'hidden'}>
+              <div className={searchMode === 'off' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
                 {folderError && !folderError.retained ? (
                   <Placeholder>Choose another folder or retry.</Placeholder>
                 ) : (
@@ -2015,7 +1998,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
                     onPreview={narrow ? showPreview : undefined}
                   />
                 )}
-              </VStack>
+              </div>
               {searchMode !== 'off' && (
                 <FileSearch
                   fileSend={fileSend}
@@ -2027,27 +2010,19 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
               )}
             </>
           )}
-        </VStack>
+        </div>
         {!narrow && !previewFullscreen && !branchChanges && (
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize sidebar"
-            onPointerDown={onDividerPointerDown}
-            className={clsx(
-              DIVIDER_TOUCH_TARGET,
-              'w-1 flex-none cursor-col-resize bg-[linear-gradient(var(--color-border-emphasized),var(--color-border-emphasized))] bg-[length:1px_100%] bg-center bg-no-repeat hover:bg-accent-bg active:bg-accent-bg',
-            )}
-          />
+          <ResizeHandle label="Resize sidebar" onPointerDown={onDividerPointerDown} />
         )}
-        <VStack
+        <div
           className={clsx(
+            'flex flex-col',
             'file-preview-scroll file-preview-content min-h-0 min-w-0 flex-1',
             narrow && !previewShown && !branchChanges && 'hidden',
           )}
         >
           {(narrow || previewPath) && !branchChanges && (
-            <HStack vAlign="center" className="min-w-0 flex-none border-b border-border px-1">
+            <ViewerPanel className="flex items-center min-w-0 flex-none px-1" edge="bottom">
               {narrow && (
                 <IconButton
                   className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
@@ -2059,11 +2034,11 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
                 />
               )}
               {previewPath && (
-                <div className="min-w-0 px-1 py-1 text-sm">
+                <Text as="div" variant="supporting" color="primary" className="min-w-0 px-1 py-1">
                   <FilePath path={previewPath} />
-                </div>
+                </Text>
               )}
-            </HStack>
+            </ViewerPanel>
           )}
           {branchChanges ? (
             <BranchChanges
@@ -2081,33 +2056,36 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
               {opensOnServer && <ServerOpenNote />}
             </Placeholder>
           ) : (
-            <FilePreview fileSend={fileSend} isListShown={listBeside} opensOnServer={opensOnServer} />
+            <FilePreview
+              visible={!narrow || previewShown}
+              fileSend={fileSend}
+              isListShown={listBeside}
+              opensOnServer={opensOnServer}
+            />
           )}
-        </VStack>
-      </HStack>
+        </div>
+      </div>
 
       {touch && isFilterActive && (
-        <HStack className="flex-none border-t border-border px-3 py-1">
+        <ViewerPanel className="flex flex-none px-3 py-1" edge="top">
           <TextInput
-            ref={(input) => {
-              filterInputRef.current = input;
-              plainTextInput(input);
-            }}
+            ref={filterInputRef}
+            autoCapitalize="off"
+            autoCorrect="off"
             label="Filter"
-            isLabelHidden
-            size="sm"
+            hideLabel
             value={filterQuery}
             onChange={applyFilterQuery}
             autoComplete="off"
             placeholder="Filter…"
-            controlClassName="min-w-0 flex-1"
+            className="min-w-0 flex-1"
           />
-        </HStack>
+        </ViewerPanel>
       )}
       {actions.needsCommit && !prompting && !isFilterActive && (
-        <div role="status" className="btm-sans flex-none px-3 py-1 text-secondary" style={DEFAULT_TYPE_SCALE}>
-          Unstaging one file requires a first commit.
-        </div>
+        <ViewerPanel plain role="status" className="flex-none px-3 py-1">
+          <Text color="secondary">Unstaging one file requires a first commit.</Text>
+        </ViewerPanel>
       )}
       <LaunchStatus
         launches={launches}
@@ -2135,52 +2113,49 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           onBrowse={browseFolder}
         />
       ) : (
-        <HStack
-          gap={4}
-          vAlign="center"
-          wrap={oneRow ? 'nowrap' : 'wrap'}
+        <ViewerPanel
           className={clsx(
-            'flex-none gap-y-1 border-t border-border px-3 py-1',
+            'flex gap-4 items-center',
+            !oneRow && 'flex-wrap',
+            'flex-none gap-y-1 px-3 py-1',
             prompting && 'max-h-[70%] overflow-y-auto',
             oneRow && 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]',
           )}
           data-file-hints
+          edge="top"
         >
           {pendingRename ? (
             // Keys wrap below a narrow screen's input.
-            <HStack gap={3} vAlign="center" wrap="wrap" className="w-full gap-y-1">
+            <div className="flex gap-3 items-center flex-wrap w-full gap-y-1">
               <TextInput
-                ref={(input) => {
-                  renameInputRef.current = input;
-                  plainTextInput(input);
-                }}
+                ref={renameInputRef}
+                autoCapitalize="off"
+                autoCorrect="off"
                 label="Rename"
-                isLabelHidden
-                size="sm"
+                hideLabel
                 value={renameValue}
                 onChange={setRenameValue}
-                controlClassName="min-w-48 flex-1"
+                className="min-w-52 flex-1"
               />
               {touch ? (
-                <HStack gap={2} className="btm-sans ml-auto" style={DEFAULT_TYPE_SCALE}>
-                  <Button className="min-h-11" label="Cancel" onClick={() => store.getState().setPendingRename(null)} />
-                  <Button
-                    className="min-h-11"
-                    variant="primary"
-                    label="Rename"
-                    onClick={() => commitRename(renameValue)}
-                  />
-                </HStack>
+                <ViewerPanel className="flex gap-2 ml-auto" plain>
+                  <Button className="min-h-11" onClick={() => store.getState().setPendingRename(null)}>
+                    Cancel
+                  </Button>
+                  <Button className="min-h-11" variant="primary" onClick={() => commitRename(renameValue)}>
+                    Rename
+                  </Button>
+                </ViewerPanel>
               ) : (
                 <>
                   <KeyHint keys={['enter']} label="confirm" onPress={() => commitRename(renameValue)} />
                   <KeyHint keys={['esc']} label="cancel" onPress={pressHint} />
                 </>
               )}
-            </HStack>
+            </div>
           ) : pendingDiscard || pendingDelete ? (
             <>
-              <Text size="sm">
+              <Text variant="supporting" color="primary">
                 {pendingDiscard
                   ? 'paths' in pendingDiscard
                     ? 'Discard all unstaged changes to '
@@ -2190,7 +2165,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
                   : pendingDelete!.permanent
                     ? 'Permanently delete '
                     : 'Move to trash '}
-                <Text size="sm" color="inherit" className="text-yellow-vivid [overflow-wrap:anywhere]">
+                <Text variant="supporting" color="yellow" className="wrap-anywhere">
                   {pendingDiscard
                     ? 'paths' in pendingDiscard
                       ? `${pendingDiscard.paths.length} ${pendingDiscard.paths.length === 1 ? 'file' : 'files'}`
@@ -2202,15 +2177,14 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
                 ?
               </Text>
               {touch ? (
-                <HStack gap={2} className="btm-sans ml-auto" style={DEFAULT_TYPE_SCALE}>
-                  <Button className="min-h-11" label="Cancel" onClick={() => pressHint('n')} />
-                  <Button
-                    className="min-h-11"
-                    variant="destructive"
-                    label={confirmLabel}
-                    onClick={() => pressHint('y')}
-                  />
-                </HStack>
+                <ViewerPanel className="flex gap-2 ml-auto" plain>
+                  <Button className="min-h-11" onClick={() => pressHint('n')}>
+                    Cancel
+                  </Button>
+                  <Button className="min-h-11" variant="destructive" onClick={() => pressHint('y')}>
+                    {confirmLabel}
+                  </Button>
+                </ViewerPanel>
               ) : (
                 <>
                   <KeyHint keys={['y']} label="confirm" onPress={pressHint} />
@@ -2221,11 +2195,11 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           ) : (
             hints.map((hint) => <KeyHint key={hint.keys.join()} {...hint} onPress={pressHint} />)
           )}
-        </HStack>
+        </ViewerPanel>
       )}
 
       {/* Modals keep the regular UI scale, not the terminal-sized one. */}
-      <div className="contents" style={DEFAULT_TYPE_SCALE}>
+      <ViewerPanel plain className="contents">
         <CreateEntryModal open={createModalOpen} onOpenChange={handleCreateModalOpenChange} onCreate={createEntry} />
         <GitCommitModal open={commitModalOpen} onOpenChange={handleCommitModalOpenChange} onCommit={gitCommit} />
         <GitPopup
@@ -2238,8 +2212,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           run={gitRun}
           runWorktree={gitRunWorktree}
         />
-      </div>
-    </VStack>
+      </ViewerPanel>
+    </ViewerPanel>
   );
 }
 

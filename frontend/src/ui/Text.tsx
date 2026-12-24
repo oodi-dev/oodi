@@ -5,6 +5,12 @@ import { CutOff } from './CutOff';
 
 const COLORS = {
   primary: 'text-primary',
+  blue: 'text-blue-vivid',
+  cyan: 'text-cyan-vivid',
+  green: 'text-green-vivid',
+  red: 'text-red-vivid',
+  purple: 'text-purple-vivid',
+  yellow: 'text-yellow-vivid',
   secondary: 'text-secondary',
   accent: 'text-accent',
   warning: 'text-warning',
@@ -20,6 +26,7 @@ const text = cva('', {
       body: 'type-body',
       label: 'type-label',
       supporting: 'type-supporting',
+      compact: 'type-supporting leading-tight',
       large: 'type-large',
       code: 'type-code',
       /** Part of another text, in its size and weight. */
@@ -29,12 +36,15 @@ const text = cva('', {
     weight: { normal: 'font-normal', medium: 'font-medium', semibold: 'font-semibold', bold: 'font-bold' },
     lines: LINES,
     mono: { true: 'btm-mono' },
+    strike: { true: 'line-through' },
+    underline: { true: 'underline' },
+    sans: { true: 'btm-sans' },
     tabular: { true: 'tabular-nums' },
   },
 });
 
 export interface TextProps extends Omit<ComponentProps<'span'>, 'color'>, VariantProps<typeof text> {
-  as?: 'span' | 'p' | 'div';
+  as?: 'span' | 'p' | 'div' | 'pre' | 'bdi';
 }
 
 /**
@@ -51,6 +61,9 @@ export function Text({
   lines,
   mono,
   tabular,
+  strike,
+  underline,
+  sans,
   className,
   ...props
 }: TextProps) {
@@ -59,7 +72,7 @@ export function Text({
   return (
     <Element
       {...(lines && { as })}
-      className={cn(text({ variant, color, weight, lines, mono, tabular }), className)}
+      className={cn(text({ variant, color, weight, lines, mono, tabular, strike, underline, sans }), className)}
       {...props}
     />
   );

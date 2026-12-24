@@ -81,6 +81,7 @@
   "ui-popups-browser-test.ts": 55,
   "ui-popups-webkit-browser-test.ts": 60,
   "upgrade-browser-test.ts": 26,
+  "viewer-browser-test.ts": 32,
   "vscode-keys-browser-test.ts": 19,
   "widget-browser-test.ts": 35,
   "workspaces-browser-test.ts": 121,
