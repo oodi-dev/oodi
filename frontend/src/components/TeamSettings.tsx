@@ -388,8 +388,9 @@ function PasskeyRow({
   const rename = useRef<HTMLButtonElement>(null);
   if (editing !== null) {
     const finish = () => {
-      flushSync(() => setEditing(null));
-      rename.current?.focus();
+      // While saving, the user can keep typing or move to another field.
+      flushSync(() => setEditing((current) => (current === editing ? null : current)));
+      if (document.activeElement === document.body) rename.current?.focus();
     };
     const save = async () => {
       if (await onRename(editing)) finish();
