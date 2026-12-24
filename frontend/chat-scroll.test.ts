@@ -327,6 +327,23 @@ test('a reply that comes with a new height springs, after the height is correcte
   expect(chat.read()).toMatchObject({ following: true, gap: 0 });
 });
 
+test('the spring ends once it is at the bottom, and a resize then corrects at once', () => {
+  const reach = {
+    'a shorter reply': () => chat.change({ text: chat.text - 300 }),
+    'a slow frame': () => (chat.now += 1000),
+  };
+  for (const [how, run] of Object.entries(reach)) {
+    chat.message(400);
+    for (let i = 0; i < 8; i++) chat.frame();
+    run();
+    chat.frame();
+    expect([how, chat.read()]).toMatchObject([how, { following: true, gap: 0, springs: false }]);
+    chat.change({ pane: chat.pane - 60 });
+    chat.frame();
+    expect([how, chat.gap]).toEqual([how, 0]);
+  }
+});
+
 test('a 3px scroll up leaves, and output leaves the reader there', () => {
   chat.drag(-3);
   chat.message(50);
@@ -392,6 +409,29 @@ test('a wheel up that the browser lost scrolls after all', async () => {
   await Bun.sleep(80);
   chat.settle();
   expect(chat.read()).toMatchObject({ following: false, top: top - 60 });
+});
+
+test('a lost wheel up is not made once the chat is hidden or gone', async () => {
+  const lose = () => {
+    chat.message(400);
+    for (let i = 0; i < 8; i++) chat.frame();
+    chat.wheel(-60);
+    return chat.top;
+  };
+  let top = lose();
+  trip();
+  await Bun.sleep(80);
+  chat.settle();
+  expect(chat.read()).toMatchObject({ following: false, top });
+  chat.scroll.toBottom();
+  chat.end();
+  chat.settle();
+  top = lose();
+  // Its frame is already queued.
+  await Bun.sleep(80);
+  chat.scroll.destroy();
+  chat.settle();
+  expect(chat.top).toBe(top);
 });
 
 test('a wheel up is not made twice', async () => {

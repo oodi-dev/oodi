@@ -80,6 +80,7 @@ export class ChatScroll {
 
   private lowestFrame = 0;
   private wheelTimer?: ReturnType<typeof setTimeout>;
+  private wheelFrame = 0;
   private contentWidth = 0;
   private lastMessage?: Element;
   private readonly el: HTMLElement;
@@ -128,8 +129,8 @@ export class ChatScroll {
     viewport.removeEventListener('wheel', this.onWheel);
     for (const box of lowest) box.removeEventListener('scroll', this.onLowered);
     this.stopSpring();
+    this.forgetWheel();
     cancelAnimationFrame(this.lowestFrame);
-    clearTimeout(this.wheelTimer);
   }
 
   // ── What is where ──────────────────────────────────────────────────────────
@@ -193,6 +194,7 @@ export class ChatScroll {
 
   private become(mode: Mode) {
     this.mode = mode;
+    this.forgetWheel();
     const following = mode === 'following';
     this.el.toggleAttribute('data-chat-following', following);
     // Away, the browser may keep the reader's text in place.
@@ -263,7 +265,9 @@ export class ChatScroll {
     this.velocity = (0.7 * this.velocity + 0.05 * gap) / 1.25;
     const frames = this.tick ? (now - this.tick) / FRAME_MS : 1;
     this.tick = now;
-    this.position = Math.min(bottom, this.position + this.velocity * frames);
+    this.position += this.velocity * frames;
+    // Still running, it would have a resize spring too.
+    if (this.position >= bottom) return this.jump();
     el.scrollTop = this.position;
     this.record();
     this.frame = requestAnimationFrame(this.step);
@@ -390,13 +394,17 @@ export class ChatScroll {
     // Only a turn in pixels says how far.
     if (scrolled || deltaMode) return;
     const { top } = this.seen;
-    clearTimeout(this.wheelTimer);
     // In a frame, as a busy page hears of the browser's scrolls only then.
     const again = () => {
       if (this.is('away') && this.el.scrollTop === top) this.el.scrollTop = top + deltaY;
     };
-    this.wheelTimer = setTimeout(() => requestAnimationFrame(again), WHEEL_MS);
+    this.wheelTimer = setTimeout(() => (this.wheelFrame = requestAnimationFrame(again)), WHEEL_MS);
   };
+
+  private forgetWheel() {
+    clearTimeout(this.wheelTimer);
+    cancelAnimationFrame(this.wheelFrame);
+  }
 
   /**
    * One box can shrink as the other grows, which leaves the chat's position alone and no scroll event to deal with it.
@@ -500,6 +508,7 @@ export class ChatScroll {
     // Its `scrollend` won't come.
     if (this.is('arriving') || this.is('returning')) this.follow();
     this.stopSpring();
+    this.forgetWheel();
     cancelAnimationFrame(this.lowestFrame);
     this.saved = { top: el.scrollTop, anchors: [] };
     if (this.is('following')) return;
