@@ -458,7 +458,7 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
       await check(`scrolling up later, after 450 → 300 → 450px with a draft${motion}`, async () => {
         await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : null });
         await atChatSize(chat, 450, 600, async () => {
-          await input.fill('A draft that wraps onto many more lines in a narrow chat. '.repeat(4));
+          await input.fill('A draft that wraps onto many more lines in a narrow chat. '.repeat(phone ? 5 : 4));
           await toBottom();
           const resized = await chat.evaluate(async (root) => {
             const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
