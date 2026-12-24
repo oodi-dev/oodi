@@ -10,10 +10,11 @@ export function MarkdownBody({ children }: { children: ReactNode }) {
         [&_strong]:font-semibold [&_em]:italic [&_del]:line-through
         [&_.task-list-item]:list-none [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:ps-5 [&_ol]:ps-5
         [&_blockquote]:border-s-2 [&_blockquote]:border-border-strong [&_blockquote]:ps-3
-        [&_hr]:border-border [&_table]:border-collapse [&_table]:type-supporting
+        [&_hr]:border-border [&_table]:border-collapse [&_table]:type-supporting [&_table]:wrap-normal
+        [&_th]:min-w-24 [&_td]:min-w-24 [&_th]:max-w-72 [&_td]:max-w-72 [&_th]:wrap-break-word [&_td]:wrap-break-word
         [&_th]:font-semibold [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border
         [&_th]:px-2 [&_td]:px-2 [&_th]:py-1 [&_td]:py-1
-        [&>*+*]:mt-2 [&_li+li]:mt-1 [&_li>p+p]:mt-1 [&_blockquote>*+*]:mt-1"
+        [&>*+*]:mt-2 [&_li+li]:mt-1 [&_li>*+*]:mt-2 [&_blockquote>*+*]:mt-1"
     >
       {children}
     </div>

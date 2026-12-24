@@ -1,9 +1,8 @@
 import { ImageIcon } from 'lucide-react';
-import { createContext, useContext, useId, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
-import { chatMath } from '../lib/chat/remarkMath';
+import { chatMarkdown, streamingMarkdown } from '../lib/chat/markdown';
 import { loadedRenderTex, loadRenderTex, type RenderTex } from '../lib/katexLoad';
 import { Code, CodeBlock } from '../ui/Code';
 import { Link } from '../ui/Link';
@@ -11,7 +10,6 @@ import { MarkdownBody } from '../ui/MarkdownBody';
 import { ScrollArea } from '../ui/ScrollArea';
 
 const InLink = createContext(false);
-const TaskLabel = createContext<string | undefined>(undefined);
 
 const components: Components = {
   a: ({ href, children }) =>
@@ -37,18 +35,17 @@ const components: Components = {
       </Link>
     );
   },
-  li: function Item({ className, children }) {
-    const id = useId();
-    return className === 'task-list-item' ? (
-      <li id={id} className={className}>
-        <TaskLabel value={id}>{children}</TaskLabel>
-      </li>
-    ) : (
-      <li>{children}</li>
-    );
-  },
-  input: function Task({ checked }) {
-    return <input type="checkbox" aria-labelledby={useContext(TaskLabel)} checked={checked} disabled />;
+  p: ({ node, children }) => {
+    const first = node?.children[0];
+    if (first?.type === 'element' && first.tagName === 'input')
+      return (
+        <p>
+          <label>{children}</label>
+        </p>
+      );
+    if (first?.type === 'text' && first.value.startsWith('$$'))
+      return <p className="whitespace-pre-wrap">{children}</p>;
+    return <p>{children}</p>;
   },
   table: ({ children }) => (
     <ScrollArea axis="x" label="Table">
@@ -105,11 +102,8 @@ export function AgentMarkdown({
 }) {
   return (
     <MarkdownBody>
-      <ReactMarkdown
-        remarkPlugins={math ? [remarkGfm, remarkMath, chatMath] : [remarkGfm]}
-        components={math ? withMath : components}
-      >
-        {streaming ? text.replace(/\n`{1,2}$/, '') : text}
+      <ReactMarkdown remarkPlugins={[remarkGfm, [chatMarkdown, { math }]]} components={math ? withMath : components}>
+        {streaming ? streamingMarkdown(text) : text}
       </ReactMarkdown>
     </MarkdownBody>
   );

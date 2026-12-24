@@ -185,13 +185,22 @@ place. Messages before the latest context reset are dimmed.
 `AgentMarkdown` also renders task reports. It uses React Markdown with
 GitHub Flavored Markdown. Leave raw HTML as text and keep the URL filter.
 Images become links to open deliberately. All links open separately with
-`noopener noreferrer`. Tables scroll within the message. Fenced code wraps,
+`noopener noreferrer`. Footnotes stay plain text so repeated references
+in different messages create no links or duplicate IDs. Each task checkbox
+takes its label from its own paragraph. Tables scroll within the message.
+Fenced code wraps,
 shows its language and has **Copy code**. A titled fence folds from ten
 lines. A `diff` or `diff-<language>` fence gets diff colors.
 
-Only a chat with **Render LaTeX** on parses dollar math. `remark-math` reads
-TeX before Markdown can interpret underscores or escapes. `chatMath` keeps
-prices and unfinished displays literal. Keep the lazy KaTeX load, source on
+While a reply streams, `streamingMarkdown` holds back bare list markers,
+partial links and table headers, and closes unfinished emphasis for display.
+The final reply always uses the original Markdown.
+
+Only a chat with **Render LaTeX** on parses dollar math. `chatMarkdown`
+uses the text tokenizer of `remark-math` for both single and double dollars.
+It accepts a display ending on the last line of TeX and rejects prices
+before consuming the text between them. An unmatched display leaves
+later paragraphs to Markdown. Keep the lazy KaTeX load, source on
 parse failure, and retry after load failure. A wide formula scrolls inside
 its own line.
 

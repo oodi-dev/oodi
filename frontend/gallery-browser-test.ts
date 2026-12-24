@@ -176,6 +176,7 @@ try {
   await step('task checkboxes have names and Markdown links retain their text', async () => {
     await show('MarkdownBody');
     assert(await main.getByRole('checkbox', { name: 'Compile', exact: true }).isChecked());
+    assert(await main.getByRole('checkbox', { name: 'Check types', exact: true }).isChecked());
     assert(!(await main.getByRole('checkbox', { name: 'Test', exact: true }).isChecked()));
     assert.equal(await main.locator('img').count(), 0);
     const link = main.getByRole('link', { name: 'log image', exact: true });

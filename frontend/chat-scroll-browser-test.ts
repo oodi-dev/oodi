@@ -488,6 +488,42 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
     await checkContrast(reply, name);
   });
 
+  await check('a wide table scrolls within the message and list blocks have space', async () => {
+    await receive(
+      [
+        '| Component | Before | After | Improvement |',
+        '| --- | --- | --- | --- |',
+        '| SessionManager | 1,024 ms | 512 ms | 50% |',
+        '',
+        '1. Step:',
+        '   ```sh',
+        '   just check',
+        '   ```',
+        '   Then test.',
+      ].join('\n'),
+    );
+    const reply = chat.getByRole('article', { name: 'Message from assistant' }).last();
+    const table = reply.getByRole('group', { name: 'Table' });
+    await table.getByRole('cell', { name: 'SessionManager' }).waitFor();
+    if (phone) {
+      await table.and(page.locator('[tabindex="0"]')).waitFor();
+      assert(
+        await table.evaluate((el) => {
+          el.scrollLeft = el.scrollWidth;
+          return el.scrollLeft > 0;
+        }),
+      );
+    }
+    const gaps = await reply.getByRole('listitem').evaluate((item) => {
+      const [before, code, after] = Array.from(item.children, (child) => child.getBoundingClientRect());
+      return [code.top - before.bottom, after.top - code.bottom];
+    });
+    assert(
+      gaps.every((gap) => gap >= 4),
+      JSON.stringify(gaps),
+    );
+  });
+
   assert(await scroller.evaluate((el) => el.scrollWidth <= el.clientWidth), 'nothing scrolls sideways');
   await identity();
 }

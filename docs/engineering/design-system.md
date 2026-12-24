@@ -456,7 +456,10 @@ while one is written, so that screen readers read it once it is complete. Keep
 Use `Message` inside the list and `MessageNotice` for an entry without a sender.
 `ToolCalls` takes a stable key per call and `openPath` for its file links. A
 pending call waits with a still clock. See [Chat](chat.md#transcript-rows).
-`MarkdownBody` styles the rendered elements. `Link bare` keeps the source
+Use `MarkdownBody` in `AgentMarkdown` for chat and task reports. Its compact
+spacing leaves code controls and KaTeX to their own renderers. Use `Prose`
+for a Markdown file preview and `Prose dense` for documentation in an editor
+popup. `Link bare` keeps the source
 label as the entire accessible name. `CodeBlock collapsible` lets readers fold
 titled blocks of ten or more lines. Set `copyLabel` when the button needs a
 fixed name across languages and file names.

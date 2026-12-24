@@ -3,11 +3,10 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
-import { chatMath } from './src/lib/chat/remarkMath';
+import { chatMarkdown, streamingMarkdown } from './src/lib/chat/markdown';
 
 const render = (source: string) =>
-  renderToStaticMarkup(createElement(Markdown, { remarkPlugins: [remarkGfm, remarkMath, chatMath] }, source));
+  renderToStaticMarkup(createElement(Markdown, { remarkPlugins: [remarkGfm, [chatMarkdown, { math: true }]] }, source));
 
 test('Markdown leaves TeX intact, including underscores and quoted displays', () => {
   const result = render('Euler: $e^{i\\pi} + 1 = 0$\n\n> $$\n> a_1 + a_2\n> $$\n\n$$x^2$$');
@@ -27,4 +26,64 @@ test('an open display keeps its source until the closing fence arrives', () => {
   expect(render(start)).not.toContain('data-tex=');
   expect(render(start)).toContain(start);
   expect(render(start + '\n$$')).toContain('data-tex="\\int x dx"');
+});
+
+test('a display ending on the last line of TeX leaves later Markdown intact', () => {
+  const after = '\n\nAfter **bold**\n\n- one';
+  const aligned = '$$\\begin{aligned}\na &= b\n\\end{aligned}$$';
+  const open = '$$\nx = 1';
+  for (const start of [aligned, open]) {
+    const html = render(start + after);
+    expect(html).toContain('<p>After <strong>bold</strong></p>');
+    expect(html).toContain('<li>one</li>');
+  }
+  expect(render(aligned + after)).toContain('data-display="block"');
+  expect(render(open + after)).toContain(open);
+});
+
+test('literal dollar signs leave their contents and the next formula to Markdown', () => {
+  expect(render('It costs $5 **per month** and $10')).toContain('$5 <strong>per month</strong> and $10');
+  expect(render('Set $HOME/foo and **use** $PATH')).toContain('$HOME/foo and <strong>use</strong> $PATH');
+  expect(render('It costs $5 and $x$ is the share')).toContain('data-tex="x"');
+});
+
+test('footnotes stay local plain text without links or IDs', () => {
+  const input = 'Text[^1]\n\n[^1]: note';
+  for (const math of [false, true]) {
+    const html = renderToStaticMarkup(
+      createElement(Markdown, { remarkPlugins: [remarkGfm, [chatMarkdown, { math }]] }, input),
+    );
+    expect(html).toBe('<p>Text[^1]</p>\n<p>[^1]: note</p>');
+  }
+});
+
+test('streamed list and emphasis markers never change the preceding paragraph', () => {
+  const input = 'I changed two files:\n- one **thing** here';
+  for (let i = 1; i <= input.length; i++) {
+    const html = render(streamingMarkdown(input.slice(0, i)));
+    expect(html).not.toMatch(/<h[12]>|\*\*/);
+  }
+  expect(render(streamingMarkdown(input))).toContain('<strong>thing</strong>');
+  for (const marker of ['-', '=', '1.', '*', '+']) expect(streamingMarkdown('Text\n' + marker)).toBe('Text\n');
+});
+
+test('partial links and tables wait for a destination and a separator', () => {
+  const link = 'See [label](https://example.com)';
+  for (let i = 1; i < link.length; i++) expect(render(streamingMarkdown(link.slice(0, i)))).not.toMatch(/\[|https:/);
+  for (const table of [
+    '| Component | Time |\n| --- | --- |\n| oodi | 3 ms |',
+    'Component | Time\n--- | ---\noodi | 3 ms',
+  ]) {
+    for (let i = 1; i <= table.length; i++) expect(render(streamingMarkdown(table.slice(0, i)))).not.toContain('|');
+    expect(render(streamingMarkdown(table))).toContain('<td>oodi</td>');
+  }
+  expect(render(streamingMarkdown(link))).toContain('href="https://example.com"');
+});
+
+test('code keeps literal Markdown while streaming', () => {
+  for (const text of ['a || b', 'Run `a | b`', 'Inline `[label]`']) expect(streamingMarkdown(text)).toBe(text);
+  for (const line of ['-', 'a **b', '[unfinished', '| only |', '1.']) {
+    const input = '```md\n' + line;
+    expect(streamingMarkdown(input)).toBe(input);
+  }
 });

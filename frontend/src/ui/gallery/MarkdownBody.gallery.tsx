@@ -8,6 +8,7 @@ export default function MarkdownBodies() {
 The **build** completed. See the [report](https://example.com) or ![log image](https://example.com/log.png).
 
 - [x] Compile
+  - [x] Check types
 - [ ] Test
 
 > Check the \`install\` step *first*.

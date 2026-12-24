@@ -258,11 +258,13 @@ dependencies too.
 
 `chat-browser-test.ts` covers Markdown, the LaTeX toggle and retry, permission
 clocks, line counts, diffs and opening a file by keyboard. `chat-markdown.test.ts`
-checks math inside quotes, prices, code and incomplete displays. Task reports
+checks math, prices mixed with Markdown, unfinished displays, footnotes and
+every prefix of streaming list, emphasis, link and table samples. Task reports
 share the renderer, so also run `report-tasks-browser-test.ts` and the gallery.
 `chat-scroll-browser-test.ts` checks the polite log and named articles, a
 pending call in an open and folded group, focus while new calls and code
-arrive, and wrapping and touch targets in both engines and schemes.
+arrive, wrapping and touch targets, list spacing and scrolling a wide table
+inside the message on phones. The gallery checks nested task checkbox names.
 
 ## Chat scrolling
 
@@ -370,7 +372,8 @@ since a spring still closing the last pixels in WebKit overwrites it. After
 a resize a following chat must reach the bottom with no further output. Compare
 its last line with the dock, and check a pane-only change on its first frame.
 Also change the height of the pane alone. WebKit then clamps differently than
-as the window resizes. Markdown updates with each delta. Wait for the
+as the window resizes. Markdown updates with each delta, but the last line
+can still be waiting for a closing marker. Wait for the
 last line before measuring the reply. After a wheel, wait for the position it
 should reach: WebKit on Linux animates there over several frames.
 
