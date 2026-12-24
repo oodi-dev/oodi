@@ -97,7 +97,7 @@ async function checkSplitHeader(page: Page, pane: string, draft: string) {
     assert.equal(await chat.locator('[data-pane-minimap="composer"]').isVisible(), width === 767);
     assert.equal(await header.locator('[data-chat-context]').isVisible(), width === 767);
     assert(await original.evaluate((el) => el.isConnected && el === document.activeElement), `Message at ${width}px`);
-    assert.equal(await input.textContent(), draft);
+    assert.equal(await input.inputValue(), draft);
 
     const number = header.locator('[aria-label^="Pane "]');
     const badge = (await number.boundingBox())!;
@@ -477,7 +477,7 @@ async function checkRequestFocus(page: Page) {
   };
   const red = card.getByRole('button', { name: 'Red', exact: true });
   const actions = chat.getByRole('button', { name: 'Chat actions', exact: true });
-  await input.and(page.locator('[contenteditable="true"]:focus')).waitFor();
+  await input.and(page.locator('textarea:focus')).waitFor();
   await page.keyboard.type('a question');
   await page.keyboard.press('Enter');
   await tabTo(red);
@@ -573,7 +573,7 @@ async function checkRequestFocus(page: Page) {
                     await hit(button);
                   }
                 }
-                assert.equal((await chat.locator('.astryx-chat-composer-drawer').boundingBox())!.height, 36);
+                assert.equal((await chat.locator('[data-composer-attachments]').boundingBox())!.height, 33);
                 await checkImages(filename, deny);
               });
             }
@@ -598,7 +598,7 @@ async function checkRequestFocus(page: Page) {
       await chat.locator('[data-chat-row="assistant"]').last().getByText(reply).waitFor();
       await waitState(page, pane, 'done');
       await settled(page);
-      assert.equal(await input.textContent(), permission ? 'unsent next draft' : 'next draft');
+      assert.equal(await input.inputValue(), permission ? 'unsent next draft' : 'next draft');
       if (permission) {
         assert(await image.isVisible(), 'lost the draft attachment');
         if (long) {
@@ -1018,7 +1018,7 @@ try {
   await page.keyboard.press('Tab');
   await until(
     'the suggestion in the input',
-    async () => (await composer(page, claude).innerText()).trim() === 'run the tests',
+    async () => (await composer(page, claude).inputValue()).trim() === 'run the tests',
   );
   await ghost.waitFor({ state: 'detached' });
   assert(await composer(page, claude).evaluate((input) => input === document.activeElement), 'Tab moved focus');
@@ -1043,10 +1043,10 @@ try {
   assert(box.clipped && box.height < 30, JSON.stringify(box));
   await page.keyboard.press('Tab');
   await until('the whole suggestion', async () =>
-    (await composer(page, claude).innerText()).trim().endsWith('and report back'),
+    (await composer(page, claude).inputValue()).trim().endsWith('and report back'),
   );
   await page.keyboard.press('Control+c');
-  await until('an empty input', async () => (await composer(page, claude).innerText()).trim() === '');
+  await until('an empty input', async () => (await composer(page, claude).inputValue()).trim() === '');
   // Sent before the host's echo arrives, a message hides it at once.
   await say(page, claude, 'suggest again');
   await shows(page, claude, 'You said: suggest again');
@@ -1072,7 +1072,7 @@ try {
   await composer(slow, claude).press('Enter');
   assert.equal(await slowGhost.count(), 0, 'the suggestion showed before the echo');
   await composer(slow, claude).press('Tab');
-  assert.equal((await composer(slow, claude).innerText()).trim(), '');
+  assert.equal((await composer(slow, claude).inputValue()).trim(), '');
   await shows(page, claude, 'You said: my own next prompt');
   await waitState(page, claude, 'done');
   await ghost.waitFor({ state: 'detached' });
@@ -1440,7 +1440,7 @@ try {
   );
   await settled(page);
   // Sending would have emptied the box at once.
-  assert.equal((await composer(page, claude).innerText()).trim(), 'answer this now /re');
+  assert.equal((await composer(page, claude).inputValue()).trim(), 'answer this now /re');
   await page.keyboard.press('Control+Enter');
   await shows(page, claude, 'Sent now');
   await until('the prompt sent now', () =>
@@ -1661,7 +1661,7 @@ try {
     await say(page, claude, text);
     // Enter may first pick the command from its menu.
     await settled(page);
-    if ((await composer(page, claude).innerText()).trim()) await composer(page, claude).press('Enter');
+    if ((await composer(page, claude).inputValue()).trim()) await composer(page, claude).press('Enter');
   };
   const reset = (text: string) => surface(page, claude).locator('[data-chat-row="reset"]', { hasText: text });
   await slash('/compact');
@@ -1697,11 +1697,11 @@ try {
   const secondTab = await context.newPage();
   await secondTab.goto(page.url());
   await composer(secondTab, claude).waitFor();
-  assert(!(await composer(secondTab, claude).innerText()).includes('unsent draft'));
+  assert(!(await composer(secondTab, claude).inputValue()).includes('unsent draft'));
   await secondTab.close();
   await page.reload();
   await surface(page, claude).waitFor();
-  await surface(page, claude).getByText('unsent draft').waitFor();
+  await until('the kept draft', async () => (await composer(page, claude).inputValue()) === 'unsent draft');
   await composer(page, claude).fill('');
 
   // A server restart restores the transcript read-only until Resume.
@@ -1887,30 +1887,30 @@ try {
   // Text is cleared.
   await page.keyboard.type('a draft');
   await keysInput.press('Control+c');
-  await until('the input cleared', async () => (await keysInput.innerText()).trim() === '');
+  await until('the input cleared', async () => (await keysInput.inputValue()).trim() === '');
   assert.equal(await hint.count(), 0);
   // A selection, in the transcript or the input, leaves Ctrl+C to copying.
   await page.keyboard.type('keep me');
   for (const where of ['transcript', 'input']) {
     const focused = await keysInput.evaluate((input, where) => {
-      const node =
-        where === 'input'
-          ? input
-          : [...input.closest('[data-chat-pane]')!.querySelectorAll('*')].find(
-              (el) => !el.children.length && el.textContent?.includes('You said: hello keys'),
-            )!;
-      document.getSelection()!.selectAllChildren(node);
+      if (where === 'input') (input as HTMLTextAreaElement).select();
+      else
+        document.getSelection()!.selectAllChildren(
+          [...input.closest('[data-chat-pane]')!.querySelectorAll('*')].find(
+            (el) => !el.children.length && el.textContent?.includes('You said: hello keys'),
+          )!,
+        );
       return document.activeElement === input;
     }, where);
     assert(focused, `the input kept focus with a selection in the ${where}`);
     await page.keyboard.press('Control+c');
     await page.keyboard.press('Control+c');
     assert.equal(await hint.count(), 0, `a selection in the ${where}`);
-    assert((await keysInput.innerText()).includes('keep me'), where);
+    assert((await keysInput.inputValue()).includes('keep me'), where);
   }
-  await keysInput.evaluate((input) => document.getSelection()!.collapse(input, 0));
+  await keysInput.evaluate((input) => (input as HTMLTextAreaElement).setSelectionRange(0, 0));
   await keysInput.press('Control+c');
-  await until('the input cleared', async () => (await keysInput.innerText()).trim() === '');
+  await until('the input cleared', async () => (await keysInput.inputValue()).trim() === '');
   // Idle and empty, a second press ends the chat and closes its pane.
   await keysInput.press('Control+c');
   await hint.getByText('Press Ctrl+C again to close', { exact: true }).waitFor();
@@ -2323,7 +2323,7 @@ try {
   // Tab from the message through the composer's buttons to Send; each stays clear of the map.
   const tabToSend = async (size: string) => {
     await clickInPlace(input);
-    assert.equal(await input.textContent(), draft, `the draft at ${size}`);
+    assert.equal(await input.inputValue(), draft, `the draft at ${size}`);
     await clearOfMap(`the message at ${size}`);
     const seen: (string | null)[] = [];
     for (let i = 0; i < 6 && seen.at(-1) !== 'Send'; i++) {
@@ -2339,7 +2339,7 @@ try {
   await page.setViewportSize({ width: 1000, height: 700 });
   await until('no map on a wide screen', async () => (await page.locator('[data-pane-minimap]').count()) === 0);
   await page.locator(`[data-pane-id="${shell}"]`).first().waitFor();
-  assert.equal(await input.textContent(), draft);
+  assert.equal(await input.inputValue(), draft);
   await page.setViewportSize({ width: 767, height: 600 });
   await docked.waitFor();
   await tabToSend('767 × 600');
@@ -2371,8 +2371,7 @@ try {
   assert(response.ok(), await response.text());
   const { pane_id } = (await response.json()) as { pane_id: string };
   await surface(page, pane_id).waitFor({ state: 'visible', timeout: 20_000 });
-  const input = surface(page, pane_id).getByRole('textbox', { name: 'Message', exact: true });
-  assert.equal(await input.evaluate((node) => node.tagName.toLowerCase()), 'textarea');
+  const input = composer(page, pane_id);
   await checkComposerDock(input);
   await input.tap();
   await page.keyboard.type('hi from a phone');
@@ -2401,7 +2400,8 @@ try {
   await allow.tap();
   const yes = phoneChat.getByRole('button', { name: 'Yes', exact: true });
   await yes.waitFor();
-  await checkChatLayout(phoneChat, ['Yes', 'No', 'Skip']);
+  // The composer's buttons are 44px high.
+  await checkChatLayout(phoneChat, ['Yes', 'No', 'Skip'], 110);
   await yes.tap();
   await waitState(page, pane_id, 'done');
   section('a phone');

@@ -458,7 +458,7 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
       await check(`scrolling up later, after 450 → 300 → 450px with a draft${motion}`, async () => {
         await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : null });
         await atChatSize(chat, 450, 600, async () => {
-          await input.fill('A draft that wraps onto many more lines in a narrow chat. '.repeat(4));
+          await input.fill('A draft that wraps onto many more lines in a narrow chat. '.repeat(phone ? 5 : 4));
           await toBottom();
           const resized = await chat.evaluate(async (root) => {
             const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
@@ -477,10 +477,9 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
           const details = JSON.stringify(resized);
           console.log(`  ${details}`);
           const { before, narrow, scrolls } = resized;
-          // A phone's composer doesn't grow with the draft, so the bottom does drop.
-          assert((phone || narrow.top === before.top) && narrow.box < before.box, details);
+          assert(narrow.top === before.top && narrow.box < before.box, details);
           // WebKit's own layout passes move the chat and back.
-          if (type === chromium && !phone) assert.equal(scrolls, 0, details);
+          if (type === chromium) assert.equal(scrolls, 0, details);
           await atBottom('after the resize');
           // Less than the header's fold.
           await wheel(-35);

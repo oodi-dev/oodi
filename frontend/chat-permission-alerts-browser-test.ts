@@ -78,7 +78,7 @@ async function checkAlerts(type: BrowserType, { name, phone, options }: (typeof 
       assert.equal(response.status, 204);
     };
     const prompt = async (pane: string, text: string) => {
-      const input = surface(pane).getByRole(phone ? 'textbox' : 'combobox', { name: 'Message', exact: true });
+      const input = surface(pane).getByRole('combobox', { name: 'Message', exact: true });
       await input.click();
       await page.keyboard.type(text);
       await page.keyboard.press('Enter');

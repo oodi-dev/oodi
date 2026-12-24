@@ -1011,8 +1011,8 @@ try {
     // So `c` is typed, not new-window.
     await page.keyboard.type('c');
     await waitForAsync(page, async () => {
-      const input = document.querySelector('[data-chat-pane] [data-chat-input]');
-      return input?.textContent?.trim() === 'c';
+      const input = document.querySelector<HTMLTextAreaElement>('[data-chat-pane] [data-chat-input] textarea');
+      return input?.value === 'c';
     });
   });
 

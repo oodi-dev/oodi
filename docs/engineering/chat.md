@@ -474,6 +474,64 @@ Keep the composer mounted so drafts and images survive. Wait for the
 card to resolve before moving focus. A user can move to a different
 control while the answer is in flight, or another client can answer.
 
+## The message box
+
+`ChatComposer` keeps the draft, the images, and what was sent, and draws
+`Composer` (`src/ui/`): one `<textarea>` on desktops and phones. It stays
+mounted and focusable after the chat ends (`readOnly` and `aria-disabled`, not
+`disabled`), as Ctrl+C and Ctrl+D close the pane from it.
+
+**Keys.** Several places take them, in this order:
+
+1. Escape stops the turn (`ChatSurface`, in the capture phase), unless the
+   text box is `aria-expanded`: then its list closes, or first a tooltip that
+   opened over it (`hasEscape`).
+2. Ctrl+Enter sends, during a turn at once, and with a list open too. So does
+   Cmd+Enter on a Mac, which `useKeybindings` lets through. Ctrl+C and Ctrl+D
+   (`useCloseKeys`) wait for a list to close.
+3. The open list: Escape, and with something to pick, arrows, Enter, and Tab
+   without modifiers. The text gets all the others.
+4. Tab and Right take the agent's suggested prompt.
+5. Enter without modifiers sends. Up at the start of the text, and Down at
+   its end, go through the messages sent since the page loaded. Sending,
+   clearing, or typing ends that.
+
+Keys that belong to an input method (`isComposing` in `ui/keys.ts`) skip all
+of them.
+
+**Suggestions.** `/` lists the agent's commands at once. `@` searches the
+pane's directory after a pause in typing, with `searchPaths`. The word before
+the caret decides. Once Escape closed a list, it stays closed while that word
+grows. The list is a manual popover, as panes and the row beside a question
+would clip it. It checks each frame where the box is, as that can move without
+changing its size. Focus stays in the text.
+
+**Edits by code**, such as a pick, a recalled message, or dictated words, go
+through `insertText`, which uses `execCommand('insertText')`. Setting the
+value would clear the undo history. React's `onChange` sees them like typing.
+
+**Height.** A hidden copy of the text (`data-composer-size`) gives the box its
+height, as Firefox and older Safaris have no `field-sizing`. `index.css` caps
+the copy at ten lines, half of a short chat, or what a question leaves. Always
+whole lines. The text scrolls inside. Text and padding of both must match.
+
+**Dictation** (`useDictation`) uses the browser's speech recognition in the
+page's language. Each composer has its own, and only one of its recognitions
+counts, so late results are dropped. Words the browser is sure of are typed at
+the caret, and all the others show below the text until then. Leaving the chat
+ends it. A second press on **Stop dictation** doesn't wait for the last words.
+A result is typed once, as browsers can repeat or revise a final one. The
+words take the focus from the dictation button, but not from anything else,
+such as **Stop** or an answer. Phones have no button, as their keyboards
+dictate.
+
+**Buttons.** **Stop** and **Send** each have their own place in the tree, so
+that focus never goes from one to the other. When a focused button goes away,
+`Composer` focuses the text, except on touchscreens. The row keeps a button's
+height without one. WebKit can lay out the page between React's removal of
+**Send** and its insertion of **Stop**, and a lower dock then moves a reader
+near the bottom.
+
 ## Questions during a turn
 
 `RequestPanel` shows the oldest open question or permission above Message.
@@ -496,8 +554,8 @@ Short panes give wrapped actions priority over the transcript. Below
 the focused card. Long option lists scroll above the write-in field and
 actions. Multi-question forms scroll together above Answer and Skip.
 
-Long drafts scroll inside Message. Short panes put the send controls
-beside it and shrink attachments during a request to keep Remove in view.
+Short panes put the send controls beside Message and shrink attachments during
+a request to keep Remove in view.
 Draft images share one horizontally scrollable filename beside the previews.
 Hover a thumbnail or focus its Remove button to show its name. Keep that
 selection when the pointer leaves so the name can be scrolled. The previews

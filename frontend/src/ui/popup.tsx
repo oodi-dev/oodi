@@ -30,7 +30,7 @@ const IN_SHEET: CSSProperties = {
 const NO_EDGES = { top: 8, right: 8, bottom: 8, left: 8 };
 
 /** How far a popup stays from the window's edges: 8px from what the safe area leaves. */
-function safeEdges(): typeof NO_EDGES {
+export function safeEdges(): typeof NO_EDGES {
   const style = getComputedStyle(document.documentElement);
   const edge = (side: string) => 8 + (parseFloat(style.getPropertyValue(`--safe-${side}`)) || 0);
   return { top: edge('top'), right: edge('right'), bottom: edge('bottom'), left: edge('left') };

@@ -169,6 +169,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Palette` | A search over the page with its results, as the command palette and Go to |
 | `Tooltip`, `InfoTip` | A few words on hover and focus, and a longer explanation behind a button |
 | `TextInput`, `TextArea`, `Field` | Text, and the label and messages around any control |
+| `Composer` | A chat's message box, with suggestions for words such as `/re` or `@src` |
 | `Caret`, `CompositionInput` | The cursor in a line that isn't a field, and the unseen input of a canvas |
 | `Checkbox` | A choice that a button applies later, with its label beside it |
 | `Switch` | A setting that takes effect immediately |
@@ -458,6 +459,13 @@ center an empty state. The chat has a [scroller of its own](chat.md#following-li
 **Chats.** Each message in a `MessageList` is an `article` with a name. Set `busy`
 while one is written, so that screen readers read it once it is complete. Keep
 `JumpToLatest` mounted and give it `visible`, as it reserves its place.
+
+`Composer` grows with its text up to ten lines. Each of its `suggestions` has
+a character and either `find`, for what is known, or `search`, for what is
+asked once the typing pauses. Keep the array the same between renders.
+`onKeyDown` gets the keys that an open list leaves. Change the text with
+`insertText` or `insertDictated`, so that undo works. `disabled` keeps the
+focus. See [The message box](chat.md#the-message-box).
 
 Use `Message` inside the list and `MessageNotice` for an entry without a sender.
 `ToolCalls` takes a stable key per call and `openPath` for its file links. A

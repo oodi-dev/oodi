@@ -10,6 +10,14 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- A chat's message box is now a plain text box on every device. On phones it
+  grows with the text up to ten lines and suggests commands for `/` and files
+  for `@`, as on desktops, and its buttons are 44px tall. In a short pane, a
+  long draft leaves half of the space to the chat. Alt+Enter no longer sends
+  ([#669](https://github.com/oodi-dev/oodi/pull/669)).
+- Chat dictation shows what it hears below the text and types it at the caret.
+  It no longer plays sounds or capitalizes, and it says why it couldn't start
+  ([#669](https://github.com/oodi-dev/oodi/pull/669)).
 - The navigation, account menu, location bar, status bar, pane title bars, and
   notifications match the rest. On tablets and phones the navigation's rows are
   44px tall, and so are the bars at a tablet's top and bottom
@@ -56,6 +64,11 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- A chat message keeps its text and images if it can't be sent while oodi
+  reconnects
+  ([#669](https://github.com/oodi-dev/oodi/pull/669)).
+- `Cmd+Enter` sends a chat message now on macOS, as `Ctrl+Enter` does
+  ([#669](https://github.com/oodi-dev/oodi/pull/669)).
 - The key bar on tablets no longer scrolls up and down
   ([#670](https://github.com/oodi-dev/oodi/pull/670)).
 - The navigation drawer doesn't open again by itself after the window was wide

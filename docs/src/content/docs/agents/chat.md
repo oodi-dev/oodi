@@ -81,6 +81,12 @@ message can go to it two ways:
   others are asked to cancel it, as **Stop** does. On touch screens, **Send now** beside the send
   button does the same. With no turn running, `Ctrl+Enter` sends as Enter
   does.
+- Type `/` for the agent's commands, or `@` and part of a name for files. Pick
+  with the arrows and Enter or Tab. Esc closes the list.
+- Up in an empty message box brings back what you sent before, and Down goes
+  forward again.
+- **Start dictation** types what you say at the caret, in browsers that support
+  speech recognition. Stop it before you send, or go on with the next message.
 - Esc in the message box, or **Stop**, interrupts the turn.
 - Questions and permission requests stay above the message box, oldest
   first. Use the arrows to switch requests, or collapse the panel to one

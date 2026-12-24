@@ -26,7 +26,7 @@
 
 [data-chat-settings-toggle],
 [data-chat-preview],
-[data-chat-now] + svg {
+[data-chat-now] svg {
   display: none;
 }
 [data-chat-settings] {
@@ -53,13 +53,6 @@
   [data-chat-settings="false"]:not(:focus-within) {
     display: none;
   }
-}
-
-/* Astryx reserves one line for the absolute placeholder, including suggestions. */
-[data-chat-input] > [aria-hidden='true']:first-child {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* The chat's dock fades the transcript out under it with its background, which
@@ -143,37 +136,31 @@
   max-height: max(44px, 100cqh - 138px);
   overflow-y: auto;
 }
-[data-chat-requests] + [data-chat-composer-row] [contenteditable] {
-  /* Override the editor's inline ten-row limit for long drafts. */
-  max-height: clamp(22px, 100cqh - 320px, 220px) !important;
+/* It would cut off a ring outside the box. */
+[data-chat-requests] + [data-chat-composer-row] [data-composer] {
+  outline-offset: -2px;
 }
 
-/* The first slot is empty. Keep the action group at the trailing edge. */
-.astryx-chat-composer > :last-child > :last-child > :first-child {
-  display: none;
+/* A long draft scrolls inside after ten lines, sooner where a short chat or a
+   request needs the room. Whole lines, with the text's padding. */
+[data-chat-composer-row] [data-composer-size] {
+  --room: 50cqh;
+  max-height: calc(clamp(1lh, round(down, var(--room), 1lh), 10lh) + 2 * var(--composer-pad));
 }
-.astryx-chat-composer > :last-child > :last-child > :last-child {
-  margin-left: auto;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  min-width: 0;
+[data-chat-requests] + [data-chat-composer-row] [data-composer-size] {
+  --room: calc(100cqh - 320px);
 }
 
 @container (width < 280px) or (height < 420px) {
-  [data-chat-now] {
-    display: none;
-  }
-  [data-chat-now] + svg {
+  [data-chat-now] svg {
     display: block;
   }
-  [data-chat-composer-row] .astryx-chat-composer > :last-child {
+  [data-chat-now] svg + span {
+    display: none;
+  }
+  [data-composer-body] {
     padding: 4px;
     gap: 2px;
-  }
-  [data-chat-composer-row] .astryx-chat-composer > :last-child > :last-child button:not([data-chat-suggestion]) {
-    padding-inline: 4px;
-    width: 28px;
-    height: 28px;
   }
   [data-chat-requests] > :first-child {
     gap: 0;
@@ -190,13 +177,10 @@
   [data-chat-scroller] > :last-child > :last-child {
     padding: 0 4px 4px;
   }
-  [data-chat-composer-row] .astryx-chat-composer > :last-child {
+  [data-composer-body] {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-  }
-  [data-chat-composer-row] textarea {
-    height: 32px;
   }
   /* Limit the text instead of the whole card. Wrapped choices take priority. */
   [data-chat-requests] {
@@ -223,8 +207,20 @@
     max-width: 100%;
   }
 }
+@media (pointer: fine) {
+  @container (width < 280px) or (height < 420px) {
+    [data-composer-actions] {
+      min-height: 28px;
+    }
+    [data-composer-actions] button:not([data-chat-suggestion]) {
+      padding-inline: 4px;
+      min-width: 28px;
+      min-height: 28px;
+    }
+  }
+}
 @container (height < 420px) and (width < 224px) {
-  [data-chat-composer-row] .astryx-chat-composer > :last-child {
+  [data-composer-body] {
     grid-template-columns: minmax(0, 1fr);
   }
   [data-chat-requests] + [data-chat-composer-row] {
@@ -241,8 +237,8 @@
   outline-offset: -2px;
 }
 @container (width < 224px) {
-  [data-chat-composer-row] .astryx-chat-composer-drawer {
-    padding-inline: 6px;
+  [data-composer-attachments] {
+    padding-inline: 5px;
   }
 }
 @container (height < 310px) {
@@ -250,8 +246,8 @@
     max-height: calc(100cqh - 10px);
   }
   /* Fit the attachment and its remove button above a short draft. */
-  [data-chat-has-requests] .astryx-chat-composer-drawer {
-    padding: 2px 6px 6px;
+  [data-chat-has-requests] [data-composer-attachments] {
+    padding: 2px 5px;
   }
   [data-chat-has-requests] .astryx-thumbnail {
     width: 28px;
