@@ -712,6 +712,47 @@ try {
   await settled();
   console.log('PASS Esc and prefix + w close the recent windows view from the side nav');
 
+  // Tab and the arrows select what they focus, and Enter or Space opens just that.
+  for (const [keys, key, index] of [
+    [['Tab', 'Tab'], 'Enter', 1],
+    [['Tab', 'Tab'], 'Space', 1],
+    [['Tab', 'Tab', 'ArrowLeft'], 'Enter', 0],
+    [['ArrowRight'], 'Enter', 1],
+  ] as const) {
+    await toggle();
+    await recentWindows.waitFor();
+    await settled();
+    await page.waitForFunction(() => document.activeElement?.closest('[data-recent-windows]'));
+    for (const key of keys) await page.keyboard.press(key);
+    const tiles = recentWindows.locator('[data-recent-window]');
+    const current = recentWindows.locator('*:has(> [data-recent-window]):has(> [aria-current="true"])');
+    const wanted = await tiles.nth(index).getAttribute('data-recent-window');
+    assert.equal(await current.locator('[data-recent-window]').getAttribute('data-recent-window'), wanted, keys.join());
+    if (keys[0] === 'Tab') assert(await current.locator('> button').evaluate((el) => el === document.activeElement));
+    await page.evaluate(() => {
+      const send = WebSocket.prototype.send;
+      const sent: string[] = ((window as any).switches = []);
+      WebSocket.prototype.send = function (data) {
+        if (typeof data === 'string' && data.includes('"switch_window"')) sent.push(data);
+        send.call(this, data);
+      };
+      (window as any).restoreSend = () => (WebSocket.prototype.send = send);
+    });
+    await page.keyboard.press(key);
+    await recentWindows.waitFor({ state: 'detached' });
+    await page.waitForFunction(async (id) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore.getState().allSessions.some((s: any) => s.windows[s.active_window]?.id === id);
+    }, wanted);
+    const switches = await page.evaluate(() => {
+      (window as any).restoreSend();
+      return (window as any).switches as string[];
+    });
+    assert.equal(switches.length, 1, `${key} after ${keys}: ${switches}`);
+    await settled();
+  }
+  console.log('PASS Tab, arrows, Enter and Space agree on one recent window');
+
   // The file browser closes as the recent windows view opens; its modal would make the recent windows view inert.
   await page.keyboard.press('Control+a');
   await page.keyboard.press('f');

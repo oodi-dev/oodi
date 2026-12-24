@@ -34,6 +34,8 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
         icon={<Menu />}
         variant="ghost"
         size="sm"
+        // The windows and tools keep their room.
+        className="max-w-1/2 shrink"
         onClick={() => {
           const state = useStore.getState();
           state.setOverlay(null);
@@ -52,7 +54,7 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
           </Token>
         </Tooltip>
       )}
-      <WindowTabs session={session} send={send} className="min-w-0 flex-1" />
+      <WindowTabs session={session} send={send} className="min-w-28 flex-1" />
       {prefixActive && <KeyCap keys={getPrefix(config)} />}
       <MultipassButton />
       <WindowTools session={session} send={send} compact />

@@ -25,9 +25,9 @@ const MIN_NAV_LIST_HEIGHT = 120;
 /**
  * Windows too short for the global status to stay pinned above the footer icons, which
  * would leave the nav body no room: there it scrolls with the body. The rail stacks the
- * stats, so it needs more height.
+ * stats and icons, so it needs more height, most on touchscreens.
  */
-const SHORT_RAIL_QUERY = '(max-height: 699px)';
+const SHORT_RAIL_QUERY = '(max-height: 699px), (pointer: coarse) and (max-height: 799px)';
 const COMPACT_NAV_QUERY = '(max-height: 759px)';
 const SHORT_NAV_QUERY = '(max-height: 479px)';
 /** Extra room needed to pin again, so the section doesn't flip at the threshold. */

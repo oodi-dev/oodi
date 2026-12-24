@@ -128,6 +128,8 @@ closes and the history pauses.
 At 480–759px high, the expanded sidebar keeps CPU, memory, disk and
 network readings in one row with the same accessible details and tooltips.
 The page links use `NavItem`'s small size. Recent keeps its 32px rows.
+On touchscreens every row has 44px of its own, and so do the rail's icons,
+so it scrolls sooner.
 At 600px high, five full rows fit above the fade. With the team account
 pinned, shorten the fade to 8px to keep four full rows visible. Below
 480px the full meters scroll with the list. In drawers at least 600px wide

@@ -149,6 +149,14 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
 
   const { idx: clampedIdx, windowId: selectedWindowId } = resolveSelection(selection, entries);
   const selectIdx = (idx: number) => setSelection({ windowId: entries[idx]?.windowId ?? null, idx });
+  const gridRef = useRef<HTMLDivElement>(null);
+  const tileOf = (el: Element | null) => [...(gridRef.current?.children ?? [])].findIndex((tile) => tile.contains(el));
+  /** Selects by key. A focused tile passes the focus on. */
+  const moveTo = (idx: number) => {
+    if (tileOf(document.activeElement) >= 0)
+      gridRef.current?.children[idx]?.querySelector<HTMLElement>(':scope > button')?.focus();
+    selectIdx(idx);
+  };
   // Scroll the whole card before WindowView measures its thumbnail for the zoom.
   // Follow slot changes, but leave manual scrolling alone on unrelated updates.
   const selectedRef = useRef<HTMLDivElement>(null);
@@ -192,7 +200,7 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
               : 0;
     if (step) {
       e.preventDefault();
-      selectIdx(Math.min(n - 1, Math.max(0, clampedIdx + step)));
+      moveTo(Math.min(n - 1, Math.max(0, clampedIdx + step)));
       return;
     }
     // Digits move the highlight to that 1-based tile.
@@ -200,7 +208,7 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
       const idx = parseInt(e.key, 10) - 1;
       if (idx < n) {
         e.preventDefault();
-        selectIdx(idx);
+        moveTo(idx);
       }
     }
   };
@@ -222,8 +230,8 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
       className={cn('absolute inset-0 flex flex-col', !shown && 'hidden')}
       onKeyDown={onKeyDown}
       onFocus={(e) => {
-        // MirrorPane's Terminal.open() focuses its textarea; keep keys here.
-        if ((e.target as Element).closest('[data-window-thumbnail]')) rootRef.current?.focus();
+        const idx = tileOf(e.target);
+        if (idx >= 0) selectIdx(idx);
       }}
     >
       <div
@@ -234,6 +242,7 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
           <Text color="secondary">No windows.</Text>
         ) : (
           <div
+            ref={gridRef}
             className={cn(
               'grid grid-cols-[repeat(var(--columns),minmax(0,1fr))] gap-3',
               narrow ? 'auto-rows-[--spacing(48)]' : 'h-full grid-rows-[repeat(var(--rows),minmax(0,1fr))]',
@@ -265,6 +274,8 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
                 </div>
                 <div
                   data-window-thumbnail
+                  // Its terminals take no focus, also not from Terminal.open().
+                  inert
                   data-recent-window={entry.windowId}
                   className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
                 >

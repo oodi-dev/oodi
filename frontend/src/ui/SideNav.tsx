@@ -100,7 +100,7 @@ export function SideNav({
         <div className={cn('flex shrink-0 flex-col gap-2 px-2 pb-2', collapsed ? 'items-center' : 'pt-1')}>
           {footer}
           {/* On the rail, what expands it is at the bottom, but still the first that Tab reaches. */}
-          <div className={cn('flex gap-1', collapsed && 'flex-col-reverse')}>
+          <div className={cn('flex gap-1', collapsed && 'flex-col-reverse pointer-coarse:gap-4 pointer-coarse:py-1')}>
             <IconButton
               size="sm"
               icon={collapsed ? <ChevronRight /> : <ChevronLeft />}
@@ -142,7 +142,8 @@ const item = cva(
     "[&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
-      rail: { true: 'touch-target size-8 justify-center', false: 'w-full min-w-0 px-2' },
+      // On touchscreens the room between them is theirs.
+      rail: { true: 'touch-target size-8 justify-center pointer-coarse:my-1.5', false: 'w-full min-w-0 px-2' },
       size: { sm: '', md: '' },
       selected: {
         true: 'bg-neutral font-medium forced-colors:outline',
@@ -151,7 +152,7 @@ const item = cva(
     },
     compoundVariants: [
       { rail: false, size: 'md', className: 'min-h-control-md pointer-coarse:min-h-11' },
-      { rail: false, size: 'sm', className: 'min-h-control-sm' },
+      { rail: false, size: 'sm', className: 'min-h-control-sm pointer-coarse:min-h-11' },
     ],
   },
 );

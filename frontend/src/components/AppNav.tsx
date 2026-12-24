@@ -261,7 +261,15 @@ function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: 
           if (!open) menuFocus.current = null;
         }}
         className="max-h-[min(--spacing(120),var(--available-height))] w-80"
-        trigger={<IconButton label="Recent" icon={<History />} tooltipProps={{ side: 'right' }} data-nav-recent />}
+        trigger={
+          <IconButton
+            label="Recent"
+            icon={<History />}
+            tooltipProps={{ side: 'right' }}
+            className="pointer-coarse:my-1.5"
+            data-nav-recent
+          />
+        }
       >
         <MenuGroup label="Recent">{links}</MenuGroup>
       </Menu>

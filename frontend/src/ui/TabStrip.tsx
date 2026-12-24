@@ -54,6 +54,9 @@ export function TabStrip({
   ...props
 }: TabStripProps) {
   const strip = useRef<HTMLDivElement>(null);
+  /** Where it was last scrolled to since `value` changed, and its sizes then. */
+  const place = useRef<{ left: number; sizes: string } | null>(null);
+  const sizes = () => `${strip.current!.clientWidth} ${strip.current!.scrollWidth}`;
   const [stop, setStop] = useState<string | null>(null);
   const [more, setMore] = useState({ start: false, end: false });
 
@@ -79,15 +82,24 @@ export function TabStrip({
     }
     measure();
   };
-  const place = () => {
+  const moveStop = () => {
     const all = tabs();
     const next =
       all.find((tab) => tab === document.activeElement) ?? all.find((tab) => tab.dataset.tabValue === value) ?? all[0];
     setStop(next?.dataset.tabValue ?? null);
   };
   // After each render, as they come and go.
-  useLayoutEffect(place);
-  useLayoutEffect(reveal, [value]);
+  useLayoutEffect(moveStop);
+  useLayoutEffect(() => {
+    place.current = null;
+    reveal();
+  }, [value]);
+  // A bar that measures it takes `maxWidth` away for that, and with it the place.
+  useLayoutEffect(() => {
+    if (place.current?.sizes !== sizes()) return reveal();
+    strip.current!.scrollLeft = place.current.left;
+    measure();
+  }, [maxWidth]);
   const resized = useEffectEvent(reveal);
   useLayoutEffect(() => {
     const observer = new ResizeObserver(resized);
@@ -126,18 +138,21 @@ export function TabStrip({
         className={cn('relative flex min-w-0', className)}
         onKeyDown={(event) => moveFocus(event, 'strip')}
         onFocus={() => {
-          place();
+          moveStop();
           reveal();
         }}
         onBlur={(event) => {
           if (event.currentTarget.contains(event.relatedTarget)) return;
-          place();
+          moveStop();
           reveal();
         }}
       >
         <div
           ref={strip}
-          onScroll={measure}
+          onScroll={() => {
+            place.current = { left: strip.current!.scrollLeft, sizes: sizes() };
+            measure();
+          }}
           style={
             {
               '--fade-start': more.start ? `${FADE}px` : '0px',

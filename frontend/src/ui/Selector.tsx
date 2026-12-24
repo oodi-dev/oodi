@@ -118,6 +118,8 @@ export function Selector<T extends string>({
       // It stays the active element while another browser window has the focus.
       onBlur={(event) => !popup.open && event.currentTarget !== document.activeElement && setHeld(false)}
       onKeyDown={(event) => {
+        // An input method's key, such as the Enter that ends a conversion.
+        if (isComposing(event.nativeEvent)) return event.preventBaseUIHandler();
         // The list shows a frame before it has the keyboard. Letters already highlight, but Enter would only close it.
         const list = event.currentTarget.getAttribute('aria-controls');
         const highlighted =
@@ -133,7 +135,6 @@ export function Selector<T extends string>({
         if (!filters || inactive || event.key.length !== 1 || (event.key === ' ' && !query)) return;
         if (event.ctrlKey || event.altKey || event.metaKey) return;
         event.preventBaseUIHandler();
-        if (isComposing(event.nativeEvent)) return;
         event.preventDefault();
         setQuery((query) => query + event.key);
         popup.change(true);

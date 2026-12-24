@@ -33,7 +33,7 @@ export interface MenuFilter {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  /** What Enter presses, and Down goes to. */
+  /** What Enter presses, and Down goes to. Without one, Down goes to the first item. */
   target: RefObject<HTMLDivElement | null>;
   ref?: RefObject<HTMLInputElement | null>;
 }
@@ -149,6 +149,11 @@ function useFilter(filter: MenuFilter | undefined) {
   const use = () => {
     used.current = true;
   };
+  const intoItems = (from: HTMLElement) =>
+    (
+      target.current ??
+      from.closest('[role="menu"]')?.querySelector<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])')
+    )?.focus();
   return {
     popup: {
       initialFocus: input,
@@ -161,7 +166,8 @@ function useFilter(filter: MenuFilter | undefined) {
         if (event.key !== 'Tab') return;
         event.preventDefault();
         event.stopPropagation();
-        (event.target === input.current ? target : input).current?.focus();
+        if (event.target === input.current) intoItems(input.current!);
+        else input.current?.focus();
       },
     },
     field: (
@@ -181,7 +187,7 @@ function useFilter(filter: MenuFilter | undefined) {
           if (isComposing(event.nativeEvent) || (event.key !== 'ArrowDown' && event.key !== 'Enter')) return;
           event.preventDefault();
           if (event.key === 'Enter') target.current?.click();
-          else target.current?.focus();
+          else intoItems(event.currentTarget);
         }}
       />
     ),

@@ -68,6 +68,21 @@ for (const [device, options] of Object.entries(DEVICES)) {
       await page.route('**/api/team/me', (route) =>
         route.fulfill({ json: { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' } }),
       );
+      // The panes' own sockets, not their mirrors'.
+      await page.addInitScript(() => {
+        const log: string[] = ((window as any).paneSockets = []);
+        const Original = window.WebSocket;
+        window.WebSocket = class extends Original {
+          constructor(url: string | URL, protocols?: string | string[]) {
+            super(url, protocols);
+            const { pathname, searchParams } = new URL(url, location.href);
+            if (!pathname.startsWith('/ws/pane/') || searchParams.has('mirror')) return;
+            const pane = pathname.slice('/ws/pane/'.length);
+            log.push(`open ${pane}`);
+            this.addEventListener('close', () => log.push(`close ${pane}`));
+          }
+        };
+      });
       await signIn(page, url);
       await waitForAsync(page, async () => {
         const { useStore } = await import('/src/state/store.tsx' as string);
@@ -163,17 +178,25 @@ for (const [device, options] of Object.entries(DEVICES)) {
           [0, -1, -1, -1],
         );
       });
-      if (device === 'desktop')
+      if (device === 'desktop' || device === 'tablet')
         await step(on('navigation keeps the terminals'), async () => {
+          const sockets = () => page.evaluate(() => (window as any).paneSockets as string[]);
+          const before = await sockets();
+          assert(before.length > 0);
+          const existing = before.map((entry) => entry.split(' ')[1]);
           const terminals = page.locator('[data-pane-terminal]');
           await terminals.evaluateAll((all) => all.forEach((el) => el.setAttribute('data-before', '')));
           const count = await terminals.count();
-          await page.getByRole('button', { name: 'Expand sidebar' }).click();
-          await page.setViewportSize({ width: 700, height: 900 });
+          await press(page.getByRole('button', { name: 'Expand sidebar' }));
+          // The touch one is a phone then.
+          await page.setViewportSize(DEVICES[touch ? 'phone' : 'narrow'].viewport);
           await rail.waitFor({ state: 'detached' });
-          await page.setViewportSize(options.viewport);
-          await page.getByRole('button', { name: 'Collapse sidebar' }).click();
           await settled(page);
+          await page.setViewportSize(options.viewport);
+          await press(page.getByRole('button', { name: 'Collapse sidebar' }));
+          await settled(page);
+          const after = (await sockets()).slice(before.length);
+          assert.deepEqual(after.filter((entry) => existing.includes(entry.split(' ')[1])), [], 'sockets kept');
           assert(count > 0);
           assert.equal(await page.locator('[data-pane-terminal][data-before]').count(), count);
         });
@@ -195,11 +218,18 @@ for (const [device, options] of Object.entries(DEVICES)) {
           return;
         }
         await checkContrast(rail, on('rail'));
+        if (touch) assert.deepEqual(await touchMisses(rail.locator('a, button')), [], on('rail'));
         await press(page.getByRole('button', { name: 'Expand sidebar' }));
         await page.getByRole('button', { name: 'Collapse sidebar' }).waitFor();
         await shot('nav');
         await checkContrast(rail, on('sidebar'));
-        if (touch) assert.deepEqual(await touchMisses(rail.locator('.btm-nav-body :is(a, button)')), [], on('sidebar'));
+        if (touch) {
+          assert.deepEqual(await touchMisses(rail.locator('a, button')), [], on('sidebar'));
+          await page.setViewportSize({ width: 1024, height: 700 });
+          await settled(page);
+          assert.deepEqual(await touchMisses(rail.locator('a, button')), [], on('short sidebar'));
+          await page.setViewportSize(options.viewport);
+        }
         await press(page.locator('[data-account-menu]'));
         await page.getByRole('menuitem', { name: 'Members' }).waitFor();
         await shot('account');

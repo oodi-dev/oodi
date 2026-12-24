@@ -135,6 +135,10 @@ function SessionMenu({ session, send, maxWidth }: { session: SessionSnapshot; se
   const sort = useStore((s) => getSessionSort(s.config));
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const show = (open: boolean) => {
+    setOpen(open);
+    if (!open) setQuery('');
+  };
   const filter = useRef<HTMLInputElement>(null);
   const target = useRef<HTMLDivElement>(null);
   const search = query.trim().toLowerCase();
@@ -163,28 +167,26 @@ function SessionMenu({ session, send, maxWidth }: { session: SessionSnapshot; se
     useStore.getState().setRecentWindowsOpen(false, active);
     if (picked.id === session.id) return;
     // Closed first, as panes leave the focus in an open menu.
-    flushSync(() => setOpen(false));
+    flushSync(() => show(false));
     navigate(sessionPath(picked));
   };
   const action = (name: string) =>
     runAction(name, session.id, send, (name) => navigate(`/s/${encodeURIComponent(name)}`));
   const sandbox = session.runtime.type === 'multipass';
+  const label = sandbox ? `${session.name}, sandboxed` : session.name;
   return (
     <Menu
-      label="Session"
+      label={label}
       className="max-h-[min(--spacing(105),var(--available-height))] w-75"
       open={open}
-      onOpenChange={(open) => {
-        setOpen(open);
-        if (!open) setQuery('');
-      }}
+      onOpenChange={show}
       filter={{ label: 'Filter sessions', value: query, onChange: setQuery, target, ref: filter }}
       trigger={
         <Button
           variant="ghost"
           size="sm"
           icon={sandbox ? <Box /> : undefined}
-          aria-label={sandbox ? `${session.name}, sandboxed` : session.name}
+          aria-label={label}
           tooltip={maxWidth != null ? session.name : undefined}
           data-session-menu={session.id}
         >

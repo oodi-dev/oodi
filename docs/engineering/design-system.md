@@ -185,7 +185,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `SideNav`, `NavSection`, `NavItem` | The app's navigation, as a list, a rail of icons, or a drawer |
 | `Bar`, `TitleBar` | A bar over or under the page, and one over a pane |
 | `TabStrip`, `StripTab` | Places to go to in one row of a bar, such as a session's windows |
-| `Toast` | A notification's card. `NotificationToasts` places and queues them |
+| `Toast` | A notification's card, which a finger or pen can swipe down. `NotificationToasts` places and queues them |
 | `Banner` | A message in the page about what is around it |
 | `Divider` | A line between the parts of a page. Rows have `List divided` |
 | `Card` | A box around things that belong together. With `onClick`, one of several to open or select |
@@ -510,7 +510,8 @@ panels in one place. A `TabStrip` goes to other places and marks where the user 
 `aria-current`: arrows move the focus and only Enter or Space opens.
 
 **A menu that filters** its items takes `filter`. Its field has the focus from the
-start, Down goes to its `target` and Enter picks that, and Tab moves between both. A
+start, Down goes to its `target` and Enter picks that, and Tab moves between both.
+Without a match, Down and Tab go to the first item. A
 `MenuItem` with `to` is a link. A long `MenuRadioGroup` with `scrolls` leaves the
 other items in view.
 

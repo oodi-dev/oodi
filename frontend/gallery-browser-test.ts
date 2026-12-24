@@ -286,22 +286,30 @@ try {
     await page.mouse.move(0, 0);
     await full.waitFor({ state: 'detached' });
   });
-  /** Keys pressed before the next frame, or nearly. Returns what then has the focus. */
-  const pressQuickly = (keys: string[]) =>
+  /** Keys pressed before the next frame. Returns what then has the focus. */
+  const pressQuickly = (keys: (string | KeyboardEventInit)[]) =>
     body.evaluate(async (body, keys) => {
-      for (const key of keys) {
+      const view = body.ownerDocument.defaultView!;
+      const { requestAnimationFrame } = view;
+      const held: FrameRequestCallback[] = [];
+      view.requestAnimationFrame = (callback) => -held.push(callback);
+      for (const init of keys.map((key) => (typeof key === 'string' ? { key } : key))) {
+        const { key } = init;
         const target = body.ownerDocument.activeElement as HTMLElement;
-        const goesOn = target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-        // As the browser does for a real one.
-        if (goesOn && key === 'Enter' && target.matches('button')) target.click();
-        // React renders in between, as it does between real keys. A timer could let a frame pass.
+        const goesOn = target.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }));
+        // As the browser does for a real one, but not with one that ends a conversion.
+        if (goesOn && typeof init.isComposing !== 'boolean' && !init.keyCode && key === 'Enter' && target.matches('button')) target.click();
+        // React renders in between, as it does between real keys.
         await new Promise((done) => {
           const { port1, port2 } = new MessageChannel();
           port1.onmessage = done;
           port2.postMessage(null);
         });
       }
-      return body.ownerDocument.activeElement?.textContent;
+      const last = body.ownerDocument.activeElement?.textContent;
+      view.requestAnimationFrame = requestAnimationFrame;
+      for (const callback of held) requestAnimationFrame(callback);
+      return last;
     }, keys);
   await step('menus: arrow keys, choices, and disabled items', async () => {
     await show('Menu');
@@ -383,7 +391,14 @@ try {
     await page.keyboard.press('Enter');
     await list.waitFor({ state: 'hidden' });
     assert.match(await branch.innerText(), /design-system/);
-    // Typed ahead, before the list has the keyboard.
+    // Typed ahead, before the list has the keyboard. An Enter that ends a conversion picks nothing.
+    for (const sign of [{ isComposing: true }, { keyCode: 229 }]) {
+      assert.match((await pressQuickly(['Enter', 'm', { key: 'Enter', ...sign }]))!, /design-system/, 'on the trigger');
+      await focused(list.getByRole('option', { name: 'main' }));
+      assert.match(await branch.innerText(), /design-system/);
+      await page.keyboard.press('Escape');
+      await list.waitFor({ state: 'hidden' });
+    }
     await pressQuickly(['Enter', 'm', 'Enter']);
     await list.waitFor({ state: 'hidden' });
     assert.match(await branch.innerText(), /main/);

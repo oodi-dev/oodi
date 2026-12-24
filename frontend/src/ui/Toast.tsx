@@ -1,8 +1,17 @@
 import { X } from 'lucide-react';
-import { useEffect, useEffectEvent, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import { IconButton } from './Button';
 import { cn } from './cn';
 import { StateDot, type DotShape } from './StateDot';
+import { useSwipe } from './useSwipe';
 
 /** The least time in ms that it stays after a pause. */
 const LEAST = 1000;
@@ -24,7 +33,7 @@ function useExpiry({ duration, timer }: Pick<ToastProps, 'duration' | 'timer'>, 
   }, [duration, timer, held]);
 }
 
-export interface ToastProps extends Omit<ComponentProps<'div'>, 'title'> {
+export interface ToastProps extends Omit<ComponentProps<'div'>, 'title' | 'ref' | 'style'> {
   shape: DotShape;
   /** What the dot says. */
   level: string;
@@ -39,7 +48,7 @@ export interface ToastProps extends Omit<ComponentProps<'div'>, 'title'> {
   onDismiss: () => void;
 }
 
-/** A notification's card. Its text gets as high as `--toast-body`, then scrolls. */
+/** A notification's card, which a finger can swipe down. Its text gets as high as `--toast-body`, then scrolls. */
 export function Toast({
   shape,
   level,
@@ -52,6 +61,8 @@ export function Toast({
   className,
   ...props
 }: ToastProps) {
+  const card = useRef<HTMLDivElement>(null);
+  const offset = useSwipe(card, onDismiss);
   const [pointer, setPointer] = useState(false);
   const [focus, setFocus] = useState(false);
   const [away, setAway] = useState(() => !document.hasFocus());
@@ -64,18 +75,25 @@ export function Toast({
       window.removeEventListener('focus', update);
     };
   }, []);
+  // A focused link that goes doesn't blur in every browser.
+  useLayoutEffect(() => {
+    if (focus && !card.current!.contains(document.activeElement)) setFocus(false);
+  });
   useExpiry({ duration, timer }, pointer || focus || away, onDismiss);
   const error = shape === 'error';
   return (
     <div
       {...props}
+      ref={card}
       data-toast={shape}
       className={cn(
         'flex w-full items-start gap-3 rounded-lg border p-4 font-sans type-body wrap-anywhere shadow-lg ' +
           'transition-[opacity,translate] duration-medium ease-standard motion-safe:starting:-translate-y-2 starting:opacity-0',
         error ? 'on-tint border-error bg-error-muted text-on-error-muted' : 'border-border bg-popover text-primary',
+        offset !== null && 'transition-none',
         className,
       )}
+      style={offset === null ? undefined : { translate: `0 ${offset}px`, opacity: Math.max(0.4, 1 - offset / 200) }}
       onPointerEnter={() => setPointer(true)}
       onPointerLeave={() => setPointer(false)}
       onFocus={() => setFocus(true)}
