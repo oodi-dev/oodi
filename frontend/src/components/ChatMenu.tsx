@@ -63,11 +63,7 @@ export function ChatMenu({
           {agents.map((agent) => {
             const Logo = AGENTS.get(agent)?.logo;
             return (
-              <MenuItem
-                key={agent}
-                icon={Logo && <Logo aria-hidden className={size === 'lg' ? 'size-6' : undefined} />}
-                onClick={() => onNew(agent)}
-              >
+              <MenuItem key={agent} icon={Logo && <Logo aria-hidden />} onClick={() => onNew(agent)}>
                 {cliLabel(agent)}
               </MenuItem>
             );

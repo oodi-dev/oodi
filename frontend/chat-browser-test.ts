@@ -2549,6 +2549,9 @@ try {
   const openChatMenu = async () => {
     await chatMenu.waitFor({ state: 'detached' });
     await chatButton.tap();
+    const labelLeft = (name: string | RegExp) =>
+      chatMenu.getByText(name, { exact: true }).evaluate((el) => el.getBoundingClientRect().left);
+    assert.equal(await labelLeft('Codex'), await labelLeft(/^(Hide|Show) chat$/), 'Chat menu labels align');
   };
   await openChatMenu();
   await chatMenu.getByRole('menuitem', { name: 'Hide chat', exact: true }).tap();
