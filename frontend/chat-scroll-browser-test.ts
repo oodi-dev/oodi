@@ -1,21 +1,29 @@
 /** The chat's scroller on a desktop and a phone, in light and dark: leaving a reply amid its text, and coming back. */
 import assert from 'node:assert/strict';
-import { chromium, type BrowserContextOptions, type BrowserType, type Page } from 'playwright';
-import { checkContrast, engines, launchBrowser, poll, settled, step } from './browser-test-utils';
+import { chromium, type BrowserType, type Page } from 'playwright';
+import {
+  checkContrast,
+  engines,
+  hasFocus,
+  launchBrowser,
+  poll,
+  schemes,
+  settled,
+  step,
+  testDevices,
+} from './browser-test-utils';
 import { openFollowingChat } from './chat-browser-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
 assert(token, 'OODI_AUTH_TOKEN is required');
 
-const DEVICES = {
-  desktop: { viewport: { width: 1300, height: 900 } },
-  phone: { viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true },
-} satisfies Record<string, BrowserContextOptions>;
-
-async function checkScroller(page: Page, type: BrowserType, device: keyof typeof DEVICES, name: string) {
-  const { chat, pane, scroller, newMessages, place, atBottom, identity } = await openFollowingChat(page, url, token!);
-  const phone = device === 'phone';
+async function checkScroller(page: Page, type: BrowserType, phone: boolean, name: string) {
+  const { chat, pane, scroller, input, newMessages, place, atBottom, identity } = await openFollowingChat(
+    page,
+    url,
+    token!,
+  );
   const check = (what: string, run: () => Promise<void>) => step(`${name}: ${what}`, run);
   const button = chat.getByRole('button', { name: /^(Scroll to bottom|New messages)$/ });
   const press = () => (phone ? button.tap() : button.click());
@@ -28,6 +36,22 @@ async function checkScroller(page: Page, type: BrowserType, device: keyof typeof
         connection.receive({ type: 'events', events: [{ seq, at: Date.now(), type, id: `scroll-${seq}`, text }] });
       },
       { pane, text, type },
+    );
+  const options = [
+    { id: 'allow', label: 'Allow once', kind: 'allow_once' },
+    { id: 'deny', label: 'Deny', kind: 'reject_once' },
+  ];
+  const send = (event: object) =>
+    chat.evaluate(
+      async (_, { pane, event }) => {
+        const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+        const connection = chatConnection(pane);
+        connection.receive({
+          type: 'events',
+          events: [{ seq: connection.state.view.lastSeq + 1, at: Date.now(), ...event }],
+        });
+      },
+      { pane, event },
     );
   /** Streams a reply until stopped. Its spring never rests for long. */
   const stream = () =>
@@ -149,6 +173,55 @@ async function checkScroller(page: Page, type: BrowserType, device: keyof typeof
     await atBottom('after New messages');
   });
 
+  await check('a message right after a scroll up is new', async () => {
+    const gap = await chat.evaluate(async (root, pane) => {
+      const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+      const connection = chatConnection(pane);
+      const el = root.querySelector('[data-chat-scroller]')!;
+      const seq = connection.state.view.lastSeq + 1;
+      const event = { seq, at: Date.now(), type: 'assistant_message', id: `scroll-${seq}`, text: 'Right after.' };
+      el.scrollTop -= 30;
+      // React commits a click's updates in a microtask, before the scroll event.
+      const button = document.createElement('button');
+      button.onclick = () => connection.receive({ type: 'events', events: [event] });
+      button.click();
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      return el.scrollHeight - el.clientHeight - el.scrollTop;
+    }, pane);
+    assert(gap > 30 && gap < 100, `${gap}px`);
+    await newMessages.waitFor();
+    assert(!(await place()).follow);
+    await press();
+    await atBottom('after the new message');
+  });
+
+  if (!phone)
+    await check('a request keeps the wheel to itself, whether or not it scrolls', async () => {
+      const text = chat.locator('[data-chat-request-text]');
+      const long = 'A longer reason.\n'.repeat(60);
+      // WebKit passes the wheel on from one that fits, despite its `contain`.
+      for (const detail of type === chromium ? ['Short.', long] : [long]) {
+        await send({ type: 'permission', request_id: 'wheel', title: 'Run it', detail, tool_call_id: null, options });
+        await text.waitFor();
+        await atBottom('above the request');
+        const fits = await text.evaluate((el) => el.scrollHeight <= el.clientHeight);
+        assert.equal(fits, detail !== long);
+        await text.hover();
+        const stop = await stream();
+        for (let i = 0; i < 4; i++) {
+          await poll(async () => (await place()).gap > 5, { message: 'the spring' });
+          await page.mouse.wheel(0, -60);
+          // absence: the chat doesn't leave, nor makes the step later.
+          await page.waitForTimeout(150);
+          assert((await place()).follow, `follows after wheel ${i}, ${fits ? 'short' : 'long'}`);
+        }
+        await stop.evaluate((stop) => stop());
+        await send({ type: 'request_done', request_id: 'wheel', outcome: null });
+        await text.waitFor({ state: 'detached' });
+        await atBottom('without the request');
+      }
+    });
+
   if (!phone)
     await check('the keyboard scrolls the list, and comes back', async () => {
       await chat.getByRole('log').focus();
@@ -222,6 +295,68 @@ async function checkScroller(page: Page, type: BrowserType, device: keyof typeof
       await atBottom('at the end');
     });
 
+  if (phone)
+    await check('turned on its side and back, it keeps following or the reader’s line', async () => {
+      const { width, height } = page.viewportSize()!;
+      const turn = async (sideways: boolean) => {
+        await page.setViewportSize(sideways ? { width: height, height: width } : { width, height });
+        await settled(page);
+      };
+      await turn(true);
+      await atBottom('sideways');
+      await turn(false);
+      await atBottom('upright');
+      await scroller.evaluate((el) => void (el.scrollTop -= 400));
+      await button.waitFor();
+      const { top } = await place();
+      await turn(true);
+      assert(!(await place()).follow);
+      await turn(false);
+      const back = await place();
+      assert(Math.abs(back.top - top) <= 1 && !back.follow, JSON.stringify({ top, back }));
+      await press();
+      await atBottom('after turning');
+    });
+
+  if (phone)
+    await check('Done on the keyboard leaves the focus at the dock', async () => {
+      const focus = () =>
+        input.evaluate((el) => {
+          const focused = document.activeElement!;
+          const { outlineStyle } = getComputedStyle(focused);
+          return { role: focused.getAttribute('role'), message: focused.contains(el), outlineStyle };
+        });
+      const dock = { role: 'group', message: true, outlineStyle: 'none' };
+      await input.tap();
+      const before = await place();
+      // What Done does.
+      await input.evaluate((el) => (el as HTMLElement).blur());
+      assert.deepEqual(await focus(), dock);
+      assert.deepEqual(await place(), before);
+      await page.keyboard.press('Tab');
+      assert(await hasFocus(input), 'Tab goes back to Message');
+      assert.equal(await chat.getByRole('group').and(chat.locator('[tabindex="-1"]')).count(), 0);
+      // Focus that goes somewhere stays there.
+      await chat.getByRole('log').evaluate((el) => el.focus({ preventScroll: true }));
+      assert(await hasFocus(chat.getByRole('log')));
+      // Answering takes the field away, and doesn't open the keyboard for Message.
+      await send({
+        type: 'permission',
+        request_id: 'focus',
+        title: 'Run it',
+        detail: null,
+        tool_call_id: null,
+        options,
+      });
+      const reason = chat.locator('[data-chat-request]').getByRole('textbox');
+      await reason.tap();
+      await send({ type: 'request_done', request_id: 'focus', outcome: null });
+      await reason.waitFor({ state: 'detached' });
+      await settled(page);
+      assert(!(await hasFocus(input)));
+      await atBottom('without the request');
+    });
+
   assert(await scroller.evaluate((el) => el.scrollWidth <= el.clientWidth), 'nothing scrolls sideways');
   await identity();
 }
@@ -230,10 +365,10 @@ for (const type of engines) {
   const browser = await launchBrowser(type);
   try {
     // Each in a chat of its own.
-    for (const device of ['desktop', 'phone'] as const)
-      for (const colorScheme of ['light', 'dark'] as const) {
-        const page = await browser.newPage({ ...DEVICES[device], colorScheme });
-        await checkScroller(page, type, device, `${type.name()} ${device} ${colorScheme}`);
+    for (const device of testDevices)
+      for (const colorScheme of schemes) {
+        const page = await browser.newPage({ ...device.options, colorScheme });
+        await checkScroller(page, type, device.phone, `${type.name()} ${device.name} ${colorScheme}`);
         await page.close();
       }
   } finally {

@@ -339,6 +339,28 @@ test('a 3px scroll up leaves, and output leaves the reader there', () => {
   expect(chat.read()).toMatchObject({ top: 597, writes: 0, state: { scrolledUp: true, unread: true } });
 });
 
+test('a message right after a queued scroll up is unread', () => {
+  chat.drag(-30);
+  chat.message(58);
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: false, top: 570, state: { scrolledUp: false, unread: true } });
+  chat.scroll.toBottom();
+  chat.drag(-30);
+  chat.message(58);
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: false, top: 540, state: { scrolledUp: true, unread: true } });
+});
+
+test('a message amid the spring is not unread', () => {
+  chat.message(400);
+  for (let i = 0; i < 8; i++) chat.frame();
+  chat.message(58);
+  chat.frame();
+  chat.drag(-3);
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: false, state: { scrolledUp: true, unread: false } });
+});
+
 test('a scroll up during the spring leaves', () => {
   chat.message(400);
   for (let i = 0; i < 8; i++) chat.frame();
@@ -394,14 +416,16 @@ test('other wheel turns leave the spring alone', () => {
   code.style = { overflowY: 'auto', overscrollBehaviorY: 'auto' };
   code.position = 50;
   const contained = new Box(() => ({ height: 100, scroll: 300 }));
-  contained.style = { overflowY: 'auto', overscrollBehaviorY: 'contain' };
+  const short = new Box(() => ({ height: 60, scroll: 60 }));
+  contained.style = short.style = { overflowY: 'auto', overscrollBehaviorY: 'contain' };
   chat.message(400);
   for (let i = 0; i < 8; i++) chat.frame();
   chat.wheel(60);
   chat.wheel(-60, chat.list, true);
-  // A code block, and an answer that keeps the wheel to itself.
+  // A code block, and requests that keep the wheel to themselves, also a short one.
   chat.wheel(-60, code);
   chat.wheel(-60, contained);
+  chat.wheel(-60, short);
   expect(chat.following).toBe(true);
   // At its top, the code block passes the wheel on.
   code.position = 0;
@@ -554,6 +578,20 @@ test('away, the line returns once a pane shrinks again', () => {
   expect(chat.read()).toMatchObject({ following: false, top: 550 });
 });
 
+test('away, the arrow keeps up with a resize that leaves the position alone', () => {
+  chat.change({ text: 418 });
+  chat.frame();
+  chat.drag(-58);
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: false, top: 0, gap: 18, state: { scrolledUp: false } });
+  chat.change({ pane: 340 });
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: false, top: 0, gap: 218, state: { scrolledUp: true } });
+  chat.change({ pane: 700 });
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: false, top: 0, gap: 0, state: { scrolledUp: false } });
+});
+
 test('away, rewrapped text above moves the position with the line', () => {
   away();
   chat.change({ width: 300, text: 1300, above: 200 });
@@ -605,8 +643,7 @@ test('a scroll up queued before a commit is the reader’s', () => {
 });
 
 /** Hides the pane as `display: none` does, and shows it again. */
-const trip = (meanwhile: () => void = () => {}) => {
-  const { pane } = chat;
+const trip = (meanwhile: () => void = () => {}, pane = chat.pane) => {
   chat.scroll.hide();
   chat.change({ pane: 0 });
   chat.viewport.position = 0;
@@ -625,6 +662,20 @@ test('a hidden chat comes back as it was', () => {
   away();
   const { top } = chat;
   trip(() => chat.message(100));
+  expect(chat.read()).toMatchObject({ following: false, top, state: { unread: true } });
+});
+
+test('a hidden chat that comes back taller holds the reader, and their line returns', () => {
+  away(150);
+  const { top } = chat;
+  trip(() => chat.message(20), 790);
+  chat.frame();
+  chat.end();
+  chat.frame();
+  expect(chat.read()).toMatchObject({ following: false, gap: 0, state: { unread: true } });
+  chat.change({ pane: 540 });
+  chat.frame();
+  chat.frame();
   expect(chat.read()).toMatchObject({ following: false, top, state: { unread: true } });
 });
 

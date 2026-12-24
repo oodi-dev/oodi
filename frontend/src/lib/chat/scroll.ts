@@ -46,9 +46,9 @@ const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').match
 /** Whether a wheel turned up over `target` scrolls something inside `viewport` instead. */
 function takesWheelUp(target: EventTarget | null, viewport: Element) {
   for (let box = target as Element | null; box && box !== viewport; box = box.parentElement) {
-    if (box.scrollHeight <= box.clientHeight) continue;
     const { overflowY, overscrollBehaviorY } = getComputedStyle(box);
     if (!/auto|scroll/.test(overflowY)) continue;
+    // One with `contain` keeps the wheel to itself even if everything in it fits.
     if (box.scrollTop > 0 || overscrollBehaviorY !== 'auto') return true;
   }
   return false;
@@ -425,7 +425,11 @@ export class ChatScroll {
       if (!this.frame && !this.readerLeft()) this.catchUp();
       return;
     }
-    if (this.resized()) return;
+    if (this.resized()) {
+      // The position may be the same, and no scroll event follows.
+      if (this.is('away')) this.show({ scrolledUp: this.gap() > BUTTON });
+      return;
+    }
     if (this.is('arriving') && this.gap() > NEAR && el.scrollTop >= this.seen.top) {
       // Output came before the scroll's end.
       this.become('following');
@@ -453,6 +457,11 @@ export class ChatScroll {
     const newest = this.newest();
     if (!newest || newest === this.lastMessage) return;
     this.lastMessage = newest;
+    // The reader may have scrolled up just before it, with the event still queued.
+    if (!this.is('away') && !this.saved && this.el.clientHeight && this.el.scrollTop < this.seen.top) {
+      if (!this.is('following')) this.onScroll();
+      else if (this.readerLeft()) this.leave();
+    }
     if (this.is('away')) this.show({ unread: true });
   };
 
@@ -510,10 +519,23 @@ export class ChatScroll {
     if (!saved || !el.clientHeight) return;
     this.saved = undefined;
     if (this.is('following')) return this.jump();
-    const anchor = saved.anchors.find(({ row }) => el.contains(row));
-    el.scrollTop = anchor
-      ? el.scrollTop + anchor.row.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset
-      : saved.top;
+    el.scrollTop = saved.top;
+    const shift = this.place && readingShift(el, this.place);
+    if (shift !== undefined) {
+      if (Math.abs(shift) >= 0.5) el.scrollTop += shift;
+    } else {
+      const anchor = saved.anchors.find(({ row }) => el.contains(row));
+      const edge = el.getBoundingClientRect().top;
+      const top = anchor ? el.scrollTop + anchor.row.getBoundingClientRect().top - edge - anchor.offset : saved.top;
+      el.scrollTop = top;
+      this.place = readingPlace(el);
+      // Out of reach in a taller pane, the line still belongs further up.
+      if (this.place) this.place.line -= top - el.scrollTop;
+    }
+    // At the bottom of a taller pane too, this isn't the reader's return.
+    this.stay();
     this.record();
+    this.hold();
+    this.show({ scrolledUp: this.gap() > BUTTON });
   };
 }

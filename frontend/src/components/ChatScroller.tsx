@@ -1,5 +1,14 @@
-import { PureComponent, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  PureComponent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { ChatScroll, type ChatScrollState } from '../lib/chat/scroll';
+import { isTouchPrimary } from '../lib/touch';
 import { getAnimations } from '../state/configDefaults';
 import { useStore } from '../state/store';
 import { JumpToLatest } from '../ui/JumpToLatest';
@@ -53,6 +62,28 @@ function LowestHeight() {
       </div>
     </div>
   );
+}
+
+const TEXT = 'textarea, input:not([type=checkbox], [type=radio], [type=file]), [contenteditable=true]';
+
+/**
+ * Done on an on-screen keyboard leaves the focus nowhere. The dock takes it until it moves on, so that Tab goes back
+ * to the text.
+ */
+function keepFocus({ currentTarget: dock, target, relatedTarget }: FocusEvent<HTMLElement>) {
+  // Still active, only the window lost the focus.
+  if (relatedTarget || document.activeElement !== document.body) return;
+  if (!isTouchPrimary() || !target.matches(TEXT)) return;
+  const release = () => {
+    dock.removeAttribute('tabindex');
+    dock.removeAttribute('role');
+  };
+  dock.tabIndex = -1;
+  dock.role = 'group';
+  dock.focus({ preventScroll: true });
+  // It can be inert by now.
+  if (document.activeElement === dock) dock.addEventListener('blur', release, { once: true });
+  else release();
 }
 
 /**
@@ -113,7 +144,9 @@ export function ChatScroller({
           />
         </div>
         <LowestHeight />
-        <div className="pointer-events-auto relative z-1 px-2 pb-2">{dock}</div>
+        <div onBlur={keepFocus} className="pointer-events-auto relative z-1 px-2 pb-2">
+          {dock}
+        </div>
       </div>
     </div>
   );

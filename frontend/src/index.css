@@ -91,6 +91,11 @@
   }
 }
 
+/* It only holds the focus for the text in it (keepFocus), so it shows no ring. */
+[data-chat-scroller] > :last-child > :last-child:focus {
+  outline: none;
+}
+
 /* LowestHeight, in the transcript and in the dock. The middle box can scroll by
    its own height, so a smaller parent clamps its position. The transcript's
    leaves out the chat's own height, which lowers the bottom too. The constant

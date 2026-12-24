@@ -207,7 +207,12 @@ last, as `readingPlace.ts` and `index.css` go by that. A message is an
   scrolls on another thread, and the spring's writes undo a single step there
   before its event comes. The last one still does so after leaving, so a step
   that hasn't shown after 50ms is made again. Wheels with Ctrl and those that
-  scroll something inside the transcript don't count.
+  something inside the transcript takes don't count. A box with
+  `overscroll-behavior: contain`, such as a request, takes them even if all of
+  it fits. WebKit on a Mac still scrolls the transcript over one that fits.
+- **New messages**, by a `MutationObserver`. One can come between a reader's
+  scroll up and its event, so `changed` looks for that scroll first. It does so
+  once per message, not per token.
 
 Record a new size only once it is dealt with, and while away only in
 `resized`. Elsewhere it loses the reader's line, or output that came with it.
@@ -298,6 +303,8 @@ return to live replies:
   write `scrollTop` then: before Safari 27 that stops the momentum of a scroll.
 - A return that hasn't ended is finished at the new bottom. So is one whose
   `scrollend` comes after more output opened a gap.
+- A resize can move the bottom away from a reader whose position stays the same,
+  as at the top. No scroll event follows, so `layout` updates the button.
 
 At an unchanged width the browser only moves up, onto a smaller bottom, so
 any other move is a reader's queued scroll and is left to its event, which
@@ -318,9 +325,14 @@ the same DOM order. `CommitGuard` knows whether the pane itself has layout,
 independently of terminal cover. Before React hides it, `hide` deals with a
 queued scroll, finishes a return whose `scrollend` won't come, and saves the
 position and, for someone reading older messages, each visible row's offset.
-`restore` runs once on return, before paint. It uses the first visible row that
-survived eviction or replacement. If none did, it uses the saved position
-within the remaining scroll range. A chat that followed is at the bottom.
+`restore` runs once on return, before paint. It goes back to the saved line
+(`place`), or if that is gone to the first visible row that survived eviction or
+replacement. If none did, it uses the saved position within the remaining
+scroll range. A chat that followed is at the bottom.
+
+A pane that got taller meanwhile can clamp that position to the bottom. The
+position is `held`, so its events don't follow, and the line keeps its offset
+for when the pane shrinks again.
 
 A hidden chat has zero height, which would look like the bottom and clear
 **New messages**. Everything but the watch for new messages ignores it.
@@ -382,6 +394,11 @@ document body. This includes the arrows when only one request remains.
 The chat must be visible, active and ready for input in the focused
 window. Skip touch devices to avoid opening the software keyboard.
 Activating a split pane leaves focus on a marker or its revealed card.
+
+On touch devices, Done on the on-screen keyboard leaves focus on the document
+body. `keepFocus` in `ChatScroller` then puts it on the dock, without
+scrolling, so that Tab goes back to the text. The dock is a group and
+focusable only until focus moves on.
 
 Keep the composer mounted so drafts and images survive. Wait for the
 card to resolve before moving focus. A user can move to a different
