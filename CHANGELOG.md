@@ -15,6 +15,10 @@ actions, saved state, and API types can change in any release.
   Pages show their title and actions. The `>` prefix action is now
   `session-menu` (formerly `location-menu`)
   ([#650](https://github.com/oodi-dev/oodi/pull/650)).
+- **Recent** and **Go to** with an empty search list each window once as
+  `session:window`, such as `oodi:main`. Switching panes leaves the list
+  unchanged. Type `s ` or `p ` in **Go to** to find sessions or panes
+  ([T454](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A454-recent-windows)).
 
 ### Fixed
 

@@ -167,8 +167,8 @@ it.
 The side nav on the left is the same wherever you are, in a window or on a
 page. **Go to** finds any epic, task, workspace, session, window, or pane
 (`<prefix> + s`). **Commands** opens your [command palette](../configuration/commands.md).
-Below them are the pages, then [Sessions](#sessions) and **Recent**, the
-seven places you visited last.
+Below them are the pages, then [Sessions](#sessions) and **Recent**, which
+shows up to seven places, including the current one.
 
 **Sessions** shows the session count and takes you back to the active
 window of the last session you used in this tab. It stays selected in
@@ -292,14 +292,15 @@ searches the tasks it lists. On a blocked task's details, where **Wait for**
 isn't in a form, `Cmd+Enter` in its open menu adds the highlighted task, as
 `Enter` does.
 
-Below, **Recent** lists the places you were last in this browser: epics,
-tasks, workspaces, sessions, windows, and panes. Epics, tasks, and workspaces
-start with their numbers (`E3`, `T12`, `W7`). Windows and panes show the
-window name first (`:dev` or `:dev.1`), followed by the session name.
-A whole session is marked **session**. A task's window counts as the task, and a workspace's
-as the workspace, so a place isn't listed twice; a pane counts once you move
-to it from the pane its window opened on. Choosing a session in **Go to**, **Recent**, or the location bar
-records the whole session. The **Sessions** link takes you back to a window. Places that are gone drop out.
+**Recent** lists the epics, tasks, workspaces, and windows you visited
+in this browser. Epics, tasks, and workspaces start with their numbers
+(`E3`, `T12`, `W7`). Windows show the session first, as in `oodi:main`.
+Hover over a shortened name to see it in full.
+
+Choosing a session adds the window it opens. A task's window counts as
+the task. Other workspace windows count as their workspaces. Switching
+panes leaves the list unchanged. Open **Go to** to see the longer list,
+or type `s ` for sessions and windows or `p ` for panes.
 
 Each page has its own address, so back, forward, and reload work, and you
 can bookmark one:

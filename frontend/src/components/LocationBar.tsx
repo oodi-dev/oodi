@@ -20,7 +20,6 @@ import type { ClientMessage } from '../protocol/messages';
 import type { SessionSnapshot } from '../generated/protocol';
 import { ladderOf } from '../lib/ladder';
 import { FIT, sessionMenuOpen, windowLinks } from '../lib/location';
-import { openedSession } from '../lib/recent';
 import { getPrefix, getSessionSort } from '../state/configDefaults';
 import { sortSessions } from '../state/sessionMru';
 import { runAction } from '../hooks/useKeybindings';
@@ -171,9 +170,7 @@ function SessionMenu({ session, send, maxWidth }: { session: SessionSnapshot; se
     if (!picked) return;
     const active = picked.windows[picked.active_window]?.id;
     useStore.getState().setRecentWindowsOpen(false, active);
-    if (picked.id === session.id) return;
-    openedSession(picked.id, active ?? null);
-    navigate(sessionPath(picked));
+    if (picked.id !== session.id) navigate(sessionPath(picked));
   };
   const action = (name: string) =>
     runAction(name, session.id, send, (name) => navigate(`/s/${encodeURIComponent(name)}`));

@@ -29,11 +29,12 @@ import {
   type GoToScope,
   type GoToState,
 } from '../lib/goTo';
-import { currentPlaces, recentPlaces, useRecentItems, withCurrent } from '../lib/recent';
+import { currentPlace, recentPlaces, useRecentItems, withCurrent } from '../lib/recent';
 import { openPlace } from '../lib/openPlace';
 import { shapeDot } from '../lib/stateShapes';
 import { sortSessions } from '../state/sessionMru';
 import { getSessionSort } from '../state/configDefaults';
+import { RecentWindowLabel } from './RecentWindowLabel';
 import { KeyHint } from './KeyHint';
 import { usePressHint } from '../hooks/usePressHint';
 import { NARROW_QUERY, plainTextInput } from '../lib/touch';
@@ -94,7 +95,7 @@ function GoToPalette({ send }: Props) {
   const ladder = ladderOf({ epics, tasks, workspaces, allSessions, agentPanes });
   // The nav's Recent, current place included, unabridged.
   const current = useMemo(
-    () => withCurrent(recentPlaces(recentItems, ladder, workspaces), currentPlaces(ladder, pathname, allSessions)),
+    () => withCurrent(recentPlaces(recentItems, ladder, workspaces), currentPlace(ladder, pathname, allSessions)),
     [recentItems, ladder, workspaces, pathname, allSessions],
   );
   const recent = current.places;
@@ -475,12 +476,17 @@ function ResultRow({ result, narrow, kindWidth }: { result: GoToResult; narrow: 
   const { entry, titleHits, labelHits } = result;
   // On one line, a long title gives way first: the path keeps its width, up to 70%.
   const pane = entry.step.place.kind === 'pane';
+  const recentWindow = entry.step.place.kind === 'window' && !entry.kindLabel;
   const title =
-    pane || result.sharedPrefix ? (
+    recentWindow || pane || result.sharedPrefix ? (
       <>
         <span className="sr-only">{entry.title}</span>
-        <span className="btm-mono min-w-0" data-go-to-title aria-hidden>
-          <WindowLabel text={entry.title} hits={titleHits} pane={pane} sharedPrefix={result.sharedPrefix} />
+        <span className={recentWindow ? 'min-w-0 flex-1' : 'btm-mono min-w-0'} data-go-to-title aria-hidden>
+          {recentWindow ? (
+            <RecentWindowLabel session={entry.step.title} title={entry.title} sharedPrefix={result.sharedPrefix} />
+          ) : (
+            <WindowLabel text={entry.title} hits={titleHits} pane={pane} sharedPrefix={result.sharedPrefix} />
+          )}
         </span>
       </>
     ) : (
@@ -507,19 +513,21 @@ function ResultRow({ result, narrow, kindWidth }: { result: GoToResult; narrow: 
   );
   return (
     <HStack gap={3} vAlign="center" className="w-full min-w-0" data-go-to-row={entry.id}>
-      <span className="btm-mono shrink-0 truncate" style={{ width: `${kindWidth}ch` }} data-go-to-kind>
-        {entry.kindLabel ? (
-          <Text size="sm" color="secondary">
-            {pane ? (
-              <WindowLabel text={entry.kindLabel} hits={labelHits} pane />
-            ) : (
-              <Highlighted text={entry.kindLabel} hits={labelHits} />
-            )}
-          </Text>
-        ) : (
-          <Icon icon={Terminal} size="sm" color="secondary" label="Session" />
-        )}
-      </span>
+      {!recentWindow && (
+        <span className="btm-mono shrink-0 truncate" style={{ width: `${kindWidth}ch` }} data-go-to-kind>
+          {entry.kindLabel ? (
+            <Text size="sm" color="secondary">
+              {pane ? (
+                <WindowLabel text={entry.kindLabel} hits={labelHits} pane />
+              ) : (
+                <Highlighted text={entry.kindLabel} hits={labelHits} />
+              )}
+            </Text>
+          ) : (
+            <Icon icon={Terminal} size="sm" color="secondary" label="Session" />
+          )}
+        </span>
+      )}
       {narrow ? (
         <VStack as="span" gap={0} className="min-w-0 flex-1">
           {title}

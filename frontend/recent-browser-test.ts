@@ -1,4 +1,4 @@
-/** Recent: visits at every level, the current place selected, rail menu, and Go to's empty query. */
+/** Recent: window and page visits, the current place selected, rail menu, and Go to's empty query. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
@@ -156,21 +156,24 @@ try {
   const devWindow = `window:${dev.id}`;
   const firstPaneId = dev.panes[dev.active_pane].id;
   const otherPane = dev.panes.find((p) => p.id !== firstPaneId)!.id;
-  const firstPane = `pane:${firstPaneId}`;
-  // Split to the right, panes are in layout order.
-  const index = dev.panes.findIndex((p) => p.id === otherPane);
+  const bravo = await session('bravo');
+  const bravoWindow = `window:${bravo.windows[0].id}`;
+  const extra: number[] = [];
+  for (const title of ['Editor', 'Settings', 'Mobile']) extra.push((await api('epics', { title })).id);
 
   await step('a window is recorded by ID: its label and session in mono, selected', async () => {
-    // Retire the setup page and its pending pane visit on a route that records nothing.
+    // Retire the setup page and its pending visit on a route that records nothing.
     await page.goto(url + '/tasks');
     await page.evaluate(() => localStorage.removeItem('oodi-recent'));
     await page.goto(`${url}/s/alpha/w/dev`);
     await terminalShows('/s/alpha/w/dev');
     await expanded(true);
     await expectRows([devWindow], devWindow);
-    assert.equal(await row(devWindow).locator('[data-recent-tag]').textContent(), ':dev');
-    assert.equal(await row(devWindow).getAttribute('aria-label'), ':dev alpha');
-    assert(await row(devWindow).evaluate((el) => el.classList.contains('btm-mono')), 'the title is mono');
+    const label = row(devWindow).locator('[data-recent-tag]');
+    assert.equal(await label.textContent(), 'alpha:dev');
+    assert.equal(await row(devWindow).getAttribute('aria-label'), 'alpha:dev');
+    assert(await label.evaluate((el) => el.classList.contains('btm-mono')), 'the title is mono');
+    assert(await label.locator('[data-recent-session]').evaluate(el => el.scrollWidth <= el.clientWidth));
     // Recorded once it has stayed shown a moment.
     await poll(
       async () =>
@@ -180,28 +183,27 @@ try {
     );
   });
 
-  await step('focusing another pane records the pane; coming back to its window doesn’t', async () => {
+  await step('pane focus leaves Recent alone, returning to the window keeps its active pane', async () => {
+    // Another tab moved a different window to the front. Pane focus must leave it there.
+    await page.evaluate(([bravo, dev]) => {
+      localStorage.setItem('oodi-recent', JSON.stringify([{ kind: 'window', id: bravo }, { kind: 'window', id: dev }]));
+      window.dispatchEvent(new Event('oodi-recent'));
+    }, [bravo.windows[0].id, dev.id]);
     await command(page, { type: 'select_pane', session_id: alpha.id, pane_id: otherPane });
-    const paneKey = `pane:${otherPane}`;
-    await expectRows([paneKey, devWindow], paneKey);
-    assert.equal(await row(paneKey).locator('[data-recent-tag]').textContent(), `:dev.${index}`);
-    // Away and back: the window opens on that pane, its last, so only the window is recorded.
+    await elapse(firstPaneId);
+    assert.deepEqual(await stored(), [bravoWindow, devWindow]);
+    assert.deepEqual(await rows(), [bravoWindow, devWindow]);
+    assert.deepEqual(await selected(), [devWindow]);
     await page.goto(`${url}/s/bravo`);
     await terminalShows('/s/bravo');
-    const bravo = `window:${(await session('bravo')).windows[0].id}`;
-    await expectRows([bravo, paneKey, devWindow], bravo);
+    await expectRows([bravoWindow, devWindow], bravoWindow);
     await row(devWindow).click();
     await terminalShows('/s/alpha/w/dev');
-    await expectRows([devWindow, bravo, paneKey], devWindow);
-    // A pane row selects its pane.
-    await command(page, { type: 'select_pane', session_id: alpha.id, pane_id: firstPaneId });
-    await expectRows([firstPane, devWindow, bravo, paneKey], firstPane);
-    await row(paneKey).click();
     await page.waitForFunction(
       (pane) => document.activeElement?.closest('[data-pane-id]')?.getAttribute('data-pane-id') === pane,
       otherPane,
     );
-    await expectRows([paneKey, firstPane, devWindow, bravo], paneKey);
+    await expectRows([devWindow, bravoWindow], devWindow);
   });
 
   const openSession = async (name: string, id: string) => {
@@ -212,9 +214,7 @@ try {
     await terminalShows(`/s/${name}/`);
   };
 
-  await step('pages record epics, tasks and workspaces, Go to records sessions', async () => {
-    const bravo = await session('bravo');
-    const sessionKey = `session:${bravo.id}`;
+  await step('pages record epics, tasks and workspaces, Go to records the window it opens', async () => {
     for (const [route, key] of [
       [`/epics/${epic}`, `epic:${epic}`],
       [`/tasks/${task}`, `task:${task}`],
@@ -225,12 +225,8 @@ try {
       await poll(async () => (await storedFirst()) === key, { message: `${route} is not recorded` });
     }
     await openSession('bravo', bravo.id);
-    assert.deepEqual((await rows()).slice(0, 4), [sessionKey, `workspace:${ws}`, `task:${task}`, `epic:${epic}`]);
-    assert.deepEqual(await selected(), [sessionKey]);
-    // Sessions say what they are. Epics and tasks end their names with their state.
-    assert.equal(await row(sessionKey).locator('[data-recent-tag]').count(), 0);
-    assert.equal(await row(sessionKey).getAttribute('aria-label'), 'bravo session');
-    await row(sessionKey).getByText('session', { exact: true }).waitFor();
+    await expectRows([bravoWindow, `workspace:${ws}`, `task:${task}`, `epic:${epic}`, devWindow], bravoWindow);
+    assert.equal(await row(bravoWindow).getAttribute('aria-label'), `bravo:${bravo.windows[0].name}`);
     assert.equal(await row(`workspace:${ws}`).getAttribute('aria-label'), `W${ws} Research`);
     assert.match((await row(`task:${task}`).getAttribute('aria-label'))!, new RegExp(`^T${task} Unified frame, \\S`));
     // No dots: their names say the state.
@@ -240,36 +236,34 @@ try {
     await row(`workspace:${ws}`).click();
     await page.waitForURL(/\/s\/proj\/w\//);
     await expectRows(
-      [`workspace:${ws}`, sessionKey, `task:${task}`, `epic:${epic}`, `pane:${otherPane}`, firstPane, devWindow],
+      [`workspace:${ws}`, bravoWindow, `task:${task}`, `epic:${epic}`, devWindow],
       `workspace:${ws}`,
     );
-    // Labels are one column, so titles line up; sessions' glyphs too.
+    // Labels are one column, so titles line up.
     const columns = await nav
       .locator('[data-recent-column]')
       .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().right)));
     assert.equal(new Set(columns).size, 1, String(columns));
-    // Seven rows at most, though more are kept.
-    assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('oodi-recent') ?? '[]'))).length, 8);
   });
 
   await step('Go to’s empty query lists the same places, the current one selected, before it’s stored', async () => {
     // As if its visit were still pending: stored without it.
-    await page.evaluate((current) => {
+    await page.evaluate(({ current, extra }) => {
       const items = JSON.parse(localStorage.getItem('oodi-recent') ?? '[]') as { kind: string; id: number }[];
       const rest = items.filter((item) => `${item.kind}:${item.id}` !== current);
+      rest.push(...extra.map((id) => ({ kind: 'epic', id })));
       localStorage.setItem('oodi-recent', JSON.stringify(rest));
       window.dispatchEvent(new Event('oodi-recent'));
-    }, `workspace:${ws}`);
+    }, { current: `workspace:${ws}`, extra });
     assert.notEqual(await storedFirst(), `workspace:${ws}`);
     // The nav lists it first all the same.
     const want = [
       `workspace:${ws}`,
-      `session:${(await session('bravo')).id}`,
+      bravoWindow,
       `task:${task}`,
       `epic:${epic}`,
-      `pane:${otherPane}`,
-      firstPane,
       devWindow,
+      ...extra.slice(0, 2).map((id) => `epic:${id}`),
     ];
     await poll(async () => JSON.stringify(await rows()) === JSON.stringify(want), { message: 'the nav drops it' });
     assert.deepEqual(await selected(), [`workspace:${ws}`]);
@@ -283,7 +277,7 @@ try {
       .locator('[data-go-to-row]')
       .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.goToRow));
     assert.deepEqual(listed.slice(0, shown.length), shown);
-    assert(listed.length > shown.length, 'Go to lists all of them');
+    assert.deepEqual(listed, [...shown, `epic:${extra[2]}`]);
     const input = dialog.getByRole('combobox', { name: 'Go to' });
     const highlighted = await input.evaluate((el) => {
       const id = el.getAttribute('aria-activedescendant');
@@ -305,9 +299,8 @@ try {
   });
 
   await step('places that are gone drop out', async () => {
-    const bravo = await session('bravo');
     await command(page, { type: 'kill_session', id: bravo.id });
-    await poll(async () => !(await rows()).includes(`session:${bravo.id}`), { message: 'the killed session stays' });
+    await poll(async () => !(await rows()).includes(bravoWindow), { message: 'the killed session stays' });
     // The next visit drops it from storage too.
     await page.goto(`${url}/tasks/${task}`);
     await page.locator('[data-pages-view]').waitFor();
@@ -316,36 +309,30 @@ try {
     assert(!stored.some((item) => item.id === bravo.id || item.id === bravo.windows[0].id), JSON.stringify(stored));
   });
 
-  await step('a long window’s pane tags keep their numbers, whole on hover', async () => {
-    await api(`windows/${dev.id}/rename`, { name: 'a-long-window-name' });
-    const other = row(`pane:${otherPane}`).locator('[data-recent-tag]');
-    await other.filter({ hasText: `:a-long-window-name.${index}` }).waitFor();
-    assert.equal(await row(firstPane).locator('[data-recent-tag]').textContent(), `:a-long-window-name.${1 - index}`);
-    await other.hover();
-    await page.getByRole('tooltip').filter({ hasText: `:a-long-window-name.${index}` }).waitFor();
+  await step('the window name shortens before the session, with the full label on hover', async () => {
+    const name = 'a-long-window-name-that-cannot-fit-in-the-sidebar';
+    await api(`windows/${dev.id}/rename`, { name });
+    const label = row(devWindow).locator('[data-recent-tag]');
+    await label.filter({ hasText: `alpha:${name}` }).waitFor();
+    assert(await label.locator('[data-recent-session]').evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert(await label.locator('.truncate').last().evaluate(el => el.scrollWidth > el.clientWidth));
+    await label.hover();
+    await page.getByRole('tooltip').filter({ hasText: `alpha:${name}` }).waitFor();
     await page.mouse.move(600, 400);
-    // Its name is whole.
-    assert.match((await row(`pane:${otherPane}`).getAttribute('aria-label'))!, new RegExp(`^:a-long-window-name\\.${index} alpha`));
+    assert.equal(await row(devWindow).getAttribute('aria-label'), `alpha:${name}`);
   });
 
-  await step('opening a session, from Recent or Go to, records the session, not its window', async () => {
+  await step('opening a session records the plain window it settles on', async () => {
     await expanded(true);
     await openSession('alpha', alpha.id);
-    const alphaKey = `session:${alpha.id}`;
-    await poll(async () => (await storedFirst()) === alphaKey, { message: 'the session is not recorded' });
-    // Long past the delay, its window's visit stays the session's.
-    await elapse(firstPaneId);
-    assert.equal(await storedFirst(), alphaKey);
-    assert(!(await stored()).slice(0, 2).includes(devWindow), String(await stored()));
-    assert.deepEqual(await selected(), [alphaKey]);
+    await poll(async () => (await storedFirst()) === devWindow, { message: 'the window is not recorded' });
+    assert.deepEqual(await selected(), [devWindow]);
 
     await nav.locator('[data-nav-page="usage"]').click();
     await page.waitForURL('**/usage');
     await nav.locator('[data-nav-page="sessions"]').click();
     await terminalShows('/s/alpha/');
     await poll(async () => (await storedFirst()) === devWindow, { message: 'Sessions should record the window' });
-    await row(alphaKey).click();
-    await poll(async () => (await storedFirst()) === alphaKey, { message: 'Recent should record the session' });
 
     // Go to's session result.
     const proj = await session('proj');
@@ -363,13 +350,23 @@ try {
     await page.keyboard.press('Enter');
     await dialog.waitFor({ state: 'detached' });
     await page.waitForURL(/\/s\/proj\/w\//);
-    const shownProj = await session('proj');
-    const projWindow = shownProj.windows[shownProj.active_window];
-    await poll(async () => (await storedFirst()) === `session:${proj.id}`, { message: 'Go to’s session is not recorded' });
-    await elapse(projWindow.panes[0].id);
-    assert.equal(await storedFirst(), `session:${proj.id}`);
-    assert.deepEqual((await stored()).slice(0, 2), [`session:${proj.id}`, alphaKey]);
-    assert.deepEqual(await selected(), [`session:${proj.id}`]);
+    const shown = await session('proj');
+    const opened = `window:${shown.windows[shown.active_window].id}`;
+    await poll(async () => (await storedFirst()) === opened, { message: 'the opened window is not recorded' });
+    assert.deepEqual((await stored()).slice(0, 2), [opened, devWindow]);
+    assert(!(await stored()).some(key => /^(session|pane):/.test(key)));
+    assert.deepEqual(await selected(), [opened]);
+  });
+
+  await step('the session menu records the active window once in Recent', async () => {
+    await page.locator('[data-session-menu]').click();
+    await page.getByRole('menuitemradio', { name: /^alpha\b/ }).click();
+    await terminalShows('/s/alpha/');
+    await poll(async () => (await storedFirst()) === devWindow, { message: 'the menu visit was not recorded' });
+    const visits = await stored();
+    assert.equal(visits.filter(key => key === devWindow).length, 1);
+    assert(!visits.some(key => /^(session|pane):/.test(key)));
+    assert.deepEqual(await selected(), [devWindow]);
   });
 
   await step('a hidden tab records no window switch, and records its place when shown again', async () => {
@@ -429,23 +426,60 @@ try {
     { kind: 'pane', id: split.panes[1].id },
     { kind: 'window', id: win.id },
     { kind: 'pane', id: dev.panes[1].id },
-    { kind: 'window', id: dev.id },
     { kind: 'workspace', id: ws },
     { kind: 'session', id: alpha.id },
+    ...extra.map(id => ({ kind: 'epic', id })),
   ];
-  const want = places.map(({ kind, id }) => `${kind}:${id}`);
+  // A saved pane can duplicate a window or be its only visit.
+  const want = [`task:${task}`, `window:${win.id}`, devWindow, `workspace:${ws}`, ...extra.map(id => `epic:${id}`)];
   assert.equal(new URL(page.url()).pathname, '/tasks');
   await page.evaluate((places) => localStorage.setItem('oodi-recent', JSON.stringify(places)), places);
   await page.goto(`${url}/tasks/${task}`);
   await expanded(true);
   await expectRows(want, want[0]);
+  await step('the sidebar keeps the session and leaves room for a shared prefix or its ellipsis', async () => {
+    const rename = async (name: string, first: string, second: string) => {
+      await api(`windows/${win.id}/rename`, { name: first });
+      await api(`windows/${dev.id}/rename`, { name: second });
+      await command(page, { type: 'rename_session', session_id: alpha.id, name });
+      await row(want[1]).filter({ hasText: `${name}:${first}` }).waitFor();
+      await row(devWindow).filter({ hasText: `${name}:${second}` }).waitFor();
+      await settled(page);
+    };
+    for (const [name, first, second, prefix] of [
+      ['acme-production', 'T454-list-only-windows-not-panes', 'T453-replace-the-breadcrumbs', 'T45'],
+      ['customer-website', 'frontend-dev-server', 'frontend-tests-watch', 'frontend-'],
+    ]) {
+      await rename(name, first, second);
+      const labels = await nav.locator('[data-recent-tag]').evaluateAll(tags => tags.map(tag => {
+        const session = tag.querySelector<HTMLElement>('[data-recent-session]')!;
+        const prefix = tag.querySelector<HTMLElement>('[data-recent-prefix]')!;
+        const ending = tag.querySelector<HTMLElement>('[data-recent-distinct]')!;
+        const ch = session.getBoundingClientRect().width / session.textContent!.length;
+        return {
+          sessionFits: session.scrollWidth <= session.clientWidth,
+          prefix: prefix.textContent,
+          prefixFits: prefix.scrollWidth <= prefix.clientWidth,
+          roomForEllipsis: prefix.getBoundingClientRect().width >= 2 * ch - 0.5,
+          endingVisible: ending.getBoundingClientRect().width >= 2 * ch - 0.5,
+        };
+      }));
+      assert.deepEqual(labels, Array(2).fill({
+        sessionFits: true, prefix, prefixFits: prefix === 'T45', roomForEllipsis: true, endingVisible: true,
+      }), name);
+    }
+    await rename('alpha', long, reports);
+  });
+
   await step('Go to keeps pane numbers through truncation and matching', async () => {
     await page.keyboard.press('Control+a');
     await page.keyboard.press('s');
     const dialog = page.getByRole('dialog', { name: 'Go to', exact: true });
     const input = dialog.getByRole('combobox', { name: 'Go to' });
-    const item = dialog.locator(`[data-go-to-row="${want[1]}"]`);
-    for (const query of ['', 'p dashboard.1', 'p :storybook.v2']) {
+    await dialog.locator('[data-go-to-row]').first().waitFor();
+    assert.deepEqual(await dialog.locator('[data-go-to-row]').evaluateAll(els => els.map(el => el.dataset.goToRow)), want);
+    const item = dialog.locator(`[data-go-to-row="pane:${split.panes[1].id}"]`);
+    for (const query of ['p dashboard.1', 'p :storybook.v2']) {
       await input.fill(query);
       await settled(page);
       assert.equal(await item.locator('[data-go-to-kind]').textContent(), `:${long}.1`);
@@ -462,14 +496,14 @@ try {
       for (const query of ['', 'p ', 'p .1', 's ']) {
         await input.fill(query);
         await settled(page);
-        const pane = query !== 's ';
-        for (const [name, ending, index] of [[long, 'dashboard', 1], [reports, 'reports', 3]] as const) {
-          const key = want[pane ? index : index + 1];
+        const pane = query.startsWith('p ');
+        for (const [name, ending, window] of [[long, 'dashboard', split], [reports, 'reports', dev]] as const) {
+          const key = pane ? `pane:${window.panes[1].id}` : `window:${window.id}`;
           const title = `alpha:${name}${pane ? '.1' : ''}`;
           const option = dialog.getByRole('option', { name: title }).filter({ has: page.locator(`[data-go-to-row="${key}"]`) });
           const visible = await option.locator('[data-go-to-title]').evaluate((el) => {
             const bounds = el.getBoundingClientRect();
-            return [...el.querySelectorAll<HTMLElement>('[data-go-to-distinct], [data-go-to-pane]')].map((part) => {
+            return [...el.querySelectorAll<HTMLElement>('[data-go-to-distinct], [data-recent-distinct], [data-go-to-pane]')].map((part) => {
               const box = part.getBoundingClientRect();
               return box.width > 0 && box.left >= bounds.left - 0.5 && box.right <= bounds.right + 0.5 &&
                 part.scrollWidth <= part.clientWidth && part.textContent;
@@ -489,33 +523,22 @@ try {
     assert.deepEqual(await links.evaluateAll((els) => els.map((el) => el.getAttribute('data-recent-item'))), want);
     assert.equal(await links.and(view.locator('[aria-current="page"]')).getAttribute('data-recent-item'), want[0]);
     const tags = await links.locator('[data-recent-tag]').allTextContents();
-    assert.deepEqual(tags, [`:${long}.1`, `:${long}`, `:${reports}.1`, `:${reports}`]);
-    // The two .1 panes must differ without hover, including on touch screens.
+    assert.deepEqual(tags, [`alpha:${long}`, `alpha:${reports}`]);
+    // Both windows must be distinguishable without hover, including on touch screens.
     const distinct = await links.locator('[data-recent-distinct]').evaluateAll((els) =>
       els.map((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth && el.textContent),
     );
-    assert.deepEqual(distinct, ['dashboard', 'dashboard', 'reports', 'reports']);
-    const fit = await links.locator('[data-recent-pane]').evaluateAll((numbers) => numbers.map((number) => {
-      const tag = number.parentElement!;
-      const box = tag.getBoundingClientRect();
-      const suffix = number.getBoundingClientRect();
-      const row = tag.closest('a')!;
-      return number.textContent === '.1' && suffix.width > 0 && suffix.left > box.left + 60 &&
-        suffix.right <= box.right + 1 && box.right < row.getBoundingClientRect().right &&
-        row.textContent!.includes('alpha') && row.scrollWidth <= row.clientWidth;
-    }));
-    assert.deepEqual(fit, [true, true]);
-    const marker = links.last().getByText('session', { exact: true });
-    await marker.waitFor();
-    assert.equal(
-      await marker.evaluate((el) => getComputedStyle(el).fontFamily),
-      await links.first().evaluate((el) => getComputedStyle(el).fontFamily),
-      'the session marker uses the same sans serif as a task title',
-    );
+    assert.deepEqual(distinct, ['dashboard', 'reports']);
+    assert(await links.locator('[data-recent-session]').evaluateAll(els => els.every(el =>
+      el.scrollWidth <= el.clientWidth && el.closest('a')!.scrollWidth <= el.closest('a')!.clientWidth)));
   };
 
-  await step('the rail menu and sidebar identify the same seven places, including two .1 panes', async () => {
+  await step('the rail menu and sidebar identify the same seven places from old saved visits', async () => {
     await checkList(page);
+    await row(want[0]).focus();
+    await page.keyboard.press('Tab');
+    await row(want[1]).and(page.locator(':focus-visible')).waitFor();
+    await page.getByRole('tooltip').filter({ hasText: `alpha:${long}` }).waitFor();
     await expanded(false);
     assert.equal(await nav.locator('[data-nav-recent]').count(), 1);
     assert.equal(await nav.locator('[data-recent-item]:visible').count(), 0);
@@ -579,7 +602,7 @@ try {
     }
   });
 
-  await step('the short menu scrolls with focus and Enter selects the pane', async () => {
+  await step('the short menu scrolls with focus and Enter opens the window on its active pane', async () => {
     await page.setViewportSize({ width: 1024, height: 260 });
     await recent.press('Enter');
     const focused = page.locator('[data-recent-item]:focus');
@@ -595,16 +618,19 @@ try {
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowUp');
     assert.equal(await focused.getAttribute('data-recent-item'), want[1]);
+    await page.getByRole('tooltip').filter({ hasText: `alpha:${long}` }).waitFor();
     await page.keyboard.press('Enter');
     await menu.waitFor({ state: 'hidden' });
     await terminalShows(`/s/alpha/w/${long}`);
-    await page.waitForFunction((id) => document.activeElement?.closest('[data-pane-id]')?.getAttribute('data-pane-id') === id, split.panes[1].id);
+    await page.waitForFunction((id) => document.activeElement?.closest('[data-pane-id]')?.getAttribute('data-pane-id') === id, split.panes[0].id);
+    await poll(async () => (await storedFirst()) === want[1], { message: 'the opened window is not recorded' });
+    assert.deepEqual(await stored(), [want[1], want[0], ...want.slice(2)]);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.keyboard.press('Control+a');
     await page.keyboard.press('s');
     const dialog = page.getByRole('dialog', { name: 'Go to', exact: true });
     await dialog.getByRole('combobox').fill('p reports.1');
-    await dialog.locator(`[data-go-to-row="${want[3]}"] [data-go-to-pane] [data-go-to-hit]`).waitFor();
+    await dialog.locator(`[data-go-to-row="pane:${dev.panes[1].id}"] [data-go-to-pane] [data-go-to-hit]`).waitFor();
     await page.keyboard.press('Enter');
     await terminalShows(`/s/alpha/w/${reports}`);
     await page.waitForFunction((id) => document.activeElement?.closest('[data-pane-id]')?.getAttribute('data-pane-id') === id, dev.panes[1].id);
@@ -619,30 +645,39 @@ try {
     await menu.waitFor({ state: 'hidden' });
   });
 
-  await step('Recent reveals clipped window names and pane context, then Escape returns to the rail', async () => {
+  await step('Recent reveals clipped window and session names, then Escape returns to the rail', async () => {
     // Let the visit move the task to the top before hovering rows below it.
     await poll(async () => (await storedFirst()) === want[0], { message: 'the task visit is still pending' });
     await recent.click();
     await menu.waitFor();
     await settled(page);
     const tooltip = page.getByRole('tooltip');
-    for (const [key, name] of [[want[2], long], [want[4], reports]]) {
+    for (const [key, name] of [[want[1], long], [want[2], reports]]) {
       await row(key).hover();
-      await tooltip.filter({ hasText: `:${name} — alpha` }).waitFor();
+      await tooltip.filter({ hasText: `alpha:${name}` }).waitFor();
     }
 
-    // Only the second line overflows.
+    // A short distinct ending leaves room for a longer session.
+    const team = 'customer-onboarding-ui';
+    await api(`windows/${dev.id}/rename`, { name: long + '-b' });
+    await api(`windows/${win.id}/rename`, { name: long + '-a' });
+    await command(page, { type: 'rename_session', session_id: alpha.id, name: team });
+    const tag = row(devWindow).locator('[data-recent-tag]');
+    await tag.filter({ hasText: `${team}:${long}-b` }).waitFor();
+    assert(await tag.locator('[data-recent-session]').evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert.equal(await tag.locator('[data-recent-distinct]').textContent(), 'b');
+
+    // Only the session overflows.
     const context = 'customer-onboarding-dashboard-experiments';
     await api(`windows/${dev.id}/rename`, { name: 'dev' });
     await command(page, { type: 'rename_session', session_id: alpha.id, name: context });
-    const pane = row(want[3]);
-    const detail = pane.getByText(context);
+    const link = row(devWindow);
+    const detail = link.getByText(context);
     await detail.waitFor();
     await settled(page);
     assert(await detail.evaluate((el) => el.scrollWidth > el.clientWidth));
-    const description = await detail.textContent();
-    await pane.hover();
-    await tooltip.filter({ hasText: `:dev.1 — ${description}` }).waitFor();
+    await link.hover();
+    await tooltip.filter({ hasText: `${context}:dev` }).waitFor();
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'hidden' });
     await page.locator('[data-nav-recent]:focus').waitFor();
@@ -659,7 +694,7 @@ try {
     await row(want[1]).focus();
     await command(page, { type: 'kill_window', window_id: win.id });
     await row(want[1]).waitFor({ state: 'detached' });
-    const remaining = keys.filter((key) => key !== want[1] && key !== want[2]);
+    const remaining = keys.filter((key) => key !== want[1]);
     const focused = menu.locator('[data-recent-item]:focus');
     assert.equal(await focused.getAttribute('data-recent-item'), remaining[index]);
     await page.keyboard.press('ArrowUp');
