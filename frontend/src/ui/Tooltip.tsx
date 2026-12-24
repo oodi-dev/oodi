@@ -45,10 +45,17 @@ export function Tooltip({
 }: TooltipProps) {
   const id = useId();
   const empty = (content == null || content === '' || content === false) && !shortcut;
-  const popup = usePopup<HTMLElement>({ inactive: empty, onOpenChange });
   /** Whether it was open before the press, which closes it. */
   const wasOpen = useRef(false);
+  /** Whether a tap opens it, until it closes or a real mouse comes. */
   const touched = useRef(false);
+  const popup = usePopup<HTMLElement>({
+    inactive: empty,
+    onOpenChange: (open) => {
+      if (!open) touched.current = false;
+      onOpenChange?.(open);
+    },
+  });
   const text = isLabel ? '' : typeof content === 'string' ? content : undefined;
   const key = shortcut && keyText(shortcut);
   return (
@@ -71,6 +78,9 @@ export function Tooltip({
         closeOnClick={!onPress}
         render={children}
         {...(onPress && {
+          onPointerEnter: (event) => {
+            if (event.pointerType !== 'touch') touched.current = false;
+          },
           onPointerDown: (event) => {
             touched.current = event.pointerType === 'touch';
             wasOpen.current = popup.open;

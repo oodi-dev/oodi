@@ -646,6 +646,11 @@ try {
     await reading.waitFor();
     await cpu.tap();
     await reading.waitFor({ state: 'hidden' });
+    // A real mouse opens and closes it as before the taps.
+    await cpu.hover();
+    await reading.waitFor();
+    await phone.mouse.move(195, 300);
+    await reading.waitFor({ state: 'hidden' });
     const box = (await appearance.boundingBox())!;
     await drawer.getByRole('button', { name: 'Close navigation' }).tap();
     await drawer.waitFor({ state: 'hidden' });
