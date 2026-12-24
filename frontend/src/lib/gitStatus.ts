@@ -22,25 +22,25 @@ export function gitCounts(status: GitStatusResult): GitCounts {
 export interface GitIndicator {
   symbol: string;
   label: string;
-  className: string;
+  color: 'green' | 'yellow' | 'secondary';
 }
 
 export function gitIndicators(counts: GitCounts): GitIndicator[] {
   const indicators: GitIndicator[] = [];
   if (counts.ahead > 0) {
-    indicators.push({ symbol: '↑', label: `${counts.ahead} ahead`, className: 'text-green-vivid' });
+    indicators.push({ symbol: '↑', label: `${counts.ahead} ahead`, color: 'green' });
   }
   if (counts.behind > 0) {
-    indicators.push({ symbol: '↓', label: `${counts.behind} behind`, className: 'text-yellow-vivid' });
+    indicators.push({ symbol: '↓', label: `${counts.behind} behind`, color: 'yellow' });
   }
   if (counts.staged > 0) {
-    indicators.push({ symbol: '+', label: `${counts.staged} staged`, className: 'text-green-vivid' });
+    indicators.push({ symbol: '+', label: `${counts.staged} staged`, color: 'green' });
   }
   if (counts.changed > 0) {
-    indicators.push({ symbol: '~', label: `${counts.changed} changed`, className: 'text-yellow-vivid' });
+    indicators.push({ symbol: '~', label: `${counts.changed} changed`, color: 'yellow' });
   }
   if (counts.untracked > 0) {
-    indicators.push({ symbol: '?', label: `${counts.untracked} untracked`, className: 'text-secondary' });
+    indicators.push({ symbol: '?', label: `${counts.untracked} untracked`, color: 'secondary' });
   }
   return indicators;
 }

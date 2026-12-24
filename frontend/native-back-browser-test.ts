@@ -735,7 +735,7 @@ try {
       await cdp.stays(page, ['Files', 'New file or folder'], 'New file or folder', 4);
       // Refused, as it exists.
       await cdp.release();
-      await create.getByRole('alert').or(create.locator('.astryx-banner')).first().waitFor();
+      await create.getByRole('alert').waitFor();
       assert.equal(await file.inputValue(), 'README.md');
       assert.deepEqual((await cdp.look()).modal, ['Files', 'New file or folder']);
       await page.keyboard.press('Escape');

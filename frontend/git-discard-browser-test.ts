@@ -151,7 +151,7 @@ try {
   await hint('d: delete').waitFor();
   await page.keyboard.press('/');
   await checkRapidFilter(page, 'a.t', 'changes');
-  const selected = page.locator('[data-git-index].bg-accent-bg');
+  const selected = page.locator('[data-git-index][aria-current="true"]');
   assert.equal(await page.locator('[data-git-index]').count(), 2);
   assert.equal(await selected.getAttribute('data-git-index'), '0');
   await page.keyboard.press('ArrowDown');
@@ -333,14 +333,14 @@ try {
   rmSync(path.join(repo, 'src/c.txt'));
   await openGit(path.join(repo, 'src'), 1);
   await page.keyboard.press('j');
-  await page.locator('[data-git-index="1"].bg-accent-bg').waitFor();
+  await page.locator('[data-git-index="1"][aria-current="true"]').waitFor();
   assert(await hint('enter: open').isDisabled());
   assert(await hint('u: unstage').isEnabled());
   await page.keyboard.press('G');
   await page.keyboard.press('d');
   await hint('y: confirm').click();
   await page.locator('[data-git-index="3"]').waitFor({ state: 'detached' });
-  await page.locator('[data-git-index="1"].bg-accent-bg').waitFor();
+  await page.locator('[data-git-index="1"][aria-current="true"]').waitFor();
   assert.equal(read('src/c.txt'), 'staged again\n');
   assert(await hint('enter: open').isEnabled());
   assert(await hint('d: discard').isDisabled());

@@ -250,6 +250,7 @@ export function colorTokens(source: Theme, scheme?: BaseTheme | null): Tokens {
       color,
       name === 'green' || name === 'red' ? (candidate) => [...fixed, ...over(surfaces, DIFF_TINT, candidate)] : fixed,
     );
+    if (name === 'green' || name === 'red') tokens[`--color-diff-${name}`] = withAlpha(text, DIFF_TINT);
     tokens[`--color-background-${name}`] = tint;
     tokens[`--color-border-${name}`] = readableColor(color, surface, 3);
     tokens[`--color-text-${name}`] = text;

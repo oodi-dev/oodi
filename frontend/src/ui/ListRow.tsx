@@ -6,16 +6,17 @@ import { CutOff } from './CutOff';
 export interface ListProps extends ComponentProps<'ul'> {
   /** Lines between the rows, as in settings. Rows that don't open are flush with the list's edges. */
   divided?: boolean;
+  mono?: boolean;
 }
 
 /** `ListRow`s. Name it with `aria-label`, or `aria-labelledby` and its heading. */
-export function List({ divided = false, className, ...props }: ListProps) {
+export function List({ mono, divided = false, className, ...props }: ListProps) {
   return (
     <ul
       // WebKit drops the role of a list without markers.
       role="list"
       data-divided={divided || undefined}
-      className={cn('group/list flex flex-col', divided && 'divide-y divide-border', className)}
+      className={cn('group/list flex flex-col', mono && 'btm-mono', divided && 'divide-y divide-border', className)}
       {...props}
     />
   );
@@ -37,6 +38,8 @@ export interface ListRowProps extends Omit<ComponentProps<'li'>, 'title' | 'chil
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   /** The action's name when the content alone doesn't name it. */
   actionLabel?: string;
+  /** Single-line summaries. Clickable rows keep their touch height. */
+  dense?: boolean;
   selected?: boolean;
   /** Marks the keyboard's place, for a list whose keys go to a text field. */
   cursor?: boolean;
@@ -64,6 +67,7 @@ export function ListRow({
   end,
   onClick,
   actionLabel,
+  dense = false,
   selected = false,
   cursor = false,
   disabled = false,
@@ -76,7 +80,8 @@ export function ListRow({
   const slot = cn('flex shrink-0 items-center gap-1', start && 'min-h-lh');
   const current = selected || undefined;
   const body = cn(
-    'flex min-w-0 flex-1 gap-2 px-2 py-1.5 text-start type-body text-primary',
+    'flex min-w-0 flex-1 gap-2 px-2 text-start text-primary',
+    dense ? 'type-supporting leading-tight' : 'py-1.5 type-body',
     start ? 'items-start' : 'items-center',
     disabled && 'opacity-50',
     wrap && end == null && 'narrow-row:basis-full',

@@ -56,6 +56,7 @@ function Ports() {
               <TableHead
                 key={key}
                 {...look}
+                sortLabel={key === 'state' ? 'Sort by connection state' : undefined}
                 sorted={sort.key !== key ? undefined : sort.descending ? 'descending' : 'ascending'}
                 onSort={() => setSort({ key, descending: sort.key === key && !sort.descending })}
               >
@@ -141,7 +142,7 @@ export default function Tables() {
             <TableRow>
               <TableHead>Model</TableHead>
               {['Tokens', 'Share', 'Reported cost'].map((label) => (
-                <TableHead key={label} align="end">
+                <TableHead key={label} align="end" digits={7}>
                   {label}
                 </TableHead>
               ))}
@@ -154,7 +155,7 @@ export default function Tables() {
                   <Text mono>{name}</Text>
                 </TableCell>
                 {values.map((value, index) => (
-                  <TableCell key={index} align="end">
+                  <TableCell key={index} align="end" digits={7}>
                     {value}
                   </TableCell>
                 ))}
@@ -179,6 +180,14 @@ export default function Tables() {
           <TableRow selected>
             <TableCell>Selected</TableCell>
             <TableCell className="text-secondary">secondary</TableCell>
+          </TableRow>
+          <TableRow muted>
+            <TableCell>Muted</TableCell>
+            <TableCell>Out of scope</TableCell>
+          </TableRow>
+          <TableRow emphasized>
+            <TableCell>Emphasized</TableCell>
+            <TableCell>Session total</TableCell>
           </TableRow>
           <TableRow selected="inactive">
             <TableCell>Selected, with the keyboard elsewhere</TableCell>

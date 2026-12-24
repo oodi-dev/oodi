@@ -311,7 +311,7 @@ try {
     await tcpRow.click();
     assert.equal(await tcpRow.count(), 1, 'listener and connections share one port/PID row');
     assert.equal(await tcpRow.locator('td').nth(3).innerText(), 'LISTEN');
-    // Short columns fit their values; addresses and names truncate inside theirs.
+    // Addresses fit in full. Only process names truncate.
     const clippedPorts = await viewer
       .locator('tr[data-port-focused] > td')
       .evaluateAll((cells) =>
@@ -1543,10 +1543,10 @@ try {
     { id: pane, path: repo },
   );
   const clicked = page.locator('[data-index]', { hasText: 'zz-clicked.txt' });
-  assert.doesNotMatch((await clicked.getAttribute('class')) ?? '', /\bbg-accent-bg\b/);
+  assert.equal(await clicked.getAttribute('aria-current'), null);
   await clicked.click();
   await page.getByText('clicked', { exact: true }).waitFor();
-  assert.match((await clicked.getAttribute('class')) ?? '', /\bbg-accent-bg\b/);
+  assert.equal(await clicked.getAttribute('aria-current'), 'true');
   // A selection ends with the browser.
   await page.keyboard.press(' ');
   await page.getByText('1 selected', { exact: true }).waitFor();

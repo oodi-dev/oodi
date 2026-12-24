@@ -1,5 +1,5 @@
 import { useFileStore } from '@/state/fileStore';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '@/ui/Text';
 
 const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'avi', 'mkv', 'ogv']);
 const AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'wma']);
@@ -22,7 +22,7 @@ export function MediaPreview() {
   if (mediaType === 'video') {
     return (
       <div className="flex-1 min-h-0 min-w-0 flex items-center justify-center p-4">
-        <video src={src} controls className="max-w-full max-h-full rounded-lg" />
+        <video src={src} controls className="max-w-full max-h-full" />
       </div>
     );
   }

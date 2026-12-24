@@ -21,7 +21,7 @@ const SYNTAX = {
   ...buildSyntaxStyle({
     background: 'var(--color-background-body)',
     foreground: 'var(--color-text-primary)',
-    brightBlack: 'var(--color-text-gray)',
+    brightBlack: 'var(--color-text-secondary)',
     red: 'var(--color-text-red)',
     brightRed: 'var(--color-text-orange)',
     yellow: 'var(--color-text-yellow)',
@@ -126,3 +126,44 @@ export function CodeBlock({
     </div>
   );
 }
+
+/** Numbered source with an optional highlighted line. CodePreview scrolls to the match. */
+export const NumberedCode = memo(function NumberedCode({
+  code,
+  language,
+  wrap = false,
+  targetLine,
+}: {
+  code: string;
+  language: string;
+  wrap?: boolean;
+  targetLine?: number | null;
+}) {
+  const className = cn(
+    'btm-mono rounded-md bg-body p-3 text-primary',
+    wrap ? 'wrap-anywhere whitespace-pre-wrap' : 'overflow-x-auto whitespace-pre',
+  );
+  if (code.length > 1024 * 100)
+    return (
+      <pre className={className}>
+        <code>{code}</code>
+      </pre>
+    );
+  return (
+    <SyntaxHighlighter
+      language={language}
+      style={SYNTAX}
+      className={className}
+      codeTagProps={wrap ? { className: 'language-' + language, style: { whiteSpace: 'pre-wrap' } } : undefined}
+      showLineNumbers
+      lineNumberStyle={{ color: 'var(--color-text-secondary)' }}
+      wrapLines
+      lineProps={(line) => ({
+        'data-line': line,
+        className: cn('block', line === targetLine && 'bg-accent-muted on-selected inset-ring-2 inset-ring-accent'),
+      })}
+    >
+      {code}
+    </SyntaxHighlighter>
+  );
+});

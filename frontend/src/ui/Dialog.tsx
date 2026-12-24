@@ -216,7 +216,16 @@ export function Dialog({
 
 /** What scrolls. For a `flush` dialog whose content has a footer of its own, such as one form of several. */
 export function DialogBody({ className, ...props }: ComponentProps<'div'>) {
-  return <div className={cn('relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-4', className)} {...props} />;
+  return (
+    <div
+      className={cn(
+        'relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-4',
+        props.tabIndex === -1 && 'outline-none',
+        className,
+      )}
+      {...props}
+    />
+  );
 }
 
 /** The same dialog's buttons, at the end. */

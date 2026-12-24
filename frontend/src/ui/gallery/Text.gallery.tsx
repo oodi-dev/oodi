@@ -40,6 +40,22 @@ export default function Texts() {
           feature/large
         </Text>
       </div>
+      <Text variant="compact">
+        Confirm{' '}
+        <Text variant="inherit" strike>
+          old
+        </Text>{' '}
+        <Text variant="inherit" underline>
+          new
+        </Text>
+      </Text>
+      <div className="flex flex-wrap gap-3 btm-mono">
+        {(['blue', 'cyan', 'green', 'red', 'purple', 'yellow'] as const).map((color) => (
+          <Text key={color} sans color={color}>
+            {color}
+          </Text>
+        ))}
+      </div>
       <Text as="p">
         In <Text variant="inherit" mono children="~/repos/oodi" />,{' '}
         <Text variant="inherit" color="secondary" tabular children="T431" /> is part of another text.

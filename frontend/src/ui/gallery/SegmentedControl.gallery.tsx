@@ -47,6 +47,7 @@ export default function SegmentedControls() {
       <Heading level={3}>Without a choice yet</Heading>
       <SegmentedControl
         label="Side"
+        fill
         description="Which version to keep."
         options={OUTCOMES}
         value={side}

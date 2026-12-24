@@ -401,6 +401,17 @@ between them. Check `:modal` and watch for unexpected `close` events:
 
 ## Files and Git filters
 
+Files, Git, and Processes share a flush `Dialog` in `SessionPane`.
+Their `ViewerPanel` owns shortcuts while focus is inside it. A list, preview,
+or details panel can disappear while it has focus. `useViewerFocus` watches
+the focused child and its ancestors for removal or hiding. It returns focus
+to the viewer if it is still on the hidden child or fell to the document.
+Its mouse handler leaves presses inside a field to the field. Enter and Space
+activate a focused button. A key sent by a hint still runs the viewer command.
+Scope Enter submission to the prompt so Cancel and Close remain safe. On phones,
+`CodePreview` waits until the preview is visible before centering a search
+match. The file can load while the list still covers it.
+
 Read filter activation, query and selection from the file store on each
 keydown. A filter can open, change and receive Enter before the next
 render. Resolve actions against the rows for that query. A focused touch
@@ -490,6 +501,16 @@ Pause and end notices sit above the transcript with their resume actions.
 `chat-browser-test.ts` checks the labels before focus in a three-pane split.
 
 ## Process viewer
+
+Process rows use the same keyboard cursor as Files. Ports and pane usage use
+`Table` with active and inactive selections. The port sort buttons keep their
+full action names and the sorted heading exposes `aria-sort`. Give each
+address a full line, even if reaching its end requires horizontal scrolling.
+Pane usage reserves digit widths so the columns stay put between snapshots.
+The three grid templates in `ProcessTree` are exceptions in `lint-ui.ts`.
+They match the
+header and rows to the measured list width and use character widths for
+percentages at larger terminal font sizes.
 
 `prefix + t` opens it (`ProcessOverlay.tsx`) over `/ws/processes`, which sends a
 snapshot of all processes each second while open, with sockets in every third,

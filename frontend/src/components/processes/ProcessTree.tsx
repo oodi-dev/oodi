@@ -1,5 +1,7 @@
+import { Text } from '@/ui/Text';
+import { ColumnHeader, SortButton, FoldButton, ViewerRow } from '@/ui/Viewer';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
+import { ScrollArea } from '@/ui/ScrollArea';
 import { Placeholder } from '../files/Placeholder';
 import { clsx } from 'clsx';
 import { formatBytes, formatCpu, formatElapsed, formatMemoryPercent } from '@/lib/processFormat';
@@ -51,13 +53,11 @@ function SortHeader({ label, mode, active }: { label: string; mode: ProcessSortM
   const reversed = useProcessStore((s) => s.sortReversed);
   const descending = isProcessSortDescending(mode, reversed);
   return (
-    <button
-      type="button"
+    <SortButton
       title={`Sort by ${PROCESS_SORT_LABELS[mode]}`}
       aria-pressed={active}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => sortBy(mode)}
-      className={clsx('flex cursor-pointer items-center gap-1 text-left hover:text-primary', active && 'text-primary')}
     >
       {label}
       {active && (
@@ -68,7 +68,7 @@ function SortHeader({ label, mode, active }: { label: string; mode: ProcessSortM
           {descending ? '▼' : '▲'}
         </span>
       )}
-    </button>
+    </SortButton>
   );
 }
 
@@ -124,45 +124,42 @@ export function ProcessTree({
 
   return (
     <div ref={rootRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <ScrollableArea
+      <ScrollArea
         ref={viewportRef}
         label="Process list"
         // Wide screens scroll to long commands; phones truncate them.
-        axis={compact ? 'block' : 'both'}
-        className={clsx('min-h-0 overflow-auto', loaded && 'flex-1')}
+        axis={compact ? 'y' : 'both'}
+        className={clsx('min-h-0', loaded && 'flex-1')}
       >
-        <div className={clsx(grid, 'sticky top-0 z-10 border-b border-border bg-surface px-2 py-1 text-secondary')}>
+        <ColumnHeader className={clsx(grid, 'px-2 py-1')}>
           {columns.map((column) => (
             <SortHeader key={column.label} label={column.label} mode={column.mode} active={sortMode === column.mode} />
           ))}
           <SortHeader label="COMMAND" mode="command" active={sortMode === 'command'} />
-        </div>
-        <div role={treeMode ? 'tree' : 'list'} aria-label="Processes">
+        </ColumnHeader>
+        <div role={treeMode ? 'tree' : 'list'} aria-label="Processes" className="flex flex-1 flex-col">
           {rows.map(({ process, depth, hasChildren, match }) => {
             const collapsed = collapsedPids.has(process.pid);
             const selected = process.pid === focusedPid;
             const focused = selected && panelActive;
             return (
-              <div
+              <ViewerRow
                 key={process.pid}
                 data-process-pid={process.pid}
                 role={treeMode ? 'treeitem' : 'listitem'}
                 aria-level={treeMode ? depth + 1 : undefined}
                 aria-expanded={hasChildren ? !collapsed : undefined}
                 aria-selected={selected}
-                className={clsx(
-                  grid,
-                  'cursor-pointer items-center px-2 leading-tight pointer-coarse:py-1.5',
-                  focused ? 'bg-accent-bg text-on-accent' : selected ? 'bg-overlay-hover' : 'hover:bg-overlay-hover',
-                  !match && !focused && 'text-secondary',
-                )}
+                selection={focused ? 'current' : selected ? 'inactive' : 'none'}
+                muted={!match}
+                className={clsx(grid, 'items-center px-2 pointer-coarse:py-1.5')}
                 onClick={() => {
                   setFocusedPid(process.pid);
                   onDetails?.();
                 }}
                 onDoubleClick={() => hasChildren && toggleCollapsed(process.pid)}
               >
-                <span className="truncate font-mono" title={String(process.pid)}>
+                <span className="truncate" title={String(process.pid)}>
                   {process.pid}
                 </span>
                 {labels.has('USER') && (
@@ -170,29 +167,20 @@ export function ProcessTree({
                     {process.user ?? '—'}
                   </span>
                 )}
-                <span className={clsx('font-mono', process.cpu >= 80 && !focused && 'text-red-vivid')}>
+                <Text variant="inherit" color={process.cpu >= 80 && !focused ? 'red' : 'inherit'}>
                   {formatCpu(process.cpu)}
-                </span>
+                </Text>
                 {labels.has('MEM%') && (
-                  <span
-                    className="font-mono"
-                    title={`${formatMemoryPercent(process.memory, memTotal)} of system memory`}
-                  >
+                  <span title={`${formatMemoryPercent(process.memory, memTotal)} of system memory`}>
                     {formatMemoryPercent(process.memory, memTotal)}
                   </span>
                 )}
-                {labels.has('RES') && (
-                  <span className="font-mono" title={`${process.memory} bytes`}>
-                    {formatBytes(process.memory)}
-                  </span>
-                )}
+                {labels.has('RES') && <span title={`${process.memory} bytes`}>{formatBytes(process.memory)}</span>}
                 {labels.has('VIRT') && (
-                  <span className="font-mono" title={`${process.virtual_memory} bytes`}>
-                    {formatBytes(process.virtual_memory)}
-                  </span>
+                  <span title={`${process.virtual_memory} bytes`}>{formatBytes(process.virtual_memory)}</span>
                 )}
                 {labels.has('ELAPSED') && (
-                  <span className="truncate font-mono" title={formatElapsed(process)}>
+                  <span className="truncate" title={formatElapsed(process)}>
                     {formatElapsed(process)}
                   </span>
                 )}
@@ -202,24 +190,14 @@ export function ProcessTree({
                 >
                   {treeMode &&
                     (hasChildren ? (
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        aria-label={`${collapsed ? 'Unfold' : 'Fold'} ${process.name || process.pid}`}
-                        className={clsx(
-                          'inline-block w-4 shrink-0 cursor-pointer text-left pointer-coarse:w-6',
-                          focused ? 'text-on-accent' : 'text-secondary hover:text-primary',
-                        )}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onDoubleClick={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation();
+                      <FoldButton
+                        collapsed={collapsed}
+                        label={process.name || String(process.pid)}
+                        onToggle={() => {
                           setFocusedPid(process.pid);
                           toggleCollapsed(process.pid);
                         }}
-                      >
-                        {collapsed ? '▸' : '▾'}
-                      </button>
+                      />
                     ) : (
                       <span className="inline-block w-4 shrink-0 pointer-coarse:w-6" aria-hidden />
                     ))}
@@ -227,12 +205,12 @@ export function ProcessTree({
                     {process.command || process.name}
                   </span>
                 </span>
-              </div>
+              </ViewerRow>
             );
           })}
           {loaded && rows.length === 0 && <Placeholder>No processes</Placeholder>}
         </div>
-      </ScrollableArea>
+      </ScrollArea>
       {!loaded && <Placeholder isLoading>Loading processes</Placeholder>}
     </div>
   );

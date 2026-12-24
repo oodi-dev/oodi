@@ -1,5 +1,6 @@
+import { DiffHeader, DiffLine } from '@/ui/Diff';
 import { memo, useEffect, useRef, useState } from 'react';
-import type { DiffHunk, DiffLine } from '@/protocol/file-messages';
+import type { DiffHunk, DiffLine as Line } from '@/protocol/file-messages';
 
 const CHUNK_ROWS = 200;
 /** Rows drawn at once, more than a screen, so ordinary diffs don't flash. */
@@ -8,7 +9,7 @@ const EAGER_ROWS = 200;
 const ROW_REM = 1.25;
 
 type HeaderRow = { header: string; first: boolean };
-type DiffRow = HeaderRow | DiffLine;
+type DiffRow = HeaderRow | Line;
 export type DiffRowChunk = { rows: DiffRow[]; eager: boolean };
 
 function isHeader(row: DiffRow): row is HeaderRow {
@@ -57,24 +58,15 @@ const Chunk = memo(function Chunk({ rows, eager }: DiffRowChunk) {
 
   return (
     <div>
-      {rows.map((row, index) => {
-        if (isHeader(row)) {
-          return (
-            <div key={index} className={`${row.first ? '' : 'mt-4'} mb-1 text-purple-vivid [overflow-wrap:anywhere]`}>
-              {row.header}
-            </div>
-          );
-        }
-        const added = row.origin === '+';
-        const removed = row.origin === '-';
-        const color = added ? 'bg-green-vivid/15 text-green-vivid' : removed ? 'bg-red-vivid/15 text-red-vivid' : '';
-        return (
-          <div key={index} className={`${color} flex px-2`}>
-            <span className="w-4 shrink-0 select-none">{row.origin}</span>
-            <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{row.content}</span>
-          </div>
-        );
-      })}
+      {rows.map((row, index) =>
+        isHeader(row) ? (
+          <DiffHeader key={index} first={row.first}>
+            {row.header}
+          </DiffHeader>
+        ) : (
+          <DiffLine key={index} origin={row.origin} content={row.content} />
+        ),
+      )}
     </div>
   );
 });

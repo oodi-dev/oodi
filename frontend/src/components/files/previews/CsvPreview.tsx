@@ -1,3 +1,5 @@
+import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell } from '@/ui/Table';
+import { Text } from '@/ui/Text';
 import { useMemo } from 'react';
 import Papa from 'papaparse';
 import { useFileStore } from '@/state/fileStore';
@@ -22,31 +24,33 @@ export function CsvPreview() {
   }
 
   return (
-    <div className="overflow-auto rounded-lg border border-border">
-      <table className="w-full">
-        <thead className="bg-muted">
-          <tr>
+    <div className="relative overflow-auto">
+      <Table divided aria-label="CSV">
+        <TableHeader>
+          <TableRow>
             {data.headers.map((h, i) => (
-              <th key={i} className="whitespace-nowrap border-b border-border px-3 py-2 text-left font-medium">
+              <TableHead key={i} column="fit">
                 {h}
-              </th>
+              </TableHead>
             ))}
-          </tr>
-        </thead>
-        <tbody>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {data.rows.slice(0, 500).map((row, i) => (
-            <tr key={i} className="border-b border-border last:border-0 hover:bg-overlay-hover">
+            <TableRow key={i}>
               {row.map((cell, j) => (
-                <td key={j} className="whitespace-nowrap px-3 py-1.5">
+                <TableCell key={j} column="fit">
                   {cell}
-                </td>
+                </TableCell>
               ))}
-            </tr>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
       {data.rows.length > 500 && (
-        <div className="p-2 text-center text-xs text-secondary">Showing first 500 of {data.rows.length} rows</div>
+        <Text as="div" variant="supporting" className="p-2 text-center">
+          Showing first 500 of {data.rows.length} rows
+        </Text>
       )}
     </div>
   );

@@ -81,7 +81,7 @@ async function openBrowser(page: Page, mode: 'files' | 'git', dir = repo, unstag
 const layout = (page: Page, row: string) =>
   page.evaluate((row) => {
     const selected = [...document.querySelectorAll<HTMLElement>(row)].find((el) =>
-      el.className.includes('bg-accent-bg'),
+      el.ariaCurrent === 'true',
     );
     const viewport = selected?.closest<HTMLElement>('[data-preview-viewport]');
     const footer = document.querySelector<HTMLElement>('[data-file-hints]')!;
@@ -135,7 +135,7 @@ const scrollTop = (row: string, top?: number) =>
   page.evaluate(
     ({ row, top }) => {
       const selected = [...document.querySelectorAll<HTMLElement>(row)].find((el) =>
-        el.className.includes('bg-accent-bg'),
+        el.ariaCurrent === 'true',
       );
       const viewport = selected!.closest<HTMLElement>('[data-preview-viewport]')!;
       if (top !== undefined) viewport.scrollTop = top;
@@ -348,7 +348,7 @@ try {
   });
   const dialog = touch.locator('dialog[open]');
   const action = (name: string) => dialog.getByRole('button', { name, exact: true });
-  const selected = (row: string) => dialog.locator(`${row}.bg-accent-bg`);
+  const selected = (row: string) => dialog.locator(`${row}[aria-current="true"]`);
   const checkActions = async (...names: string[]) => {
     await settled(touch);
     for (const name of names) {
@@ -778,7 +778,7 @@ try {
     await client.keyboard.press('g');
     for (let i = 0; i < 10; i++) {
       await settled(client);
-      if ((await row.getAttribute('class'))?.includes('bg-accent-bg')) return;
+      if ((await row.getAttribute('aria-current')) === 'true') return;
       await client.keyboard.press('j');
     }
     assert.fail(`${name} not selected`);

@@ -154,6 +154,9 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Badge`, `BadgeLink` | What the user should notice or act on, category tags, and counts. `BadgeLink` opens what it names, such as a row's epic |
 | `KeyCap` | A key or chord, such as `esc` or `C-p` |
 | `KeyHint` | One or more key caps with a label. With `onPress`, each key also takes taps without moving focus |
+| `ViewerPanel`, `ViewerRow` | A terminal-sized viewer and rows with a keyboard cursor |
+| `ColumnHeader`, `SortButton`, `FoldButton` | Sticky headings and controls in a viewer's tree |
+| `GraphSurface`, `ResizeHandle` | A graph over rows and a draggable divider between panels |
 | `List`, `ListRow` | Rows that open, have controls, or only show something |
 | `StateDot` | The state of a task, epic, or agent, or a notification's level |
 | `HueIcon` | An icon in a category color, as of a role or a form's section |
@@ -189,6 +192,8 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `QrCode` | A scannable code, always black on white |
 | `Avatar` | A person's photo or initials |
 | `Code`, `CodeBlock` | A command or value in a sentence, and code, output, or a diff of its own |
+| `NumberedCode`, `Prose`, `DocumentFrame` | File previews with line numbers, rendered Markdown, or an embedded document |
+| `DiffHeader`, `DiffLine`, `DiffStat` | A hunk, its lines, and a summary of additions and deletions |
 | `CopyButton` | Copies text, and shows how that went |
 | `ScrollArea` | Content that scrolls, also by keyboard |
 | `MessageList` | The messages of a chat, as a `log` for screen readers |
@@ -236,7 +241,11 @@ stays beside the text when `wrap` gives `actions` a line of their own, which it
 does in a row narrower than 42rem or a window narrower than 768px. Content that
 adapts to that takes the `narrow-row:` variant. `selected` sets `aria-current`,
 the fill, and `on-selected`. `actionLabel` names the button when its contents would give it a longer name.
-Other props, such as `data-*`, go to the `li`. `cursor` adds an edge that marks the
+Other props, such as `data-*`, go to the `li`.
+Use `dense` for a single-line summary such as a changed file. The row uses
+supporting type with tight leading. A clickable row still has 44px of height
+on touchscreens.
+`cursor` adds an edge that marks the
 keyboard's place while the focus stays in a text field, as in `oodi pick`.
 
 **Dialogs.** Sizes are those of `lib/dialogSize.ts`. L and XL fill the screen
@@ -378,7 +387,10 @@ Each column says how it gets its width, in its `TableHead` and its cells:
   stops shrinking, and the area scrolls. Text shows in full on hover; other
   content needs `Text` with `lines`.
 
-`align="end"` is for numbers. `onSort` makes a column's name a button, and
+`align="end"` is for numbers. For live values, give both the heading and the
+cells `digits` to reserve that many digit widths before padding. Longer values
+still fit. `onSort` makes a column's name a button.
+Give it a `sortLabel` when the heading is abbreviated.
 `sorted` sets `aria-sort` on the one column that the table is sorted by. A row
 takes `selected`, or `selected="inactive"` while the keyboard is in another
 part of the screen. The cell that names its row is a `header`. On touchscreens,
@@ -389,7 +401,9 @@ scrolls without a `ScrollArea` is `relative`, or that text makes the page scroll
 
 **Scroll areas** need a `label`. They are a tab stop only while there is
 something to scroll to. Their `ref` is the element that scrolls. Give them a box
-with `className`, and the content its padding. The chat has a [scroller of its own](chat.md#following-live-replies).
+with `className`, and the content its padding. The content is a flex column at
+least as tall as the viewport. Use `flex-1` on a list that should fill it to
+center an empty state. The chat has a [scroller of its own](chat.md#following-live-replies).
 
 **Chats.** Each message in a `MessageList` is an `article` with a name. Set `busy`
 while one is written, so that screen readers read it once it is complete. Keep
@@ -405,11 +419,25 @@ high on touchscreens. The heading goes before the list, as for `List`.
 relative for a week, then the date and time. `relative` is for what is still to
 come, such as an expiry. Hovering shows the time in full.
 
-**Code.** `CodeBlock` takes its colors from `lib/syntax.ts`, as file previews do,
-but from the tokens of the same palette, so that they read on it. Limit its height
+**Viewers.** Pass the terminal's `fontSize` to the outer `ViewerPanel`. Use
+`plain` inside it for controls at the regular UI scale. A `ViewerRow` with
+`selection="current"` sets `aria-current` and the solid accent fill. Its text
+and icons must inherit the foreground. Use `inactive` when another panel has
+the keyboard. The viewer handles row navigation and provides keyboard
+shortcuts for its hints. Give a `ResizeHandle` a label and the pointer handler
+from `useSidebarResize`.
+
+**Code.** `NumberedCode` and `CodeBlock` use the syntax roles in
+`lib/syntax.ts` with readable palette tokens. In a file preview, pass
+`targetLine` to mark a search match. For `CodeBlock`, limit its height
 with `max-h-*`. `title` is its file or language; without one, pass a `label` such
 as `Output`. With `diff`, lines that start with `+` and `-` are tinted, without
 syntax colors. An identifier in text is `Text` with `mono`, not `Code`.
+
+**Git diffs.** Pass the sign and text separately to `DiffLine`. Both inherit
+the line color and only the text is selectable. The fill uses the same color
+at the opacity checked in `tokens.ts`. Pass `selected` to `DiffStat` on a
+solid accent row so the counts inherit its ink and the bar uses shapes.
 
 **Loading.** Use `LoadingText` where there are words: `sm` in toolbars, `md` in a
 page, and `lg`, with the spinner above, for a pane or dialog that loads as a

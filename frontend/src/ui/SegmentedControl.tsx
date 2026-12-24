@@ -25,6 +25,7 @@ export interface SegmentedControlProps<T extends string>
     Omit<FieldProps, 'required'>,
     Pick<VariantProps<typeof segment>, 'size'>,
     Omit<ComponentProps<'div'>, keyof FieldProps | 'onChange' | 'children' | 'role'> {
+  fill?: boolean;
   options: readonly { value: T; label: string; icon?: ReactNode }[];
   value: T | null;
   /** Called for the current value too, which sets a default that was only shown. */
@@ -38,7 +39,7 @@ export interface SegmentedControlProps<T extends string>
 /** One of two to four choices with short labels, all in view. `data-*` and the like go to the control. */
 export function SegmentedControl<T extends string>(props: SegmentedControlProps<T>) {
   const { field, rest } = splitField(props);
-  const { options, value, onChange, size = 'md', disabled = false, disabledReason, onKeyDown, ...native } = rest;
+  const { options, fill, value, onChange, size = 'md', disabled = false, disabledReason, onKeyDown, ...native } = rest;
   const messageId = useId();
   const reason = disabled ? disabledReason : undefined;
   const said = !!(field.error || field.warning || reason) || field.description != null;
@@ -54,7 +55,7 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
           aria-label={field.label}
           aria-disabled={disabled || undefined}
           aria-invalid={field.error ? true : undefined}
-          className={cn(track({ size, disabled }), field.error && 'border-error')}
+          className={cn(track({ size, disabled }), fill && 'w-full', field.error && 'border-error')}
           onKeyDown={(event) => {
             onKeyDown?.(event);
             // Arrows also choose, as with native radio buttons.

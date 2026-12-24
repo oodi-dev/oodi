@@ -1,10 +1,10 @@
+import { ViewerPanel } from '@/ui/Viewer';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button } from '@astryxdesign/core/Button';
-import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
+import { Button } from '@/ui/Button';
+import { ScrollArea } from '@/ui/ScrollArea';
 import { useFileStore } from '@/state/fileStore';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
-import { List, ListItem } from '@astryxdesign/core/List';
+import { Text } from '@/ui/Text';
+import { List, ListRow } from '@/ui/ListRow';
 import { filterGitLog } from '@/lib/gitGraph';
 import { FileConnectionError, useFileSocket } from '@/hooks/useFileSocket';
 import type { CommitFileDiff, GitComparison, StepRange } from '@/protocol/file-messages';
@@ -54,36 +54,36 @@ const ChangedFiles = memo(function ChangedFiles({
   onJump: (path: string) => void;
 }) {
   return (
-    <List density="compact" aria-label="Changed files" className="gap-0">
+    <List aria-label="Changed files" className="gap-0">
       {files.map((file) => (
-        <ListItem
+        <ListRow
           key={`${file.old_path ?? ''}:${file.path}`}
-          className="py-0"
+          dense
           onClick={() => onJump(file.path)}
-          label={
-            <Text type="code" size="sm" maxLines={1}>
+          title={
+            <Text mono variant="inherit" color="primary" lines={1}>
               {file.uncommitted && (
-                <Text size="sm" color="secondary">
+                <Text variant="inherit" color="secondary">
                   Uncommitted ·{' '}
                 </Text>
               )}
               {fileLabel(file)}
             </Text>
           }
-          endContent={
+          meta={
             file.is_binary ? (
-              <Text size="sm" color="secondary">
+              <Text variant="inherit" color="secondary">
                 Binary
               </Text>
             ) : (
-              <HStack gap={2} vAlign="center" className="flex-none">
-                <Text size="sm" hasTabularNumbers className="text-green-vivid">
+              <span className="flex gap-2 items-center flex-none">
+                <Text variant="inherit" color="green" tabular>
                   +{file.additions}
                 </Text>
-                <Text size="sm" hasTabularNumbers className="text-red-vivid">
+                <Text variant="inherit" color="red" tabular>
                   −{file.deletions}
                 </Text>
-              </HStack>
+              </span>
             )
           }
         />
@@ -102,55 +102,42 @@ const FilePatches = memo(function FilePatches({
   const chunks = useMemo(() => chunkDiffs(files.map((file) => file.hunks)), [files]);
 
   return (
-    <VStack gap={5}>
+    <div className="flex flex-col gap-5">
       {files.map((file, fileIndex) => (
-        <VStack
-          as="section"
+        <section
           key={`${file.old_path ?? ''}:${file.path}`}
           ref={(section) => {
             if (section) sections.set(file.path, section);
             else sections.delete(file.path);
           }}
-          gap={2}
+          className="flex flex-col gap-2"
         >
-          <Text type="code" size="sm" weight="medium" maxLines={1}>
-            {file.uncommitted && (
-              <Text size="sm" color="secondary">
-                Uncommitted ·{' '}
-              </Text>
-            )}
+          <Text mono variant="supporting" color="primary" weight="medium" lines={1}>
+            {file.uncommitted && <Text variant="supporting">Uncommitted · </Text>}
             {fileLabel(file)}
           </Text>
 
           {file.is_binary ? (
-            <Text size="sm" color="secondary">
-              Binary file differs
-            </Text>
+            <Text variant="supporting">Binary file differs</Text>
           ) : file.hunks.length === 0 && !file.truncated ? (
-            <Text size="sm" color="secondary">
-              No textual changes
-            </Text>
+            <Text variant="supporting">No textual changes</Text>
           ) : (
             <DiffRows chunks={chunks[fileIndex]} />
           )}
-          {file.truncated && (
-            <Text size="sm" color="secondary">
-              Diff truncated
-            </Text>
-          )}
-        </VStack>
+          {file.truncated && <Text variant="supporting">Diff truncated</Text>}
+        </section>
       ))}
-    </VStack>
+    </div>
   );
 });
 
 function StepHeading({ step }: { step: StepRange }) {
   return (
     <>
-      <Text type="large" weight="medium">
+      <Text variant="large" weight="medium">
         {step.label}
       </Text>
-      <Text size="sm" color="secondary">
+      <Text variant="supporting">
         {step.from.slice(0, 7)} → {step.to.slice(0, 7)}
       </Text>
     </>
@@ -238,7 +225,7 @@ export function BranchChanges({
         <br />
         {missing ? (
           <>
-            The default branch for <bdi className="btm-mono [overflow-wrap:anywhere]">{missing}</bdi> is unknown.{' '}
+            The default branch for <bdi className="wrap-anywhere">{missing}</bdi> is unknown.{' '}
             {missing === 'origin' ? (
               <>
                 After fetching, you can refresh <code>origin/HEAD</code> with{' '}
@@ -257,21 +244,21 @@ export function BranchChanges({
     );
   if (!diff && error)
     return (
-      <VStack className="min-h-0 flex-1" padding={3}>
+      <div className="flex flex-col p-3 min-h-0 flex-1">
         {step && <StepHeading step={step} />}
         <Placeholder isError>{error}</Placeholder>
-      </VStack>
+      </div>
     );
   if (!diff) return <Placeholder isLoading>{step ? 'Loading step changes…' : 'Loading branch changes…'}</Placeholder>;
   return (
-    <VStack className="min-h-0 flex-1">
+    <div className="flex flex-col min-h-0 flex-1">
       <GitCommitDiffPreview branch={diff} step={step} />
       {error && (
-        <Text role="status" size="sm" className="flex-none border-t border-border px-3 py-1 [overflow-wrap:anywhere]">
+        <Text role="status" variant="supporting" color="primary" className="flex-none px-3 py-1 wrap-anywhere">
           Changes may be out of date. Retrying… {error}
         </Text>
       )}
-    </VStack>
+    </div>
   );
 }
 
@@ -324,33 +311,33 @@ export function GitCommitDiffPreview({
   const { files, total_files: totalFiles, additions, deletions } = gitCommitDiff;
 
   return (
-    <VStack className="relative h-full min-h-0">
-      <ScrollableArea
+    <div className="flex flex-col relative h-full min-h-0">
+      <ScrollArea
         ref={viewportRef}
         label={step?.label ?? (branch ? 'Branch changes' : 'Commit diff')}
-        axis="block"
+        axis="y"
         data-preview-viewport
-        className="min-h-0 flex-1 overflow-auto"
+        className="min-h-0 flex-1"
         onScroll={(event) => setIsScrolled(event.currentTarget.scrollTop > 0)}
       >
-        <VStack ref={contentRef} padding={3} gap={3} className="leading-5">
-          <VStack gap={1} className="border-b border-border pb-3">
+        <div ref={contentRef} className="flex flex-col gap-3 p-3">
+          <ViewerPanel className="flex flex-col gap-1 pb-3" edge="bottom">
             {branch ? (
               <>
                 {step ? (
                   <StepHeading step={step} />
                 ) : (
                   <>
-                    <Text type="large" weight="medium">
+                    <Text variant="large" weight="medium">
                       Branch changes
                     </Text>
-                    <Text size="sm" color="secondary" className="[overflow-wrap:anywhere]">
+                    <Text variant="supporting" className="wrap-anywhere">
                       Since the merge base with {branch.base} ({branch.from.slice(0, 7)})
                     </Text>
                   </>
                 )}
                 {branch.includes_base && (
-                  <Text role="status" size="sm">
+                  <Text role="status" variant="supporting" color="primary">
                     {step?.base
                       ? 'This diff includes changes from the merged base.'
                       : 'Git could not identify a single merge base. This diff may include upstream changes.'}
@@ -360,55 +347,53 @@ export function GitCommitDiffPreview({
             ) : (
               commit && (
                 <>
-                  <Text type="large" weight="medium">
+                  <Text variant="large" weight="medium">
                     {commit.summary}
                   </Text>
-                  <HStack gap={2} wrap="wrap" vAlign="center">
-                    <Text size="sm" color="secondary">
-                      {commit.author}
-                    </Text>
-                    <Text size="sm" color="secondary" aria-hidden="true">
+                  <div className="flex gap-2 items-center flex-wrap">
+                    <Text variant="supporting">{commit.author}</Text>
+                    <Text variant="supporting" aria-hidden="true">
                       ·
                     </Text>
-                    <Text size="sm" color="secondary">
+                    <Text variant="supporting">
                       <time dateTime={new Date(commit.timestamp * 1000).toISOString()}>
                         {formatDate(commit.timestamp)}
                       </time>
                     </Text>
-                    <Text size="sm" color="secondary" aria-hidden="true">
+                    <Text variant="supporting" aria-hidden="true">
                       ·
                     </Text>
-                    <Text type="code" size="sm" color="secondary">
+                    <Text mono variant="supporting">
                       {commit.short_id}
                     </Text>
-                  </HStack>
+                  </div>
                 </>
               )
             )}
-          </VStack>
+          </ViewerPanel>
 
-          <VStack
-            gap={0}
+          <ViewerPanel
             role="region"
             aria-label={branch ? 'Branch change summary' : 'Commit change summary'}
-            className="border-b border-border pb-3"
+            className="flex flex-col gap-0 pb-3"
+            edge="bottom"
           >
             {files.length > 0 && <ChangedFiles files={files} onJump={jumpToFile} />}
-            <Text size="sm" color="secondary" role="status">
+            <Text variant="supporting" role="status">
               {totalFiles} {totalFiles === 1 ? 'file' : 'files'} changed, {additions}{' '}
               {additions === 1 ? 'insertion' : 'insertions'}(+), {deletions}{' '}
               {deletions === 1 ? 'deletion' : 'deletions'}
               (−)
             </Text>
             {(files.length < totalFiles || files.some((file) => file.truncated)) && (
-              <Text size="sm" color="secondary">
+              <Text variant="supporting">
                 Too large to show in full.{' '}
                 {branch
                   ? 'Totals include all changes.'
                   : commit && (
                       <>
                         For all of it, run{' '}
-                        <Text type="code" size="sm">
+                        <Text mono variant="supporting" color="primary">
                           {/* The preview diffs against the first parent; `git show` combines a merge's. */}
                           {commit.parents.length > 1
                             ? `git diff ${commit.short_id}^ ${commit.short_id}`
@@ -418,18 +403,17 @@ export function GitCommitDiffPreview({
                     )}
               </Text>
             )}
-          </VStack>
+          </ViewerPanel>
 
           {!files.length && <Text color="secondary">No changes</Text>}
           <FilePatches files={files} sections={fileSections.current} />
-        </VStack>
-      </ScrollableArea>
+        </div>
+      </ScrollArea>
       {isScrolled && (
         <Button
-          label="Back to top"
           size="sm"
-          elevation="low"
-          className="absolute top-3 left-1/2 -translate-x-1/2 bg-popover"
+          variant="floating"
+          className="absolute top-3 left-1/2 -translate-x-1/2"
           onClick={() => {
             const viewport = viewportRef.current;
             if (!viewport) return;
@@ -437,8 +421,10 @@ export function GitCommitDiffPreview({
             viewport.parentElement?.closest<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true });
             setIsScrolled(false);
           }}
-        />
+        >
+          Back to top
+        </Button>
       )}
-    </VStack>
+    </div>
   );
 }

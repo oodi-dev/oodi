@@ -1,9 +1,9 @@
+import { FoldButton, ViewerPanel } from '@/ui/Viewer';
 import { useLayoutEffect, useRef } from 'react';
-import { HStack } from '@astryxdesign/core/Layout';
-import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
-import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { ScrollArea } from '@/ui/ScrollArea';
+import { Table, TableBody, TableCell, TableHeader, TableHead, TableRow } from '@/ui/Table';
+import { Text } from '@/ui/Text';
+import { Tooltip } from '@/ui/Tooltip';
 import { clsx } from 'clsx';
 import { formatBytes, formatCpu } from '@/lib/processFormat';
 import { isUsageFolded, usagePortPane, type UsageRow } from '@/lib/paneUsage';
@@ -12,17 +12,14 @@ import { useProcessStore } from '@/state/processStore';
 import { Placeholder } from '../files/Placeholder';
 
 const COLUMNS = [
-  { label: 'CPU%', width: 'w-[7ch]', title: 'Sum over the processes; 100% is one core' },
-  { label: 'MEM', width: 'w-[7ch]', title: 'Sum of resident memory; shared pages count once per process' },
-  { label: 'READ/s', width: 'w-[7ch]', title: 'Disk bytes read per second' },
-  { label: 'WRITE/s', width: 'w-[8ch]', title: 'Disk bytes written per second' },
-  { label: 'PORTS', width: 'w-[6ch]', title: 'Listening TCP sockets, and UDP sockets below the ephemeral range' },
+  { label: 'CPU%', digits: 7, title: 'Sum over the processes; 100% is one core' },
+  { label: 'MEM', digits: 7, title: 'Sum of resident memory; shared pages count once per process' },
+  { label: 'READ/s', digits: 7, title: 'Disk bytes read per second' },
+  { label: 'WRITE/s', digits: 8, title: 'Disk bytes written per second' },
+  { label: 'PORTS', digits: 6, title: 'Listening TCP sockets, and UDP sockets below the ephemeral range' },
 ];
 
 const INDENT = ['', 'pl-4', 'pl-8', 'pl-12'];
-
-// Astryx cells have `max-width: 0` so that they truncate, which only the name should.
-const NUMERIC = 'box-content !max-w-none text-right whitespace-nowrap';
 
 const rate = (bytes: number) => (bytes > 0 ? formatBytes(bytes) : '—');
 
@@ -74,34 +71,25 @@ export function PaneUsageTable({ rows }: { rows: UsageRow[] }) {
   return (
     <>
       {portsError && (
-        <HStack className="flex-none border-b border-border px-2 py-1">
-          <Text size="sm" color="inherit" className="text-error" role="alert">
+        <ViewerPanel className="flex flex-none px-2 py-1" edge="bottom">
+          <Text variant="supporting" color="error" role="alert">
             {portsError}
           </Text>
-        </HStack>
+        </ViewerPanel>
       )}
-      <ScrollableArea label="Pane usage list" axis="both" className="min-h-0 flex-1 overflow-auto">
-        <Table
-          ref={tableRef}
-          className="min-w-[56ch]"
-          // Columns share the width, as names truncate.
-          textOverflow="truncate"
-          density="compact"
-          dividers="none"
-          role="treegrid"
-          aria-label="Pane usage"
-        >
-          <TableHeader className="sticky top-0 z-10 bg-surface">
+      <ScrollArea label="Pane usage list" axis="both" className="min-h-0 flex-1">
+        <Table ref={tableRef} role="treegrid" aria-label="Pane usage">
+          <TableHeader sticky>
             <TableRow>
-              <TableHeaderCell className="font-normal">PANE</TableHeaderCell>
-              {COLUMNS.map(({ label, width, title }) => (
-                <TableHeaderCell key={label} className={clsx(width, NUMERIC, 'font-normal')}>
+              <TableHead column="truncate">PANE</TableHead>
+              {COLUMNS.map(({ label, title, digits }) => (
+                <TableHead key={label} column="fit" digits={digits} align="end">
                   <Tooltip content={title}>
-                    <Text type="inherit" color="inherit">
+                    <Text variant="inherit" color="inherit">
                       {label}
                     </Text>
                   </Tooltip>
-                </TableHeaderCell>
+                </TableHead>
               ))}
             </TableRow>
           </TableHeader>
@@ -118,62 +106,44 @@ export function PaneUsageTable({ rows }: { rows: UsageRow[] }) {
                   data-usage-kind={row.kind}
                   aria-level={row.depth + 1}
                   aria-expanded={row.hasChildren ? !isCollapsed : undefined}
-                  aria-selected={selected}
-                  className={clsx(
-                    'cursor-pointer',
-                    highlighted
-                      ? 'bg-accent-bg text-on-accent'
-                      : selected
-                        ? 'bg-overlay-hover'
-                        : 'hover:bg-overlay-hover',
-                    !highlighted && (row.kind === 'port' || idle) && 'text-secondary',
-                    row.kind !== 'pane' && row.kind !== 'port' && 'font-medium',
-                  )}
+                  selected={selected && (panelActive || 'inactive')}
+                  muted={!highlighted && (row.kind === 'port' || idle)}
+                  emphasized={row.kind !== 'pane' && row.kind !== 'port'}
                   onClick={() => setFocused(row.key)}
                   onDoubleClick={() => row.hasChildren && toggleFold(row.key)}
                 >
-                  <TableCell colSpan={usage ? undefined : COLUMNS.length + 1}>
-                    <HStack vAlign="center" className={clsx('min-w-0', INDENT[row.depth])}>
+                  <TableCell column={usage ? 'truncate' : 'wrap'} colSpan={usage ? undefined : COLUMNS.length + 1}>
+                    <div className={clsx('flex items-center', 'min-w-0', INDENT[row.depth])}>
                       {row.hasChildren ? (
-                        <button
-                          type="button"
-                          tabIndex={-1}
-                          aria-label={`${isCollapsed ? 'Unfold' : 'Fold'} ${row.label}`}
-                          className={clsx(
-                            'inline-block w-4 shrink-0 cursor-pointer text-left pointer-coarse:w-6',
-                            highlighted ? 'text-on-accent' : 'text-secondary hover:text-primary',
-                          )}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onDoubleClick={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
+                        <FoldButton
+                          collapsed={isCollapsed}
+                          label={row.label}
+                          onToggle={() => {
                             setFocused(row.key);
                             toggleFold(row.key);
                           }}
-                        >
-                          {isCollapsed ? '▸' : '▾'}
-                        </button>
+                        />
                       ) : (
                         <span className="inline-block w-4 shrink-0 pointer-coarse:w-6" aria-hidden />
                       )}
                       <Tooltip
                         content={
-                          <Text type="inherit" color="inherit" className="whitespace-pre-line">
+                          <Text variant="inherit" color="inherit" className="whitespace-pre-line">
                             {rowTitle(row)}
                           </Text>
                         }
                       >
-                        <Text type="inherit" color="inherit" className="truncate">
+                        <Text variant="inherit" color="inherit" className="truncate">
                           {row.label}
                           {row.detail && (
-                            <Text type="inherit" color={highlighted ? 'inherit' : 'secondary'}>
+                            <Text variant="inherit" color={highlighted ? 'inherit' : 'secondary'}>
                               {' '}
                               {row.detail}
                             </Text>
                           )}
                         </Text>
                       </Tooltip>
-                    </HStack>
+                    </div>
                   </TableCell>
                   {usage &&
                     [
@@ -183,7 +153,7 @@ export function PaneUsageTable({ rows }: { rows: UsageRow[] }) {
                       rate(usage.diskWrite),
                       portsError ? '?' : usage.ports || '—',
                     ].map((value, column) => (
-                      <TableCell key={column} className={clsx(NUMERIC, 'font-mono')}>
+                      <TableCell key={column} column="fit" digits={COLUMNS[column].digits} align="end">
                         {value}
                       </TableCell>
                     ))}
@@ -193,7 +163,7 @@ export function PaneUsageTable({ rows }: { rows: UsageRow[] }) {
           </TableBody>
         </Table>
         {rows.length === 0 && <Placeholder>No panes</Placeholder>}
-      </ScrollableArea>
+      </ScrollArea>
     </>
   );
 }

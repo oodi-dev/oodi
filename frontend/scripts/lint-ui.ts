@@ -27,7 +27,9 @@ export const MIGRATED: string[] = [
   'components/ConfirmDialog.tsx',
   'components/ConnectSettings.tsx',
   'components/EditorKeys.tsx',
+  'components/FileBrowserOverlay.tsx',
   'components/FormFields.tsx',
+  'components/GitIndicators.tsx',
   'components/HealthPanel.tsx',
   'components/InfoDialog.tsx',
   'components/KeysDialog.tsx',
@@ -38,6 +40,7 @@ export const MIGRATED: string[] = [
   'components/PanePicker.tsx',
   'components/PaneWidget.tsx',
   'components/PopupDialog.tsx',
+  'components/ProcessOverlay.tsx',
   'components/ProgressCard.tsx',
   'components/ShaderLayerStack.tsx',
   'components/ShaderParameterFields.tsx',
@@ -46,6 +49,8 @@ export const MIGRATED: string[] = [
   'components/TailscaleButton.tsx',
   'components/TeamSettings.tsx',
   'components/WhichKey.tsx',
+  'components/files/',
+  'components/processes/',
   'components/tasks/AddReviewDialog.tsx',
   'components/tasks/AgentSplit.tsx',
   'components/tasks/BlockedAgents.tsx',
@@ -67,7 +72,15 @@ export const MIGRATED: string[] = [
 ];
 
 /** Allowed anyway: terminal and measured surfaces. `text` is what the check reports; say why. */
-export const EXCEPTIONS: { file: string; text: string; why: string }[] = [];
+export const EXCEPTIONS: { file: string; text: string; why: string }[] = [
+  'grid-cols-[3.5rem_5rem_max(4.5rem,7ch)_max(4.5rem,6ch)_5rem_5rem_5.5rem_minmax(0,1fr)]',
+  'grid-cols-[3.5rem_5rem_max(4.5rem,7ch)_5rem_5.5rem_minmax(0,1fr)]',
+  'grid-cols-[3.5rem_max(3.5rem,6ch)_max(3.5rem,6ch)_minmax(0,1fr)]',
+].map((text) => ({
+  file: 'components/processes/ProcessTree.tsx',
+  text,
+  why: 'Measured process columns fit three-digit CPU percentages in the terminal font.',
+}));
 
 /** These define the tokens. */
 const DEFINITIONS = new Set(['ui/color.ts', 'ui/tokens.ts', 'ui/theme.css']);

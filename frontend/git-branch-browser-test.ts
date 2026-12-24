@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { launchBrowser, waitForAsync } from './browser-test-utils';
 
-// The row holding the current marker: Astryx puts it on a row's focusable part.
+// The marker is on the row's button.
 const CURRENT_ROW = ':is(li, [role="listitem"]):is([aria-current="true"], :has([aria-current="true"]))';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -66,9 +66,15 @@ try {
     .evaluate((button) => (button.closest('[tabindex="-1"]') as HTMLElement).focus());
   await page.keyboard.press('b');
   const branches = page.getByRole('dialog', { name: 'Branches', exact: true });
+  const expectListFocus = async () => {
+    const target = page.locator('[data-git-popup-body]:focus');
+    await target.waitFor();
+    assert.equal(await target.evaluate((el) => getComputedStyle(el).outlineStyle), 'none');
+  };
   const localList = branches.getByRole('list', { name: 'Local branches', exact: true });
   const remoteList = branches.getByRole('list', { name: 'Remote branches', exact: true });
   await localList.getByText('main', { exact: true }).waitFor();
+  await expectListFocus();
   assert.equal(await localList.getByRole('listitem').count(), 3);
   assert.match(await localList.innerText(), /\[origin\/main\] Initial/);
   const selectedBranch = () => localList.locator(CURRENT_ROW).innerText();
@@ -83,7 +89,7 @@ try {
   await page.keyboard.press('ArrowDown');
   assert.match(await selectedBranch(), /main/);
   // Footer hints press their key when clicked, without taking focus from Enter.
-  const hintButtons = branches.locator('.astryx-layout-footer button');
+  const hintButtons = branches.locator('footer button');
   assert(await hintButtons.count());
   assert.deepEqual(
     [...new Set(await hintButtons.evaluateAll((buttons) => buttons.map((button) => button.tabIndex)))],
@@ -138,6 +144,15 @@ try {
   // Refreshed refs keep both selections on their branches.
   await page.keyboard.press('n');
   await page.getByRole('textbox', { name: 'Branch name', exact: true }).fill('aardvark');
+  const hintOffset = await page.getByRole('button', { name: 'enter: run' }).evaluate((button) => {
+    const footer = button.closest('footer')!;
+    return (
+      button.getBoundingClientRect().left -
+      footer.getBoundingClientRect().left -
+      parseFloat(getComputedStyle(footer).paddingLeft)
+    );
+  });
+  assert(Math.abs(hintOffset) <= 1, `prompt hints offset by ${hintOffset}px`);
   await page.keyboard.press('Enter');
   await localList.getByText('aardvark', { exact: true }).waitFor();
   assert.match(await selectedRemote(), /origin\/topic/);
@@ -160,6 +175,7 @@ try {
   await page.keyboard.press('D');
   const forceDelete = page.getByRole('dialog', { name: 'Force delete unmerged?', exact: true });
   await forceDelete.waitFor();
+  await expectListFocus();
   console.log('PASS force delete confirmation opens after safe delete fails');
   await page.keyboard.press('D');
   assert.equal(git('branch', '--list', 'unmerged').toString().trim(), 'unmerged');
@@ -175,6 +191,17 @@ try {
   await localList.waitFor();
   assert.equal(git('branch', '--list', 'unmerged').toString().trim(), '');
   console.log('PASS force delete cancellation and confirmation');
+
+  await page.keyboard.press('n');
+  const prompt = page.getByRole('dialog', { name: 'Create branch', exact: true });
+  await prompt.getByRole('textbox', { name: 'Branch name' }).fill('cancelled');
+  await page.keyboard.press('Shift+Tab');
+  assert(
+    await prompt.getByRole('button', { name: 'Close', exact: true }).evaluate((el) => el === document.activeElement),
+  );
+  await page.keyboard.press('Enter');
+  await localList.waitFor();
+  assert.equal(git('branch', '--list', 'cancelled').toString().trim(), '', 'Enter on Close must not create a branch');
 
   await page.keyboard.press('n');
   await page.getByRole('textbox', { name: 'Branch name', exact: true }).fill('draft');
@@ -196,7 +223,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   const branchBounds = await branches.boundingBox();
   assert(branchBounds && branchBounds.x >= 0 && branchBounds.width <= 390);
-  assert(await branches.locator('.astryx-layout-footer').getByText('force delete', { exact: true }).isVisible());
+  assert(await branches.locator('footer').getByText('force delete', { exact: true }).isVisible());
   // Narrow screens show one list at a time.
   await remoteList.waitFor({ state: 'hidden' });
   assert(await localList.isVisible());
@@ -260,10 +287,11 @@ try {
   await page.keyboard.press('k');
   await page.keyboard.press('Tab');
   await page.keyboard.press('c');
-  await page.getByRole('textbox', { name: 'Branch name', exact: true }).fill('created');
+  const created = `created/${'feature'.repeat(12)}`;
+  await page.getByRole('textbox', { name: 'Branch name', exact: true }).fill(created);
   await page.keyboard.press('Enter');
   await branches.waitFor({ state: 'hidden' });
-  assert.equal(git('branch', '--show-current').toString().trim(), 'created');
+  assert.equal(git('branch', '--show-current').toString().trim(), created);
 
   for (let i = 0; i < 30; i++) git('branch', `zz-${String(i).padStart(2, '0')}`);
   await page.keyboard.press('b');
@@ -272,16 +300,51 @@ try {
   assert.match(await selectedBranch(), /zz-29/);
   await page.waitForFunction(() => {
     const row = document.querySelector('dialog[open] [aria-label="Local branches"] [aria-current="true"]');
-    const content = row?.closest('.astryx-layout-content');
+    const content = row?.closest('[data-git-popup-body]');
     if (!row || !content) return false;
     const bounds = row.getBoundingClientRect();
     const viewport = content.getBoundingClientRect();
     return bounds.top >= viewport.top - 1 && bounds.bottom <= viewport.bottom + 1;
   });
-  assert(await branches.locator('.astryx-layout-footer').getByText('force delete', { exact: true }).isVisible());
+  assert(await branches.locator('footer').getByText('force delete', { exact: true }).isVisible());
   await page.keyboard.press('q');
   await branches.waitFor({ state: 'hidden' });
   console.log('PASS pull branch picker, empty remote view, create/checkout and long-list scrolling');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const branchName = page.getByText(created, { exact: true });
+  await branchName.waitFor();
+  assert(
+    await branchName.evaluate((el) => {
+      const header = el.parentElement!;
+      return header.scrollWidth <= header.clientWidth;
+    }),
+    'the branch leaves space for the commit ID',
+  );
+  await page.keyboard.press('b');
+  const subtitle = branches.locator('header').getByText(created, { exact: true });
+  await subtitle.waitFor();
+  assert(
+    await subtitle.evaluate((el) => {
+      const title = el.parentElement!;
+      return title.scrollWidth <= title.clientWidth;
+    }),
+    'the full branch name fits the popup',
+  );
+  await page.keyboard.press('q');
+  await branches.waitFor({ state: 'hidden' });
+
+  await page.keyboard.press('z');
+  const stash = page.getByRole('dialog', { name: 'Stash', exact: true });
+  const flags = stash.getByRole('list', { name: 'Arguments' });
+  for (const label of ['Also save untracked files', 'Also save untracked and ignored files']) {
+    const text = flags.getByText(label, { exact: true });
+    assert(await text.evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth), `cut off ${label}`);
+  }
+  await flags.getByText('Also save untracked files', { exact: true }).click();
+  await flags.getByText('--include-untracked: on', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await stash.waitFor({ state: 'hidden' });
 
   assert.deepEqual(errors, []);
 } catch (error) {

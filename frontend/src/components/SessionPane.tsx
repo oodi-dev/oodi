@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PaneTerminal as Terminal } from '../lib/paneTerminal';
-import { Dialog } from '@astryxdesign/core/Dialog';
+import { Dialog } from '@/ui/Dialog';
 import { TerminalPane, terminalTransparency } from './TerminalPane';
 import { NativeEditor } from './NativeEditor';
 import { ChatSurface } from './ChatSurface';
@@ -8,7 +8,6 @@ import { workspaceFolder } from '../lib/vscodeFolder';
 import { FileBrowserOverlay } from './FileBrowserOverlay';
 import { PopupDialog } from './PopupDialog';
 import { PaneMinimap } from './PaneMinimap';
-import { dialogSize } from '../lib/dialogSize';
 import { ProcessOverlay } from './ProcessOverlay';
 import { ClientConfig, LayoutRect } from '../state/types';
 import {
@@ -27,12 +26,12 @@ import { STARTUP_THEME } from '../state/startupTheme';
 import { recordWindowMruVisit } from '../state/windowMru';
 import { sessionMenuOpen } from '../lib/location';
 import { useWindowAttended } from '../lib/windowAttention';
-import { NARROW_QUERY, PHONE_QUERY } from '../lib/touch';
+import { PHONE_QUERY } from '../lib/touch';
 import { DIVIDER_TOUCH_TARGET } from '../hooks/useSidebarResize';
 import { useDividerDrag } from '../hooks/useDividerDrag';
 import { useLayoutMotion } from '../hooks/useLayoutMotion';
 import { filledBy, useOnePane } from '../hooks/useOnePane';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
+import { useMediaQuery } from '@/ui/useMediaQuery';
 
 interface Props {
   sessionId: string;
@@ -84,7 +83,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   const windows = session?.windows ?? [];
   const activeWindow = session ? windows[session.active_window] : undefined;
   const activePaneId = activeWindow?.panes[activeWindow.active_pane]?.id ?? null;
-  const narrow = useMediaQuery(NARROW_QUERY);
   // Phones get PhoneDock in place of the key bar and status bar.
   const phone = useMediaQuery(PHONE_QUERY);
   // Narrow screens and phones show only the active pane, as if zoomed (locally), with a minimap to switch.
@@ -460,13 +458,11 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
       {fileBrowserOpen && isActiveSession && fileBrowserPaneId && (
         <Dialog
           key="file-browser"
-          isOpen
-          onOpenChange={(open) => {
-            if (!open) useStore.getState().setFileBrowserOpen(false);
-          }}
+          open
+          onClose={() => useStore.getState().setFileBrowserOpen(false)}
           aria-label={fileBrowserMode === 'process' ? 'Processes' : fileBrowserMode === 'files' ? 'Files' : 'Git'}
-          padding={0}
-          {...dialogSize('XL', { fullscreen: narrow })}
+          size="XL"
+          flush
         >
           {fileBrowserMode === 'process' ? (
             <ProcessOverlay

@@ -1,20 +1,17 @@
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
-import { Text } from '@astryxdesign/core/Text';
+import { CodeBlock } from '@/ui/Code';
+import { MetadataItem, MetadataList } from '@/ui/MetadataList';
+import { ViewerPanel } from '@/ui/Viewer';
+import { ScrollArea } from '@/ui/ScrollArea';
+import { Text } from '@/ui/Text';
 import { formatBytes, formatCpu, formatElapsed, formatMemoryPercent, formatStarted } from '@/lib/processFormat';
 import { useProcessStore } from '@/state/processStore';
 import { Placeholder } from '../files/Placeholder';
 
 function Detail({ label, value }: { label: string; value: string }) {
   return (
-    <HStack gap={3} className="min-w-0">
-      <Text color="secondary" className="w-32 flex-none">
-        {label}
-      </Text>
-      <Text maxLines={1} className="min-w-0 flex-1">
-        {value}
-      </Text>
-    </HStack>
+    <MetadataItem label={label}>
+      <Text lines={1}>{value}</Text>
+    </MetadataItem>
   );
 }
 
@@ -26,17 +23,17 @@ export function ProcessDetails() {
   if (!process) return <Placeholder>Select a process</Placeholder>;
 
   return (
-    <ScrollableArea label="Process details" padding={4} className="min-h-0 flex-1">
-      <VStack gap={4}>
-        <HStack gap={2} vAlign="center" className="min-w-0 border-b border-border pb-2">
-          <Text type="large" weight="medium" maxLines={1} className="min-w-0">
+    <ScrollArea label="Process details" className="min-h-0 flex-1">
+      <div className="flex flex-col gap-4 p-4">
+        <ViewerPanel className="flex gap-2 items-center min-w-0 pb-2" edge="bottom">
+          <Text variant="large" weight="medium" lines={1} className="min-w-0">
             {process.name || 'Process'}
           </Text>
-          <Text type="code" size="sm" color="secondary" textWrap="nowrap">
+          <Text mono variant="supporting">
             PID {process.pid}
           </Text>
-        </HStack>
-        <VStack gap={2}>
+        </ViewerPanel>
+        <MetadataList dense aria-label="Process details">
           <Detail label="Command" value={process.command} />
           <Detail label="Binary" value={process.binary ?? '—'} />
           <Detail label="Parent" value={process.parent_pid === null ? '—' : String(process.parent_pid)} />
@@ -54,16 +51,12 @@ export function ProcessDetails() {
           />
           <Detail label="Elapsed" value={formatElapsed(process)} />
           <Detail label="Started" value={formatStarted(process)} />
-        </VStack>
-        <VStack gap={1}>
-          <Text size="sm" color="secondary">
-            Command line
-          </Text>
-          <pre className="whitespace-pre-wrap break-all rounded-sm border border-border bg-muted/30 p-2 font-mono text-sm">
-            {process.command}
-          </pre>
-        </VStack>
-      </VStack>
-    </ScrollableArea>
+        </MetadataList>
+        <div className="flex flex-col gap-1">
+          <Text variant="supporting">Command line</Text>
+          <CodeBlock code={process.command} label="Command line" wrap size="sm" copy={false} />
+        </div>
+      </div>
+    </ScrollArea>
   );
 }

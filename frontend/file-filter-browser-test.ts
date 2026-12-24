@@ -77,7 +77,7 @@ try {
     await settled(page);
     assert.equal(await preview.getByText(/ body$/).count(), 0);
   };
-  const focusedRow = () => list.locator('[data-index].bg-accent-bg').textContent();
+  const focusedRow = () => list.locator('[data-index][aria-current="true"]').textContent();
   /** Moves the list focus down to `name`. */
   const focus = async (name: string) => {
     for (let i = 0; i < 5 && !((await focusedRow()) ?? '').includes(name); i++) {
@@ -155,6 +155,14 @@ try {
   const content = page.getByPlaceholder('Search content…');
   const matches = page.getByRole('group', { name: 'Search results' });
   const longQuery = 'x'.repeat(200);
+  const expectCentered = async (message: Locator) => {
+    const offset = await message.evaluate((el) => {
+      const area = el.closest('[data-preview-viewport]')!.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return (box.top + box.bottom - area.top - area.bottom) / 2;
+    });
+    assert(Math.abs(offset) <= 1, `empty message off center by ${offset}px`);
+  };
   const checkWrap = async (message: Locator) => {
     await message.waitFor();
     await settled(page);
@@ -183,6 +191,7 @@ try {
     await rapidKeys(page, 'q', 'Enter');
     assert.deepEqual(actions.slice(before), []);
     assert.equal(await list.innerText(), 'No files match “alpq”.');
+    await expectCentered(list.getByText('No files match “alpq”.'));
     assert.equal(await page.locator('[data-launch-status]:not(:empty), .astryx-toast').count(), 0);
     await page.keyboard.press('Escape');
   });
@@ -395,6 +404,9 @@ try {
     const files = page.getByPlaceholder('Search files…');
     await files.waitFor();
     await neutral();
+    await expectCentered(matches.getByText('Type to search'));
+    await page.locator('[data-field]').filter({ has: files }).locator('svg').click();
+    assert(await files.evaluate((el) => el === document.activeElement), 'search icon focuses the input');
     await page.keyboard.type('nonexistent');
     await page.getByText('No files match “nonexistent”.').waitFor();
     await neutral();
@@ -421,13 +433,7 @@ try {
     await page.keyboard.press('Escape');
     await list.getByText('beta.txt').waitFor();
     await settled(page);
-    assert.equal(
-      await list
-        .locator('[data-index="0"]')
-        .getAttribute('class')
-        .then((c) => c?.includes('bg-accent-bg')),
-      true,
-    );
+    assert.equal((await list.locator('[data-index="0"]').getAttribute('aria-current')) === 'true', true);
     assert.equal(await preview.getByText('Select a file to preview').count(), 0);
   });
 
@@ -620,8 +626,25 @@ try {
     await checkFilename(touch.locator('.file-preview-content'), 'beta.txt');
     await button('Back to list').tap();
     await touch.getByText(/Partial results/).waitFor();
-    await results.locator('.bg-accent-bg').filter({ hasText: 'beta body' }).waitFor();
+    await results.locator('[aria-current="true"]').filter({ hasText: 'beta body' }).waitFor();
     chmodSync(locked, 0o700);
+
+    writeFileSync(join(dir, 'long.txt'), 'filler\n'.repeat(80) + 'deep match\n' + 'filler\n'.repeat(80));
+    await search.fill('deep match');
+    const line = touch.locator('.file-preview-content [data-line="81"]');
+    await line.waitFor({ state: 'attached' });
+    await results.getByText('deep match').tap();
+    await line.waitFor();
+    await poll(
+      () =>
+        line.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const area = el.closest('[data-preview-viewport]')!.getBoundingClientRect();
+          return box.top >= area.top && box.bottom <= area.bottom;
+        }),
+      { message: 'opening the hidden preview reveals the search result' },
+    );
+    await button('Back to list').tap();
 
     await search.fill('alpha body');
     const disconnected = touch.getByRole('status').filter({ hasText: 'Connection lost.' });

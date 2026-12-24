@@ -40,7 +40,7 @@ try {
   const files = await holdable(/\/ws\/files$/, false);
 
   let refuseControl = true;
-  await page.routeWebSocket(/\/ws\/control/, socket => {
+  await page.routeWebSocket(/\/ws\/control/, (socket) => {
     if (refuseControl) void socket.close();
     else socket.connectToServer();
   });
@@ -95,8 +95,7 @@ try {
     page.evaluate(async (reconnecting) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       const { setControlConnectionState } = useStore.getState();
-      if (reconnecting)
-        setControlConnectionState('reconnecting', { resumed: false, failures: 0, blocking: false });
+      if (reconnecting) setControlConnectionState('reconnecting', { resumed: false, failures: 0, blocking: false });
       else setControlConnectionState('connected', null);
     }, reconnecting);
   await setControl(true);
