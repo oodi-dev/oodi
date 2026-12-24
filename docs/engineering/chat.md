@@ -527,7 +527,10 @@ dictate.
 
 **Buttons.** **Stop** and **Send** each have their own place in the tree, so
 that focus never goes from one to the other. When a focused button goes away,
-`Composer` focuses the text, except on touchscreens.
+`Composer` focuses the text, except on touchscreens. The row keeps a button's
+height without one. WebKit can lay out the page between React's removal of
+**Send** and its insertion of **Stop**, and a lower dock then moves a reader
+near the bottom.
 
 ## Questions during a turn
 

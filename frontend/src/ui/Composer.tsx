@@ -155,7 +155,7 @@ export function Composer({
   useLayoutEffect(() => {
     if (!focusedButton.current || focusedButton.current.isConnected) return;
     focusedButton.current = null;
-    if (document.activeElement === document.body && !isTouchPrimary()) area.current!.focus();
+    if (document.activeElement === document.body && !isTouchPrimary()) area.current!.focus({ preventScroll: true });
   });
 
   const [focused, setFocused] = useState(false);
@@ -363,7 +363,11 @@ export function Composer({
           </div>
           {note}
         </div>
-        <div data-composer-actions className="flex min-w-0 flex-wrap items-center justify-end gap-1">
+        {/* As high as a button, as WebKit can lay it out between one going and the next coming, and move the page. */}
+        <div
+          data-composer-actions
+          className="flex min-h-control-md min-w-0 flex-wrap items-center justify-end gap-1 pointer-coarse:min-h-11"
+        >
           {actions}
         </div>
       </div>

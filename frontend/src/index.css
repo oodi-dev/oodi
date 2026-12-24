@@ -209,6 +209,9 @@
 }
 @media (pointer: fine) {
   @container (width < 280px) or (height < 420px) {
+    [data-composer-actions] {
+      min-height: 28px;
+    }
     [data-composer-actions] button:not([data-chat-suggestion]) {
       padding-inline: 4px;
       min-width: 28px;
