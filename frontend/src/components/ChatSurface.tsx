@@ -778,7 +778,12 @@ function RequestPanel({
   const toggle = collapsed ? 'Expand request' : 'Collapse request';
   const kind = current.kind === 'question' ? 'Question' : 'Permission';
   return (
-    <div ref={root} data-chat-requests className="flex flex-col mb-1 min-w-0 min-h-0">
+    <div
+      ref={root}
+      data-chat-requests
+      data-expanded={!collapsed || undefined}
+      className="flex flex-col mb-1 min-w-0 min-h-0"
+    >
       <div className="flex items-center gap-1 shrink-0">
         <IconButton
           label={toggle}

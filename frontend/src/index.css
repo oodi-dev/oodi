@@ -60,6 +60,12 @@
       --request-controls: 284px;
     }
   }
+  @container (height < 180px) {
+    /* Leave one 44px row below the request header, even with a draft image. */
+    [data-chat-dock] [data-chat-requests][data-expanded] + [data-chat-composer-row] {
+      max-height: clamp(44px, 100cqh - 100px, 76px);
+    }
+  }
   @container (height >= 420px) {
     /* Keep a single question and its header readable. Long choices scroll. */
     [data-chat-row="question"] [data-request-text] {
@@ -225,9 +231,6 @@
   [data-chat-requests] [data-request-text] {
     max-height: clamp(1lh, 100cqh - var(--request-controls, 272px), 112px);
   }
-  [data-chat-row="question"] [data-request-text] {
-    min-height: 1lh;
-  }
   [data-chat-requests] [data-permission-actions] {
     flex-flow: row wrap;
     align-items: center;
@@ -255,7 +258,6 @@
     grid-template-columns: fit-content(40%) minmax(0, 1fr);
     align-items: center;
     gap: 4px;
-    min-height: 0;
   }
 }
 @container (height < 420px) and (width < 224px) {

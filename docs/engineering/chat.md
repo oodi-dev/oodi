@@ -575,6 +575,10 @@ question and its header before the choices take the rest. In a short pane
 at least 360px wide, one or two choices for a single question sit beside
 the write-in to leave more transcript visible.
 Multi-question forms scroll together above Answer and Skip.
+Keep at least one line of request text and one row of choices when shown.
+If even those and the write-in cannot fit together, the card itself
+scrolls. Contain scrolling at the card so a swipe over the choices can
+reach the write-in without moving the transcript.
 
 Short panes put the send controls beside Message and shrink attachments during
 a request to keep Remove in view.

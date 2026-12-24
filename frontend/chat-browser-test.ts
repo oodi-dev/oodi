@@ -2484,7 +2484,24 @@ try {
       assert.equal(text[0], text[1], `the question fits at ${width}×${height}`);
     });
   }
-  await phoneChat.getByRole('button', { name: 'Skip', exact: true }).tap();
+  // A draft image and the keyboard leave little room for the choices.
+  await pasteImages(input, ['draft.png']);
+  const removeDraft = phoneChat.getByRole('button', { name: 'Remove draft.png' });
+  await removeDraft.waitFor();
+  const lastChoice = phoneChat.getByRole('button', { name: 'Leave it alone for now' });
+  const skip = phoneChat.getByRole('button', { name: 'Skip', exact: true });
+  for (const [width, height] of [[320, 300], [360, 200]]) {
+    await atChatSize(phoneChat, width, height, async () => {
+      await settled(page);
+      for (const button of [lastChoice, skip]) {
+        await button.scrollIntoViewIfNeeded();
+        await checkTapTargets(button);
+      }
+    });
+  }
+  await removeDraft.tap();
+  await removeDraft.waitFor({ state: 'detached' });
+  await skip.tap();
   await waitState(page, pane_id, 'done');
   await input.fill('slow job');
   await page.keyboard.press('Enter');
@@ -2499,6 +2516,17 @@ try {
   await allow.waitFor();
   await checkChatLayout(phoneChat, ['Allow once', 'Always allow', 'Deny']);
   await checkTapTargets(phoneChat.locator('[data-chat-header] button:visible, [data-chat-requests] button:visible'));
+  await pasteImages(input, ['draft.png']);
+  await removeDraft.waitFor();
+  await atChatSize(phoneChat, 320, 344, async () => {
+    await settled(page);
+    assert(await prompt.evaluate((el) => el.clientHeight >= parseFloat(getComputedStyle(el).lineHeight)),
+      'the permission keeps a readable line above its actions');
+    await allow.scrollIntoViewIfNeeded();
+    await checkTapTargets(allow);
+  });
+  await removeDraft.tap();
+  await removeDraft.waitFor({ state: 'detached' });
   await allow.tap();
   const yes = phoneChat.getByRole('button', { name: 'Yes', exact: true });
   await yes.waitFor();
