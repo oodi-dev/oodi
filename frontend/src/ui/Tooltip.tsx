@@ -72,8 +72,8 @@ export function Tooltip({
             wasOpen.current = popup.open;
           },
           onClick: (event) => {
-            // Not Enter: the focus has opened it.
-            if (event.detail > 0) popup.change(!wasOpen.current);
+            // Keys have no `pointerdown` before them.
+            popup.change(event.detail > 0 ? !wasOpen.current : !popup.open);
           },
         })}
         {...(!empty && {

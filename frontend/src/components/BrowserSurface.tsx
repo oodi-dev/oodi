@@ -464,6 +464,7 @@ export function BrowserSurface({
       style={surfaceStyle({ rect, visible, focused, zoomed, theme })}
     >
       <div
+        data-browser-toolbar
         className="btm-mono flex shrink-0 items-center gap-1 p-1"
         // Using the toolbar selects the pane, like clicking the page.
         onPointerDownCapture={() => {

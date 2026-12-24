@@ -200,6 +200,13 @@ for (const { name: device, phone, options } of testDevices) {
         await tab('main.fake').focus();
         await page.keyboard.press('Delete');
         await capture('save', dialog);
+        // Hidden, it must not leave the page behind a modal dialog.
+        const view = (kind: 'hide' | 'show') => command(page, { type: 'editor_view', pane_id: pane, op: { kind } });
+        await view('hide');
+        await page.locator('dialog:modal').waitFor({ state: 'detached' });
+        await page.locator(`[data-pane-id="${pane}"] [data-pane-terminal]`).click({ trial: true });
+        await view('show');
+        await dialog.waitFor();
         await press(dialog.getByRole('button', { name: 'Cancel' }));
         await dialog.waitFor({ state: 'hidden' });
       });
@@ -249,6 +256,15 @@ for (const { name: device, phone, options } of testDevices) {
         await field.fill('needle');
         await bar.getByText(/^\d\/\d$/).waitFor();
         await capture('search', bar);
+        if (!before) {
+          // In a narrow pane the buttons go below the field.
+          await bar.evaluate((el) => (el.style.width = '14rem'));
+          const top = async (target: Locator) => (await target.boundingBox())!.y;
+          const older = bar.getByRole('button', { name: 'Older match' });
+          assert((await top(older)) > (await top(field)));
+          if (phone) assert.deepEqual(await touchMisses(bar.locator('button, input')), [], on('narrow search'));
+          await bar.evaluate((el) => (el.style.width = ''));
+        }
         await press(bar.getByRole('button', { name: 'Newer match' }));
         assert(await hasFocus(field));
         await field.press('Escape');
@@ -265,7 +281,7 @@ for (const { name: device, phone, options } of testDevices) {
         await page.getByLabel('Example', { exact: true }).waitFor();
         await poll(() => sent.some(({ type }) => type === 'ack'));
         await poll(() => hasFocus(page.getByLabel('Browser input')));
-        await capture('browser', address);
+        await capture('browser', page.locator('[data-browser-toolbar]'));
         await address.fill('oodi.dev');
         await address.press('Enter');
         await poll(() => sent.some(({ type, url }) => type === 'navigate' && url === 'https://oodi.dev'));

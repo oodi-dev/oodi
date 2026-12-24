@@ -78,7 +78,7 @@ export default function TabsGallery() {
           {file}
         </TabPanel>
       </Tabs>
-      <Heading level={3}>That close, with unsaved changes</Heading>
+      <Heading level={3}>That close, with unsaved changes, and a disabled one</Heading>
       <Tabs value={edited} onChange={setEdited}>
         <TabList label="Edited files">
           {open.map((name) => (
@@ -99,6 +99,9 @@ export default function TabsGallery() {
               {name}
             </Tab>
           ))}
+          <Tab value="moving.md" size="sm" disabled onClose={() => true}>
+            moving.md
+          </Tab>
         </TabList>
         <TabPanel value={edited} />
       </Tabs>

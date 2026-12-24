@@ -65,7 +65,7 @@ export function PaneSearch({ belowCorner, term, theme, onClose }: Props) {
       className={cn('absolute right-2 z-5 w-88 max-w-[calc(100%-(--spacing(4)))] p-1', belowCorner ? 'top-6' : 'top-2')}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === 'Escape') close();
+        if (e.key === 'Escape' && !isComposing(e.nativeEvent)) close();
       }}
     >
       <div className="@container flex flex-wrap items-center gap-1">
@@ -93,6 +93,7 @@ export function PaneSearch({ belowCorner, term, theme, onClose }: Props) {
           shortcut="enter"
           icon={<ChevronUp />}
           size="sm"
+          className="pointer-coarse:min-h-11"
           onMouseDown={keepFocus}
           onClick={() => step(-1)}
         />
@@ -101,10 +102,18 @@ export function PaneSearch({ belowCorner, term, theme, onClose }: Props) {
           shortcut="shift+enter"
           icon={<ChevronDown />}
           size="sm"
+          className="pointer-coarse:min-h-11"
           onMouseDown={keepFocus}
           onClick={() => step(1)}
         />
-        <IconButton label="Close search" shortcut="esc" icon={<X />} size="sm" onClick={close} />
+        <IconButton
+          label="Close search"
+          shortcut="esc"
+          icon={<X />}
+          size="sm"
+          className="pointer-coarse:min-h-11"
+          onClick={close}
+        />
       </div>
     </Card>
   );

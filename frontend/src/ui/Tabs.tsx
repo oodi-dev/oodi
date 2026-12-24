@@ -129,7 +129,7 @@ export interface TabProps extends Omit<ComponentProps<'button'>, 'value'>, Varia
   icon?: ReactNode;
   /** After the label: a state, or a count. No controls. */
   end?: ReactNode;
-  /** Ignores presses. Arrows skip it. */
+  /** Ignores presses and can't be closed. Arrows skip it. */
   disabled?: boolean;
   /** Adds a ×. The middle button and Delete do the same. False if the tab stays, such as to ask first. */
   onClose?: () => boolean;
@@ -199,29 +199,34 @@ export function Tab({
   const tabs = useTabs();
   const id = idOf(tabs, 'tab', value);
   const selected = tabs.value === value;
-  const closing = onClose && {
-    'aria-keyshortcuts': 'Delete',
-    'aria-description': 'Delete closes it',
-    onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
-      onKeyDown?.(event);
-      if (event.key !== 'Delete' || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
-      event.preventDefault();
-      const { currentTarget } = event;
-      const all = [...currentTarget.closest('[role="tablist"]')!.querySelectorAll<HTMLElement>('[role="tab"]')];
-      const at = all.indexOf(currentTarget);
-      // The focus stays in the row once this one goes.
-      if (onClose()) (all[at + 1] ?? all[at - 1])?.focus();
-    },
-    onMouseDown: (event: MouseEvent<HTMLButtonElement>) => {
-      onMouseDown?.(event);
-      // Else it scrolls.
-      if (event.button === 1) event.preventDefault();
-    },
-    onAuxClick: (event: MouseEvent<HTMLButtonElement>) => {
-      onAuxClick?.(event);
-      if (event.button === 1) onClose();
-    },
-  };
+  const closing = onClose &&
+    !disabled && {
+      'aria-keyshortcuts': 'Delete',
+      'aria-description': 'Delete closes it',
+      onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
+        onKeyDown?.(event);
+        if (event.key !== 'Delete' || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        const { currentTarget } = event;
+        const all = [
+          ...currentTarget
+            .closest('[role="tablist"]')!
+            .querySelectorAll<HTMLElement>('[role="tab"]:not([aria-disabled])'),
+        ];
+        const at = all.indexOf(currentTarget);
+        // The focus stays in the row once this one goes.
+        if (onClose()) (all[at + 1] ?? all[at - 1])?.focus();
+      },
+      onMouseDown: (event: MouseEvent<HTMLButtonElement>) => {
+        onMouseDown?.(event);
+        // Else it scrolls.
+        if (event.button === 1) event.preventDefault();
+      },
+      onAuxClick: (event: MouseEvent<HTMLButtonElement>) => {
+        onAuxClick?.(event);
+        if (event.button === 1) onClose();
+      },
+    };
   return (
     <button
       type="button"
@@ -232,19 +237,19 @@ export function Tab({
       // The others' panels may not be in the page.
       aria-controls={selected ? idOf(tabs, 'panel', value) : undefined}
       tabIndex={tabs.stop === id ? 0 : -1}
-      className={cn(tab({ size }), onClose && 'group/tab', className)}
+      className={cn(tab({ size }), closing && 'group/tab', className)}
       onClick={(event: MouseEvent<HTMLButtonElement>) => {
         if (disabled) return;
         onClick?.(event);
         if (!event.defaultPrevented && !selected) tabs.onChange(value);
       }}
-      {...(closing ?? { onKeyDown, onMouseDown, onAuxClick })}
+      {...(closing || { onKeyDown, onMouseDown, onAuxClick })}
       {...props}
     >
       {icon}
       {children}
       {end}
-      {onClose && (
+      {onClose && !disabled && (
         <Close
           name={typeof children === 'string' ? children : 'the tab'}
           {...{ unsaved, selected }}
