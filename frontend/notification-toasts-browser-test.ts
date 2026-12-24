@@ -12,7 +12,7 @@ const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application
 const browser = await launchBrowser();
 try {
   const errors: string[] = [];
-  const open = async (phone = false, clock = false) => {
+  const open = async (phone = false, pauseClock = false) => {
     const context = await browser.newContext(
       phone
         ? { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true }
@@ -30,7 +30,7 @@ try {
       };
     });
     const page = await context.newPage();
-    if (clock) await page.clock.install();
+    if (pauseClock) await page.clock.install();
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(url);
     await page.getByLabel('Access token').fill(token);
@@ -41,6 +41,8 @@ try {
       const { useStore } = await import('/src/state/store.tsx' as string);
       return useStore.getState().terminals.size > 0;
     });
+    // After startup only fastForward should count toward toast timers.
+    if (pauseClock) await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 60_000));
     return page;
   };
   const active = await open();
@@ -535,12 +537,10 @@ try {
       }, message);
     await update('Original');
     await toasts(page).getByText('Original').waitFor();
-    await settled(page);
     assert.deepEqual(await toasts(page).allTextContents(), ['Original', 'Neighbor']);
     await page.clock.fastForward(3000);
     await update('Replacement');
     await toasts(page).getByText('Replacement').waitFor();
-    await settled(page);
     await page.clock.fastForward(2500);
     await toasts(page).getByText('Neighbor').waitFor({ state: 'detached', timeout: 2000 });
     assert.deepEqual(await toasts(page).allTextContents(), ['Replacement']);
@@ -557,8 +557,6 @@ try {
         const { useStore } = await import('/src/state/store.tsx' as string);
         useStore.getState().setSettingsOpen(open);
       }, open);
-    // Only fastForward should count toward the five seconds, even if Settings loads slowly.
-    await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 60_000));
     await show(page, 'Stays');
     await page.evaluate(async () => {
       const { showNotification } = await import('/src/lib/notifications.ts' as string);
