@@ -332,7 +332,7 @@ try {
     assert((await bob.request.delete(status)).ok());
     await live.waitFor({ state: 'detached' });
     await ada.goto(`${url}/needs-you`);
-    await ada.getByText('Nothing needs you').waitFor();
+    await ada.getByRole('heading', { name: 'Nothing needs you', exact: true }).waitFor();
     await ada.goto(`${url}/s/0`);
   });
 

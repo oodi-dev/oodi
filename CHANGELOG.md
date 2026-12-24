@@ -44,6 +44,8 @@ actions, saved state, and API types can change in any release.
   ([T442](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A442-chat-scroller)).
 - An empty chat says **Send a message to start** once its agent runs
   ([T442](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A442-chat-scroller)).
+- Tasks, Needs you, and Workspaces no longer flash or announce an empty list
+  while loading ([#656](https://github.com/oodi-dev/oodi/pull/656)).
 - A chat agent can report a follow-up step immediately without getting stuck
   waiting for approval of its own report
   ([T449](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A449-browser-races)).

@@ -701,7 +701,7 @@ try {
   await rowsAre(0);
   await focusIsDialog();
   assert.match((await sessionMenu.textContent())!, /agentless\s*\(no agents\)/);
-  await page.getByText('No agents in this session', { exact: false }).first().waitFor();
+  await page.getByRole('heading', { name: 'No agents in this session', exact: true }).waitFor();
   // The footer offers only the keys that still do something.
   assert.equal(await page.getByText('go to pane', { exact: true }).count(), 0);
   assert.equal(await page.getByText('next session', { exact: true }).count(), 1);
@@ -1482,7 +1482,7 @@ try {
   const blockedRow = page.locator(`[data-blocked-agent="${blocked}"]`);
   await page.getByText('Blocked agents outside tasks').waitFor();
   await blockedRow.filter({ hasText: 'agent-mixed-3:' }).waitFor();
-  assert.equal(await page.getByText('Nothing needs you').count(), 0);
+  assert.equal(await page.getByRole('heading', { name: 'Nothing needs you', exact: true }).count(), 0);
   // The request is in the terminal, even when an editor covers its pane.
   await command(page, { type: 'editor_view', pane_id: blocked, op: { kind: 'show' } });
   await waitForAsync(page, async (id) => {
