@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
@@ -67,7 +67,13 @@ try {
       outcome: { type: 'pull_request', merge: 'manual' },
       interface: 'tui',
     });
-    await poll(async () => (await api<Task>(`tasks/${id}`)).phase === 'running' || undefined, { timeout: 30_000 });
+    // Running precedes the shell spawn. Moving its cwd then can fail the launch.
+    await poll(
+      async () =>
+        (await api<Task>(`tasks/${id}`)).phase === 'running' &&
+        readdirSync(agents).some((file) => /^claude-\d+\.args$/.test(file)),
+      { timeout: 30_000, message: 'the task never launched its implementer' },
+    );
     const listed = git('worktree', 'list', '--porcelain').match(/^worktree .*$/gm)!;
     return { task: id, worktree: listed.at(-1)!.slice('worktree '.length) };
   });

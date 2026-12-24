@@ -857,13 +857,16 @@ export async function checkPopups(type: BrowserType) {
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     page.on('pageerror', (error) => errors.push(error.message));
-    page.on(
-      'console',
-      (message) =>
-        message.type() === 'error' &&
-        !message.text().startsWith('Failed to load resource') &&
-        errors.push(message.text()),
-    );
+    page.on('console', (message) => {
+      if (message.type() !== 'error' || message.text().startsWith('Failed to load resource')) return;
+      // Linux WebKit reports the Android viewport directive as a parser error.
+      if (
+        isWebKit(page) &&
+        message.args().length === 0 &&
+        message.text() === 'Viewport argument key "interactive-widget" not recognized and ignored.'
+      ) return;
+      errors.push(message.text());
+    });
     await signIn(page, url);
     await page.evaluate(() => import('/test-fixtures/ui-popups.tsx' as string));
     await page.locator('#popups-fixture').getByRole('button').first().waitFor();

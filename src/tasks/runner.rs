@@ -2008,7 +2008,7 @@ async fn launch(state: &AppState, task: &Placed, index: usize) -> Result<(), Str
                     crate::epics::context::follow_up(state, task, step, quoted.as_ref()).await?;
                 // The previous turn can still be shown after the prompt is queued.
                 let previous = current_turn(&*state.read().await, task.interface, pane);
-                let sent = crate::automation::send_prompt_unless(
+                let sent = crate::automation::send_prompt_then(
                     state,
                     pane,
                     &prompts::follow_up(task, step, &epic),
@@ -2026,42 +2026,39 @@ async fn launch(state: &AppState, task: &Placed, index: usize) -> Result<(), Str
                         // Such as a reminder that wasn't submitted.
                         crate::automation::refuse_draft(mgr, pane)
                     },
-                )
-                .await;
-                let mgr = state.read().await;
-                if mgr.shutting_down {
-                    return Ok(());
-                }
-                match sent {
-                    Ok(_) => {
+                    |mgr| {
+                        if mgr.shutting_down {
+                            return;
+                        }
                         let launch = LaunchInfo {
                             previous,
                             ..Default::default()
                         };
-                        mark_launched(&mgr, task.id, index, pane, launch, started, quoted);
+                        mark_launched(mgr, task.id, index, pane, launch, started, quoted);
                         if let Some(chat) = mgr.chats.info(pane) {
                             mgr.tasks.record_chat(pane, &chat);
                         }
-                        return Ok(());
-                    }
-                    // Not a second implementer beside it: they'd edit the same files.
-                    Err(e) if e.to_string().contains("pasted but not submitted") => {
-                        return Err(format!(
-                            "The {role}'s prompt: {e}. Clear its input with Ctrl+U and retry, \
-or press Enter there and mark the step done once it is."
-                        ));
-                    }
-                    Err(e) => {
-                        let message = format!(
-                            "Can't prompt the {role} yet: {e}. oodi tries again; close its \
-pane to start a new {role}."
-                        );
-                        let need = (AttentionReason::Blocked, Some(message), Some(pane));
-                        drop(mgr);
-                        attend(state, task, Some(need)).await;
-                        return Ok(());
-                    }
+                    },
+                )
+                .await;
+                let Err(error) = sent else { return Ok(()) };
+                if state.read().await.shutting_down {
+                    return Ok(());
                 }
+                // Never start a second implementer beside one with a pending prompt.
+                if error.to_string().contains("pasted but not submitted") {
+                    return Err(format!(
+                        "The {role}'s prompt: {error}. Clear its input with Ctrl+U and retry, \
+or press Enter there and mark the step done once it is."
+                    ));
+                }
+                let message = format!(
+                    "Can't prompt the {role} yet: {error}. oodi tries again; close its \
+pane to start a new {role}."
+                );
+                let need = (AttentionReason::Blocked, Some(message), Some(pane));
+                attend(state, task, Some(need)).await;
+                return Ok(());
             }
         }
     }
@@ -3904,6 +3901,20 @@ mod tests {
             .await
             .unwrap();
         assert!(state.read().await.find_pane(pane).unwrap().unread.is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn chat_submission_holds_off_the_host_until_recorded() {
+        let (_, state, _, pane, mut commands, _) = stalled_chat().await;
+        crate::automation::send_prompt_then(&state, pane, "Review it", &|_| None, |_| {
+            // The command is queued, but tell_step cannot read the old step.
+            assert!(commands.try_recv().is_ok());
+            assert!(state.try_read().is_err());
+        })
+        .await
+        .unwrap();
+        assert!(commands.is_empty());
     }
 
     #[cfg(unix)]
