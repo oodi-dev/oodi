@@ -12,10 +12,10 @@ use uuid::Uuid;
 
 use super::control::TaskCaller;
 use super::{
-    git, now, now_millis, prompts, task_ref, AgentCli, Attention, AttentionReason, ChecksRound,
-    ChecksState, ChecksStatus, Interface, LimitWait, ModelWindow, NotifiedTurn, Outcome, Phase,
-    Placed, PrStatus, Pushed, Questions, Readiness, ReportKind, Step, StepKind, Task, TaskId,
-    TaskPr,
+    git, now, now_millis, prompts, task_ref, AcceptMode, AgentCli, Attention, AttentionReason,
+    ChecksRound, ChecksState, ChecksStatus, Interface, LimitWait, ModelWindow, NotifiedTurn,
+    Outcome, Phase, Placed, PrStatus, Pushed, Questions, Readiness, ReportKind, Step, StepKind,
+    Task, TaskId, TaskPr,
 };
 use crate::saved_state::Unsaved;
 use crate::session::manager::SessionManager;
@@ -207,7 +207,7 @@ the task."
     }
     let branch = task.branch().unwrap_or("BRANCH");
     let merge = match task.phase {
-        Phase::Ready if task.outcome != Outcome::Report => ", merge the pull request yourself",
+        Phase::Ready if !task.outcome.is_report() => ", merge the pull request yourself",
         _ => "",
     };
     let message = format!(
@@ -598,6 +598,15 @@ impl Poll {
     }
 }
 
+/// What a step whose agent can't start needs of the user.
+fn cant_start(
+    failure: &crate::chat::transcript::StartFailure,
+    pane: Uuid,
+) -> (AttentionReason, Option<String>, Option<Uuid>) {
+    let message = format!("The agent couldn't start. {}", failure.message);
+    (AttentionReason::AgentError, Some(message), Some(pane))
+}
+
 fn watching(task: &Task) -> bool {
     task.current_step()
         .is_some_and(|step| step.launched && step.report.is_none())
@@ -811,7 +820,16 @@ resolved, or choose Clean up to discard the worktree's changes and stop programs
                 watch.since = Instant::now();
                 watch.settled_since = None;
             }
-            attend(state, task, None).await;
+            // An agent that can't start may need the user before the limit
+            // resets. Kept while it's tried again, until it starts.
+            let need = {
+                let mgr = state.read().await;
+                task.step_pane(step).and_then(|pane| {
+                    let failure = mgr.chats.state(pane)?.start_failure?;
+                    Some(cant_start(&failure, pane))
+                })
+            };
+            attend(state, task, need).await;
             return Ok(());
         }
         // Unless the user marked it done meanwhile.
@@ -942,9 +960,10 @@ its input with Ctrl+U in the pane, or submit it."
     /// Whether the step's agent waits for the user, and why.
     async fn observe(&mut self, state: &AppState, task: &Task, index: usize) -> Need {
         let pane = task.steps[index].pane_id?;
-        let (exists, status, failure) = {
+        let (exists, status, failure, unstarted) = {
             let mgr = state.read().await;
             let chat = task.interface == Interface::Chat;
+            let unstarted = mgr.chats.start_failure(pane).filter(|_| chat);
             let status = mgr
                 .agent_status(pane)
                 .filter(|status| !chat || status.source.as_deref() == Some("chat"));
@@ -958,7 +977,7 @@ its input with Ctrl+U in the pane, or submit it."
                 }
                 None
             });
-            (mgr.find_pane(pane).is_some(), status, failure)
+            (mgr.find_pane(pane).is_some(), status, failure, unstarted)
         };
         let watch = self
             .watches
@@ -970,6 +989,9 @@ its input with Ctrl+U in the pane, or submit it."
                 Some("The step's pane was closed. Restart the step to start a new agent.".into()),
                 None,
             ));
+        }
+        if let Some(failure) = unstarted.filter(|_| !task.steps[index].dismissed) {
+            return Some(cant_start(&failure, pane));
         }
         let Some(status) = status else {
             if let Some(failure) = failure.filter(|_| !task.steps[index].dismissed) {
@@ -1063,7 +1085,10 @@ its input with Ctrl+U in the pane, or submit it."
     }
 
     async fn ready(&mut self, state: &AppState, task: &Placed) -> Result<(), String> {
-        if task.outcome == Outcome::Report {
+        if task.outcome.is_report() {
+            if task.outcome == Outcome::AUTO_REPORT {
+                return accept_automatically(state, task).await;
+            }
             announce(state, task.id, Announcing::Report).await;
             return Ok(());
         }
@@ -1869,7 +1894,9 @@ async fn attend(state: &AppState, seen: &Task, need: Need) {
 /// request head) or that its pull request merged.
 async fn announce(state: &AppState, id: TaskId, what: Announcing) {
     let due = |task: &Task| match (what, task.phase) {
-        (Announcing::Report, Phase::Ready) if task.report_text().is_some() => {
+        (Announcing::Report, Phase::Ready)
+            if task.outcome != Outcome::AUTO_REPORT && task.report_text().is_some() =>
+        {
             let key = format!("report-{}", task.steps.len());
             (!task.ready_notified.contains(&key)).then_some(Some(key))
         }
@@ -1894,9 +1921,12 @@ async fn announce(state: &AppState, id: TaskId, what: Announcing) {
         }
         Some(task.title.clone())
     });
-    let Some(title) = announced.flatten() else {
-        return;
-    };
+    if let Some(title) = announced.flatten() {
+        notify(&mgr, id, &title, what);
+    }
+}
+
+fn notify(mgr: &SessionManager, id: TaskId, title: &str, what: Announcing) {
     let (level, title) = match what {
         Announcing::Report => (
             NotificationLevel::Attention,
@@ -1905,6 +1935,10 @@ async fn announce(state: &AppState, id: TaskId, what: Announcing) {
         Announcing::Ready => (
             NotificationLevel::Attention,
             format!("Task {} is ready to merge: {title}", task_ref(id)),
+        ),
+        Announcing::Accepted => (
+            NotificationLevel::Success,
+            format!("Task {} report was accepted: {title}", task_ref(id)),
         ),
         Announcing::Merged => (
             NotificationLevel::Success,
@@ -1925,7 +1959,10 @@ async fn announce(state: &AppState, id: TaskId, what: Announcing) {
 
 #[derive(Clone, Copy)]
 enum Announcing {
+    /// Ready for the user to accept.
     Report,
+    /// oodi accepted the report, which happens once.
+    Accepted,
     /// Ready for the user to merge, at a head not announced before.
     Ready,
     Merged,
@@ -1997,7 +2034,7 @@ async fn launch(state: &AppState, task: &Placed, index: usize) -> Result<(), Str
             let alive = alive && !replaced;
             let role = if step.kind.by_planner() {
                 "planner"
-            } else if task.outcome == Outcome::Report {
+            } else if task.outcome.is_report() {
                 "researcher"
             } else {
                 "implementer"
@@ -2235,7 +2272,7 @@ fn attention_title(task: &Task) -> String {
     let Some(step) = task
         .steps
         .last()
-        .filter(|_| task.outcome == Outcome::Report && task.phase == Phase::Running)
+        .filter(|_| task.outcome.is_report() && task.phase == Phase::Running)
     else {
         return task.title.clone();
     };
@@ -2371,7 +2408,7 @@ async fn finish(state: &AppState, task: &Placed, index: usize) -> Result<(), Str
     if step.kind.plans() {
         return finish_plan(state, task, index).await;
     }
-    if task.outcome == Outcome::Report {
+    if task.outcome.is_report() {
         return advance_step(state, task, index, next_step(task, step), None, None).await;
     }
     let (worktree, branch) = on_branch(state, task).await?;
@@ -2693,7 +2730,8 @@ pub async fn clean_up(
     force: bool,
     running: Running<'_>,
 ) -> Result<(), WorkspaceError> {
-    cleanup(state, task, keep_branch, force, false, running).await
+    let cleaned = cleanup(state, task, keep_branch, force, None, running).await;
+    cleaned.map_err(Into::into)
 }
 
 pub(super) async fn accept(
@@ -2702,6 +2740,86 @@ pub(super) async fn accept(
     force: bool,
     caller: TaskCaller,
 ) -> Result<(), WorkspaceError> {
+    accept_as(state, task, force, caller, AcceptMode::Manual)
+        .await
+        .map_err(Into::into)
+}
+
+/// Accepts a report the task's user lets oodi accept, unless one of its
+/// agents has a pending request. Never forces: a refusal is an error, which
+/// holds the task until the user acts.
+async fn accept_automatically(state: &AppState, task: &Placed) -> Result<(), String> {
+    {
+        let mgr = state.read().await;
+        // Its save failure is shown; accepted once saving works again.
+        if !task.accepts_itself() || awaits_answer(&mgr, task) || mgr.check_saving().is_err() {
+            return Ok(());
+        }
+    }
+    match accept_as(state, task, false, TaskCaller::default(), AcceptMode::Auto).await {
+        Ok(()) => {
+            let mgr = state.read().await;
+            notify(&mgr, task.id, &task.title, Announcing::Accepted);
+            // Its epic and dependents hear of it.
+            mgr.tasks.wake();
+            Ok(())
+        }
+        Err(NotCleaned::Later(why)) => {
+            tracing::debug!("task {}: not accepted yet: {why}", task_ref(task.id));
+            Ok(())
+        }
+        Err(NotCleaned::Refused(refusal)) => Err(refusal.into_message()),
+    }
+}
+
+/// Whether an agent of the task has a request the user hasn't answered.
+fn awaits_answer(mgr: &SessionManager, task: &Task) -> bool {
+    task.agent_panes()
+        .into_iter()
+        .any(|pane| mgr.agent_awaits_answer(pane))
+}
+
+/// Why a workspace wasn't cleaned up.
+enum NotCleaned {
+    /// It's busy, or the task moved on: nothing for the user to resolve.
+    Later(String),
+    Refused(WorkspaceError),
+}
+
+impl From<WorkspaceError> for NotCleaned {
+    fn from(error: WorkspaceError) -> Self {
+        Self::Refused(error)
+    }
+}
+
+impl From<String> for NotCleaned {
+    fn from(error: String) -> Self {
+        Self::Refused(error.into())
+    }
+}
+
+impl From<&str> for NotCleaned {
+    fn from(error: &str) -> Self {
+        Self::Refused(error.into())
+    }
+}
+
+impl From<NotCleaned> for WorkspaceError {
+    fn from(error: NotCleaned) -> Self {
+        match error {
+            NotCleaned::Later(why) => why.into(),
+            NotCleaned::Refused(refusal) => refusal,
+        }
+    }
+}
+
+async fn accept_as(
+    state: &AppState,
+    task: &Placed,
+    force: bool,
+    caller: TaskCaller,
+    mode: AcceptMode,
+) -> Result<(), NotCleaned> {
     if task.readiness() != Some(Readiness::Report) || task.workspace.is_none() {
         return Err("Only a ready report task can be accepted".into());
     }
@@ -2712,7 +2830,7 @@ pub(super) async fn accept(
         true => Running::Stop,
         false => Running::Refuse(caller),
     };
-    cleanup(state, task, false, force, true, running).await
+    cleanup(state, task, false, force, Some(mode), running).await
 }
 
 async fn cleanup(
@@ -2720,9 +2838,10 @@ async fn cleanup(
     task: &Placed,
     keep_branch: bool,
     force: bool,
-    accept_report: bool,
+    accept: Option<AcceptMode>,
     running: Running<'_>,
-) -> Result<(), WorkspaceError> {
+) -> Result<(), NotCleaned> {
+    let accept_report = accept.is_some();
     let caller = match running {
         Running::Refuse(caller) => caller,
         _ => TaskCaller::default(),
@@ -2734,21 +2853,27 @@ async fn cleanup(
         Some(ws) => {
             let claim = workspaces
                 .claim(ws.id)
-                .ok_or_else(|| format!("W{} is busy", ws.id))?;
+                .ok_or_else(|| NotCleaned::Later(format!("W{} is busy", ws.id)))?;
             let owner = workspaces.get(ws.id).and_then(|w| w.owner);
             if owner != Some(workspaces::Owner::Task(task.id)) {
-                return Err(format!("W{} no longer belongs to the task", ws.id).into());
+                return Err(NotCleaned::Later(format!(
+                    "W{} no longer belongs to the task",
+                    ws.id
+                )));
             }
             Some(claim)
         }
         None => None,
     };
-    if task.outcome == Outcome::Report && task.phase == Phase::Ready {
+    if task.outcome.is_report() && task.phase == Phase::Ready {
         let current = state.read().await.tasks.get(task.id);
+        // Its settings can't change once it's claimed.
         if !current.is_some_and(|t| {
-            t.readiness() == Some(Readiness::Report) && t.steps.len() == task.steps.len()
+            t.readiness() == Some(Readiness::Report)
+                && t.steps.len() == task.steps.len()
+                && (accept != Some(AcceptMode::Auto) || t.accepts_itself())
         }) {
-            return Err("The report task moved on".into());
+            return Err(NotCleaned::Later("The report task moved on".into()));
         }
     }
     if accept_report {
@@ -2766,7 +2891,7 @@ async fn cleanup(
                         error: error.to_string(),
                     });
                 }
-                return Err(refusal);
+                return Err(refusal.into());
             }
         }
         if !force {
@@ -2776,6 +2901,10 @@ async fn cleanup(
     check_confirmed(&*state.read().await, task, running)?;
     let stopping = {
         let mgr = state.read().await;
+        // Asked during the checks.
+        if accept == Some(AcceptMode::Auto) && awaits_answer(&mgr, task) {
+            return Err(NotCleaned::Later("An agent has a pending request".into()));
+        }
         task.agent_panes()
             .into_iter()
             .filter(|pane| super::stop_chat(&mgr, *pane))
@@ -2921,7 +3050,7 @@ mod tests {
         ] {
             task.steps
                 .push(Step::new(kind, Some(1), task.implementer.clone()));
-            task.outcome = Outcome::Report;
+            task.outcome = Outcome::REPORT;
             assert_eq!(attention_title(&task), format!("t · {label}"));
             task.outcome = Outcome::default();
             assert_eq!(attention_title(&task), "t");
@@ -4324,6 +4453,63 @@ mod tests {
         assert!(get(&state, task.id).await.attention.is_none());
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_chat_whose_agent_cant_start_asks_for_attention_with_the_reason() {
+        use crate::chat::event::{ChatEvent, SeqEvent};
+        let (mut runner, state, task, pane, _rx, conn) = stalled_chat().await;
+        let failed = SeqEvent {
+            seq: 1,
+            at: now_millis(),
+            event: ChatEvent::StartFailed {
+                message: "Claude Code 2.1.200 is too old.".into(),
+                unsent: Some("Fix it".into()),
+                model: None,
+                effort: None,
+            },
+        };
+        show_chat(&state, pane, conn, vec![failed]).await;
+        let says_why = async |runner: &mut Runner| {
+            runner
+                .step(&state, &get(&state, task.id).await)
+                .await
+                .unwrap();
+            let attention = get(&state, task.id).await.task.attention.unwrap();
+            assert_eq!(attention.reason, AttentionReason::AgentError);
+            assert_eq!(attention.pane_id, Some(pane));
+            assert_eq!(
+                attention.message.as_deref(),
+                Some("The agent couldn't start. Claude Code 2.1.200 is too old.")
+            );
+        };
+        // At once, and the same after its host is gone.
+        says_why(&mut runner).await;
+        {
+            let mut mgr = state.write().await;
+            assert!(mgr.chats.detach(pane, conn));
+            mgr.end_host(pane);
+        }
+        says_why(&mut runner).await;
+        says_why(&mut Runner::default()).await;
+
+        // Tried again, its agent runs the step.
+        let conn = {
+            let mgr = state.read().await;
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let chat = mgr.chats.info(pane).unwrap();
+            mgr.chats.attach(pane, chat, true, tx).1
+        };
+        let started = SeqEvent {
+            seq: 2,
+            at: now_millis(),
+            event: ChatEvent::TurnStarted,
+        };
+        show_chat(&state, pane, conn, vec![started]).await;
+        let task = get(&state, task.id).await;
+        runner.step(&state, &task).await.unwrap();
+        assert!(get(&state, task.id).await.attention.is_none());
+    }
+
     /// Feeds the chat in `pane` a turn that hit a usage limit resetting at
     /// `resets_at`, after `seq - 1` events, and shows its status as the
     /// chat's host would.
@@ -4813,6 +4999,51 @@ mod tests {
         assert!(seen.limit_wait.is_none() && seen.attention.is_none());
         assert_eq!(seen.steps[0].waits.len(), 1);
         assert_eq!(open_limit_waits(&seen.steps[0].waits), 0);
+
+        // An agent too old to resume needs the user, though the pause stays.
+        let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;
+        hit_the_limit(&state, pane, conn, 1, resets_at).await;
+        let failed = crate::chat::event::SeqEvent {
+            seq: 3,
+            at: 0,
+            event: crate::chat::event::ChatEvent::StartFailed {
+                message: "Too old.".into(),
+                unsent: None,
+                model: None,
+                effort: None,
+            },
+        };
+        show_chat(&state, pane, conn, vec![failed]).await;
+        state.read().await.chats.detach(pane, conn);
+        runner.step(&state, &task).await.unwrap();
+        let seen = get(&state, task.id).await;
+        let asks = |task: &Placed| {
+            let attention = task.attention.as_ref().unwrap();
+            assert_eq!(attention.reason, AttentionReason::AgentError);
+            let message = attention.message.as_deref();
+            assert_eq!(message, Some("The agent couldn't start. Too old."));
+            assert!(task.limit_wait.is_some());
+        };
+        asks(&seen);
+        // Still, while it's tried again, until it starts.
+        let conn = {
+            let mgr = state.read().await;
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let chat = mgr.chats.info(pane).unwrap();
+            mgr.chats.attach(pane, chat, true, tx).1
+        };
+        runner.step(&state, &seen).await.unwrap();
+        asks(&get(&state, task.id).await);
+        let started = crate::chat::event::SeqEvent {
+            seq: 4,
+            at: 0,
+            event: crate::chat::event::ChatEvent::TurnStarted,
+        };
+        show_chat(&state, pane, conn, vec![started]).await;
+        let seen = get(&state, task.id).await;
+        runner.step(&state, &seen).await.unwrap();
+        let seen = get(&state, task.id).await;
+        assert!(seen.limit_wait.is_none() && seen.attention.is_none());
 
         // With resuming off, the limit is the agent error it was.
         let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;
@@ -6150,11 +6381,327 @@ mod tests {
         assert!(task.attention.is_some());
     }
 
+    /// Every task notification sent since the last call.
+    fn notified(events: &mut broadcast::Receiver<String>) -> Vec<String> {
+        std::iter::from_fn(|| events.try_recv().ok())
+            .filter_map(|event| serde_json::from_str::<serde_json::Value>(&event).ok())
+            .filter(|event| event["type"] == "notification")
+            .map(|event| {
+                assert!(event["task_id"].is_u64(), "{event}");
+                event["title"].as_str().unwrap().to_owned()
+            })
+            .collect()
+    }
+
+    /// `repository` with a report task oodi accepts, ready but for `finish`.
+    async fn accepting() -> (
+        crate::epics::Scratch,
+        AppState,
+        TaskId,
+        broadcast::Receiver<String>,
+    ) {
+        let (parent, state, id) = repository().await;
+        let events = {
+            let mgr = state.read().await;
+            mgr.tasks.update(id, |t| {
+                t.outcome = Outcome::AUTO_REPORT;
+                t.stages.clear();
+            });
+            mgr.events().subscribe()
+        };
+        (parent, state, id, events)
+    }
+
+    const ACCEPTED: &str = "Task T1 report was accepted: Fix it";
+
+    #[tokio::test]
+    async fn reports_are_accepted_once_every_step_is_done() {
+        for reviewed in [false, true] {
+            let (parent, state, id, mut events) = accepting().await;
+            let dependent = {
+                let mgr = state.read().await;
+                let dependent = create(&mgr, super::super::tests::spec()).unwrap();
+                mgr.tasks.update(dependent, |t| {
+                    t.phase = Phase::Blocked;
+                    t.dependencies = vec![crate::tasks::Dependency {
+                        task: id,
+                        on_cancel: crate::tasks::OnCancel::Cancel,
+                    }];
+                });
+                dependent
+            };
+            if reviewed {
+                state.read().await.tasks.update(id, |t| {
+                    t.stages = vec![ReviewStage {
+                        reviewer: Some(t.implementer.clone()),
+                        fixer: Fixer::Reviewer,
+                    }];
+                });
+                finish(&state, &get(&state, id).await, 0).await.unwrap();
+                let reviewing = get(&state, id).await;
+                assert_eq!(reviewing.phase, Phase::Running);
+                assert!(!reviewing.accepts_itself());
+                state.read().await.tasks.update(id, |t| {
+                    t.steps[1] = reported(t.steps[1].clone(), ReportKind::Done);
+                });
+            }
+            let last = usize::from(reviewed);
+            finish(&state, &get(&state, id).await, last).await.unwrap();
+            let ready = get(&state, id).await;
+            assert_eq!(ready.phase, Phase::Ready);
+            // Nothing for someone waiting on it to do yet.
+            assert_eq!(control::TaskState::of(&ready), control::TaskState::Running);
+            let mut runner = Runner::default();
+            runner.pass(&state).await;
+            let task = get(&state, id).await;
+            assert!(task.accepted && task.cleaned_up());
+            assert_eq!(task.phase, Phase::Done);
+            assert_eq!(task.report_text(), Some("s"));
+            assert!(!parent.join("worktree").exists());
+            assert_eq!(notified(&mut events), [ACCEPTED]);
+            state.read().await.tasks.settle_dependencies();
+            assert_eq!(get(&state, dependent).await.phase, Phase::Setup);
+            state
+                .read()
+                .await
+                .tasks
+                .update(dependent, |t| t.phase = Phase::Draft);
+            runner.pass(&state).await;
+            assert!(notified(&mut events).is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn automatic_acceptance_waits_for_requests_and_busy_workspaces() {
+        let (_parent, state, id, mut events) = accepting().await;
+        let pane = {
+            let mut mgr = state.write().await;
+            let shell = get_sync(&mgr, id).shell_pane().unwrap();
+            mgr.split_pane_with(shell, "right", None, false, Default::default())
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        state
+            .read()
+            .await
+            .tasks
+            .update(id, |t| t.implementer_pane = Some(pane));
+        finish(&state, &get(&state, id).await, 0).await.unwrap();
+        let mut runner = Runner::default();
+        let waits = async |runner: &mut Runner| {
+            runner.pass(&state).await;
+            let task = get(&state, id).await;
+            assert_eq!(task.phase, Phase::Ready);
+            assert!(task.attention.is_none());
+            assert!(state.read().await.find_pane(pane).is_some());
+        };
+        set_state(&state, pane, AgentState::Blocked).await;
+        waits(&mut runner).await;
+        set_state(&state, pane, AgentState::Idle).await;
+        {
+            let mgr = state.read().await;
+            let _claim = mgr
+                .workspaces
+                .claim(get_sync(&mgr, id).workspace.unwrap().id);
+            drop(mgr);
+            waits(&mut runner).await;
+            let manual = TaskAction::SetAccept {
+                accept: AcceptMode::Manual,
+            };
+            assert!(act(&state, id, manual).await.unwrap_err().contains("busy"));
+        }
+        assert!(notified(&mut events).is_empty());
+        runner.pass(&state).await;
+        assert!(get(&state, id).await.accepted);
+        assert_eq!(notified(&mut events), [ACCEPTED]);
+    }
+
+    /// What keeps `worktree`, as `keep` says, or nothing anymore.
+    async fn keep_worktree(parent: &Path, what: &str, keep: bool) {
+        let (repo, worktree) = (parent.join("repo"), parent.join("worktree"));
+        let path = worktree.to_str().unwrap();
+        match (what, keep) {
+            ("uncommitted", true) => std::fs::write(worktree.join("notes"), "x").unwrap(),
+            ("uncommitted", false) => std::fs::remove_file(worktree.join("notes")).unwrap(),
+            ("1 commit", _) => {
+                let args = match keep {
+                    true => &["commit", "-q", "--allow-empty", "-m", "experiment"][..],
+                    false => &["reset", "-q", "--hard", "HEAD~1"],
+                };
+                git::git(&worktree, args).await.unwrap();
+            }
+            ("locked", _) => {
+                let verb = if keep { "lock" } else { "unlock" };
+                git::git(&repo, &["worktree", verb, path]).await.unwrap();
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    #[tokio::test]
+    async fn refused_automatic_acceptance_waits_for_the_user() {
+        for (what, review) in [
+            ("uncommitted", false),
+            ("1 commit", true),
+            ("locked", false),
+        ] {
+            let (parent, state, id, mut events) = accepting().await;
+            keep_worktree(&parent, what, true).await;
+            finish(&state, &get(&state, id).await, 0).await.unwrap();
+            let mut runner = Runner::default();
+            runner.pass(&state).await;
+            let task = get(&state, id).await;
+            assert_eq!(task.phase, Phase::Ready);
+            let attention = task.attention.as_ref().unwrap();
+            assert_eq!(attention.reason, AttentionReason::Error);
+            let message = attention.message.as_deref().unwrap();
+            assert!(message.contains(what), "{message}");
+            assert_eq!(control::TaskState::of(&task), control::TaskState::Attention);
+            // Not tried again by itself, even once it would work.
+            keep_worktree(&parent, what, false).await;
+            runner.pass(&state).await;
+            assert!(!get(&state, id).await.accepted);
+            assert_eq!(notified(&mut events), ["Task T1 needs you: Fix it"]);
+            if review {
+                let stages = vec![ReviewStage {
+                    reviewer: None,
+                    fixer: Fixer::Reviewer,
+                }];
+                act(&state, id, TaskAction::AddStages { stages })
+                    .await
+                    .unwrap();
+                act(&state, id, TaskAction::MarkDone { summary: None })
+                    .await
+                    .unwrap();
+                finish(&state, &get(&state, id).await, 1).await.unwrap();
+            } else {
+                act(&state, id, TaskAction::Retry).await.unwrap();
+            }
+            runner.pass(&state).await;
+            assert!(get(&state, id).await.accepted, "{what}");
+            assert_eq!(notified(&mut events), [ACCEPTED]);
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn automatic_acceptance_never_stops_programs() {
+        let (parent, state, id, mut events) = accepting().await;
+        let program = {
+            let mut mgr = state.write().await;
+            let shell = get_sync(&mgr, id).shell_pane().unwrap();
+            let dir = Some(parent.join("worktree"));
+            let pane = mgr
+                .split_pane_with(shell, "right", dir, false, Default::default())
+                .await
+                .unwrap()
+                .unwrap();
+            let pty = &mut mgr.find_pane_mut(pane).unwrap().pty;
+            pty.ensure_spawned(80, 24).unwrap();
+            pty.input_tx.send(b"exec sleep 30\n".to_vec()).unwrap();
+            pane
+        };
+        let runs = async || {
+            let mgr = state.read().await;
+            crate::worktree::blocking_program(&mgr, program, TaskCaller::default()).is_some()
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !runs().await {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        finish(&state, &get(&state, id).await, 0).await.unwrap();
+        Runner::default().pass(&state).await;
+        let attention = get(&state, id).await.task.attention.unwrap();
+        assert!(attention.message.unwrap().contains("panes run"));
+        assert!(runs().await);
+        // Taking over leaves a report that's ready to accept.
+        let manual = TaskAction::SetAccept {
+            accept: AcceptMode::Manual,
+        };
+        act(&state, id, manual).await.unwrap();
+        let task = get(&state, id).await;
+        assert!(task.attention.is_none());
+        assert_eq!(control::TaskState::of(&task), control::TaskState::Ready);
+        Runner::default().pass(&state).await;
+        assert_eq!(
+            notified(&mut events),
+            [
+                "Task T1 needs you: Fix it",
+                "Task T1 report is ready to accept: Fix it"
+            ]
+        );
+        act(&state, id, TaskAction::Accept { force: true })
+            .await
+            .unwrap();
+        assert!(get(&state, id).await.accepted);
+        assert!(notified(&mut events).is_empty());
+    }
+
+    #[tokio::test]
+    async fn automatic_acceptance_survives_restarts_and_notifies_once() {
+        let dir = crate::epics::Scratch::new();
+        let repo = dir.join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &["config", "user.name", "t"],
+            &["config", "user.email", "t@t"],
+            &["commit", "-q", "--allow-empty", "-m", "base"],
+        ] {
+            git::git(&repo, args).await.unwrap();
+        }
+        let load = async || {
+            let mgr = crate::tasks::tests::loaded_from(dir.path());
+            let events = mgr.events().subscribe();
+            let state = Arc::new(tokio::sync::RwLock::new(mgr));
+            resume_interrupted(&state).await;
+            (state, events)
+        };
+        let (state, _) = load().await;
+        let mut spec = crate::tasks::tests::spec();
+        spec.repo = repo.display().to_string();
+        spec.outcome = Outcome::AUTO_REPORT;
+        spec.stages.clear();
+        let id = create(&*state.read().await, spec).unwrap();
+        setup(&state, &get(&state, id).await).await.unwrap();
+        state.read().await.tasks.update(id, |t| {
+            t.steps[0] = reported(t.steps[0].clone(), ReportKind::Done);
+        });
+        let worktree = PathBuf::from(get(&state, id).await.worktree().unwrap());
+        std::fs::write(worktree.join("notes"), "x").unwrap();
+        finish(&state, &get(&state, id).await, 0).await.unwrap();
+        Runner::default().pass(&state).await;
+        std::fs::remove_file(worktree.join("notes")).unwrap();
+
+        // The refusal still waits for the user.
+        let (state, mut events) = load().await;
+        Runner::default().pass(&state).await;
+        assert!(get(&state, id).await.attention.is_some());
+        assert!(notified(&mut events).is_empty());
+        state.read().await.tasks.update(id, |t| t.attention = None);
+
+        // Stopped between the last step and the acceptance.
+        let (state, mut events) = load().await;
+        Runner::default().pass(&state).await;
+        assert!(get(&state, id).await.accepted && !worktree.exists());
+        assert_eq!(notified(&mut events), [ACCEPTED]);
+
+        let (state, mut events) = load().await;
+        Runner::default().pass(&state).await;
+        let task = get(&state, id).await;
+        assert!(task.accepted && task.report_text() == Some("s"));
+        assert!(notified(&mut events).is_empty());
+    }
+
     #[tokio::test]
     async fn a_skipped_report_is_neither_announced_nor_accepted() {
         let (_parent, state, id) = repository().await;
         state.read().await.tasks.update(id, |t| {
-            t.outcome = Outcome::Report;
+            t.outcome = Outcome::REPORT;
             t.stages.clear();
             t.steps[0].report = None;
         });
@@ -6166,6 +6713,14 @@ mod tests {
         let ready = get(&state, id).await;
         assert_eq!(ready.phase, Phase::Ready);
         assert!(ready.report_text().is_none() && ready.ready_notified.is_empty());
+        state
+            .read()
+            .await
+            .tasks
+            .update(id, |t| t.outcome = Outcome::AUTO_REPORT);
+        Runner::default().pass(&state).await;
+        let ready = get(&state, id).await;
+        assert!(ready.phase == Phase::Ready && ready.attention.is_none());
         for force in [false, true] {
             let error = act(&state, id, TaskAction::Accept { force })
                 .await
@@ -6185,7 +6740,7 @@ mod tests {
         let dir = parent.join("worktree");
         let pane = get(&state, id).await.shell_pane().unwrap();
         state.read().await.tasks.update(id, |task| {
-            task.outcome = Outcome::Report;
+            task.outcome = Outcome::REPORT;
             task.phase = Phase::Ready;
             task.implementer_pane = Some(pane);
         });
@@ -6235,7 +6790,7 @@ mod tests {
             (launch().await, launch().await)
         };
         state.read().await.tasks.update(id, |t| {
-            t.outcome = Outcome::Report;
+            t.outcome = Outcome::REPORT;
             t.phase = Phase::Ready;
             t.implementer_pane = Some(agent);
         });
@@ -6295,7 +6850,7 @@ mod tests {
         let state = load();
         let mut spec = crate::tasks::tests::spec();
         spec.repo = repo.display().to_string();
-        spec.outcome = Outcome::Report;
+        spec.outcome = Outcome::REPORT;
         spec.stages.clear();
         let id = create(&*state.read().await, spec).unwrap();
         let accept = TaskAction::Accept { force: false };

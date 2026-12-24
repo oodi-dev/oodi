@@ -8,6 +8,15 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Report tasks can accept their report automatically once their work is done,
+  so tasks that depend on them and an epic's planner go on while you're away.
+  Choose **Accept once the work is done** under **Acceptance**, or use
+  `--report --auto-accept` or `oodi task set-accept ID auto`. If accepting
+  would discard work or stop programs, the task asks you instead
+  ([T455](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A455-auto-accept-reports)).
+
 ### Changed
 
 - **Recent** and **Go to** with an empty search list each window once as
@@ -20,6 +29,12 @@ actions, saved state, and API types can change in any release.
 - Opening a task's branch or step changes no longer leaves **Connecting…**
   in the Files header
   ([T458](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A458-files-idle-status)).
+- When a chat's agent can't start, the chat says why and what to do, for
+  example that the Claude Code it found is older than chats support. It could
+  say only "The agent isn't running". **Try again** starts the agent in the
+  same chat and sends the message it never got. Tasks, epics and workspaces
+  show the reason too, and Health warns about agents too old for chats
+  ([T456](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A456-chat-agent-start-failure)).
 - When Neovim or the browser can't start, the pane reliably says why. It could
   say only that the connection closed
   ([T427](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A427-speed-up-browser-ci)).

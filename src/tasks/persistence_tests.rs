@@ -382,7 +382,7 @@ fn import_finishes_interrupted_cleanup() {
     let dir = Scratch::new();
     let mut saved = history(3);
     saved.tasks[1].phase = Phase::Merged;
-    saved.tasks[2].outcome = Outcome::Report;
+    saved.tasks[2].outcome = Outcome::REPORT;
     let mut places = crate::workspaces::Saved::default();
     for task in &mut saved.tasks {
         task.waits.push(Wait {

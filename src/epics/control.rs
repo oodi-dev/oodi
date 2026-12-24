@@ -74,9 +74,7 @@ impl Progress {
         for task in tasks {
             let count = match (task.phase, super::log::outcome(task)) {
                 (Phase::Done, _) if task.accepted => &mut progress.accepted,
-                (Phase::Done, _) if task.outcome == crate::tasks::Outcome::Report => {
-                    &mut progress.canceled
-                }
+                (Phase::Done, _) if task.outcome.is_report() => &mut progress.canceled,
                 (_, Some("merged")) => &mut progress.merged,
                 (Phase::Done, _) => &mut progress.done,
                 (_, Some(_)) => &mut progress.canceled,
@@ -1145,7 +1143,7 @@ mod tests {
     #[test]
     fn only_accepted_reports_count_as_delivered() {
         let mut report = task(1, Phase::Done);
-        report.outcome = crate::tasks::Outcome::Report;
+        report.outcome = crate::tasks::Outcome::REPORT;
         assert_eq!(Progress::of(&[&report]).canceled, 1);
         report.accepted = true;
         assert_eq!(Progress::of(&[&report]).accepted, 1);

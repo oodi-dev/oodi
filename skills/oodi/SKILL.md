@@ -262,7 +262,9 @@ that command to read each one, even in an epic where the log gives only
 a preview. Only when the user asks, accept a ready
 report with `oodi task accept ID`. Ask before using `--force` to stop
 programs in the worktree and discard changes or commits. Task agents and
-epic planners can't accept reports.
+epic planners can't accept reports. Use `--auto-accept` with `--report`, which
+has oodi accept the report once the task's work is done, only if the user asked
+for it. The same goes for `oodi task set-accept ID auto`.
 Deleting the task deletes its report.
 
 A task can wait for others: `create --after T3` starts it only once task T3's

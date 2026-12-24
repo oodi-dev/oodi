@@ -839,8 +839,12 @@ impl Runner {
             return Agent::Closed;
         };
         let launched = self.launched.get(&(id, c.number));
+        let seq = launched.map_or(0, |l| l.seq);
+        if let Some(failure) = mgr.chats.start_failure(pane).filter(|f| f.seq > seq) {
+            let error = format!("The agent couldn't start. {}", failure.message);
+            return Agent::Finished(Some(error));
+        }
         if mgr.chats.live(pane) {
-            let seq = launched.map_or(0, |l| l.seq);
             return match mgr.chats.state(pane) {
                 Some(chat) if !chat.running && chat.pending.is_empty() => {
                     match chat.last_turn.filter(|t| t.seq > seq) {

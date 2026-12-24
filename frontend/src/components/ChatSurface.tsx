@@ -448,19 +448,33 @@ export function ChatSurface({
           </HStack>
         )}
         {loaded && view && !view.live && (
-          <HStack gap={1} vAlign="center" className="shrink-0 px-2 pb-1" data-chat-ended>
-            <Text size="sm" className="min-w-0">
-              The agent isn't running
-            </Text>
-            {view.sessionId && (
-              <Button
-                label="Resume"
-                tooltip="Continue the agent’s session"
-                size="sm"
-                isDisabled={!connected}
-                onClick={() => connection.send({ type: 'resume' })}
-              />
+          <HStack
+            gap={1}
+            vAlign={view.startFailure ? 'start' : 'center'}
+            className="shrink-0 px-2 pb-1"
+            data-chat-ended
+          >
+            {view.startFailure ? (
+              <StartFailureNotice failure={view.startFailure} />
+            ) : (
+              <Text size="sm" className="min-w-0">
+                The agent isn't running
+              </Text>
             )}
+            <Button
+              label={view.sessionId && !view.startFailure ? 'Resume' : 'Try again'}
+              tooltip={
+                view.startFailure?.unsent
+                  ? 'Start the agent and send your message'
+                  : view.sessionId
+                    ? 'Continue the agent’s session'
+                    : 'Start the agent again'
+              }
+              size="sm"
+              className="shrink-0"
+              isDisabled={!connected}
+              onClick={() => connection.send({ type: 'resume' })}
+            />
           </HStack>
         )}
         {/* None of these change per token. */}
@@ -482,7 +496,7 @@ export function ChatSurface({
           effort={effort}
           efforts={efforts.length > 0}
           context={view?.context}
-          resumable={!!view?.sessionId}
+          startFailure={view?.startFailure}
         />
         <PaneScroll visible={paneVisible} follow={follow} />
         <Transcript
@@ -523,6 +537,32 @@ export function ChatSurface({
         />
       </div>
     </div>
+  );
+}
+
+/** Why the agent couldn't start. It scrolls by itself, so the composer stays in short panes. */
+function StartFailureNotice({ failure }: { failure: NonNullable<ChatView['startFailure']> }) {
+  return (
+    <VStack
+      gap={1}
+      role="alert"
+      tabIndex={0}
+      aria-label="Why the agent couldn’t start"
+      className="min-w-0 flex-1 max-h-[min(30cqh,max(3.5rem,100cqh-256px))] overflow-y-auto"
+      data-chat-start-failure
+    >
+      <Text size="sm" weight="semibold" className="text-error">
+        The agent couldn’t start
+      </Text>
+      <Text size="sm" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+        {failure.message}
+      </Text>
+      {failure.unsent && (
+        <Text size="sm" color="secondary" maxLines={2} className="[overflow-wrap:anywhere]" data-chat-unsent>
+          Not sent yet: {failure.unsent.slice(0, 400)}
+        </Text>
+      )}
+    </VStack>
   );
 }
 
@@ -604,6 +644,7 @@ function StateToken({ view, connected }: { view: ChatView | null; connected: boo
   const animate = useStore((s) => getAnimations(s.config));
   if (!connected) return <Token size="sm" color="gray" label="Reconnecting…" />;
   if (!view) return null;
+  if (!view.live && view.startFailure) return <Token size="sm" color="red" label="Couldn’t start" />;
   if (!view.live) return <Token size="sm" color="gray" label="Ended" />;
   if (view.pending.length)
     return <Token size="sm" color="yellow" label="Needs you" endContent={shaped('attention', 'Needs you', animate)} />;
@@ -1922,7 +1963,9 @@ function Composer({
     : !connected
       ? 'Reconnecting…'
       : !live
-        ? 'The agent isn’t running'
+        ? view?.startFailure
+          ? 'The agent couldn’t start'
+          : 'The agent isn’t running'
         : running
           ? `${view?.agent === 'codex' || view?.agent === 'claude' ? 'Steer the turn' : 'Queue a message'}${touch ? '' : `, or ${SEND_NOW_KEY} to send now`}…`
           : `Message ${cliLabel(view?.agent ?? 'claude')}…`;

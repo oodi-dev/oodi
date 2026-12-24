@@ -27,7 +27,7 @@ pub enum TaskState {
     Draft,
     /// Started, waiting for pull requests to be merged or reports accepted.
     Blocked,
-    /// Setting up, working, or merging; nothing to do but wait.
+    /// Setting up, working, merging, or accepting its report by itself; nothing to do but wait.
     Running,
     /// Waiting for the user; its `attention` says why.
     Attention,
@@ -44,12 +44,13 @@ impl TaskState {
     pub fn of(task: &Task) -> Self {
         let merging = task.pr.is_some()
             && (task.outcome.merges_itself() || task.merge_requested_at.is_some());
+        let goes_on = merging || task.accepts_itself();
         match task.phase {
             Phase::Draft => Self::Draft,
             Phase::Blocked => Self::Blocked,
             phase if phase.finished() => Self::Finished,
             _ if task.attention.is_some() => Self::Attention,
-            Phase::Ready if !merging => Self::Ready,
+            Phase::Ready if !goes_on => Self::Ready,
             _ => Self::Running,
         }
     }
@@ -542,6 +543,7 @@ fn changes_tasks(action: &TaskAction) -> Option<&'static str> {
         TaskAction::SwitchProvider { .. } => "switch providers",
         TaskAction::ResolveConflicts => "request conflict resolution",
         TaskAction::Accept { .. } => "accept reports",
+        TaskAction::SetAccept { .. } => "change how reports are accepted",
         TaskAction::Cancel { .. } => "cancel tasks",
         TaskAction::Delete => "delete tasks",
         TaskAction::Duplicate => "duplicate tasks",
@@ -558,6 +560,7 @@ fn action_name(action: &TaskAction) -> String {
         TaskAction::Cancel { .. } => format!("{name} tasks"),
         TaskAction::SetEpic { .. } => "move tasks between epics".into(),
         TaskAction::RemoveStage { .. } => "remove reviews".into(),
+        TaskAction::SetAccept { .. } => "change how reports are accepted".into(),
         _ => format!("{name} them"),
     }
 }
@@ -1135,6 +1138,14 @@ mod tests {
             .await
             .unwrap_err();
         assert!(error.contains("can't accept reports"), "{error}");
+        let accept = crate::tasks::AcceptMode::Auto;
+        let error = act(&state, caller, id, TaskAction::SetAccept { accept })
+            .await
+            .unwrap_err();
+        assert!(
+            error.contains("can't change how reports are accepted"),
+            "{error}"
+        );
         let error = act(
             &state,
             caller,
