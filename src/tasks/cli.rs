@@ -189,6 +189,14 @@ pub enum TaskCommand {
         #[arg(value_enum)]
         merge: super::MergeMode,
     },
+    /// Switch between accepting a report task's report once its work is done
+    /// (auto) and by you (manual).
+    SetAccept {
+        #[arg(value_parser = parse_task)]
+        id: TaskId,
+        #[arg(value_enum)]
+        accept: super::AcceptMode,
+    },
     /// Add review stages after the others. A ready task goes back to review.
     AddReview {
         #[arg(value_parser = parse_task)]
@@ -285,13 +293,35 @@ pub struct RequestArgs {
     base: Option<String>,
     /// Take the agents, stages, questions, and outcome from a saved task
     /// profile (see `oodi task profile`).
-    #[arg(long, conflicts_with_all = SETTINGS, conflicts_with = "report")]
+    #[arg(long, conflicts_with_all = SETTINGS, conflicts_with_all = ["report", "auto_accept"])]
     profile: Option<String>,
+    #[command(flatten)]
+    report: ReportArgs,
+    #[command(flatten)]
+    settings: SettingsArgs,
+}
+
+/// A report as the outcome.
+#[derive(clap::Args, Clone, Copy)]
+pub(crate) struct ReportArgs {
     /// Deliver a Markdown report instead of a pull request.
     #[arg(long, conflicts_with_all = ["auto_merge", "auto_merge_unchecked"])]
     report: bool,
-    #[command(flatten)]
-    settings: SettingsArgs,
+    /// Accept the report once the task's work is done, rather than when the
+    /// user does. If that would lose work or stop programs, the user decides.
+    // `requires` alone is skipped when `report` conflicts with a given flag.
+    #[arg(long, requires = "report", conflicts_with_all = ["auto_merge", "auto_merge_unchecked"])]
+    auto_accept: bool,
+}
+
+impl ReportArgs {
+    fn outcome(self) -> Option<Outcome> {
+        let accept = match self.auto_accept {
+            true => super::AcceptMode::Auto,
+            false => super::AcceptMode::Manual,
+        };
+        self.report.then_some(Outcome::Report { accept })
+    }
 }
 
 /// The flags of `SettingsArgs` a profile replaces; `--permissions` overrides it.
@@ -371,7 +401,11 @@ impl SettingsArgs {
         }
     }
 
-    pub(crate) fn json(&self, report: bool) -> serde_json::Map<String, serde_json::Value> {
+    /// `report` is the outcome if not a pull request.
+    pub(crate) fn json(
+        &self,
+        report: Option<Outcome>,
+    ) -> serde_json::Map<String, serde_json::Value> {
         let value = serde_json::json!({
             "plan": self.plan.clone().map(|planner| PlanStage {
                 planner,
@@ -379,7 +413,7 @@ impl SettingsArgs {
             }),
             "implementer": self.implementer.0,
             "stages": self.stages,
-            "outcome": if report { Outcome::Report } else { Outcome::PullRequest { merge: self.merge() } },
+            "outcome": report.unwrap_or(Outcome::PullRequest { merge: self.merge() }),
             "planner_questions": self.planner_questions,
             "implementer_questions": self.implementer_questions,
             "reviewer_questions": self.reviewer_questions,
@@ -414,9 +448,8 @@ pub struct SaveProfileArgs {
     /// The branch its tasks start from and merge into.
     #[arg(long)]
     base: Option<String>,
-    /// Deliver a Markdown report instead of a pull request.
-    #[arg(long, conflicts_with_all = ["auto_merge", "auto_merge_unchecked"])]
-    report: bool,
+    #[command(flatten)]
+    report: ReportArgs,
     #[command(flatten)]
     settings: SettingsArgs,
 }
@@ -578,7 +611,7 @@ pub async fn run(profile: Option<&str>, command: &TaskCommand) -> i32 {
                 Ok(task) => task,
                 Err(error) => return fail(&error),
             };
-            if task.outcome != Outcome::Report {
+            if !task.outcome.is_report() {
                 return fail(&format!("Task {} isn't a report task", task_ref(*id)));
             }
             return match task.report_text() {
@@ -625,6 +658,7 @@ pub async fn run(profile: Option<&str>, command: &TaskCommand) -> i32 {
         TaskCommand::Accept { id, force } => (id, TaskAction::Accept { force: *force }),
         TaskCommand::Merge { id } => (id, TaskAction::Merge),
         TaskCommand::SetMerge { id, merge } => (id, TaskAction::SetMerge { merge: *merge }),
+        TaskCommand::SetAccept { id, accept } => (id, TaskAction::SetAccept { accept: *accept }),
         TaskCommand::AddReview { id, stages } => {
             let stages = stages.clone();
             (id, TaskAction::AddStages { stages })
@@ -759,7 +793,7 @@ async fn profile_command(profile: Option<&str>, command: &ProfileCommand) -> i32
                 Ok(repo) => repo,
                 Err(error) => return fail(&error),
             };
-            let mut body = args.settings.json(args.report);
+            let mut body = args.settings.json(args.report.outcome());
             body.insert("name".into(), args.name.clone().into());
             body.insert("repo".into(), repo.into());
             body.insert("base".into(), args.base.clone().into());
@@ -817,7 +851,7 @@ fn request_json(
             Some(repo) => repo,
             None => absolute_repo(profile, ".")?,
         };
-        let mut spec = args.settings.json(args.report);
+        let mut spec = args.settings.json(args.report.outcome());
         spec.insert("repo".into(), repo.into());
         spec
     };
@@ -1208,7 +1242,7 @@ mod tests {
         else {
             panic!("no save");
         };
-        let settings = args.settings.json(args.report);
+        let settings = args.settings.json(args.report.outcome());
         assert_eq!(settings["outcome"]["merge"], "auto");
         assert_eq!(settings["stages"][0]["reviewer"], serde_json::Value::Null);
         assert_eq!(settings["implementer"]["cli"], "claude");
@@ -1225,7 +1259,7 @@ mod tests {
         else {
             panic!("no create");
         };
-        let settings = args.request.settings.json(false);
+        let settings = args.request.settings.json(None);
         assert_eq!(settings["outcome"]["merge"], "auto_unchecked");
         for command in [
             &["create", "t"][..],
@@ -1241,6 +1275,45 @@ mod tests {
         assert!(parse(&["create", "test", "--report", "--auto-merge"]).is_err());
         assert!(parse(&["profile", "save", "test", "--report", "--auto-merge"]).is_err());
         assert!(parse(&["create", "test", "--report", "--profile", "p"]).is_err());
+    }
+
+    #[test]
+    fn only_reports_are_accepted_automatically() {
+        for command in [
+            &["create", "t"][..],
+            &["edit", "1", "t"],
+            &["profile", "save", "p"],
+        ] {
+            let with = |flags: &[&str]| parse(&[command, flags].concat());
+            assert!(with(&["--auto-accept"]).is_err());
+            assert!(with(&["--auto-accept", "--auto-merge"]).is_err());
+            assert!(with(&["--auto-accept", "--auto-merge-unchecked"]).is_err());
+            for (flags, accept) in [
+                (&["--report"][..], "manual"),
+                (&["--report", "--auto-accept"], "auto"),
+            ] {
+                let (report, settings) = match with(flags) {
+                    Ok(TaskCommand::Create(args)) => (args.request.report, args.request.settings),
+                    Ok(TaskCommand::Edit { request, .. }) => (request.report, request.settings),
+                    Ok(TaskCommand::Profile {
+                        command: ProfileCommand::Save(args),
+                    }) => (args.report, args.settings),
+                    _ => panic!("{command:?}"),
+                };
+                assert_eq!(
+                    settings.json(report.outcome())["outcome"],
+                    serde_json::json!({"type": "report", "accept": accept})
+                );
+            }
+        }
+        let flags = ["create", "t", "--profile", "p", "--auto-accept"];
+        assert!(parse(&flags).is_err());
+        let Ok(TaskCommand::SetAccept { id: 3, accept }) = parse(&["set-accept", "3", "auto"])
+        else {
+            panic!("no set-accept");
+        };
+        assert_eq!(accept, super::super::AcceptMode::Auto);
+        assert!(parse(&["set-accept", "3", "later"]).is_err());
     }
 
     #[test]

@@ -401,6 +401,7 @@ Commands:
   accept             Accept a ready report and clean up its workspace
   merge              Ask the forge to merge the pull request
   set-merge          Switch between merging once checks pass (auto), without waiting for checks (auto-unchecked), and by you (manual). Manual takes back a merge oodi asked for
+  set-accept         Switch between accepting a report task's report once its work is done (auto) and by you (manual)
   add-review         Add review stages after the others. A ready task goes back to review
   remove-review      Remove a review stage that hasn't started
   clean-up           Remove the worktree, discarding changes in it and stopping programs that run there, and its window
@@ -435,6 +436,9 @@ Options:
 
       --report
           Deliver a Markdown report instead of a pull request
+
+      --auto-accept
+          Accept the report once the task's work is done, rather than when the user does. If that would lose work or stop programs, the user decides
 
       --plan <AGENT>
           Plan first: AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot
@@ -541,6 +545,9 @@ Options:
 
       --report
           Deliver a Markdown report instead of a pull request
+
+      --auto-accept
+          Accept the report once the task's work is done, rather than when the user does. If that would lose work or stop programs, the user decides
 
       --plan <AGENT>
           Plan first: AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot
@@ -735,6 +742,9 @@ Options:
       --report
           Deliver a Markdown report instead of a pull request
 
+      --auto-accept
+          Accept the report once the task's work is done, rather than when the user does. If that would lose work or stop programs, the user decides
+
       --plan <AGENT>
           Plan first: AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot
 
@@ -845,7 +855,7 @@ Options:
           Possible values:
           - draft:     A draft: nothing runs until someone starts it
           - blocked:   Started, waiting for pull requests to be merged or reports accepted
-          - running:   Setting up, working, or merging; nothing to do but wait
+          - running:   Setting up, working, merging, or accepting its report by itself; nothing to do but wait
           - attention: Waiting for the user; its `attention` says why
           - ready:     Every step is done; waiting for someone to accept, merge or clean up
           - finished:  Done or canceled
@@ -1015,6 +1025,27 @@ Arguments:
           - manual:         The user merges the pull request
           - auto:           Merged once it's ready and its checks pass
           - auto-unchecked: Merged once it's ready, without waiting for checks
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+#### `oodi task set-accept`
+
+Switch between accepting a report task's report once its work is done (auto) and by you (manual)
+
+```text
+Usage: oodi task set-accept <ID> <ACCEPT>
+
+Arguments:
+  <ID>
+
+
+  <ACCEPT>
+          Possible values:
+          - manual: The user accepts the report
+          - auto:   Accepted once every step is done, unless cleaning up would lose work
 
 Options:
   -h, --help

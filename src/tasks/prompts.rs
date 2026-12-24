@@ -42,7 +42,7 @@ fn header(task: &Placed, role: &str, epic: &Context) -> String {
         text.push_str(&task.body);
         text.push('\n');
     }
-    if task.outcome == super::Outcome::Report && matches!(role, "planner" | "plan reviewer") {
+    if task.outcome.is_report() && matches!(role, "planner" | "plan reviewer") {
         text.push_str("\nThe deliverable is a Markdown report. Worktree changes are discarded. Don't commit, push, or open a pull request.\n");
     }
     if let Some(block) = &epic.block {
@@ -229,7 +229,7 @@ pub fn launch(task: &Placed, step: &Step, mut context: Context, mut reports: Str
 
 /// The prompt that starts `step`'s agent, with `epic`'s block.
 fn start(task: &Placed, step: &Step, epic: &Context) -> String {
-    if task.outcome == super::Outcome::Report && !step.kind.plans() {
+    if task.outcome.is_report() && !step.kind.plans() {
         let role = if step.kind == StepKind::Review {
             "report reviewer"
         } else {
@@ -276,7 +276,7 @@ fn start(task: &Placed, step: &Step, epic: &Context) -> String {
 /// What a follow-up step sends the implementer (or planner), with the
 /// epic's context or its changes.
 pub fn follow_up(task: &Placed, step: &Step, epic: &Context) -> String {
-    if task.outcome == super::Outcome::Report && !step.kind.plans() {
+    if task.outcome.is_report() && !step.kind.plans() {
         return with_epic(epic, research(task, step));
     }
     if step.adopted {
@@ -565,7 +565,7 @@ fn plan(task: &Placed, step: &Step, epic: &Context) -> String {
         }
         None => String::new(),
     };
-    let research = task.outcome == super::Outcome::Report;
+    let research = task.outcome.is_report();
     let scope = if research {
         format!("Plan the investigation. Work out {RESEARCH_CRITERIA}.")
     } else {
@@ -594,7 +594,7 @@ fn plan_review(task: &Placed, step: &Step, epic: &Context) -> String {
     let mut text = header(task, "plan reviewer", epic);
     text.push('\n');
     text.push_str(&place(task, step));
-    let scope = if task.outcome == super::Outcome::Report {
+    let scope = if task.outcome.is_report() {
         format!("Review the research plan independently against the task. Check that it explains {RESEARCH_CRITERIA}.")
     } else {
         format!("A planner planned the task; nothing is implemented yet. Review its plan carefully and \
@@ -901,7 +901,7 @@ mod tests {
     #[test]
     fn report_reminders_request_the_complete_text_only_for_deliveries() {
         let mut task = task(Fixer::Reviewer);
-        task.outcome = Outcome::Report;
+        task.outcome = Outcome::REPORT;
         task.reviewer_questions = Questions::Decide;
         task.implementer_questions = Questions::Decide;
         for kind in [
@@ -933,7 +933,7 @@ mod tests {
     #[test]
     fn report_reviewers_revise_or_pass_on_findings() {
         let mut task = task(Fixer::Reviewer);
-        task.task.outcome = Outcome::Report;
+        task.task.outcome = Outcome::REPORT;
         let mut research = Step::new(StepKind::Implement, None, task.implementer.clone());
         let text = start(&task, &research);
         assert!(text.contains("whole Markdown report") && text.contains("changes are discarded"));
@@ -966,7 +966,7 @@ mod tests {
             })
             .into();
         let mut source = super::super::tests::task(1, Phase::Canceled);
-        source.outcome = Outcome::Report;
+        source.outcome = Outcome::REPORT;
         let mut research = Step::new(StepKind::Implement, None, source.implementer.clone());
         research.report = Some(Report {
             kind: ReportKind::Done,
@@ -1288,7 +1288,7 @@ mod tests {
     #[test]
     fn research_plans_cover_evidence_and_handoff() {
         let mut task = planned(Some(Reviser::Planner), false);
-        task.outcome = Outcome::Report;
+        task.outcome = Outcome::REPORT;
         let plan = &task.steps[0];
         let text = start(&task, plan);
         assert!(text.contains("researcher") && text.contains("complete and self-contained"));

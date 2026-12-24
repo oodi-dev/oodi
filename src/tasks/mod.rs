@@ -140,36 +140,42 @@ pub enum MergeMode {
     AutoUnchecked,
 }
 
+/// Who accepts a report task's report.
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Debug,
+    Default,
+    schemars::JsonSchema,
+    clap::ValueEnum,
+)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
+pub enum AcceptMode {
+    /// The user accepts the report.
+    #[default]
+    Manual,
+    /// Accepted once every step is done, unless cleaning up would lose work.
+    Auto,
+}
+
 /// What the task delivers.
-#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug, schemars::JsonSchema)]
-#[serde(tag = "type", rename_all = "snake_case")]
-#[schemars(deny_unknown_fields)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, schemars::JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub enum Outcome {
     PullRequest {
         #[serde(default)]
         merge: MergeMode,
     },
-    Report,
-}
-
-impl<'de> Deserialize<'de> for Outcome {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        // Serde ignores extra fields on unit variants, including a report's merge mode.
-        #[derive(Deserialize)]
-        #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
-        enum Input {
-            PullRequest {
-                #[serde(default)]
-                merge: MergeMode,
-            },
-            Report {},
-        }
-        Ok(match Input::deserialize(d)? {
-            Input::PullRequest { merge } => Self::PullRequest { merge },
-            Input::Report {} => Self::Report,
-        })
-    }
+    Report {
+        #[serde(default)]
+        accept: AcceptMode,
+    },
 }
 
 impl Default for Outcome {
@@ -184,6 +190,20 @@ impl Outcome {
     pub(crate) const AUTO: Self = Self::PullRequest {
         merge: MergeMode::Auto,
     };
+
+    /// A report the user accepts.
+    #[cfg(test)]
+    pub(crate) const REPORT: Self = Self::Report {
+        accept: AcceptMode::Manual,
+    };
+
+    pub(crate) const AUTO_REPORT: Self = Self::Report {
+        accept: AcceptMode::Auto,
+    };
+
+    pub(crate) fn is_report(self) -> bool {
+        matches!(self, Self::Report { .. })
+    }
 
     /// Whether oodi merges the pull request without being asked.
     pub(crate) fn merges_itself(self) -> bool {
@@ -1085,7 +1105,7 @@ pub struct Task {
     #[serde(default)]
     pub planner_implements: bool,
     pub stages: Vec<ReviewStage>,
-    /// Set only when the user accepts a ready report.
+    /// Set only when a ready report is accepted, by the user or automatically.
     #[serde(default)]
     pub accepted: bool,
     #[serde(default)]
@@ -1244,7 +1264,7 @@ impl Task {
         if self.phase != Phase::Ready {
             return None;
         }
-        if self.outcome == Outcome::Report {
+        if self.outcome.is_report() {
             return Some(Readiness::Report);
         }
         let Some(pr) = &self.pr else {
@@ -1294,6 +1314,14 @@ impl Task {
                 _ => Readiness::ChecksWaiting,
             },
         })
+    }
+
+    /// oodi accepts its ready report by itself, unless it waits for the user.
+    pub(crate) fn accepts_itself(&self) -> bool {
+        self.phase == Phase::Ready
+            && self.outcome == Outcome::AUTO_REPORT
+            && self.attention.is_none()
+            && self.report_text().is_some()
     }
 
     /// Ends the current round of checks, as the task moves on before they did.
@@ -1380,7 +1408,7 @@ impl Task {
     }
 
     fn delivers_report(&self, step: &Step) -> bool {
-        self.outcome == Outcome::Report
+        self.outcome.is_report()
             && match step.kind {
                 StepKind::Implement | StepKind::SelfReview | StepKind::Fix => true,
                 StepKind::Review => !self.reports_findings(step),
@@ -1784,6 +1812,8 @@ pub enum TaskAction {
     /// Switch between merging by hand and once checks pass. Switching to
     /// manual takes back a merge oodi asked for.
     SetMerge { merge: MergeMode },
+    /// Switch between accepting the report by hand and once every step is done.
+    SetAccept { accept: AcceptMode },
     /// Add review stages after the others. A ready task goes back to review.
     AddStages { stages: Vec<ReviewStage> },
     /// Remove a review stage that hasn't started, by its index from 0.
@@ -2045,7 +2075,7 @@ impl Tasks {
 
     fn check_report_cleanup(&self, task: &Task) -> Result<(), String> {
         if task.phase == Phase::Ready
-            && task.outcome == Outcome::Report
+            && task.outcome.is_report()
             && task.workspace.is_some_and(|id| self.workspaces.busy(id))
         {
             return Err("The report workspace is busy".into());
@@ -3771,7 +3801,7 @@ async fn act_inner(
     };
     let by_planner = within.is_some_and(|w| w.planner.is_some());
     let id = task.id;
-    if task.outcome == Outcome::Report
+    if task.outcome.is_report()
         && matches!(
             action,
             TaskAction::Merge
@@ -3782,6 +3812,11 @@ async fn act_inner(
     {
         return Err(
             "This action requires a pull request task. This task delivers a report.".into(),
+        );
+    }
+    if !task.outcome.is_report() && matches!(action, TaskAction::SetAccept { .. }) {
+        return Err(
+            "This action requires a report task. This task delivers a pull request.".into(),
         );
     }
     if action.runs() {
@@ -3809,6 +3844,7 @@ async fn act_inner(
             | TaskAction::ResolveConflicts
             | TaskAction::Merge
             | TaskAction::SetMerge { .. }
+            | TaskAction::SetAccept { .. }
             | TaskAction::Accept { .. }
             | TaskAction::CleanUp { .. }
     ) {
@@ -4247,6 +4283,37 @@ async fn act_inner(
             mgr.tasks.wake();
             set.ok_or_else(|| format!("No task {}", task_ref(id)))?
         }
+        TaskAction::SetAccept { accept } => {
+            let cleaned_up = task.cleaned_up();
+            let mgr = state.read().await;
+            mgr.tasks.try_update(id, |task| {
+                if task.phase == Phase::Draft {
+                    return Err("Edit the draft instead".to_string());
+                }
+                if task.phase == Phase::Blocked {
+                    return Err(BLOCKED.into());
+                }
+                if task.phase.finished() || cleaned_up {
+                    return Err("The task has finished".into());
+                }
+                // An acceptance under way goes through.
+                mgr.tasks.check_report_cleanup(task)?;
+                task.outcome = Outcome::Report { accept };
+                // Why oodi couldn't accept it no longer matters.
+                if accept == AcceptMode::Manual
+                    && task.phase == Phase::Ready
+                    && task
+                        .attention
+                        .as_ref()
+                        .is_some_and(|a| a.reason == AttentionReason::Error)
+                {
+                    task.attention = None;
+                }
+                Ok(())
+            })?;
+            mgr.tasks.wake();
+            Ok(())
+        }
         TaskAction::CleanUp {
             keep_branch,
             programs,
@@ -4562,7 +4629,7 @@ your latest prompt asks, report with --step {current}"
     let summary = if summary.is_empty() {
         match step.kind {
             StepKind::PlanReview => "Findings for the planner.".into(),
-            _ if task.outcome == Outcome::Report => "Findings for the researcher.".into(),
+            _ if task.outcome.is_report() => "Findings for the researcher.".into(),
             _ => "Findings for the implementer.".into(),
         }
     } else {
@@ -5469,14 +5536,77 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn reports_have_no_merge_mode() {
-        assert!(serde_json::from_str::<Outcome>(r#"{"type":"report","merge":"auto"}"#).is_err());
+    fn outcomes_take_only_their_own_mode() {
+        let read = |json| serde_json::from_str::<Outcome>(json);
+        for wrong in [
+            r#"{"type":"report","merge":"auto"}"#,
+            r#"{"type":"pull_request","accept":"auto"}"#,
+            r#"{"type":"report","accept":"later"}"#,
+        ] {
+            assert!(read(wrong).is_err(), "{wrong}");
+        }
+        // As saved before reports had a mode.
+        assert_eq!(read(r#"{"type":"report"}"#).unwrap(), Outcome::REPORT);
+        assert_eq!(
+            read(r#"{"type":"report","accept":"auto"}"#).unwrap(),
+            Outcome::AUTO_REPORT
+        );
+    }
+
+    /// Requests, tasks and profiles saved before reports had a mode.
+    #[test]
+    fn stored_reports_without_a_mode_are_accepted_by_hand() {
+        let plain = serde_json::json!({"type": "report"});
+        let mut saved = task(1, Phase::Draft);
+        let mut request = spec();
+        request.outcome = Outcome::REPORT;
+        saved.outcome = Outcome::REPORT;
+        saved.request = Some(TaskRequest::Explicit(request));
+        let mut old = serde_json::to_value(&saved).unwrap();
+        old["outcome"] = plain.clone();
+        old["request"]["outcome"] = plain.clone();
+        assert_eq!(serde_json::from_value::<Task>(old).unwrap(), saved);
+        let profile = serde_json::json!({"name": "p", "outcome": plain});
+        let profile: profiles::TaskProfile = serde_json::from_value(profile).unwrap();
+        assert_eq!(profile.outcome, Outcome::REPORT);
+    }
+
+    #[tokio::test]
+    async fn accept_mode_changes_after_start() {
+        let mgr = manager();
+        let id = create(&mgr, spec()).unwrap();
+        let state: crate::AppState = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
+        let set = |accept| act(&state, id, TaskAction::SetAccept { accept });
+        let update = async |f: &dyn Fn(&mut Task)| {
+            state.read().await.tasks.update(id, f);
+        };
+        let refused = set(AcceptMode::Auto).await.unwrap_err();
+        assert!(refused.contains("report task"), "{refused}");
+        update(&|task| task.outcome = Outcome::REPORT).await;
+        for phase in [Phase::Setup, Phase::Running, Phase::Ready] {
+            update(&|task| task.phase = phase).await;
+            for accept in [AcceptMode::Auto, AcceptMode::Manual] {
+                set(accept).await.unwrap();
+                let outcome = state.read().await.tasks.get(id).unwrap().outcome;
+                assert_eq!(outcome, Outcome::Report { accept });
+            }
+        }
+        for (phase, why) in [
+            (Phase::Draft, "draft"),
+            (Phase::Blocked, "back to a draft"),
+            (Phase::Done, "finished"),
+            (Phase::Canceled, "finished"),
+        ] {
+            update(&|task| task.phase = phase).await;
+            let refused = set(AcceptMode::Auto).await.unwrap_err();
+            assert!(refused.contains(why), "{refused}");
+        }
     }
 
     #[test]
     fn report_text_only_uses_complete_deliveries() {
         let mut task = task(1, Phase::Running);
-        task.outcome = Outcome::Report;
+        task.outcome = Outcome::REPORT;
         task.stages.push(ReviewStage {
             reviewer: Some(agent()),
             fixer: Fixer::Reviewer,
@@ -6153,7 +6283,7 @@ esac
         let id = create(&mgr, spec()).unwrap();
         let pane = Uuid::new_v4();
         mgr.tasks.update(id, |task| {
-            task.outcome = Outcome::Report;
+            task.outcome = Outcome::REPORT;
             task.phase = Phase::Running;
             let mut step = Step::new(StepKind::Implement, None, agent());
             step.pane_id = Some(pane);

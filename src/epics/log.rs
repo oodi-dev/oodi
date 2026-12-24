@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use super::folder::{self, LOG};
-use crate::tasks::{task_ref, Outcome, Phase, Placed, PrStatus, ReportKind, Step, StepKind, Task};
+use crate::tasks::{task_ref, Phase, Placed, PrStatus, ReportKind, Step, StepKind, Task};
 
 /// How a task ended, once it has: merged, accepted, done, or canceled.
 pub fn outcome(task: &Task) -> Option<&'static str> {
@@ -15,7 +15,7 @@ pub fn outcome(task: &Task) -> Option<&'static str> {
     match task.phase {
         Phase::Merged => Some("merged"),
         Phase::Done if task.accepted => Some("accepted"),
-        Phase::Done if task.outcome == Outcome::Report => Some("canceled"),
+        Phase::Done if task.outcome.is_report() => Some("canceled"),
         Phase::Done if merged => Some("merged"),
         Phase::Done => Some("done"),
         Phase::Canceled => Some("canceled"),
@@ -259,7 +259,7 @@ pub fn entry(task: &Placed, outcome: &str, date: &str) -> String {
     // One line, as a heading.
     let title = task.title.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut text = format!("{}{title}: {outcome} {date}\n\n", heading_prefix(task.id));
-    if task.outcome == Outcome::Report {
+    if task.outcome.is_report() {
         if let Some(report) = task.report_text().filter(|_| task.accepted) {
             if let Some(preview) = opening(report) {
                 text.push_str(&format!("> {preview}\n\n"));
@@ -521,7 +521,7 @@ Repository: {}, no pull request\n\n\
         let mgr = manager();
         let id = crate::tasks::create(&mgr, spec()).unwrap();
         mgr.tasks.update(id, |t| {
-            t.outcome = crate::tasks::Outcome::Report;
+            t.outcome = crate::tasks::Outcome::REPORT;
             t.steps = vec![
                 report(StepKind::Implement, "Private draft", false),
                 report(

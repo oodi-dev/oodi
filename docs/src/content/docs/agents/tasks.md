@@ -23,6 +23,7 @@ The list groups tasks by what they wait for, in this order:
 | Ready to merge    | Checks passed or none ran, and the pull request waits for you to merge it        |
 | Ready to accept   | A [report](#report-tasks) is ready for you to accept                             |
 | Merging           | Ready to merge automatically, awaiting the forge, or cleaning up after the merge |
+| Accepting         | A finished report oodi [accepts automatically](#accepting-automatically)         |
 | Running checks    | Waiting for the pull request's checks                                            |
 | Running           | Setting up or working on a step                                                  |
 | Blocked           | Started, waiting for [tasks they depend on](#dependencies) to deliver            |
@@ -76,6 +77,7 @@ steps use too:
 | Review stages | Up to 8 reviews, each by an agent or the implementer itself, and who fixes what it finds                                                     |
 | Questions     | Whether the planner, the implementer, and the reviewers ask you or decide themselves                                                         |
 | Merging       | Pull requests only. By you (the default), automatically once checks pass, or [without waiting for them](#merging-without-waiting-for-checks) |
+| Acceptance    | Reports only. By you (the default) or [automatically once the work is done](#accepting-automatically) |
 
 The model menu lists the models the agent's CLI offers, and the effort menu
 the efforts the chosen model takes. A repository given as a URL is cloned
@@ -877,6 +879,7 @@ to request another pass, or **Accept** (`m`) to finish and remove the
 worktree. If cleanup would discard work or stop programs, review the
 warning and choose **Back** to save your work or **Discard and accept**
 to proceed. The accepted report stays available until you delete the task.
+oodi can also [accept it for you](#accepting-automatically).
 
 To act on the findings, choose **Create task from report** (`N`) on a
 ready or accepted report. The new task starts with **Pull request** as
@@ -919,7 +922,34 @@ For automatic merging use `"merge":"auto"` inside the pull request outcome, or
 `"merge":"auto_unchecked"` to merge without waiting for checks.
 Accept with `{"type":"accept"}` on the task action endpoint or
 `{"action":"accept","task_id":12}` on the `task_action` tool. Both take
-an optional `force` boolean. Task agents and epic planners cannot accept reports.
+an optional `force` boolean. Task agents and epic planners cannot accept
+reports or change how a started task's report is accepted.
+
+### Accepting automatically
+
+With **Accept once the work is done** under **Acceptance** in the form, oodi
+accepts the report itself after the last step and review. Dependents start,
+and an [epic's planner](epics.md) hears of the task, without waiting for you,
+for example overnight. You get one notification, which opens the task with its
+report. By default you accept reports yourself.
+
+oodi waits while one of the task's agents has a request for you, and accepts
+once you've answered. It doesn't accept a task without a report, or while
+automation is [paused after a restore](../configuration/backup.md#restore).
+
+It never discards work. If the worktree has uncommitted changes, unique
+commits or running programs, or is locked, the report stays ready and the task
+needs you, with the reasons. oodi doesn't try again by itself. Resolve them and
+choose **Accept** or **Retry**, choose **Accept** and discard the work, or
+cancel the task. You can also add a review, after which oodi tries again.
+
+To switch a started task, use the **Acceptance** row of its details or run
+`oodi task set-accept ID auto|manual`. Edit a draft to change its setting.
+
+On the command line, add `--auto-accept` to `--report` with `task create`,
+`task edit` or `task profile save`. REST and MCP take
+`"outcome": {"type":"report","accept":"auto"}`, and the `set_accept` action
+with `accept` (`auto` or `manual`) for a started task.
 
 ## Automation
 
@@ -941,7 +971,7 @@ oodi task show "$id"
 
 `oodi task create` prints the task's number. The description comes from
 stdin or a second argument. `--repo` is the current directory by default, and
-`--base`, `--auto-merge`, `--auto-merge-unchecked`, `--planner-questions`,
+`--base`, `--auto-merge`, `--auto-merge-unchecked`, `--auto-accept`, `--planner-questions`,
 `--implementer-questions`,
 `--reviewer-questions`, `--interface`, and `--permissions` are the form's
 other fields. `--permissions` also works with `--profile`, overriding the
@@ -1022,7 +1052,7 @@ A listed task has a `state`:
 | ----------- | --------------------------------------------------------------------------------- |
 | `draft`     | Is a draft, waiting for someone to start it                                       |
 | `blocked`   | Is started and waits for its dependencies to be met                            |
-| `running`   | Is setting up, being worked on, or merging                                        |
+| `running`   | Is setting up, being worked on, merging, or having its report accepted automatically |
 | `attention` | Waits for you. Its `attention` says [why](#when-a-task-needs-you) and names the pane |
 | `ready`     | Agent steps are done and the task waits for acceptance, manual merge or cleanup             |
 | `finished`  | Has been cleaned up or canceled                                             |
@@ -1035,7 +1065,7 @@ Waiting on a draft returns at once, in state
 agent works again.
 
 Actions are `cancel`, `retry`, `restart-step`, `mark-done`, `nudge` (remind to
-report), `dismiss` (a wait for an answer or an agent error), `fix-checks`, `resolve-conflicts`, `accept`, `merge`, `set-merge`, `clean-up`,
+report), `dismiss` (a wait for an answer or an agent error), `fix-checks`, `resolve-conflicts`, `accept`, `set-accept`, `merge`, `set-merge`, `clean-up`,
 `delete` (of a finished task or a draft; an epic's planner may delete only
 [unstarted drafts it created](epics.md#deleting-its-drafts)), `duplicate` (of a finished task),
 `back_to_draft` (of a blocked task), `set_dependencies` (of a draft or

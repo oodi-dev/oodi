@@ -236,7 +236,9 @@ retired one (`Step::switched`). Later restarts get the ordinary wording.
 ## Report tasks
 
 `Outcome` defaults to `pull_request` with manual merging. A report has no
-merge setting. Old tasks and profiles ignore the old top-level merge mode.
+merge setting, but an `accept` mode, `manual` unless set, which a stored
+`{"type":"report"}` gets too. Old tasks and profiles ignore the old
+top-level merge mode.
 `saved_request` also drops it from stored explicit draft and blocked
 requests, while new requests still reject unknown fields.
 
@@ -266,7 +268,28 @@ Git publication and forge operations. `Readiness::Report` waits for the
 user. The notification key includes the step count so a restart stays
 quiet and an added review can notify again. A task whose steps yielded no
 report stays ready for another review. It cannot be accepted and sends no
-ready notification. Only the user can accept a ready report.
+ready notification. Agents can't accept a report or change its `accept`
+mode (`SetAccept`), including their own task's.
+
+With `accept = auto`, `runner::accept_automatically` takes a ready report
+through the same `cleanup` as the user's `accept`, never forced. It waits
+while `Task::accepts_itself` is false (no report text, or attention), an agent
+of the task has a pending request, or the state can't be saved. The runner
+itself waits while automation is paused. `SessionManager::agent_awaits_answer`
+judges requests, counting one an upgrade handed off until the agent's state
+is known. It's checked again right before the agents stop.
+`NotCleaned::Later` (a busy workspace, or a task that moved on) is retried on
+the next pass without telling the user. `NotCleaned::Refused` becomes `Error`
+attention with the reasons, which holds the task. That keeps the runner from
+trying again, also after a restart, until **Retry** or an added review clears
+it. Switching to `manual` clears it too. `SetAccept` is refused while the
+workspace is claimed, so the mode can't change under an acceptance.
+
+An automatic acceptance sends one notification, `Accepted`, instead of the
+ready one. It needs no saved key, since a report is accepted only once.
+`TaskState` is `running` and the Tasks page shows **Accepting** meanwhile. The
+runner has no request principal, so the audit log records the server as the
+actor, working for the task's owner.
 
 The workspace claim excludes cancellation and new reviews while acceptance
 checks for changes, unique commits and programs in other worktree panes

@@ -233,7 +233,7 @@ test('only live blocked task agents need an answer, even after review', () => {
     readiness: 'report',
     implementer_pane: 'researcher',
     planner_pane: 'planner',
-    outcome: { type: 'report' },
+    outcome: { type: 'report', accept: 'manual' },
     steps: [
       { ...step('implement'), report: { kind: 'done', summary: 'Ready', by_user: false, findings: null } },
       { ...step('review'), pane_id: 'reviewer' },
@@ -264,6 +264,17 @@ test('only live blocked task agents need an answer, even after review', () => {
   expect(pendingTaskAgents({ ...ready, phase: 'done' }, sessions)).toEqual([]);
   expect(pendingTaskAgents(ready, [])).toEqual([]);
   expect(taskGroup(ready)).toBe('accept');
+
+  // oodi accepts this one, so only its requests need the user.
+  const auto = { ...ready, outcome: { type: 'report' as const, accept: 'auto' as const } };
+  expect(taskGroup(auto)).toBe('accepting');
+  expect(taskStatus(auto)).toBe('Accepting the report');
+  expect(taskIsActive(auto)).toBe(true);
+  expect(needsYouItems([auto], sessions).tasks).toEqual([auto]);
+  expect(needsYouItems([auto], []).count).toBe(0);
+  // Unless it couldn't, or there's no report.
+  expect(taskGroup({ ...auto, attention: { ...attention, reason: 'error' } })).toBe('attention');
+  expect(taskGroup({ ...auto, steps: [] })).toBe('attention');
 });
 
 test('Needs you counts a merged task once through cleanup without extending chat restrictions', () => {
