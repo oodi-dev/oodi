@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import type { Locator } from 'playwright';
 import { checkContrast, hasFocus, launchBrowser, poll, step } from './browser-test-utils';
+import { contrastRatio } from './src/ui/color';
 import { CONFIG_DEFAULTS } from './src/state/configDefaults';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -31,6 +32,24 @@ async function checkNames(root: Locator, context: string) {
   ] as const) {
     assert.equal(await root.getByRole(role, { name: /^$/ }).count(), 0, `${context}: unnamed ${role}`);
   }
+}
+
+async function sliderContrast(root: Locator, context: string) {
+  // Check the rendered pair too. A thumb painted with the usual accent needn't pass on the track.
+  const pairs = await root.getByRole('slider').evaluateAll((inputs) =>
+    inputs.map((input) => {
+      const thumb = input.closest('[data-slider-thumb]')!;
+      const track = thumb.parentElement!.querySelector('[data-slider-track]')!;
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      const fill = (element: Element) => {
+        ctx.fillStyle = getComputedStyle(element).backgroundColor;
+        return ctx.fillStyle;
+      };
+      return [fill(thumb), fill(track)];
+    }),
+  );
+  assert(pairs.length > 0);
+  for (const [thumb, track] of pairs) assert(contrastRatio(thumb, track) >= 3, `${context}: ${thumb} on ${track}`);
 }
 
 /** What a tooltip adds for screen readers. */
@@ -96,6 +115,7 @@ try {
           await page.mouse.move(0, 0);
           await main.getByText('body, hovered', { exact: false }).first().waitFor();
         }
+        if (name === 'Slider') await sliderContrast(main, context);
         if (name === 'Type') {
           const identifier = main.getByText('type-body', { exact: true });
           const [family, weight] = await identifier.evaluate((el) => {
@@ -360,6 +380,100 @@ try {
     assert.equal(await messageOf(field('Unused profile')), 'The draft has one For the next task');
     assert.equal(await field('Branch, invalid').getAttribute('aria-invalid'), 'true');
   });
+  await step('keyboard toggles and immediate settings', async () => {
+    await show('IconButton');
+    const live = main.getByRole('button', { name: 'Live pane', pressed: true });
+    await live.press('Space');
+    await main.getByRole('button', { name: 'Live pane', pressed: false }).waitFor();
+    await show('Switch');
+    const wrap = (state: string) => main.getByRole('switch', { name: `Wrap lines, ${state}` });
+    await wrap('rest').press('Space');
+    assert(await wrap('rest').isChecked());
+    await wrap('rest').press('Enter');
+    assert(!(await wrap('rest').isChecked()));
+    await main.getByText('Wrap lines, rest', { exact: true }).click();
+    assert(await wrap('rest').isChecked());
+    for (const state of ['disabled', 'loading']) {
+      const control = wrap(state);
+      assert(await control.isDisabled());
+      await control.click({ force: true });
+      assert(await control.isChecked());
+      await control.press('Space');
+      assert(await control.isChecked());
+      assert(await hasFocus(control));
+    }
+    assert.equal(await wrap('loading').getAttribute('aria-busy'), 'true');
+  });
+  await step('slider steps, endpoints, formatted values and errors', async () => {
+    await show('Slider');
+    const slider = main.getByRole('slider', { name: 'Layer opacity' });
+    for (const [key, value] of [
+      ['Home', '0'],
+      ['ArrowRight', '0.01'],
+      ['PageUp', '0.11'],
+      ['End', '1'],
+      ['ArrowDown', '0.99'],
+    ]) {
+      await slider.press(key);
+      assert.equal(await slider.getAttribute('aria-valuenow'), value);
+    }
+    assert.equal(await slider.getAttribute('aria-valuetext'), '99%');
+    await main.getByText('99%', { exact: true }).waitFor();
+    assert(await main.getByRole('slider', { name: 'Font size, disabled' }).isDisabled());
+    const invalid = main.getByRole('slider', { name: 'Font size, invalid' });
+    assert.equal(await invalid.getAttribute('aria-invalid'), 'true');
+    assert.equal(await messageOf(invalid), 'Choose a smaller size.');
+  });
+  await step('number fields step, clamp and clear', async () => {
+    await show('NumberInput');
+    const count = main.getByRole('textbox', { name: 'Recent windows, rest' });
+    await count.press('Home');
+    assert.equal(await count.inputValue(), '1');
+    assert(await main.getByRole('button', { name: 'Decrease Recent windows, rest' }).isDisabled());
+    await count.press('ArrowUp');
+    assert.equal(await count.inputValue(), '2');
+    await count.press('End');
+    assert.equal(await count.inputValue(), '24');
+    await count.fill('30');
+    await count.press('Tab');
+    assert.equal(await count.inputValue(), '24');
+    await count.fill('');
+    assert.equal(await messageOf(count), 'Enter a window count.');
+    assert.equal(await count.getAttribute('aria-invalid'), 'true');
+    const position = main.getByRole('textbox', { name: 'Position X' });
+    await position.press('ArrowDown');
+    assert.equal(await position.inputValue(), '0.49');
+    await main.getByRole('button', { name: 'Increase Position X' }).click();
+    assert.equal(await position.inputValue(), '0.5');
+  });
+  await step('disclosure and step actions with the keyboard', async () => {
+    await show('Collapsible');
+    const closed = main.getByRole('button', { name: 'Closed epics', exact: true });
+    await closed.press('Enter');
+    assert.equal(await closed.getAttribute('aria-expanded'), 'true');
+    await page.keyboard.press('Tab');
+    await focused(main.getByRole('button', { name: 'Hide closed epics' }));
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Space');
+    assert.equal(await closed.getAttribute('aria-expanded'), 'false');
+    const disabled = main.getByRole('button', { name: 'Plan, disabled' });
+    await disabled.press('Enter');
+    assert.equal(await disabled.getAttribute('aria-expanded'), 'true');
+    await show('Stepper');
+    const steps = main.getByRole('list', { name: 'Task T435 steps' });
+    const items = steps.getByRole('listitem');
+    assert.equal(await items.count(), 3);
+    assert.equal(await items.filter({ hasText: 'Implement' }).getAttribute('aria-current'), 'step');
+    await steps.getByRole('button', { name: 'Remove review' }).press('Enter');
+    assert.equal(await items.count(), 2);
+  });
+  await step('progress names and values also when the label is hidden', async () => {
+    await show('ProgressBar');
+    const usage = main.getByRole('progressbar', { name: 'Five hours' });
+    assert.equal(await usage.getAttribute('aria-valuenow'), '24.5');
+    assert.equal(await usage.getAttribute('aria-valuetext'), '24.5% used');
+    assert.equal(await main.getByRole('progressbar', { name: 'Indexing' }).getAttribute('aria-valuenow'), '75');
+  });
   await step('text fields: names, descriptions, and errors', async () => {
     await show('TextInput');
     const field = (name: string) => main.getByRole('textbox', { name, exact: true });
@@ -379,6 +493,14 @@ try {
     const ring = (name: string) => field(name).evaluate((el) => getComputedStyle(el.parentElement!).outlineStyle);
     assert.equal(await ring('Session name, focus'), 'solid');
     assert.equal(await ring('Session name, rest'), 'none');
+    const color = field('Layer color');
+    const swatch = main.getByLabel('Pick layer color');
+    await swatch.focus();
+    await page.keyboard.press('Tab');
+    assert(await hasFocus(color));
+    await color.blur();
+    await color.locator('..').click({ position: { x: 3, y: 12 } });
+    assert(await hasFocus(color));
     const search = main.getByRole('searchbox', { name: 'Search', exact: true });
     // Its icon belongs to the field.
     await search.locator('..').click({ position: { x: 8, y: 12 } });
@@ -720,6 +842,9 @@ try {
     await touch.goto(`${url}/gallery.html`);
     const frame = touch.getByTitle('Preview').contentFrame();
     const schemes = touch.getByRole('combobox', { name: 'Scheme' });
+    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Slider');
+    const opacity = frame.getByRole('slider', { name: 'Layer opacity' });
+    await opacity.waitFor();
     for (const name of ['kauz-light', 'kauz-dark']) {
       await schemes.selectOption(name);
       await frame.locator(`html[data-theme="${name.split('-')[1]}"]`).waitFor();
@@ -727,7 +852,14 @@ try {
         .getByRole('main')
         .evaluate((el) => getComputedStyle(el).getPropertyValue('--color-background-body').trim());
       assert.equal(value, name === 'kauz-dark' ? '#0e333e' : '#ffffff');
+      // In kauz-light the ordinary accent falls below 3:1 on this track.
+      await sliderContrast(frame.getByRole('main'), name);
     }
+    await frame
+      .locator('[data-slider-track]')
+      .first()
+      .tap({ position: { x: 1, y: 2 } });
+    assert.equal(await opacity.getAttribute('aria-valuenow'), '0');
     await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Type');
     const bodyType = frame.getByText('type-body', { exact: true });
     assert.equal(await bodyType.evaluate((el) => el.nextElementSibling!.textContent), '1rem · 400');

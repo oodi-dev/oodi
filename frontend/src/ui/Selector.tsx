@@ -31,6 +31,7 @@ export interface SelectorProps<T extends string> extends FieldProps, OpenState, 
   value: T | null | undefined;
   /** Called for the current value too, which sets a default that was only shown. */
   onChange: (value: T) => void;
+  autoFocus?: boolean;
   placeholder?: string;
   /** Filters the options, for long lists. A change waits until the field is closed and left, as it replaces the field. */
   search?: boolean | string;
@@ -62,6 +63,7 @@ export function Selector<T extends string>({
   options,
   value,
   onChange,
+  autoFocus,
   placeholder = 'Choose…',
   search = false,
   emptyText = 'No options',
@@ -107,6 +109,7 @@ export function Selector<T extends string>({
   const trigger = (
     <Base.Trigger
       ref={popup.trigger}
+      data-autofocus={autoFocus || undefined}
       aria-disabled={inactive || undefined}
       aria-busy={loading || undefined}
       onFocus={() => setHeld(true)}

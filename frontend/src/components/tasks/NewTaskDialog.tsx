@@ -295,12 +295,14 @@ interface SameAgent {
 }
 
 export function AgentFields({
+  autoFocus,
   label,
   agent,
   same,
   models,
   onChange,
 }: {
+  autoFocus?: boolean;
   label: string;
   agent: AgentSpec;
   same?: SameAgent;
@@ -323,6 +325,7 @@ export function AgentFields({
   return (
     <div className="flex flex-wrap items-start gap-x-2 gap-y-3 max-md:grow">
       <Selector
+        autoFocus={autoFocus}
         label={`${label} agent`}
         className="w-45 max-md:grow"
         options={[
@@ -466,12 +469,14 @@ const REPO_TIP = 'A directory in a Git repository, or a URL to clone into the cl
 
 /** A repository's directory or URL, with a menu of the repositories panes are in. */
 export function RepoField({
+  autoFocus,
   value,
   onChange,
   label = 'Repository',
   tip = REPO_TIP,
   required = true,
 }: {
+  autoFocus?: boolean;
   value: string;
   onChange: (repo: string) => void;
   label?: string;
@@ -491,6 +496,7 @@ export function RepoField({
   return (
     <div className="flex flex-wrap items-end gap-x-2 gap-y-3">
       <TextInput
+        autoFocus={autoFocus}
         label={label}
         required={required}
         optional={!required}

@@ -24,8 +24,6 @@ import type { Doc, EpicView, TaskView as Task } from '../../generated/protocol';
 import type { GitCommitDiffResult, GitLogCommit, GitLogResult } from '../../protocol/file-messages';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
-import { NARROW_QUERY } from '../../lib/touch';
 import { dialogSize } from '../../lib/dialogSize';
 import { layerTakesEscape } from '../../lib/layerEscape';
 import { formatSince } from '../../lib/agentGroups';
@@ -34,8 +32,7 @@ import { NativeEditor } from '../NativeEditor';
 import { workspaceAgentLabel } from '../../lib/workspaces';
 import { RouterLink } from '../RouterLink';
 import { AgentStatusBadge } from '../PaneTitleBar';
-import { SubmitHint, submitKey } from './newForm';
-import { AgentFields, RepoField, useAgentModels } from './NewTaskDialog';
+import { PlannerDialog, plannerStartLabels, PLANNER_TIP } from './PlannerDialog';
 import {
   COMPACTION_PHASE_LABELS,
   EPIC_SHAPE,
@@ -52,7 +49,7 @@ import {
 } from '../../lib/epics';
 import { CompactionCard, DiffFiles, fetchJson, useCompactionReview } from './EpicCompaction';
 import { AgentSplit } from './AgentSplit';
-import { useDefaultPlannerAgent, type EpicActions } from './epicActions';
+import type { EpicActions } from './epicActions';
 import type { ConfirmSpec } from '../../lib/pageKeys';
 import type { EpicsCtx } from './EpicsView';
 import { TaskAgent } from './TaskAgent';
@@ -75,12 +72,6 @@ const LEVEL_BADGE = { warning: 'warning', critical: 'error' } as const;
 
 /** The planner states that need the user. */
 const PLANNER_BADGE: Partial<Record<PlannerState, 'warning' | 'error'>> = { failed: 'error', stopped: 'warning' };
-
-export const PLANNER_TIP =
-  'An agent in a workspace of the primary repository that splits the goal into tasks, keeps the docs current, and hears when the tasks finish. It runs as [epics] interface and agent say.';
-
-export const PLANNER_STARTS_TIP =
-  'Lets the planner start tasks, add reviews, switch providers on usage holds and request another resolution when a task in this epic needs help with conflicts. Leave off to keep new tasks as drafts for you to start.';
 
 interface Props {
   epic: EpicView;
@@ -433,17 +424,6 @@ function EpicPageContent({
   );
 }
 
-function plannerStartLabels({ state, ws }: EpicActions['planner']) {
-  const label = state === 'none' ? 'Start planner' : state === 'failed' ? 'Retry setup' : 'Start new agent';
-  const tip =
-    state === 'none'
-      ? undefined
-      : state === 'failed'
-        ? `Sets up W${ws?.id} again, with a new planner.`
-        : `Starts a new planner agent in W${ws?.id}.`;
-  return { label, tip };
-}
-
 /** Where the epic's planner works and whether its agent runs, or a button to start one. */
 function PlannerSection({
   epic,
@@ -553,129 +533,6 @@ function PlannerSection({
         </HStack>
       )}
     </VStack>
-  );
-}
-
-function revealPlannerError(banner: HTMLDivElement | null) {
-  banner?.scrollIntoView({ block: 'nearest' });
-}
-
-function PlannerDialog({ epic, actions }: Pick<Props, 'epic' | 'actions'>) {
-  const { label, tip } = plannerStartLabels(actions.planner);
-  const narrow = useMediaQuery(NARROW_QUERY);
-  const { needsRepo, closePlannerDialog: close } = actions;
-  const [repo, setRepo] = useState('');
-  const [starts, setStarts] = useState(epic.planner_starts);
-  const [selection, setSelection] = useState(epic.planner_agent);
-  const fallback = useDefaultPlannerAgent();
-  const agent = selection ?? fallback;
-  const models = useAgentModels(true, [agent.cli]);
-  const [error, setError] = useState<string | null>(null);
-  const fields = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() =>
-      fields.current?.querySelector<HTMLElement>('input, [role="combobox"]')?.focus(),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, []);
-  const missing = needsRepo && !repo.trim();
-  const submit = async () => {
-    if (missing || !actions.canStartPlanner) return;
-    setError(null);
-    const started = await actions.act(
-      {
-        type: 'start_planner',
-        ...(needsRepo && { repo: repo.trim() }),
-        planner_starts: starts,
-        agent: agent.cli,
-        ...(agent.model && { model: agent.model }),
-        ...(agent.effort && { effort: agent.effort }),
-      },
-      "Can't start the planner",
-      (message) => {
-        if (!fields.current) return false;
-        setError(message);
-        return true;
-      },
-    );
-    if (started) close();
-  };
-  const onOpenChange = (open: boolean) => {
-    if (!open) close();
-  };
-  return (
-    <Dialog
-      isOpen
-      onOpenChange={onOpenChange}
-      purpose="form"
-      {...dialogSize('M', { fullscreen: narrow })}
-      onKeyDownCapture={submitKey(submit)}
-      onKeyDown={(e: React.KeyboardEvent) => {
-        if (layerTakesEscape(e)) return;
-        e.stopPropagation();
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          close();
-        }
-      }}
-    >
-      <Layout
-        header={<DialogHeader title={label} onOpenChange={onOpenChange} />}
-        content={
-          <LayoutContent padding={4}>
-            <VStack gap={3} ref={fields}>
-              {tip && (
-                <HStack gap={1} vAlign="center">
-                  <Text type="label">Workspace W{actions.planner.ws?.id}</Text>
-                  <InfoTip label="About the workspace" content={tip} />
-                </HStack>
-              )}
-              {needsRepo && (
-                <RepoField
-                  value={repo}
-                  onChange={setRepo}
-                  label="Primary repository"
-                  tip="Where the planner works: a new workspace there. It becomes the epic's primary repository."
-                />
-              )}
-              <AgentFields label="Planner" agent={agent} models={models[agent.cli]} onChange={setSelection} />
-              <Switch
-                label="Planner may start tasks"
-                labelTooltip={PLANNER_STARTS_TIP}
-                value={starts}
-                onChange={setStarts}
-              />
-              {error && (
-                <Banner
-                  ref={revealPlannerError}
-                  role="alert"
-                  status="error"
-                  title="Can't start the planner"
-                  description={error}
-                />
-              )}
-            </VStack>
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter hasDivider>
-            <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap" data-form-footer>
-              <SubmitHint label={label.toLowerCase()} />
-              <HStack gap={2} className="ml-auto">
-                <Button label="Cancel" variant="secondary" onClick={close} />
-                <Button
-                  label={label}
-                  variant="primary"
-                  isDisabled={missing || actions.isBusy('close')}
-                  isLoading={actions.isBusy('start_planner')}
-                  onClick={() => void submit()}
-                />
-              </HStack>
-            </HStack>
-          </LayoutFooter>
-        }
-      />
-    </Dialog>
   );
 }
 

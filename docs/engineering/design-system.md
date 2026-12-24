@@ -162,6 +162,12 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Tooltip`, `InfoTip` | A few words on hover and focus, and a longer explanation behind a button |
 | `TextInput`, `TextArea`, `Field` | Text, and the label and messages around any control |
 | `Checkbox` | A choice that a button applies later, with its label beside it |
+| `Switch` | A setting that takes effect immediately |
+| `Slider` | One value in a bounded range, with its value shown beside the track |
+| `NumberInput` | A number you can type or step through |
+| `Collapsible` | A button that shows or hides a section |
+| `Stepper`, `Step` | The steps in a process, with details, times, and actions |
+| `ProgressBar` | A percentage of work completed or capacity used |
 | `SegmentedControl` | One of two to four options with short labels, all in view |
 | `Tabs`, `TabList`, `Tab`, `TabPanel` | Views in one place |
 | `Banner` | A message in the page about what is around it |
@@ -237,6 +243,41 @@ several controls that name themselves. On touchscreens, fields are 44px high.
 control: `label`, `tip`, `description`, `error`, `disabledReason`. A
 `SegmentedControl`'s options can't have descriptions, so explain them in its
 `tip`, and take a `Selector` for longer labels. Disabled ones keep the focus.
+
+A `Switch` takes `checked`, `onChange`, and `tip` like a `Checkbox`. Use it for an
+immediate change such as including a document. While `loading` or `disabled` it
+keeps focus and ignores presses. Use a checkbox when a button applies the
+change, including **Planner may start tasks** in both forms.
+
+For search, give `TextInput` a `type="search"`, an `icon`, and `clearable`.
+For typeahead on a list of choices use `Selector` with `search`. The command
+palette and Go to have their own result lists. A text input's `icon` can also
+hold a separately named control such as a color picker, sharing one border
+and label with the text. The **TextInput** gallery entry shows both uses.
+
+`Slider` takes `min`, `max`, and `step`. Arrows move by one step, Page Up and
+Page Down by ten, and Home and End go to the bounds. `formatValue` supplies
+the visible and spoken value. Keep `bg-thumb` against `bg-track` on both sides.
+The tokens check 3:1 contrast on every bundled scheme and the gallery test
+checks the rendered colors.
+
+`NumberInput` takes optional bounds and step, and `integer` for whole numbers.
+Clearing it gives `null`. The Base UI number field is a textbox. Up and Down
+step, Shift steps by ten, and Home and End go to the bounds when set.
+The minus and plus buttons work by touch and pointer without extra Tab stops.
+
+**Disclosures and progress.** Give `Collapsible` a `label` without interactive
+children. Space or Enter toggles it. Use `defaultOpen` for the initial state,
+or `open` and `onOpenChange` when the page also controls it.
+
+`Stepper` is an ordered list with a label. Each `Step` takes a `status`
+(`pending`, `working`, `done`, `attention`, or `error`) and shows a `StateDot`.
+Set `current` for the active step if its status differs from `working`.
+Put a time or action in `end` and details in the children.
+
+`ProgressBar` takes a percentage. Use `formatValue` to say what it measures,
+or `hideLabel` where the surrounding text already gives the label and value.
+A named `Spinner` covers work with no known percentage.
 
 **Tabs.** `TabList` needs a `label`. Arrows, Home, and End move the focus, and
 Enter or Space opens the tab, as opening one can load or move things. Tab leaves
