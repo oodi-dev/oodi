@@ -23,6 +23,7 @@ import { surface } from './surface';
 
 /** What a suggestion puts in the text, after its source's character, and what the list shows. */
 export interface Suggestion {
+  /** Once in a list. */
   id: string;
   label: string;
 }

@@ -458,6 +458,8 @@ async function checkComposer(page: Page, phone: boolean, name: string, cwd: stri
       const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
       const { view } = chatConnection(pane).state;
       const commands = Array.from({ length: 40 }, (_, i) => ({ name: `command-${i}`, description: null }));
+      // Listed twice, it shows once.
+      commands.splice(1, 0, commands[0]);
       const event = { type: 'session_info', info: { ...view.info, commands } };
       chatConnection(pane).receive({ type: 'events', events: [{ seq: view.lastSeq + 1, at: Date.now(), ...event }] });
     }, pane);
@@ -476,7 +478,10 @@ async function checkComposer(page: Page, phone: boolean, name: string, cwd: stri
     await page.keyboard.type('c');
     await poll(inView, { message: 'the highlight in view' });
     assert.equal(await active(), '/command-0');
-    await key('ArrowUp');
+    await key('ArrowDown');
+    await key('ArrowDown');
+    assert.equal(await active(), '/command-2');
+    for (let i = 0; i < 3; i++) await key('ArrowUp');
     assert.equal(await active(), '/command-39');
     await poll(inView, { message: 'the last one in view' });
     await key('Escape');

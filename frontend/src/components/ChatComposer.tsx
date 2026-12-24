@@ -296,16 +296,18 @@ export function ChatComposer({
     if (!visible || !dictates) dictation.abort();
   }, [visible, dictates, dictation.abort]);
   const commands = view?.info.commands ?? NO_COMMANDS;
-  const suggestions = useMemo<SuggestionSource[]>(
-    () => [
+  const suggestions = useMemo<SuggestionSource[]>(() => {
+    // An agent can list one twice, such as a skill and a command.
+    const names = [...new Set(commands.map(({ name }) => name))];
+    return [
       {
         character: '/',
         label: 'Commands',
         find: (query) =>
-          commands
-            .filter(({ name }) => name.toLowerCase().includes(query.toLowerCase()))
+          names
+            .filter((name) => name.toLowerCase().includes(query.toLowerCase()))
             .slice(0, MAX_COMMANDS)
-            .map(({ name }) => ({ id: name, label: `/${name}` })),
+            .map((name) => ({ id: name, label: `/${name}` })),
       },
       ...(root
         ? [
@@ -319,9 +321,8 @@ export function ChatComposer({
             },
           ]
         : []),
-    ],
-    [commands, root],
-  );
+    ];
+  }, [commands, root]);
 
   const addFiles = async (files: File[]) => {
     const toast = useStore.getState().showToast;
