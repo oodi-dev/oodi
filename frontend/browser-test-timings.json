@@ -9,7 +9,7 @@
   "chat-follow-browser-test.ts": 470,
   "chat-permission-alerts-browser-test.ts": 40,
   "chat-resize-browser-test.ts": 360,
-  "chat-scroll-browser-test.ts": 120,
+  "chat-scroll-browser-test.ts": 160,
   "chat-session-browser-test.ts": 360,
   "command-palette-browser-test.ts": 16,
   "confirm-actions-browser-test.ts": 15,
