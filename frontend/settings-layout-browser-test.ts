@@ -165,6 +165,14 @@ try {
     assert.equal(await shown(), 'Logging');
   });
 
+  await step('Down enters the number itself from search', async () => {
+    for (const label of ['Scrollback lines', 'Recent windows shown']) {
+      await search.fill(label);
+      await search.press('ArrowDown');
+      assert(await hasFocus(settings.getByRole('textbox', { name: label, exact: true })), label);
+    }
+  });
+
   await step('a search counts matches by section and finds the config file', async () => {
     await search.fill('toolbar');
     await button(settings, 'Effects, 3 found').waitFor();
