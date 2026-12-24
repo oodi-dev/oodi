@@ -9,7 +9,7 @@ import type {
 import { paneIdsInOrder } from '../state/layout';
 import { sortEpics } from './epics';
 import { groupTasks, taskGroup, taskRef, type TaskGroup } from './tasks';
-import { pagePath, epicPath, sessionPath, taskPath, workspacePath } from './views';
+import { epicPath, sessionPath, taskPath, workspacePath } from './views';
 
 /**
  * The navigation ladder: Epic › Task › Workspace › Window › Pane. A workspace is one window, so the two are one
@@ -70,8 +70,8 @@ export type Parent = { step: Step } | { page: ListPage; selected: Place; route: 
 export interface Siblings {
   /** The parent's children, or a first step's places of the same kind and standing; the step itself included. */
   steps: Step[];
-  /** For a first step, the kind's list page ("All tasks…"). */
-  all: { page: ListPage; route: string } | null;
+  /** Go to names a top-level list after its page. */
+  page: ListPage | null;
 }
 
 const PAGE_OF: Partial<Record<PlaceKind, ListPage>> = {
@@ -79,19 +79,6 @@ const PAGE_OF: Partial<Record<PlaceKind, ListPage>> = {
   task: 'tasks',
   workspace: 'workspaces',
 };
-
-/** A list page, with `selected` selected. */
-export function pageRoute(page: ListPage, selected?: Step | null): string {
-  const place = selected?.place;
-  switch (page) {
-    case 'epics':
-      return place?.kind === 'epic' ? epicPath(place.id) : pagePath('epics');
-    case 'tasks':
-      return place?.kind === 'task' ? taskPath(place.id) : pagePath('tasks');
-    case 'workspaces':
-      return place?.kind === 'workspace' ? workspacePath(place.id) : pagePath('workspaces');
-  }
-}
 
 const windowRoute = (session: SessionSnapshot, win: WindowSnapshot) =>
   `/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(win.name)}`;
@@ -113,7 +100,7 @@ export interface Ladder {
   step(place: Place): Step | null;
   /** Steps from the highest down to the place; empty if it's gone. */
   path(place: Place): Step[];
-  /** What a step's menu lists. */
+  /** Places at the same level in Go to. */
   siblings(place: Place): Siblings;
   /** The steps below: an epic's tasks then its planner workspaces, a task's workspace, a session's plain windows, panes. */
   children(place: Place): Step[];
@@ -359,7 +346,7 @@ export function createLadder({ epics, tasks, workspaces, allSessions, agentPanes
 
   function siblings(place: Place): Siblings {
     const own = step(place);
-    if (!own) return { steps: [], all: null };
+    if (!own) return { steps: [], page: null };
     const up = above(own.place);
     const page = PAGE_OF[own.place.kind];
     const steps = up ? children(up) : firstSteps(own.place.kind);
@@ -368,7 +355,7 @@ export function createLadder({ epics, tasks, workspaces, allSessions, agentPanes
       if (up) steps.push(own);
       else steps.unshift(own);
     }
-    return { steps, all: !up && page ? { page, route: pageRoute(page) } : null };
+    return { steps, page: up ? null : (page ?? null) };
   }
 
   function parent(place: Place): Parent | null {
@@ -378,7 +365,9 @@ export function createLadder({ epics, tasks, workspaces, allSessions, agentPanes
     const upStep = up && step(up);
     if (upStep) return { step: upStep };
     const page = PAGE_OF[own.place.kind];
-    return page ? { page, selected: own.place, route: pageRoute(page, own) } : null;
+    if (!page) return null;
+    const route = own.place.kind === 'workspace' ? workspacePath(own.place.id) : own.route;
+    return { page, selected: own.place, route };
   }
 
   return { step, path, siblings, children, parent, plainWindows };

@@ -131,7 +131,7 @@ describe('ladder paths', () => {
     const noEpics = createLadder({ ...state, epics: [] });
     expect(noEpics.children({ kind: 'epic', id: 38 })).toEqual([]);
     expect(labels(noEpics.siblings({ kind: 'task', id: 264 }).steps)).toContain('T264');
-    expect(noEpics.siblings({ kind: 'task', id: 264 }).all?.page).toBe('tasks');
+    expect(noEpics.siblings({ kind: 'task', id: 264 }).page).toBe('tasks');
   });
 
   test('children follow the workspace owner while slices arrive apart', () => {
@@ -154,7 +154,7 @@ describe('ladder paths', () => {
 
   test('a place that is gone has no path, siblings, or parent', () => {
     expect(ladder.path({ kind: 'pane', id: 'nope' })).toEqual([]);
-    expect(ladder.siblings({ kind: 'task', id: 1 })).toEqual({ steps: [], all: null });
+    expect(ladder.siblings({ kind: 'task', id: 1 })).toEqual({ steps: [], page: null });
     expect(ladder.parent({ kind: 'epic', id: 1 })).toBeNull();
   });
 });
@@ -190,21 +190,21 @@ describe('ladder labels', () => {
 
 describe('ladder siblings', () => {
   test("a task under an epic lists the epic's tasks, then its planner workspace", () => {
-    const { steps, all } = ladder.siblings({ kind: 'task', id: 265 });
+    const { steps, page } = ladder.siblings({ kind: 'task', id: 265 });
     expect(steps.map((s) => [s.label, s.state ?? null])).toEqual([
       ['T264', 'running'],
       ['T265', 'running'],
       ['W280', null],
     ]);
-    expect(all).toBeNull();
+    expect(page).toBeNull();
   });
 
   test('first steps list places of the same kind and standing, and their page', () => {
     expect(labels(ladder.siblings({ kind: 'epic', id: 38 }).steps)).toEqual(['E38', 'E36']);
-    expect(ladder.siblings({ kind: 'epic', id: 38 }).all).toEqual({ page: 'epics', route: '/epics' });
+    expect(ladder.siblings({ kind: 'epic', id: 38 }).page).toBe('epics');
     expect(labels(ladder.siblings({ kind: 'task', id: 259 }).steps)).toEqual(['T260', 'T259']);
     expect(labels(ladder.siblings({ kind: 'session', id: 's-api' }).steps)).toEqual(['oodi', 'acme-api']);
-    expect(ladder.siblings({ kind: 'session', id: 's-api' }).all).toBeNull();
+    expect(ladder.siblings({ kind: 'session', id: 's-api' }).page).toBeNull();
     expect(labels(ladder.siblings({ kind: 'workspace', id: 290 }).steps)).toEqual(['W290']);
   });
 
@@ -230,8 +230,8 @@ describe('ladder siblings', () => {
     expect(labels(ladder.siblings({ kind: 'pane', id: 'p-dev0' }).steps)).toEqual([':dev.0', ':dev.1']);
   });
 
-  test('the current step is in its menu, even a cleaned-up workspace', () => {
-    expect(ladder.siblings({ kind: 'workspace', id: 283 })).toMatchObject({ all: null });
+  test('siblings include the current step, even a cleaned-up workspace', () => {
+    expect(ladder.siblings({ kind: 'workspace', id: 283 })).toMatchObject({ page: null });
     expect(labels(ladder.siblings({ kind: 'workspace', id: 283 }).steps)).toEqual(['W283']);
     expect(ladder.children({ kind: 'task', id: 259 })).toEqual([]);
   });
