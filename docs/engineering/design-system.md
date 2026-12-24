@@ -153,7 +153,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Spinner` | Loading, fetching, and submitting |
 | `Badge`, `BadgeLink` | What the user should notice or act on, category tags, and counts. `BadgeLink` opens what it names, such as a row's epic |
 | `KeyCap` | A key or chord, such as `esc` or `C-p` |
-| `KeyHint` | One or more key caps with a label. With `onPress`, each key also takes taps without moving focus |
+| `KeyHint` | One or more key caps with a label. With `onPress`, each key also takes taps without moving focus. `expanded` and `controls` are for one that shows more |
 | `ViewerPanel`, `ViewerRow` | A terminal-sized viewer and rows with a keyboard cursor |
 | `ColumnHeader`, `SortButton`, `FoldButton` | Sticky headings and controls in a viewer's tree |
 | `GraphSurface`, `ResizeHandle` | A graph over rows and a draggable divider between panels |
@@ -165,6 +165,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Menu`, `ContextMenu` | Actions, with `MenuItem`, `MenuCheckboxItem`, `MenuRadioGroup`, `MenuGroup`, and `MenuSeparator` |
 | `Popover` | Details or a small form at a button |
 | `Selector` | One choice of several, with `search` for long lists |
+| `Palette` | A search over the page with its results, as the command palette and Go to |
 | `Tooltip`, `InfoTip` | A few words on hover and focus, and a longer explanation behind a button |
 | `TextInput`, `TextArea`, `Field` | Text, and the label and messages around any control |
 | `Checkbox` | A choice that a button applies later, with its label beside it |
@@ -250,7 +251,9 @@ Use `dense` for a single-line summary such as a changed file. The row uses
 supporting type with tight leading. A clickable row still has 44px of height
 on touchscreens.
 `cursor` adds an edge that marks the keyboard's place while the focus stays in a
-text field, as in `oodi pick`.
+text field, as in `oodi pick`. With `role="option"` the row itself takes the press,
+without a button, for a list that a field controls. Its strings wrap instead of
+showing a tooltip, and `meta` goes below them where there is no room beside.
 
 **Dialogs.** Sizes are those of `lib/dialogSize.ts`. L and XL fill the screen
 below 768px, and `fullscreen` changes that. `closedBy` says how the user can ask
@@ -279,6 +282,18 @@ as each form of the New dialog does. Keep at least `pt-2.5` inside the
 scroller when the first field has a tip. Its button and focus ring extend
 above the label. Keep `DialogBody` positioned so absolute screen-reader labels
 scroll with its contents and cannot push the footer off screen.
+
+**Palettes.** Mount a `Palette` to open it. The parent filters: `items` are what
+`query` finds, best first, and `row` draws each. One result is always
+highlighted: the first, or `start`, for each new `list` (the query, unless the
+same query can have other results), and the same one by ID while they change.
+The pointer takes the highlight only by moving. Keys act on the results of what
+was typed before them, also when they come faster than React renders. Close
+the palette in `onPick`, before anything else opens. Keep `row` the same between
+renders, and its texts without a tooltip (`className="truncate"`, not `lines`),
+which would take the first Escape. Tab stays in the field. A result always has
+room, so in a short window the `footer` scrolls. Base UI's `Autocomplete` supplies the roles,
+but its highlight can't be set, so `Palette` keeps that and handles the keys.
 
 **Menus and popovers** take their button as `trigger`. Pass it `disabled` or
 `loading` and they don't open. A context menu's actions need another way in.
@@ -316,8 +331,8 @@ keeps focus and ignores presses. Use a checkbox when a button applies the
 change, including **Planner may start tasks** in both forms.
 
 For search, give `TextInput` a `type="search"`, an `icon`, and `clearable`.
-For typeahead on a list of choices use `Selector` with `search`. The command
-palette and Go to have their own result lists. A text input's `icon` can also
+For typeahead on a list of choices use `Selector` with `search`, and to search
+for something to open or run, `Palette`. A text input's `icon` can also
 hold a separately named control such as a color picker, sharing one border
 and label with the text. The **TextInput** gallery entry shows both uses.
 

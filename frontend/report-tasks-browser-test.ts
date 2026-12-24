@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { launchBrowser, settled, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
+import { launchBrowser, settled, takesConversion, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
 
 const { OODI_AUTH_TOKEN, OODI_TEST_URL, OODI_TEST_AGENTS } = process.env;
 assert(OODI_AUTH_TOKEN && OODI_TEST_URL && OODI_TEST_AGENTS);
@@ -47,10 +47,14 @@ try {
   await form.getByRole('textbox', { name: 'Repository' }).fill(repo);
   await form.getByRole('combobox', { name: 'Revisions' }).click();
   await page.getByRole('option', { name: 'Researcher revises' }).click();
+  assert(!(await takesConversion(form.getByRole('textbox', { name: 'Title' }), { ctrlKey: true })));
   await form.getByRole('button', { name: 'Save as profile' }).click();
   const profile = page.getByRole('dialog', { name: 'Save as profile' });
   const name = profile.getByRole('textbox', { name: 'Profile name' });
   await name.fill('Investigate');
+  for (const ctrlKey of [false, true]) assert(!(await takesConversion(name, { ctrlKey })));
+  await settled(page);
+  assert(await name.isVisible());
   await name.press('Control+Enter');
   await profile.waitFor({ state: 'hidden' });
   await outcome.getByRole('radio', { name: 'Pull request' }).click();

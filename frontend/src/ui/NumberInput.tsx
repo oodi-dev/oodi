@@ -3,6 +3,7 @@ import { Minus, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from './cn';
 import { control, Field, type FieldProps } from './Field';
+import { isComposing } from './keys';
 
 export interface NumberInputProps extends FieldProps {
   value: number | null;
@@ -65,7 +66,7 @@ export function NumberInput({
             // An incomplete number can blur without a commit.
             onBlur={() => setDraft(undefined)}
             onKeyDown={(event) => {
-              if (!deferTyping || event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+              if (!deferTyping || event.key !== 'Enter' || isComposing(event.nativeEvent)) return;
               event.preventDefault();
               // Use the same parsing, bounds and formatting as a Tab out of the field.
               event.currentTarget.blur();
