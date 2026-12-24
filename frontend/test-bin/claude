@@ -170,7 +170,8 @@ turn() {
           -H "Mcp-Session-Id: $session" >"$dir/switch-mcp" ;;
       CLI)
         "$OODI_BIN" task switch-provider "$id" codex,model=fake-gpt,effort=high --step "$number" --hold "$hold" \
-          >"$dir/switch-cli" 2>&1 || true ;;
+          >"$dir/switch-cli.tmp" 2>&1 || true
+        mv "$dir/switch-cli.tmp" "$dir/switch-cli" ;;
       esac
     done
     ;;
@@ -332,7 +333,8 @@ JS
     report done "Adds hello.txt."
     ;;
   *"Don't change any files"*)
-    echo "$OODI_PANE_ID" >"$dir/reviewer-pane"
+    echo "$OODI_PANE_ID" >"$dir/reviewer-pane.$$"
+    mv "$dir/reviewer-pane.$$" "$dir/reviewer-pane"
     if [ -e "$dir/ask" ]; then
       hook PermissionRequest ',"tool_name":"AskUserQuestion","tool_input":{"description":"Which greeting?"}'
       echo "Which greeting?"

@@ -19,7 +19,14 @@ const contents = (page: Page) =>
   page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const boxes = [...document.querySelectorAll('body *')]
-      .filter((el) => !el.closest('.btm-toasts, [data-toast-live], .btm-side-nav, body > [aria-live], script, style, svg *'))
+      .filter((el) => {
+        if (el.closest('.btm-toasts, .btm-side-nav, script, style, svg *')) return false;
+        // Screen-reader announcements are clipped to 1px. Keep visible live regions such as the chat log.
+        const live = el.closest('[aria-live]');
+        if (!live) return true;
+        const { width, height } = live.getBoundingClientRect();
+        return width > 1 || height > 1 || getComputedStyle(live).overflow !== 'hidden';
+      })
       .map((el) => {
         const { x, y, width, height } = el.getBoundingClientRect();
         const attributes = [...el.attributes].filter(({ name }) => name.startsWith('data-') || name === 'aria-label');
