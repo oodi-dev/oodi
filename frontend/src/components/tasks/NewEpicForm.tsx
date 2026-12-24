@@ -9,7 +9,7 @@ import { Checkbox } from '../../ui/Checkbox';
 import { DialogBody, DialogFooter } from '../../ui/Dialog';
 import { TextArea, TextInput } from '../../ui/Field';
 import { AgentFields, RepoField, useAgentModels } from './NewTaskDialog';
-import { PLANNER_STARTS_TIP, PLANNER_TIP } from './EpicPage';
+import { PLANNER_STARTS_TIP, PLANNER_TIP } from './PlannerDialog';
 import { RepoConflict, SubmitHint, submitKey, useFailureNotice, useKeptForm, type NewFormProps } from './newForm';
 
 interface Props extends NewFormProps {

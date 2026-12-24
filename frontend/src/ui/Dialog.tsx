@@ -192,7 +192,8 @@ export function Dialog({
           </div>
         </header>
       )}
-      {flush ? children : <DialogBody className={title == null ? undefined : 'pt-0'}>{children}</DialogBody>}
+      {/* Leave room inside the scroller for a first field's info button and focus ring. */}
+      {flush ? children : <DialogBody className={title == null ? undefined : 'pt-2.5'}>{children}</DialogBody>}
       {footer != null && <DialogFooter>{footer}</DialogFooter>}
     </dialog>
   );

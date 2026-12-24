@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- **Start planner** now matches **New epic**, including a checkbox for
+  **Planner may start tasks**. The choice takes effect when you start the planner
+  ([#649](https://github.com/oodi-dev/oodi/pull/649)).
 - The New dialog, drafts, and **Add review** have a new look, the first screens
   on oodi's own components. On phones a draft fills the screen, and menus open
   as sheets at the bottom

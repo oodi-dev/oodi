@@ -24,6 +24,7 @@ export const MIGRATED: string[] = [
   'components/tasks/NewEpicForm.tsx',
   'components/tasks/NewTaskDialog.tsx',
   'components/tasks/NewWorkspaceForm.tsx',
+  'components/tasks/PlannerDialog.tsx',
   'components/tasks/newForm.tsx',
 ];
 

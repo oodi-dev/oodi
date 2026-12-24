@@ -38,7 +38,7 @@ const box = 'relative focus-ring-field cursor-text pointer-coarse:min-h-11';
 const focusInput = (event: MouseEvent<HTMLElement>) => {
   if (event.target instanceof Element && event.target.closest('input, textarea, button')) return;
   event.preventDefault();
-  event.currentTarget.querySelector<HTMLElement>('input, textarea')?.focus();
+  event.currentTarget.querySelector<HTMLElement>(':scope > input, :scope > textarea')?.focus();
 };
 
 const input =
@@ -158,7 +158,7 @@ export function splitField<P extends FieldProps>({
 }
 
 export interface TextInputProps extends TextProps, Native<'input'> {
-  /** Before the text. */
+  /** Before the text. May be a separately labeled control, such as a color swatch. */
   icon?: ReactNode;
   /** Shows a button that empties it. */
   clearable?: boolean;
