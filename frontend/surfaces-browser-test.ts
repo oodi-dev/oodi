@@ -325,7 +325,13 @@ for (const { name: device, phone, options } of testDevices) {
             // A signature gives way to the word.
             for (const name of ['open_pane', 'open_panes']) {
               const word = surface.getByRole('list').getByText(name, { exact: true });
-              assert(before || (await word.evaluate((el) => el.clientWidth >= el.scrollWidth)), on(`${name} is cut off`));
+              const fits = await word.evaluate((el) => {
+                const text = document.createRange();
+                text.selectNodeContents(el);
+                // Not `clientWidth`: a fraction of a pixel too little already cuts it off.
+                return text.getBoundingClientRect().width <= el.getBoundingClientRect().width + 0.01;
+              });
+              assert(before || fits, on(`${name} is cut off`));
             }
             await press(surface.getByText('open_panes', { exact: true }));
             assert.deepEqual(await log(), ['select 1']);

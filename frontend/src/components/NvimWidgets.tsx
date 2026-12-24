@@ -523,12 +523,12 @@ function MenuList({
             }
             title={
               // A long signature gives way to the word.
-              <span className="flex items-center gap-2">
-                <Text variant="code" className="max-w-full min-w-0 grow truncate">
+              <span className="flex items-center gap-2 overflow-hidden">
+                <Text variant="code" className="max-w-full shrink-0 grow truncate">
                   {item.word}
                 </Text>
                 {item.menu && (
-                  <Text variant="supporting" lines={1} className="shrink-[999]">
+                  <Text variant="supporting" lines={1}>
                     {item.menu}
                   </Text>
                 )}
