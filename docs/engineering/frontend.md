@@ -755,7 +755,9 @@ header holds a filter that takes focus on open. The radio group scrolls
 through all sessions in `session-sort` order with their window counts.
 The checked session starts in view. With an empty filter Down focuses
 that row and Enter stays in the session. With a query both keys target
-the first match. Pane activation and replay leave focus in the open menu.
+the first match. On resize keep the focused row or filter target visible.
+If a live update removes the focused session, return focus to the filter.
+Pane activation and replay leave focus in the open menu.
 Picking a session follows `sessionPath` to its shared active window,
 including task and workspace windows, without sending `switch_window`.
 
@@ -788,7 +790,8 @@ The prefix key cap keeps its room while hidden.
 the ID buttons whole. Compact the tools first, then scroll tabs, leaving
 112px for the number and both arrows, then shorten the session name.
 After refitting, reveal the focused tab or, without tab focus, the selected
-one. Include tab dots and zoom marks when checking for size changes.
+one. Reveal the selected tab again when focus leaves the strip. Include
+tab dots and zoom marks when checking for size changes.
 
 Remember the width of each wider row to avoid remounting tools on resize
 and closing an open menu. When the tools fold, move focus from the active

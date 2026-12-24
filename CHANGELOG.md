@@ -14,7 +14,7 @@ actions, saved state, and API types can change in any release.
   for every window. Workspace windows link to their epic, task and workspace.
   Pages show their title and actions. The `>` prefix action is now
   `session-menu` (formerly `location-menu`)
-  ([T453](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A453-session-tabs)).
+  ([#650](https://github.com/oodi-dev/oodi/pull/650)).
 
 ### Fixed
 
