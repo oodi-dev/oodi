@@ -90,7 +90,7 @@ function actionCommands(commands: Command[], config: ClientConfig | null, view: 
 const commandRow = (item: PaletteItem): PaletteRow => ({
   title: <Text mono>{item.label}</Text>,
   description: item.description || undefined,
-  meta: !!item.editorKeys?.length && <EditorKeys keys={item.editorKeys} />,
+  meta: item.editorKeys?.length ? <EditorKeys keys={item.editorKeys} /> : undefined,
 });
 
 export function CommandPalette({ overlay, sessionId, send, config }: Props) {

@@ -349,6 +349,7 @@ try {
           hints,
           results: bottom - top,
           footer: footer.getBoundingClientRect().height,
+          footerCut: footer.scrollHeight - footer.clientHeight,
           currentShown: current.top >= top && current.bottom <= bottom + 0.5,
           helpCut: help.scrollHeight - help.clientHeight,
           lettersShown: [...help.querySelectorAll('kbd')].filter(
@@ -356,7 +357,8 @@ try {
           ).length,
           inside:
             pieces.every((r) => r.left >= box.left && r.right <= box.right) &&
-            hints.every((h) => h.label > bottom && h.label < box.bottom),
+            footer.getBoundingClientRect().bottom <= box.bottom &&
+            (footer.scrollHeight > footer.clientHeight || hints.every((h) => h.label > bottom && h.label < box.bottom)),
           scrolls: el.scrollWidth > el.clientWidth || footer.scrollWidth > footer.clientWidth,
         };
       });
@@ -442,6 +444,31 @@ try {
         assert.equal(await field.getAttribute('aria-activedescendant'), row);
         assert(await field.evaluate((el) => el === document.activeElement), 'the tap took focus from the field');
       }
+    }
+    // Into a session, where Backspace adds a hint. What doesn't fit scrolls.
+    for (const [width, height] of [[390, 300], [320, 300], [320, 280], [320, 250]]) {
+      await phone.setViewportSize({ width, height });
+      await field.fill('s ');
+      await settled(phone);
+      await field.press('Tab');
+      await palette.getByRole('button', { name: 'backspace: every level', exact: true }).waitFor();
+      for (const shown of [false, true]) {
+        if (shown) await toggle.tap();
+        const fit = await expectFit(palette, `in a session, touch ${width}×${height}, help ${shown}`, 6);
+        assert.equal(fit.lettersShown, shown ? 5 : 0, fit.what);
+        for (const hint of await palette.locator('[data-go-to-hints] button').all()) {
+          await hint.scrollIntoViewIfNeeded();
+          const hit = await hint.evaluate((el) => {
+            const { left, top, width, height } = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+          });
+          assert(hit, `${await hint.getAttribute('aria-label')} is out of reach, ${fit.what}`);
+        }
+        assert((await expectFit(palette, `${fit.what}, scrolled`, 6)).currentShown);
+      }
+      await toggle.tap();
+      await field.press('Backspace');
+      await palette.getByRole('button', { name: 'backspace: every level', exact: true }).waitFor({ state: 'detached' });
     }
     await context.close();
   });

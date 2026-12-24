@@ -354,6 +354,8 @@ try {
     await focused(search);
     await page.keyboard.type('repo-42');
     await list.getByRole('option', { name: 'repo-41' }).waitFor({ state: 'detached' });
+    assert(!(await takesConversion(search)));
+    await focused(search);
     await page.keyboard.press('Enter');
     await search.waitFor({ state: 'hidden' });
     assert.match(await repository.innerText(), /repo-42/);
@@ -803,6 +805,18 @@ try {
       await main.getByText('Split pane ran.').waitFor();
       await focused(opener);
     }
+  });
+  await step('options: a press runs one, but not a disabled one', async () => {
+    await show('ListRow');
+    const option = (name: RegExp) => main.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name });
+    const ran = (name: string) => main.getByText(`${name} ran.`, { exact: true }).waitFor();
+    await option(/^Rename symbol/).click();
+    await ran('Rename symbol');
+    const off = option(/^Stage hunk/);
+    assert.equal(await off.getAttribute('aria-disabled'), 'true');
+    assert.notEqual(await off.evaluate((el) => getComputedStyle(el.querySelector('div div')!).cursor), 'pointer');
+    await off.click({ force: true });
+    await ran('Rename symbol');
   });
   await step('a row opens beside its own controls, not around them', async () => {
     await show('ListRow');

@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Terminal } from 'lucide-react';
 import { useStore } from '../state/store';
@@ -97,6 +97,11 @@ function GoToPalette({ send }: Props) {
   const [query, setQuery] = useState('');
   const [helpOpen, setHelpOpen] = useState(false);
   const helpId = useId();
+  const helpRef = useRef<HTMLDivElement>(null);
+  // In a short window the footer scrolls too.
+  useLayoutEffect(() => {
+    if (helpOpen) helpRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [helpOpen]);
   // A level, and the place to start at in it: the current one on opening, as Recent has it.
   const [{ scope, start }, setLevel] = useState<{ scope: GoToScope; start: string | null }>(() => ({
     scope: null,
@@ -140,7 +145,7 @@ function GoToPalette({ send }: Props) {
     <Palette<GoToItem>
       ref={dialogRef}
       label="Go to"
-      listLabel="Results"
+      listLabel="Commands"
       placeholder="Go to an epic, task, workspace, session, or pane"
       wide
       query={query}
@@ -157,7 +162,7 @@ function GoToPalette({ send }: Props) {
         if (event.key === 'Backspace' && !query) {
           event.preventDefault();
           if (scope) changeScope(null, null);
-        } else if (event.key === 'Tab') {
+        } else if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {
           event.preventDefault();
           changeLevel(item, event.shiftKey);
         } else if (event.ctrlKey && event.key === '/') {
@@ -196,6 +201,7 @@ function GoToPalette({ send }: Props) {
         <>
           {/* Above the hints, so its own stays put. Mounted while empty, to be announced. */}
           <div
+            ref={helpRef}
             id={helpId}
             role="status"
             className={helpOpen ? 'relative overflow-y-auto pointer-coarse:pt-2' : 'sr-only'}

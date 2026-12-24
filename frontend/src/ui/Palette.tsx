@@ -180,6 +180,8 @@ export function Palette<T extends { id: string }>({
       event.preventDefault();
       if (count) actions.pick(items[index]);
     }
+    // There is nothing else to go to, and the focus would leave the page.
+    else if (key === 'Tab' && !ctrlKey && !event.metaKey && !event.altKey) event.preventDefault();
   };
 
   const options = items.map((item) => (
@@ -239,7 +241,8 @@ export function Palette<T extends { id: string }>({
           <Base.List
             ref={results}
             aria-label={listLabel}
-            className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-1 outline-none"
+            // A result always has room, before the footer.
+            className="relative min-h-16 flex-1 overflow-y-auto overscroll-contain p-1 outline-none"
             onMouseDown={keepFocus}
           >
             {heading ? (
@@ -259,7 +262,7 @@ export function Palette<T extends { id: string }>({
           className={
             hasResults
               ? 'sr-only'
-              : 'min-h-0 flex-1 overflow-y-auto px-4 py-6 text-center type-supporting wrap-anywhere text-secondary'
+              : 'min-h-16 flex-1 overflow-y-auto px-4 py-6 text-center type-supporting wrap-anywhere text-secondary'
           }
           onMouseDown={keepFocus}
         >
@@ -267,7 +270,7 @@ export function Palette<T extends { id: string }>({
         </Base.Status>
         {footer != null && (
           <footer
-            className="flex shrink-0 flex-col gap-2 border-t border-border px-3 py-2 pointer-coarse:py-0.5"
+            className="relative flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain border-t border-border px-3 py-2 *:shrink-0 pointer-coarse:py-0.5"
             onMouseDown={keepFocus}
           >
             {footer}

@@ -204,6 +204,8 @@ export function Selector<T extends string>({
                 <Base.Input
                   aria-label={typeof search === 'string' ? search : `Search ${field.label}`}
                   placeholder={typeof search === 'string' ? search : 'Search'}
+                  // Base UI would pick with the Enter that ends a conversion.
+                  onKeyDown={(event) => isComposing(event.nativeEvent) && event.preventBaseUIHandler()}
                   className="min-h-control-lg min-w-0 flex-1 bg-transparent type-body text-primary outline-none placeholder:text-secondary pointer-coarse:min-h-11"
                 />
               </div>

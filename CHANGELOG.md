@@ -12,7 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - The command palette and Go to match the rest. On phones their results are at
   least 44px tall
-  ([T440](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A440-command-palette-go-to)).
+  ([#667](https://github.com/oodi-dev/oodi/pull/667)).
 - Epics and Usage use the same controls as Tasks. Usage totals now appear in
   bold monospace
   ([#664](https://github.com/oodi-dev/oodi/pull/664)).
@@ -44,10 +44,10 @@ actions, saved state, and API types can change in any release.
 
 - In the command palette and Go to, a mouse at rest no longer takes the highlight
   from the best match as results change under it
-  ([T440](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A440-command-palette-go-to)).
+  ([#667](https://github.com/oodi-dev/oodi/pull/667)).
 - In Safari, the Enter that ends an input method's conversion no longer commits,
   creates a file, or runs a Git action
-  ([T440](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A440-command-palette-go-to)).
+  ([#667](https://github.com/oodi-dev/oodi/pull/667)).
 - In Safari, turning the wheel up one step or pressing Page Up while a chat reply
   streams in stops following it. The chat could scroll straight back down
   ([T442](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A442-chat-scroller)).

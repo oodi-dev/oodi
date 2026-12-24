@@ -135,6 +135,7 @@ try {
 
         await step(on('command palette'), async () => {
           await openPalette();
+          await dialog.getByRole('listbox', { name: 'Commands', exact: true }).waitFor();
           await capture('commands', dialog);
           await field.fill('window');
           await capture('commands-query', dialog);
@@ -145,6 +146,7 @@ try {
         });
         await step(on('Go to'), async () => {
           await openGoTo();
+          await dialog.getByRole('listbox', { name: 'Commands', exact: true }).waitFor();
           await capture('go-to', dialog);
           await field.fill('navigation');
           await capture('go-to-query', dialog);
@@ -201,6 +203,77 @@ try {
           await page.keyboard.press('Escape');
           await closed();
         });
+        await step(on('Tab stays in the field'), async () => {
+          for (const [open, keys] of [[openPalette, ['Tab', 'Shift+Tab']], [openGoTo, ['Tab', 'Shift+Tab', 'Tab']]] as const) {
+            await open();
+            await settled(page);
+            // Without results, too.
+            for (const query of ['', 'zzz']) {
+              await field.fill(query);
+              for (const key of keys) await page.keyboard.press(key);
+              assert(await hasFocus(field));
+              await page.keyboard.type('abc');
+              // In Go to they change the level, which clears it.
+              const typed = await field.inputValue();
+              assert(typed === `${query}abc` || (open === openGoTo && typed === 'abc'), typed);
+            }
+            // The browser's.
+            for (const init of [{ ctrlKey: true }, { metaKey: true }])
+              assert(
+                await field.evaluate(
+                  (el, init) =>
+                    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true, ...init })),
+                  init,
+                ),
+              );
+            await page.keyboard.press('Escape');
+            await closed();
+          }
+        });
+        if (phone)
+          await step(on('above a keyboard'), async () => {
+            const size = page.viewportSize()!;
+            for (const height of [300, 250]) {
+              await page.setViewportSize({ width: 320, height });
+              await openGoTo();
+              await field.fill('s ');
+              await settled(page);
+              await page.keyboard.press('Tab');
+              await dialog.getByRole('button', { name: 'backspace: every level' }).waitFor();
+              await dialog.getByRole('button', { name: 'ctrl+/: Filter by type' }).tap();
+              await settled(page);
+              const [box, list, row, footer] = await Promise.all(
+                [dialog, dialog.getByRole('listbox'), options.first(), dialog.locator('footer')].map((el) => el.boundingBox()),
+              );
+              const what = JSON.stringify({ height, box, list, row, footer });
+              assert(row!.y >= list!.y && row!.y + row!.height <= list!.y + list!.height + 0.5, what);
+              assert(footer!.y + footer!.height <= box!.y + box!.height && footer!.height >= 44, what);
+              const close = dialog.getByRole('button', { name: 'esc: close' });
+              await close.scrollIntoViewIfNeeded();
+              await close.tap();
+              await closed();
+            }
+            await page.setViewportSize(size);
+          });
+        if (!phone)
+          await step(on('a long description'), async () => {
+            const size = page.viewportSize()!;
+            await page.setViewportSize({ width: 440, height: size.height });
+            await openPalette();
+            await field.fill('create sessions');
+            const description = options.first().locator('.type-supporting').first();
+            await description.hover();
+            // absence: longer than a tooltip's delay.
+            await page.waitForTimeout(600);
+            const { cut, lines } = await description.evaluate((el) => ({
+              cut: el.scrollWidth > el.clientWidth,
+              lines: el.getClientRects()[0].height / parseFloat(getComputedStyle(el).lineHeight),
+            }));
+            assert(!cut && lines > 1.5, `cut ${cut}, ${lines} lines`);
+            await page.keyboard.press('Escape');
+            await closed();
+            await page.setViewportSize(size);
+          });
         await step(on('fast typing'), async () => {
           const about = page.getByRole('dialog', { name: 'oodi', exact: true });
           const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -283,6 +356,57 @@ try {
           await settled(page);
           await (phone ? page.touchscreen.tap(5, 5) : page.mouse.click(5, 5));
           await closed();
+        });
+        await step(on('spelled out keys'), async () => {
+          const size = page.viewportSize()!;
+          await page.addInitScript(() =>
+            Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Linux x86_64' }),
+          );
+          await page.reload();
+          await waitForAsync(page, async () => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            return !!useStore.getState().config;
+          });
+          for (const width of [390, 320]) {
+            await page.setViewportSize({ width, height: size.height });
+            await openPalette();
+            await settled(page);
+            assert((await dialog.locator('kbd', { hasText: /^Ctrl$/ }).count()) > 10);
+            const { scrolls, wrapped, misplaced } = await dialog.getByRole('listbox').evaluate((list) => {
+              const { left, right } = list.getBoundingClientRect();
+              const rows = [...list.querySelectorAll('[role="option"]')].map((row) => {
+                const range = document.createRange();
+                const texts: DOMRect[] = [];
+                const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+                while (walker.nextNode()) {
+                  if (walker.currentNode.parentElement!.closest('[data-editor-keys]')) continue;
+                  range.selectNodeContents(walker.currentNode);
+                  texts.push(...range.getClientRects());
+                }
+                const caps = [...row.querySelectorAll('kbd')].map((cap) => cap.getBoundingClientRect());
+                const meets = caps.some((a) =>
+                  [...texts, ...caps].some(
+                    (b) =>
+                      a !== b && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5,
+                  ),
+                );
+                const outside = [...texts, ...caps].some((box) => box.left < left || box.right > right);
+                return { name: row.textContent, wrong: meets || outside, below: caps.some((cap) => cap.top >= texts.at(-1)!.bottom - 1) };
+              });
+              return {
+                scrolls: list.scrollWidth > list.clientWidth,
+                wrapped: rows.filter((row) => row.below).length,
+                misplaced: rows.filter((row) => row.wrong).map((row) => row.name),
+              };
+            });
+            assert.deepEqual({ scrolls, misplaced }, { scrolls: false, misplaced: [] }, `${width}px`);
+            assert(wrapped > 0, `${width}px: some keys are below`);
+            await field.fill('format');
+            await settled(page);
+            if (shots) await page.screenshot({ path: `${shots}-${device}-${scheme}-keys-${width}.png`, animations: 'disabled' });
+            await page.keyboard.press('Escape');
+            await closed();
+          }
         });
         assert.deepEqual(errors, []);
         await page.close();

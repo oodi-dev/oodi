@@ -252,7 +252,8 @@ supporting type with tight leading. A clickable row still has 44px of height
 on touchscreens.
 `cursor` adds an edge that marks the keyboard's place while the focus stays in a
 text field, as in `oodi pick`. With `role="option"` the row itself takes the press,
-without a button, for a list that a field controls.
+without a button, for a list that a field controls. Its strings wrap instead of
+showing a tooltip, and `meta` goes below them where there is no room beside.
 
 **Dialogs.** Sizes are those of `lib/dialogSize.ts`. L and XL fill the screen
 below 768px, and `fullscreen` changes that. `closedBy` says how the user can ask
@@ -290,7 +291,8 @@ The pointer takes the highlight only by moving. Keys act on the results of what
 was typed before them, also when they come faster than React renders. Close
 the palette in `onPick`, before anything else opens. Keep `row` the same between
 renders, and its texts without a tooltip (`className="truncate"`, not `lines`),
-which would take the first Escape. Base UI's `Autocomplete` supplies the roles,
+which would take the first Escape. Tab stays in the field. A result always has
+room, so in a short window the `footer` scrolls. Base UI's `Autocomplete` supplies the roles,
 but its highlight can't be set, so `Palette` keeps that and handles the keys.
 
 **Menus and popovers** take their button as `trigger`. Pass it `disabled` or
