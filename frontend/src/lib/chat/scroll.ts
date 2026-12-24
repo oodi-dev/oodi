@@ -415,14 +415,12 @@ export class ChatScroll {
     if (!this.moving(timeStamp)) return this.waitAtRest();
     const top = this.el.scrollTop;
     const from = this.recentJump(timeStamp);
-    // A jump rolled back before its event looks like a scroll up. Count it only if it matches the step.
-    const rolledBack = top === from && Math.abs(this.seen.top + deltaY - top) >= 1;
-    const scrolled = top < this.seen.top && !rolledBack;
+    // Count a reversed jump toward the step, whether it happens before or after the event.
+    const goal = Math.max(top, this.seen.top) + deltaY;
+    const scrolled = top < this.seen.top && top !== from;
     this.leave();
     // Only a turn in pixels says how far.
-    if (scrolled || deltaMode) return;
-    const goal = top + deltaY;
-    // If the jump rolls back later, finish the step only if it still falls short.
+    if (scrolled || deltaMode || top - goal < 1) return;
     const rollback = from !== undefined && from - goal >= 1 ? from : undefined;
     this.unlessScrolled(() => (this.el.scrollTop = goal), rollback);
   };

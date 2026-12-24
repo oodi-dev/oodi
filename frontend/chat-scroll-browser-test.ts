@@ -126,29 +126,42 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
       await atBottom(`before step ${attempt}`);
       // Jumps in every frame would undo most steps in WebKit.
       const stop = await stream(jumps ? 16 : undefined);
-      // The spring's gap when the step comes, and where the chat was.
-      const spring = await scroller.evaluateHandle((el) => {
-        const seen = { gap: 0, top: 0 };
-        const note = () =>
-          Object.assign(seen, { top: el.scrollTop, gap: el.scrollHeight - el.clientHeight - el.scrollTop });
-        for (const type of ['wheel', 'touchmove']) el.addEventListener(type, note, { capture: true, once: true });
+      // WebKit can scroll before delivering a passive wheel event. Keep the highest position while following.
+      const input = !phone ? 'wheel' : type === chromium ? 'touchmove' : null;
+      const probe = await scroller.evaluateHandle((el, input) => {
+        if (!input) return null;
+        const seen = { top: el.scrollTop, eventTop: -1, gap: 0 };
+        const observer = new ResizeObserver(() => {
+          if (el.hasAttribute('data-chat-following')) seen.top = Math.max(seen.top, el.scrollTop);
+        });
+        observer.observe(el.firstElementChild!);
+        const note = () => {
+          observer.disconnect();
+          seen.eventTop = el.scrollTop;
+          seen.top = Math.max(seen.top, seen.eventTop);
+          seen.gap = el.scrollHeight - el.clientHeight - seen.top;
+        };
+        el.addEventListener(input, note, { capture: true, passive: true, once: true });
         return seen;
-      });
+      }, input);
       if (jumps)
         await page.waitForTimeout(200 + 10 * attempt); // absence: nothing says when it is between two jumps.
       else await poll(async () => (await place()).gap > 5, { message: 'the spring' });
       await stepUp(attempt % 2 === 1);
       await poll(async () => !(await place()).follow, { message: `step ${attempt} up` });
-      const at = await spring.jsonValue();
+      const at = await probe.jsonValue();
+      await probe.dispose();
       // The browser may take several frames, and a flick goes on.
-      if (at.top)
+      if (at) {
+        assert(at.eventTop >= 0, `missing ${input} at step ${attempt}`);
         await poll(async () => (await place()).top <= at.top - 30, {
           message: `where step ${attempt} went from ${JSON.stringify(at)}`,
         });
+      }
       await atRest();
       const away = await place();
       const details = JSON.stringify({ at, away });
-      if (at.top) assert((jumps || at.gap > 0) && away.top >= at.top - (phone ? 300 : 100), details);
+      if (at) assert((jumps || at.gap > 0) && away.top >= at.top - (phone ? 300 : 100), details);
       // The reply goes on without the reader.
       await poll(async () => (await place()).gap > away.gap + 200, { message: 'more of the reply' });
       const later = await place();

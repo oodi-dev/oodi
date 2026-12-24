@@ -288,10 +288,15 @@ What Playwright's browsers can't show:
 - The planner's split needs a wide window, so `chat-resize-browser-test.ts` is
   desktop only. `chat-scroll-browser-test.ts` turns a phone on its side.
 
-One wheel step or swipe amid a reply must leave it. Require the spring's gap when
-the event comes, then the new position, as WebKit can stop following and still
-lose the step. Test it with reduced motion too, where output jumps. For keys, hold
-them (`delay`), as WebKit animates them. Playwright's doesn't scroll on Up at all. `settled` doesn't return while a reply streams.
+One wheel step or swipe amid a reply must leave it. Use passive listeners like
+the chat's. WebKit can apply the step before delivering the event. Record the
+highest `scrollTop` while following in a `ResizeObserver` registered after the
+chat's and sample once more at the event. Use that high point for the spring
+gap and both distance bounds. Measuring from the event alone can demand a
+second step. Test with reduced motion too, where output jumps.
+
+Hold keys during a reply (`delay`), as WebKit animates them. Playwright's
+WebKit doesn't scroll on Up at all. `settled` doesn't return while a reply streams.
 
 Give Chromium's CDP touch samples evenly spaced timestamps. A pause after
 several fast round trips can make a downward finger fling in reverse, even

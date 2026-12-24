@@ -209,9 +209,12 @@ last, as `readingPlace.ts` and `index.css` go by that. A message is an
   timestamp, as its delivery can take time too. WebKit scrolls on another thread.
   It can lose the step and undo the last jump, either before or after the
   wheel event. Remember both positions. After 50ms, finish a missing pixel
-  step from where the wheel turned if the chat is still there or has only
-  undone that jump. A move by the full step counts even if it lands exactly
-  where the jump started. Until the check the last write's `scrollend`
+  step from the last position reached while following. If the chat has only
+  undone the jump, count that distance toward the step. Leave a full step
+  alone even if it lands exactly where the jump started. Only jumps have
+  shown this reversal in WebKit. A spring's small advances can match real
+  trackpad movements, so the spring only replaces a step with no movement.
+  Until the check the last write's `scrollend`
   doesn't follow again. Wheels with Ctrl and those that
   something inside the transcript takes don't count. A box with
   `overscroll-behavior: contain`, such as a request, takes them even if all of

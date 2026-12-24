@@ -520,11 +520,11 @@ test('a wheel up between jumps leaves, also as the end of the last one still com
   expect(chat.read()).toMatchObject({ following: false, top: top - 60 });
 });
 
-test('WebKit reports the position before a jump at the wheel event, then loses the step', async () => {
+test('a jump reversed before the wheel counts toward the step', async () => {
   reduced = true;
-  const { top } = chat;
   chat.message(48);
   chat.frame();
+  const { top } = chat;
   chat.message(24);
   chat.drag(-48);
   chat.wheel(-60);
