@@ -412,7 +412,7 @@ mod tests {
     #[test]
     fn accepted_reports_stay_met_after_deletion() {
         let mut report = task(1, Phase::Done, &[]);
-        report.outcome = super::super::Outcome::Report;
+        report.outcome = super::super::Outcome::REPORT;
         assert_eq!(upstream(Some(&report)), Upstream::Canceled);
         report.accepted = true;
         let mut tasks = vec![report, task(2, Phase::Blocked, &[(1, OnCancel::Cancel)])];

@@ -822,6 +822,11 @@ impl AgentLifecycle {
         self.settle_handed();
     }
 
+    /// The state an upgrade handed off, until the agent's own is known.
+    pub fn handed_state(&self) -> Option<&AgentState> {
+        self.handed.as_ref().map(|(state, _)| state)
+    }
+
     /// Takes the age an upgrade handed off for the pane, if its state matches.
     pub fn hand_off(&mut self, state: AgentState, since: u64) {
         self.awaiting_resume = state == AgentState::Waiting;

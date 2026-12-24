@@ -275,6 +275,40 @@ try {
     const { useStore } = await import('/src/state/store.tsx' as string);
     return useStore.getState().tasks.find((task: { id: number }) => task.id === id)?.accepted;
   }, Number(id));
+
+  // oodi accepts this report itself, once its reviews are done.
+  await page.getByRole('button', { name: 'New task' }).first().click();
+  await outcome.getByRole('radio', { name: 'Pull request', checked: true }).waitFor();
+  const acceptance = form.getByRole('combobox', { name: 'Acceptance' });
+  assert.equal(await acceptance.count(), 0, 'only reports are accepted');
+  await outcome.getByRole('radio', { name: 'Report' }).click();
+  await acceptance.getByText('I accept the report').waitFor();
+  await acceptance.click();
+  await page.getByRole('option', { name: 'Accept once the work is done' }).click();
+  await outcome.getByRole('radio', { name: 'Pull request' }).click();
+  await acceptance.waitFor({ state: 'detached' });
+  await outcome.getByRole('radio', { name: 'Report' }).click();
+  await acceptance.getByText('Accept once the work is done').waitFor();
+  await page.setViewportSize({ width: 375, height: 720 });
+  await settled(page);
+  assert(await acceptance.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await settled(page);
+  await form.getByRole('textbox', { name: 'Title' }).fill('Accepted by oodi');
+  await form.getByRole('textbox', { name: 'Repository' }).fill(repo);
+  await form.getByRole('button', { name: 'Create task' }).click();
+  await form.waitFor({ state: 'hidden' });
+  const last = Number(id) + 1;
+  // Elsewhere, as the task's own page shows no toast. No reload, which could miss it.
+  await page.locator('a[data-nav-page="epics"]').click();
+  await page.waitForURL(/\/epics$/);
+  const toast = page.locator('[data-toast-id]').filter({ hasText: `Task T${last} report was accepted: Accepted by oodi` });
+  await toast.getByRole('button', { name: 'View task' }).click({ timeout: 60_000 });
+  await page.waitForURL(new RegExp(`/tasks/${last}$`));
+  const accepted = page.locator(`[data-task-detail="${last}"]`);
+  await accepted.locator('[data-task-markdown]').waitFor();
+  await accepted.getByText('Automatic, once the work is done').waitFor();
+  await page.locator(`[data-task-group="finished"] [data-task-row="${last}"]`).waitFor();
 } finally {
   await browser.close();
   rmSync(repo, { recursive: true, force: true });

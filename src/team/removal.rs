@@ -530,7 +530,7 @@ mod tests {
         let mgr = f.state.read().await;
         mgr.tasks.update(f.his, |task| {
             task.phase = Phase::Ready;
-            task.outcome = Outcome::Report;
+            task.outcome = Outcome::REPORT;
         });
         request(Some(Principal::Member(f.ada)), async {
             mgr.tasks
@@ -559,6 +559,43 @@ mod tests {
         assert_eq!(accepted.len(), 1);
         assert_eq!(accepted[0].member, Some(f.ada));
         assert_eq!(accepted[0].actor, "member");
+    }
+
+    #[tokio::test]
+    async fn audit_credits_the_server_with_automatic_acceptance() {
+        use crate::tasks::{Outcome, Phase};
+        let f = fixture().await;
+        let mgr = f.state.read().await;
+        mgr.tasks.update(f.his, |task| {
+            task.phase = Phase::Ready;
+            task.outcome = Outcome::AUTO_REPORT;
+        });
+        // As the runner works: for the owner, without a request.
+        crate::team::acting(Some(f.bob), async {
+            mgr.tasks
+                .workspace_transition(f.his, f.promoted, true, |ws| {
+                    ws.phase = crate::workspaces::WorkspacePhase::CleanedUp;
+                })
+                .unwrap();
+        })
+        .await;
+        let page = f
+            .team
+            .database()
+            .lock()
+            .unwrap()
+            .audit_page(&crate::audit::Filter {
+                subject: Some(format!("task:{}", f.his)),
+                ..Default::default()
+            })
+            .unwrap();
+        let accepted = page
+            .entries
+            .iter()
+            .find(|e| e.action == "task.accepted")
+            .unwrap();
+        assert_eq!(accepted.actor, "server");
+        assert_eq!(accepted.member, Some(f.bob));
     }
 
     #[tokio::test]

@@ -176,6 +176,7 @@ fn generated_protocol_is_current() {
         crate::tasks::PlanReview::decl(&config),
         crate::tasks::PlanStage::decl(&config),
         crate::tasks::MergeMode::decl(&config),
+        crate::tasks::AcceptMode::decl(&config),
         crate::tasks::Outcome::decl(&config),
         crate::tasks::Questions::decl(&config),
         crate::tasks::Interface::decl(&config),

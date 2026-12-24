@@ -8,6 +8,15 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Report tasks can accept their report automatically once their work is done,
+  so tasks that depend on them and an epic's planner go on while you're away.
+  Choose **Accept once the work is done** under **Acceptance**, or use
+  `--report --auto-accept` or `oodi task set-accept ID auto`. If accepting
+  would discard work or stop programs, the task asks you instead
+  ([T455](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A455-auto-accept-reports)).
+
 ### Changed
 
 - **Recent** and **Go to** with an empty search list each window once as

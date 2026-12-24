@@ -1656,7 +1656,10 @@ export type PlanStage = { planner: AgentSpec, review: PlanReview | null, };
 export type MergeMode = "manual" | "auto" | "auto_unchecked";
 
 // prettier-ignore
-export type Outcome = { "type": "pull_request", merge: MergeMode, } | { "type": "report" };
+export type AcceptMode = "manual" | "auto";
+
+// prettier-ignore
+export type Outcome = { "type": "pull_request", merge: MergeMode, } | { "type": "report", accept: AcceptMode, };
 
 // prettier-ignore
 export type Questions = "ask" | "decide";
@@ -2581,7 +2584,7 @@ implementer: AgentSpec,
  */
 planner_implements: boolean, stages: Array<ReviewStage>,
 /**
- * Set only when the user accepts a ready report.
+ * Set only when a ready report is accepted, by the user or automatically.
  */
 accepted: boolean, outcome: Outcome, planner_questions: Questions, implementer_questions: Questions, reviewer_questions: Questions, interface: Interface,
 /**
@@ -2723,7 +2726,7 @@ implementer: AgentSpec,
  */
 planner_implements: boolean, stages: Array<ReviewStage>,
 /**
- * Set only when the user accepts a ready report.
+ * Set only when a ready report is accepted, by the user or automatically.
  */
 accepted: boolean, outcome: Outcome, planner_questions: Questions, implementer_questions: Questions, reviewer_questions: Questions, interface: Interface,
 /**
@@ -2845,7 +2848,7 @@ step: number,
 /**
  * The current limit_wait.id.
  */
-hold: string, agent: AgentSpec, } | { "type": "mark_done", summary: string | null, } | { "type": "nudge" } | { "type": "dismiss" } | { "type": "fix_checks" } | { "type": "resolve_conflicts" } | { "type": "accept", force: boolean, } | { "type": "merge" } | { "type": "set_merge", merge: MergeMode, } | { "type": "add_stages", stages: Array<ReviewStage>, } | { "type": "remove_stage", index: number,
+hold: string, agent: AgentSpec, } | { "type": "mark_done", summary: string | null, } | { "type": "nudge" } | { "type": "dismiss" } | { "type": "fix_checks" } | { "type": "resolve_conflicts" } | { "type": "accept", force: boolean, } | { "type": "merge" } | { "type": "set_merge", merge: MergeMode, } | { "type": "set_accept", accept: AcceptMode, } | { "type": "add_stages", stages: Array<ReviewStage>, } | { "type": "remove_stage", index: number,
 /**
  * The stage list the caller selected from, if it has one.
  */
