@@ -753,6 +753,38 @@ try {
   }
   console.log('PASS Tab, arrows, Enter and Space agree on one recent window');
 
+  // Closing the focused window passes the focus on, so the keys still work.
+  const extra = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const { allSessions } = useStore.getState();
+    return { session: allSessions[0].id, windows: allSessions.flatMap((s: any) => s.windows.map((w: any) => w.id)) };
+  });
+  await command(page, { type: 'create_window', session_id: extra.session });
+  await toggle();
+  await recentWindows.waitFor();
+  await settled();
+  const added = await page.evaluate(async (before) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const windows = useStore.getState().allSessions.flatMap((s: any) => s.windows);
+    return windows.find((w: any) => !before.includes(w.id));
+  }, extra.windows);
+  const addedTile = recentWindows.locator(`*:has(> [data-recent-window="${added.id}"]) > button`);
+  await addedTile.focus();
+  await command(page, { type: 'kill_window', window_id: added.id });
+  await addedTile.waitFor({ state: 'detached' });
+  const focusedTile = recentWindows.locator('*:has(> [data-recent-window]) > button:focus');
+  await focusedTile.waitFor();
+  await page.keyboard.press('1');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(
+    () => document.querySelectorAll('[data-recent-window]')[1]?.parentElement?.querySelector(':scope > button:focus'),
+  );
+  await page.keyboard.press('Escape');
+  await recentWindows.waitFor({ state: 'detached' });
+  await terminalFocused();
+  await settled();
+  console.log('PASS a recent window that closes passes its focus on');
+
   // The file browser closes as the recent windows view opens; its modal would make the recent windows view inert.
   await page.keyboard.press('Control+a');
   await page.keyboard.press('f');

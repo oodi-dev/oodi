@@ -157,6 +157,13 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
       gridRef.current?.children[idx]?.querySelector<HTMLElement>(':scope > button')?.focus();
     selectIdx(idx);
   };
+  // A focused tile whose window closes takes the focus with it, and so the keys.
+  useLayoutEffect(() => {
+    if (!open || document.activeElement !== document.body) return;
+    (gridRef.current?.children[clampedIdx]?.querySelector<HTMLElement>(':scope > button') ?? rootRef.current)?.focus();
+    // Only as the tiles change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entries]);
   // Scroll the whole card before WindowView measures its thumbnail for the zoom.
   // Follow slot changes, but leave manual scrolling alone on unrelated updates.
   const selectedRef = useRef<HTMLDivElement>(null);
