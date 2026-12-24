@@ -48,6 +48,7 @@ export function Tooltip({
   const popup = usePopup<HTMLElement>({ inactive: empty, onOpenChange });
   /** Whether it was open before the press, which closes it. */
   const wasOpen = useRef(false);
+  const touched = useRef(false);
   const text = isLabel ? '' : typeof content === 'string' ? content : undefined;
   const key = shortcut && keyText(shortcut);
   return (
@@ -55,6 +56,8 @@ export function Tooltip({
       open={popup.open}
       disableHoverablePopup={passThrough}
       onOpenChange={(open, details) => {
+        // After a tap, browsers still move an emulated mouse, also off the element.
+        if (!open && touched.current && details.reason === 'trigger-hover') return details.cancel();
         // Not when a closing menu or dialog gives focus back: Escape would then close this first.
         if (open && details.reason === 'trigger-focus' && !movesFocus()) return;
         // Nor beside the element's own popup.
@@ -68,7 +71,8 @@ export function Tooltip({
         closeOnClick={!onPress}
         render={children}
         {...(onPress && {
-          onPointerDown: () => {
+          onPointerDown: (event) => {
+            touched.current = event.pointerType === 'touch';
             wasOpen.current = popup.open;
           },
           onClick: (event) => {

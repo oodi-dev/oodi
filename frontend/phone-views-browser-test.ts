@@ -636,6 +636,14 @@ try {
     const reading = phone.getByRole('tooltip').filter({ hasText: /^CPU:/ });
     await cpu.tap();
     await reading.waitFor();
+    // The mouse that browsers emulate can leave the row. Only a press closes it.
+    await phone.mouse.move(195, 300);
+    await settled(phone);
+    assert.equal(await reading.count(), 1);
+    await drawer.getByText('Recent', { exact: true }).tap();
+    await reading.waitFor({ state: 'hidden' });
+    await cpu.tap();
+    await reading.waitFor();
     await cpu.tap();
     await reading.waitFor({ state: 'hidden' });
     const box = (await appearance.boundingBox())!;
