@@ -504,7 +504,7 @@ async function onPage(page: Page, chromium: boolean) {
 
   await step('notifications and pressed keys show above dialogs and popups', async () => {
     const host = page.locator('.btm-toasts');
-    const card = host.locator('.astryx-toast');
+    const card = host.locator('[data-toast-id]');
     await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       useStore.setState({ keyOverlay: true });
@@ -786,7 +786,7 @@ async function onPhone(page: Page) {
     await POPUPS.menu.trigger(stubborn).tap();
     await tops(page).getByRole('menu').waitFor();
     await notify(page, 'Over the sheet');
-    const card = page.locator('.btm-toasts .astryx-toast');
+    const card = page.locator('.btm-toasts [data-toast-id]');
     await onTop(card, 'a notification over a sheet');
     await card.getByRole('button', { name: /dismiss/i }).tap();
     await closed(card);

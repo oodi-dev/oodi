@@ -1,15 +1,13 @@
-import { useSyncExternalStore } from 'react';
-import { Button } from '@astryxdesign/core/Button';
-import { Text } from '@astryxdesign/core/Text';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { Spinner } from '@astryxdesign/core/Spinner';
-import { dialogSize } from '../lib/dialogSize';
-import type { CSSProperties } from 'react';
-import { clsx } from 'clsx';
+import { useSyncExternalStore, type CSSProperties } from 'react';
 import { useStore } from '../state/store';
 import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
 import { useControlReconnect } from '../hooks/useControlReconnect';
-import { LoadingText } from './LoadingText';
+import { Button } from '../ui/Button';
+import { cn } from '../ui/cn';
+import { Dialog } from '../ui/Dialog';
+import { LoadingText } from '../ui/LoadingText';
+import { Spinner } from '../ui/Spinner';
+import { Text } from '../ui/Text';
 
 function subscribeNetwork(change: () => void) {
   window.addEventListener('online', change);
@@ -27,35 +25,45 @@ export function ConnectionBanner({ retry }: { retry: () => void }) {
   const state = useStore((state) => state.controlConnectionState);
   const { blocking, lost } = useControlReconnect();
   if (!blocking || state === 'connected') return null;
+  const reconnecting = CONNECTION_STATE_LABEL.reconnecting;
   return (
-    <Dialog isOpen purpose="required" onOpenChange={() => {}} {...dialogSize('S')}>
-      {state === 'connecting' ? (
-        <DialogHeader title="Connecting" subtitle={<LoadingText>{CONNECTION_STATE_LABEL.connecting}</LoadingText>} />
-      ) : lost ? (
-        <DialogHeader
-          title="Connection lost"
-          subtitle={<LoadingText isLoading={!attempting}>{CONNECTION_STATE_LABEL.reconnecting}</LoadingText>}
-        />
-      ) : (
-        <DialogHeader
-          title={CONNECTION_STATE_LABEL.reconnecting}
-          startContent={attempting ? undefined : <Spinner size="sm" aria-hidden />}
-        />
-      )}
+    <Dialog
+      open
+      role="alertdialog"
+      onClose={() => {}}
+      closedBy="none"
+      size="S"
+      title={state === 'connecting' ? 'Connecting' : lost ? 'Connection lost' : reconnecting}
+      start={
+        state === 'connecting' || lost || attempting ? undefined : (
+          <span className="flex h-lh items-center">
+            <Spinner size="sm" />
+          </span>
+        )
+      }
+      subtitle={
+        state === 'connecting' ? (
+          <LoadingText>{CONNECTION_STATE_LABEL.connecting}</LoadingText>
+        ) : (
+          lost && <LoadingText loading={!attempting}>{reconnecting}</LoadingText>
+        )
+      }
+      flush={state === 'connecting'}
+    >
       {state === 'reconnecting' && (
-        <div className="flex min-h-0 flex-col items-start gap-3 overflow-y-auto px-4 pb-4 [&>*]:shrink-0">
-          <div role="status">
-            <Text>
-              {!online
-                ? 'Your browser is offline. Check your network connection.'
-                : failures
-                  ? 'Could not reconnect. Check your network and make sure the oodi server is running.'
-                  : 'Waiting for the oodi server to respond.'}{' '}
-              oodi will keep trying automatically.
-            </Text>
-          </div>
+        <div className="flex flex-col items-start gap-3">
+          <Text role="status" as="p">
+            {!online
+              ? 'Your browser is offline. Check your network connection.'
+              : failures
+                ? 'Could not reconnect. Check your network and make sure the oodi server is running.'
+                : 'Waiting for the oodi server to respond.'}{' '}
+            oodi will keep trying automatically.
+          </Text>
           {online && failures > 0 && <Text color="secondary">Failed attempts: {failures}</Text>}
-          <Button label="Retry now" isLoading={attempting} onClick={retry} />
+          <Button loading={attempting} onClick={retry}>
+            Retry now
+          </Button>
         </div>
       )}
     </Dialog>
@@ -76,7 +84,7 @@ export function ReconnectingIndicator({
   const { reconnecting, blocking } = useControlReconnect();
   if (!reconnecting || blocking) return null;
   return (
-    <LoadingText isCompact={compact} className={clsx('shrink-0', className)} style={style}>
+    <LoadingText compact={compact} className={cn('shrink-0', className)} style={style}>
       {CONNECTION_STATE_LABEL.reconnecting}
     </LoadingText>
   );

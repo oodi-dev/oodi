@@ -1,7 +1,7 @@
 /** Run with `just test-browser-files gallery-browser-test.ts` or Vite alone. */
 import assert from 'node:assert/strict';
-import { webkit, type Locator } from 'playwright';
-import { checkContrast, hasFocus, launchBrowser, poll, step, takesConversion } from './browser-test-utils';
+import { webkit, type Browser, type Locator } from 'playwright';
+import { checkContrast, hasFocus, launchBrowser, poll, step, tabKey, takesConversion } from './browser-test-utils';
 import { contrastRatio } from './src/ui/color';
 import { CONFIG_DEFAULTS } from './src/state/configDefaults';
 
@@ -63,8 +63,154 @@ const messageOf = (locator: Locator) =>
 const isWithin = (locator: Locator) => locator.evaluate((el) => el.contains(document.activeElement));
 const focused = (locator: Locator) => poll(() => hasFocus(locator), { message: `focus on ${locator}` });
 
+async function tooltipPresses(browser: Browser) {
+  const page = await browser.newPage({ hasTouch: true });
+  page.setDefaultTimeout(10_000);
+  await page.clock.install();
+  await page.goto(`${url}/gallery.html?entry=Tooltip`);
+  const preview = page.getByTitle('Preview').contentFrame();
+  const button = preview.getByRole('button', { name: 'A press, or a tap' });
+  const tooltip = preview.getByRole('tooltip').filter({ hasText: 'fake: ready' });
+  const ready = tooltip.and(preview.locator('[data-open]'));
+  const delay = await button.evaluate(async () => (await import('/src/ui/Tooltip.tsx' as string)).TOOLTIP_DELAY);
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 60_000));
+  const closed = () => ready.waitFor({ state: 'detached' });
+  const leave = async () => {
+    await page.mouse.move(0, 0);
+    await page.clock.runFor(delay);
+    await tooltip.waitFor({ state: 'detached' });
+  };
+
+  const staysClosed = async (name: string) => {
+    await closed();
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0, `${name}: reopened after dismissal`);
+    await button.hover({ position: { x: 4, y: 4 } });
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0, `${name}: reopened on movement within the button`);
+  };
+
+  // Space and the mouse click on release. Hover must not win while either is held.
+  await button.focus();
+  for (const input of ['Space', 'mouse']) {
+    await button.hover();
+    await page.clock.runFor(delay - 1);
+    if (input === 'Space') await page.keyboard.down('Space');
+    else await page.mouse.down();
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0, `opened while holding ${input}`);
+    await page.mouse.move(0, 0);
+    await button.hover();
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0, `opened on reentry while holding ${input}`);
+    if (input === 'Space') await page.keyboard.up('Space');
+    else await page.mouse.up();
+    await ready.waitFor();
+    await button.press('Enter');
+    await closed();
+    await leave();
+  }
+
+  // One held Enter produces several keydowns.
+  await page.keyboard.down('Enter');
+  await ready.waitFor();
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  assert(await ready.isVisible(), 'a repeated keydown closed the tooltip');
+  await button.press('Enter');
+  await closed();
+  await leave();
+
+  // Dragging off cancels the press.
+  await button.hover();
+  await page.mouse.down();
+  await leave();
+  await page.mouse.up();
+  await button.hover();
+  await page.clock.runFor(delay);
+  await ready.waitFor();
+  await button.click();
+  await closed();
+
+  // Returning during the closing animation still starts a fresh hover delay.
+  await page.mouse.move(0, 0);
+  await button.hover();
+  await page.clock.runFor(delay - 1);
+  assert.equal(await ready.count(), 0);
+  await page.clock.runFor(1);
+  await ready.waitFor();
+  await button.click();
+  await staysClosed('hover');
+
+  // Returning keyboard focus opens it even while the pointer stays on the button.
+  await preview.getByRole('button', { name: '3', exact: true }).focus();
+  await page.keyboard.press(tabKey(page));
+  await focused(button);
+  await ready.waitFor();
+  await button.press('Enter');
+  await closed();
+  await leave();
+
+  for (const [name, press] of Object.entries({
+    click: () => button.click(),
+    Enter: () => button.press('Enter'),
+    Space: () => button.press('Space'),
+    tap: () => button.tap(),
+  })) {
+    // A single press opens immediately and stays open past the hover deadline.
+    await button.hover();
+    await press();
+    await ready.waitFor();
+    await page.clock.runFor(delay);
+    assert(await ready.isVisible(), `${name}: closed after a single press`);
+    await press();
+    await closed();
+    await leave();
+
+    // Let the hover delay expire while the second press is closing the tooltip.
+    await button.hover();
+    await press();
+    await ready.waitFor();
+    await page.clock.runFor(delay - 1);
+    await press();
+    await staysClosed(name);
+
+    await press();
+    await ready.waitFor();
+    await page.clock.runFor(delay);
+    assert(await ready.isVisible(), `${name}: the third press keeps it open`);
+    await press();
+    await closed();
+    await leave();
+  }
+
+  // Start fresh for touch alone, without hovering or focusing the button.
+  await page.reload();
+  assert(!(await button.evaluate((el) => el.matches(':hover, :focus'))));
+  for (let i = 0; i < 2; i++) {
+    await button.tap();
+    await ready.waitFor();
+    await page.clock.runFor(delay);
+    assert(await ready.isVisible());
+    await button.tap();
+    await closed();
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0);
+  }
+  await page.close();
+}
+
 const browser = await launchBrowser();
 try {
+  await step('pressing a tooltip takes precedence over hover in Chromium and WebKit', async () => {
+    await tooltipPresses(browser);
+    const other = await launchBrowser(webkit);
+    try {
+      await tooltipPresses(other);
+    } finally {
+      await other.close();
+    }
+  });
   const page = await browser.newPage();
   page.setDefaultTimeout(10_000);
   const errors: string[] = [];
@@ -296,6 +442,31 @@ try {
     await page.mouse.move(0, 0);
     await full.waitFor({ state: 'detached' });
   });
+  /** Keys pressed before the next frame. Returns what then has the focus. */
+  const pressQuickly = (keys: (string | KeyboardEventInit)[]) =>
+    body.evaluate(async (body, keys) => {
+      const view = body.ownerDocument.defaultView!;
+      const { requestAnimationFrame } = view;
+      const held: FrameRequestCallback[] = [];
+      view.requestAnimationFrame = (callback) => -held.push(callback);
+      for (const init of keys.map((key) => (typeof key === 'string' ? { key } : key))) {
+        const { key } = init;
+        const target = body.ownerDocument.activeElement as HTMLElement;
+        const goesOn = target.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }));
+        // As the browser does for a real one, but not with one that ends a conversion.
+        if (goesOn && typeof init.isComposing !== 'boolean' && !init.keyCode && key === 'Enter' && target.matches('button')) target.click();
+        // React renders in between, as it does between real keys.
+        await new Promise((done) => {
+          const { port1, port2 } = new MessageChannel();
+          port1.onmessage = done;
+          port2.postMessage(null);
+        });
+      }
+      const last = body.ownerDocument.activeElement?.textContent;
+      view.requestAnimationFrame = requestAnimationFrame;
+      for (const callback of held) requestAnimationFrame(callback);
+      return last;
+    }, keys);
   await step('menus: arrow keys, choices, and disabled items', async () => {
     await show('Menu');
     const status = main.getByRole('status').first();
@@ -319,6 +490,10 @@ try {
     await page.keyboard.press('Enter');
     await actions.waitFor({ state: 'detached' });
     assert.equal(await status.innerText(), 'Delete');
+    // Escape gives the focus back at once.
+    await focused((await open('Long menu')).getByRole('menuitem', { name: 'Item 1', exact: true }));
+    assert.equal(await pressQuickly(['Escape']), 'Long menu');
+    await body.getByRole('menu').waitFor({ state: 'detached' });
     const view = await open('View');
     await checkNames(body, 'a menu');
     await checkContrast(view, 'a menu with groups');
@@ -372,6 +547,17 @@ try {
     await page.keyboard.press('Enter');
     await list.waitFor({ state: 'hidden' });
     assert.match(await branch.innerText(), /design-system/);
+    // Typed ahead, before the list has the keyboard. An Enter that ends a conversion picks nothing.
+    for (const sign of [{ isComposing: true }, { keyCode: 229 }]) {
+      assert.match((await pressQuickly(['Enter', 'm', { key: 'Enter', ...sign }]))!, /design-system/, 'on the trigger');
+      await focused(list.getByRole('option', { name: 'main' }));
+      assert.match(await branch.innerText(), /design-system/);
+      await page.keyboard.press('Escape');
+      await list.waitFor({ state: 'hidden' });
+    }
+    await pressQuickly(['Enter', 'm', 'Enter']);
+    await list.waitFor({ state: 'hidden' });
+    assert.match(await branch.innerText(), /main/);
     const repository = field('Repository');
     await repository.click();
     const search = body.getByRole('searchbox', { name: 'Find a repository' });

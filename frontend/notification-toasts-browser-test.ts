@@ -1,7 +1,7 @@
 /** Notification toasts across clients, and Dismiss all, against the isolated browser-test stack. */
 import assert from 'node:assert/strict';
-import type { Page } from 'playwright';
-import { command, launchBrowser, settled, step, tabToIn, waitForAsync } from './browser-test-utils';
+import { chromium, webkit, type Locator, type Page } from 'playwright';
+import { command, launchBrowser, poll, settled, step, tabToIn, waitForAsync } from './browser-test-utils';
 import { expectStack } from './toast-stack-checks';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -12,8 +12,8 @@ const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application
 const browser = await launchBrowser();
 try {
   const errors: string[] = [];
-  const open = async (phone = false, pauseClock = false) => {
-    const context = await browser.newContext(
+  const open = async (phone = false, pauseClock = false, on = browser) => {
+    const context = await on.newContext(
       phone
         ? { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true }
         : { viewport: { width: 1280, height: 800 } },
@@ -61,7 +61,7 @@ try {
       .getByRole('button', { name: 'View pane' })
       .click();
   let otherPaneId = '';
-  const dismissAll = (page: Page) => page.locator('[data-btm-dismiss-all]').getByRole('button');
+  const dismissAll = (page: Page) => page.locator('[data-btm-dismiss-all]');
 
   await step('acknowledging a pane in one client clears its toast in another', async () => {
     const { sessionId, paneId } = await active.evaluate(async () => {
@@ -148,23 +148,23 @@ try {
     await hook({ hook_event_name: 'Stop', last_assistant_message: `Merged ([PR #77](${link}))` });
     assert.deepEqual(await lastNotification(), { title: 'Claude finished', body: 'Merged (PR #77)' });
     const finished = toasts(active).filter({ hasText: 'Claude finished' });
-    assert.equal(await finished.getByRole('img', { name: 'attention' }).getAttribute('data-variant'), 'accent');
+    assert.equal(await finished.locator('[data-state-shape]').getAttribute('data-state-shape'), 'info');
     assert.equal(await finished.getByRole('link', { name: 'PR #77' }).getAttribute('href'), link);
     const unread = active.locator('[data-location-bar] [role="img"][aria-label^="Merged"]');
-    assert.equal(await unread.getAttribute('data-variant'), 'success');
+    assert.equal(await unread.getAttribute('data-state-shape'), 'success');
     const status = `${url}/api/panes/${otherPaneId}/agent-status`;
     assert.equal((await active.request.post(status, { headers, data: { state: 'blocked' } })).status(), 204);
     await settled(active);
     assert.equal(
-      await active.locator('[data-location-bar] [aria-label="Agent blocked"]').getAttribute('data-variant'),
-      'warning',
+      await active.locator('[data-location-bar] [aria-label="Agent blocked"]').getAttribute('data-state-shape'),
+      'attention',
     );
     assert.equal((await active.request.delete(status, { headers })).status(), 204);
     await settled(active);
     await hook({ hook_event_name: 'UserPromptSubmit' });
     await hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt' });
     const blocked = toasts(active).filter({ hasText: 'Claude needs permission' });
-    assert.equal(await blocked.getByRole('img', { name: 'attention' }).getAttribute('data-variant'), 'warning');
+    assert.equal(await blocked.locator('[data-state-shape]').getAttribute('data-state-shape'), 'attention');
     await hook({ hook_event_name: 'UserPromptSubmit' });
     const command = 'grep -E "foo[a-z](bar|baz)" src && echo `pwd`';
     await hook({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command } });
@@ -546,6 +546,101 @@ try {
     assert.deepEqual(await toasts(page).allTextContents(), ['Replacement']);
     await page.clock.fastForward(3000);
     await toasts(page).first().waitFor({ state: 'detached', timeout: 2000 });
+    await page.close();
+  });
+
+  await step('a focused link that a replacement drops doesn’t hold the timer', async () => {
+    for (const engine of [chromium, webkit]) {
+      const other = engine === webkit ? await launchBrowser(webkit) : null;
+      const page = await open(false, true, other ?? browser);
+      await page.bringToFront();
+      const update = (message: string) =>
+        page.evaluate(async (message) => {
+          const { showNotification } = await import('/src/lib/notifications.ts' as string);
+          showNotification({ level: 'info', id: 'link', message });
+        }, message);
+      const link = toasts(page).getByRole('link');
+      // One that stays keeps the focus, and the card.
+      await update('See https://example.com/a');
+      await link.focus();
+      await update('Now https://example.com/a');
+      await toasts(page).getByText('Now').waitFor();
+      assert(await link.evaluate((el) => el === document.activeElement));
+      await page.clock.fastForward(7500);
+      assert.equal(await toasts(page).count(), 1);
+      await update('Done');
+      await toasts(page).getByText('Done').waitFor();
+      await page.clock.fastForward(5500);
+      await toasts(page).first().waitFor({ state: 'detached', timeout: 2000 });
+      if (other) await other.close();
+      else await page.close();
+    }
+  });
+
+  await step('a finger swipes a card down to dismiss it, except from its text, link and buttons', async () => {
+    const page = await open(true, true);
+    await page.bringToFront();
+    await page.evaluate(async () => {
+      const { showNotification } = await import('/src/lib/notifications.ts' as string);
+      showNotification({ level: 'info', message: 'First' });
+      showNotification({ level: 'info', message: 'Second', body: 'https://example.com/b' });
+    });
+    const card = (text: string) => page.locator('[data-toast-id]').filter({ hasText: text });
+    await card('Second').waitFor();
+    // The entrance would move the cards.
+    await page.clock.runFor(1000);
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: { x: number; y: number }[]) =>
+      session.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+    const swipe = async (at: { x: number; y: number }, by: [number, number], end: 'touchEnd' | 'touchCancel') => {
+      await touch('touchStart', [at]);
+      for (let i = 1; i <= 8; i++) await touch('touchMove', [{ x: at.x + (by[0] * i) / 8, y: at.y + (by[1] * i) / 8 }]);
+      const moved = await page
+        .locator('[data-toast-id]')
+        .evaluateAll((all) => all.filter((el) => (el as HTMLElement).style.translate).length);
+      // Slow enough to count by how far it went.
+      await page.clock.runFor(200);
+      await touch(end, []);
+      return moved;
+    };
+    const middle = async (target: Locator) => {
+      const box = (await target.boundingBox())!;
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    const tops = new Map<string, number>();
+    const edge = async (text: string) => {
+      const top = tops.get(text) ?? (await card(text).boundingBox())!.y;
+      tops.set(text, top);
+      // It may still slide back.
+      await poll(async () => (await card(text).boundingBox())!.y === top, { message: `${text} back in its place` });
+      const box = (await card(text).boundingBox())!;
+      return { x: box.x + box.width / 2, y: box.y + 6 };
+    };
+    const texts = () => toasts(page).allTextContents();
+    const before = await texts();
+    assert.equal(before.length, 2);
+    // A control has its own press.
+    for (const target of [card('Second').getByRole('link'), card('Second').getByRole('button')])
+      assert.equal(await swipe(await middle(target), [0, 90], 'touchCancel'), 0);
+    assert.equal(await swipe(await edge('Second'), [90, 5], 'touchEnd'), 0, 'to the side');
+    assert.equal(await swipe(await edge('Second'), [0, 20], 'touchEnd'), 1, 'not far');
+    assert.equal(await swipe(await edge('Second'), [0, 90], 'touchCancel'), 1, 'canceled');
+    assert.deepEqual(await texts(), before);
+    assert.equal(await page.locator('[data-toast-id][style*="translate"]').count(), 0, 'it is back in its place');
+    await swipe(await edge('Second'), [0, 90], 'touchEnd');
+    await card('Second').waitFor({ state: 'detached' });
+    assert.deepEqual(await texts(), ['First']);
+    // The other's time goes on.
+    await page.clock.fastForward(5500);
+    await card('First').waitFor({ state: 'detached', timeout: 2000 });
+    // Text that scrolls does that. `settled` needs the clock.
+    await page.clock.resume();
+    await notifyAll(1, 'Tall', page, 'A long error message that wraps onto several lines on a phone. '.repeat(20));
+    const body = toasts(page).first();
+    await body.waitFor();
+    assert(await body.evaluate((el) => el.scrollHeight > el.clientHeight));
+    assert.equal(await swipe(await middle(body), [0, 90], 'touchEnd'), 0);
+    assert.equal(await toasts(page).count(), 1);
     await page.close();
   });
 

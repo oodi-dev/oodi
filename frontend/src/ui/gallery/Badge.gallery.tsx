@@ -1,5 +1,7 @@
+import { CircleAlert } from 'lucide-react';
 import { MemoryRouter } from 'react-router-dom';
-import { Badge, BadgeLink } from '../Badge';
+import { Badge, BadgeLink, CornerCount } from '../Badge';
+import { IconButton } from '../Button';
 import { StateDot } from '../StateDot';
 import { Text } from '../Text';
 
@@ -43,6 +45,20 @@ export default function Badges() {
         <BadgeLink to="/epics/44" variant="warning">
           2 need you
         </BadgeLink>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Text>On an icon</Text>
+        {[0, 1, 12].map((count) => (
+          <IconButton
+            key={count}
+            label={`Needs you, ${count}`}
+            icon={
+              <CornerCount count={count}>
+                <CircleAlert />
+              </CornerCount>
+            }
+          />
+        ))}
       </div>
     </MemoryRouter>
   );

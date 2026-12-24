@@ -14,13 +14,12 @@ import { findPaneBorderStyle } from '../lib/paneSwitchBorder';
 import { PaneBorderDraw } from './PaneBorderDraw';
 import { useLatexScan, type PaneLatexMatch } from '../lib/latexScan';
 import { LatexOverlay } from './LatexOverlay';
-import { LoadingText } from './LoadingText';
 import { PaneWidget } from './PaneWidget';
 import { PaneSearch } from './PaneSearch';
 import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
-import { clsx } from 'clsx';
-import { Button } from '@astryxdesign/core/Button';
-import { POPUP_GLASS } from '../lib/popupGlass';
+import { Button } from '../ui/Button';
+import { cn } from '../ui/cn';
+import { LoadingText } from '../ui/LoadingText';
 import { sessionMenuOpen } from '../lib/location';
 import { useWindowAttended } from '../lib/windowAttention';
 import { desktopTransparency } from '../lib/desktopTransparency';
@@ -404,7 +403,7 @@ export function TerminalPane({
       }}
     >
       {connection !== 'connected' && (slowConnection || connectionError) && (
-        <LoadingText isLoading={!connectionError} className="absolute inset-0 justify-center" style={{ zIndex: 30 }}>
+        <LoadingText loading={!connectionError} className="absolute inset-0 z-30 justify-center">
           {connectionError ?? CONNECTION_STATE_LABEL[connection]}
         </LoadingText>
       )}
@@ -431,20 +430,16 @@ export function TerminalPane({
         />
       )}
       {/* Focus line, along the top edge — only rendered on the active/zoomed pane so mounting it
-          replays btm-bloom on every focus change without needing a key trick. */}
+          replays its bloom on every focus change without needing a key trick. */}
       {(isActive || isZoomed) && (
         <div
           data-pane-line
-          style={{
-            position: 'absolute',
-            inset: '0 0 auto',
-            height: 2,
-            background: borderColor,
-            pointerEvents: 'none',
-            animation: animations ? 'btm-bloom .3s cubic-bezier(.2,.8,.2,1)' : undefined,
-            visibility: borderPlaying ? 'hidden' : undefined,
-            zIndex: 1,
-          }}
+          className={cn(
+            'pointer-events-none absolute inset-x-0 top-0 z-1 h-0.5',
+            animations && 'btm-pane-bloom',
+            borderPlaying && 'invisible',
+          )}
+          style={{ background: borderColor }}
         />
       )}
       {/* One-shot pane-switch draw. Keyed on the nonce so React remounts
@@ -465,7 +460,7 @@ export function TerminalPane({
         <div
           ref={containerRef}
           // Constant, so badges coming and going don't resize the PTY.
-          className={clsx('absolute inset-3', !showTitle && PANE_CORNER_INSET)}
+          className={cn('absolute inset-3', !showTitle && PANE_CORNER_INSET)}
           style={{
             // `visibility` preserves layout, so the ResizeObserver can
             // establish the correct grid while replay remains off-screen.
@@ -476,23 +471,19 @@ export function TerminalPane({
           // Another viewer sized the PTY larger than this pane, so it's clipped.
           // One-pane mode claims instead (`autoClaim`).
           // Touchscreens show it at the top, clear of the phone buttons and pane minimap.
-          <div
-            className="absolute bottom-3 left-1/2 -translate-x-1/2 pointer-coarse:top-3 pointer-coarse:bottom-auto"
-            style={{ zIndex: 25 }}
-          >
+          <div className="absolute bottom-3 left-1/2 z-25 -translate-x-1/2 pointer-coarse:top-3 pointer-coarse:bottom-auto">
             <Button
-              label="Fit to this screen"
+              variant="floating"
               size="sm"
-              elevation="med"
-              // Legible over the terminal's text.
-              style={POPUP_GLASS}
               tooltip="Another viewer set this pane's size"
               // The button goes once the claim lands; the terminal keeps focus.
               onClick={() => {
                 termRef.current?.focus();
                 claimRef.current?.();
               }}
-            />
+            >
+              Fit to this screen
+            </Button>
           </div>
         )}
         {widget && term && initialReplayRendered && (

@@ -1,7 +1,9 @@
-import { useId, type SVGProps } from 'react';
-import type { IconType } from '@astryxdesign/core/Icon';
+import { useId, type ComponentType, type SVGProps } from 'react';
 import type { AgentCli } from '../generated/protocol';
 import { cliLabel } from '../lib/agents';
+
+/** As Lucide's icons, whose size `src/ui/` sets. */
+export type IconType = ComponentType<SVGProps<SVGSVGElement>>;
 
 // Paths and colors from Lobe Icons; see third-party/lobe-icons/NOTICE.
 const CLAUDE =

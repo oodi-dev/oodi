@@ -698,6 +698,7 @@ try {
   // Choosing by keyboard also gives the grid its keys back.
   await page.keyboard.press('Enter');
   await page.getByRole('listbox').waitFor();
+  await waitForAsync(page, () => !!document.activeElement?.closest('[role="listbox"]'));
   await page.keyboard.type('agentless');
   await page.keyboard.press('Enter');
   await rowsAre(0);
@@ -1346,7 +1347,7 @@ try {
           inside(state, 1, 1) &&
           state.innerText.includes('working') &&
           // A token keeps its filled working dot in view.
-          (!state.querySelector('.astryx-token') ||
+          (!state.querySelector('[data-color]') ||
             (state.querySelector('[data-state-shape]')?.getAttribute('data-state-shape') === 'working' &&
               inside(state.querySelector<HTMLElement>('[data-state-shape]')!, 1, 1))) &&
           [state, ...state.querySelectorAll('*')].every((el) => el.scrollWidth <= el.clientWidth + 1)
@@ -1672,9 +1673,7 @@ try {
       const view = document.querySelector('[data-pages-view]')!.getBoundingClientRect();
       const shown = (el: Element) => el.getBoundingClientRect().height > 0;
       const own = [...document.querySelectorAll('[data-pages-view] footer')].filter(shown);
-      const app = [...document.querySelectorAll('.astryx-layout-footer')].filter(
-        (el) => shown(el) && !el.closest('[data-pages-view]'),
-      );
+      const app = [...document.querySelectorAll('[data-status-bar]')].filter(shown);
       return {
         own: own.length,
         hints: own.some((el) => !!el.querySelector('[data-page-hints]')),
@@ -1996,7 +1995,7 @@ try {
           const { useStore } = await import('/src/state/store.tsx' as string);
           useStore.getState().setControlConnectionState('reconnecting', { resumed: false, failures: 0, blocking: false });
         });
-        await nav.locator('[data-frame-status] [role="progressbar"]').waitFor();
+        await nav.locator('[data-frame-status] [data-spinner]').waitFor();
         await settled(page);
       }
       await navBody.evaluate((body) => (body.scrollTop = 0));

@@ -105,7 +105,7 @@ try {
     return !!useStore.getState().config;
   });
 
-  const badge = page.locator('.astryx-token', { hasText: '#7' });
+  const badge = page.locator('a[data-color]', { hasText: '#7' });
   await badge.waitFor({ timeout: 20_000 });
   assert.equal(await badge.getAttribute('data-color'), 'yellow');
   assert.equal(await badge.getAttribute('aria-description'), 'Open, 1 of 2 checks pending');
@@ -124,7 +124,7 @@ try {
     ],
     'APPROVED',
   );
-  const passed = page.locator('.astryx-token[data-color="green"]', { hasText: '#7 · approved' });
+  const passed = page.locator('[data-color="green"]', { hasText: '#7 · approved' });
   await passed.waitFor({ timeout: 25_000 });
   console.log('PASS finished checks and reviews update');
 
@@ -139,7 +139,7 @@ try {
   );
   git('commit', '--allow-empty', '-m', 'Second');
   git('update-ref', 'refs/remotes/origin/feat', 'HEAD');
-  const failed = page.locator('.astryx-token[data-color="red"]', { hasText: '#7' });
+  const failed = page.locator('[data-color="red"]', { hasText: '#7' });
   await failed.waitFor({ timeout: 15_000 });
   await failed.hover();
   await page.getByText('Failed: lint', { exact: true }).waitFor();
@@ -153,8 +153,8 @@ try {
   // Keyboard focus shows the tooltip, which describes the link.
   await page.mouse.move(0, 0);
   await page.getByText('Failed: lint', { exact: true }).waitFor({ state: 'hidden' });
-  // After a key press, as from Tab, so the focus is `:focus-visible`.
-  await page.keyboard.press('Shift');
+  // After Tab, as only a move by keyboard shows it.
+  await page.keyboard.press('Tab');
   await failed.focus();
   const tooltip = page.getByText('Failed: lint', { exact: true });
   await tooltip.waitFor();
@@ -174,7 +174,7 @@ try {
   );
   git('commit', '--allow-empty', '-m', 'Third');
   git('update-ref', 'refs/remotes/origin/feat', 'HEAD');
-  const branch = page.locator('.astryx-token[href="https://github.com/oodi-test/proj/tree/feat"]');
+  const branch = page.locator('a[data-color][href="https://github.com/oodi-test/proj/tree/feat"]');
   await branch.waitFor({ timeout: 15_000 });
   assert.equal(await branch.getAttribute('data-color'), 'gray');
   assert.equal(await branch.getByText('Branch feat').count(), 1);

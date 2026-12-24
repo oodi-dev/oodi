@@ -57,12 +57,12 @@ try {
     return useStore.getState().terminals.size > 0;
   });
 
-  const spinners = (within: Locator) => within.locator('.astryx-spinner, [data-spinner]').filter({ visible: true });
+  const spinners = (within: Locator) => within.locator('[data-spinner]').filter({ visible: true });
   /** Running animations in `within`, inside its spinner and elsewhere. */
   const motion = (within: Locator) =>
     within.evaluate((el) => {
       const targets = el.getAnimations({ subtree: true }).map((a) => (a.effect as KeyframeEffect).target!);
-      const turning = targets.filter((target) => target.closest('.astryx-spinner, [data-spinner]')).length;
+      const turning = targets.filter((target) => target.closest('[data-spinner]')).length;
       return { turning, other: targets.length - turning };
     });
 
@@ -278,7 +278,7 @@ try {
   await failing.goto(page.url());
   const failed = failing.locator('[data-pane-id] > [role="status"]');
   await failed.getByText('No such pane', { exact: true }).waitFor();
-  assert.equal(await failed.locator('.astryx-spinner, [data-spinner]').count(), 0);
+  assert.equal(await failed.locator('[data-spinner]').count(), 0);
   console.log('PASS a connection error has no spinner');
 } finally {
   await browser.close();

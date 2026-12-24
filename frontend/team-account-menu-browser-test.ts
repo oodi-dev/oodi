@@ -68,18 +68,18 @@ try {
     await trigger(ada).focus();
     await ada.keyboard.press('Enter');
     // Named by its trigger, with who it is beside the items.
-    const dialog = ada.getByRole('dialog', { name: 'Account: Ada' });
-    await dialog.waitFor();
+    const menu = ada.getByRole('menu', { name: 'Account: Ada' });
+    await menu.waitFor();
     for (const text of ['Ada', 'ada@example.com', 'Admin']) {
-      await dialog.locator('[data-account-details]').getByText(text, { exact: true }).waitFor();
+      await details(ada).getByText(text, { exact: true }).waitFor();
     }
-    const items = dialog.getByRole('menuitem');
+    const items = menu.getByRole('menuitem');
     assert.deepEqual(await items.allInnerTexts(), ['Account settings', 'Members', 'Sign out']);
     await focused(ada, 'Account settings');
     await settled(ada);
     assert.equal(await ada.getByRole('tooltip').filter({ visible: true }).count(), 0, 'a tooltip behind the menu');
     await ada.keyboard.press('Escape');
-    await dialog.waitFor({ state: 'hidden' });
+    await menu.waitFor({ state: 'hidden' });
     await waitForAsync(ada, () => !!document.activeElement?.matches('[data-account-menu]'));
 
     await ada.keyboard.press('Enter');
@@ -358,14 +358,14 @@ try {
     await details(phone).waitFor();
     await settled(phone);
     // Demoted with Members focused, as with a phone's keyboard.
-    const item = (name: string) => phone.getByRole('button', { name, exact: true });
+    const item = (name: string) => phone.getByRole('menuitem', { name, exact: true });
     const { id } = before as { id: string };
     const bobId = (await bob.evaluate(() => fetch('/api/team/me').then((r) => r.json()))).id as string;
     assert.equal(await post(ada, `/api/team/members/${bobId}`, { role: 'admin' }), 200);
     await item('Members').focus();
     assert.equal(await post(bob, `/api/team/members/${id}`, { role: 'member' }), 200);
     await item('Members').waitFor({ state: 'detached' });
-    await waitForAsync(phone, () => document.activeElement?.closest('li')?.textContent?.includes('Account settings') ?? false);
+    await waitForAsync(phone, () => !!document.activeElement?.textContent?.includes('Account settings'));
     assert.equal(await post(bob, `/api/team/members/${id}`, { role: 'admin' }), 200);
     assert.equal(await post(ada, `/api/team/members/${bobId}`, { role: 'member' }), 200);
     await item('Members').waitFor();

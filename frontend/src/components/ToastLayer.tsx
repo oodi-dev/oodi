@@ -45,7 +45,7 @@ export function useToastLayer(rows: readonly Notification[]) {
       if (host.matches(':popover-open') !== shown) host.togglePopover(shown);
       // A dialog removed with focus in a card sends it no blur, which would hold its timer for good.
       if (moved && !host.contains(document.activeElement)) {
-        for (const card of host.querySelectorAll('.astryx-toast'))
+        for (const card of host.querySelectorAll('[data-toast-id]'))
           card.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
       }
     };

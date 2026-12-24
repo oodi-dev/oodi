@@ -3,7 +3,7 @@ import { agentGroup, AGENT_GROUP_LABELS, AGENT_SHAPE } from './agentGroups';
 import { cliLabel } from './agents';
 import { EPIC_SHAPE, EPIC_STATUS_LABELS, epicStatus, epicTasks, sortEpics } from './epics';
 import { groupTasks, TASK_GROUP_LABELS, taskState, unfinished, waitsOnUser } from './tasks';
-import type { StateShape } from './stateShapes';
+import type { StateShape } from '../ui/StateDot';
 import { LIST_PAGE_TITLES, samePlace, windowContext, type Ladder, type Place, type Step } from './ladder';
 import type { RecentItem } from './recent';
 import { sharedWindowPrefixes } from './windowLabels';

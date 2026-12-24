@@ -1,22 +1,18 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useAnnounce, type AnnouncePoliteness } from '@astryxdesign/core/hooks';
-import { Toast } from '@astryxdesign/core/Toast';
-import { Button } from '@astryxdesign/core/Button';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text } from '@astryxdesign/core/Text';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Link } from '@astryxdesign/core/Link';
 import {
   type Notification,
   RECENT_TOASTS,
-  dotVariant,
+  levelShape,
   dismissAllNotifications,
   subscribeNotifications,
 } from '../lib/notifications';
 import { notificationParts, plainNotification } from '../lib/notificationText';
 import { windowAttended } from '../lib/windowAttention';
 import { useStore } from '../state/store';
+import { Button } from '../ui/Button';
+import { Link } from '../ui/Link';
+import { Toast } from '../ui/Toast';
 import { useToastLayer } from './ToastLayer';
 
 function linkify(text: string, literal = false): ReactNode {
@@ -31,18 +27,20 @@ function linkify(text: string, literal = false): ReactNode {
   );
 }
 
+/** How long a toast stays, in ms. */
+const DURATION = 5000;
+
 type Row = Notification & { key: number };
 
-// Reparenting the host does not put the portal under the dialog's React
-// provider. The page announcer is inert there, so keep a channel in the modal.
-function announceInDialog(dialog: HTMLDialogElement, text: string, urgency: AnnouncePoliteness) {
-  let region = dialog.querySelector<HTMLElement>(`:scope > [data-toast-live="${urgency}"]`);
+/** Announces it in the page, or in the modal dialog that makes the page inert. */
+function announce(where: HTMLElement, text: string, urgency: 'polite' | 'assertive') {
+  let region = where.querySelector<HTMLElement>(`:scope > [data-toast-live="${urgency}"]`);
   if (!region) {
     region = document.createElement('div');
     region.className = 'sr-only';
     region.dataset.toastLive = urgency;
     region.setAttribute('aria-live', urgency);
-    dialog.appendChild(region);
+    where.appendChild(region);
   }
   const channel = region;
   // Mount empty first. Separate additions keep simultaneous arrivals distinct.
@@ -86,7 +84,6 @@ export function NotificationToasts() {
   const back = useRef<HTMLElement | null>(null);
   const focused = useRef<HTMLElement | null>(null);
   const serial = useRef(0);
-  const announce = useAnnounce();
 
   const show = useEffectEvent((next: Row) => {
     const visible = rows.slice(-capacity);
@@ -96,16 +93,14 @@ export function NotificationToasts() {
       host.contains(document.activeElement) ||
       (attended &&
         matchMedia('(hover: hover)').matches &&
-        !!host.querySelector('.astryx-toast:hover, [data-toast-controls]:hover'));
+        !!host.querySelector('[data-toast-id]:hover, [data-toast-controls]:hover'));
     setRows((rows) => enqueue(rows, next, mounted, pinned, attended));
 
     const text = [plainNotification(next.message), next.body && plainNotification(next.body, next.literalBody)]
       .filter(Boolean)
       .join(' ');
     const urgency = next.level === 'error' ? 'assertive' : 'polite';
-    const dialog = host.closest('dialog');
-    if (dialog) announceInDialog(dialog, text, urgency);
-    else announce(text, urgency);
+    announce(host.closest('dialog') ?? document.body, text, urgency);
   });
 
   useEffect(() => {
@@ -152,7 +147,6 @@ export function NotificationToasts() {
   });
 
   if (!rows.length) return null;
-  const buttonStyle = 'pointer-events-auto border border-border bg-popover';
   const split = Math.max(0, rows.length - capacity);
   const hidden = rows.slice(0, split);
   const errors = hidden.filter((row) => row.level === 'error').length;
@@ -182,27 +176,28 @@ export function NotificationToasts() {
           ))}
       </div>
       {rows.length > 1 && (
-        <HStack data-toast-controls gap={2} wrap="wrap" hAlign="end" className="max-w-full shrink-0">
+        <div data-toast-controls className="flex max-w-full shrink-0 flex-wrap justify-end gap-2">
           {hidden.length > 0 && (
             <Button
               data-more-toasts
-              label={`+${hidden.length} more${errorCount}`}
+              variant="floating"
               size="sm"
-              className={buttonStyle}
-              elevation="med"
+              className="pointer-events-auto"
               onClick={() => setRows((rows) => [...rows.slice(-capacity), ...rows.slice(0, -capacity)])}
-            />
+            >
+              {`+${hidden.length} more${errorCount}`}
+            </Button>
           )}
-          <span data-btm-dismiss-all>
-            <Button
-              label={`Dismiss all (${rows.length})`}
-              className={buttonStyle}
-              size="sm"
-              elevation="med"
-              onClick={dismissAllNotifications}
-            />
-          </span>
-        </HStack>
+          <Button
+            data-btm-dismiss-all
+            variant="floating"
+            size="sm"
+            className="pointer-events-auto"
+            onClick={dismissAllNotifications}
+          >
+            {`Dismiss all (${rows.length})`}
+          </Button>
+        </div>
       )}
     </>,
     host,
@@ -211,58 +206,42 @@ export function NotificationToasts() {
 
 function NotificationCard({ row, dismiss, onNavigate }: { row: Row; dismiss: () => void; onNavigate: () => void }) {
   const { key, level, persistent, message, neutral, body, literalBody, paneId, taskId, action } = row;
-  // Re-arm Astryx's timer on replacement without remounting the focused card.
-  const [timedRow, setTimedRow] = useState(row);
-  useLayoutEffect(() => setTimedRow(row), [row]);
+  const view = (label: string, onClick: () => void) => (
+    <Button size="sm" variant="ghost" onClick={onClick}>
+      {label}
+    </Button>
+  );
   return (
-    <div data-toast-id={key}>
-      <Toast
-        type={level === 'error' ? 'error' : 'info'}
-        isAutoHide={timedRow === row && level !== 'error' && !persistent}
-        autoHideDuration={5000}
-        onDismiss={dismiss}
-        body={
-          <VStack gap={1} data-btm-toast={key} tabIndex={0} className="overflow-auto">
-            <HStack gap={2} align="start">
-              {/* Center the dot on the first title line. */}
-              <HStack align="center" className="h-lh shrink-0">
-                <StatusDot label={level} variant={dotVariant(level, neutral)} />
-              </HStack>
-              <Text weight="semibold">{linkify(message)}</Text>
-            </HStack>
-
-            {body && (
-              <Text className={literalBody ? 'whitespace-pre-wrap' : undefined}>{linkify(body, literalBody)}</Text>
-            )}
-          </VStack>
-        }
-        endContent={
-          action ? (
-            <Button label={action.label} variant="ghost" onClick={() => action.run(dismiss)} />
-          ) : taskId != null ? (
-            <Button
-              label="View task"
-              variant="ghost"
-              onClick={() => {
+    <Toast
+      data-toast-id={key}
+      className="pointer-events-auto"
+      shape={levelShape(level, neutral)}
+      level={level}
+      title={linkify(message)}
+      duration={level === 'error' || persistent ? undefined : DURATION}
+      // A replacement has its own time.
+      timer={row}
+      onDismiss={dismiss}
+      action={
+        action
+          ? view(action.label, () => action.run(dismiss))
+          : taskId != null
+            ? view('View task', () =>
                 useStore.getState().navigateToTask(taskId, () => {
                   onNavigate();
                   dismiss();
-                });
-              }}
-            />
-          ) : paneId ? (
-            <Button
-              label="View pane"
-              variant="ghost"
-              onClick={() => {
-                onNavigate();
-                dismiss();
-                useStore.getState().navigateToPane(paneId);
-              }}
-            />
-          ) : undefined
-        }
-      />
-    </div>
+                }),
+              )
+            : paneId
+              ? view('View pane', () => {
+                  onNavigate();
+                  dismiss();
+                  useStore.getState().navigateToPane(paneId);
+                })
+              : undefined
+      }
+    >
+      {body && <span className={literalBody ? 'whitespace-pre-wrap' : undefined}>{linkify(body, literalBody)}</span>}
+    </Toast>
   );
 }

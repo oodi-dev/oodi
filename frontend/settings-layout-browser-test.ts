@@ -502,7 +502,7 @@ try {
 
   await step('everything stays reachable with config and profile edits', async () => {
     // The failed save left an error notification.
-    const toast = form.locator('.astryx-toast');
+    const toast = form.locator('[data-toast-id]');
     await toast.first().waitFor();
     await expectPressable(toast.first().getByRole('button', { name: 'Dismiss notification' }), 'Dismiss');
     // It covers the title and Close until dismissed.
@@ -595,7 +595,7 @@ try {
     try {
       await save.focus();
       await phone.keyboard.press('Enter');
-      await form.locator('.astryx-toast').first().waitFor();
+      await form.locator('[data-toast-id]').first().waitFor();
       await inView('Config file', 'after a failed save and its notification');
       assert(await hasFocus(save));
     } finally {

@@ -163,6 +163,11 @@ export function usePopup<T extends HTMLElement = HTMLButtonElement>({
   // No longer modal once it closes, so the next Back is for what is below. It still slides out.
   // React would undo a change of focus before its layout effects.
   useLayoutEffect(() => syncSheet(open), [open, syncSheet]);
+  // Base UI gives the focus back only once it has faded out, and keys pressed until then would be lost.
+  useLayoutEffect(() => {
+    if (open || !element.current?.contains(document.activeElement)) return;
+    (invoker.current ?? trigger.current)?.focus({ preventScroll: true });
+  }, [open]);
 
   return {
     open,

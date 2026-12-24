@@ -1,5 +1,5 @@
 import type { AgentState } from '../state/types';
-import type { StateShape } from './stateShapes';
+import type { StateShape } from '../ui/StateDot';
 
 export type AgentGroup = 'blocked' | 'done' | 'working' | 'waiting' | 'idle';
 

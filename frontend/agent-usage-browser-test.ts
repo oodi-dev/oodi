@@ -462,7 +462,7 @@ try {
     assert.equal(await selectedView(), 'usage');
     await press('Escape');
     assert(await inView(), `focus on ${await focusName()}`);
-    const heading = async () => (await page.getByRole('heading', { level: 2 }).textContent())?.trim();
+    const heading = async () => (await view.getByRole('heading', { level: 2 }).textContent())?.trim();
     const checked = (group: string) =>
       page.getByRole('radiogroup', { name: group }).getByRole('radio', { checked: true }).textContent();
     const tokens = () => page.locator('[data-usage-total="Tokens"]').textContent();

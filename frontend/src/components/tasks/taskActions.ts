@@ -20,7 +20,7 @@ import {
   taskRefs,
 } from '../../lib/tasks';
 import { taskPrograms } from '../../lib/workspaces';
-import { FORGES, changeRef } from '../ForgeBadge';
+import { FORGES, changeRef } from '../../lib/forges';
 
 /** Which of the task's own actions (not its step's) its buttons offer, as its state allows. */
 export interface TaskAbilities {

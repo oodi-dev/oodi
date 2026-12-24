@@ -306,16 +306,14 @@ try {
   // Split layouts on touchscreens (tablets) still offer to fit.
   const portrait = page.viewportSize()!;
   await page.setViewportSize({ width: 1000, height: 800 });
-  // Glass, so the terminal's text doesn't show through it.
-  const fitStyle = await fitHere.evaluate((button) => {
-    const style = getComputedStyle(button);
+  // Opaque, so the terminal's text doesn't show through it.
+  const alpha = await fitHere.evaluate((button) => {
     const probe = document.createElement('canvas').getContext('2d')!;
-    probe.fillStyle = style.backgroundColor;
+    probe.fillStyle = getComputedStyle(button).backgroundColor;
     probe.fillRect(0, 0, 1, 1);
-    return { alpha: probe.getImageData(0, 0, 1, 1).data[3] / 255, blur: style.webkitBackdropFilter };
+    return probe.getImageData(0, 0, 1, 1).data[3] / 255;
   });
-  assert(fitStyle.alpha >= 0.8, `the fit button's background is ${fitStyle.alpha} opaque`);
-  assert.match(fitStyle.blur, /^blur\(/);
+  assert.equal(alpha, 1, `the fit button's background is ${alpha} opaque`);
   await fitHere.tap();
   await fitHere.waitFor({ state: 'detached' });
   await waitForOwner(page, owner, ownerSize, 'the tablet took the size on request');
@@ -688,7 +686,7 @@ try {
   const resize = async (size: typeof portrait) => {
     await page.setViewportSize(size);
     await page.waitForFunction(({ width, height }) => {
-      const shell = document.querySelector('.astryx-app-shell');
+      const shell = document.querySelector('[data-app-shell]');
       return shell?.clientWidth === width && shell.clientHeight === height;
     }, size);
     await settled(page);
@@ -1208,9 +1206,9 @@ try {
   // No top bar: the Menu button opens it.
   assert.equal(await page.getByRole('button', { name: 'Open navigation' }).count(), 0);
   await dockMenu.tap();
-  const drawer = page.locator('dialog.btm-side-nav > div');
+  const drawer = page.locator('dialog.btm-side-nav');
   await waitForAsync(page, async () => {
-    const box = document.querySelector('dialog.btm-side-nav > div')!.getBoundingClientRect();
+    const box = document.querySelector('dialog.btm-side-nav')!.getBoundingClientRect();
     return box.left === 0 && box.width === innerWidth;
   });
   assert.equal(await page.locator('[data-account-menu]').count(), 0, 'no account outside team mode');

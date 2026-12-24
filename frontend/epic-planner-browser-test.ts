@@ -224,7 +224,7 @@ try {
     await client.goto(`${url}/epics/1`);
     const form = client.getByRole('dialog', { name: 'Start planner' });
     const error = /neither an absolute path nor a URL/;
-    const toast = client.locator('.astryx-toast').filter({ hasText: error });
+    const toast = client.locator('[data-toast-id]').filter({ hasText: error });
     for (const leave of [false, true]) {
       release = undefined;
       await client.getByRole('button', { name: 'Start planner', exact: true }).click();
@@ -286,7 +286,7 @@ try {
         await client.locator(route === '/tasks' ? '[data-pages-view="tasks"]' : '[data-epic-page="1"]').waitFor();
       }
       release('E2 has unfinished tasks (task T31, task T32): cancel them, or close with --cancel-tasks');
-      const toast = client.locator('.astryx-toast').filter({ hasText: /unfinished tasks/i });
+      const toast = client.locator('[data-toast-id]').filter({ hasText: /unfinished tasks/i });
       await toast.waitFor();
       await settled(client);
       assert.equal(await toast.count(), 1);
@@ -310,7 +310,7 @@ try {
     await closing.waitFor();
     assert(await closing.isDisabled());
     pending('E2 is busy');
-    const busy = client.locator('.astryx-toast').filter({ hasText: 'E2 is busy' });
+    const busy = client.locator('[data-toast-id]').filter({ hasText: 'E2 is busy' });
     await busy.waitFor();
     assert(await closing.isEnabled());
 
@@ -332,7 +332,7 @@ try {
     release("E2 is closed, but its planner's workspace wasn't cleaned up: busy. Close the epic again to retry.");
     await actions.getByText(/reopen it and close it again to retry cleanup/).waitFor();
     assert(await reopen.isEnabled());
-    const cleanup = client.locator('.astryx-toast').filter({ hasText: /Reopen the epic, then close it again/ });
+    const cleanup = client.locator('[data-toast-id]').filter({ hasText: /Reopen the epic, then close it again/ });
     await cleanup.waitFor();
     assert.match(await cleanup.innerText(), /E2/);
     assert.equal(await actions.getByRole('button', { name: 'Delete' }).count(), 0);
@@ -377,7 +377,7 @@ try {
       await settled(page);
     };
     await close();
-    const refusal = page.locator('.astryx-toast').filter({ hasText: /1 file has uncommitted changes/ });
+    const refusal = page.locator('[data-toast-id]').filter({ hasText: /1 file has uncommitted changes/ });
     await refusal.waitFor();
     assert.equal(await refusal.count(), 1);
     assert.match(await refusal.innerText(), /E2/);

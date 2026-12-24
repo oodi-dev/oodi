@@ -141,7 +141,7 @@ try {
     return !!useStore.getState().config;
   });
 
-  const mr = page.locator('.astryx-token', { hasText: '!12' });
+  const mr = page.locator('a[data-color]', { hasText: '!12' });
   await mr.waitFor({ timeout: 20_000 });
   assert.equal(await mr.getAttribute('data-color'), 'yellow');
   assert.equal(await mr.getAttribute('aria-description'), 'Open, 1 of 3 jobs pending');
@@ -155,7 +155,7 @@ try {
 
   // Pending jobs poll sooner.
   gitlabReply('FAILED');
-  const failed = page.locator('.astryx-token[data-color="red"]', { hasText: '!12' });
+  const failed = page.locator('[data-color="red"]', { hasText: '!12' });
   await failed.waitFor({ timeout: 25_000 });
   await failed.hover();
   await page.getByText('Failed: test', { exact: true }).waitFor();
@@ -164,7 +164,7 @@ try {
   console.log('PASS failed jobs and required approvals show in the tooltip');
 
   await page.goto(`${url}/s/${encodeURIComponent(`gitea-${stamp}`)}`);
-  const pr = page.locator('.astryx-token', { hasText: '#4 · approved' });
+  const pr = page.locator('a[data-color]', { hasText: '#4 · approved' });
   await pr.waitFor({ timeout: 20_000 });
   assert.equal(await pr.getAttribute('data-color'), 'red');
   assert.equal(await pr.getAttribute('aria-description'), 'Open, 1 of 2 checks failed');
@@ -177,7 +177,7 @@ try {
   console.log('PASS a Gitea branch shows its pull request, review, and checks from both pages');
 
   writeConfig('[gitea]\nenabled = false\n');
-  await page.locator('.astryx-token', { hasText: '#4' }).waitFor({ state: 'detached', timeout: 15_000 });
+  await page.locator('a[data-color]', { hasText: '#4' }).waitFor({ state: 'detached', timeout: 15_000 });
   console.log('PASS [gitea] enabled = false hides it');
 
   assert.deepEqual(errors, []);
