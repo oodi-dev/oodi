@@ -649,12 +649,12 @@ again and drops duplicates, missing places and cleaned-up workspaces.
 `navPlaces` keeps it selected among at most seven rows. Go to opens on
 the same place in the full list. Both use `recentResults` and
 `RecentWindowLabel` for a single mono `session:window` label with a full
-tooltip on truncation. Shorten the window first, keeping distinct endings
-when names start alike. Epics, tasks and workspaces retain aligned IDs and
-titles. Nav rows include the state in their accessible name and have no
-state dot. Compare the same saved list in the sidebar
-([before](recent/before-sidebar.png), [after](recent/after-sidebar.png))
-and rail menu ([before](recent/before-rail.png), [after](recent/after-rail.png)).
+tooltip on truncation. In the nav the link triggers it on hover or keyboard
+focus. Shorten the window first. Keep up to three characters of shared
+prefix space so a clipped prefix can show its ellipsis, and reserve up
+to five characters for the distinct ending before shortening the session.
+Epics, tasks and workspaces retain aligned IDs and titles. Nav rows include
+the state in their accessible name and have no state dot.
 
 Recent and Go to open rows through `lib/openPlace.ts`. A window's URL alone
 doesn't switch a shown session's window. Pages keep their own key table
