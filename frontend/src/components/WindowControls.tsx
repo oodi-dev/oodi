@@ -40,20 +40,15 @@ const closeModals = () => {
   state.setRecentWindowsOpen(false);
 };
 
-/**
- * A session's window tabs, numbered as `prefix 0`–`9` select them; `only` lists just those windows (a plain
- * session's), keeping their numbers.
- */
+/** A session's window tabs, numbered as `prefix 0`–`9` select them. */
 export function WindowTabs({
   session,
   send,
-  only,
   className,
   maxWidth,
 }: {
   session: SessionSnapshot;
   send: (message: ClientMessage) => void;
-  only?: ReadonlySet<string>;
   className?: string;
   /** Narrower, the tabs scroll. */
   maxWidth?: number;
@@ -88,8 +83,7 @@ export function WindowTabs({
       className={className}
       style={maxWidth != null ? { maxWidth } : undefined}
     >
-      {sortWindows(session.windows, getWindowSort(config)).flatMap(({ win }, displayIndex) => {
-        if (only && !only.has(win.id)) return [];
+      {sortWindows(session.windows, getWindowSort(config)).map(({ win }, displayIndex) => {
         const notification = win.panes
           .map((pane) => pane.unread)
           .filter((item) => item != null)
@@ -111,7 +105,7 @@ export function WindowTabs({
           : !notification && (state === 'working' || state === 'waiting' || state === 'done')
             ? AGENT_SHAPE[state]
             : null;
-        return [
+        return (
           <Tab
             key={win.id}
             value={win.id}
@@ -127,8 +121,8 @@ export function WindowTabs({
                 />
               ) : undefined
             }
-          />,
-        ];
+          />
+        );
       })}
     </TabList>
   );

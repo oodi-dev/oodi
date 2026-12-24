@@ -118,7 +118,7 @@ export interface Ladder {
   /** The steps below: an epic's tasks then its planner workspaces, a task's workspace, a session's plain windows, panes. */
   children(place: Place): Step[];
   parent(place: Place): Parent | null;
-  /** The plain windows of a session, as its window tabs list them. */
+  /** The plain windows of a session for Go to and session selection. */
   plainWindows(sessionId: string): Step[];
 }
 

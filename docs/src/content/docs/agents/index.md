@@ -219,33 +219,28 @@ Each page but Usage has a count of what it holds that's still open:
 
 ### Location bar
 
-The location bar, on top of every window and page, shows where you are on
-the ladder Epic › Task › Workspace › Window › Pane, and holds the window's
-tools or the page's actions on its right:
+On desktop, every window has a session menu and a tab for each window in
+the session. The numbers match `<prefix> + 0` through `<prefix> + 9`, including
+task and workspace windows. Click a tab to switch windows. To pick a pane,
+click it or press `<prefix> + q` and its number.
 
-- In a task's window: `E38 Revamp UI navigation › T264 Unified navigation
-  frame › W281 Navigation prototype › .0 claude`, down to the pane.
-  The workspace menu also shows `oodi:task-264`. In **Go to**, search by
-  workspace title, W number or `session:window`.
-- In a plain session's window: the session, its window tabs (only its own
-  windows, not task windows), then the pane.
-- On a page: the page, then the item it shows, such as `Tasks › E38 › T264`.
-  On Epics, **New epic** stays on the right even when you open an epic.
-  Select **Tasks** to return to the list with your filter intact. At the
-  list or on a page such as Usage, the page name is a heading. Use the
-  sidebar to switch pages.
+In a workspace window, the buttons beside the tools open the pages for
+its epic, task and workspace. For example, `E38` opens the epic, `T264` the
+task and `W281` the workspace. Hover for the full title. Only the buttons
+that apply appear. When space runs out, the tools move into **Tools** and
+the tabs scroll.
 
-As the bar narrows, long titles shorten. A step can show just its number
-to leave room for the task title and your current location.
+On a page the bar shows the page title and its actions. Use the list beside
+the detail to choose another item. In a task opened from the timeline, use
+**Timeline** to go back.
 
-Open a step's menu to see the other tasks in the epic, panes in the window,
-or sessions, along with their states. Pick one to go there. **Up a level**
-goes to that step's parent or list.
+`<prefix> + Backspace` goes up a level. From a task window it opens the task,
+then its epic if it has one, then the list. A standalone workspace window
+opens its workspace page. At a page root or in a plain window you stay
+where you are.
 
-`<prefix> + Backspace` goes up from the last step. It does nothing at a page
-root or in a plain window, where the session is already at the top.
-`<prefix> + >` opens the last step's menu or shows “No location menu here” at a page root or when the bar is hidden. Narrow screens keep
-window tabs and tools in the status bar below the panes. On a phone, the
+Narrow screens keep window tabs and tools in the status bar below the
+panes. On a phone, the
 dock shows the session above the active window. Tap either name to open
 the navigation drawer.
 
@@ -372,16 +367,16 @@ The prefix keys that go to a page or create something are in
 
 ### Sessions
 
-To switch sessions in a plain window, open the session name in the location
-bar. The menu lists up to 12 sessions, including yours. **All sessions…**
-opens **Go to** with `s` and a space already entered. Type part of a session
-or window name to narrow the results. From a task or workspace window, or
-on a phone, open **Go to** directly.
+In any desktop window, click the session name or press `<prefix> + >`.
+The menu marks the current session and shows how many windows each has.
+Scroll through all sessions or type part of a name to filter. Press Enter
+to open the first match, or Down to move through the menu. On a page or
+when the bar is hidden, the shortcut shows “No session menu here”.
+Use **Go to** there to switch sessions.
 
-In the session menu, **New session** opens the same prompt as `<prefix> + C`.
-**Rename** and **Kill** apply to the session named in the location bar.
-On a phone or in a task or workspace window, open **Commands** in the side
-nav to create a session or rename or kill your current session.
+**New session** opens the same prompt as `<prefix> + C`. **Rename** and
+**Kill** apply to the session named in the bar. On a phone, open
+**Commands** in the side nav to manage sessions.
 
 Killing a session closes all its windows and panes and stops their programs.
 oodi asks first.

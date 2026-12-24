@@ -8,6 +8,14 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- The desktop location bar shows a searchable session menu and numbered tabs
+  for every window. Workspace windows link to their epic, task and workspace.
+  Pages show their title and actions. The `>` prefix action is now
+  `session-menu` (formerly `location-menu`)
+  ([T453](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A453-session-tabs)).
+
 ### Fixed
 
 - When Neovim or the browser can't start, the pane reliably says why. It could

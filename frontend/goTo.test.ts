@@ -1,5 +1,4 @@
 import { recentRows } from './src/lib/recent';
-import { windowCrumbs } from './src/lib/location';
 import { describe, expect, test } from 'bun:test';
 import { createLadder, type LadderState } from './src/lib/ladder';
 import {
@@ -246,7 +245,7 @@ describe('results', () => {
     const snapshot = { ...data, sessions };
     const places = tree.children({ kind: 'window', id: 'w' }).map((s) => s.place);
     const titles = ['', '', 'Demo', 'client', ''];
-    expect(places.map(({ id }) => windowCrumbs(tree, String(id)).at(-1)?.title)).toEqual(titles);
+    expect(places.map((place) => tree.step(place)?.title)).toEqual(titles);
     expect(recentRows(places, tree, snapshot).map((row) => row.context)).toEqual(
       ['demo', 'demo', 'demo · Demo', 'demo · client', 'demo'],
     );

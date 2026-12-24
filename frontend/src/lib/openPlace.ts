@@ -5,15 +5,13 @@ import { openedSession } from './recent';
 
 /**
  * Opens a ladder step: a page, or a window (and pane) through the control socket first, since a
- * window's URL alone doesn't switch a session already shown. `route` overrides the step's; one that
- * isn't a window's (a workspace's page) leaves the session's windows alone.
+ * window's URL alone doesn't switch a session already shown.
  */
 export function openPlace(
   ladder: Ladder,
   step: Pick<Step, 'place' | 'route'>,
   send: (msg: ClientMessage) => void,
   navigate: (path: string) => void,
-  route = step.route,
 ) {
   const { allSessions, workspaces } = useStore.getState();
   const showWindow = (windowId: string, paneId?: string) => {
@@ -28,7 +26,7 @@ export function openPlace(
       return;
     }
   };
-  const place = step.place;
+  const { place, route } = step;
   if (!route.startsWith('/s/')) return navigate(route);
   switch (place.kind) {
     case 'workspace': {

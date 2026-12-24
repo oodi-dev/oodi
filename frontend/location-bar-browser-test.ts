@@ -1,4 +1,4 @@
-/** The location bar: trails, step menus, window tabs, page actions, keys, and narrow widths. */
+/** The location bar: session menu, workspace links, window tabs, page actions, keys, and narrow widths. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
@@ -56,35 +56,24 @@ const sessions = (page: Page) =>
 const named = async (page: Page, name: string) => (await sessions(page)).find((s) => s.name === name);
 
 const bar = (page: Page) => page.locator('[data-location-bar]');
-const trail = (page: Page) => page.getByRole('navigation', { name: 'Location' });
-const windowTabs = (page: Page) => trail(page).getByRole('group', { name: 'Windows' });
-/** Each crumb's text, tabs as `[tabs]`, a pane by its number (its title is its cwd's). */
-const crumbs = (page: Page) =>
-  trail(page).evaluate((nav) =>
-    !nav.querySelector('ol')
-      ? [nav.querySelector('[data-page-title]')?.textContent?.trim() ?? '']
-      : [...nav.querySelectorAll('li')].map((li) =>
-        li.hasAttribute('data-location-tabs')
-          ? '[tabs]'
-          : li.getAttribute('data-location-crumb')?.startsWith('pane:')
-            ? (li.querySelector('button .btm-mono')?.textContent ?? '')
-            : (li.querySelector('a, button, [aria-current]')?.textContent ?? '').replace(/\s+/g, ' ').trim(),
-        ),
-  );
-const expectCrumbs = async (page: Page, want: string[]) => {
-  let last: string[] = [];
-  await poll(async () => JSON.stringify((last = await crumbs(page))) === JSON.stringify(want), {
-    message: () => `crumbs were ${JSON.stringify(last)}, not ${JSON.stringify(want)}`,
-  });
+const locationNav = (page: Page) => page.getByRole('navigation', { name: 'Location' });
+const windowTabs = (page: Page) => locationNav(page).getByRole('group', { name: 'Windows' });
+const trigger = (page: Page) => bar(page).locator('[data-session-menu]');
+const filterSessions = (page: Page) => page.getByRole('textbox', { name: 'Filter sessions' });
+const links = (page: Page) => locationNav(page).getByRole('link');
+const expectPage = async (page: Page, title: string) => {
+  const nav = locationNav(page);
+  await nav.getByRole('heading', { name: title, exact: true }).waitFor();
+  assert.equal(await nav.locator('button, a').count(), 0);
+};
+const expectWindow = async (page: Page, session: string, labels: string[]) => {
+  await trigger(page).filter({ hasText: session }).waitFor();
+  await windowTabs(page).waitFor();
+  await poll(async () => JSON.stringify(await links(page).allInnerTexts()) === JSON.stringify(labels));
+  assert.equal(await locationNav(page).locator('button[aria-haspopup]').count(), 1);
 };
 const shot = async (page: Page, name: string) => {
   if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) });
-};
-const openMenu = async (page: Page, crumb: string) => {
-  await trail(page).locator(`[data-location-crumb="${crumb}"] button`).click();
-  const menu = page.getByRole('menu');
-  await menu.waitFor();
-  return menu;
 };
 const escapeMenu = async (menu: Locator) => {
   const page = menu.page();
@@ -102,12 +91,15 @@ const store = <T,>(page: Page, pick: string) =>
     const { useStore } = await import('/src/state/store.tsx' as string);
     return (useStore.getState() as Record<string, unknown>)[pick];
   }, pick) as Promise<T>;
-/** The bar's height, and how its trail sits: on one line, inside the trail, clear of the tools or actions. */
+/** The bar's height, and how its controls sit on one line, clear of the tools or actions. */
 const layout = (page: Page) =>
   bar(page).evaluate((bar) => {
     const nav = bar.querySelector('nav')!;
     const box = nav.getBoundingClientRect();
-    const items = [...nav.querySelectorAll('ol > li')].map((li) => li.getBoundingClientRect());
+    const start = nav.querySelector('[data-location-start]')!.getBoundingClientRect();
+    const row = nav.querySelector('[data-location-start] > *')!.getBoundingClientRect();
+    const items = [...nav.querySelectorAll('[data-session-menu], [aria-label="Windows"], a, [data-page-title]')]
+      .map((item) => item.getBoundingClientRect());
     const endEl = bar.querySelector('[role="toolbar"], [data-location-actions]')!;
     const end = endEl.getBoundingClientRect();
     // Astryx mounts open menus and tooltips here too, outside the row.
@@ -116,16 +108,14 @@ const layout = (page: Page) =>
       .map((child) => child.getBoundingClientRect())
       .filter((part) => part.width > 0);
     return {
-      gap: Math.round(end.left - (items.at(-1)?.right ?? box.right)),
-      widths: [...nav.querySelectorAll('[data-crumb-title]')].map((el) => {
-        const rect = el.getBoundingClientRect();
-        return rect.height > 1 ? Math.round(rect.width) : 0;
-      }),
+      positions: items.map((item) => [item.left, item.width]),
+      ids: [...nav.querySelectorAll('a')].map((link) => link.getBoundingClientRect().width),
       height: bar.getBoundingClientRect().height,
       header: bar.parentElement!.getBoundingClientRect().height,
       oneLine: items.every((item) => Math.abs(item.top + item.height / 2 - (box.top + box.height / 2)) < 2),
       page: endEl.hasAttribute('data-location-actions'),
-      inside: items.every((item) => item.right <= box.right + 1),
+      inside: row.right <= start.right + 1 && items.every((item, i) =>
+        item.right <= box.right + 1 && (i === 0 || item.left >= items[i - 1].right - 1)),
       clear: box.right <= end.left + 1,
       // The tools or actions don't overlap one another, nor run past the bar.
       apart:
@@ -210,7 +200,7 @@ try {
   });
 
   let alpha!: SessionSnapshot;
-  await step('a plain session: session, window tabs, pane; no status bar', async () => {
+  await step('plain windows have session and tabs without a pane selector or status bar', async () => {
     await command(page, { type: 'create_session', name: 'alpha' });
     alpha = (await named(page, 'alpha'))!;
     // Each renames the active window: the new one is.
@@ -220,7 +210,7 @@ try {
     alpha = (await named(page, 'alpha'))!;
     await page.goto(`${url}/s/alpha/w/dev`);
     await settled(page);
-    await expectCrumbs(page, ['alpha', '[tabs]', '.0']);
+    await expectWindow(page, 'alpha', []);
     const tabs = windowTabs(page).getByRole('button');
     assert.deepEqual(await tabs.allInnerTexts(), ['0 · dev', '1 · logs']);
     assert.equal(await windowTabs(page).locator('[aria-current="true"]').innerText(), '0 · dev');
@@ -233,7 +223,7 @@ try {
     const at = await layout(page);
     assert(at.height <= 28 && at.header <= 29, `the bar is too tall: ${JSON.stringify(at)}`);
     await shot(page, 'plain');
-    await checkFocusRing(trail(page).locator('[data-location-crumb^="pane:"] button'), 'pane-focus');
+    await checkFocusRing(trigger(page), 'session-focus');
     await checkFocusRing(tabs.first(), 'tab-focus');
     await checkFocusRing(files, 'tool-focus');
   });
@@ -241,7 +231,7 @@ try {
   await step('a window tab switches windows', async () => {
     await windowTabs(page).getByRole('button', { name: /logs/ }).click();
     await page.waitForURL(/\/s\/alpha\/w\/logs$/);
-    await expectCrumbs(page, ['alpha', '[tabs]', '.0']);
+    await expectWindow(page, 'alpha', []);
     // Both windows' underlines clear the active pane's line, which stays along the pane's top.
     for (const name of [/dev/, /logs/]) {
       const tab = windowTabs(page).getByRole('button', { name });
@@ -262,46 +252,31 @@ try {
     await shot(page, 'tab-underline');
   });
 
-  await step('the session menu lists sessions, with All sessions', async () => {
-    const menu = await openMenu(page, `session:${alpha.id}`);
-    await shot(page, 'session-menu');
-    assert.equal(await menu.locator('kbd').count(), 0);
-    const items = await menu.getByRole('menuitemradio').allInnerTexts();
-    assert(items.some((text) => text.includes('alpha')), items.join('|'));
-    assert.equal(await menu.getByRole('menuitemradio', { checked: true }).innerText().then((t) => t.split('\n')[0]), 'alpha');
-    await menu.getByRole('menuitem', { name: /All sessions/ }).click();
-    const goTo = page.getByRole('dialog', { name: 'Go to' });
-    const input = goTo.getByRole('combobox');
-    await input.waitFor();
-    assert.equal(await input.inputValue(), 's ');
-    await goTo.locator(`[data-go-to-row="session:${alpha.id}"]`).waitFor();
-    await page.keyboard.press('Escape');
-    await goTo.waitFor({ state: 'hidden' });
-  });
-
-  await step("the pane's menu lists the window's panes; prefix > opens it, and picking one selects it", async () => {
+  await step('prefix > focuses the session filter, even with multiple panes', async () => {
     await page.goto(`${url}/s/alpha/w/dev`);
-    await expectCrumbs(page, ['alpha', '[tabs]', '.0']);
-    alpha = (await named(page, 'alpha'))!;
+    await expectWindow(page, 'alpha', []);
     const dev = alpha.windows.find((w) => w.name === 'dev')!;
     await command(page, { type: 'split', session_id: alpha.id, pane_id: dev.panes[0].id, direction: 'v' });
-    await poll(async () => (await crumbs(page)).at(-1) === '.1', { message: 'the split pane never showed' });
-    await page.locator('[data-pane-id]').first().click();
-    await poll(async () => (await crumbs(page)).at(-1) === '.0', { message: 'the first pane never showed' });
+    await page.locator('[data-pane-id]:visible').nth(1).waitFor();
+    await page.locator('[data-pane-id]:visible').first().click();
     await prefix(page, '>');
     const menu = page.getByRole('menu');
     await menu.waitFor();
-    await menu.getByRole('group', { name: ':dev · panes' }).first().waitFor();
-    assert.equal(await menu.getByRole('menuitemradio').count(), 2);
-    await shot(page, 'pane-menu');
-    assert.equal(await menu.getByText('Up a level').count(), 0);
-    await page.locator('[role="menu"]:focus-within').waitFor();
+    await poll(() => hasFocus(filterSessions(page)));
+    const split = (await named(page, 'alpha'))!.windows.find((w) => w.id === dev.id)!;
+    const other = split.panes.find((p) => p.id !== split.panes[split.active_pane].id)!;
+    await command(page, { type: 'select_pane', session_id: alpha.id, pane_id: other.id });
+    await settled(page);
+    assert(await hasFocus(filterSessions(page)), 'a pane change took focus from the session menu');
+    await shot(page, 'session-menu');
+    const selected = menu.getByRole('menuitemradio', { checked: true });
+    assert.match(await selected.innerText(), /alpha\s*2 windows/);
     await prefix(page, '>');
     await settled(page);
-    assert.equal(await page.locator('[role="menu"]:focus-within').count(), 1, 'repeating > keeps the menu open and focused');
-    await menu.getByRole('menuitemradio').nth(1).click();
-    await poll(async () => (await crumbs(page)).at(-1) === '.1', { message: 'picking a pane never selected it' });
-    assert.match(new URL(page.url()).pathname, /^\/s\/alpha\/w\/dev$/);
+    assert(await hasFocus(filterSessions(page)));
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    await expectWindow(page, 'alpha', []);
   });
 
   await step('parent stays in a plain window', async () => {
@@ -309,11 +284,11 @@ try {
     await prefix(page, 'Backspace');
     await settled(page);
     assert.equal(new URL(page.url()).pathname, '/s/alpha/w/dev');
-    await expectCrumbs(page, ['alpha', '[tabs]', '.0']);
+    await expectWindow(page, 'alpha', []);
   });
 
   let ws!: Workspace;
-  await step('a workspace window: its step, then the pane', async () => {
+  await step('a standalone workspace has only its own link', async () => {
     const created = (await rest('POST', '/api/workspaces', { repo, title: workspaceTitle, interface: 'none' })) as Workspace;
     ws = (await poll(
       async () => {
@@ -329,7 +304,8 @@ try {
     const proj = (await sessions(page)).find((s) => s.windows.some((w) => w.id === ws.window_id))!;
     const win = proj.windows.find((w) => w.id === ws.window_id)!;
     await page.goto(`${url}/s/${proj.name}/w/${win.name}`);
-    await expectCrumbs(page, [`W${ws.id}${workspaceTitle} ${proj.name}:${win.name}`, '.0']);
+    await expectWindow(page, proj.name, [`W${ws.id}`]);
+    assert.equal(await locationNav(page).getByRole('link', { name: `W${ws.id} ${workspaceTitle}` }).getAttribute('href'), `/workspaces/${ws.id}`);
     await page.locator('[data-nav-page="sessions"][aria-current="page"]').click();
     await settled(page);
     assert.equal(new URL(page.url()).pathname, `/s/${proj.name}/w/${win.name}`);
@@ -353,28 +329,19 @@ try {
     };
     const before = await activeId();
     await page.goto(`${url}/workspaces/${ws.id}`);
-    await trail(page).locator(`[data-location-crumb="workspace:${ws.id}"]`).waitFor();
-    for (const [from, to] of [
-      [ws, ws2],
-      [ws2, ws],
-    ]) {
-      const menu = await openMenu(page, `workspace:${from.id}`);
-      const item = menu.getByRole('menuitemradio').filter({ hasText: `W${to.id}` });
-      const session = await proj();
-      const target = session.windows.find((w) => w.id === to.window_id)!;
-      await item.getByText(to.title, { exact: true }).waitFor();
-      await item.getByText(`${session.name}:${target.name}`, { exact: true }).waitFor();
-      await item.click();
+    await expectPage(page, 'Workspaces');
+    for (const to of [ws2, ws]) {
+      await page.locator(`[data-workspace-row="${to.id}"]`).click();
       await page.waitForURL(new RegExp(`/workspaces/${to.id}$`));
       await settled(page);
       assert.equal(await activeId(), before, `browsing W${to.id}'s page switched windows`);
     }
-    // From a workspace's window, another's opens its window.
     const session = await proj();
     const win = session.windows.find((w) => w.id === ws.window_id)!;
     await page.goto(`${url}/s/${session.name}/w/${win.name}`);
-    const menu = await openMenu(page, `workspace:${ws.id}`);
-    await menu.getByRole('menuitemradio').filter({ hasText: `W${ws2.id}` }).click();
+    await expectWindow(page, session.name, [`W${ws.id}`]);
+    const index = session.windows.findIndex((w) => w.id === ws2.window_id);
+    await windowTabs(page).getByRole('button', { name: new RegExp(`^${index} ·`) }).click();
     await poll(async () => (await activeId()) === ws2.window_id, { message: "W2's window never opened" });
     await page.waitForFunction((id) => document.activeElement?.closest('[data-pane-id]')?.getAttribute('data-pane-id') === id, ws2.shell_pane);
     await prefix(page, 's');
@@ -389,12 +356,13 @@ try {
 
   await step('picking from the bar closes Recent windows on the window picked; sessions count all windows', async () => {
     await page.goto(`${url}/s/alpha/w/dev`);
-    await trail(page).locator(`[data-location-crumb="session:${alpha.id}"]`).waitFor();
+    await trigger(page).waitFor();
     await page.locator('[data-pane-id]').first().click();
     await prefix(page, 'w');
     await poll(() => store<boolean>(page, 'recentWindowsOpen'), { message: 'Recent windows never opened' });
     const proj = (await sessions(page)).find((s) => s.windows.some((w) => w.id === ws.window_id))!;
-    const menu = await openMenu(page, `session:${alpha.id}`);
+    await trigger(page).click();
+    const menu = page.getByRole('menu');
     // Its windows are all workspace windows: counted all the same.
     const item = menu.getByRole('menuitemradio').filter({ hasText: proj.name });
     assert.match(await item.innerText(), new RegExp(`${proj.windows.length} windows`));
@@ -416,7 +384,7 @@ try {
     );
   });
 
-  const taskId = await step('pages: the page, then its item; actions in the bar', async () => {
+  const { taskId, epicId } = await step('page roots and detail pages show just the page heading and actions', async () => {
     const epic = (await rest('POST', '/api/epics', { title: epicTitle })) as { id: number };
     const draft = async (title: string, epicId: number | null) =>
       (await rest('POST', '/api/tasks', {
@@ -434,7 +402,7 @@ try {
       return useStore.getState().tasks.length === 2;
     });
     await page.goto(`${url}/epics`);
-    await expectCrumbs(page, ['Epics']);
+    await expectPage(page, 'Epics');
     const checkHeader = async () => {
       const actions = bar(page).locator('[data-location-actions]');
       const create = actions.getByRole('button', { name: 'New epic', exact: true });
@@ -453,7 +421,7 @@ try {
     await detail.getByText(`E${epic.id} ${epicTitle}`, { exact: true }).waitFor();
     await detail.getByRole('group', { name: 'Epic actions' }).waitFor();
     await page.goto(`${url}/epics/${epic.id}`);
-    await expectCrumbs(page, ['Epics', `E${epic.id}${epicTitle}`]);
+    await expectPage(page, 'Epics');
     await checkHeader();
     await shot(page, 'epic');
     // A missing epic keeps New epic.
@@ -461,38 +429,13 @@ try {
     await page.locator('[data-epic-missing]').waitFor();
     await checkHeader();
     await page.goto(`${url}/tasks/${frame.id}`);
-    await expectCrumbs(page, ['Tasks', `E${epic.id}${epicTitle}`, `T${frame.id}${taskTitle}`]);
+    await expectPage(page, 'Tasks');
     await bar(page).getByRole('button', { name: 'New task' }).waitFor();
     await shot(page, 'task');
-    const tasks = trail(page).getByRole('link', { name: 'Tasks' });
-    assert.equal(await tasks.getAttribute('href'), '/tasks');
-    assert.equal(await tasks.getAttribute('aria-haspopup'), null);
-    await checkFocusRing(tasks, 'page-link-focus');
-    await checkFocusRing(trail(page).locator(`[data-location-crumb="task:${frame.id}"] button`), 'task-focus');
-    const filter = page.locator('[data-page-filter] input');
-    await filter.fill('Unified');
-    await tasks.press('Enter');
-    await page.waitForURL(/\/tasks$/);
-    await expectCrumbs(page, ['Tasks']);
-    assert.equal(await filter.inputValue(), 'Unified');
-    await page.goBack();
-    await page.waitForURL(new RegExp(`/tasks/${frame.id}$`));
-    await filter.fill('');
-    const ancestor = await openMenu(page, `epic:${epic.id}`);
-    await ancestor.getByRole('menuitem', { name: 'Open Tasks' }).waitFor();
-    assert.equal(await ancestor.locator('kbd').count(), 0);
-    await escapeMenu(ancestor);
     await page.locator('[data-pages-view]').focus();
     await prefix(page, '>');
-    const menu = page.getByRole('menu');
-    await menu.getByRole('menuitem', { name: /Open the epic/ }).locator('kbd').last().waitFor();
-    await shot(page, 'task-menu');
-    assert.deepEqual(
-      (await menu.getByRole('menuitemradio').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')),
-      [`T${frame.id} ${taskTitle} Draft`, `T${frame.id + 1} Location bar Draft`],
-    );
-    await menu.getByRole('menuitemradio', { name: /Location bar/ }).click();
-    await page.waitForURL(new RegExp(`/tasks/${frame.id + 1}$`));
+    await page.locator('[data-btm-toast]').getByText('No session menu here').waitFor();
+    assert.equal(await page.getByRole('menu').count(), 0);
     // Up a level by key: the epic, then the page.
     await page.locator('[data-pages-view]').focus();
     await prefix(page, 'Backspace');
@@ -500,7 +443,7 @@ try {
     await prefix(page, 'Backspace');
     await page.waitForURL(/\/epics$/);
     assert(isPagePath(new URL(page.url()).pathname));
-    return frame.id;
+    return { taskId: frame.id, epicId: epic.id };
   });
 
   await step("an epic's page: its docs, planner, and a new task in it, from the detail", async () => {
@@ -593,7 +536,7 @@ try {
     await page.locator('[data-pane-id]:visible').first().click();
     const focused = await page.evaluateHandle(() => document.activeElement);
     await prefix(page, '>');
-    await page.locator('[data-btm-toast]').getByText('No location menu here').waitFor();
+    await page.locator('[data-btm-toast]').getByText('No session menu here').waitFor();
     assert(await focused.evaluate((el) => el === document.activeElement));
     await prefix(page, 'Backspace');
     await settled(page);
@@ -604,7 +547,7 @@ try {
     await shot(page, 'medium');
   });
 
-  const taskWindow = await step('the last menu in a task window goes up to its task', async () => {
+  const taskWindow = await step('all windows have tabs and a task window links to its epic, task and workspace', async () => {
     mkdirSync(agents, { recursive: true });
     writeFileSync(path.join(agents, 'hold-implementer'), '');
     await rest('POST', `/api/tasks/${taskId}/action`, { type: 'start' });
@@ -617,35 +560,61 @@ try {
       return session && win ? `/s/${session.name}/w/${win.name}` : '';
     }, { timeout: 30_000, message: 'no task window' });
     await page.goto(`${url}${pathToWindow}`);
-    await trail(page).locator('[data-location-crumb^="pane:"]').waitFor();
-    await settled(page);
-    // The terminal takes focus once loaded, even from an open menu.
-    await page.locator('[data-pane-id] textarea[aria-label="Terminal"]:focus').waitFor();
-    await page.locator('[data-nav-page="sessions"][aria-current="page"]').click();
-    await settled(page);
+    await windowTabs(page).waitFor();
+    const workspace = (await store<Workspace[]>(page, 'workspaces')).find(
+      ({ owner }) => owner && 'task' in owner && owner.task === taskId,
+    )!;
+    const project = (await sessions(page)).find((s) => s.id === workspace.session_id)!;
+    const ids = [`E${epicId}`, `T${taskId}`, `W${workspace.id}`];
+    await expectWindow(page, project.name, ids);
+    assert.deepEqual(await links(page).evaluateAll((items) => items.map((item) => item.getAttribute('href'))),
+      [`/epics/${epicId}`, `/tasks/${taskId}`, `/workspaces/${workspace.id}`]);
+    await locationNav(page).getByRole('link', { name: ids[0] + ' ' + epicTitle, exact: true }).waitFor();
+    const task = locationNav(page).getByRole('link', { name: ids[1] + ' ' + taskTitle, exact: true });
+    await task.hover();
+    await page.getByRole('tooltip').getByText(taskTitle, { exact: true }).waitFor();
+    const opened = page.context().waitForEvent('page');
+    await links(page).last().click({ modifiers: ['ControlOrMeta'] });
+    const tab = await opened;
+    await tab.waitForURL(`${url}/workspaces/${workspace.id}`);
+    await expectPage(tab, 'Workspaces');
+    await tab.close();
     assert.equal(new URL(page.url()).pathname, pathToWindow);
-    const task = await openMenu(page, `task:${taskId}`);
-    await task.getByRole('menuitem', { name: /Open the epic/ }).waitFor();
-    assert.equal(await task.locator('kbd').count(), 0);
-    await escapeMenu(task);
+    await task.click();
+    await page.waitForURL(`${url}/tasks/${taskId}`);
+    await page.goBack();
+    await expectWindow(page, project.name, ids);
+    await command(page, { type: 'create_window', session_id: project.id });
+    await command(page, { type: 'rename_window', session_id: project.id, name: 'scratch' });
+    await expectWindow(page, project.name, []);
+    const mixed = (await named(page, project.name))!;
+    const tabs = windowTabs(page).getByRole('button');
+    const texts = await tabs.allInnerTexts();
+    assert.equal(texts.length, mixed.windows.length);
+    mixed.windows.forEach((win, i) => assert(texts[i].startsWith(`${i} · ${win.name}`), texts[i]));
+    const index = mixed.windows.findIndex((win) => win.id === workspace.window_id);
+    await page.locator('[data-pane-id]:visible').first().click();
+    await prefix(page, String(index));
+    await page.waitForURL(url + pathToWindow);
+    await expectWindow(page, project.name, ids);
+    assert.equal(await tabs.nth(index).getAttribute('aria-current'), 'true');
     await page.locator('[data-pane-id]:visible').first().click();
     await prefix(page, '>');
-    const menu = page.getByRole('menu');
-    await menu.getByRole('menuitem', { name: /Open the task/ }).locator('kbd').last().waitFor();
-    await escapeMenu(menu);
+    await poll(() => hasFocus(filterSessions(page)));
+    await page.keyboard.press('Escape');
     await prefix(page, 'Backspace');
     await page.waitForURL(new RegExp(`/tasks/${taskId}$`));
     return pathToWindow;
   });
 
-  await step('task titles recover after resizing and toggling the sidebar', async () => {
+  await step('ID links stay whole and focused across resizes and sidebar changes', async () => {
     await page.setViewportSize({ width: 1280, height: 600 });
     await page.evaluate(() => localStorage.setItem('oodi-nav-collapsed', 'false'));
     await page.goto(`${url}${taskWindow}`);
     const nav = page.locator('nav.btm-side-nav');
     const collapse = nav.getByRole('button', { name: 'Collapse sidebar' });
     await collapse.waitFor();
-    const task = trail(page).locator(`[data-location-crumb="task:${taskId}"]`).getByRole('button', { name: taskTitle });
+    const task = locationNav(page).getByRole('link', { name: `T${taskId} ${taskTitle}`, exact: true });
     await task.waitFor();
     await page.evaluate(() => document.fonts.ready);
     await settled(page);
@@ -658,7 +627,7 @@ try {
     const expand = nav.getByRole('button', { name: 'Expand sidebar' });
     await expand.waitFor();
     await settled(page);
-    assert((await layout(page)).widths[1] > initial.widths[1]);
+    assert.deepEqual((await layout(page)).ids, initial.ids);
     await expand.click();
     await collapse.waitFor();
     await settled(page);
@@ -672,7 +641,7 @@ try {
       assert(await task.evaluate((el) => el === document.activeElement));
       assert(await terminal.evaluate((el) => el.isConnected));
       assert.equal((await pane.boundingBox())!.y, top);
-      assert(at.widths[1] >= 64, JSON.stringify({ width, at }));
+      assert.deepEqual(at.ids, initial.ids);
       if (sizes.has(width)) assert.deepEqual(at, sizes.get(width));
       sizes.set(width, at);
     }
@@ -703,8 +672,7 @@ try {
         await resize(width);
         assert(await control.evaluate((el) => el === document.activeElement), `lost ${control} at ${width}px`);
         if (control === create && width === 768) {
-          assert.equal((await create.boundingBox())!.width, 28);
-          await checkFocusRing(create, 'compact-actions');
+          await checkFocusRing(create, 'narrow-actions');
         }
         if (control === filter) {
           assert.deepEqual(await filter.evaluate((input: HTMLInputElement) => [
@@ -741,7 +709,12 @@ try {
     }
     await expectPageHints(page, ['tab: next control'], ['tab: results']);
     await page.keyboard.press('Escape');
+    // The shorter heading normally leaves room for both actions at desktop widths.
+    const constraint = await page.addStyleTag({
+      content: '@media (max-width: 800px) { [data-location-bar="page"] { max-width: 210px } }',
+    });
     const timeline = page.getByRole('radio', { name: 'Timeline', exact: true });
+    await page.locator('[data-pages-view] [data-page-action="tasks-layout"]').waitFor();
     await timeline.focus();
     for (const target of [1440, 768]) {
       await page.setViewportSize({ width: target, height: 800 });
@@ -751,6 +724,7 @@ try {
     }
     await page.getByRole('radio', { name: 'List', exact: true }).click();
     await page.locator('[data-task-list]').waitFor();
+    await constraint.evaluate((el) => el.remove());
     await settled(page);
     assert(await focusMatches(page, '[data-pages-view]'));
     await page.keyboard.press('/');
@@ -759,20 +733,18 @@ try {
     await resize(1440);
   });
 
-  await step('compact actions before dropping the last ancestor title', async () => {
-    const session = (await sessions(page)).find((s) => s.id === ws.session_id)!;
-    const win = session.windows.find((w) => w.id === ws.window_id)!;
-    await page.goto(`${url}/s/${session.name}/w/${win.name}`);
-    await trail(page).locator('[data-crumb-title="workspace"]').waitFor();
-    for (const width of [900, 848, 832, 816, 800, 784, 768]) {
-      const at = await resize(width);
-      assert(at.widths[0] >= 64, `lost workspace at ${width}px: ${JSON.stringify(at)}`);
-    }
-    await page.goto(`${url}/workspaces/${taskWorkspace.id}`);
-    await trail(page).locator('[data-crumb-title="task"]').waitFor();
-    for (const width of [920, 888, 864, 840, 816, 768]) {
-      const at = await resize(width);
-      assert(at.widths[1] >= 64, `lost task on detail at ${width}px: ${JSON.stringify(at)}`);
+  await step('direct detail URLs keep their lists visible at desktop widths', async () => {
+    for (const [kind, id] of [['epic', epicId], ['task', taskId], ['workspace', taskWorkspace.id]] as const) {
+      await page.goto(`${url}/${kind}s/${id}`);
+      const list = page.locator('[data-page-section="list"]');
+      const row = list.locator(`[data-${kind}-row="${id}"]`);
+      await row.waitFor();
+      for (const width of [1440, 1024, 800, 768]) {
+        await resize(width);
+        assert(await row.isVisible());
+        const rect = (await list.boundingBox())!;
+        assert(rect.width > 0 && rect.x >= 0 && rect.x + rect.width <= width);
+      }
     }
   });
 
@@ -783,10 +755,11 @@ try {
     await page.locator(`[data-pane-id="${shell}"] [data-pane-terminal]`).click();
     const setTitle = async (title: string) => {
       await rest('POST', `/api/panes/${shell}/input`, { text: `printf '\\033]2;${title}\\007'`, keys: ['Enter'] });
-      await trail(page).locator('[data-crumb-title="pane"]').filter({ hasText: title }).waitFor();
+      await poll(async () => (await sessions(page)).some((s) =>
+        s.windows.some((w) => w.panes.some((pane) => pane.id === shell && pane.title === title))));
       await settled(page);
     };
-    await resize(900);
+    await resize(768);
     await page.mouse.move(0, 0);
     await tools.focus();
     const button = await tools.elementHandle();
@@ -794,20 +767,20 @@ try {
     await setTitle('a-long-running-command-with-progress');
     const focused = () => button.evaluate((el) => el === document.activeElement);
     assert(await focused(), 'title change dropped Tools focus');
-    await resize(904);
+    await resize(772);
     assert(await focused(), 'resize dropped Tools focus');
     await tools.press('Enter');
     const menu = page.locator('[role="menu"]:focus-within');
     await menu.waitFor();
     await setTitle('another-long-title-with-progress');
     assert.equal(await menu.count(), 1, 'title change closed Tools');
-    await resize(900);
+    await resize(768);
     assert.equal(await menu.count(), 1, 'resize closed Tools');
     await escapeMenu(page.getByRole('menu'));
     await poll(focused, { message: 'Escape did not return to the same Tools button' });
     for (const width of [1024, 840, 800, 768]) {
       const at = await resize(width);
-      assert(at.widths[1] >= 64 && at.widths[3] >= 96, JSON.stringify({ width, at }));
+      assert.equal(at.ids.length, 3);
     }
     await setTitle('acme-api-task-1');
   });
@@ -819,8 +792,8 @@ try {
     const session_id = alpha.id;
     await command(page, { type: 'rename_window', session_id, name: 'developer-console-with-long-output' });
     await page.evaluate(() => document.fonts.ready);
-    const spare = await trail(page).evaluate((el) =>
-      el.getBoundingClientRect().width - el.querySelector('ol')!.getBoundingClientRect().width,
+    const spare = await bar(page).locator('[data-location-start]').evaluate((el) =>
+      el.getBoundingClientRect().width - el.firstElementChild!.getBoundingClientRect().width,
     );
     // Give the full toolbar two spare pixels, regardless of the platform font.
     const edge = Math.ceil(1440 - spare) + 2;
@@ -886,24 +859,19 @@ try {
           }
           const before = await expectFits(page, where);
           if (path === taskWindow) {
-            const [epic, task, workspace, pane] = before.widths;
-            assert(pane >= 96 && task >= 64, where);
-            if (width >= 1280) assert(epic > 0 && task >= 96 && workspace > 0, where);
-            if (expanded || !epic || !workspace) assert(before.gap < 120, where);
-            assert(!epic || workspace, where);
-            await trail(page).getByRole('button', { name: new RegExp(epicTitle) }).waitFor();
-            await trail(page).locator(`[data-location-crumb="task:${taskId}"]`).getByRole('button', { name: taskTitle }).waitFor();
+            await locationNav(page).getByRole('link', { name: epicTitle }).waitFor();
+            await locationNav(page).getByRole('link', { name: `T${taskId} ${taskTitle}`, exact: true }).waitFor();
+            assert.equal(before.ids.length, 3);
           } else if (path === `/tasks/${taskId}` && expanded) {
             const filter = page.locator('[data-page-filter] input:visible');
             await filter.waitFor();
             assert.equal(await filter.evaluate((el) => !!el.closest('[data-task-list]')), true, where);
-            if (width === 1280) assert(before.widths[0] >= 64, where);
+            await expectPage(page, 'Tasks');
           } else if (path === `/s/${proj.name}/w/${win.name}`) {
-            await trail(page).getByRole('button', { name: workspaceTitle }).waitFor();
-            await trail(page).getByRole('button', { name: /\.0/ }).waitFor();
+            await locationNav(page).getByRole('link', { name: workspaceTitle }).waitFor();
           } else if (path === '/s/alpha/w/dev') {
             assert.equal(await windowTabs(page).getByRole('button', { name: /a-window-with-a-long-name/ }).count(), 6);
-            assert(before.gap < 80, where);
+            await tools.waitFor();
           }
           await page.keyboard.press('Control+a');
           await poll(() => store<boolean>(page, 'prefixActive'), { message: `no prefix ${where}` });
@@ -915,27 +883,24 @@ try {
       }
     }
     await page.evaluate(() => localStorage.removeItem('oodi-nav-collapsed'));
-    // Titles above the last stay in each crumb's name.
-    await page.setViewportSize({ width: 800, height: 800 });
-    await page.goto(`${url}/tasks/${taskId}`);
-    const epicCrumb = trail(page).locator('[data-location-crumb^="epic:"] button');
-    assert((await epicCrumb.textContent())?.includes(epicTitle));
-    await shot(page, 'tight');
   });
 
-  await step('a long session and pane share the space beside scrolling tabs', async () => {
+  await step('tabs scroll before the session name shortens beside three whole links', async () => {
     const name = 'customer-onboarding-dashboard-experiments';
-    await command(page, { type: 'rename_session', session_id: alpha.id, name });
+    const session_id = taskWorkspace.session_id!;
+    await command(page, { type: 'rename_session', session_id, name });
     await page.evaluate(() => localStorage.setItem('oodi-nav-collapsed', 'false'));
-    await page.setViewportSize({ width: 768, height: 900 });
-    const win = (await named(page, name))!.windows.at(-1)!;
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const session = (await named(page, name))!;
+    const win = session.windows.find((w) => w.id === taskWorkspace.window_id)!;
     await page.goto(`${url}/s/${name}/w/${win.name}`);
     await page.getByRole('button', { name: 'Collapse sidebar' }).waitFor();
-    const setTitle = async (title: string) => {
-      await rest('POST', `/api/panes/${win.panes[0].id}/input`, { text: `printf '\\033]2;${title}\\007'`, keys: ['Enter'] });
-      await trail(page).getByRole('button', { name: new RegExp(title) }).waitFor();
-      await settled(page);
-    };
+    await links(page).last().waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const wide = await resize(1280);
+    const label = bar(page).locator('[data-session-name]');
+    const full = (await label.boundingBox())!.width;
+    assert(await label.evaluate((el) => el.scrollWidth <= el.clientWidth));
     const checkTab = async (selector: string) => {
       const visible = await windowTabs(page).locator(selector).evaluate((tab) => {
         const rect = tab.getBoundingClientRect();
@@ -944,21 +909,45 @@ try {
       });
       assert(visible, `window tab hidden after fitting: ${selector}`);
     };
-    await setTitle('a-very-long-title-for-a-busy-session');
-    const at = await expectFits(page, 'with long session, tabs and pane');
-    assert(at.widths[0] >= 64 && at.widths[1] >= 96 && at.gap >= 48, JSON.stringify(at));
+    const at = await resize(768);
+    await tools.waitFor();
+    assert.deepEqual(at.ids, wide.ids);
+    assert((await label.boundingBox())!.width < full);
+    assert.equal((await windowTabs(page).boundingBox())!.width, 112);
+    await shot(page, 'tight');
     await checkTab('[aria-current="true"]');
     await windowTabs(page).locator('[aria-current="true"]').focus();
     await page.keyboard.press('ArrowLeft');
-    await setTitle('another-long-title-for-a-busy-session');
+    await settled(page);
     await checkTab('button:focus');
     for (const width of [1280, 768]) {
       await resize(width);
       await checkTab('button:focus');
     }
     await page.keyboard.press('Enter');
-    await page.waitForURL(/long-name-4$/);
+    await page.waitForURL(url + '/s/' + name + '/w/' + session.windows[session.windows.indexOf(win) - 1].name);
     await expectFits(page, 'after selecting a tab by keyboard');
+  });
+
+  await step('a task outside an epic and a planner link only to their own pages', async () => {
+    const task = await rest('POST', '/api/tasks', {
+      title: 'Independent', body: '', repo, implementer: { cli: 'claude' }, draft: true,
+    });
+    await rest('POST', `/api/tasks/${task.id}/action`, { type: 'start' });
+    await rest('POST', `/api/epics/${epicId}/action`, { type: 'start_planner', agent: 'claude', repo });
+    for (const kind of ['task', 'epic'] as const) {
+      const id = kind === 'task' ? task.id : epicId;
+      const workspace = await poll(async () => (await store<Workspace[]>(page, 'workspaces')).find(
+        ({ owner, window_id }) => window_id && owner && (kind === 'task' ?
+          'task' in owner && owner.task === id : 'epic' in owner && owner.epic === id),
+      ), { timeout: 30_000, message: `no ${kind} window` });
+      const session = (await sessions(page)).find((s) => s.id === workspace!.session_id)!;
+      const win = session.windows.find((w) => w.id === workspace!.window_id)!;
+      await page.goto(`${url}/s/${session.name}/w/${win.name}`);
+      await expectWindow(page, session.name, [`${kind === 'task' ? 'T' : 'E'}${id}`, `W${workspace!.id}`]);
+      await links(page).first().click();
+      await page.waitForURL(`${url}/${kind}s/${id}`);
+    }
   });
 
   assert.deepEqual(errors, []);

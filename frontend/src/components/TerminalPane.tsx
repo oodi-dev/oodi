@@ -21,6 +21,7 @@ import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
 import { clsx } from 'clsx';
 import { Button } from '@astryxdesign/core/Button';
 import { POPUP_GLASS } from '../lib/popupGlass';
+import { sessionMenuOpen } from '../lib/location';
 import { useWindowAttended } from '../lib/windowAttention';
 import { desktopTransparency } from '../lib/desktopTransparency';
 import { hasShaderWallpaper } from '../lib/wallpaperCatalog';
@@ -311,7 +312,7 @@ export function TerminalPane({
       (!nvimOpen && hadNvimOpen) ||
       (!chatCovers && hadChat) ||
       (!searchOpen && hadSearchOpen);
-    if (becameActive || replayFinished || overlayClosed || widgetChanged) {
+    if ((becameActive || replayFinished || overlayClosed || widgetChanged) && !sessionMenuOpen()) {
       termRef.current?.focus();
     }
   }, [
