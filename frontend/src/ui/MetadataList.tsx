@@ -32,7 +32,7 @@ export function MetadataItem({ label, controls = false, className, children, ...
     <div
       className={cn(
         'flex flex-col gap-x-3 @md:flex-row group-data-dense/metadata:flex-row group-data-dense/metadata:gap-x-2',
-        controls && 'pointer-coarse:min-h-11 pointer-coarse:items-center',
+        controls && 'pointer-coarse:min-h-11 pointer-coarse:*:my-auto',
         className,
       )}
       {...props}

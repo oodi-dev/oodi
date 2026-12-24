@@ -2523,9 +2523,6 @@ const ACCEPT_LABELS: Record<AcceptMode, string> = {
 const USAGE_TIP =
   'Tokens in and out, cost when the agent reports it, and tool calls, from the agents’ telemetry, summed over the task’s steps, restarted attempts included. Active time leaves out the time the task waited for you. “—” means no telemetry: Antigravity reports none.';
 
-/** The facts whose value has a selector or an info tip. */
-const WITH_CONTROLS = new Set(['Usage', 'Merging', 'Acceptance', 'Approval mode']);
-
 function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pick<DetailProps, 'act' | 'isBusy'>) {
   const time = taskTime(task, now);
   const workspace = useTaskWorkspace(task);
@@ -2543,7 +2540,8 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
   const branch = workspace?.branch;
   const base = workspace?.base ?? task.requested_base;
   const remember = useRemember();
-  const facts: [string, React.ReactNode][] = [
+  // `controls` when the value has a selector or an info tip.
+  const facts: [label: string, value: React.ReactNode, controls?: boolean][] = [
     ['Profile', profile],
     [
       'Epic',
@@ -2620,6 +2618,7 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
           <InfoTip label="About usage">{USAGE_TIP}</InfoTip>
         </div>
       ),
+      true,
     ],
     [
       'Merging',
@@ -2645,6 +2644,7 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
       ) : (
         <Text key="merge">{MERGE_LABELS[mergeMode]}</Text>
       ),
+      switchable,
     ],
     [
       'Acceptance',
@@ -2667,6 +2667,7 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
       ) : (
         <Text key="accept">{ACCEPT_LABELS[acceptMode]}</Text>
       ),
+      switchable,
     ],
     [
       'Approval mode',
@@ -2677,14 +2678,15 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
         </Text>
         <InfoTip label="About approval modes">{PERMISSIONS_TIP}</InfoTip>
       </div>,
+      true,
     ],
   ];
   return (
     <MetadataList dense>
       {facts.map(
-        ([label, value]) =>
+        ([label, value, controls]) =>
           value && (
-            <MetadataItem key={label} label={label} controls={WITH_CONTROLS.has(label)}>
+            <MetadataItem key={label} label={label} controls={controls}>
               {typeof value === 'string' ? (
                 <Text mono className="break-all">
                   {value}

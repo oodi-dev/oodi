@@ -312,6 +312,20 @@ try {
         { session, pane: agents[1] },
       );
     });
+    await step(`${scheme} ${device.name}: a finished task's facts`, async () => {
+      await show(page, '/tasks/1');
+      await page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const tasks = useStore.getState().tasks.map((task: object) => ({ ...task, phase: 'done' }));
+        useStore.setState({ tasks });
+      });
+      await page.getByRole('combobox', { name: 'Merging' }).waitFor({ state: 'detached' });
+      const spare = (name: string) =>
+        page.locator('[data-task-detail] dl > div').filter({ hasText: name })
+          .evaluate((el) => el.clientHeight - el.querySelector('dd')!.clientHeight);
+      assert.equal(await spare('Merging'), 0, 'Merging has room for a selector');
+      assert.equal((await spare('Usage')) > 0, touch, 'room for a tap on the info tip');
+    });
     await context.close();
   };
 
