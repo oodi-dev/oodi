@@ -136,6 +136,7 @@ pinned, shorten the fade to 8px to keep four full rows visible. Below
 and at most 500px high, pages and Recent share a scroller in two columns.
 Below 480px high the drawer uses small navigation items above Recent so
 the selected link fits alongside Recent.
+The drawer closes when the window gets too wide for it.
 The drawer enables footer and meter tooltips on a pointer press, pointer
 movement or keypress. Opening under a stationary pointer leaves them
 closed. A first tap on a meter still reveals its details.

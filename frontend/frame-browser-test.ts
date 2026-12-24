@@ -214,7 +214,17 @@ for (const [device, options] of Object.entries(DEVICES)) {
             assert.deepEqual(await touchMisses(dialog.locator('.btm-nav-body :is(a, button)')), [], on('drawer'));
           await page.keyboard.press('Escape');
           await dialog.waitFor({ state: 'hidden' });
-          if (device === 'narrow') await poll(() => hasFocus(opener));
+          if (device === 'narrow') {
+            await poll(() => hasFocus(opener));
+            await opener.click();
+            await dialog.waitFor();
+            await page.setViewportSize(DEVICES.desktop.viewport);
+            await rail.waitFor();
+            await page.setViewportSize(options.viewport);
+            await opener.waitFor();
+            await settled(page);
+            assert.equal(await dialog.count(), 0, 'a wide window closes the drawer');
+          }
           return;
         }
         await checkContrast(rail, on('rail'));

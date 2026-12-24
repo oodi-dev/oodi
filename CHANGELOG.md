@@ -56,6 +56,8 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- The navigation drawer doesn't open again by itself after the window was wide
+  ([#670](https://github.com/oodi-dev/oodi/pull/670)).
 - In Recent windows, Tab reaches the windows, and Enter opens the one that has the focus
   ([#670](https://github.com/oodi-dev/oodi/pull/670)).
 - Typing a name in a selector and pressing Enter right after opening it chooses

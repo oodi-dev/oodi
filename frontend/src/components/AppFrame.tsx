@@ -91,6 +91,10 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   useEffect(() => {
     if (!mobileNavOpen) setDrawerInteracted(false);
   }, [mobileNavOpen]);
+  useEffect(() => {
+    // Else it is open again once the window is narrow.
+    if (!drawer) setMobileNavOpen(false);
+  }, [drawer, setMobileNavOpen]);
   const tooltips = !drawer || drawerInteracted;
   const enableTooltips = tooltips ? undefined : () => setDrawerInteracted(true);
   const tooltip = (label: string) => tooltips && label;
