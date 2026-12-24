@@ -10,8 +10,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { webkit, type Locator, type WebSocketRoute } from 'playwright';
 import {
-  checkContrast, command, hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, testDevices,
-  touchMisses, waitForAsync, writeConfig,
+  checkContrast, command, hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, takesConversion,
+  testDevices, touchMisses, waitForAsync, writeConfig,
 } from './browser-test-utils';
 import type { SurfaceName } from './test-fixtures/surfaces';
 
@@ -184,6 +184,7 @@ for (const { name: device, phone, options } of testDevices) {
         await poll(() => hasFocus(find));
         await find.fill('thing');
         await editor.getByRole('status', { name: 'Search results' }).getByText('1 of 3').waitFor();
+        for (const key of ['Enter', 'Escape']) assert(before || !(await takesConversion(find, { key })), key);
         await press(editor.getByRole('button', { name: 'Match case' }));
         await editor.getByRole('button', { name: 'Match case', pressed: true }).waitFor();
         await capture('find', editor);
@@ -274,6 +275,12 @@ for (const { name: device, phone, options } of testDevices) {
           if (phone) assert.deepEqual(await touchMisses(bar.locator('button, input')), [], on('narrow search'));
           await bar.evaluate((el) => (el.style.width = ''));
         }
+        if (!before) {
+          const at = await bar.getByText(/^\d\/\d$/).innerText();
+          for (const key of ['Enter', 'Escape']) await takesConversion(field, { key });
+          await settled(page);
+          assert.equal(await bar.getByText(/^\d\/\d$/).innerText(), at);
+        }
         await press(bar.getByRole('button', { name: 'Newer match' }));
         assert(await hasFocus(field));
         await field.press('Escape');
@@ -292,6 +299,7 @@ for (const { name: device, phone, options } of testDevices) {
         await poll(() => hasFocus(page.getByLabel('Browser input')));
         await capture('browser', page.locator('[data-browser-toolbar]'));
         await address.fill('oodi.dev');
+        for (const key of ['Enter', 'Escape']) assert(before || !(await takesConversion(address, { key })), key);
         await address.press('Enter');
         await poll(() => sent.some(({ type, url }) => type === 'navigate' && url === 'https://oodi.dev'));
         await poll(() => hasFocus(page.getByLabel('Browser input')));

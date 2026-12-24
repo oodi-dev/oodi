@@ -51,6 +51,9 @@ actions, saved state, and API types can change in any release.
 - The browser's page gets the keyboard when it answers right as the browser opens
   or retries. The address bar could keep it
   ([#666](https://github.com/oodi-dev/oodi/pull/666)).
+- Enter or Escape that ends an input method's conversion no longer steps through or
+  closes the editor's Find and scrollback search, or leaves the browser's address bar
+  ([#666](https://github.com/oodi-dev/oodi/pull/666)).
 - In the command palette and Go to, a mouse at rest no longer takes the highlight
   from the best match as results change under it
   ([#667](https://github.com/oodi-dev/oodi/pull/667)).

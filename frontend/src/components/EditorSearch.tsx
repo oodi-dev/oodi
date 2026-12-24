@@ -27,11 +27,12 @@ export function EditorSearch({ handle }: { handle: SearchPanelHandle }) {
   // The editor's panel keys first; Enter steps through matches or replaces,
   // and with Alt (Mod-Alt) selects or replaces them all.
   const keyDown = (field: 'search' | 'replace') => (e: KeyboardEvent<HTMLInputElement>) => {
+    if (isComposing(e.nativeEvent)) return;
     if (handle.key(e.nativeEvent)) {
       e.preventDefault();
       return;
     }
-    if (e.key !== 'Enter' || isComposing(e.nativeEvent)) return;
+    if (e.key !== 'Enter') return;
     e.preventDefault();
     if (field === 'search') {
       if (e.altKey) handle.selectAll();
