@@ -56,7 +56,8 @@ can keep typing, editing and stepping meanwhile.
 
 Each tab has an X that closes it, shown on the active tab and on hover; on a
 tab with unsaved changes, a dot takes its place until you hover. A middle
-click closes a tab too, and so does `Delete` on a focused tab. Right-click a
+click closes a tab too, and so does `Delete` on a focused tab. Arrows move
+between the tabs, and `Enter` opens the focused one. Right-click a
 tab to close the other files or those to its right; files with unsaved
 changes stay open. The `editor-close-others` action, also in the command
 palette, closes every file but the shown one.

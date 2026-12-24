@@ -1,5 +1,6 @@
 import { memo, useMemo, type ComponentProps } from 'react';
 import { Light as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { BLENDED_BODY } from '../lib/popupGlass';
 import { buildSyntaxStyle, syntaxLanguage } from '../lib/syntax';
 import { cn } from './cn';
 import { CopyButton } from './CopyButton';
@@ -53,9 +54,24 @@ function Diff({ code }: { code: string }) {
   });
 }
 
-const Highlighted = memo(function Highlighted({ code, language }: { code: string; language: string }) {
+const Highlighted = memo(function Highlighted({
+  code,
+  language,
+  wrap,
+}: {
+  code: string;
+  language: string;
+  wrap: boolean;
+}) {
   return (
-    <SyntaxHighlighter language={language} style={SYNTAX} PreTag="span" CodeTag="span" codeTagProps={{}}>
+    <SyntaxHighlighter
+      language={language}
+      style={SYNTAX}
+      PreTag="span"
+      CodeTag="span"
+      codeTagProps={{}}
+      wrapLongLines={wrap}
+    >
       {code}
     </SyntaxHighlighter>
   );
@@ -77,6 +93,8 @@ export interface CodeBlockProps extends Omit<ComponentProps<'div'>, 'title' | 'c
   copy?: boolean;
   /** `sm` is for details, such as a tool call's. */
   size?: 'sm' | 'md';
+  /** Blends as much as the `glass` card it is in. */
+  glass?: boolean;
 }
 
 /** Code or output. It scrolls inside a height such as `max-h-80`. */
@@ -89,7 +107,9 @@ export function CodeBlock({
   wrap = false,
   copy = true,
   size = 'md',
+  glass = false,
   className,
+  style,
   ...props
 }: CodeBlockProps) {
   const code = useMemo(() => given.replace(/\n$/, ''), [given]);
@@ -99,6 +119,7 @@ export function CodeBlock({
   return (
     <div
       className={cn('flex min-w-0 flex-col overflow-hidden rounded-md border border-border bg-body', className)}
+      style={glass ? { ...BLENDED_BODY, ...style } : style}
       {...props}
     >
       {title !== undefined && (
@@ -123,7 +144,9 @@ export function CodeBlock({
               wrap ? 'wrap-anywhere whitespace-pre-wrap' : 'whitespace-pre',
             )}
           >
-            <code>{diff ? <Diff code={code} /> : isPlain ? code : <Highlighted code={code} language={known} />}</code>
+            <code>
+              {diff ? <Diff code={code} /> : isPlain ? code : <Highlighted code={code} language={known} wrap={wrap} />}
+            </code>
           </pre>
         </ScrollArea>
         {title === undefined && button && <div className="shrink-0 p-1 pointer-coarse:py-2">{button}</div>}

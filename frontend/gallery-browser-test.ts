@@ -252,6 +252,20 @@ try {
     await tooltip.filter({ hasText: 'Nothing changed yet' }).waitFor();
     await page.keyboard.press('Escape');
     await tooltip.waitFor({ state: 'detached' });
+    // A press by keyboard opens and closes one with `onPress`.
+    const ready = tooltip.filter({ hasText: 'fake: ready' });
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await focused(main.getByRole('button', { name: 'A press, or a tap' }));
+    await ready.waitFor();
+    await page.keyboard.press('Escape');
+    for (const key of ['Enter', 'Space']) {
+      await ready.waitFor({ state: 'detached' });
+      await page.keyboard.press(key);
+      await ready.waitFor();
+      await page.keyboard.press(key);
+    }
+    await ready.waitFor({ state: 'detached' });
     // Text that is cut off, but not text that fits.
     const title = 'A task with a title that is much longer than its row';
     await main.getByText('Text that is cut off').hover();
@@ -644,6 +658,44 @@ try {
     await opened.waitFor();
     assert.equal(await last.getAttribute('aria-controls'), await opened.getAttribute('id'));
   });
+  await step('tabs that close: ×, the middle button, and Delete, which keeps the focus in the row', async () => {
+    const edited = main.getByRole('tablist', { name: 'Edited files' });
+    const names = () => edited.getByRole('tab').allInnerTexts();
+    const close = (name: string) => edited.getByRole('tab', { name }).locator('[data-tab-close]');
+    // Not a disabled one.
+    const moving = edited.getByRole('tab', { name: 'moving.md' });
+    assert.equal(await moving.getAttribute('aria-keyshortcuts'), null);
+    assert.equal(await close('moving.md').count(), 0);
+    // One with unsaved changes stays.
+    await edited.getByRole('tab', { name: 'draft.md' }).focus();
+    await page.keyboard.press('Delete');
+    await focused(edited.getByRole('tab', { name: 'draft.md' }));
+    await edited.getByRole('tab', { name: 'main.rs' }).focus();
+    await page.keyboard.press('Delete');
+    await focused(edited.getByRole('tab', { name: 'notes.md' }));
+    assert.deepEqual(await names(), ['notes.md', 'draft.md', 'moving.md']);
+    const dot = close('draft.md').getByRole('img', { name: 'Unsaved' });
+    await dot.waitFor();
+    await edited.getByRole('tab', { name: 'draft.md' }).hover();
+    await dot.waitFor({ state: 'hidden' });
+    await edited.getByRole('tab', { name: 'draft.md' }).click({ button: 'middle' });
+    await close('notes.md').click();
+    assert.deepEqual(await names(), ['draft.md', 'moving.md']);
+  });
+  await step('an error inside a field: named, and shown by a press that keeps the focus', async () => {
+    await show('TextInput');
+    const find = main.getByRole('textbox', { name: 'Find', exact: true });
+    const icon = main.getByRole('button', { name: 'Not a valid regular expression' });
+    const tooltip = preview.getByRole('tooltip').filter({ hasText: 'Not a valid regular expression' });
+    await find.focus();
+    await icon.click();
+    await tooltip.waitFor();
+    await focused(find);
+    await icon.click();
+    await tooltip.waitFor({ state: 'hidden' });
+    await find.fill('a');
+    await icon.waitFor({ state: 'detached' });
+  });
   await step('segmented controls: arrows choose, and a shown default can be picked', async () => {
     await show('SegmentedControl');
     const control = (name: string) => main.getByRole('radiogroup', { name, exact: true });
@@ -1019,6 +1071,7 @@ try {
     assert(await output.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth));
     assert(await main.getByRole('group', { name: 'Long line' }).evaluate((el) => el.scrollWidth > el.clientWidth));
     assert(await main.getByRole('group', { name: 'Command' }).evaluate((el) => el.scrollWidth <= el.clientWidth));
+    assert(await main.getByRole('group', { name: 'Wrapped' }).evaluate((el) => el.scrollWidth <= el.clientWidth));
     // In the scheme's colors.
     const [comment, keyword] = await Promise.all(
       ["/// A pane's owner", 'pub'].map((text) =>

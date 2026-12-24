@@ -18,6 +18,12 @@ actions, saved state, and API types can change in any release.
 - Chat dictation shows what it hears below the text and types it at the caret.
   It no longer plays sounds or capitalizes, and it says why it couldn't start
   ([T445](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A445-chat-textarea-dictation)).
+- The editor's tabs, search, and menus, Neovim's popups, the browser, VS Code's
+  prompts, and scrollback search match the rest. On phones their menus open as
+  sheets and tabs and fields are 44px tall. In the editor's tabs, arrows move the
+  focus and Enter opens the file. Long signatures no longer push the word out of
+  Neovim's completion menu
+  ([#666](https://github.com/oodi-dev/oodi/pull/666)).
 - The command palette and Go to match the rest. On phones their results are at
   least 44px tall
   ([#667](https://github.com/oodi-dev/oodi/pull/667)).
@@ -53,6 +59,15 @@ actions, saved state, and API types can change in any release.
 - A chat message keeps its text and images if it can't be sent while oodi
   reconnects
   ([T445](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A445-chat-textarea-dictation)).
+- The browser's page gets the keyboard when it answers right as the browser opens
+  or retries. The address bar could keep it
+  ([#666](https://github.com/oodi-dev/oodi/pull/666)).
+- Enter or Escape that ends an input method's conversion no longer steps through or
+  closes the editor's Find and scrollback search, or leaves the browser's address bar
+  ([#666](https://github.com/oodi-dev/oodi/pull/666)).
+- **Close epic** no longer counts the last consent to cancel tasks for a moment when
+  its confirmation opens again
+  ([#666](https://github.com/oodi-dev/oodi/pull/666)).
 - In the command palette and Go to, a mouse at rest no longer takes the highlight
   from the best match as results change under it
   ([#667](https://github.com/oodi-dev/oodi/pull/667)).

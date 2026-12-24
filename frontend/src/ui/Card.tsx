@@ -1,12 +1,14 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import type { ComponentProps } from 'react';
-import { POPUP_GLASS } from '../lib/popupGlass';
+import { blendGlass, POPUP_GLASS } from '../lib/popupGlass';
 import { cn } from './cn';
 
 const card = cva('min-w-0 rounded-lg border border-border type-body text-primary', {
   variants: {
     /** `none` groups content in a page. The others are for one over other content, such as a terminal. */
     elevation: { none: 'bg-surface', md: 'bg-popover shadow-md', lg: 'bg-popover shadow-lg' },
+    /** What is in it has the keyboard, among others that don't. */
+    focused: { true: 'border-accent' },
   },
   defaultVariants: { elevation: 'none' },
 });
@@ -24,8 +26,11 @@ type Choice =
 export type CardProps = Omit<ComponentProps<'div'>, 'onClick'> &
   VariantProps<typeof card> &
   Choice & {
-    /** Lets what is below show through, as `popup-opacity` and `popup-blur` say. For the editor's popups. */
-    glass?: boolean;
+    /**
+     * Lets what is below show through, as `popup-opacity` and `popup-blur` say. For the editor's popups.
+     * A number is how much, in percent, as Neovim's 'winblend' has it.
+     */
+    glass?: boolean | number;
   };
 
 /**
@@ -35,6 +40,7 @@ export type CardProps = Omit<ComponentProps<'div'>, 'onClick'> &
  */
 export function Card({
   elevation,
+  focused,
   glass = false,
   onClick,
   label,
@@ -44,8 +50,8 @@ export function Card({
   children,
   ...props
 }: CardProps) {
-  const look = card({ elevation });
-  const style = glass ? { ...POPUP_GLASS, ...given } : given;
+  const look = card({ elevation, focused });
+  const style = glass ? { ...(glass === true ? POPUP_GLASS : blendGlass(glass)), ...given } : given;
   if (!onClick)
     return (
       <div className={cn(look, className)} style={style} {...props}>

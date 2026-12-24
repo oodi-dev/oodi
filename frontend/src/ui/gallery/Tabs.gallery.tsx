@@ -20,6 +20,8 @@ const FILES = [
 export default function TabsGallery() {
   const [form, setForm] = useState<'task' | 'epic' | 'workspace'>('task');
   const [file, setFile] = useState(FILES[0]);
+  const [open, setOpen] = useState(['main.rs', 'notes.md', 'draft.md']);
+  const [edited, setEdited] = useState('main.rs');
   return (
     <>
       <States states={['rest', 'hover', 'focus', 'pressed']}>
@@ -75,6 +77,33 @@ export default function TabsGallery() {
         <TabPanel value={file} className="py-3">
           {file}
         </TabPanel>
+      </Tabs>
+      <Heading level={3}>That close, with unsaved changes, and a disabled one</Heading>
+      <Tabs value={edited} onChange={setEdited}>
+        <TabList label="Edited files">
+          {open.map((name) => (
+            <Tab
+              key={name}
+              value={name}
+              size="sm"
+              unsaved={name === 'draft.md'}
+              onClose={() => {
+                // As if it asked first.
+                if (name === 'draft.md') return false;
+                const left = open.filter((other) => other !== name);
+                setOpen(left);
+                if (name === edited) setEdited(left[0]);
+                return true;
+              }}
+            >
+              {name}
+            </Tab>
+          ))}
+          <Tab value="moving.md" size="sm" disabled onClose={() => true}>
+            moving.md
+          </Tab>
+        </TabList>
+        <TabPanel value={edited} />
       </Tabs>
     </>
   );
