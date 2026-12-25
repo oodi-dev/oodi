@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { useLocation, useNavigationType } from 'react-router-dom';
+import { usePlaceEntry } from './useLevel';
 
 /** By history entry, newest last. */
 class Entries<T> {
@@ -17,13 +17,17 @@ class Entries<T> {
 const kept = new Entries<unknown>();
 const scrolls = new Entries<Map<string, number>>();
 
-/** State that is still there after Back, such as an expanded list. Its component mounts anew per place. */
-export function useKept<T>(name: string, initial: T): [T, (value: T) => void] {
-  const id = `${useLocation().key}/${name}`;
-  const [value, setValue] = useState(() => (kept.get(id) === undefined ? initial : (kept.get(id) as T)));
+/**
+ * State that is still there after Back, such as an expanded list. Its component mounts anew per place.
+ * `entry` is another entry's key than the place's, or null to forget.
+ */
+export function useKept<T>(name: string, initial: T, entry?: string | null): [T, (value: T) => void] {
+  const place = usePlaceEntry().key;
+  const id = entry === null ? null : `${entry ?? place}/${name}`;
+  const [value, setValue] = useState(() => (id === null || kept.get(id) === undefined ? initial : (kept.get(id) as T)));
   const set = useCallback(
     (next: T) => {
-      kept.set(id, next);
+      if (id !== null) kept.set(id, next);
       setValue(next);
     },
     [id],
@@ -39,8 +43,7 @@ const RESTORE_MS = 3000;
  * anew starts at its top. `active` is whether it shows.
  */
 export function useKeptScroll(ref: RefObject<HTMLElement | null>, active: boolean) {
-  const { key } = useLocation();
-  const type = useNavigationType();
+  const { key, type } = usePlaceEntry();
   const shown = useRef<string | null>(null);
   const restoring = useRef(false);
 

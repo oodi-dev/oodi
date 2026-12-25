@@ -29,6 +29,7 @@ import { PHONE_QUERY } from '../lib/touch';
 import { DIVIDER_TOUCH_TARGET } from '../hooks/useSidebarResize';
 import { useDividerDrag } from '../hooks/useDividerDrag';
 import { useLayoutMotion } from '../hooks/useLayoutMotion';
+import { useLevel } from '../hooks/useLevel';
 import { filledBy, useOnePane } from '../hooks/useOnePane';
 import { useMediaQuery } from '@/ui/useMediaQuery';
 
@@ -94,6 +95,8 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
       [...popups].reverse().find((popup) => activeWindow?.panes.some((pane) => pane.id === popup.pane_id)))
     : undefined;
   const popupOpen = shownPopup !== undefined;
+  const filesShown = fileBrowserOpen && isActiveSession && !!fileBrowserPaneId;
+  useLevel('files', () => useStore.getState().setFileBrowserOpen(false), filesShown);
   const chatOverFocused = !!focusedPane?.chat && !chatHidden.has(focusedPane.id);
   const focusedAgentState = focusedPane?.agent_status.state ?? null;
   // Chats keep permission requests marked. A turn alert can outlive its waiting state.
@@ -430,7 +433,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
             }
           />
         ))}
-      {fileBrowserOpen && isActiveSession && fileBrowserPaneId && (
+      {filesShown && (
         <Dialog
           key="file-browser"
           open

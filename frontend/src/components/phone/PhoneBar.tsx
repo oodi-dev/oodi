@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useArmedKeys } from '../../hooks/useArmedKeys';
 import { useLadderState } from '../../hooks/useLadderState';
-import { placeAbove, placeName, placesAbove } from '../../lib/phonePlaces';
+import { levelNow } from '../../hooks/useLevel';
+import { FIND, placeAbove, placeName, placesAbove } from '../../lib/phonePlaces';
 import { pressKey, takesKeys } from '../../lib/touchKeys';
 import { tabTrail } from '../../lib/trail';
 import { useStore } from '../../state/store';
@@ -15,7 +16,7 @@ export function usePhoneTrail(phone: boolean) {
   const type = useNavigationType();
   const path = pathname + search;
   useLayoutEffect(() => {
-    tabTrail().record(path, type === 'PUSH');
+    tabTrail().record(levelNow()?.name === 'find' ? path + FIND : path, type === 'PUSH');
   }, [key, path, type]);
   const state = useLadderState();
   // A task names its epic once both have come.
@@ -35,9 +36,10 @@ function PhoneBack() {
   const state = useLadderState();
   const path = pathname + search;
   const up = placeAbove(path, state) ?? '/';
+  const previous = tabTrail().previous();
   return (
     <BackButton
-      to={placeName(tabTrail().previous() ?? up, path, state)}
+      to={placeName(previous?.path ?? up, path, state, previous?.pane)}
       onClick={() => (tabTrail().previous() === null ? navigate(up, { replace: true }) : navigate(-1))}
     />
   );

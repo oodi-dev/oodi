@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Bot,
   Ellipsis,
@@ -44,6 +44,7 @@ import { cycleTabs, enterTabPanel, TABLIST } from '../lib/tabKeys';
 import { PHONE_QUERY } from '../lib/touch';
 import { useOnePane } from '../hooks/useOnePane';
 import { useKeptScroll } from '../hooks/useKept';
+import { useLevel, usePlaceEntry } from '../hooks/useLevel';
 import { useLadderState } from '../hooks/useLadderState';
 import { pagePlace } from '../lib/phonePlaces';
 import { focusPane, taskWorkspace } from '../lib/tasks';
@@ -604,11 +605,12 @@ function MemberPages({ route, send, request }: Props) {
   // A link's list (`/needs-you?filter=E3`) shows every match, whatever the timeline's day or the folds hide.
   const linkFolds = (view === 'needs-you' && taskQuery.link?.folds) || null;
   const tasksLayout = linkFolds || phone ? 'list' : storedLayout;
-  const { key: locationKey, pathname, search, state } = useLocation();
+  const { pathname, search, state } = useLocation();
+  const { key: locationKey, type: arrival } = usePlaceEntry();
   const returnKey = typeof state?.pageReturnKey === 'string' ? state.pageReturnKey : locationKey;
   const linkedFilter = open ? new URLSearchParams(search).get('filter') : null;
   const [returns] = useState(() => new PageReturns());
-  const traversal = useNavigationType() === 'POP';
+  const traversal = arrival === 'POP';
   // Saving another link during this visit must not make it a new arrival.
   const entry = useMemo(() => (open ? returns.get(returnKey) : undefined), [open, returns, returnKey]);
   const restored = traversal ? entry : undefined;
@@ -957,6 +959,7 @@ function MemberPages({ route, send, request }: Props) {
       if (section) focusSection(section);
     });
   }, []);
+  useLevel('new', closeCreate, !!creating);
   // The new-* actions and the nav's "+", once the view shows.
   const newRequested = useStore((s) => s.newRequested);
   useEffect(() => {

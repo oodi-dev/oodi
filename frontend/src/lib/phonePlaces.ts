@@ -75,9 +75,13 @@ export function placesAbove(path: string, state: LadderState): string[] {
   return above;
 }
 
-/** What Back calls a place, seen from `from`. */
-export function placeName(path: string, from: string, state: LadderState): string {
-  const { pathname, search } = new URL(path, 'http://oodi');
+/** Marks a trail's path that has Find over it. */
+export const FIND = '#find';
+
+/** What Back calls a place, seen from `from`. `pane` is the one that a window showed. */
+export function placeName(path: string, from: string, state: LadderState, pane?: string): string {
+  const { pathname, search, hash } = new URL(path, 'http://oodi');
+  if (hash === FIND) return 'Find';
   if (pathname === '/') return 'Overview';
   if (pathname === MORE_PATH) return 'More';
   const route = parsePagePath(pathname);
@@ -89,7 +93,8 @@ export function placeName(path: string, from: string, state: LadderState): strin
   }
   const at = windowAt(pathname, state.allSessions);
   if (new URL(from, 'http://oodi').pathname !== pathname) return at?.window.name ?? 'Window';
-  return showsTerminal(search) || !(at && shownPane(at.window)?.chat) ? 'Terminal' : 'Chat';
+  const shown = at?.window.panes.find((item) => item.id === pane) ?? (at && shownPane(at.window));
+  return showsTerminal(search) || !shown?.chat ? 'Terminal' : 'Chat';
 }
 
 export interface PlaceText {

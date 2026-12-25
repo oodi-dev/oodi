@@ -1,5 +1,5 @@
 /**
- * This tab's history as paths by router index, so Back can say where it goes.
+ * This tab's history by router index, so Back can say where it goes.
  * In sessionStorage, as `history.state` outlives a reload too.
  */
 
@@ -17,10 +17,19 @@ export interface TrailHistory {
   pushState(state: unknown, unused: string, url: string): void;
 }
 
+/** An entry, with what its address doesn't say. */
+export interface TrailEntry {
+  path: string;
+  /** The pane a window showed. */
+  pane?: string;
+}
+
+const isEntry = (value: unknown): value is TrailEntry => typeof (value as TrailEntry | null)?.path === 'string';
+
 const indexOf = (state: unknown) => (state as RouterState | null)?.idx ?? 0;
 
 export class Trail {
-  private paths: (string | null)[] = [];
+  private entries: (TrailEntry | null)[] = [];
 
   constructor(
     private storage: Pick<Storage, 'getItem' | 'setItem'>,
@@ -28,7 +37,7 @@ export class Trail {
   ) {
     try {
       const saved = JSON.parse(storage.getItem(KEY) ?? '[]');
-      if (Array.isArray(saved)) this.paths = saved.map((path) => (typeof path === 'string' ? path : null));
+      if (Array.isArray(saved)) this.entries = saved.map((entry) => (isEntry(entry) ? entry : null));
     } catch {
       // Back then goes up a level.
     }
@@ -36,7 +45,7 @@ export class Trail {
 
   private save() {
     try {
-      this.storage.setItem(KEY, JSON.stringify(this.paths));
+      this.storage.setItem(KEY, JSON.stringify(this.entries));
     } catch {
       // Only a reload would need it.
     }
@@ -45,16 +54,29 @@ export class Trail {
   /** Notes the entry shown; a push also forgets those ahead of it. */
   record(path: string, pushed: boolean) {
     const index = indexOf(this.history.state);
-    while (this.paths.length < index) this.paths.push(null);
-    this.paths[index] = path;
-    if (pushed) this.paths.length = index + 1;
+    while (this.entries.length < index) this.entries.push(null);
+    const same = this.entries[index]?.path === path && !pushed;
+    if (!same) this.entries[index] = { path };
+    if (pushed) this.entries.length = index + 1;
+    this.save();
+  }
+
+  /** The pane that the entry shown had, and what it has now. */
+  get pane(): string | undefined {
+    return this.entries[indexOf(this.history.state)]?.pane;
+  }
+
+  set pane(pane: string | undefined) {
+    const entry = this.entries[indexOf(this.history.state)];
+    if (!entry || entry.pane === pane) return;
+    entry.pane = pane;
     this.save();
   }
 
   /** Where the browser's Back goes, if this tab knows. */
-  previous(): string | null {
+  previous(): TrailEntry | null {
     const index = indexOf(this.history.state);
-    return index > 0 ? (this.paths[index - 1] ?? null) : null;
+    return index > 0 ? (this.entries[index - 1] ?? null) : null;
   }
 
   /**
@@ -71,7 +93,7 @@ export class Trail {
     // The router calls an entry without a key `default`. What a page keeps is found by it.
     const kept = { usr: null, ...current, key: current?.key ?? 'default', idx: above.length };
     this.history.pushState(kept, '', path);
-    this.paths = [...above, path];
+    this.entries = [...above, path].map((path) => ({ path }));
     this.save();
   }
 }

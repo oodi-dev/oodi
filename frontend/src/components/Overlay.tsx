@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { useLevel } from '../hooks/useLevel';
 import { usePressHint } from '../hooks/usePressHint';
 import { confirmKeys } from '../lib/confirmKeys';
 import type { ClientMessage } from '../protocol/messages';
@@ -58,8 +59,9 @@ export function Overlay({ sessionId, send, config }: Props) {
   useEffect(() => {
     if (targetId && !targetSession) setOverlay(null);
   }, [targetId, targetSession, setOverlay]);
+  const close = () => setOverlay(overlay?.mode === 'confirm' ? (overlay.returnTo ?? null) : null);
+  useLevel('dialog', close, !!overlay);
   if (!overlay || (targetId && !targetSession)) return null;
-  const close = () => setOverlay(overlay.mode === 'confirm' ? (overlay.returnTo ?? null) : null);
   if (overlay.mode === 'info') return <InfoDialog initialTab={overlay.tab} onClose={close} />;
   if (overlay.mode === 'config-error') return <ConfigErrorDialog onClose={close} />;
   if (overlay.mode === 'confirm' || overlay.mode === 'kill-session') {

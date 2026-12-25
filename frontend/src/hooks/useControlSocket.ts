@@ -277,7 +277,7 @@ export function useControlSocket() {
           // defaults to false, so updates don't re-alert).
           const taskId = msg.task_id ?? undefined;
           notifyOs(msg, msg.title || `Agent: ${msg.event}`, `oodi-pane-${paneId}`, () =>
-            taskId != null ? useStore.getState().navigateToTask(taskId) : useStore.getState().navigateToPane(paneId),
+            taskId != null ? useStore.getState().navigateToTask(taskId) : useStore.getState().showPane(paneId),
           );
           if (msg.level === 'attention' || msg.level === 'error') {
             // Show an in-app toast unless the user is looking at the notified pane or task.

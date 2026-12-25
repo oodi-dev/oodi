@@ -233,11 +233,12 @@ function NotificationCard({ row, dismiss, onNavigate }: { row: Row; dismiss: () 
                 }),
               )
             : paneId
-              ? view('View pane', () => {
-                  onNavigate();
-                  dismiss();
-                  useStore.getState().navigateToPane(paneId);
-                })
+              ? view('View pane', () =>
+                  useStore.getState().showPane(paneId, () => {
+                    onNavigate();
+                    dismiss();
+                  }),
+                )
               : undefined
       }
     >

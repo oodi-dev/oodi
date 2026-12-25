@@ -1,7 +1,8 @@
-import { useLayoutEffect, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ChevronDown, Sigma } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useLadderState } from '../../hooks/useLadderState';
+import { usePlaceEntry } from '../../hooks/useLevel';
 import { hideSurface } from '../../lib/hideSurface';
 import { ladderOf } from '../../lib/ladder';
 import { openPlace } from '../../lib/openPlace';
@@ -16,6 +17,8 @@ import {
 } from '../../lib/phonePlaces';
 import { unfinished } from '../../lib/tasks';
 import { hideKeyboard } from '../../lib/touchKeys';
+import { tabTrail } from '../../lib/trail';
+import { sessionPath } from '../../lib/views';
 import type { SessionSnapshot, WindowSnapshot } from '../../generated/protocol';
 import type { ClientMessage } from '../../protocol/messages';
 import { paneSurface, useStore } from '../../state/store';
@@ -151,6 +154,33 @@ function Windows({ session, window, send }: Props) {
       )}
     </Menu>
   );
+}
+
+/** An address doesn't name the pane, so each entry keeps its own, which Back shows again. */
+export function usePhonePane(session: SessionSnapshot | null | undefined, send: (message: ClientMessage) => void) {
+  const { pathname } = useLocation();
+  const { key, type } = usePlaceEntry();
+  const window = session?.windows[session.active_window];
+  const paneId = window && shownPane(window)?.id;
+  // The address comes first as the window changes.
+  const here = !!session && pathname === sessionPath(session);
+  const seen = useRef(key);
+  const wanted = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (seen.current !== key) {
+      seen.current = key;
+      wanted.current = type === 'POP' ? tabTrail().pane : undefined;
+    }
+    if (!here || !paneId) return;
+    const pane = wanted.current;
+    wanted.current = undefined;
+    if (pane && pane !== paneId && window.panes.some((item) => item.id === pane)) {
+      send({ type: 'select_pane', session_id: session.id, pane_id: pane });
+      return;
+    }
+    tabTrail().pane = paneId;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, type, here, session?.id, window?.id, paneId, send]);
 }
 
 /** A window's bar: Type, or the way out of what covers its terminal. */

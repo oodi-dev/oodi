@@ -63,11 +63,12 @@ import { dismissNotification } from './lib/notifications';
 import { filledBy, useOnePane } from './hooks/useOnePane';
 import { useDesktopVersion } from './hooks/useDesktopVersion';
 import { useVisualViewport } from './hooks/useVisualViewport';
+import { levelNow, useLevels, usePlaceEntry } from './hooks/useLevel';
 import { MobileKeyBar } from './components/MobileKeyBar';
 import { usePhoneTrail } from './components/phone/PhoneBar';
 import { PhoneMore } from './components/phone/PhoneMore';
 import { PhoneOverview } from './components/phone/PhoneOverview';
-import { PhoneWindowPlace, usePhoneWindowBar } from './components/phone/PhoneWindow';
+import { PhoneWindowPlace, usePhonePane, usePhoneWindowBar } from './components/phone/PhoneWindow';
 import { MORE_PATH } from './lib/phonePlaces';
 import { NARROW_QUERY, PHONE_QUERY, TOUCH_QUERY } from './lib/touch';
 import { Bar } from './ui/Bar';
@@ -123,7 +124,9 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   useEffect(() => {
     setNavigateFn((path) => {
       const { pathname, search } = window.location;
-      navigate(path, { replace: path === pathname + search });
+      const here = path === pathname + search;
+      // Closing the level over it is enough.
+      if (!here || !levelNow()) navigate(path, { replace: here });
     });
     setControlSendFn(send);
     return () => {
@@ -133,6 +136,8 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   }, [navigate, send, setNavigateFn, setControlSendFn]);
 
   usePhoneTrail(phone);
+  useLevels({ find: () => useStore.getState().setGoToOpen(true) });
+  const { key: placeKey } = usePlaceEntry();
 
   // Turning a phone can match a tablet for a moment, which mustn't leave the phone's own places.
   const wasPhone = useRef(phone);
@@ -251,6 +256,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
     recordSessionMruVisit(activeSessionId);
   }, [activeSessionId]);
 
+  usePhonePane(phone ? activeSession : null, send);
   const phoneBar = usePhoneWindowBar(phone ? activeWindow : undefined, send);
 
   // Only windows have a footer (status bar or key bar); pages have none.
@@ -370,8 +376,8 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
             )}
           </WindowView>
         </Screen>
-        {phone && location.pathname === '/' && <PhoneOverview key={location.key} send={send} />}
-        {phone && location.pathname === MORE_PATH && <PhoneMore key={location.key} />}
+        {phone && location.pathname === '/' && <PhoneOverview key={placeKey} send={send} />}
+        {phone && location.pathname === MORE_PATH && <PhoneMore key={placeKey} />}
         {pagesMounted && <PagesView route={shownPage} send={send} request={request} />}
         <Routes>
           <Route path="/" element={null} />
