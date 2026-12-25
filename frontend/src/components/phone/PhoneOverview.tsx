@@ -76,9 +76,11 @@ const TaskRow = memo(function TaskRow({ id, title, shape, status, epic, age, new
         </span>
       }
       meta={
-        <Text variant="supporting" tabular>
-          {age}
-        </Text>
+        age && (
+          <Text variant="supporting" tabular>
+            {age}
+          </Text>
+        )
       }
       actions={start && <Start id={id} request={start} />}
       onClick={() => navigate(taskPath(id))}
@@ -137,18 +139,21 @@ export function PhoneOverview({ visit, send, request }: Props) {
   const row = (task: Task, kind?: 'news' | 'start') => {
     const { shape } = taskState(task);
     const asks = needs.requesting.has(task);
-    const age =
-      finishedAt(task) ?? task.attention?.since ?? task.steps[task.steps.length - 1]?.started_at ?? task.created_at;
+    const news = kind === 'news';
+    const age = news
+      ? finishedAt(task)
+      : (task.attention?.since ?? finishedAt(task) ?? task.steps[task.steps.length - 1]?.started_at ?? task.created_at);
+    const status = news ? (task.accepted ? 'Accepted' : 'Merged') : asks ? 'Waiting for an answer' : taskStatus(task);
     return (
       <TaskRow
         key={task.id}
         id={task.id}
         title={task.title}
-        shape={asks ? 'attention' : shape}
-        status={asks ? 'Waiting for an answer' : taskStatus(task)}
+        shape={news ? 'done' : asks ? 'attention' : shape}
+        status={status}
         epic={task.epic}
-        age={formatSince(age, now)}
-        news={kind === 'news'}
+        age={age == null ? '' : formatSince(age, now)}
+        news={news}
         start={kind === 'start' ? request : undefined}
       />
     );

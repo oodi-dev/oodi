@@ -46,15 +46,24 @@ export function canStart(task: Task, tasks: Map<number, Task>, epics: Map<number
 interface Progress extends EpicProgressProps {
   news: number;
   plannerAsks?: boolean;
+  afterMerge?: number;
 }
 
-export function progressLine({ total, finished, running, needs, news, plannerAsks }: Progress, since: string) {
+export function progressLine(
+  { total, finished, running, needs, news, plannerAsks, afterMerge }: Progress,
+  since: string,
+) {
   if (!total) return plannerAsks ? 'Planner needs you' : 'No tasks';
   return [
-    finished === total ? `All ${total} finished` : `${finished} of ${total} finished`,
+    total === 1 && finished
+      ? '1 finished'
+      : finished === total
+        ? `All ${total} finished`
+        : `${finished} of ${total} finished`,
     news && `${news} since ${since}`,
-    running ? `${running} running` : !needs && !plannerAsks && finished < total && 'nothing running',
+    running ? `${running} running` : !needs && !afterMerge && !plannerAsks && finished < total && 'nothing running',
     needs && `${needs} ${needs === 1 ? 'needs' : 'need'} you`,
+    afterMerge && `${afterMerge} ${afterMerge === 1 ? 'needs' : 'need'} you after merging`,
     plannerAsks && 'planner needs you',
   ]
     .filter(Boolean)
@@ -103,25 +112,30 @@ export function phoneOverview(
   for (const task of tasks) {
     const counts = task.epic == null ? undefined : progress.get(task.epic);
     if (counts && !endedUnmerged(task)) counts.total++;
-    if (waiting.has(task)) {
-      if (counts) counts.needs++;
-      continue;
-    }
-    if (phoneDelivered(task)) {
+    const landed = phoneDelivered(task);
+    if (landed) {
+      // A cleanup problem needs attention but never reverses a delivery.
       finished.push(task.id);
-      if (counts) counts.finished++;
+      if (counts) {
+        counts.finished++;
+        if (waiting.has(task)) counts.afterMerge = (counts.afterMerge ?? 0) + 1;
+      }
       if (look.finished ? !look.finished.has(task.id) : (finishedAt(task) ?? Infinity) >= look.at) {
         if (counts) counts.news++;
         news.push(task);
         continue;
       }
+      if (waiting.has(task)) continue;
+    } else if (waiting.has(task)) {
+      if (counts) counts.needs++;
+      continue;
     } else if (['running', 'checks', 'merging', 'accepting'].includes(taskGroup(task))) {
       if (counts) counts.running++;
       running.push(task);
       continue;
     }
     if (task.epic == null) {
-      if (task.phase === 'done' || task.phase === 'canceled' || phoneDelivered(task)) past.push(task);
+      if (task.phase === 'done' || task.phase === 'canceled' || landed) past.push(task);
       else loose.push(task);
     }
   }

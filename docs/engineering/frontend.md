@@ -284,6 +284,8 @@ A planner's request appears in the epic's wording. `EpicProgress` counts
 tasks only and omits those that ended without delivery. Checks, automatic
 acceptance and pending merges still run. `phoneDelivered` counts a merge
 as soon as the forge reports it, even before dependencies are released.
+If cleanup stalls, the merge stays in Finished and the problem appears
+in Needs you. The bar counts the task once, as finished.
 
 With nothing running, offer **Start** on drafts whose dependencies are met,
 profile exists and epic is open, or which have no epic and otherwise qualify.

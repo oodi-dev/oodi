@@ -146,3 +146,24 @@ test('only previously offered, still eligible drafts stay available during a run
   const result = phoneOverview(tasks, [], [epic], [], { at: 1 }, { offered: new Set([1, 2, 3]) });
   expect(ids(result.drafts)).toEqual([2]);
 });
+
+test('a merge counts once even when cleanup needs the user', () => {
+  const stuck = task(1, 'merged', {
+    merge_requested_at: 9,
+    merge_duration: 1,
+    pr: { status: 'merged' },
+    attention: { reason: 'error', since: 11 },
+  });
+  const result = phoneOverview([stuck], [], [epic], [], { at: 5 });
+  expect(ids(result.needs.tasks)).toEqual([1]);
+  expect(ids(result.news)).toEqual([1]);
+  expect(result.finished).toEqual([1]);
+  const counts = result.progress.get(2)!;
+  expect(counts.finished + counts.running + counts.needs).toBe(counts.total);
+  expect(progressLine(counts, '10:00')).toBe('1 finished · 1 since 10:00 · 1 needs you after merging');
+  const next = phoneOverview([{ ...stuck, phase: 'done', attention: null, finished_at: 15 }], [], [epic], [], {
+    at: 12,
+    finished: new Set(result.finished),
+  });
+  expect(next.news).toEqual([]);
+});
