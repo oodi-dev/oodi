@@ -340,50 +340,50 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
   await poll(() => focusedRow(page, c), { message: 'focus goes to the neighbor' });
   assert.deepEqual(requests, [a, a, a, a, a, b, b]);
 
-  // Phones show it in the detail and, back in the list, on the row.
-  const phone = await browser.newPage({
+  // Tablets show it in the detail and, back in the list, on the row.
+  const tablet = await browser.newPage({
     hasTouch: true,
-    viewport: { width: 320, height: 568 },
+    viewport: { width: 768, height: 1024 },
     colorScheme: 'dark',
     storageState: await context.storageState(),
   });
-  phone.on('pageerror', (error) => errors.push(error.message));
-  const small = await holdDeletes(phone);
+  tablet.on('pageerror', (error) => errors.push(error.message));
+  const small = await holdDeletes(tablet);
   const fits = async (selector: string, width: number) => {
-    const box = await phone.locator(selector).boundingBox();
+    const box = await tablet.locator(selector).boundingBox();
     assert(box && box.width > 0 && box.x >= 0 && box.x + box.width <= width, `${selector} ${JSON.stringify(box)}`);
   };
-  await phone.goto(`${url}/epics/${c}`);
-  for (const width of [320, 390]) {
-    await phone.setViewportSize({ width, height: 568 });
-    await phone.emulateMedia({ colorScheme: width === 320 ? 'dark' : 'light' });
-    await expectIdle(phone, c);
-    await clearToasts(phone);
-    await button(phone, c).tap();
-    await prompt(phone, c).getByRole('button', { name: 'Delete' }).tap();
+  await tablet.goto(`${url}/epics/${c}`);
+  for (const width of [768, 820]) {
+    await tablet.setViewportSize({ width, height: 1024 });
+    await tablet.emulateMedia({ colorScheme: width === 768 ? 'dark' : 'light' });
+    await expectIdle(tablet, c);
+    await clearToasts(tablet);
+    await button(tablet, c).tap();
+    await prompt(tablet, c).getByRole('button', { name: 'Delete' }).tap();
     const reply = await small.take(c);
-    await expectPending(phone, c);
+    await expectPending(tablet, c);
     await fits(`[data-epic-page="${c}"] [data-page-action="epic-delete"]`, width);
-    await button(phone, c).tap({ force: true });
-    await settled(phone);
-    assert.equal(await phone.getByRole('alertdialog').count(), 0);
-    await go(phone, '/epics');
-    await row(phone, c).getByText('Deleting…').waitFor();
+    await button(tablet, c).tap({ force: true });
+    await settled(tablet);
+    assert.equal(await tablet.getByRole('alertdialog').count(), 0);
+    await go(tablet, '/epics');
+    await row(tablet, c).getByText('Deleting…').waitFor();
     await fits(`[data-epic-row="${c}"] [data-epic-row-deleting]`, width);
-    if (width === 320) {
-      await row(phone, d).locator('button').first().tap();
-      await expectIdle(phone, d);
+    if (width === 768) {
+      await row(tablet, d).locator('button').first().tap();
+      await expectIdle(tablet, d);
       reply.refuse(REFUSAL);
-      await expectToast(phone, c);
-      await go(phone, `/epics/${c}`);
+      await expectToast(tablet, c);
+      await go(tablet, `/epics/${c}`);
     } else {
       reply.forward();
-      await row(phone, c).waitFor({ state: 'detached' });
-      await row(phone, d).waitFor();
+      await row(tablet, c).waitFor({ state: 'detached' });
+      await row(tablet, d).waitFor();
     }
   }
   assert.deepEqual(small.requests, [c, c]);
-  await phone.close();
+  await tablet.close();
 
   // The server's own refusal, held at the simulated Trash. Its socket can't settle meanwhile.
   await page.waitForURL(new RegExp(`/epics/${d}$`));

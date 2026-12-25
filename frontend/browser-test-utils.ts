@@ -130,35 +130,30 @@ type TestHook = {
   request(msg: { type: string; [key: string]: unknown }): Promise<string | null>;
 };
 
-/** Show a running task backed by an existing pane. */
-export async function showAgentTask(page: Page, id: number, pane: string) {
+/** Show a workspace whose agent is an existing pane: the page where phones have an agent beside its details. */
+export async function showAgentWorkspace(page: Page, id: number, pane: string) {
   await page.evaluate(
     async ({ id, pane }) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      const agent = { cli: 'claude', model: null, effort: null };
       const now = Date.now() / 1000;
-      const step = {
-        kind: 'implement', stage: null, agent, pane_id: pane, launched: true, started_at: now - 60, ended_at: null,
-        report: null, reported_at: null, head: null, restarted: false, reminded: false, models: [], chat: null,
-        usage: null, attempts: [], waits: [], model_window: null,
-      };
-      const task = {
-        id, title: `An agent on a phone ${id}`, body: 'Its description.', repo: '/r', repo_name: 'r',
-        requested_base: 'main', plan: null, implementer: agent, planner_implements: false, stages: [],
-        outcome: { type: 'pull_request', merge: 'manual' }, planner_questions: 'ask', implementer_questions: 'ask', reviewer_questions: 'decide',
-        interface: 'tui', permissions: 'auto', created_at: now - 120, finished_at: null, phase: 'running',
-        steps: [step], workspace: null, planner_pane: null, implementer_pane: pane, pr: null,
-        merge_requested_at: null, merge_duration: null, merge_armed: false, marked_ready: null, attention: null,
-        waits: [], usage: null, check_rounds: [], request: null, dependencies: [],
-        cancel_reason: null,
+      const workspace = {
+        id, title: `An agent on a phone ${id}`, repo: '/r', repo_root: '/r', repo_name: 'r', base: 'main',
+        base_commit: 'abc', branch: `ws-${id}`, requested_branch: null, detached: false, own_branch: true,
+        worktree: `/r-ws-${id}`, session_id: null, created_session: false, window_id: null, shell_pane: null, owner: null,
+        phase: 'active', error: null, created_at: now - 120, cleaned_up_at: null, quiet_since: null,
+        agent: {
+          interface: 'terminal', cli: 'claude', model: null, effort: null, prompt: 'Its prompt.', pane_id: pane,
+          chat_id: null, error: null, launched_at: now - 60,
+        },
+        git: null, missing: false,
       };
       const state = useStore.getState();
-      useStore.setState({ tasks: [task] });
-      state.navigateFn(`/tasks/${id}`);
+      useStore.setState({ workspaces: [...state.workspaces.filter((ws: { id: number }) => ws.id !== id), workspace] });
+      state.navigateFn(`/workspaces/${id}`);
     },
     { id, pane },
   );
-  await page.waitForURL(new RegExp(`/tasks/${id}$`));
+  await page.waitForURL(new RegExp(`/workspaces/${id}$`));
   await page.locator(`[data-task-agent="${pane}"]`).waitFor();
   await settled(page);
 }

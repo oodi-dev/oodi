@@ -812,7 +812,7 @@ export interface DependencyLink {
 }
 
 /** Whether the task's change landed. */
-const delivered = (task: Task) =>
+export const delivered = (task: Task) =>
   task.accepted ||
   task.phase === 'merged' ||
   ((task.phase === 'done' || task.phase === 'canceled') && task.pr?.status === 'merged');

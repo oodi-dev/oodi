@@ -1,5 +1,5 @@
 import { ImageIcon } from 'lucide-react';
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { chatMarkdown, streamingMarkdown } from '../lib/chat/markdown';
@@ -11,12 +11,27 @@ import { ScrollArea } from '../ui/ScrollArea';
 
 const InLink = createContext(false);
 
+/** Where a relative link leads: a page of oodi (`to`), or another address. Null leaves it as it is. */
+export type ResolveLink = (href: string) => { to: string } | { href: string } | null;
+const Resolve = createContext<ResolveLink | undefined>(undefined);
+
+function MarkdownLink({ href, children }: { href: string; children: ReactNode }) {
+  const at = useContext(Resolve)?.(href) ?? { href };
+  return 'to' in at ? (
+    <Link to={at.to}>{children}</Link>
+  ) : (
+    <Link href={at.href} bare>
+      {children}
+    </Link>
+  );
+}
+
 const components: Components = {
   a: ({ href, children }) =>
     href ? (
-      <Link href={href} bare>
+      <MarkdownLink href={href}>
         <InLink value>{children}</InLink>
-      </Link>
+      </MarkdownLink>
     ) : (
       <>{children}</>
     ),
@@ -30,9 +45,7 @@ const components: Components = {
     return useContext(InLink) || !src || typeof src !== 'string' ? (
       label
     ) : (
-      <Link href={src} bare>
-        {label}
-      </Link>
+      <MarkdownLink href={src}>{label}</MarkdownLink>
     );
   },
   p: ({ node, children }) => {
@@ -95,20 +108,25 @@ export function AgentMarkdown({
   text,
   math = false,
   streaming = false,
+  resolve,
 }: {
   text: string;
   math?: boolean;
   streaming?: boolean;
+  /** For a document with links to others beside it. */
+  resolve?: ResolveLink;
 }) {
   const source = streaming ? streamingMarkdown(text) : text;
   return (
     <MarkdownBody>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, [chatMarkdown, { math, source }]]}
-        components={math ? withMath : components}
-      >
-        {source}
-      </ReactMarkdown>
+      <Resolve value={resolve}>
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm, [chatMarkdown, { math, source }]]}
+          components={math ? withMath : components}
+        >
+          {source}
+        </ReactMarkdown>
+      </Resolve>
     </MarkdownBody>
   );
 }

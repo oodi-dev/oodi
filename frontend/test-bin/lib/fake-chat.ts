@@ -172,6 +172,15 @@ const taskStep = (text: string) => {
   return task !== undefined && /oodi task report/.test(text);
 };
 
+// With "Ask before working." in its description, an agent asks to run this first. Denied, it stops without reporting.
+const LONG_COMMAND = [
+  'for field in filter address name; do',
+  '  bun run scripts/check-field.ts --field "$field" --base-url "http://localhost:5173/settings/notifications" \\',
+  '    --report "/tmp/reports/notification-settings/$field.json"',
+  'done',
+  'rm -rf /tmp/reports/notification-settings/old',
+].join('\n');
+
 // The task's description has the agent ask before it reports each step.
 let asksToReport = false;
 
@@ -305,6 +314,15 @@ async function claude() {
         limitedStep = text;
         steps = [{ kind: 'limit' }];
       } else {
+        if (text.includes('Ask before working.')) {
+          const request = id('req-');
+          send({ type: 'control_request', request_id: request, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: LONG_COMMAND }, tool_use_id: id('toolu_') } });
+          const reply = (await ask(request)) as { behavior?: string; message?: string } | undefined;
+          if (reply?.behavior !== 'allow') {
+            await block('text', `I won’t. You said: ${reply?.message}`);
+            return finish();
+          }
+        }
         asksToReport ||= text.includes('Ask before reporting.');
         const report = /oodi task report done --step \d+ <<'EOF'\n[^]*?\nEOF/.exec(text)?.[0];
         if (asksToReport && report) {

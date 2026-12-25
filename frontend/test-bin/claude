@@ -14,7 +14,7 @@
 # news of finished tasks in planner-news.
 # Status comes from hooks, as for real agents, and each turn reports its model
 # in telemetry: the one asked for, or the default, with Claude's as resolved.
-# With $OODI_FAKE_AGENTS/no-models, it lists no models.
+# With $OODI_FAKE_AGENTS/no-models, it lists no models. A researcher reports research.md, if there.
 # Headless, as chats run it, it is lib/fake-chat.ts.
 # While $OODI_FAKE_AGENTS/version-<name> exists, --version prints it instead,
 # and while exit-<name> does, a chat prints it to stderr and exits.
@@ -206,7 +206,11 @@ turn() {
     report done $'# Evidence\r\n\r\nUse a greeting.\r\n\r\n    Hello, world!'
     ;;
   *"Investigate the task and write a self-contained Markdown report"*)
-    report done "# Research"
+    if [[ -f "$dir/research.md" ]]; then
+      report done "$(cat "$dir/research.md")"
+    else
+      report done "# Research"
+    fi
     ;;
   *"Pass problems and suggested changes to the researcher"*)
     report findings "Cite evidence."

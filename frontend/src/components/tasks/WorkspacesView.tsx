@@ -1142,6 +1142,8 @@ function WorkspaceDetail({
   return (
     <AgentSplit
       data-workspace-detail={ws.id}
+      // The keyboard covers most of a phone.
+      scrollsToAgent={phone}
       agent={
         agentPane && (
           <TaskAgent

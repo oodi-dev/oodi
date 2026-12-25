@@ -12,9 +12,7 @@ import { Badge } from '../../ui/Badge';
 import { Collapsible } from '../../ui/Collapsible';
 import { EmptyState } from '../../ui/EmptyState';
 import { TextInput } from '../../ui/Field';
-import { useMediaQuery } from '../../ui/useMediaQuery';
 import { ArrowLeft, Layers, Plus, Search } from 'lucide-react';
-import { PHONE_QUERY } from '../../lib/touch';
 import { useOnePane } from '../../hooks/useOnePane';
 import type { EpicView, Resolution, TaskView as Task } from '../../generated/protocol';
 import type { ClientMessage, ControlRequest } from '../../protocol/messages';
@@ -123,8 +121,6 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     saveClosedCollapsed(!open);
   };
   const narrow = useOnePane();
-  // Its frame has the title and Back.
-  const phone = useMediaQuery(PHONE_QUERY);
   const selectedEpic = epics.find((epic) => epic.id === selectedId);
   // A route naming no epic (deleted, or a stale link) says so rather than showing another.
   const missing = selectedId !== null && !selectedEpic && epicsLoaded;
@@ -1069,7 +1065,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
               section={section}
               onGoToPane={onGoToPane}
               onPlannerClaim={setPlannerClaim}
-              back={narrow && !phone && back}
+              back={narrow && back}
             />
           ) : missing ? (
             <div data-epic-missing className="relative flex min-h-0 flex-1 flex-col overflow-auto">

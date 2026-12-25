@@ -170,6 +170,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Tooltip`, `InfoTip` | A few words on hover and focus, and a longer explanation behind a button |
 | `TextInput`, `TextArea`, `Field` | Text, and the label and messages around any control |
 | `RequestCard` | A permission or one or more questions from an agent |
+| `RequestPage`, `ProblemCard` | A request on a phone's page, all of it in view, and what went wrong with what to do about it |
 | `Composer`, `ComposerStatus` | A chat's message box, with suggestions for words such as `/re` or `@src` |
 | `Caret`, `CompositionInput` | The cursor in a line that isn't a field, and the unseen input of a canvas |
 | `Checkbox` | A choice that a button applies later, with its label beside it |
@@ -180,6 +181,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Collapsible` | A button that shows or hides a section |
 | `Stepper`, `Step` | The steps in a process, with details, times, and actions |
 | `ProgressBar` | A percentage of work completed or capacity used |
+| `EpicProgress` | An epic's finished, running and waiting-for-you tasks as shares of its total |
 | `SegmentedControl` | One of two to four options with short labels, all in view |
 | `SectionNav` | Vertical navigation beside a section, or on its own |
 | `Tabs`, `TabList`, `Tab`, `TabPanel` | Views in one place |
@@ -389,6 +391,10 @@ Put a time or action in `end` and details in the children.
 or `hideLabel` where the surrounding text already gives the label and value.
 A named `Spinner` covers work with no known percentage.
 
+`EpicProgress` takes counts (`finished`, `running`, `needs`, `total`). Leave
+the remaining part empty. Always include the counts in nearby text since
+the bar is decorative.
+
 **Tabs.** `TabList` needs a `label`. Arrows, Home, and End move the focus, and
 Enter or Space opens the tab, as opening one can load or move things. Tab leaves
 the row from the focused tab. With `keepMounted`, a `TabPanel` keeps its content
@@ -490,6 +496,11 @@ Key it by the occurrence of the request and keep it
 mounted until resolved. Use `requestDetails(request)` for the full text,
 including option descriptions, in a `Dialog`. The parent supplies navigation,
 the region name and focus. See [Questions during a turn](chat.md#questions-during-a-turn).
+
+`RequestPage` takes the same `request` and `onAnswer`, for a page that scrolls. A
+command wraps instead of scrolling in a box, choices are full-width buttons, and
+**Answer in words** opens a field below them. `ProblemCard` has the same shape for a
+failure: a title, the error, `choices` with at most one `primary`, and optionally `onWords`.
 
 Use `Message` inside the list and `MessageNotice` for an entry without a sender.
 `ToolCalls` takes a stable key per call and `openPath` for its file links. A

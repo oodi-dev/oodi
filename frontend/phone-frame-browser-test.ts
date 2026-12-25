@@ -17,6 +17,7 @@ import {
   setColorScheme,
   settingsSection,
   settled,
+  showAgentWorkspace,
   signIn,
   step,
   touchMisses,
@@ -186,7 +187,11 @@ try {
           ['/more', 'more'],
           ['/tasks', 'tasks'],
           [`/epics/${epic}`, 'epic'],
+          [`/epics/${epic}?docs`, 'docs'],
+          [`/epics/${epic}?doc=index.md`, 'doc'],
           [`/tasks/${running}`, 'task'],
+          [`/tasks/${running}?changes`, 'changes'],
+          [`/tasks/${running}?report`, 'report'],
           [taskWindow, 'terminal'],
           [plainWindow, 'session'],
         ] as const) {
@@ -239,11 +244,10 @@ try {
       await page.getByRole('button', { name: EPIC }).tap();
       await at(page, `/epics/${epic}`);
       assert.equal(await back(page).getAttribute('aria-label'), 'Back to Overview');
-      const row = page.locator('[data-task-row]').first();
-      await row.tap();
+      await page.locator(`[data-phone-task="${running}"]`).tap();
       await at(page, `/tasks/${running}`);
       assert.equal(await back(page).getAttribute('aria-label'), `Back to E${epic}`);
-      await bar(page).getByRole('button', { name: 'Open chat' }).tap();
+      await bar(page).getByRole('button', { name: 'Message agent' }).tap();
       await at(page, taskWindow);
       assert.equal(await back(page).getAttribute('aria-label'), `Back to T${running}`);
       assert.equal(await title(page).innerText(), TASK);
@@ -347,7 +351,7 @@ try {
 
     await step(`${name}: Back to a chat shows it, after another pane of its window`, async () => {
       const page = await open(context, `/tasks/${running}`);
-      await bar(page).getByRole('button', { name: 'Open chat' }).tap();
+      await bar(page).getByRole('button', { name: 'Message agent' }).tap();
       await at(page, taskWindow);
       await bar(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
       await at(page, `${taskWindow}?terminal`);
@@ -388,7 +392,7 @@ try {
         );
       };
       await page.goto(`${url}/tasks/${running}`);
-      await bar(page).getByRole('button', { name: 'Open chat' }).tap();
+      await bar(page).getByRole('button', { name: 'Message agent' }).tap();
       await at(page, taskWindow);
       await chatShown(page);
       await page.goBack();
@@ -926,7 +930,8 @@ try {
     });
 
     await step(`${name}: Done closes the keyboard of an agent on a page`, async () => {
-      const page = await open(context, `/tasks/${running}`);
+      const page = await open(context, '/workspaces');
+      await showAgentWorkspace(page, 1, pane);
       const agent = page.locator('[data-task-agent]');
       const done = place(page).getByRole('button', { name: 'Done', exact: true });
       const typesIn = () => page.evaluate(() => !!document.activeElement?.closest('[data-task-agent]'));

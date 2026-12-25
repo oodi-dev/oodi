@@ -275,6 +275,28 @@ draws it around a window (`App.tsx`), a page (`PagesView`), and the phone's own
   height settles, the meter goes by the last height without a field or, if the
   focus stays, by the old width, and ignores the square a turning phone is for a moment.
 
+**Epics and tasks.** `PhoneEpic` and `PhoneTask` replace the wide pages of one epic
+or task on phones. The lists still come from `PagesView`. What an epic or a task opens
+is an address of its own (`subpagePath`): `?docs` and `?doc=<path>`, `?changes`, and
+`?report`, or `?report=<step>` for an earlier one.
+
+- Both pages list their actions in one table (`usePageActions`), each with when it
+  applies, its question and what it does. The bar takes one (`taskBar`), a problem's
+  card a few (`taskFixes`), and **More actions** all but the bar's. The abilities and
+  the questions come from `taskActions.ts` and `epicActions.ts`, as on the wide pages,
+  and `useTaskActs` sends them. Accept, Retry and Mark step done ask first only here.
+- What needs the user comes first. `AgentAsk` reads the agent's request from its chat
+  (`useChat`) and shows it as `ui/RequestPage`, whole. An agent in a terminal gets a card
+  that opens the terminal. A card that just appeared takes no press for half a second.
+- After an answer or a decision the bar's button is **Next** with what `nextNeed` in
+  `lib/phoneNext.ts` finds, in the order of `phoneNeeds`. A merge or acceptance the
+  same task still waits for comes before it. Next replaces the entry, so Back leaves
+  the round. What was settled is kept per entry.
+- An epic's rows hold still through a press (`useStill`), as **Start** sits in them.
+
+Tests: `phone-pages.test.ts` and `phone-pages-browser-test.ts`. Tablets and narrow
+windows keep the wide pages.
+
 **Back.** The button, a swipe and Android's Back are the same step in the browser's
 history. `lib/trail.ts` keeps the paths of this tab's entries, as browsers don't
 tell, so Back can name the one before. A page opened from a link or in a new tab

@@ -7,7 +7,18 @@ import { Heading, Text } from '../../ui/Text';
 import { ReconnectingIndicator } from '../ConnectionBanner';
 
 /** A place only phones have, over the windows. It scrolls, and Back restores how far. */
-export function PhonePage({ place, bar, children }: { place: PlaceProps; bar: ReactNode; children: ReactNode }) {
+export function PhonePage({
+  place,
+  bar,
+  flush = false,
+  children,
+}: {
+  place: PlaceProps;
+  bar: ReactNode;
+  /** One thing that fills the page and scrolls by itself. */
+  flush?: boolean;
+  children: ReactNode;
+}) {
   const root = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useKeptScroll(root, true);
@@ -16,12 +27,16 @@ export function PhonePage({ place, bar, children }: { place: PlaceProps; bar: Re
   return (
     <div ref={root} className="btm-toolbar-glass absolute inset-0" data-phone-page>
       <Screen place={<Place {...place} headingRef={heading} />} bar={bar} status={<ReconnectingIndicator />}>
-        <div
-          data-keep-scroll="page"
-          className="relative flex h-full flex-col gap-5 overflow-y-auto overscroll-contain px-3 py-4"
-        >
-          {children}
-        </div>
+        {flush ? (
+          <div className="flex h-full min-h-0 flex-col">{children}</div>
+        ) : (
+          <div
+            data-keep-scroll="page"
+            className="relative flex h-full flex-col gap-5 overflow-y-auto overscroll-contain px-3 py-4"
+          >
+            {children}
+          </div>
+        )}
       </Screen>
     </div>
   );

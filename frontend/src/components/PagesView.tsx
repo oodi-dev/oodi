@@ -47,7 +47,6 @@ import { useKeptScroll } from '../hooks/useKept';
 import { useLevel, usePlaceEntry } from '../hooks/useLevel';
 import { useLadderState } from '../hooks/useLadderState';
 import { pagePlace } from '../lib/phonePlaces';
-import { focusPane, taskWorkspace } from '../lib/tasks';
 import { findPaneState } from '../state/store';
 import { Button, IconButton } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -1608,29 +1607,21 @@ function MemberPages({ route, send, request }: Props) {
       : view === 'workspaces'
         ? 'workspace'
         : null;
-  // The window of what the page shows: its chat, or its terminal.
-  const shownTask = tasks.find((task) => task.id === taskId);
+  // The workspace's window: its chat, or its terminal.
   const shownWorkspace = workspaces.find((ws) => ws.id === workspaceId && ws.phase !== 'cleaned_up');
-  const windowPane = findPaneState(
-    { allSessions },
-    shownTask
-      ? focusPane(shownTask, taskWorkspace(shownTask, workspaces))
-      : epicId !== null
-        ? epics.find((epic) => epic.id === epicId)?.planner_pane
-        : (shownWorkspace?.agent?.pane_id ?? shownWorkspace?.shell_pane),
-  );
-  const inDetail = taskId !== null || epicId !== null || workspaceId !== null;
-  const phoneAction = inDetail
-    ? windowPane && (
-        <Button size="lg" className="min-h-11" onClick={() => goToPane(windowPane.id)}>
-          {windowPane.chat ? 'Open chat' : 'Open terminal'}
-        </Button>
-      )
-    : newKind && (
-        <Button size="lg" icon={<Plus />} className="min-h-11" onClick={() => create({ kind: newKind })}>
-          {NEW_LABELS[newKind]}
-        </Button>
-      );
+  const windowPane = findPaneState({ allSessions }, shownWorkspace?.agent?.pane_id ?? shownWorkspace?.shell_pane);
+  const phoneAction =
+    workspaceId !== null
+      ? windowPane && (
+          <Button size="lg" className="min-h-11" onClick={() => goToPane(windowPane.id)}>
+            {windowPane.chat ? 'Open chat' : 'Open terminal'}
+          </Button>
+        )
+      : newKind && (
+          <Button size="lg" icon={<Plus />} className="min-h-11" onClick={() => create({ kind: newKind })}>
+            {NEW_LABELS[newKind]}
+          </Button>
+        );
   const pageBar = usePhoneBar(phoneAction);
   const phoneBar = phone && open ? pageBar : null;
 

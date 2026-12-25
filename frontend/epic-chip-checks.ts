@@ -163,16 +163,16 @@ export async function checkTaps(
   taps: { chip: (page: Page) => Locator; arrived: (page: Page) => Promise<void> }[],
 ) {
   const storageState = await page.context().storageState();
-  for (const [width, colorScheme] of [[390, 'light'], [320, 'dark']] as const) {
-    const phone = await browser.newPage({ viewport: { width, height: 700 }, hasTouch: true, colorScheme, storageState });
+  for (const [width, colorScheme] of [[820, 'light'], [768, 'dark']] as const) {
+    const tablet = await browser.newPage({ viewport: { width, height: 1024 }, hasTouch: true, colorScheme, storageState });
     for (const { chip, arrived } of taps) {
-      await phone.goto(`${url}/epics/1`);
-      await chip(phone).waitFor();
-      await settled(phone);
-      await chip(phone).tap();
-      await arrived(phone);
-      assert.equal(await tips(phone).count(), 0, 'a tap opened a tooltip');
+      await tablet.goto(`${url}/epics/1`);
+      await chip(tablet).waitFor();
+      await settled(tablet);
+      await chip(tablet).tap();
+      await arrived(tablet);
+      assert.equal(await tips(tablet).count(), 0, 'a tap opened a tooltip');
     }
-    await phone.close();
+    await tablet.close();
   }
 }

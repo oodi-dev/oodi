@@ -19,6 +19,11 @@ interface BlockedPane {
 
 /** The unfiltered page and its badge. Check ownership against every task, including running ones. */
 export function needsYouItems(tasks: TaskView[], sessions: SessionSnapshot[]) {
+  return needsYouWithRequests(tasks, sessions).items;
+}
+
+/** A ready task can still have an agent waiting for an answer. */
+export function needsYouWithRequests(tasks: TaskView[], sessions: SessionSnapshot[]) {
   const requesting = new Set<TaskView>();
   const agents: BlockedPane[] = [];
   for (const session of sessions)
@@ -30,7 +35,7 @@ export function needsYouItems(tasks: TaskView[], sessions: SessionSnapshot[]) {
         else agents.push({ session, window, pane });
       }
   const listed = tasks.filter((task) => waitsOnUser(task) || requesting.has(task));
-  return { tasks: listed, agents, count: listed.length + agents.length };
+  return { requesting, items: { tasks: listed, agents, count: listed.length + agents.length } };
 }
 
 export function paneOwner(pane: PaneSnapshot, ws: Workspace | undefined, epics: EpicView[], tasks: TaskView[]) {
@@ -60,7 +65,8 @@ export function blockedAgentRows(
   return agents.flatMap(({ session, window, pane }) => {
     const ws = workspaces.find((w) => w.phase !== 'cleaned_up' && w.window_id === window.id);
     const { owner, epic, title } = paneOwner(pane, ws, epics, []);
-    const location = `${session.name}:${window.name}.${paneIdsInOrder(window.layout).indexOf(pane.id)}`;
+    const index = paneIdsInOrder(window.layout).indexOf(pane.id);
+    const location = `${session.name}:${window.name}.${index}`;
     const { agent, message } = pane.agent_status;
     const context = [agent && cliLabel(agent), pane.owner && names.get(pane.owner)].filter(Boolean).join(' · ');
     const text = [owner, title, location, context, message, ws?.repo_name, ws?.branch].join('\n').toLowerCase();
@@ -71,7 +77,20 @@ export function blockedAgentRows(
       return text.includes(word);
     });
     return matches
-      ? [{ pane, owner, epic, title, location, context, question: message?.trim() || 'Waiting for input' }]
+      ? [
+          {
+            session,
+            window,
+            index,
+            pane,
+            owner,
+            epic,
+            title,
+            location,
+            context,
+            question: message?.trim() || 'Waiting for input',
+          },
+        ]
       : [];
   });
 }

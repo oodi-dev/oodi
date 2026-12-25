@@ -12,6 +12,7 @@ import {
   MAX_STAGES,
   canChangeStages,
   cancelEffects,
+  dependents,
   focusPane,
   followsUp,
   reportText,
@@ -152,6 +153,42 @@ export function showsAttention(attention: Attention, pending?: PaneSnapshot): bo
   );
 }
 
+/** What went wrong, or what the agent waits for. */
+export function attentionTitle(task: Task): string {
+  const step = task.phase === 'running' ? task.steps[task.steps.length - 1] : undefined;
+  const where = step ? ` (${stepLabel(step, task.outcome.type === 'report')})` : '';
+  switch (task.attention?.reason) {
+    case 'question':
+      return `The agent stopped without reporting${where}`;
+    case 'agent_error':
+      return `The agent stopped on an error${where}`;
+    case 'blocked':
+      return `The agent is waiting for a decision${where}`;
+    case 'agent_exited':
+      return `The agent stopped${where}`;
+    case 'pane_closed':
+      return `The step's pane was closed${where}`;
+    case 'checks_failed':
+      return 'Checks failed on the pull request';
+    case 'conflicts':
+      return 'The pull request conflicts with its base';
+    case 'forge_unreachable':
+      return task.pr
+        ? `Can’t reach the ${FORGES[task.pr.forge].change} on ${FORGES[task.pr.forge].name}; oodi keeps trying`
+        : 'Can’t reach the pull request; oodi keeps trying';
+    case 'pr_closed':
+      return 'The pull request was closed';
+    case 'missing':
+      return 'The task’s repository or worktree is gone';
+    case 'error':
+      if (task.phase === 'ready' && task.outcome.type === 'report' && task.outcome.accept === 'auto')
+        return 'oodi didn’t accept the report';
+      return 'Something went wrong';
+    default:
+      return 'Something went wrong';
+  }
+}
+
 export function attentionDescription({ reason, message }: Attention): string | undefined {
   if (reason === 'question' && message === 'The agent stopped without reporting; it may be asking something.')
     return undefined;
@@ -167,6 +204,49 @@ export function confirmAccept(task: Task, panes: PaneSnapshot[]): ConfirmSpec {
     description: `Accepting stops the task’s agents and removes the worktree. You won’t be able to answer pending requests. ${request}`,
     actionLabel: 'Accept anyway',
     subject: `${subject(task)}-${task.steps.length}-${requestKey(panes)}`,
+  };
+}
+
+/** Where accepting asks first even without requests, as on a phone. */
+export function confirmAcceptReport(task: Task, tasks: Task[]): ConfirmSpec {
+  const waiting = dependents(task, tasks).map((t) => t.id);
+  return {
+    title: `Accept the report of ${taskRef(task.id)}?`,
+    description:
+      'Accepting stops the task’s agents and removes its worktree, window, and branch. You can still read the report.' +
+      (waiting.length ? ` ${taskRefs(waiting)} no longer ${waiting.length > 1 ? 'wait' : 'waits'} for it.` : ''),
+    actionLabel: 'Accept',
+    actionVariant: 'primary',
+    subject: `${subject(task)}-${task.steps.length}`,
+  };
+}
+
+/** What `retry` does: clears the notice, after which oodi looks at the task again. */
+export function confirmRetry(task: Task): ConfirmSpec {
+  const again = {
+    pr_closed: 'oodi looks at the pull request again. While it is closed, the task stops here again.',
+    missing: 'oodi looks for the repository and the worktree again, and goes on if they are back.',
+  };
+  const reason = task.attention?.reason;
+  return {
+    title: `Retry ${taskRef(task.id)}?`,
+    description:
+      reason === 'pr_closed' || reason === 'missing'
+        ? again[reason]
+        : 'oodi tries again what failed, and the task goes on from there.',
+    actionLabel: 'Retry',
+    actionVariant: 'primary',
+    subject: `${subject(task)}-${reason}`,
+  };
+}
+
+export function confirmMarkDone(task: Task, step: Step): ConfirmSpec {
+  return {
+    title: `Mark ${stepLabel(step, task.outcome.type === 'report')} done?`,
+    description: 'The task goes on to its next step without a report from this one.',
+    actionLabel: 'Mark done',
+    actionVariant: 'primary',
+    subject: `${subject(task)}-step-${task.steps.indexOf(step)}`,
   };
 }
 
