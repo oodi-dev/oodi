@@ -324,7 +324,7 @@ narrow window without touch.
   New forms, workspaces, old addresses, and that nothing is left of what phones
   don't have. It goes through every screen in both orientations and checks
   sizes, contrast and touch targets. Set `OODI_FIND_SCREENSHOTS` to a
-  directory to save them.
+  path prefix to save them.
 
 ## Chat scrolling
 

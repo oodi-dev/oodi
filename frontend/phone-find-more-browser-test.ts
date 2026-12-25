@@ -174,8 +174,15 @@ async function checkPage(page: Page, root: string, where: string) {
 async function look(page: Page, what: string, engine: string, root = '[data-phone-page]') {
   for (const scheme of schemes) {
     // Signed out, there is no config to wait for.
-    if (what === 'sign-in') await page.emulateMedia({ colorScheme: scheme });
-    else await setColorScheme(page, scheme);
+    if (what === 'sign-in') {
+      await page.emulateMedia({ colorScheme: scheme });
+      // It takes its colors as it loads.
+      await page.reload();
+      await page.locator(root).waitFor();
+    } else await setColorScheme(page, scheme);
+    // Toasts of earlier steps would be over its controls.
+    if (what !== 'sign-in')
+      await page.evaluate(async () => (await import('/src/lib/notifications.ts' as string)).dismissAllNotifications());
     for (const size of SIZES) {
       await page.setViewportSize(size);
       await checkPage(page, root, `${what} at ${size.width}px, ${scheme}`);
@@ -557,6 +564,40 @@ try {
       await row(page, new RegExp(`Say where the reports are, ${name}`)).waitFor();
     });
 
+    await step(`${name}: Back waits for a draft that is being saved`, async () => {
+      const draft = drafts[engines.indexOf(engine)];
+      await go(page, `/tasks/${draft}`);
+      await row(page, 'More actions').tap();
+      await page.getByRole('menuitem', { name: 'Edit draft' }).tap();
+      await titled(page, `Draft T${draft}`);
+      const text = `Draft saved with ${name}`;
+      await dialog.getByRole('textbox', { name: /^Title/ }).fill(text);
+      type Held = { sends: (() => void)[]; send: WebSocket['send'] };
+      await page.evaluate(() => {
+        const { send } = WebSocket.prototype;
+        const held: Held = { sends: [], send };
+        Object.assign(window, { held });
+        WebSocket.prototype.send = function (data) {
+          if (typeof data === 'string' && data.includes('Draft saved with')) held.sends.push(() => send.call(this, data));
+          else send.call(this, data);
+        };
+      });
+      await dialog.getByRole('button', { name: 'Save draft' }).tap();
+      await poll(() => page.evaluate(() => (window as unknown as { held: Held }).held.sends.length === 1));
+      await page.goBack();
+      await settled(page);
+      await titled(page, `Draft T${draft}`);
+      await page.evaluate(() => {
+        const { held } = window as unknown as { held: Held };
+        WebSocket.prototype.send = held.send;
+        for (const send of held.sends) send();
+      });
+      await dialog.waitFor({ state: 'detached' });
+      await titled(page, text);
+      await at(page, `/tasks/${draft}`);
+      await go(page, '/');
+    });
+
     await step(`${name}: a closed workspace of an agent opens again`, async () => {
       const { window_id } = await workspace(agents);
       const closed = await fetch(`${url}/api/windows/${window_id}`, { method: 'DELETE', headers });
@@ -588,7 +629,9 @@ try {
       await page.getByRole('menuitem', { name: 'Clean up' }).tap();
       const confirm = page.getByRole('alertdialog');
       await confirm.getByText(`Clean up W${spike}?`).waitFor();
-      assert.deepEqual((await confirm.getByRole('button').allInnerTexts()).filter(Boolean), ['Back', 'Clean up']);
+      // Toasts show in it too.
+      const buttons = confirm.locator('button:not(.btm-toasts *)');
+      assert.deepEqual((await buttons.allInnerTexts()).filter(Boolean), ['Back', 'Clean up']);
       if (shots) await page.screenshot({ path: `${shots}clean-up-${name}.png` });
       await confirm.getByRole('button', { name: 'Clean up' }).tap();
       await place(page).getByText('Cleaned up').waitFor();
