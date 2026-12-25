@@ -336,7 +336,7 @@ try {
     }));
 
     if (device.name === 'phone')
-      await step(`${scheme} tablet: a tap on the row above the keys bar, from the filter`, () => onTablet(async () => {
+      await step(`${scheme} tablet: a press on the row above the keys bar, from the filter`, () => onTablet(async () => {
         await show(page, '/tasks');
         await page.evaluate(async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);
@@ -351,16 +351,23 @@ try {
         await poll(async () => !(await bar.innerText()).includes('new task'), { message: 'the filter has keys of its own' });
         await settled(page);
         const before = (await bar.boundingBox())!;
-        // The last row whose middle shows. The bar's next line would cover it.
-        const row = await page.locator('[data-task-row]').evaluateAll((rows, bottom) => {
-          const middles = rows.map((el) => {
-            const { x, y, width, height } = el.getBoundingClientRect();
-            return { id: el.getAttribute('data-task-row')!, x: x + width / 2, y: y + height / 2 };
-          });
-          return middles.filter(({ y }) => y < bottom - 12).at(-1)!;
-        }, before.y);
-        await page.touchscreen.tap(row.x, row.y);
-        await page.waitForURL(`${url}/tasks/${row.id}`);
+        // A row with its middle right above the bar, whose next line would cover it.
+        const wanted = before.y - 20;
+        const row = page.locator('[data-task-row="20"]');
+        await row.evaluate((el, wanted) => {
+          const { y, height } = el.getBoundingClientRect();
+          el.closest('[data-task-list]')!.scrollTop += y + height / 2 - wanted;
+        }, wanted);
+        await settled(page);
+        const { x, y, width, height } = (await row.boundingBox())!;
+        assert(Math.abs(y + height / 2 - wanted) < 2, `the row is at ${y}, not above the bar at ${before.y}`);
+        // Held, so what the filter's blur changes has time to show.
+        await page.mouse.move(x + width / 2, wanted);
+        await page.mouse.down();
+        await poll(async () => !(await hasFocus(page.locator('[data-page-filter] input'))), { message: 'the filter kept the focus' });
+        await settled(page);
+        await page.mouse.up();
+        await page.waitForURL(`${url}/tasks/20`);
         await poll(async () => (await bar.boundingBox())!.height > before.height, { message: 'the bar never grew after it' });
         // Back on a phone, the task would stay the place.
         await show(page, '/usage');

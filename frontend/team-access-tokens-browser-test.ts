@@ -229,7 +229,7 @@ try {
     const before = await email.inputValue();
     await email.fill('bob@laptop.test');
     await settings.getByRole('button', { name: 'Save', exact: true }).click();
-    await openSettingsSection(settings, 'Appearance');
+    await openSettingsSection(settings, 'Key binds');
     await save();
     await failed("Couldn't save your profile").waitFor();
     await openSettingsSection(settings, 'Account');
