@@ -495,6 +495,20 @@ control while the answer is in flight, or another client can answer.
 mounted and focusable after the chat ends (`readOnly` and `aria-disabled`, not
 `disabled`), as Ctrl+C and Ctrl+D close the pane from it.
 
+In a [phone window](frontend.md#phones), Back sits beside the box until
+the keyboard opens. Then Send takes its place. The placeholder always
+names the agent, so there is no prompt suggestion. For a question, the
+same box takes a written answer. Each request occurrence has its own draft
+keyed by sequence number. Selecting another request or answering from
+another client restores the corresponding draft or the original message.
+Images stay with that message. Permissions keep their own decisions.
+
+For a single question the box replaces the card's write-in field.
+For a group, fill in the card. Send can fill the last empty field and
+submit the group. The selected card builds the answer, including checked
+options. An ambiguous answer stays in the box. See
+`phone-chat-browser-test.ts` for the keyboard and navigation checks.
+
 **Keys.** Several places take them, in this order:
 
 1. Escape stops the turn (`ChatSurface`, in the capture phase), unless the

@@ -75,7 +75,9 @@ async function checkComposer(page: Page, phone: boolean, name: string, cwd: stri
   const active = () =>
     input.evaluate((el) => document.getElementById(el.getAttribute('aria-activedescendant') ?? '')?.textContent);
   const expanded = () => input.getAttribute('aria-expanded');
-  const stop = chat.getByRole('button', { name: 'Stop', exact: true });
+  const stop = phone
+    ? chat.locator('[data-chat-header]').getByText('Working', { exact: true })
+    : chat.getByRole('button', { name: 'Stop', exact: true });
   const status = chat.locator('[data-composer] [role="status"]');
   const sent = (text: string) => chat.locator('[data-chat-row="user"]').getByText(text, { exact: true });
   const key = (name: string) => page.keyboard.press(name);

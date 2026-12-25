@@ -114,7 +114,7 @@ export interface ComposerProps {
   attachments?: ReactNode;
   /** Below the text, such as what dictation hears. */
   note?: ReactNode;
-  /** The buttons, with the one that sends last. */
+  /** The buttons, with the one that sends last. Null for the text alone. */
   actions: ReactNode;
 }
 
@@ -280,6 +280,7 @@ export function Composer({
       className={cn(
         'relative flex min-w-0 flex-col rounded-lg border border-border-strong bg-popover text-primary',
         'cursor-text focus-ring-field',
+        actions === null && 'flex-1',
       )}
     >
       {attachments && (
@@ -290,7 +291,12 @@ export function Composer({
           {attachments}
         </div>
       )}
-      <div data-composer-body className="flex min-w-0 flex-col gap-2 p-3 pointer-coarse:gap-1 pointer-coarse:p-2">
+      <div
+        data-composer-body
+        className={
+          actions === null ? 'min-w-0 px-1' : 'flex min-w-0 flex-col gap-2 p-3 pointer-coarse:gap-1 pointer-coarse:p-2'
+        }
+      >
         <div className="flex min-w-0 flex-col gap-1">
           <div
             data-chat-input
@@ -366,12 +372,14 @@ export function Composer({
           {note}
         </div>
         {/* As high as a button, as WebKit can lay it out between one going and the next coming, and move the page. */}
-        <div
-          data-composer-actions
-          className="flex min-h-control-md min-w-0 flex-wrap items-center justify-end gap-1 pointer-coarse:min-h-11"
-        >
-          {actions}
-        </div>
+        {actions !== null && (
+          <div
+            data-composer-actions
+            className="flex min-h-control-md min-w-0 flex-wrap items-center justify-end gap-1 pointer-coarse:min-h-11"
+          >
+            {actions}
+          </div>
+        )}
       </div>
       <div role="status" className="sr-only">
         {open && (status ?? `${items.length} ${items.length === 1 ? 'suggestion' : 'suggestions'}`)}

@@ -269,7 +269,7 @@ inside the message on phones. The gallery checks nested task checkbox names.
 ## Chat controls
 
 `chat-browser-test.ts` exercises the settings and actions, menu focus, pinned
-requests, image previews and the phone sheet. Check actions by `menuitem`
+requests, image previews and the phone dialog. Check actions by `menuitem`
 and settings by `menuitemradio` and checked state on both desktop and phone.
 The test switches windows and folds the settings with a menu open, holds
 the first snapshot to count spinners, and checks a question in narrow
@@ -284,6 +284,14 @@ wider than a split. A neighbor could otherwise intercept the press.
 `chat-permission-alerts-browser-test.ts` checks both alerts and long commands
 beside the actions. The gallery tests `RequestCard` with a denial reason,
 input method conversion and several questions in one answer.
+
+`phone-chat-browser-test.ts` visits a task, planner and session chat. It
+checks the terminal round trip and Back, settings, answering and keeping
+drafts, and new replies while following and reading. It simulates a keyboard
+by shrinking the visual viewport in WebKit and the page in Chromium. Set
+`OODI_PHONE_CHAT_SCREENSHOTS` to a directory to save the views. Start a size
+change with the keyboard closed and the field blurred so the keyboard meter
+can learn the available height.
 
 ## Chat scrolling
 

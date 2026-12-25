@@ -93,11 +93,13 @@ function keepFocus({ currentTarget: dock, target, relatedTarget }: FocusEvent<HT
  */
 export function ChatScroller({
   scroll,
+  phoneWindow,
   hasRequests,
   dock,
   children,
 }: {
   scroll: ChatScrollRef;
+  phoneWindow: boolean;
   /** A request panel is in the dock, so the button floats above it. */
   hasRequests: boolean;
   dock: ReactNode;
@@ -138,6 +140,7 @@ export function ChatScroller({
         {/* Holds the button's place while it is hidden. */}
         <div className="flex justify-center pb-3">
           <JumpToLatest
+            className={phoneWindow ? '[&>button]:min-w-11' : undefined}
             visible={state.scrolledUp || state.unread}
             unread={state.unread}
             onClick={() => scroll.current?.toBottom()}

@@ -474,7 +474,8 @@ a character and either `find`, for what is known, or `search`, for what is
 asked once the typing pauses. Keep the array the same between renders.
 `onKeyDown` gets the keys that an open list leaves. Change the text with
 `insertText` or `insertDictated`, so that undo works. `disabled` keeps the
-focus. See [The message box](chat.md#the-message-box).
+focus. Pass `actions={null}` for a standalone field with controls beside
+it. See [The message box](chat.md#the-message-box).
 
 Keep `ComposerStatus` mounted below the box to announce hints and errors.
 Set `shown` to false before clearing its message to let it fade.
@@ -486,6 +487,10 @@ A `Thumbnail` in the attachments slot takes the image's `name`, `src`,
 the muted warning color and questions use the muted accent. Only text and
 buttons use the matching text colors. Inputs keep their own surface and
 text colors. The card keeps the choices and write-ins.
+For a separate answer box, pass a `writeIn` ref to the active card. Its
+function takes the text and returns the answer fields or `null` if it
+cannot tell which question to answer. This also hides the card's own
+write-in for a single question.
 Key it by the occurrence of the request and keep it
 mounted until resolved. Use `requestDetails(request)` for the full text,
 including option descriptions, in a `Dialog`. The parent supplies navigation,

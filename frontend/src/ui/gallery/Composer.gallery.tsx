@@ -21,6 +21,7 @@ const send = (disabled: boolean) => (
 const noop = () => {};
 
 export default function Composers() {
+  const [answer, setAnswer] = useState('');
   const [text, setText] = useState('');
   const [sent, setSent] = useState<string[]>([]);
   const [draft, setDraft] = useState('Fix the flaky test.\nThen run all of them.');
@@ -51,6 +52,16 @@ export default function Composers() {
           setText('');
         }}
         actions={send(!text)}
+      />
+      <Text>Text alone, with the buttons outside</Text>
+      <Composer
+        label="Answer codex"
+        value={answer}
+        onChange={setAnswer}
+        placeholder="Answer codex"
+        suggestions={suggestions}
+        onSubmit={noop}
+        actions={null}
       />
       <States states={['rest', 'focus', 'disabled']}>
         {(state) => (

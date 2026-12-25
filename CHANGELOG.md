@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- On phones, chat fills the page. Tap **Terminal** at the top to see the same
+  agent's terminal and **Back to Chat** to return. Type an answer to a question
+  in the message box. Your unfinished message comes back afterward
+  ([T469](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A469-phone-chat)).
 - Phones have a new UI that shows one place at a time, from an overview of epics
   and tasks to a task and its chat or terminal. The top says where you are and in
   what state, **Back** names where it goes and does the same as a swipe, and lists

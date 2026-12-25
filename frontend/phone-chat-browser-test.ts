@@ -1,0 +1,325 @@
+/** Phone chat. OODI_PHONE_CHAT_SCREENSHOTS is a folder for screenshots. */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Locator, Page } from 'playwright';
+import {
+  checkContrast,
+  engines,
+  hasFocus,
+  launchBrowser,
+  poll,
+  schemes,
+  setColorScheme,
+  settled,
+  signIn,
+  step,
+  touchMisses,
+  waitForAsync,
+} from './browser-test-utils';
+import { scrollDetails } from './chat-browser-utils';
+import type { SessionSnapshot, TaskView, Workspace } from './src/generated/protocol';
+
+const url = process.env.OODI_TEST_URL!;
+const shots = process.env.OODI_PHONE_CHAT_SCREENSHOTS;
+const portrait = { width: 390, height: 844 };
+const sizes = [{ width: 320, height: 568 }, portrait, { width: 844, height: 390 }];
+const temp = realpathSync(mkdtempSync(join(tmpdir(), 'oodi-phone-chat-')));
+const repo = join(temp, 'demo');
+mkdirSync(repo);
+const git = (...args: string[]) =>
+  execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args]);
+git('init', '-q', '-b', 'main');
+git('commit', '-qm', 'Initial', '--allow-empty');
+mkdirSync(process.env.OODI_TEST_AGENTS!, { recursive: true });
+writeFileSync(join(process.env.OODI_TEST_AGENTS!, 'hold-implementer'), '');
+const api = async <T>(path: string, body?: object): Promise<T> => {
+  const response = await fetch(url + '/api' + path, {
+    headers: { Authorization: 'Bearer ' + process.env.OODI_AUTH_TOKEN, 'Content-Type': 'application/json' },
+    method: body ? 'POST' : 'GET',
+    body: JSON.stringify(body),
+  });
+  assert(response.ok, path + ' ' + response.status);
+  return response.json() as Promise<T>;
+};
+const epicTitle = 'Design system';
+const taskTitle = 'Keep the last message in view when the phone turns';
+
+const button = (root: Page | Locator, name: string) => root.getByRole('button', { name, exact: true });
+const place = (page: Page) => page.locator('[data-place]:visible');
+const back = (page: Page) => page.getByRole('button', { name: /^Back to / });
+const chat = (page: Page) => page.locator('[data-chat-pane]:visible');
+const input = (page: Page) => chat(page).getByRole('combobox');
+const checkTargets = async (root: Locator) => {
+  assert.deepEqual(await touchMisses(root.locator('button, textarea'), { wide: true }), []);
+};
+async function keyboard(page: Page, size: typeof portrait, open: boolean) {
+  const height = size.height - (size.width > size.height ? 200 : 280);
+  if (page.context().browser()!.browserType().name() === 'webkit') {
+    await page.evaluate(
+      (height) => {
+        const viewport = visualViewport!;
+        if (height) Object.defineProperty(viewport, 'height', { value: height, configurable: true });
+        else delete (viewport as { height?: number }).height;
+        viewport.dispatchEvent(new Event('resize'));
+      },
+      open ? height : 0,
+    );
+  } else await page.setViewportSize(open ? { ...size, height } : size);
+  await (open ? button(chat(page), 'Send') : back(page)).waitFor();
+  await settled(page);
+}
+const screenshot = async (page: Page, what: string) => {
+  if (!shots) return;
+  await settled(page);
+  const engine = page.context().browser()!.browserType().name();
+  await page.screenshot({ path: join(shots, what + '-' + engine + '.png') });
+};
+
+try {
+  const epic = await api<{ id: number }>('/epics', { title: epicTitle, repo, planner: true, agent: 'claude' });
+  const task = await api<{ id: number }>('/tasks', {
+    title: taskTitle,
+    epic: epic.id,
+    body: 'Check both orientations.',
+    repo,
+    implementer: { cli: 'claude' },
+  });
+  const session = await api<{ pane_id: string }>('/sessions', { name: 'workshop' });
+  const taskPane = await poll(async () => (await api<TaskView>('/tasks/' + task.id)).implementer_pane, {
+    timeout: 60000,
+    message: 'task chat',
+  });
+  const planner = await poll(
+    async () =>
+      (await api<Workspace[]>('/workspaces')).find((w) => w.owner && 'epic' in w.owner && w.owner.epic === epic.id)
+        ?.agent?.pane_id,
+    { timeout: 60000, message: 'planner chat' },
+  );
+  for (const engine of engines) {
+    const name = engine.name();
+    const { pane_id: codex } = await api<{ pane_id: string }>('/chats', {
+      pane_id: session.pane_id,
+      window: true,
+      agent: 'codex',
+    });
+    const browser = await launchBrowser(engine);
+    try {
+      const page = await browser.newPage({ viewport: portrait, hasTouch: true, isMobile: true });
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      page.setDefaultTimeout(10000);
+      await signIn(page, url + '/');
+      const visit = async (id: string) => {
+        const path = await waitForAsync(
+          page,
+          async (id) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            const { allSessions, tasksLoaded, workspacesLoaded, epicsLoaded } = useStore.getState();
+            if (!tasksLoaded || !workspacesLoaded || !epicsLoaded) return;
+            for (const session of allSessions as SessionSnapshot[])
+              for (const window of session.windows)
+                if (window.panes.some((p) => p.id === id && p.chat))
+                  return '/s/' + encodeURIComponent(session.name) + '/w/' + encodeURIComponent(window.name);
+          },
+          id,
+        );
+        if (id !== codex) {
+          await page.goto(url + (id === taskPane ? '/tasks/' + task.id : '/epics/' + epic.id));
+          await place(page)
+            .getByText(id === taskPane ? taskTitle : epicTitle, { exact: true })
+            .waitFor();
+        }
+        await page.evaluate(async (id) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().navigateToPane(id);
+        }, id);
+        await page.waitForURL(url + path);
+        await page.locator(`[data-chat-pane="${id}"]:visible`).waitFor();
+        await poll(() => input(page).isEditable(), { message: 'chat ready' });
+        await settled(page);
+      };
+      const say = async (text: string) => {
+        await input(page).fill(text);
+        await input(page).press('Enter');
+      };
+      await step(name + ' task and planner, terminal and Back', async () => {
+        for (const [id, title, above] of [
+          [taskPane, taskTitle, 'T' + task.id],
+          [planner, epicTitle, 'E' + epic.id],
+        ] as const) {
+          await visit(id!);
+          const header = place(page);
+          await header.getByText(title, { exact: true }).waitFor();
+          assert((await header.innerText()).includes(above));
+          assert((await header.innerText()).includes('Chat with claude'));
+          assert(await header.locator('[data-place-state]').innerText());
+          assert.equal(await back(page).getAttribute('aria-label'), 'Back to ' + above);
+          assert(!(await hasFocus(input(page))));
+          await input(page).fill('Keep this draft');
+          await input(page).blur();
+          await checkTargets(header);
+          await screenshot(page, id === taskPane ? 'task' : 'planner');
+          assert.equal(await button(page, 'Terminal').count(), 1);
+          await button(header, 'Terminal').tap();
+          await page.waitForURL(/\?terminal$/);
+          await button(page, 'Type').waitFor();
+          await page.locator(`[data-pane-id="${id}"] [data-pane-terminal]:not([inert])`).first().waitFor();
+          await button(page, 'Back to Chat').tap();
+          await chat(page).waitFor();
+          assert.equal(await input(page).inputValue(), 'Keep this draft');
+          await back(page).tap();
+          await page.waitForURL(url + (id === taskPane ? '/tasks/' : '/epics/') + above.slice(1));
+        }
+      });
+      await visit(codex);
+      await step(name + ' session, chat settings and Back', async () => {
+        assert.match(await place(page).innerText(), /Session workshop, window/);
+        await say('What is in the folder?');
+        await chat(page).getByText('You said: What is in the folder?').waitFor();
+        await screenshot(page, 'session');
+        await button(place(page), 'Chat settings').tap();
+        const dialog = page.getByRole('dialog', { name: 'Chat settings' });
+        await button(dialog, 'Auto').waitFor();
+        await checkTargets(dialog);
+        await checkContrast(dialog, 'chat settings');
+        await screenshot(page, 'settings');
+        await button(dialog, 'Auto').tap();
+        await page.getByRole('menuitemradio', { name: 'Auto', exact: true, checked: true }).tap();
+        await page.getByRole('menuitemradio', { name: 'Auto', exact: true }).waitFor({ state: 'hidden' });
+        await page.goBack();
+        await dialog.waitFor({ state: 'hidden' });
+        await chat(page).waitFor();
+      });
+      const panel = chat(page).locator('[data-chat-requests]');
+      await step(name + ' permissions stay on the card and Back closes inspection', async () => {
+        await say('ask permission');
+        await button(panel, 'Allow once').waitFor();
+        assert.equal(await input(page).getAttribute('aria-placeholder'), 'Message codex');
+        await button(panel, 'Inspect request').tap();
+        const inspect = page.getByRole('dialog', { name: 'Permission' });
+        await inspect.waitFor();
+        await settled(page);
+        await checkTargets(inspect);
+        await page.goBack();
+        await inspect.waitFor({ state: 'hidden' });
+        await button(panel, 'Allow once').tap();
+        await panel.waitFor({ state: 'hidden' });
+        await chat(page).getByText('There is hello.txt').waitFor();
+      });
+      await say('Ask a question');
+      await button(panel, 'Red').waitFor();
+      // Start each viewport without a focused field, as on a fresh visit.
+      await input(page).blur();
+      for (const scheme of schemes) {
+        await setColorScheme(page, scheme);
+        for (const size of sizes)
+          await step(name + ' ' + size.width + ' ' + scheme, async () => {
+            await page.setViewportSize(size);
+            await settled(page);
+            // A short keyboard viewport folds the card. Check its open layout at each size.
+            const expand = button(panel, 'Expand request');
+            if (await expand.isVisible()) await expand.tap();
+            await button(panel, 'Red').waitFor();
+            const box = input(page);
+            const row = chat(page).locator('[data-chat-composer-row]');
+            assert.equal(await box.getAttribute('aria-placeholder'), 'Answer codex');
+            assert.equal(await row.getByRole('button').count(), 1);
+            assert.equal(await panel.getByRole('textbox').count(), 0);
+            assert((await place(page).innerText()).includes('Chat with codex'));
+            assert((await place(page).innerText()).includes('Needs you'));
+            await checkTargets(place(page));
+            await checkTargets(row);
+            await checkTargets(panel);
+            await checkContrast(place(page), 'place');
+            await checkContrast(row, 'composer');
+            await checkContrast(panel, 'question');
+            await screenshot(page, 'question-' + size.width + '-' + scheme);
+            await box.tap();
+            assert(await hasFocus(box));
+            await keyboard(page, size, true);
+            assert.equal(await back(page).count(), 0);
+            assert.equal(await row.getByRole('button').count(), 1);
+            assert(await button(row, 'Send').isDisabled());
+            await box.fill('Amber');
+            await checkTargets(row);
+            await checkTargets(place(page));
+            assert(await hasFocus(box));
+            await screenshot(page, 'typing-' + size.width + '-' + scheme);
+            await box.fill('');
+            await button(place(page), 'Done').tap();
+            await keyboard(page, size, false);
+            assert(!(await hasFocus(box)));
+          });
+      }
+      await step(name + ' sending an answer, then a message, leaves the keyboard open', async () => {
+        await page.setViewportSize(portrait);
+        await settled(page);
+        await input(page).tap();
+        await keyboard(page, portrait, true);
+        const send = button(chat(page), 'Send');
+        await input(page).fill('Amber');
+        await send.tap();
+        await chat(page).getByText('You picked Amber.').waitFor();
+        assert.equal(await input(page).getAttribute('aria-placeholder'), 'Message codex');
+        assert.equal(await input(page).inputValue(), '');
+        assert(await hasFocus(input(page)));
+        await input(page).fill('Write a long reply');
+        await send.tap();
+        await chat(page).getByText('Line 59 of a long reply.').waitFor();
+        const scroller = chat(page).locator('[data-chat-scroller]');
+        await poll(async () => (await scroller.evaluate(scrollDetails)).gap < 1, { message: 'following a long reply' });
+        await button(place(page), 'Done').tap();
+        await keyboard(page, portrait, false);
+        await scroller.evaluate((el) => {
+          el.scrollTop -= 500;
+        });
+        await poll(async () => !(await scroller.evaluate(scrollDetails)).follow);
+        const jump = button(chat(page), 'Scroll to bottom');
+        await jump.waitFor();
+        assert.deepEqual(await touchMisses(jump, { wide: true }), []);
+        const { top } = await scroller.evaluate(scrollDetails);
+        await say('More text');
+        await chat(page).getByText('You said: More text').waitFor({ state: 'attached' });
+        await button(chat(page), 'New messages').waitFor();
+        assert.equal((await scroller.evaluate(scrollDetails)).top, top);
+        await button(chat(page), 'New messages').tap();
+        await poll(async () => (await scroller.evaluate(scrollDetails)).gap < 1);
+      });
+      await step(name + ' requests keep their own drafts', async () => {
+        await input(page).fill('Still writing');
+        await page.evaluate(async (id) => {
+          const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+          chatConnection(id).send({
+            type: 'prompt',
+            text: 'async question pair then finish',
+            images: [],
+            delivery: 'steer',
+          });
+        }, codex);
+        await panel.getByText('1 of 2').waitFor();
+        await input(page).fill('Green');
+        await button(panel, 'Next request').tap();
+        await input(page).fill('It reads well');
+        await button(panel, 'Previous request').tap();
+        assert.equal(await input(page).inputValue(), 'Green');
+        await button(panel, 'Next request').tap();
+        assert.equal(await input(page).inputValue(), 'It reads well');
+        await chat(page).getByText('Reply when ready.').waitFor();
+        await input(page).press('Enter');
+        await button(panel, 'Next request').waitFor({ state: 'hidden' });
+        assert.equal(await input(page).inputValue(), 'Green');
+        await button(panel, 'Skip').tap();
+        await panel.waitFor({ state: 'hidden' });
+        assert.equal(await input(page).inputValue(), 'Still writing');
+      });
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  }
+} finally {
+  rmSync(temp, { recursive: true, force: true });
+}

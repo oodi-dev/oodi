@@ -275,6 +275,14 @@ draws it around a window (`App.tsx`), a page (`PagesView`), and the phone's own
   height settles, the meter goes by the last height without a field or, if the
   focus stays, by the old width, and ignores the square a turning phone is for a moment.
 
+**Chat in a window.** The place names the agent and opens the window list.
+**Terminal** opens the same pane with `?terminal`. The return link is **Back
+to Chat** when chat is the previous place, otherwise **Chat** in the place.
+The settings button gives way to **Done** above the keyboard. The bottom
+bar lives in the [chat dock](chat.md#the-message-box), also in landscape.
+This lets the transcript use all the space above it and keeps one textarea
+mounted as the keyboard opens and closes.
+
 **Back.** The button, a swipe and Android's Back are the same step in the browser's
 history. `lib/trail.ts` keeps the paths of this tab's entries, as browsers don't
 tell, so Back can name the one before. A page opened from a link or in a new tab
@@ -534,6 +542,9 @@ Keep the step heading on errors. Retry fixed comparisons only on a lost
 connection or timeout (`FileConnectionError`).
 
 ## Chat headers
+
+Phone windows use a **Chat settings** dialog for the controls below, usage,
+Stop and rendering LaTeX. It subscribes to the pane's chat while open.
 
 `ChatSurface.tsx` uses the chat pane as a CSS container. A split can leave
 less room for a chat at 768px than at 767px, where only the active pane

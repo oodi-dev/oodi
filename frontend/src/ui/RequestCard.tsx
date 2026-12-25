@@ -1,5 +1,5 @@
 import { cva } from 'class-variance-authority';
-import { useState } from 'react';
+import { useImperativeHandle, useState, type Ref } from 'react';
 import type { Answer, PermissionOption, Question } from '../generated/protocol';
 import { BaseButton, Button } from './Button';
 import { cardFrame } from './Card';
@@ -16,6 +16,8 @@ interface RequestCardProps {
   /** Only agents that accept a reason for denial. */
   canExplainDenial?: boolean;
   onAnswer: (answer: Answer) => void;
+  /** A composer supplies the write-in for a single question or the last unanswered field. */
+  writeIn?: Ref<(text: string) => Answer | null>;
 }
 
 export function requestDetails(row: Permission | Questions) {
@@ -110,24 +112,31 @@ function PermissionForm({
   );
 }
 
-function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & { request: Questions }) {
+function QuestionForm({ request: row, disabled, onAnswer, writeIn }: RequestCardProps & { request: Questions }) {
   // IDs can be arbitrary form field names, including Object properties.
   const [picked, setPicked] = useState(() => new Map<string, string[]>());
   const [custom, setCustom] = useState(() => new Map<string, string>());
   const single = row.questions.length === 1 ? row.questions[0] : null;
   const answered = (id: string) => !!custom.get(id)?.trim() || !!picked.get(id)?.length;
-  const submit = (choice?: string) => {
+  const fields = (fill?: { id: string; text: string }): Answer => {
     const answers = Object.fromEntries(
       row.questions.map(({ id, multi_select }) => [
         id,
-        choice ?? (custom.get(id)?.trim() || (multi_select ? '' : (picked.get(id)?.[0] ?? ''))),
+        id === fill?.id ? fill.text : custom.get(id)?.trim() || (multi_select ? '' : (picked.get(id)?.[0] ?? '')),
       ]),
     );
     const selections = Object.fromEntries(
       row.questions.filter((q) => q.multi_select).map(({ id }) => [id, picked.get(id) ?? []]),
     );
-    onAnswer({ option_id: null, text: null, answers, selections });
+    return { option_id: null, text: null, answers, selections };
   };
+  useImperativeHandle(writeIn, () => (text) => {
+    const missing = row.questions.filter((q) => !answered(q.id));
+    const target = single ?? (missing.length === 1 ? missing[0] : null);
+    return target && !disabled ? fields({ id: target.id, text }) : null;
+  });
+  const submit = () => onAnswer(fields());
+  const inline = !!single && !!writeIn;
   const actions = (
     <div className="flex flex-wrap gap-1 shrink-0 on-selected">
       {(!single || single.multi_select || !!custom.get(single.id)) && (
@@ -177,7 +186,7 @@ function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & {
             <div
               className="contents"
               data-short-choices={
-                single && question.options.length > 0 && question.options.length <= 2 ? '' : undefined
+                !inline && single && question.options.length > 0 && question.options.length <= 2 ? '' : undefined
               }
             >
               <div className="flex min-h-6 flex-wrap items-center gap-1 overflow-y-auto pointer-fine:overscroll-contain on-selected empty:hidden pointer-coarse:min-h-11">
@@ -194,7 +203,7 @@ function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & {
                     disabled={disabled}
                     onClick={() => {
                       if (single && !question.multi_select) {
-                        submit(option.label);
+                        onAnswer(fields({ id: question.id, text: option.label }));
                       } else {
                         const prior = picked.get(question.id) ?? [];
                         const next =
@@ -209,30 +218,38 @@ function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & {
                     {option.label}
                   </BaseButton>
                 ))}
+                {inline && actions}
               </div>
-              <div className="flex flex-wrap items-center gap-1 shrink-0">
-                <div className="min-w-0 flex-auto basis-20">
-                  <TextInput
-                    label={question.options.length ? 'Other answer' : 'Your answer'}
-                    hideLabel
-                    placeholder={question.options.length ? 'Other…' : 'Your answer…'}
-                    size="sm"
-                    disabled={disabled}
-                    value={custom.get(question.id) ?? ''}
-                    onChange={(value) => {
-                      setCustom(new Map(custom).set(question.id, value));
-                      if (!question.multi_select && value) setPicked(new Map(picked).set(question.id, []));
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' && !isComposing(event.nativeEvent) && single && answered(question.id)) {
-                        event.preventDefault();
-                        submit();
-                      }
-                    }}
-                  />
+              {!inline && (
+                <div className="flex flex-wrap items-center gap-1 shrink-0">
+                  <div className="min-w-0 flex-auto basis-20">
+                    <TextInput
+                      label={question.options.length ? 'Other answer' : 'Your answer'}
+                      hideLabel
+                      placeholder={question.options.length ? 'Other…' : 'Your answer…'}
+                      size="sm"
+                      disabled={disabled}
+                      value={custom.get(question.id) ?? ''}
+                      onChange={(value) => {
+                        setCustom(new Map(custom).set(question.id, value));
+                        if (!question.multi_select && value) setPicked(new Map(picked).set(question.id, []));
+                      }}
+                      onKeyDown={(event) => {
+                        if (
+                          event.key === 'Enter' &&
+                          !isComposing(event.nativeEvent) &&
+                          single &&
+                          answered(question.id)
+                        ) {
+                          event.preventDefault();
+                          submit();
+                        }
+                      }}
+                    />
+                  </div>
+                  {single && actions}
                 </div>
-                {single && actions}
-              </div>
+              )}
             </div>
           </div>
         ))}

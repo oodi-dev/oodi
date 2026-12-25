@@ -187,7 +187,7 @@ try {
           ['/tasks', 'tasks'],
           [`/epics/${epic}`, 'epic'],
           [`/tasks/${running}`, 'task'],
-          [taskWindow, 'terminal'],
+          [`${taskWindow}?terminal`, 'terminal'],
           [plainWindow, 'session'],
         ] as const) {
           await page.evaluate(async (route) => {
