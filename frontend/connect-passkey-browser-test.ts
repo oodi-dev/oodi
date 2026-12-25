@@ -4,13 +4,14 @@
 // stands in for the tunnel).
 // browser-test-stack: built-ui
 import { checkPasskeyReadiness } from './passkey-readiness-checks';
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { CDPSession, Page } from 'playwright';
+import { startGroup, stopGroup } from './browser-stack-process';
 import { launchBrowser, openSettingsSection, poll, testBinary } from './browser-test-utils';
 
 const binary = testBinary();
@@ -80,7 +81,7 @@ const service = Bun.serve({
 let backend: ChildProcess | undefined;
 const browser = await launchBrowser();
 try {
-  backend = spawn(
+  backend = startGroup(
     binary,
     ['--no-browser', '--host', '127.0.0.1', '--port', String(port), '--connect-listen', `127.0.0.1:${relayedPort}`, '--shell', '/bin/sh'],
     {
@@ -91,7 +92,9 @@ try {
         OODI_CONNECT_SERVICE: `http://127.0.0.1:${service.port}`,
         OODI_CONNECT_ACME: 'none',
       },
-      stdio: ['ignore', 'ignore', 'inherit'],
+      cwd: process.cwd(),
+      stdout: 'ignore',
+      stderr: 'inherit',
     },
   );
   await poll(
@@ -384,7 +387,7 @@ try {
 } finally {
   await browser.close();
   service.stop(true);
-  backend?.kill('SIGTERM');
+  if (backend) await stopGroup(backend);
   if (!process.exitCode) rmSync(dir, { recursive: true, force: true });
   else console.error(`logs and state in ${dir}`);
 }
