@@ -51,6 +51,7 @@ export const EXCEPTIONS: { file: string; text: string; why: string }[] = [
     'min-w-[min(50%,4ch)]',
   ),
   ...allow('components/WindowView.tsx', 'Keep terminal layout while Recent windows covers the stage.', 'opacity-0'),
+  ...allow('hooks/usePaneWidget.ts', 'Hide the terminal widget until measured and positioned.', 'opacity-0'),
   ...allow(
     'components/LatexOverlay.tsx',
     'Keep the formula panel under half the terminal width, with a shadow over cells and compact header glyphs.',
@@ -334,21 +335,38 @@ export function checkSource(source: string, zone: Zone): Problem[] {
   const report = (at: number, text: string, rule: string) =>
     problems.push({ line: source.slice(0, at).split('\n').length, text, rule });
   const read = (node: SyntaxNode) => source.slice(node.from, node.to);
-  const enclosing = (node: SyntaxNode, name: string) => {
-    for (let parent = node.parent; parent; parent = parent.parent) if (parent.name === name) return parent;
-    return null;
-  };
 
   function checkImport(node: SyntaxNode, from: string) {
     if (zone !== 'ui' && /^@base-ui\//.test(from)) report(node.from, from, 'only src/ui/ imports Base UI');
   }
 
-  /** In `style={{ … }}`, or a variable declared as `CSSProperties`. */
-  function isInStyle(node: SyntaxNode): boolean {
-    const attribute = enclosing(node, 'JSXAttribute');
-    if (attribute) return read(attribute.firstChild!) === 'style';
-    const type = enclosing(node, 'VariableDeclaration')?.getChild('TypeAnnotation');
-    return !!type && /\bCSSProperties\b/.test(read(type));
+  /** Recognize props in JSX and in objects passed to a component. */
+  function propName(node: SyntaxNode): string | null {
+    for (let parent = node.parent; parent; parent = parent.parent) {
+      const first = parent.firstChild!;
+      if (parent.name === 'JSXAttribute') return read(first);
+      if (parent.name === 'Property' && first.to <= node.from) {
+        const key = read(first).replace(/^['"]|['"]$/g, '');
+        if (key === 'style' || key === 'className') return key;
+      }
+      if (
+        parent.name === 'AssignmentExpression' &&
+        first.name === 'MemberExpression' &&
+        /\.className$/.test(read(first))
+      )
+        return 'className';
+      if (
+        parent.name === 'BinaryExpression' &&
+        /^(as|satisfies)$/.test(first.nextSibling?.name ?? '') &&
+        /\bCSSProperties\b/.test(read(parent.lastChild!))
+      )
+        return 'style';
+      if (parent.name === 'VariableDeclaration') {
+        const type = parent.getChild('TypeAnnotation');
+        return type && /\bCSSProperties\b/.test(read(type)) ? 'style' : null;
+      }
+    }
+    return null;
   }
 
   /**
@@ -386,10 +404,8 @@ export function checkSource(source: string, zone: Zone): Problem[] {
     }
   }
 
-  function checkText(node: SyntaxNode, from: number, to: number) {
+  function checkText(node: SyntaxNode, name: string | null, from: number, to: number) {
     const text = source.slice(from, to);
-    const attribute = enclosing(node, 'JSXAttribute');
-    const name = attribute?.firstChild ? read(attribute.firstChild) : null;
     if (/^(fill|stroke|stopColor|floodColor)$/.test(name ?? '') && NAMED_COLOR.test(text))
       report(from, text, ARBITRARY);
     // Keep the whole color expression, including spaces and interpolations.
@@ -411,7 +427,7 @@ export function checkSource(source: string, zone: Zone): Problem[] {
   tsParser.parse(source).iterate({
     enter({ node }) {
       if (node.name === 'Number') {
-        if (isInStyle(node)) checkStyle(node);
+        if (propName(node) === 'style') checkStyle(node);
         return;
       }
       if (!/^(String|TemplateString|JSXAttributeValue)$/.test(node.name)) return;
@@ -421,15 +437,16 @@ export function checkSource(source: string, zone: Zone): Problem[] {
         return;
       }
       if (parent.name === 'LiteralType') return;
-      if (isInStyle(node) && checkStyle(node)) return;
+      const name = propName(node);
+      if (name === 'style' && checkStyle(node)) return;
       // The text between `${…}`, whose own strings come later.
       let from = node.from + 1;
       for (let child = node.firstChild; child; child = child.nextSibling) {
         if (child.name !== 'Interpolation') continue;
-        checkText(node, from, child.from);
+        checkText(node, name, from, child.from);
         from = child.to;
       }
-      checkText(node, from, node.to - 1);
+      checkText(node, name, from, node.to - 1);
     },
   });
   return problems;

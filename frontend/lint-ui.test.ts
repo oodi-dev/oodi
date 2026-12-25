@@ -64,6 +64,18 @@ describe('the design system check', () => {
     ]);
   });
 
+  test('checks classes and styles in prop objects and DOM assignments', () => {
+    const props = "const props = { className: on ? 'opacity-0' : '', style: { padding: 3 }, label: 'shadow' };";
+    expect(reported(props + '<div {...props} />', 'app')).toEqual(['opacity-0', 'padding: 3']);
+    expect(reported("<X item={{ 'className': 'bg-body', style: { color: 'red' } }} />", 'app')).toEqual([
+      'bg-body',
+      'color: red',
+    ]);
+    expect(reported("el.className = 'text-primary';", 'app')).toEqual(['text-primary']);
+    expect(reported('const size = { width: 12 } satisfies React.CSSProperties;', 'ui')).toEqual(['width: 12']);
+    expect(reported('const size = { width: 12 } as CSSProperties;', 'ui')).toEqual(['width: 12']);
+  });
+
   test('finds colors in other strings, and literals in styles', () => {
     expect(reported('<path fill="#a1b2c3" stroke="currentColor" />', 'ui')).toEqual(['#a1b2c3']);
     expect(reported("const shade = 'oklch(0.5 0.1 20)';", 'ui')).toEqual(['oklch(0.5 0.1 20)']);
