@@ -35,9 +35,6 @@ import { StateDot, type DotShape } from '../ui/StateDot';
 import { Tab, TabList, TabPanel, Tabs } from '../ui/Tabs';
 import { Text } from '../ui/Text';
 
-let loader: Promise<typeof import('../lib/nativeEditor/paneEditor')> | null = null;
-const loadEditor = () => (loader ??= import('../lib/nativeEditor/paneEditor'));
-
 const basename = (path: string) => path.slice(path.lastIndexOf('/') + 1) || path;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -91,6 +88,7 @@ export function NativeEditor({
   const contentRef = useRef<HTMLDivElement>(null);
   usePaneMotion(rootRef, rect ?? null, contentRef);
   const [editor, setEditor] = useState<PaneEditor | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [, changed] = useReducer((n: number) => n + 1, 0);
   const [closing, setClosing] = useState<string | null>(null);
   const recentWindowsCovered = useStore(recentWindowsCover);
@@ -152,10 +150,16 @@ export function NativeEditor({
   const actionRef = useRef(action);
   actionRef.current = action;
 
+  // Hiding an editor with open files keeps it mounted. Retry a failed import on return.
   useEffect(() => {
+    if (visible) setLoadFailed(false);
+  }, [visible]);
+
+  useEffect(() => {
+    if (loadFailed) return;
     let disposed = false;
     let created: PaneEditor | null = null;
-    void loadEditor().then(({ PaneEditor }) => {
+    const mount = ({ PaneEditor }: typeof import('../lib/nativeEditor/paneEditor')) => {
       if (disposed || !hostRef.current) return;
       created = new PaneEditor(hostRef.current, paneId, appearanceRef.current, {
         changed,
@@ -170,12 +174,15 @@ export function NativeEditor({
         search: (handle, open) => setSearch((shown) => (open ? handle : shown === handle ? null : shown)),
       });
       setEditor(created);
+    };
+    void import('../lib/nativeEditor/paneEditor').then(mount, () => {
+      if (!disposed) setLoadFailed(true);
     });
     return () => {
       disposed = true;
       created?.destroy();
     };
-  }, [paneId]);
+  }, [paneId, loadFailed]);
 
   const filesKey = state.files.join('\n');
   useEffect(() => {
@@ -427,10 +434,20 @@ export function NativeEditor({
           <TabPanel value={active ?? ''} className="relative min-h-0 flex-1">
             {/* CodeMirror's own DOM, apart from React's. */}
             <div ref={hostRef} className="absolute inset-0" />
-            {(!editor || (active && status && !status.ready && !status.error)) && (
-              <div className="btm-sans absolute inset-0 flex items-center justify-center">
-                <LoadingText size="lg">Opening…</LoadingText>
-              </div>
+            {loadFailed ? (
+              <EmptyState
+                compact
+                title="Couldn't load the editor"
+                description="Reload the page if this keeps happening."
+                actions={<Button onClick={() => setLoadFailed(false)}>Try again</Button>}
+                className="btm-sans absolute inset-0 justify-center-safe overflow-auto"
+              />
+            ) : (
+              (!editor || (active && status && !status.ready && !status.error)) && (
+                <div className="btm-sans absolute inset-0 flex items-center justify-center">
+                  <LoadingText size="lg">Opening…</LoadingText>
+                </div>
+              )
             )}
             {work.length > 0 && (
               <div

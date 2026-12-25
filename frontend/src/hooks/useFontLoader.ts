@@ -14,13 +14,15 @@ export function useFontLoader() {
     const boldWeight = Math.min(fontWeight + 200, 900);
     const spec = (w: number) => `${w} 16px "${fontFamily}"`;
 
-    Promise.all([document.fonts.load(spec(fontWeight)), document.fonts.load(spec(boldWeight))]).then((results) => {
-      if (cancelled) return;
-      const loaded = results[0].length > 0 || results[1].length > 0 || isInstalled(fontFamily);
-      if (!loaded) {
-        showToast(`Font "${fontFamily}" not found — using fallback`);
-      }
-    });
+    Promise.allSettled([document.fonts.load(spec(fontWeight)), document.fonts.load(spec(boldWeight))]).then(
+      ([regular, bold]) => {
+        // Navigation can cancel a download. Only warn when neither weight matched a face.
+        if (cancelled || regular.status === 'rejected' || bold.status === 'rejected') return;
+        if (!regular.value.length && !bold.value.length && !isInstalled(fontFamily)) {
+          showToast(`Font "${fontFamily}" not found — using fallback`);
+        }
+      },
+    );
 
     return () => {
       cancelled = true;

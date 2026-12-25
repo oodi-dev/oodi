@@ -162,8 +162,57 @@ for (const { phone: touch, options } of testDevices) {
         });
       };
 
-      await step(on('editor'), async () => {
+      await step(on('retry failed editor and Vim downloads'), async () => {
+        await page.route('**/nativeEditor/paneEditor.ts*', (route) => route.abort(), { times: 1 });
         await openFile(notes);
+        const failure = editor.getByRole('heading', { name: "Couldn't load the editor" });
+        await failure.waitFor();
+        assert.equal(await editor.getByText('Opening…').count(), 0);
+        if (scheme === 'light') {
+          // In a short pane the heading must start in view and the button must scroll into reach.
+          const size = page.viewportSize()!;
+          if (!touch) {
+            await page.setViewportSize({ ...size, height: 150 });
+            await settled(page);
+            assert((await failure.boundingBox())!.y >= (await editor.getByRole('tabpanel').boundingBox())!.y);
+          }
+          await press(editor.getByRole('button', { name: 'Try again' }));
+          if (!touch) await page.setViewportSize(size);
+        } else {
+          // Files keep the editor mounted even while it is hidden.
+          await command(page, { type: 'editor_view', pane_id: pane, op: { kind: 'hide' } });
+          await editor.waitFor({ state: 'hidden' });
+          await command(page, { type: 'editor_view', pane_id: pane, op: { kind: 'show' } });
+        }
+        await text.getByText('A thing to do.').waitFor();
+        const { pane_id: other } = await api(`/api/panes/${pane}/split`, 'POST', { direction: 'down', select: false });
+        await api(`/api/panes/${other}/open-editor`, 'POST', { path: notes, line: 1, editor: 'native' });
+        const second = page.locator(`[data-editor-pane="${other}"]`);
+        await second.getByText('A thing to do.').waitFor();
+        const failureToast = page.locator('[data-btm-toast]').filter({ hasText: "Couldn't load Vim keybindings" });
+        let downloads = 0;
+        await page.route('**/nativeEditor/vim.ts*', (route) => (++downloads === 1 ? route.abort() : route.continue()));
+        const vim = async (vim_mode: boolean) => {
+          await command(page, { type: 'update_config', update: { vim_mode } });
+          await settled(page);
+        };
+        await vim(true);
+        await failureToast.first().waitFor();
+        await settled(page);
+        assert.equal(downloads, 1);
+        assert.equal(await failureToast.count(), 1);
+        await vim(false);
+        await failureToast.waitFor({ state: 'detached' });
+        await vim(true);
+        await editor.getByLabel('Vim mode').getByText('NORMAL').waitFor();
+        await second.getByLabel('Vim mode').getByText('NORMAL').waitFor();
+        await vim(false);
+        await editor.getByLabel('Vim mode').waitFor({ state: 'detached' });
+        await api(`/api/panes/${other}`, 'DELETE');
+        await second.waitFor({ state: 'detached' });
+        assert.deepEqual(errors, []);
+      });
+      await step(on('editor'), async () => {
         await openFile(main);
         await text.getByText('let bad = 1;').waitFor();
         await editor.locator('[data-lsp-state="ready"]').waitFor();

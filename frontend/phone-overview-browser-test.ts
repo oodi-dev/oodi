@@ -257,6 +257,7 @@ try {
         await page.goBack();
         await heading(page).waitFor();
       });
+      const read = (): Promise<number[]> => page.evaluate(() => JSON.parse(localStorage.getItem('oodi-phone-look')!).finished);
       await step(`${name}: a long list keeps unread news below the fold`, async () => {
         await page.clock.install();
         await page.evaluate(() =>
@@ -276,16 +277,29 @@ try {
         await settled(page);
         assert.equal(await list(page, 'Running').getByRole('button').count(), 27);
         await page.clock.fastForward(6000);
-        const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('oodi-phone-look')!).finished);
         assert.deepEqual(await read(), []);
         const news = list(page, /Finished since/);
+        // Let the browser deliver intersections before jumping across a dwell deadline.
+        const visible = () =>
+          news.evaluate(
+            (el) =>
+              new Promise<boolean>((resolve) => {
+                const observer = new IntersectionObserver(([entry]) => {
+                  observer.disconnect();
+                  resolve(entry.isIntersecting);
+                });
+                observer.observe(el);
+              }),
+          );
         await news.evaluate((el) => el.scrollIntoView({ block: 'center' }));
         await settled(page);
+        assert(await visible());
         await page.clock.fastForward(250);
         await root(page)
           .locator('[data-keep-scroll]')
           .evaluate((el) => (el.scrollTop = 0));
         await settled(page);
+        assert(!(await visible()));
         await page.clock.fastForward(1500);
         assert.deepEqual(await read(), [], 'flicking past the rows should leave them unread');
         await news.evaluate((el) => el.scrollIntoView({ block: 'center' }));
@@ -323,10 +337,9 @@ try {
           .evaluate((el) => el.clientHeight);
         assert(height > 2 * available, 'half the row would never fit');
         await page.clock.fastForward(6000);
-        assert.deepEqual(
-          await page.evaluate(() => JSON.parse(localStorage.getItem('oodi-phone-look')!).finished),
-          [49],
-        );
+        // The intersection report can start the row's one-second timer after the jump.
+        await poll(async () => (await read()).includes(49));
+        assert.deepEqual(await read(), [49]);
         await page.setViewportSize(sizes[0]);
       });
       const away = async (ms: number) => {
@@ -365,7 +378,6 @@ try {
         );
         await page.reload();
         await show(page, 'news', id);
-        const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('oodi-phone-look')!).finished);
         assert.deepEqual(await read(), []);
         await list(page, /Finished since/)
           .getByRole('button', { name: /Compare the two/ })
