@@ -264,14 +264,16 @@ draws it around a window (`App.tsx`), a page (`PagesView`), and the phone's own
 - **The bar** has **Back**, named after where it goes, and at most one action.
   Every control in the frame is 44px in both directions.
 - **On its side** (the `sideways` variant) the place and the bar are a column
-  beside the content. It stays a grid either way: changing `display` makes
+  beside the content. The content then ends above the home indicator too. It stays a grid either way: changing `display` makes
   WebKit forget the scroll positions inside. Don't use `orientation`, which beside
   Android's keyboard is landscape in portrait too.
 - **The keyboard** (`ui/keyboard.ts`). `useVisualViewport` feeds `KeyboardMeter`,
   as iOS shrinks only the visual viewport and Android the page too
   (`resizes-content`). While it is open, `Place` keeps the number, title and
   state, and the bar gives way: to `KeyRow` in a terminal, to nothing beside a text
-  field. A turn isn't a keyboard, though it changes the height as well.
+  field. A turn isn't a keyboard, though it changes the height as well. Until the
+  height settles, the meter goes by the last height without a field or, if the
+  focus stays, by the old width, and ignores the square a turning phone is for a moment.
 
 **Back.** The button, a swipe and Android's Back are the same step in the browser's
 history. `lib/trail.ts` keeps the paths of this tab's entries, as browsers don't
@@ -284,7 +286,17 @@ leave the app. Where the trail knows nothing, Back goes up a level.
 Whatever opens a place goes through `openPlace` or `navigateToPane`, with a push.
 Choosing another window in the window's menu replaces the entry instead, so Back
 still leaves the window. A chat and its terminal are two addresses of one window
-(`?terminal`).
+(`?terminal`). An address doesn't name the pane, so the trail keeps it per entry
+(`usePhonePane`), and Back selects it again. `SessionView` leaves the address alone
+until the server has switched to its window.
+
+What covers a place is a step as well. `useLevel(name, close)` gives Settings, Find,
+dialogs, the file browser and the New dialog a history entry with the place's address,
+so Back closes them first. `close` may refuse, or go up a level inside, and then the
+entry comes back. Going Back from elsewhere passes these entries, except Find's, which
+opens with its words again (`useLevels`). Use `usePlaceEntry`, not `useLocation().key`,
+for what belongs to a place, as a level has a key of its own. A new full-screen dialog
+on phones needs `useLevel`. Sheets and popovers close with their place instead.
 
 **What Back restores.** `useKept` keeps a value per history entry, such as how far a
 list is expanded, and `useKeptScroll` the scroll position. It reads that on

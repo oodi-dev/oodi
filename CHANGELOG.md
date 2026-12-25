@@ -78,6 +78,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- **View pane** in a notification closes what covers the pane, such as Settings,
+  as **View task** does
+  ([T464](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A464-phone-frame)).
 - Opening, scrolling or typing in a terminal on a phone keeps the desktop's
   grid. Swipe sideways to read it or choose **Fit to phone** to resize it
   for everyone ([#673](https://github.com/oodi-dev/oodi/pull/673)).

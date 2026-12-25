@@ -158,7 +158,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `ViewerPanel`, `ViewerRow` | A terminal-sized viewer and rows with a keyboard cursor |
 | `ColumnHeader`, `SortButton`, `FoldButton` | Sticky headings and controls in a viewer's tree |
 | `GraphSurface`, `ResizeHandle` | A graph over rows and a draggable divider between panels |
-| `List`, `ListRow` | Rows that open, have controls, or only show something |
+| `List`, `ListRow`, `RowTrigger` | Rows that open, have controls, or only show something. One that opens a menu |
 | `StateDot` | The state of a task, epic, or agent, or a notification's level |
 | `HueIcon` | An icon in a category color, as of a role or a form's section |
 | `StatusIcon` | How one step goes, such as a tool call: pending, running, done, or failed |

@@ -924,9 +924,12 @@ export async function checkContrast(root: Locator, context: string) {
   }
 }
 
-/** What takes a press at the edges of the 44px around each control's middle, unless it is the control. */
-export const touchMisses = (controls: Locator) =>
-  controls.evaluateAll((all) =>
+/**
+ * What takes a press at the edges of the 44px around each control's middle, unless it is the control.
+ * `wide` also asks for 44px across, such as on phones.
+ */
+export const touchMisses = (controls: Locator, { wide = false } = {}) =>
+  controls.evaluateAll((all, wide) =>
     all.flatMap((el) => {
       if (!el.checkVisibility()) return [];
       el.scrollIntoView({ block: 'center' });
@@ -934,7 +937,9 @@ export const touchMisses = (controls: Locator) =>
       const middle = (top + bottom) / 2;
       // A field's box and a checkbox's labels count too.
       const area = el.matches('input:not([type="checkbox"]), textarea') ? el.parentElement! : el;
-      return [left + 2, (left + right) / 2, right - 2].flatMap((x) =>
+      const center = (left + right) / 2;
+      const reach = wide ? Math.max(21, (right - left) / 2 - 2) : (right - left) / 2 - 2;
+      return [center - reach, center, center + reach].flatMap((x) =>
         [middle - 21, middle + 21].flatMap((y) => {
           const hit = document.elementFromPoint(x, y);
           if (hit && (area.contains(hit) || hit.closest('label')?.control === el)) return [];
@@ -942,6 +947,7 @@ export const touchMisses = (controls: Locator) =>
         }),
       );
     }),
+    wide,
   );
 
 /** Whether anything takes a key that ends a conversion in an input method. Safari says that only by its code. */

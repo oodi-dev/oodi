@@ -348,8 +348,14 @@ for (const { name: device, phone, options } of testDevices) {
         await setError(null);
         await closed();
       });
-      // Phones have no buttons for these.
-      if (!phone) await step(on('Multipass and Tailnet'), async () => {
+      await step(on('Multipass and Tailnet'), async () => {
+        const go = (route: string) =>
+          page.evaluate(async (route) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            useStore.getState().navigateFn(route);
+          }, route);
+        const { pathname } = new URL(page.url());
+        if (phone) await go('/more');
         await page.evaluate(async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);
           useStore.setState({
@@ -386,6 +392,7 @@ for (const { name: device, phone, options } of testDevices) {
         await page.keyboard.press('Escape');
         await tailnet.waitFor({ state: 'hidden' });
         await setState(page, { sandboxHealth: null, tailscale: null });
+        if (phone) await go(pathname);
       });
       await step(on('cards'), async () => {
         await page.evaluate(() => window.dialogs.show('cards'));
