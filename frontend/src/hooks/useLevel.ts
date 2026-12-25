@@ -23,6 +23,8 @@ export const levelNow = () => entryNow()?.usr?.level;
 
 /** By name, those that show. */
 const shown = new Set<string>();
+/** A level's entry is being left, which takes the browser a moment. */
+let leaving = false;
 
 /** While `active`, it is a level over the place. `close` may refuse, or go up a level inside it. */
 export function useLevel(name: string, close: () => void, active = true) {
@@ -33,6 +35,7 @@ export function useLevel(name: string, close: () => void, active = true) {
   latest.current = { navigate, close };
 
   const enter = useCallback(() => {
+    if (leaving) return;
     const at = levelNow();
     if (at?.name === name) return;
     const entry = entryNow();
@@ -52,7 +55,9 @@ export function useLevel(name: string, close: () => void, active = true) {
       shown.delete(name);
       // What closed it may go elsewhere right after.
       window.setTimeout(() => {
-        if (!shown.has(name) && levelNow()?.name === name) latest.current.navigate(-1);
+        if (shown.has(name) || levelNow()?.name !== name) return;
+        leaving = true;
+        latest.current.navigate(-1);
       });
     };
   }, [name, active, enter]);
@@ -61,13 +66,16 @@ export function useLevel(name: string, close: () => void, active = true) {
   useEffect(() => {
     if (seen.current === key) return;
     seen.current = key;
-    if (!shown.has(name) || levelNow()?.name === name) return;
+    if (!active || !shown.has(name)) return;
+    // Opened again meanwhile. `useLevels` ends the leaving after this.
+    if (leaving) return void window.setTimeout(() => shown.has(name) && enter());
+    if (levelNow()?.name === name) return;
     // The place under it got another address, such as a renamed window's.
     if (type === 'REPLACE') return enter();
     latest.current.close();
     // It may stay, such as Settings with changes to keep.
     window.setTimeout(() => shown.has(name) && enter());
-  }, [key, type, name, enter]);
+  }, [key, type, name, active, enter]);
 }
 
 /** Opens the level of an entry come back to, by `reopen`. Others only showed once, so Back passes them. */
@@ -77,12 +85,16 @@ export function useLevels(reopen: Record<string, () => void>) {
   const latest = useRef({ navigate, reopen });
   latest.current = { navigate, reopen };
   useEffect(() => {
+    leaving = false;
     const timer = window.setTimeout(() => {
       const at = levelNow();
       if (!at || shown.has(at.name)) return;
       const { navigate, reopen } = latest.current;
       if (reopen[at.name]) reopen[at.name]();
-      else navigate(-1);
+      else {
+        leaving = true;
+        navigate(-1);
+      }
     });
     return () => window.clearTimeout(timer);
   }, [key]);

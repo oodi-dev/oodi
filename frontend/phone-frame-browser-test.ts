@@ -384,6 +384,25 @@ try {
       await settings.getByRole('button', { name: 'Close', exact: true }).tap();
       await more();
 
+      // Opened again before the browser has gone back.
+      await page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setSettingsOpen(true);
+      });
+      await settings.waitFor();
+      await settled(page);
+      for (const open of [false, true]) {
+        await page.evaluate(async (open) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().setSettingsOpen(open);
+          await new Promise((resolve) => setTimeout(resolve));
+        }, open);
+      }
+      await settled(page);
+      assert(await settings.isVisible());
+      await page.goBack();
+      await more();
+
       // A notification's button leaves it, and asks for its changes.
       const notify = () =>
         page.evaluate(async (paneId) => {
