@@ -67,8 +67,8 @@ function LowestHeight() {
 const TEXT = 'textarea, input:not([type=checkbox], [type=radio], [type=file]), [contenteditable=true]';
 
 /**
- * Done on an on-screen keyboard leaves the focus nowhere. The dock takes it until it moves on, so that Tab goes back
- * to the text.
+ * Done on an on-screen keyboard leaves the focus nowhere. The dock takes it until it moves on, so Tab starts with
+ * the first control.
  */
 function keepFocus({ currentTarget: dock, target, relatedTarget }: FocusEvent<HTMLElement>) {
   // Still active, only the window lost the focus.

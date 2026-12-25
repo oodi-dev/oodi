@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- On phones, chat fills the page. Tap **Terminal** at the top to see the same
+  agent's terminal and **Back to Chat** to return. Type an answer to a question
+  in the message box. Your unfinished message comes back afterward
+  ([#676](https://github.com/oodi-dev/oodi/pull/676)).
 - The phone overview shows what needs you, what is running, and which tasks
   were merged or accepted since your last look on this device. Each epic has
   a progress bar. When nothing is running, you can start drafts here

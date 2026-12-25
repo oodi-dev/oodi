@@ -1,8 +1,8 @@
 // One `/ws/chat/{pane}` socket per chat pane shown in this tab: a snapshot,
 // then live events. Reconnects resume from the last event seen.
-import type { ChatServerMessage, HostCommand } from '../../generated/protocol';
+import type { Answer, ChatServerMessage, HostCommand } from '../../generated/protocol';
 import { onWake, PING, watchSocket } from '../liveness';
-import { apply, applySnapshot, fromSnapshot, prompted, settle, type ChatView } from './model';
+import { apply, applySnapshot, fromSnapshot, prompted, settle, type ChatView, type RequestRow } from './model';
 
 const RECONNECT_MS = 1000;
 
@@ -37,6 +37,8 @@ export class ChatConnection {
   /** Requests' own error handlers, by request id. */
   private failures = new Map<string, (message: string) => void>();
   private requests = 0;
+  // The row identifies an occurrence, even when an agent reuses a request id.
+  private answering = new WeakSet<RequestRow>();
 
   constructor(private paneId: string) {}
 
@@ -65,6 +67,19 @@ export class ChatConnection {
       prompted(view);
       this.emit({ view });
     }
+    return true;
+  }
+
+  isAnswering(row: RequestRow) {
+    return this.answering.has(row);
+  }
+
+  /** A phone can start a message before the host acknowledges the answer. */
+  answer(row: RequestRow, fields: Answer): boolean {
+    if (this.isAnswering(row) || !this.state.view?.pending.includes(row)) return false;
+    if (!this.send({ type: 'answer', request_id: row.requestId, ...fields })) return false;
+    this.answering.add(row);
+    this.emit({});
     return true;
   }
 
@@ -102,6 +117,7 @@ export class ChatConnection {
       this.stopWatch = null;
       this.ws = null;
       this.failures.clear();
+      this.answering = new WeakSet();
       this.emit({ connected: false });
       if (!this.closed) this.timer = setTimeout(() => this.connect(), RECONNECT_MS);
     };
@@ -139,6 +155,7 @@ export class ChatConnection {
           view.live = message.live;
           // The host that made it ended.
           if (!message.live) {
+            this.answering = new WeakSet();
             view.suggestion = null;
             // A prompt it hadn't echoed is lost.
             view.prompted = false;
@@ -167,6 +184,11 @@ export class ChatConnection {
           return;
         }
         this.onError?.(message.message);
+        // Answer errors carry no request id. Restore any still-pending drafts.
+        if (view?.pending.some((row) => this.isAnswering(row))) {
+          this.answering = new WeakSet();
+          this.emit({});
+        }
         // A refused prompt never echoes.
         if (view?.prompted) {
           view.prompted = false;

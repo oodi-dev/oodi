@@ -1,7 +1,9 @@
 import { ChevronDown } from 'lucide-react';
 import type { ComponentProps } from 'react';
+import { PHONE_QUERY } from '../lib/touch';
 import { BaseButton } from './Button';
 import { cn } from './cn';
+import { useMediaQuery } from './useMediaQuery';
 
 export interface JumpToLatestProps extends Omit<ComponentProps<'div'>, 'children' | 'onClick'> {
   /** Whether the newest messages are out of view. */
@@ -16,6 +18,7 @@ export interface JumpToLatestProps extends Omit<ComponentProps<'div'>, 'children
  * at once, also with what it is in.
  */
 export function JumpToLatest({ visible, unread = false, onClick, className, ...props }: JumpToLatestProps) {
+  const phone = useMediaQuery(PHONE_QUERY);
   return (
     <div
       {...props}
@@ -33,7 +36,7 @@ export function JumpToLatest({ visible, unread = false, onClick, className, ...p
         square={!unread}
         tooltip={false}
         aria-label={unread ? 'New messages' : 'Scroll to bottom'}
-        className="rounded-full"
+        className={cn('rounded-full', phone && 'min-w-11')}
         onClick={onClick}
       >
         <ChevronDown aria-hidden />

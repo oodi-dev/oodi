@@ -102,10 +102,10 @@ async function checkAlerts(type: BrowserType, { name, phone, options }: (typeof 
     await surface(codex).waitFor({ timeout: 20_000 });
 
     await check('a hook for a call Codex reviews itself does not alert, in Auto', async () => {
-      const settings = surface(codex).getByRole('button', { name: 'Chat settings', expanded: false });
-      if (phone) await settings.click();
-      await surface(codex).getByRole('button', { name: 'Auto', exact: true }).waitFor();
-      if (phone) await surface(codex).getByRole('button', { name: 'Chat settings', expanded: true }).click();
+      if (phone) await page.getByRole('button', { name: 'Chat settings' }).tap();
+      const controls = phone ? page.getByRole('dialog', { name: 'Chat settings' }) : surface(codex);
+      await controls.getByRole('button', { name: 'Auto', exact: true }).waitFor();
+      if (phone) await controls.getByRole('button', { name: 'Close', exact: true }).tap();
       await prompt(codex, 'hello codex');
       await surface(codex).getByText('You said: hello codex').waitFor({ timeout: 20_000 });
       await hook(codex);
