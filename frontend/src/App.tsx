@@ -145,16 +145,20 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   const phoneOnly = location.pathname === '/' || location.pathname === MORE_PATH;
   // Elsewhere / has no view of its own: open `start-view`, by default this tab's last session, else the most recently used one.
   const startView = config?.start_view ?? 'window';
+  const hasSessions = allSessions.length > 0;
   useEffect(() => {
-    if (phone || !phoneOnly || allSessions.length === 0) return;
-    const open = () => navigate(startView === 'page' ? lastPagePath() : lastWindowPath(allSessions), { replace: true });
+    if (phone || !phoneOnly || !hasSessions) return;
+    const open = () => {
+      const { allSessions } = useStore.getState();
+      navigate(startView === 'page' ? lastPagePath() : lastWindowPath(allSessions), { replace: true });
+    };
     if (!wasPhone.current) {
       open();
       return;
     }
     const timer = window.setTimeout(open, 1000);
     return () => window.clearTimeout(timer);
-  }, [allSessions, phoneOnly, navigate, startView, phone]);
+  }, [hasSessions, phoneOnly, navigate, startView, phone]);
 
   // Unknown page paths open the page shown last.
   const shownPage = parsePagePath(location.pathname);

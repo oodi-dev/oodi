@@ -43,6 +43,8 @@ export function SessionView({ send }: Props) {
     }
   }, [session, decodedSessionName, allSessions, navigate]);
 
+  // While reconnecting, such as on a phone just unlocked, nothing can be sent.
+  const connected = useStore((s) => s.controlConnectionState === 'connected');
   // The window the address asked for, and the one shown until the server has switched.
   const wanted = useRef<{ id: string; from: string } | null>(null);
   const show = useCallback(
@@ -50,10 +52,16 @@ export function SessionView({ send }: Props) {
       const index = session?.windows.findIndex((win) => win.name === name) ?? -1;
       if (!session || index < 0 || index === session.active_window) return;
       wanted.current = { id: session.windows[index].id, from: session.windows[session.active_window]?.id };
-      send({ type: 'switch_window', session_id: session.id, index });
+      if (connected) send({ type: 'switch_window', session_id: session.id, index });
     },
-    [session, send],
+    [session, send, connected],
   );
+  useEffect(() => {
+    const name = connected && session?.windows.find((win) => win.id === wanted.current?.id)?.name;
+    if (name) show(name);
+    // Once it is connected, not on each change until the server has switched.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connected]);
 
   // On first mount with a windowName param, switch to that window if it isn't active.
   const initialWindowSwitchDone = useRef(false);
