@@ -369,6 +369,12 @@ try {
         await page.mouse.up();
         await page.waitForURL(`${url}/tasks/20`);
         await poll(async () => (await bar.boundingBox())!.height > before.height, { message: 'the bar never grew after it' });
+
+        // The right button clicks nothing, so its press holds nothing.
+        await page.mouse.down({ button: 'right' });
+        await page.locator('[data-page-filter] input').focus();
+        await poll(async () => !(await bar.innerText()).includes('new task'), { message: 'a right press held the keys' });
+        await page.mouse.up({ button: 'right' });
         // Back on a phone, the task would stay the place.
         await show(page, '/usage');
       }));
