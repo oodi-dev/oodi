@@ -1,10 +1,10 @@
 import type { ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { baseEnv, claimed, claimPort, makeXdg } from './browser-stack-env';
-import { removeOnExit, startGroup, stopGroup } from './browser-stack-process';
+import { startGroup, stopGroup } from './browser-stack-process';
 import { poll } from './browser-test-utils';
 
 export interface ReleaseStack {
@@ -23,7 +23,7 @@ export async function withReleaseStack<T>(
   const binary = path.resolve(import.meta.dir, '..', process.env.CARGO_TARGET_DIR ?? 'target', 'release', 'oodi');
   if (!existsSync(binary)) throw new Error('Missing release binary. Run just build first.');
   const ports: number[] = [];
-  let removeDir: (() => Promise<void>) | undefined;
+  let dir: string | undefined;
   let server: ChildProcess | undefined;
   // Let Playwright close Chromium, but bound the wait for a stuck callback.
   let interrupted: number | undefined;
@@ -41,8 +41,7 @@ export async function withReleaseStack<T>(
   try {
     const port = await claimPort(ports);
     if (interrupted) process.exit(interrupted);
-    const dir = mkdtempSync(path.join(tmpdir(), 'oodi-release-'));
-    removeDir = removeOnExit(dir);
+    dir = mkdtempSync(path.join(tmpdir(), 'oodi-release-'));
     const url = `http://127.0.0.1:${port}`;
     const token = randomBytes(18).toString('base64url');
     const inherited = baseEnv();
@@ -65,7 +64,7 @@ export async function withReleaseStack<T>(
       server = startGroup(
         binary,
         ['--no-browser', '--host', '127.0.0.1', '--port', String(port), '--shell', '/bin/sh'],
-        { cwd: dir, env, stdout: output, stderr: output },
+        { cwd: dir, env, stdout: output, stderr: output, removeDir: dir },
       );
     } finally {
       closeSync(output);
@@ -105,10 +104,14 @@ export async function withReleaseStack<T>(
   } finally {
     if (server) await stopGroup(server);
     for (const port of ports) claimed.delete(port);
-    await removeDir?.();
     process.off('SIGINT', interrupt);
     process.off('SIGTERM', terminate);
     process.off('SIGHUP', hangup);
+    if (server) {
+      // Release the watcher's second pipe once we're done with the log.
+      server.stdio[3]!.destroy();
+      await poll(() => !existsSync(dir!), { interval: 5, message: 'release directory cleanup' });
+    } else if (dir) rmSync(dir, { recursive: true, force: true });
     if (interrupted) process.exit(interrupted);
   }
 }

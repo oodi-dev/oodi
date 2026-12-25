@@ -1,40 +1,66 @@
 import { spawn, type ChildProcess, type IOType } from 'node:child_process';
 import path from 'node:path';
 
+// Resolve before a stack overrides PATH with its fixtures.
+function utility(name: string) {
+  return Bun.which(name, { PATH: '/bin:/usr/bin:/run/current-system/sw/bin' }) ?? Bun.which(name) ?? name;
+}
+const sleep = utility('sleep');
+const rm = utility('rm');
+
 // exec preserves the real PID and exit status. The watcher stays in the new
 // group, pinning its ID even if the leader exits before its descendants.
 // Only the runner holds the write end. Even SIGKILL closes it.
 const watch = `
   kill -0 -$$ || exit 1
   watch() {
+    sleep_cmd=$1 rm_cmd=$2 cleanup=$3
     trap '' TERM
     cd /
     read -r line
     kill -TERM -$$
     i=0
     while kill -0 $$ && [ "$i" -lt 100 ]; do
-      /bin/sleep 0.05
+      "$sleep_cmd" 0.05
       i=$((i+1))
     done
+    if [ -n "$cleanup" ]; then
+      # The release server writes state during shutdown. Keep its logs
+      # until the runner has also finished reading startup diagnostics.
+      if kill -0 $$; then
+        kill -KILL $$
+        while kill -0 $$; do "$sleep_cmd" 0.05; done
+      fi
+      read -r line <&3
+      "$rm_cmd" -rf -- "$cleanup"
+    fi
     kill -KILL -$$
   }
   # The idle benchmark counts every child of the server.
-  exec 3<&0
-  (watch <&3 3<&- >/dev/null 2>&1 &) || exit 1
-  exec "$@" </dev/null 3<&-
+  exec 4<&0
+  (watch "$1" "$2" "$3" <&4 4<&- >/dev/null 2>&1 &) || exit 1
+  shift 3
+  exec "$@" </dev/null 3<&- 4<&-
 `;
 
 export function startGroup(
   command: string,
   args: string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv; stdout: IOType | number; stderr: IOType | number },
+  options: {
+    cwd: string;
+    env: NodeJS.ProcessEnv;
+    stdout: IOType | number;
+    stderr: IOType | number;
+    removeDir?: string;
+  },
 ) {
   const { cwd, env, stdout, stderr } = options;
-  const child = spawn('/bin/sh', ['-c', watch, 'stack', command, ...args], {
+  const dir = options.removeDir ? path.resolve(options.removeDir) : '';
+  const child = spawn('/bin/sh', ['-c', watch, 'stack', sleep, rm, dir, command, ...args], {
     cwd,
     env,
     detached: true,
-    stdio: ['pipe', stdout, stderr],
+    stdio: ['pipe', stdout, stderr, dir ? 'pipe' : 'ignore'],
   });
   child.once('exit', () => child.stdin!.destroy());
   return child;
@@ -63,10 +89,10 @@ export function processGone(pid: number) {
   }
 }
 
-/** Remove a private run file or directory even if exit handlers can't run. */
+/** Remove a private run file even if exit handlers can't run. */
 export function removeOnExit(target: string) {
   const cleanup = Bun.spawn(
-    ['/bin/sh', '-c', 'read -r line; exec /bin/rm -rf -- "$1"', 'cleanup', path.resolve(target)],
+    ['/bin/sh', '-c', 'read -r line; exec "$1" -f -- "$2"', 'cleanup', rm, path.resolve(target)],
     {
       cwd: '/',
       detached: true,

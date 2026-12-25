@@ -103,15 +103,16 @@ On macOS and Linux, start long-running stack commands with `startGroup`
 in `frontend/browser-stack-process.ts`. It runs a shell watcher in the
 command's own process group. Closing the runner's pipe stops the group,
 including when the runner dies from SIGHUP or SIGKILL. The watcher sends
-SIGTERM, waits up to five seconds for the leader and sends SIGKILL to
+SIGTERM, gives the leader about five seconds and sends SIGKILL to
 any remaining group members. Its membership keeps the group ID from
 being reused. Never stop a group from a saved PID.
 
 This covers the backend, Vite, the test file, the shared backend build
 and release benchmark servers. Successful browser runs remove the whole
 temporary directory. Failed or interrupted runs keep logs and any traces
-already written, and remove the run's private backend copy. Release
-benchmarks always remove their temporary directory. Run
+already written, and remove the run's private backend copy. A release
+server writes state during shutdown. Its watcher removes the temporary
+directory after the server exits and the benchmark releases its log. Run
 `cd frontend && bun test ./browser-test-stack.test.ts` for interruption
 checks with lightweight servers.
 

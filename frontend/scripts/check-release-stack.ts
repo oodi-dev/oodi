@@ -41,14 +41,15 @@ assert.equal(await probePort('127.0.0.1', port), port);
 
 let credential = '';
 await assert.rejects(
-  withReleaseStack(async ({ url, token, pid }) => {
+  withReleaseStack(async ({ url, token, pid, dir }) => {
     credential = token;
     const api = await request.newContext({ baseURL: url });
     try {
       const headers = { Authorization: `Bearer ${token}` };
       assert((await api.get('/api/sessions', { headers })).ok());
       process.kill(pid, 'SIGTERM');
-      await poll(() => probePort('127.0.0.1', Number(new URL(url).port)));
+      await poll(() => processGone(pid));
+      assert(existsSync(path.join(dir, 'server.log')), 'removed the log while the benchmark was still running');
       await api.get('/api/sessions', { headers });
     } finally {
       await api.dispose();
