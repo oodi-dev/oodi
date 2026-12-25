@@ -25,10 +25,7 @@ export function useVisualViewport() {
       visible: viewport.height * viewport.scale,
       field: takesText(document.activeElement),
     });
-    const update = () => {
-      const now = read();
-      root.style.setProperty('--btm-viewport-height', `${now.visible}px`);
-      const open = meter.measure(now);
+    const show = (open: boolean) => {
       // The keyboard covers the home indicator: drop the bottom safe-area inset.
       if (open !== covered) {
         covered = open;
@@ -36,9 +33,14 @@ export function useVisualViewport() {
         else root.style.removeProperty('--btm-safe-bottom');
         setKeyboardOpen(open);
       }
+    };
+    const update = () => {
+      const now = read();
+      root.style.setProperty('--btm-viewport-height', `${now.visible}px`);
+      show(meter.measure(now));
       if (window.scrollY) window.scrollTo(0, 0);
       clearTimeout(settling);
-      settling = window.setTimeout(() => meter.settle(read()), SETTLE_MS);
+      settling = window.setTimeout(() => show(meter.settle(read())), SETTLE_MS);
     };
     // The focus may only move to another field.
     const left = () => window.setTimeout(update);

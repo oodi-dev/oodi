@@ -22,32 +22,65 @@ export interface Viewport {
   field: boolean;
 }
 
-/** Knows an open keyboard by the height a width had before it. */
+/** Since the width changed, until the height has settled. */
+interface Turn {
+  /** No height at this width can be more. Such a one is a turning phone's, which is a square for a moment. */
+  limit: number;
+  /** The last height without a field, and so without a keyboard. */
+  clear: number | null;
+  /** The full height by the old width, if a field kept the focus. */
+  guess: number;
+}
+
+/** What a browser's bars may take of a phone's height, about. */
+const BARS = 100;
+
+/** Knows an open keyboard by the height that its width has without one. */
 export class KeyboardMeter {
-  private tallest = new Map<number, number>();
+  private full = new Map<number, number>();
   private width: number | null = null;
-  /** The width just changed, and the height may still follow: a turning phone is a square for a moment. */
-  private turning = false;
+  private turn: Turn | null = null;
   private open = false;
 
-  measure({ width, page, visible, field }: Viewport): boolean {
-    const height = Math.max(page, visible);
-    if (width !== this.width) {
-      this.turning = this.width !== null;
-      this.width = width;
-      // Turned with the keyboard open: the full height isn't known until it closes.
-      if (this.open && field && !this.tallest.has(width)) this.tallest.set(width, visible + KEYBOARD + 1);
-    }
-    const full = Math.max(this.tallest.get(width) ?? 0, height);
-    if (!this.turning) this.tallest.set(width, full);
-    this.open = field && full - visible > KEYBOARD;
+  measure(now: Viewport): boolean {
+    if (now.width !== this.width) this.startTurn(now);
+    const { turn } = this;
+    const height = Math.max(now.page, now.visible);
+    if (turn && height > turn.limit) return (this.open &&= now.field);
+    if (turn && !now.field) turn.clear = height;
+    const full = Math.max(this.fullHeight(now.width), height);
+    if (!turn) this.full.set(now.width, full);
+    return (this.open = now.field && full - now.visible > KEYBOARD);
+  }
+
+  /** Once the height has settled: a turn is over. Without a keyboard it is the full one, as in a split screen. */
+  settle(now: Viewport): boolean {
+    const height = Math.max(now.page, now.visible);
+    // Not a phone's height on its side.
+    if (now.field && this.turn && height > this.turn.limit) return (this.open = false);
+    const full = Math.max(this.fullHeight(now.width), height);
+    this.open = now.field && full - now.visible > KEYBOARD;
+    this.full.set(now.width, this.open ? full : height);
+    this.turn = null;
     return this.open;
   }
 
-  /** Once the height has settled. Without a field it is the full one, as in a split screen. */
-  settle({ width, page, visible, field }: Viewport) {
-    this.turning = false;
-    if (!field) this.tallest.set(width, Math.max(page, visible));
+  private fullHeight(width: number) {
+    return this.turn?.clear ?? this.full.get(width) ?? this.turn?.guess ?? 0;
+  }
+
+  private startTurn({ width, visible, field }: Viewport) {
+    const before = this.width;
+    this.width = width;
+    if (before === null) return;
+    const height = this.fullHeight(before);
+    // A turned phone is as wide as it was high, with its bars.
+    const turned = width >= height * 0.95 && width <= height * 1.5;
+    this.turn = {
+      limit: turned ? before : Infinity,
+      clear: null,
+      guess: turned ? before - (width < before ? BARS : 0) : this.open && field ? visible + KEYBOARD + 1 : 0,
+    };
   }
 }
 
