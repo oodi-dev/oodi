@@ -22,11 +22,11 @@ export function LatexOverlay({ theme, termFont, matches, onHover, onClose }: Pro
       onMouseLeave={() => onHover(null)}
       className="absolute inset-y-2 right-2 z-5 flex flex-col overflow-hidden"
       style={{
-        width: 'min(var(--formula-width), 48%)',
+        width: 'min(460px, 48%)',
         background: withAlpha(c.panelBg, 0.95),
         border: `var(--border-width) solid ${c.border}`,
         borderRadius: 'var(--radius-element)',
-        boxShadow: 'var(--shadow-formulas)',
+        boxShadow: '0 8px 30px rgb(0 0 0 / 35%)',
         color: c.fg,
       }}
     >
@@ -38,14 +38,15 @@ export function LatexOverlay({ theme, termFont, matches, onHover, onClose }: Pro
           color: c.fgMuted,
         }}
       >
-        <span style={{ color: c.accent, fontWeight: 'var(--formula-symbol-weight)' }}>∑</span>
+        <span style={{ color: c.accent, fontWeight: 800 }}>∑</span>
         <span>LaTeX · {matches.length}</span>
         <span className="flex-1" />
         <button
           type="button"
           aria-label="Close LaTeX overlay"
           onClick={onClose}
-          style={{ color: c.fgMuted, lineHeight: 'var(--formula-close-leading)' }}
+          className="leading-none"
+          style={{ color: c.fgMuted }}
         >
           ×
         </button>

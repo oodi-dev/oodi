@@ -35,7 +35,9 @@ Tailwind which CSS a class generates, so it knows new utilities by itself, also
 in `@apply`. In a `style` or `CSSProperties`, it reports a literal that is the value or a branch of
 it, not one in a calculation. It checks every new screen automatically.
 For measured surfaces, terminal effects and brand colors, list the exact
-exception and reason in `EXCEPTIONS`. An unused exception fails the check.
+exception and reason in `EXCEPTIONS`. A color expression includes the entire
+string and its interpolations. Keep one-off values beside the component that
+uses them. An unused exception fails the check.
 `DEFINITIONS` lists the sources of tokens, fonts, color parsing and artwork.
 
 ## Component gallery
@@ -95,11 +97,14 @@ colors with defaults before writing CSS. `settings-browser-test.ts` checks
 the computed tokens, including the preview and touch sizes.
 
 The app uses Tailwind Preflight with a few browser defaults in `index.css`.
-The cascade order is `theme`, `base`, `components`, `utilities`. The root
-stylesheet sets the browser's `color-scheme`. The matching `data-theme` on
+The cascade order is `theme`, `base`, `components`, `utilities`. Before the app
+starts, `html:not([data-theme])` in `base` follows the system color scheme.
+Once the palette is ready, `theme` sets `color-scheme`. The matching `data-theme` on
 `html` selects `dark:` utilities, including in portals. Keep the app's inherited
 body role on `#root`. Portals outside it take their typography from components.
-Markdown paragraphs keep body type even inside small editor popups.
+Language server popups render bare Markdown elements. Keep the paragraph
+type, heading font and line heights, and secondary color of small print in
+`base` so they work inside the monospace editor too.
 
 `ui/textScale.ts` scales the root font-size tokens in the app and gallery.
 On iOS it observes the system body font and measures each Dynamic Type

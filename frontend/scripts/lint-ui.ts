@@ -51,15 +51,69 @@ export const EXCEPTIONS: { file: string; text: string; why: string }[] = [
     'min-w-[min(50%,4ch)]',
   ),
   ...allow('components/WindowView.tsx', 'Keep terminal layout while Recent windows covers the stage.', 'opacity-0'),
-  ...allow('lib/paneTerminal.ts', 'Fallback selection color for a terminal with no palette.', 'rgb(80'),
-  ...allow('lib/desktopTransparency.ts', 'Match the desktop title bar opacity.', 'color-mix(in'),
-  ...allow('lib/popupGlass.ts', 'Blend popups with the terminal using the configured opacity.', 'color-mix(in'),
-  ...['features', 'gitSigns', 'problems', 'theme', 'virtualText'].flatMap((name) =>
-    allow(
-      `lib/nativeEditor/${name}.ts`,
-      'CodeMirror blends syntax and selection colors with the editor background.',
-      'color-mix(in',
-    ),
+  ...allow(
+    'components/LatexOverlay.tsx',
+    'Keep the formula panel under half the terminal width, with a shadow over cells and compact header glyphs.',
+    'width: min(460px, 48%)',
+    'boxShadow: 0 8px 30px rgb(0 0 0 / 35%)',
+    'fontWeight: 800',
+    'leading-none',
+  ),
+  ...allow('lib/paneTerminal.ts', 'Fallback selection color for a terminal with no palette.', 'rgb(80 140 255 / 30%)'),
+  ...allow(
+    'lib/desktopTransparency.ts',
+    'Match the desktop title bar opacity.',
+    'color-mix(in srgb, ${color} ${alpha * 100}%, transparent)',
+  ),
+  ...allow(
+    'lib/popupGlass.ts',
+    'Blend popups with the terminal using the configured opacity.',
+    'color-mix(in srgb, var(--color-background-popover) var(--btm-popup-opacity, 85%), transparent)',
+    'color-mix(in srgb, var(--color-background-popover) ${100 - blend}%, transparent)',
+    'color-mix(in srgb, var(--color-background-body) var(--btm-blend-alpha, 100%), transparent)',
+  ),
+  ...allow(
+    'lib/nativeEditor/features.ts',
+    'Highlight other uses of the symbol without obscuring its syntax colors.',
+    'color-mix(in srgb, var(--btm-editor-fg) 12%, transparent)',
+    'color-mix(in srgb, var(--btm-editor-fg) 8%, transparent)',
+  ),
+  ...allow(
+    'lib/nativeEditor/gitSigns.ts',
+    'Distinguish inserted and deleted lines and words in the editor.',
+    '1px solid color-mix(in srgb, var(--btm-editor-blue) 50%, transparent)',
+    'color-mix(in srgb, var(--btm-editor-blue) 10%, transparent)',
+    'color-mix(in srgb, var(--btm-editor-red) 14%, transparent)',
+    'color-mix(in srgb, var(--btm-editor-red) 30%, transparent)',
+    'color-mix(in srgb, var(--btm-editor-green) 12%, transparent)',
+    'color-mix(in srgb, var(--btm-editor-green) 28%, transparent)',
+  ),
+  ...allow(
+    'lib/nativeEditor/problems.ts',
+    'Tint selected diagnostics with the editor selection color.',
+    'color-mix(in srgb, var(--btm-editor-selection) 50%, transparent)',
+  ),
+  ...allow(
+    'lib/nativeEditor/theme.ts',
+    'Blend the active line, search matches and matching brackets with the editor background.',
+    'color-mix(in srgb, var(--btm-editor-fg) 5%, transparent)',
+    'color-mix(in srgb, var(--btm-editor-blue) 25%, transparent)',
+    'color-mix(in srgb, var(--btm-editor-yellow) 30%, transparent)',
+    '1px solid color-mix(in srgb, ${theme.yellow} 60%, transparent)',
+    'color-mix(in srgb, var(--btm-editor-yellow) 55%, transparent)',
+    'color-mix(in srgb, var(--btm-editor-cyan) 30%, transparent)',
+  ),
+  ...allow(
+    'lib/nativeEditor/virtualText.ts',
+    'Tint virtual text with its own foreground color.',
+    'color-mix(in srgb, currentColor 12%, transparent)',
+  ),
+  ...allow('index.css', 'Keep toasts readable on wide screens.', 'width: min(100%, 400px)'),
+  ...allow(
+    'index.css',
+    'Fit rounded ends and continuation arrows in thin timeline bars.',
+    'border-radius: 3px',
+    '--timeline-arrow: 5px',
   ),
   ...allow(
     'index.css',
@@ -301,15 +355,16 @@ export function checkSource(source: string, zone: Zone): Problem[] {
     if (!property?.firstChild || node.from === property.firstChild.from) return;
     const key = read(property.firstChild).replace(/['"]/g, '');
     if (key.startsWith('--')) return;
-    const value = read(literal)
-      .replace(/^['"`]|['"`]$/g, '')
-      .replace(/\$\{[^}]*\}/g, '');
+    const raw = read(literal).replace(/^['"`]|['"`]$/g, '');
+    const value = raw.replace(/\$\{[^}]*\}/g, '');
     const isNumber = !/^(String|TemplateString)$/.test(literal.name);
     const name = kebab(key);
     // React adds `px` to a number.
     const isLength = isNumber && !APPEARANCE.test(name) && !UNITLESS.test(key);
-    if (isLength ? hasNonzero(value, NUMBER) : isArbitrary(name, value))
-      report(literal.from, `${key}: ${value}`, 'style is for measured values; use a class');
+    if (isLength ? hasNonzero(value, NUMBER) : isArbitrary(name, value)) {
+      report(literal.from, `${key}: ${raw}`, 'style is for measured values; use a class');
+      return true;
+    }
   }
 
   function checkText(node: SyntaxNode, from: number, to: number) {
@@ -318,10 +373,12 @@ export function checkSource(source: string, zone: Zone): Problem[] {
     const name = attribute?.firstChild ? read(attribute.firstChild) : null;
     if (/^(fill|stroke|stopColor|floodColor)$/.test(name ?? '') && NAMED_COLOR.test(text))
       report(from, text, ARBITRARY);
-    // Classes are checked below, as Tailwind reads them.
-    for (const word of text.split(/\s+/)) if (COLOR.test(word) && !propertiesOf(word)) report(from, word, ARBITRARY);
-    if (name && !/class(name)?$/i.test(name)) return;
+    // Keep the whole color expression, including spaces and interpolations.
+    // Tailwind classes have their own check below.
     const words = [...text.matchAll(/\S+/g)];
+    if (words.some(([word]) => COLOR.test(word) && !propertiesOf(word)))
+      report(from, read(node).slice(1, -1), ARBITRARY);
+    if (name && !/class(name)?$/i.test(name)) return;
     let isClass = name !== null;
     for (let parent = node.parent; parent && !isClass; parent = parent.parent)
       isClass = parent.name === 'CallExpression' && /^(cn|clsx|cva)\b/.test(read(parent));
@@ -345,7 +402,7 @@ export function checkSource(source: string, zone: Zone): Problem[] {
         return;
       }
       if (parent.name === 'LiteralType') return;
-      if (isInStyle(node)) checkStyle(node);
+      if (isInStyle(node) && checkStyle(node)) return;
       // The text between `${…}`, whose own strings come later.
       let from = node.from + 1;
       for (let child = node.firstChild; child; child = child.nextSibling) {

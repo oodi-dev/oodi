@@ -66,11 +66,21 @@ describe('the design system check', () => {
 
   test('finds colors in other strings, and literals in styles', () => {
     expect(reported('<path fill="#a1b2c3" stroke="currentColor" />', 'ui')).toEqual(['#a1b2c3']);
-    expect(reported("const shade = 'oklch(0.5 0.1 20)';", 'ui')).toEqual(['oklch(0.5']);
+    expect(reported("const shade = 'oklch(0.5 0.1 20)';", 'ui')).toEqual(['oklch(0.5 0.1 20)']);
     const style =
       "<p style={{ width, top: y + offset, left: 12, padding: '3px 0', color: 'red', zIndex: 2, height: '100%', '--x': 3 }} />";
     expect(reported(style, 'ui')).toEqual(['left: 12', 'padding: 3px 0', 'color: red']);
     expect(reported(style, 'app')).toEqual(['left: 12', 'padding: 3px 0', 'color: red']);
+  });
+
+  test('distinguishes color functions with the same first word, including interpolations', () => {
+    const mix = 'color-mix(in srgb, var(--btm-editor-fg) 12%, transparent)';
+    const other = 'color-mix(in srgb, red 50%, blue)';
+    const dynamic = 'color-mix(in srgb, ${color} ${alpha * 100}%, transparent)';
+    for (const color of [mix, other, dynamic]) {
+      expect(reported(`const shade = \`${color}\`;`, 'app')).toEqual([color]);
+    }
+    expect(reported('<div style={{ color: `' + dynamic + '` }} />', 'app')).toEqual(['color: ' + dynamic]);
   });
 
   test('follows a style to its branches, but not into calculations', () => {

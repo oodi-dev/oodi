@@ -166,13 +166,6 @@
 @layer base {
   :root {
     --pane-line-width: 2px;
-    --formula-symbol-weight: 800;
-    --formula-close-leading: 1;
-    --shadow-formulas: 0 8px 30px rgb(0 0 0 / 35%);
-    --formula-width: 460px;
-    --timeline-radius: 3px;
-    --timeline-arrow: 5px;
-    --toast-width: 400px;
 
     /* The on-screen keyboard covers the home indicator (useVisualViewport). */
     --safe-top: env(safe-area-inset-top, 0px);
