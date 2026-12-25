@@ -342,7 +342,7 @@ function handle(msg: any): unknown {
         const value = Array.from({ length: 200 }, (_, i) => `Long hover paragraph ${i}.`).join('\n\n');
         return { contents: { kind: 'markdown', value } };
       }
-      const heading = word === 'lint' ? '## Diagnostics\n\n' : '';
+      const heading = word === 'lint' ? '## Diagnostics\n\n**Rule <small>optional</small>**\n\n' : '';
       return { contents: { kind: 'markdown', value: `${heading}Fake hover for **${word}**` } };
     }
     case 'textDocument/inlineCompletion': {

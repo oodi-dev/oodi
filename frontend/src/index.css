@@ -47,6 +47,7 @@
   }
   :where(small) {
     color: var(--color-text-secondary);
+    font-weight: var(--text-supporting-weight);
     line-height: var(--text-supporting-leading);
   }
   :where(p) {

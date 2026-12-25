@@ -877,6 +877,8 @@ try {
   }
   assert.match(headingType.family, /Geist Variable/);
   assert(Math.abs(headingType.leading - headingType.expected) < 0.001);
+  const note = hover.getByText('optional', { exact: true });
+  assert.equal(await note.evaluate((el) => getComputedStyle(el).fontWeight), '400', 'small print inside bold text');
   console.log('PASS hovers from two servers');
 
   await lintMark.click();
