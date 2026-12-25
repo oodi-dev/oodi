@@ -309,6 +309,40 @@ opening a new tab or returning after a minute in the background uses the
 saved look, even from a task or chat. A shorter absence keeps the current one.
 See `phone-overview-browser-test.ts`.
 
+**Epics and tasks.** `PhoneEpic` and `PhoneTask` replace the wide pages of one epic
+or task on phones. The lists still come from `PagesView`. What an epic or a task opens
+is an address of its own (`subpagePath`): `?docs` and `?doc=<path>`, `?changes`, and
+`?report`, or `?report=<step>` for an earlier one.
+
+- Both pages list their actions in one table (`usePageActions`), each with when it
+  applies, its question and what it does. The bar takes one (`taskBar`), a problem's
+  card a few (`taskFixes`), and **More actions** all but the bar's. The abilities and
+  the questions come from `taskActions.ts` and `epicActions.ts`, as on the wide pages,
+  and `useTaskActs` sends them. Accept, Retry, Mark step done, and having oodi merge or
+  accept ask first only here. Merge's question also names what speaks against it
+  (`confirmMergeNow`), as the button doesn't stand beside the checks.
+- The report under **Accept** is the one that accepting delivers (`reportStep`), which can
+  be older than a review. The others open from their steps.
+- What needs the user comes first. `AgentAsk` reads the agent's request from its chat
+  (`useChat`) and shows it as `ui/RequestCard` with `page`, whole. An agent in a terminal
+  gets a card that opens the terminal. The agent being answered stays first when another
+  one asks, so what is typed isn't lost. A request that just appeared takes no press for half
+  a second. The card of an agent that stopped is bound to that agent's pane, as another can
+  ask meanwhile. `usePrompt` follows words to it until their echo, and offers them again if
+  they were refused or the connection dropped.
+- After an answer or a decision the bar's button is **Next** with what `nextNeed` in
+  `lib/phoneNext.ts` finds, in the order of `phoneNeeds`. A merge or acceptance the
+  same task still waits for comes before it. Next replaces the entry, so Back leaves
+  the round, also from an agent's window. What was settled is kept per entry.
+- An epic's rows hold still through a press (`useStill`), as **Start** sits in them. What
+  acts goes by the live tasks: a question closes once it is about others than it named.
+- A reply can come after the user left. `useShown` and `useLeave` compare the place, and a
+  refusal then shows as a toast.
+
+Tests: `phone-pages.test.ts`, `phone-pages-browser-test.ts` for a round through the pages,
+and `phone-answers-browser-test.ts` for what changes under the finger. Tablets and narrow
+windows keep the wide pages.
+
 **Chat in a window.** The place names the agent and opens the window list.
 **Terminal** opens the same pane with `?terminal`. The return link is **Back
 to Chat** when chat is the previous place, otherwise **Chat** in the place.

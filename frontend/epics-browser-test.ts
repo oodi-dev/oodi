@@ -915,15 +915,15 @@ try {
     });
     await page.waitForURL(windowUrl(stuckWindow.windowName));
     await poll(async () => (await activePane(stuckWindow.window)) === (await lastPane()), { message: 'the wrong pane' });
-    const onPhone = (phone: Page) => phone.locator(`[data-epic-page="1"] [data-task-row="${running.id}"] [data-epic-chip]`);
-    const arrivedAt = (pane: string) => async (phone: Page) => {
-      await phone.waitForURL(windowUrl(where.windowName));
+    const onTablet = (tablet: Page) => tablet.locator(`[data-epic-page="1"] [data-task-row="${running.id}"] [data-epic-chip]`);
+    const arrivedAt = (pane: string) => async (tablet: Page) => {
+      await tablet.waitForURL(windowUrl(where.windowName));
       await poll(async () => (await activePane(where.window)) === pane, { message: 'the tap selected another pane' });
     };
     await checkTaps(browser, page, url, [
-      { chip: (phone) => onPhone(phone).filter({ hasText: longTitle }), arrived: arrivedAt(splitPane) },
-      { chip: (phone) => onPhone(phone).filter({ hasText: 'Implementer' }), arrived: arrivedAt(where.pane) },
-      { chip: (phone) => onPhone(phone).first(), arrived: arrivedAt(where.pane) },
+      { chip: (tablet) => onTablet(tablet).filter({ hasText: longTitle }), arrived: arrivedAt(splitPane) },
+      { chip: (tablet) => onTablet(tablet).filter({ hasText: 'Implementer' }), arrived: arrivedAt(where.pane) },
+      { chip: (tablet) => onTablet(tablet).first(), arrived: arrivedAt(where.pane) },
     ]);
     await go(page, '/epics/1');
     await chip.waitFor();
@@ -1370,41 +1370,41 @@ try {
     assert.equal(await page.getByRole('alertdialog').count(), 0, 'folded tasks still block Delete');
     assert.equal(await page.locator('[data-epic-actions], [data-epic-row]').getByText('Deleting').count(), 0);
     assert.deepEqual(deletes, []);
-    const phone = await browser.newPage({
-      hasTouch: true, viewport: { width: 320, height: 568 }, colorScheme: 'dark',
+    const tablet = await browser.newPage({
+      hasTouch: true, viewport: { width: 768, height: 1024 }, colorScheme: 'dark',
       storageState: await context.storageState(),
     });
-    await phone.goto(`${url}/epics/1`);
-    for (const width of [320, 390]) {
-      await phone.setViewportSize({ width, height: 568 });
-      await phone.emulateMedia({ colorScheme: width === 320 ? 'dark' : 'light' });
-      const group = phone.locator('[data-epic-actions]');
+    await tablet.goto(`${url}/epics/1`);
+    for (const width of [768, 820]) {
+      await tablet.setViewportSize({ width, height: 1024 });
+      await tablet.emulateMedia({ colorScheme: width === 768 ? 'dark' : 'light' });
+      const group = tablet.locator('[data-epic-actions]');
       await group.getByText(/including 2 drafts/).waitFor();
       for (const name of ['draft', 'running']) {
-        const heading = phone.locator(toggle(name));
-        if (width === 390) await heading.tap();
+        const heading = tablet.locator(toggle(name));
+        if (width === 820) await heading.tap();
         assert.equal(await heading.getAttribute('aria-expanded'), 'true');
         await heading.tap();
-        await settled(phone);
+        await settled(tablet);
         assert.equal(await heading.getAttribute('aria-expanded'), 'false');
         const bounds = await heading.boundingBox();
         assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width);
       }
-      assert.equal(await phone.locator('[data-epic-tasks] [data-task-row]').count(), 0);
+      assert.equal(await tablet.locator('[data-epic-tasks] [data-task-row]').count(), 0);
       await group.getByRole('button', { name: 'Close', exact: true }).tap();
-      const prompt = phone.getByRole('alertdialog', { name: 'Close E1?' });
+      const prompt = tablet.getByRole('alertdialog', { name: 'Close E1?' });
       const agree = prompt.getByRole('checkbox', { name: 'Cancel 3 unfinished tasks' });
       await agree.tap();
-      await settled(phone);
+      await settled(tablet);
       const submit = prompt.getByRole('button', { name: 'Close epic' });
       assert(await submit.isEnabled());
       const box = await submit.boundingBox();
-      assert(box && box.x >= 0 && box.x + box.width <= width && box.y + box.height <= 568, JSON.stringify(box));
+      assert(box && box.x >= 0 && box.x + box.width <= width && box.y + box.height <= 1024, JSON.stringify(box));
       console.log('Close epic', width, box);
       await prompt.getByRole('button', { name: 'Back' }).tap();
       await prompt.waitFor({ state: 'hidden' });
     }
-    await phone.close();
+    await tablet.close();
 
     const actions = page1.locator('[data-epic-actions]');
     await actions.getByText(/To delete this epic, finish or cancel its 3 unfinished tasks, including 2 drafts/).waitFor();
@@ -2234,7 +2234,7 @@ try {
         await pressKey(reach, key);
       },
     };
-    for (const width of [1400, 390, 320]) {
+    for (const width of [1400, 820, 768]) {
       await reach.setViewportSize({ width, height: 800 });
       for (const [how, use] of Object.entries(activate)) {
         await step(`the docs and the planner's pane by ${how} at ${width}px`, async () => {

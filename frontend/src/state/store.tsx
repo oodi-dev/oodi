@@ -194,7 +194,7 @@ interface AppStore {
   // Router navigate fn, registered by AppInner (which lives inside <BrowserRouter>).
   // Lets code outside the router — the control socket's OS-notification onclick —
   // do SPA navigation. Non-reactive (set once, read on demand).
-  navigateFn: ((path: string) => void) | null;
+  navigateFn: Navigate | null;
   // Control sender paired with navigateFn so notification clicks can activate
   // the server-authoritative window and pane before changing the route.
   controlSendFn: ((message: ClientMessage) => void) | null;
@@ -255,10 +255,11 @@ interface AppStore {
   setBrowserRect: (rect: LayoutRect | null) => void;
   // Hide the editor surfaces over paneId, revealing its terminal.
   hideEditorSurfaces: (paneId: string) => void;
-  setNavigateFn: (fn: ((path: string) => void) | null) => void;
+  setNavigateFn: (fn: Navigate | null) => void;
   setControlSendFn: (fn: ((message: ClientMessage) => void) | null) => void;
   // Navigate to the window containing a pane, if it can be located.
-  navigateToPane: (paneId: string) => void;
+  /** `replace` takes the place of the browser's history entry shown. */
+  navigateToPane: (paneId: string, options?: { replace?: boolean }) => void;
   /** As the user chose, such as in a notification: also closes what covers it. */
   showPane: (paneId: string, onNavigate?: () => void) => void;
   /** Shows a task on its page, closing what would cover it. */
@@ -325,6 +326,9 @@ export const editorShown = (s: { allSessions: SessionState[] }, paneId: string |
 export const recentWindowsCover = (s: AppStore) => s.recentWindowsOpen || s.panesHidden;
 
 /** What this tab shows over a pane's terminal. */
+/** The router's, for code outside it. */
+type Navigate = (path: string, options?: { replace?: boolean }) => void;
+
 export type PaneSurface = 'browser' | 'vscode' | 'neovim' | 'native' | 'chat';
 
 export function paneSurface(s: AppStore, paneId: string | null | undefined): PaneSurface | null {
@@ -702,7 +706,7 @@ export const useStore = create<AppStore>((set, get) => ({
     }),
   setNavigateFn: (fn) => set({ navigateFn: fn }),
   setControlSendFn: (fn) => set({ controlSendFn: fn }),
-  navigateToPane: (paneId) => {
+  navigateToPane: (paneId, options) => {
     const { allSessions, navigateFn, controlSendFn } = get();
     if (!navigateFn || !controlSendFn) return;
     for (const session of allSessions) {
@@ -712,7 +716,7 @@ export const useStore = create<AppStore>((set, get) => ({
           // must stay ordered on the same control socket.
           controlSendFn({ type: 'switch_window', session_id: session.id, index: windowIndex });
           controlSendFn({ type: 'select_pane', session_id: session.id, pane_id: paneId });
-          navigateFn(`/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(win.name)}`);
+          navigateFn(`/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(win.name)}`, options);
           // The recent windows view would cover the pane.
           get().setRecentWindowsOpen(false, win.id);
           return;

@@ -124,6 +124,8 @@ Select an epic to show its page (`/epics/3`):
 A task's details link its epic and show the tokens its current step's
 prompt quoted when it launched; a finished task shows its last step's.
 
+Phones have [a page of their own](../features/remote-access.mdx#on-a-phone-or-tablet) for an epic.
+
 ### Keys
 
 The Epics page works from the keyboard, as the

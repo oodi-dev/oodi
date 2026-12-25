@@ -1,0 +1,505 @@
+/**
+ * A phone's pages of a task and an epic: answer, merge, accept, start, and read.
+ * `OODI_PAGES_SCREENSHOTS` saves each page at that path prefix.
+ */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { Browser, Locator, Page } from 'playwright';
+import {
+  checkContrast,
+  engines,
+  launchBrowser,
+  poll,
+  schemes,
+  setColorScheme,
+  settled,
+  signIn,
+  step,
+  touchMisses,
+  waitForAsync,
+} from './browser-test-utils';
+
+const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+const shots = process.env.OODI_PAGES_SCREENSHOTS;
+const { OODI_AUTH_TOKEN, OODI_TEST_AGENTS: agents, OODI_TEST_GH: gh } = process.env;
+assert(OODI_AUTH_TOKEN && agents && gh, 'run through browser-test-stack.ts');
+const headers = { Authorization: `Bearer ${OODI_AUTH_TOKEN}`, 'Content-Type': 'application/json' };
+const post = async <T>(route: string, body: object): Promise<T> => {
+  const response = await fetch(`${url}/api${route}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const text = await response.text();
+  assert(response.ok, `${route}: ${text}`);
+  return (text ? JSON.parse(text) : null) as T;
+};
+const get = async <T>(route: string) => (await (await fetch(`${url}/api${route}`, { headers })).json()) as T;
+
+const PORTRAIT = { width: 390, height: 844 };
+const SMALL = { width: 320, height: 568 };
+const SIDEWAYS = { width: 844, height: 390 };
+const SIZES = [PORTRAIT, SMALL, SIDEWAYS];
+
+// The fake `gh` serves its pull request.
+const temp = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-phone-pages-')));
+const origin = path.join(temp, 'web.git');
+const originUrl = 'https://github.com/test/web.git';
+const repo = path.join(temp, 'web');
+const git = (dir: string, ...args: string[]) =>
+  execFileSync('git', ['-C', dir, ...args], {
+    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+  });
+mkdirSync(origin);
+git(origin, 'init', '-q', '--bare', '-b', 'main');
+mkdirSync(repo);
+git(repo, 'init', '-q', '-b', 'main');
+git(repo, 'config', 'user.name', 'Test');
+git(repo, 'config', 'user.email', 'test@example.com');
+writeFileSync(path.join(repo, 'README.md'), '# Web\n');
+git(repo, 'add', '.');
+git(repo, 'commit', '-qm', 'Initial');
+git(repo, 'remote', 'add', 'origin', originUrl);
+git(repo, 'config', `url.${origin}.insteadOf`, originUrl);
+git(repo, 'push', '-q', 'origin', 'main');
+mkdirSync(agents, { recursive: true });
+const REPORT = [
+  '# What people type',
+  '',
+  'The **notification settings** lose text in three places, all of them while a request is on its way.',
+  '',
+  '- The filter, as it renders again.',
+  '- The address, as its check answers.',
+  '- The name, when saving fails: `reload()` runs anyway.',
+  '',
+  '| Field | Lost |',
+  '| --- | --- |',
+  '| Filter | Always |',
+  '',
+  ...Array.from({ length: 20 }, (_, i) => `${i + 1}. Keep field ${i + 1} until its request is answered.\n`),
+  'The end.',
+].join('\n');
+writeFileSync(path.join(agents, 'research.md'), REPORT);
+
+type Task = {
+  id: number;
+  phase: string;
+  readiness: string | null;
+  accepted: boolean;
+  implementer_pane: string | null;
+  merge_requested_at: number | null;
+};
+const claude = { cli: 'claude', model: null, effort: null };
+const task = (title: string, more: object = {}) =>
+  post<{ id: number }>('/tasks', { title, body: 'What to do.', repo, implementer: claude, stages: [], ...more });
+const report = { outcome: { type: 'report', accept: 'manual' } };
+const taskOf = (id: number) => get<Task>(`/tasks/${id}`);
+const readiness = (id: number, wanted: string) =>
+  poll(async () => (await taskOf(id)).readiness === wanted, { timeout: 60_000, message: `T${id} isn't ${wanted}` });
+const paneOf = (id: number) =>
+  poll(async () => (await taskOf(id)).implementer_pane, { timeout: 60_000, message: `T${id} never started` });
+
+const bar = (page: Page) => page.locator('[data-screen-bar]:visible');
+const place = (page: Page) => page.locator('[data-place]:visible');
+const card = (page: Page) => page.locator('[data-request-card]:visible');
+const press = (page: Page, name: string | RegExp) =>
+  page.locator('[data-phone-page]').getByRole('button', { name, exact: true }).tap();
+const action = (page: Page, name: string | RegExp) => bar(page).getByRole('button', { name, exact: true });
+const at = async (page: Page, pathname: string) => {
+  await poll(() => page.url() === url + pathname, { message: () => `at ${page.url()}, not ${pathname}` });
+  await settled(page);
+};
+const go = async (page: Page, pathname: string) => {
+  await page.evaluate(async (pathname) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.getState().navigateFn(pathname);
+  }, pathname);
+  await at(page, pathname);
+};
+const blocked = (page: Page, pane: string) =>
+  waitForAsync(
+    page,
+    async (pane) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore
+        .getState()
+        .allSessions.some((session: { windows: { panes: { id: string; agent_status: { state: string } }[] }[] }) =>
+          session.windows.some((window) =>
+            window.panes.some((item) => item.id === pane && item.agent_status.state === 'blocked'),
+          ),
+        );
+    },
+    pane,
+  );
+
+/** Nothing is cut off but what says so (`line-clamp`), nothing scrolls sideways, and controls take a 44px press. */
+async function checkPage(page: Page, where: string) {
+  await settled(page);
+  const problems = await page.evaluate(() => {
+    const out: string[] = [];
+    if (document.documentElement.scrollWidth > innerWidth) out.push('scrolls sideways');
+    const root = document.querySelector('[data-phone-page]')!;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const parent = node.parentElement!;
+      if (!node.textContent?.trim() || !parent.checkVisibility() || parent.closest('.sr-only, [class*="line-clamp"]'))
+        continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const text = range.getBoundingClientRect();
+      if (!text.width) continue;
+      for (let el: Element | null = parent; el && el !== root; el = el.parentElement) {
+        const { left, right } = el.getBoundingClientRect();
+        const { overflowX } = getComputedStyle(el);
+        if (overflowX === 'auto' && el.scrollWidth > el.clientWidth) break;
+        if (overflowX !== 'visible' && (text.left < left - 1 || text.right > right + 1)) {
+          out.push(`cut off: ${node.textContent}`);
+          break;
+        }
+      }
+      if (text.right > innerWidth + 1) out.push(`off the screen: ${node.textContent}`);
+    }
+    return out;
+  });
+  assert.deepEqual(problems, [], where);
+  assert.deepEqual(
+    await touchMisses(page.locator('[data-phone-page]').getByRole('button'), { wide: true }),
+    [],
+    where,
+  );
+}
+
+async function look(page: Page, what: string, engine: string) {
+  for (const scheme of schemes) {
+    await setColorScheme(page, scheme);
+    for (const size of SIZES) {
+      await page.setViewportSize(size);
+      await checkPage(page, `${what} at ${size.width}px, ${scheme}`);
+      if (!shots) continue;
+      await page.locator('[data-phone-page]').evaluate((el) => {
+        for (let node: Element | null = el; node; node = node.parentElement) node.scrollTop = 0;
+        for (const node of el.querySelectorAll('*')) node.scrollTop = 0;
+      });
+      await page.screenshot({ path: `${shots}${what}-${engine}-${size.width}-${scheme}.png` });
+    }
+    await page.setViewportSize(PORTRAIT);
+    await checkContrast(page.locator('[data-phone-page]'), `${what}, ${scheme}`);
+  }
+}
+// A new card takes no press for a moment.
+const answerable = (page: Page) =>
+  poll(() => card(page).getByRole('button', { name: 'Patch the existing one' }).isEnabled());
+const inView = (target: Locator) =>
+  target.evaluate((el) => {
+    const { top, bottom, left, right } = el.getBoundingClientRect();
+    return el.scrollWidth <= el.clientWidth + 1 && left >= 0 && right <= innerWidth && bottom > top;
+  });
+
+const browsers: Browser[] = [];
+try {
+  await post('/sessions', { name: 'homelab' });
+  for (const engine of engines) {
+    const name = engine.name();
+    rmSync(path.join(gh, 'pr'), { recursive: true, force: true });
+    mkdirSync(path.join(gh, 'pr'), { recursive: true });
+    writeFileSync(path.join(gh, 'pr', 'pass'), '');
+
+    const { id: epic } = await post<{ id: number }>('/epics', {
+      title: 'Rebuild the settings on the new design system, page by page',
+      repo,
+    });
+    const { dir } = await get<{ dir: string }>(`/epics/${epic}`);
+    mkdirSync(path.join(dir, 'notes'), { recursive: true });
+    writeFileSync(path.join(dir, 'index.md'), '# The settings\n\nSee [the fields](notes/fields.md).\n');
+    writeFileSync(path.join(dir, 'notes', 'fields.md'), '# The fields\n\nBack to [the start](../index.md).\n');
+
+    rmSync(path.join(agents, 'hold-implementer'), { force: true });
+    const pullRequest = { epic, outcome: { type: 'pull_request', merge: 'manual' } };
+    const { id: merging } = await task('Move the notification settings to the new fields', pullRequest);
+    const { id: reported } = await task('What people type', { ...report, epic });
+    const past: number[] = [];
+    for (let i = 1; i <= 5; i++) past.push((await task(`Finished ${i}`, { ...report, epic })).id);
+    await readiness(merging, 'mergeable');
+    for (const id of [reported, ...past]) await readiness(id, 'report');
+    for (const id of past) {
+      await post(`/tasks/${id}/action`, { type: 'accept', force: true });
+      await poll(async () => (await taskOf(id)).accepted, { timeout: 30_000, message: `T${id} wasn't accepted` });
+    }
+    writeFileSync(path.join(agents, 'hold-implementer'), '');
+    const asks = { body: 'Find each field.\n\nAsk before working.', epic };
+    const { id: asking } = await task('Find where the notification settings lose what people typed', asks);
+    const { id: denied } = await task('Delete what the old settings left behind', { ...report, ...asks });
+    const askingPane = await paneOf(asking);
+    const deniedPane = await paneOf(denied);
+    const drafts: number[] = [];
+    for (let i = 1; i <= 7; i++)
+      drafts.push((await task(`Draft ${i} of the pages after it`, { epic, draft: true })).id);
+    const { id: after } = await task('Remove the old fields once nothing uses them', {
+      epic,
+      draft: true,
+      dependencies: [{ task: drafts[0], on_cancel: 'cancel' }],
+    });
+
+    const browser = await launchBrowser(engine);
+    browsers.push(browser);
+    const context = await browser.newContext({ viewport: PORTRAIT, hasTouch: true, isMobile: true });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await signIn(page, `${url}/`);
+    // WebKit's scrollbar takes presses at the edge, which an iPhone's doesn't. A toast shows if a merge takes longer.
+    await page.addStyleTag({ content: '::-webkit-scrollbar, [data-toast-id] { display: none }' });
+    for (const pane of [askingPane, deniedPane]) await blocked(page, pane);
+    const confirm = page.getByRole('alertdialog');
+
+    await step(`${name}: an epic sorts its tasks by what they need`, async () => {
+      await go(page, `/epics/${epic}`);
+      const names = await page.locator('[data-phone-page] section').evaluateAll((all) => all.map((el) => el.ariaLabel));
+      assert.deepEqual(names, ['Needs you', 'Running', 'Can start', 'Waiting for others', 'Finished', 'Details'].filter((title) => title !== 'Running'));
+      const needs = page.getByRole('region', { name: 'Needs you' }).locator('[data-phone-task]');
+      assert.deepEqual(
+        await needs.evaluateAll((all) => all.map((el) => Number((el as HTMLElement).dataset.phoneTask))),
+        [asking, denied, merging, reported],
+      );
+      await page.locator('[data-phone-progress]').getByText('5 of 17 tasks finished · 4 need you').waitFor();
+      await look(page, 'epic', name);
+    });
+
+    await step(`${name}: a longer list stays unfolded after Back`, async () => {
+      const finished = page.getByRole('region', { name: 'Finished' }).locator('[data-phone-task]');
+      assert.equal(await finished.count(), 3);
+      await press(page, 'Show 2 more: Finished');
+      await poll(async () => (await finished.count()) === 5);
+      await finished.last().getByRole('button').tap();
+      await at(page, `/tasks/${past[0]}`);
+      await place(page).getByText('Accepted').waitFor();
+      await look(page, 'finished', name);
+      await action(page, /^Back to/).tap();
+      await at(page, `/epics/${epic}`);
+      assert.equal(await finished.count(), 5);
+      assert(await finished.last().evaluate((el) => el.getBoundingClientRect().top < innerHeight));
+    });
+
+    await step(`${name}: its docs link to each other`, async () => {
+      await page.locator('[data-phone-docs]').getByRole('button').tap();
+      await at(page, `/epics/${epic}?docs`);
+      await look(page, 'docs', name);
+      await press(page, /index\.md/);
+      await page.locator('[data-phone-doc]').getByRole('link', { name: 'the fields' }).tap();
+      const doc = page.locator('[data-phone-doc]');
+      await doc.getByRole('heading', { name: 'The fields' }).waitFor();
+      await look(page, 'doc', name);
+      await action(page, 'Back to index.md').tap();
+      await doc.getByRole('heading', { name: 'The settings' }).waitFor();
+      await action(page, 'Back to Docs').tap();
+      await action(page, `Back to E${epic}`).tap();
+      await at(page, `/epics/${epic}`);
+    });
+
+    await step(`${name}: a permission shows its whole command and each choice`, async () => {
+      await page.locator(`[data-phone-task="${asking}"]`).getByRole('button').tap();
+      await at(page, `/tasks/${asking}`);
+      const text = card(page).locator('[data-request-detail]');
+      await text.getByText('rm -rf /tmp/reports/notification-settings/old').waitFor();
+      assert(await inView(text));
+      assert.equal(await bar(page).getByRole('button').count(), 1, 'only Back while it asks');
+      await look(page, 'permission', name);
+      await card(page).getByRole('button', { name: 'Allow once' }).tap();
+      await card(page).waitFor({ state: 'hidden' });
+      await page.getByText('Answered.', { exact: true }).waitFor();
+      await look(page, 'answered', name);
+    });
+
+    await step(`${name}: Next goes round what needs the user, by its order`, async () => {
+      await action(page, `Next: T${denied}`).tap();
+      await at(page, `/tasks/${denied}`);
+      await card(page).getByRole('button', { name: 'Answer in words' }).tap();
+      await card(page).getByRole('textbox').fill('Keep the reports');
+      if (shots) await page.screenshot({ path: `${shots}words-${name}.png` });
+      await card(page).getByRole('button', { name: 'Deny and send' }).tap();
+      // It stops without a report then, so it still needs the user.
+      await card(page).getByText('The agent stopped without reporting').waitFor();
+      await card(page).getByText('You said: Keep the reports').waitFor();
+      await look(page, 'stopped', name);
+      await card(page).getByRole('button', { name: 'Remind to report' }).tap();
+      await action(page, 'Accept').tap();
+      await confirm.getByText('removes its worktree, window, and branch').waitFor();
+      if (shots) await page.screenshot({ path: `${shots}accept-${name}.png` });
+      await confirm.getByRole('button', { name: 'Accept' }).tap();
+      await action(page, `Next: T${merging}`).tap();
+      await at(page, `/tasks/${merging}`);
+      await look(page, 'merge', name);
+    });
+
+    await step(`${name}: a task's changes and reports can be read`, async () => {
+      await page.locator('[data-phone-changes]').getByRole('button').tap();
+      await at(page, `/tasks/${merging}?changes`);
+      await page.getByText('1 file changed').waitFor();
+      await look(page, 'changes', name);
+      await action(page, `Back to T${merging}`).tap();
+      await page.locator('[data-phone-step="implement"]').getByRole('button').tap();
+      await at(page, `/tasks/${merging}?report=0`);
+      await page.locator('[data-phone-report-text]').getByText('Adds hello.txt.').waitFor();
+      await action(page, `Back to T${merging}`).tap();
+      await at(page, `/tasks/${merging}`);
+    });
+
+    await step(`${name}: merging asks first`, async () => {
+      // The next one asks once more after its report.
+      const reportedPane = await paneOf(reported);
+      await post(`/panes/${reportedPane}/prompt`, { prompt: 'four choices', wait: false });
+      await blocked(page, reportedPane!);
+      await action(page, 'Merge').tap();
+      await confirm.getByText('Asks GitHub to merge it').waitFor();
+      await confirm.getByRole('button', { name: 'Back' }).tap();
+      assert.equal((await taskOf(merging)).merge_requested_at, null);
+      await action(page, 'Merge').tap();
+      await confirm.getByRole('button', { name: 'Merge' }).tap();
+      await action(page, `Next: T${reported}`).tap();
+      await at(page, `/tasks/${reported}`);
+    });
+
+    await step(`${name}: a question is answered in words, and its report read and accepted`, async () => {
+      await card(page).getByText('Which approach?').waitFor();
+      await answerable(page);
+      await look(page, 'question', name);
+      await card(page).getByRole('button', { name: 'Answer in words' }).tap();
+      await card(page).getByRole('textbox', { name: 'Your answer' }).fill('Whatever reads best');
+      await card(page).getByRole('button', { name: 'Send', exact: true }).tap();
+      await card(page).waitFor({ state: 'hidden' });
+      await page.locator('[data-phone-agent]').getByText('You picked Whatever reads best.').waitFor();
+      await look(page, 'accept', name);
+      await page.locator('[data-phone-report]').getByRole('button').tap();
+      await at(page, `/tasks/${reported}?report`);
+      await page.locator('[data-phone-report-text]').getByText('The end.').waitFor();
+      await look(page, 'report', name);
+      await action(page, 'Accept').tap();
+      await confirm.getByRole('button', { name: 'Accept' }).tap();
+      await page.getByText('Accepted. Nothing else needs you.').waitFor();
+      // The round has replaced its own places.
+      await action(page, `Back to T${reported}`).tap();
+      await action(page, `Back to E${epic}`).tap();
+      await at(page, `/epics/${epic}`);
+    });
+
+    await step(`${name}: a chat and the terminal are a tap away`, async () => {
+      await go(page, `/tasks/${asking}`);
+      await page.locator('[data-phone-shell]').getByText('$').waitFor();
+      await action(page, 'Message agent').tap();
+      await page.locator('[data-chat-pane]:visible').waitFor();
+      await action(page, `Back to T${asking}`).tap();
+      await page.locator('[data-phone-shell]').getByRole('button').tap();
+      await page.locator('[data-pane-terminal]:visible').waitFor();
+      // The window can still show its chat, with a bar of its own.
+      await action(page, 'Type').waitFor();
+      await action(page, `Back to T${asking}`).tap();
+      await at(page, `/tasks/${asking}`);
+    });
+
+    await step(`${name}: having oodi merge asks first`, async () => {
+      const merge = async () => (await get<{ outcome: { merge: string } }>(`/tasks/${asking}`)).outcome.merge;
+      const choose = async () => {
+        await press(page, 'More actions');
+        await settled(page);
+        await page.getByRole('menuitemradio', { name: 'Merge without waiting for checks' }).tap();
+        await confirm.getByText('Checks may fail after the merge').waitFor();
+      };
+      await choose();
+      await confirm.getByRole('button', { name: 'Back' }).tap();
+      await confirm.waitFor({ state: 'hidden' });
+      assert.equal(await merge(), 'manual');
+      await choose();
+      await confirm.getByRole('button', { name: 'Merge without checks' }).tap();
+      await poll(async () => (await merge()) === 'auto_unchecked');
+    });
+
+    await step(`${name}: canceling is out of the way and asks first`, async () => {
+      await press(page, 'More actions');
+      await settled(page);
+      if (shots) {
+        // absence: WebKit paints the sheet's rows late, and nothing says when. Only for the picture.
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: `${shots}more-${name}.png` });
+      }
+      await page.getByRole('menuitem', { name: 'Cancel task' }).tap();
+      await confirm.getByText('Stops its agents.').waitFor();
+      await confirm.getByRole('button', { name: 'Cancel task' }).tap();
+      await poll(async () => (await taskOf(asking)).phase === 'canceled');
+      await place(page).getByText('Canceled').waitFor();
+      await go(page, `/tasks/${merging}`);
+      await place(page).getByText('Merged').waitFor({ timeout: 30_000 });
+    });
+
+    await step(`${name}: a draft starts from its epic or its page`, async () => {
+      await go(page, `/tasks/${after}`);
+      await page.getByRole('region', { name: 'Waits for' }).getByText('Draft 1 of the pages after it').waitFor();
+      await look(page, 'draft', name);
+      await go(page, `/epics/${epic}`);
+      await press(page, `Start T${drafts[1]}`);
+      await poll(async () => (await taskOf(drafts[1])).phase !== 'draft');
+      await go(page, `/tasks/${drafts[0]}`);
+      await action(page, 'Start').tap();
+      await poll(async () => (await taskOf(drafts[0])).phase !== 'draft');
+      await action(page, 'Message agent').waitFor({ timeout: 30_000 });
+      await look(page, 'running', name);
+    });
+
+    await step(`${name}: closing an epic asks first, in reach on a small phone`, async () => {
+      await go(page, `/epics/${epic}`);
+      await page.setViewportSize(SMALL);
+      await press(page, 'More actions');
+      await page.getByRole('menuitem', { name: 'Close epic' }).tap();
+      const close = confirm.getByRole('button', { name: 'Close epic' });
+      assert(await close.isDisabled(), 'its tasks are still open');
+      await confirm.getByRole('checkbox', { name: /^Cancel \d+ unfinished tasks$/ }).tap();
+      await settled(page);
+      assert(await close.isEnabled());
+      const box = (await close.boundingBox())!;
+      assert(box.x >= 0 && box.x + box.width <= SMALL.width && box.y + box.height <= SMALL.height, JSON.stringify(box));
+      await confirm.getByRole('button', { name: 'Back' }).tap();
+      await confirm.waitFor({ state: 'hidden' });
+      assert.equal((await get<{ state: string }>(`/epics/${epic}`)).state, 'open');
+      await page.setViewportSize(PORTRAIT);
+      // Else they need the user in the next engine's round.
+      for (const id of drafts.slice(0, 2)) await post(`/tasks/${id}/action`, { type: 'cancel', force: true });
+    });
+
+    await step(`${name}: a planner's last words show, and its question is answered`, async () => {
+      const { id: planned } = await post<{ id: number }>('/epics', {
+        title: 'Move the terminals over',
+        repo,
+        planner: true,
+        agent: 'claude',
+      });
+      await go(page, `/epics/${planned}`);
+      const words = page.locator('[data-phone-planner]');
+      await words.waitFor({ timeout: 30_000 });
+      const pane = await poll(async () => (await get<{ planner_pane: string | null }>(`/epics/${planned}`)).planner_pane);
+      await post(`/panes/${pane}/prompt`, { prompt: 'Say something', wait: false });
+      await words.getByText('Say something').waitFor();
+      await look(page, 'planner', name);
+      await action(page, 'Message planner').tap();
+      await page.locator('[data-chat-pane]:visible').waitFor();
+      await action(page, `Back to E${planned}`).tap();
+      await at(page, `/epics/${planned}`);
+      await post(`/panes/${pane}/prompt`, { prompt: 'four choices', wait: false });
+      await card(page).getByText('Which approach?').waitFor();
+      await answerable(page);
+      await look(page, 'planner-asks', name);
+      await card(page).getByRole('button', { name: 'Patch the existing one' }).tap();
+      await words.getByText('You picked Patch the existing one.').waitFor();
+      await page.getByText('Answered. Nothing else needs you.').waitFor();
+    });
+    await page.close();
+    assert.deepEqual(errors, []);
+  }
+  console.log('PASS phone pages');
+} catch (error) {
+  const pages = shots ? browsers.flatMap((browser) => browser.contexts().flatMap((context) => context.pages())) : [];
+  for (const [i, page] of pages.entries()) await page.screenshot({ path: `${shots}failed-${browsers[0].browserType().name()}-${i}.png` }).catch(() => {});
+  throw error;
+} finally {
+  await Promise.allSettled(browsers.map((browser) => browser.close()));
+  rmSync(temp, { recursive: true, force: true });
+}

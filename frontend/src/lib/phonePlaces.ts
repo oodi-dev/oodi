@@ -20,6 +20,22 @@ const TERMINAL = 'terminal';
 export const terminalPath = (pathname: string) => `${pathname}?${TERMINAL}`;
 export const showsTerminal = (search: string) => new URLSearchParams(search).has(TERMINAL);
 
+/** What a task's or an epic's page opens, as its address with a query, such as `/tasks/12?report`. */
+const SUBPAGES = { report: 'Report', changes: 'Changes', docs: 'Docs', doc: 'Doc' };
+export type Subpage = keyof typeof SUBPAGES;
+
+export const subpagePath = (pathname: string, name: Subpage, value?: string) =>
+  `${pathname}?${name}${value === undefined ? '' : `=${encodeURIComponent(value)}`}`;
+
+/** `value` is the report's step or the doc's path. */
+export function subpage(pathname: string, search: string): { name: Subpage; value: string } | null {
+  const route = parsePagePath(pathname);
+  const names: Subpage[] = route?.taskId != null ? ['report', 'changes'] : route?.epicId != null ? ['docs', 'doc'] : [];
+  const query = new URLSearchParams(search);
+  const name = names.find((item) => query.has(item));
+  return name ? { name, value: query.get(name)! } : null;
+}
+
 interface WindowAt {
   session: SessionSnapshot;
   window: WindowSnapshot;
@@ -53,6 +69,8 @@ export function placeAbove(path: string, state: LadderState): string | null {
   const { pathname, search } = new URL(path, 'http://oodi');
   if (pathname === '/') return null;
   if (showsTerminal(search)) return pathname;
+  const sub = subpage(pathname, search);
+  if (sub) return sub.name === 'doc' ? subpagePath(pathname, 'docs') : pathname;
   const route = parsePagePath(pathname);
   if (route) {
     if (route.page === 'tasks' && route.taskId !== null) {
@@ -83,6 +101,8 @@ export function placeName(path: string, from: string, state: LadderState, pane?:
   if (hash === FIND) return 'Find';
   if (pathname === '/') return 'Overview';
   if (pathname === MORE_PATH) return 'More';
+  const sub = subpage(pathname, search);
+  if (sub) return sub.name === 'doc' ? sub.value.split('/').pop()! : SUBPAGES[sub.name];
   const route = parsePagePath(pathname);
   if (route) {
     if (route.taskId !== null) return taskRef(route.taskId);
