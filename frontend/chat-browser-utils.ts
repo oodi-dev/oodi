@@ -86,9 +86,11 @@ export async function checkChatLayout(chat: Locator, buttons: string[], minTrans
 export async function atChatSize<T>(chat: Locator, width: number, height: number, check: () => Promise<T>) {
   const original = await chat.evaluate((el) => [el.style.width, el.style.height]);
   const resize = (size: string[]) =>
-    chat.evaluate((el, [w, h]) => {
+    chat.evaluate(async (el, [w, h]) => {
       el.style.width = w;
       el.style.height = h;
+      // Drawn, as any resize by a person is. Following can't tell WebKit's clamp after a size it never saw.
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
     }, size);
   await resize([width + 'px', height + 'px']);
   try {
