@@ -32,6 +32,17 @@ export interface TerminalRow {
 const SCROLLBACK_BYTES_PER_LINE = 1000;
 const encoder = new TextEncoder();
 
+/** Continues in a task of its own. */
+const nextTask = () =>
+  new Promise<void>((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+
 const ANSI_KEYS = [
   'black',
   'red',
@@ -230,6 +241,9 @@ export class PaneTerminal {
       document.fonts.load(`${Math.min(options.fontWeight + 200, 900)} ${options.fontSize}px "${primaryFamily}"`),
     ]);
     const core = await GhosttyCore.load({ scrollbackLimit: options.scrollback * SCROLLBACK_BYTES_PER_LINE });
+    // WebKit can continue after loading WASM between two ResizeObserver callbacks. A terminal mounted there holds up
+    // the paint, and its own observers miss that frame.
+    await nextTask();
     const element = document.createElement('div');
     element.className = 'btm-wterm';
     element.style.setProperty('--term-font-family', options.fontFamily);
