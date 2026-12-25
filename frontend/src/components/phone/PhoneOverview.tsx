@@ -1,15 +1,14 @@
 import { Ellipsis, Search } from 'lucide-react';
-import { Fragment, memo, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { TaskView as Task } from '../../generated/protocol';
 import { useKept } from '../../hooks/useKept';
 import { useLadderState } from '../../hooks/useLadderState';
 import { formatSince } from '../../lib/agentGroups';
 import { ladderOf } from '../../lib/ladder';
-import { blockedAgentRows } from '../../lib/needsYou';
 import { openPlace } from '../../lib/openPlace';
 import { canStart, finishedAt, phoneOverview, progressLine, sinceLabel } from '../../lib/phoneOverview';
-import { MORE_PATH, paneState, shownPane } from '../../lib/phonePlaces';
+import { MORE_PATH, paneState, shownPane, windowTitle } from '../../lib/phonePlaces';
 import { FINISHED_BATCH, taskRef, taskState, taskStatus } from '../../lib/tasks';
 import { epicPath, taskPath } from '../../lib/views';
 import type { ClientMessage, ControlRequest } from '../../protocol/messages';
@@ -22,7 +21,7 @@ import { ScreenBar } from '../../ui/Screen';
 import { StateDot, type StateShape } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
 import { PhonePage, PhoneSection } from './PhonePage';
-import { useLook, useRecordLook, useStill } from './useOverview';
+import { useOverviewTime, useRecordLook, useStill, type Visit } from './useOverview';
 
 function Start({ id, request }: { id: number; request: ControlRequest }) {
   const [busy, setBusy] = useState(false);
@@ -88,29 +87,38 @@ const TaskRow = memo(function TaskRow({ id, title, shape, status, epic, age, new
 });
 
 interface Props {
+  visit: Visit;
   send: (message: ClientMessage) => void;
   request: ControlRequest;
 }
 
-export function PhoneOverview({ send, request }: Props) {
+export function PhoneOverview({ visit, send, request }: Props) {
   const navigate = useNavigate();
   const [limit, setLimit] = useKept('finished', 3);
-  const { state, profiles, now, look, loaded } = useStill({
+  const { state, profiles, memberNames, now, look, loaded } = useStill({
     loaded: useStore((s) => s.tasksLoaded && s.epicsLoaded),
     state: useLadderState(),
+    memberNames: useStore((s) => s.memberNames),
     profiles: useStore((s) => s.taskProfiles),
-    ...useLook(),
+    look: visit,
+    now: useOverviewTime(),
   });
   const { tasks, allSessions, epics, workspaces } = state;
+  const [offered, setOffered] = useState<Set<number>>(() => new Set());
   const overview = useMemo(
-    () => phoneOverview(tasks, allSessions, epics, profiles, look),
-    [tasks, allSessions, epics, profiles, look],
+    () => phoneOverview(tasks, allSessions, epics, profiles, look, { workspaces, memberNames, offered }),
+    [tasks, allSessions, epics, profiles, look, workspaces, memberNames, offered],
   );
-  const { needs, running, news, drafts, loose, past, progress, byEpic } = overview;
+  const { needs, agents, running, news, drafts, loose, past, progress, byEpic } = overview;
+  // Keep the remaining Start buttons through the first launch, until leaving this page.
+  useEffect(() => {
+    if (!loaded || running.length) return;
+    if (drafts.length !== offered.size || drafts.some((task) => !offered.has(task.id)))
+      setOffered(new Set(drafts.map((task) => task.id)));
+  }, [loaded, running, drafts, offered]);
   const root = useRef<HTMLDivElement>(null);
   useRecordLook(root, overview.finished, loaded, look);
   const ladder = ladderOf(state);
-  const agents = blockedAgentRows(needs.agents, workspaces, epics, new Map(), '');
   const asking = new Set(needs.agents.map(({ window }) => window.id));
   const windows = allSessions.flatMap((session) =>
     ladder.plainWindows(session.id).flatMap((step) => {
@@ -207,16 +215,12 @@ export function PhoneOverview({ send, request }: Props) {
           {needs.count > 0 && (
             <PhoneSection title="Needs you" count={needs.count}>
               {needs.tasks.map((task) => row(task))}
-              {agents.map(({ pane, location, owner, context, question }) => (
+              {agents.map(({ pane, session, window, index, owner, context, question }) => (
                 <ListRow
                   key={pane.id}
                   align="start"
                   media={<StateDot shape="attention" />}
-                  title={
-                    <Text mono className="wrap-anywhere">
-                      {location}
-                    </Text>
-                  }
+                  title={<span className="wrap-anywhere">{windowTitle(session, window, index)}</span>}
                   description={
                     <span className="wrap-anywhere">{[owner, context, question].filter(Boolean).join(' · ')}</span>
                   }
@@ -263,7 +267,7 @@ export function PhoneOverview({ send, request }: Props) {
                     key={window.id}
                     align="start"
                     media={<StateDot shape={shape} />}
-                    title={<span className="wrap-anywhere">{`Session ${session.name}, window ${window.name}`}</span>}
+                    title={<span className="wrap-anywhere">{windowTitle(session, window)}</span>}
                     description={label}
                     onClick={() => openPlace(ladder, step, send, navigate)}
                   />

@@ -1,7 +1,7 @@
 /** OODI_OVERVIEW_SCREENSHOTS saves each size and scheme in that directory. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
@@ -30,8 +30,9 @@ const sizes = [
 const headers = { Authorization: `Bearer ${process.env.OODI_AUTH_TOKEN}`, 'Content-Type': 'application/json' };
 async function post(route: string, data: object) {
   const response = await fetch(`${url}/api/${route}`, { method: 'POST', headers, body: JSON.stringify(data) });
-  assert(response.ok, await response.clone().text());
-  return response.json();
+  const text = await response.text();
+  assert(response.ok, text);
+  return text ? JSON.parse(text) : {};
 }
 const root = (page: Page) => page.locator('[data-phone-page]');
 const list = (page: Page, name: string | RegExp) => root(page).getByRole('list', { name });
@@ -79,8 +80,11 @@ async function show(page: Page, mode: 'busy' | 'quiet' | 'news', draft: number) 
       const all = structuredClone(source.overviewSessions!);
       const win = all.find((s) => s.name === 'homelab')!.windows[0];
       const pane = win.panes[0];
-      if (mode === 'busy')
+      if (mode === 'busy') {
+        pane.owner = 'member';
+        win.name = 'sh';
         Object.assign(pane.agent_status, { agent: 'codex', state: 'blocked', message: 'May I update the DNS plan?' });
+      }
       const history = Array.from({ length: 25 }, (_, i) =>
         task(100 + i, `Finished change ${i}`, 'done', { accepted: true, finished_at: now - 90000 }),
       );
@@ -104,6 +108,7 @@ async function show(page: Page, mode: 'busy' | 'quiet' | 'news', draft: number) 
             ];
       useStore.setState({
         allSessions: all,
+        memberNames: new Map([['member', 'Ada']]),
         epics: [first, other],
         tasks:
           mode === 'news'
@@ -166,6 +171,9 @@ try {
               assert.match(await root(page).innerText(), /2 tasks running, 2 finished since/);
               assert.match(await list(page, 'Epics').innerText(), /27 of 30 finished/);
               assert.equal(await list(page, 'Needs you').getByRole('button').count(), 3);
+              const outside = list(page, 'Needs you').getByRole('button', { name: /DNS plan/ });
+              assert.match(await outside.innerText(), /Session homelab, window sh, pane 0/);
+              assert.match(await outside.innerText(), /Ada/);
               assert.equal(await list(page, 'Tasks without an epic').getByRole('button').count(), 1);
               assert.equal(await list(page, 'Can start').count(), 0);
             } else {
@@ -268,7 +276,20 @@ try {
         await settled(page);
         assert.equal(await list(page, 'Running').getByRole('button').count(), 27);
         await page.clock.fastForward(6000);
-        assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('oodi-phone-look')!).finished), []);
+        const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('oodi-phone-look')!).finished);
+        assert.deepEqual(await read(), []);
+        const news = list(page, /Finished since/);
+        await news.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await settled(page);
+        await page.clock.fastForward(250);
+        await root(page)
+          .locator('[data-keep-scroll]')
+          .evaluate((el) => (el.scrollTop = 0));
+        await settled(page);
+        await page.clock.fastForward(1500);
+        assert.deepEqual(await read(), [], 'flicking past the rows should leave them unread');
+        await news.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await poll(async () => (await read()).length === 2);
       });
       await step(`${name}: only a read overview advances the next visit, Back keeps this one`, async () => {
         await page.evaluate(() =>
@@ -309,8 +330,13 @@ try {
         };
         await away(10000);
         assert.equal(await news.getByRole('button').count(), 2);
-        await away(61000);
+        await news.getByRole('button', { name: /Compare the two/ }).tap();
+        await page.waitForURL(/\/tasks\/42$/);
+        await away(20 * 60 * 60 * 1000);
+        await page.goBack();
+        await heading(page).waitFor();
         await news.waitFor({ state: 'hidden' });
+        assert.match(await list(page, 'Epics').innerText(), /All 2 finished/);
         await page.reload();
         await ready(page);
         await page.evaluate(async () => {
@@ -335,11 +361,56 @@ try {
           1,
         );
         assert.match(await list(page, /Finished since/).innerText(), /Delivery 44/);
+        await news.scrollIntoViewIfNeeded();
+        await poll(async () => (await read()).includes(44), { timeout: 12000 });
+        await away(61000);
+        await news.waitFor({ state: 'hidden' });
+      });
+      await step(`${name}: starting a draft leaves the other offers until leaving the overview`, async () => {
+        await page.reload();
+        await show(page, 'quiet', id);
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const { tasks } = useStore.getState();
+          useStore.setState({
+            tasks: tasks.map((t: TaskView) => (t.id === 40 ? { ...t, phase: 'running', request: null } : t)),
+          });
+        });
+        await list(page, 'Running')
+          .getByRole('button', { name: /Check filenames/ })
+          .waitFor();
+        assert.equal(
+          await list(page, 'Can start')
+            .getByRole('button', { name: /^Start T/ })
+            .count(),
+          2,
+        );
+        await root(page).getByRole('button', { name: 'More' }).tap();
+        await page.waitForURL(/\/more$/);
+        await page.goBack();
+        await list(page, 'Running').waitFor();
+        assert.equal(await list(page, 'Can start').count(), 0);
       });
       await step(`${name}: Start runs the draft and accepting the report adds it to Finished`, async () => {
         await page.reload();
         await ready(page);
-        await root(page)
+        mkdirSync(process.env.OODI_TEST_AGENTS!, { recursive: true });
+        writeFileSync(path.join(process.env.OODI_TEST_AGENTS!, 'hold-implementer'), '');
+        const { id: first } = await post('tasks', {
+          title: 'Hold the first launch',
+          repo,
+          draft: true,
+          body: 'Test',
+          interface: 'tui',
+          implementer: { cli: 'claude', model: null, effort: null },
+        });
+        await list(page, 'Can start')
+          .getByRole('button', { name: `Start T${first}` })
+          .tap();
+        await list(page, 'Running')
+          .getByRole('button', { name: /Hold the first/ })
+          .waitFor();
+        await list(page, 'Can start')
           .getByRole('button', { name: `Start T${id}` })
           .tap();
         assert.equal(new URL(page.url()).pathname, '/');
@@ -347,12 +418,8 @@ try {
         await row.waitFor({ timeout: 30000 });
         await row.tap();
         await page.waitForURL(`${url}/tasks/${id}`);
-        const result = await fetch(`${url}/api/tasks/${id}/action`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ type: 'accept', force: false }),
-        });
-        assert(result.ok, await result.text());
+        await post(`tasks/${id}/action`, { type: 'accept', force: false });
+        await post(`tasks/${first}/action`, { type: 'cancel' });
         await page.goBack();
         await list(page, /Finished since/)
           .getByRole('button', { name: new RegExp(`T${id} · Accepted`) })

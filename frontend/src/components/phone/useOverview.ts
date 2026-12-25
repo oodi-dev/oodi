@@ -6,8 +6,9 @@ import { useStore } from '../../state/store';
 const STORAGE = 'oodi-phone-look';
 const AWAY = 60_000;
 const READING = 5_000;
+const ROW_DWELL = 1_000;
 
-interface Visit extends Look {
+export interface Visit extends Look {
   seen: Set<number>;
 }
 
@@ -23,34 +24,38 @@ function readLook(): Visit {
   return { at: now - 86400, seen: new Set() };
 }
 
-// One baseline throughout a visit, including trips to tasks and back.
-let visit: Visit | undefined;
-
-export function useLook() {
-  const [look, setLook] = useState(() => (visit ??= readLook()));
-  const [now, setNow] = useState(() => Date.now() / 1000);
+/** The visit spans all phone places, including time away while a task is open. */
+export function usePhoneVisit(phone: boolean) {
+  const [visit, setVisit] = useState(() => (phone ? readLook() : null));
   useEffect(() => {
-    let hidden: number | undefined;
-    const tick = () => setNow(Date.now() / 1000);
+    if (!phone) return;
+    setVisit((current) => current ?? readLook());
+    let hidden = document.hidden ? Date.now() : undefined;
     const visibility = () => {
       if (document.hidden) hidden = Date.now();
       else {
-        tick();
-        if (hidden != null && Date.now() - hidden >= AWAY) {
-          visit = readLook();
-          setLook(visit);
-        }
+        if (hidden != null && Date.now() - hidden >= AWAY) setVisit(readLook());
         hidden = undefined;
       }
     };
-    const timer = window.setInterval(tick, 30_000);
     document.addEventListener('visibilitychange', visibility);
+    return () => document.removeEventListener('visibilitychange', visibility);
+  }, [phone]);
+  return visit;
+}
+
+export function useOverviewTime() {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => {
+    const tick = () => setNow(Date.now() / 1000);
+    const timer = window.setInterval(tick, 30_000);
+    document.addEventListener('visibilitychange', tick);
     return () => {
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', visibility);
+      document.removeEventListener('visibilitychange', tick);
     };
   }, []);
-  return { look, now };
+  return now;
 }
 
 /** Save only the deliveries shown, once the reader has reached them all. Never change this visit. */
@@ -70,9 +75,13 @@ export function useRecordLook(root: RefObject<HTMLDivElement | null>, finished: 
     if (!ready || covered || !connected || !root.current) return;
     let timer: number;
     let observer: IntersectionObserver | undefined;
+    const dwelling = new Map<Element, number>();
     const stop = () => {
       window.clearTimeout(timer);
       observer?.disconnect();
+      observer = undefined;
+      for (const timeout of dwelling.values()) window.clearTimeout(timeout);
+      dwelling.clear();
     };
     const begin = () => {
       stop();
@@ -88,15 +97,22 @@ export function useRecordLook(root: RefObject<HTMLDivElement | null>, finished: 
         save();
       };
       observer = new IntersectionObserver(
-        (entries) => {
+        (entries, source) => {
+          if (source !== observer || document.hidden) return;
           for (const entry of entries) {
-            if (entry.intersectionRatio < 0.5 || document.hidden) continue;
             const row = entry.target as HTMLElement;
-            look.seen.add(Number(row.dataset.news));
-            unseen.delete(row);
-            observer?.unobserve(entry.target);
+            window.clearTimeout(dwelling.get(row));
+            dwelling.delete(row);
+            if (entry.intersectionRatio < 0.5) continue;
+            const timeout = window.setTimeout(() => {
+              dwelling.delete(row);
+              look.seen.add(Number(row.dataset.news));
+              unseen.delete(row);
+              source.unobserve(row);
+              record();
+            }, ROW_DWELL);
+            dwelling.set(row, timeout);
           }
-          record();
         },
         { threshold: 0.5 },
       );

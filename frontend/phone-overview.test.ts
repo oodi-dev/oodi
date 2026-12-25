@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import type { EpicView, SessionSnapshot, TaskView as Task } from './src/generated/protocol';
 import { phoneOverview, progressLine, sinceLabel } from './src/lib/phoneOverview';
+import { windowTitle } from './src/lib/phonePlaces';
+import { delivered } from './src/lib/tasks';
 
 const epic = { id: 2, state: 'open' } as EpicView;
 const closed = { id: 1, state: 'closed' } as EpicView;
@@ -10,7 +12,14 @@ const ids = (tasks: Task[]) => tasks.map((t) => t.id);
 
 test('questions take precedence over decisions and each pane belongs to at most one row', () => {
   const sessions = [
-    { windows: [{ panes: ['a', 'b', 'c', 'd'].map((id) => ({ id, agent_status: { state: 'blocked' } })) }] },
+    {
+      windows: [
+        {
+          layout: { type: 'leaf', pane_id: 'c' },
+          panes: ['a', 'b', 'c', 'd'].map((id) => ({ id, agent_status: { state: 'blocked' } })),
+        },
+      ],
+    },
   ] as SessionSnapshot[];
   const tasks = [
     task(1, 'ready', { readiness: 'mergeable' }),
@@ -90,4 +99,50 @@ test('since uses local time and names the day across midnight', () => {
   const at = new Date(2026, 6, 3, 13, 10).getTime() / 1000;
   expect(sinceLabel(at, at + 10)).toBe('13:10');
   expect(sinceLabel(at, at + 86400)).toBe('Jul 3 at 13:10');
+});
+
+test('epic progress excludes cancellations and discarded reports', () => {
+  const tasks = [
+    task(1, 'done', { accepted: true, finished_at: 1 }),
+    task(2, 'done', { outcome: { type: 'report' } }),
+    task(3, 'canceled'),
+    task(4, 'ready', { readiness: 'merged', pr: { status: 'merged' } }),
+  ];
+  const result = phoneOverview(tasks, [], [epic], [], { at: 2 });
+  expect(delivered(tasks[3])).toBeFalse();
+  expect(ids(result.news)).toEqual([4]);
+  expect(progressLine(result.progress.get(2)!, '10:00')).toBe('All 2 finished · 1 since 10:00');
+});
+
+test('a blocked planner changes the words without adding a task to the bar', () => {
+  const pane = { id: 'plan', owner: 'member', agent_status: { state: 'blocked' } };
+  const sessions = [
+    { name: 'dev', windows: [{ name: 'build', layout: { type: 'leaf', pane_id: pane.id }, panes: [pane] }] },
+  ] as SessionSnapshot[];
+  const result = phoneOverview(
+    [task(1, 'draft')],
+    sessions,
+    [{ ...epic, planner_pane: pane.id }],
+    [],
+    { at: 5 },
+    { memberNames: new Map([['member', 'Ada']]) },
+  );
+  expect(result.needs.count).toBe(1);
+  const [agent] = result.agents;
+  expect(agent.context).toBe('Ada');
+  expect(windowTitle(agent.session, agent.window, agent.index)).toBe('Session dev, window build');
+  const counts = result.progress.get(2)!;
+  expect(counts).toMatchObject({ total: 1, needs: 0, running: 0 });
+  expect(progressLine(counts, '10:00')).toBe('0 of 1 finished · planner needs you');
+});
+
+test('only previously offered, still eligible drafts stay available during a run', () => {
+  const tasks = [
+    task(1, 'running'),
+    task(2, 'draft'),
+    task(3, 'draft', { dependencies: [{ task: 1, on_cancel: 'cancel' }] }),
+    task(4, 'draft'),
+  ];
+  const result = phoneOverview(tasks, [], [epic], [], { at: 1 }, { offered: new Set([1, 2, 3]) });
+  expect(ids(result.drafts)).toEqual([2]);
 });

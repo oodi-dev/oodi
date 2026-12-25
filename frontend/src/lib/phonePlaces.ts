@@ -172,9 +172,14 @@ export function windowPlace(session: SessionSnapshot, window: WindowSnapshot, st
     return { id: `W${workspace.id}`, context: 'Workspace, not part of a task', title: workspace.title, state: agent };
   return {
     context: 'Not part of a task',
-    title: `Session ${session.name}, window ${window.name}`,
+    title: windowTitle(session, window),
     state: agent,
   };
+}
+
+export function windowTitle(session: SessionSnapshot, window: WindowSnapshot, index?: number) {
+  const pane = index != null && window.panes.length > 1 ? `, pane ${index}` : '';
+  return `Session ${session.name}, window ${window.name}${pane}`;
 }
 
 /** `oodi › task-464 › pane 1`, as the parts. */

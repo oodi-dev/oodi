@@ -65,7 +65,8 @@ export function blockedAgentRows(
   return agents.flatMap(({ session, window, pane }) => {
     const ws = workspaces.find((w) => w.phase !== 'cleaned_up' && w.window_id === window.id);
     const { owner, epic, title } = paneOwner(pane, ws, epics, []);
-    const location = `${session.name}:${window.name}.${paneIdsInOrder(window.layout).indexOf(pane.id)}`;
+    const index = paneIdsInOrder(window.layout).indexOf(pane.id);
+    const location = `${session.name}:${window.name}.${index}`;
     const { agent, message } = pane.agent_status;
     const context = [agent && cliLabel(agent), pane.owner && names.get(pane.owner)].filter(Boolean).join(' · ');
     const text = [owner, title, location, context, message, ws?.repo_name, ws?.branch].join('\n').toLowerCase();
@@ -76,7 +77,20 @@ export function blockedAgentRows(
       return text.includes(word);
     });
     return matches
-      ? [{ pane, owner, epic, title, location, context, question: message?.trim() || 'Waiting for input' }]
+      ? [
+          {
+            session,
+            window,
+            index,
+            pane,
+            owner,
+            epic,
+            title,
+            location,
+            context,
+            question: message?.trim() || 'Waiting for input',
+          },
+        ]
       : [];
   });
 }
