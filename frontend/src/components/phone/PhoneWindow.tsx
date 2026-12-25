@@ -16,7 +16,7 @@ import {
   windowPlace,
 } from '../../lib/phonePlaces';
 import { unfinished } from '../../lib/tasks';
-import { hideKeyboard } from '../../lib/touchKeys';
+import { hideKeyboard, takesKeys } from '../../lib/touchKeys';
 import { tabTrail } from '../../lib/trail';
 import { sessionPath } from '../../lib/views';
 import type { SessionSnapshot, WindowSnapshot } from '../../generated/protocol';
@@ -30,7 +30,7 @@ import { Place } from '../../ui/Screen';
 import { StateDot } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
 import { PaneItems } from '../PaneItems';
-import { usePhoneBar } from './PhoneBar';
+import { useFocused, usePhoneBar } from './PhoneBar';
 
 interface Props {
   session: SessionSnapshot;
@@ -165,6 +165,7 @@ export function usePhonePane(session: SessionSnapshot | null | undefined, send: 
   const here = !!session && pathname === sessionPath(session);
   const seen = useRef(key);
   const wanted = useRef<string | undefined>(undefined);
+  const connected = useStore((s) => s.controlConnectionState === 'connected');
   useEffect(() => {
     if (seen.current !== key) {
       seen.current = key;
@@ -172,14 +173,16 @@ export function usePhonePane(session: SessionSnapshot | null | undefined, send: 
     }
     if (!here || !paneId) return;
     const pane = wanted.current;
+    const other = pane && pane !== paneId && window.panes.some((item) => item.id === pane);
+    if (other && !connected) return;
     wanted.current = undefined;
-    if (pane && pane !== paneId && window.panes.some((item) => item.id === pane)) {
+    if (other) {
       send({ type: 'select_pane', session_id: session.id, pane_id: pane });
       return;
     }
     tabTrail().pane = paneId;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, type, here, session?.id, window?.id, paneId, send]);
+  }, [key, type, here, session?.id, window?.id, paneId, connected, send]);
 }
 
 /** A window's bar: Type, or the way out of what covers its terminal. */
@@ -226,6 +229,15 @@ export function DoneButton({ className }: { className?: string }) {
       Done
     </Button>
   );
+}
+
+const typesToAgent = (focused: Element | null) => takesKeys(focused) || !!focused?.closest('[data-task-agent]');
+
+/** Done for a terminal or chat on a page. */
+export function PageDone() {
+  const keyboard = useKeyboardOpen();
+  const typing = useFocused(typesToAgent);
+  return keyboard && typing ? <DoneButton className="-me-3 self-end" /> : null;
 }
 
 /** Opens the keyboard. iOS does so only for a focus within the tap that moves, so an old one goes first. */

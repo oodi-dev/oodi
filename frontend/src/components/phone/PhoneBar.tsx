@@ -53,12 +53,12 @@ const subscribeFocus = (changed: () => void) => {
     document.removeEventListener('focusout', changed);
   };
 };
-/** Whether the keyboard types into the window's terminal, or an editor over it. A popup has its own keys. */
-const useTypesInTerminal = () =>
-  useSyncExternalStore(subscribeFocus, () => {
-    const focused = document.activeElement;
-    return takesKeys(focused) && !focused!.closest('[data-popup]');
-  });
+/** Whether the element with the focus is one that `matches`. */
+export const useFocused = (matches: (focused: Element | null) => boolean) =>
+  useSyncExternalStore(subscribeFocus, () => matches(document.activeElement));
+
+/** Into the window's terminal, or an editor over it. A popup has its own keys. */
+const typesInTerminal = (focused: Element | null) => takesKeys(focused) && !focused!.closest('[data-popup]');
 
 /** Esc, Tab, Ctrl, and arrows for the focused terminal. Ctrl also takes the keyboard's next letter. */
 export function PhoneKeys() {
@@ -74,7 +74,7 @@ export function PhoneKeys() {
 /** A place's bar: Back and its action, or a terminal's keys. None beside a text field's keyboard, which needs the room. */
 export function usePhoneBar(action?: ReactNode): ReactNode {
   const keyboard = useKeyboardOpen();
-  const terminal = useTypesInTerminal();
+  const terminal = useFocused(typesInTerminal);
   if (keyboard) return terminal ? <PhoneKeys /> : null;
   return (
     <ScreenBar>

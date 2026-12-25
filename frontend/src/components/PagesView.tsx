@@ -62,6 +62,7 @@ import { Heading, Text } from '../ui/Text';
 import { useMediaQuery } from '../ui/useMediaQuery';
 import { ReconnectingIndicator } from './ConnectionBanner';
 import { usePhoneBar } from './phone/PhoneBar';
+import { PageDone } from './phone/PhoneWindow';
 import { Place, Screen } from '../ui/Screen';
 import { ChatContext } from './ChatContext';
 import { LocationActions } from './LocationBar';
@@ -1703,7 +1704,13 @@ function MemberPages({ route, send, request }: Props) {
         )}
         <Screen
           className="flex-1"
-          place={phone ? <Place {...pagePlace(route ?? lastRoute, places)} /> : null}
+          place={
+            phone ? (
+              <Place {...pagePlace(route ?? lastRoute, places)}>
+                <PageDone />
+              </Place>
+            ) : null
+          }
           bar={phoneBar}
           status={phone && <ReconnectingIndicator />}
         >
