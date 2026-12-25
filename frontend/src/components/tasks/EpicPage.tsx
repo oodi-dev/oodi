@@ -23,6 +23,7 @@ import type { GitCommitDiffResult, GitLogCommit, GitLogResult } from '../../prot
 import type { ClientMessage, ControlRequest } from '../../protocol/messages';
 import { useLateAnswer } from '../../hooks/useLateAnswer';
 import { useStore } from '../../state/store';
+import { revealError } from './newForm';
 import { formatSince } from '../../lib/agentGroups';
 import { parsePagePath, workspacePath } from '../../lib/views';
 import { NativeEditor } from '../NativeEditor';
@@ -711,12 +712,7 @@ export function useEpicPage(
       open: openDoc,
       create: async (path: string) => {
         if (id === undefined) return null;
-        const failure = await request(
-          { type: 'epic_action', id, action: { type: 'new_doc', doc: path } },
-          { inlineError: true },
-        );
-        if (!failure) void openDoc(path);
-        return failure;
+        return request({ type: 'epic_action', id, action: { type: 'new_doc', doc: path } }, { inlineError: true });
       },
       toggle,
       /** Why no compaction can start, while one is under way. */
@@ -881,7 +877,12 @@ function EpicDocs({
   );
   return (
     <div data-epic-docs className="flex flex-col gap-4">
-      <NewDocDialog isOpen={docs.creating} onClose={() => docs.setCreating(false)} create={docs.create} />
+      <NewDocDialog
+        isOpen={docs.creating}
+        onClose={() => docs.setCreating(false)}
+        create={docs.create}
+        open={docs.open}
+      />
       <div className="flex gap-2 items-center justify-between flex-wrap">
         <Text variant="supporting" className="min-w-0 flex-1">
           Click a doc's name to edit it here, in the native editor of the epic's docs window. oodi commits edits once
@@ -953,10 +954,13 @@ function NewDocDialog({
   isOpen,
   onClose,
   create,
+  open,
 }: {
   isOpen: boolean;
   onClose: () => void;
   create: (doc: string) => Promise<string | null>;
+  /** Shows the doc in the editor. */
+  open: (doc: string) => Promise<void>;
 }) {
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -973,12 +977,17 @@ function NewDocDialog({
   const submit = async () => {
     if (!path || submitting) return;
     const late = sending(`create ${path}`);
+    setError(null);
     setSubmitting(true);
     const failure = await create(path);
     setSubmitting(false);
     if (late(failure)) return;
-    if (failure) setError(failure);
-    else onClose();
+    if (failure) {
+      setError(failure);
+      return;
+    }
+    onClose();
+    void open(path);
   };
   return (
     <Dialog
@@ -1014,7 +1023,7 @@ function NewDocDialog({
         }}
       />
       {error && (
-        <Banner role="alert" status="error" title="Can't create the doc">
+        <Banner ref={revealError} role="alert" status="error" title="Can't create the doc">
           {error}
         </Banner>
       )}

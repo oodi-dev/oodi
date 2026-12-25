@@ -2,7 +2,15 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import { STAGE_ICONS } from './stageIcons';
 import { DependencyPicker } from './DependencyPicker';
-import { PresetConflict, SubmitHint, submitKey, useFailureNotice, useKeptForm, type NewFormProps } from './newForm';
+import {
+  PresetConflict,
+  revealError,
+  SubmitHint,
+  submitKey,
+  useFailureNotice,
+  useKeptForm,
+  type NewFormProps,
+} from './newForm';
 import { useLateAnswer } from '../../hooks/useLateAnswer';
 import { useLevel } from '../../hooks/useLevel';
 import type {
@@ -227,6 +235,7 @@ function SaveProfileButton({
   const save = async () => {
     if (!name.trim() || saving) return;
     const late = sending(`save the task profile ${name.trim()}`);
+    setError(null);
     setSaving(true);
     const failure = await request(
       { type: 'save_task_profile', profile: profileOf(name, spec, withRepo) },
@@ -239,8 +248,10 @@ function SaveProfileButton({
       return;
     }
     useStore.getState().showToast(`Task profile saved: ${name.trim()}`, 'success');
+    // Closed, the form may have another profile by now.
+    if (closed) return;
     onSaved(name.trim());
-    if (!closed) setIsOpen(false);
+    setIsOpen(false);
   };
 
   return (
@@ -280,7 +291,7 @@ function SaveProfileButton({
           disabled={!spec.repo.trim() && !spec.base?.trim()}
         />
         {error && (
-          <Banner role="alert" status="error" title="Can't save the profile">
+          <Banner ref={revealError} role="alert" status="error" title="Can't save the profile">
             {error}
           </Banner>
         )}

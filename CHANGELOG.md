@@ -106,7 +106,7 @@ actions, saved state, and API types can change in any release.
   ([T476](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A476-first-tap-and-late-refusals)).
 - If you close **Add review**, **New doc**, **Save as profile**, or a section of Settings
   while its request is running, a toast says if it failed or the connection was
-  lost. A late answer no longer shows in, or closes, the form for another task
+  lost. A late answer no longer opens an editor or affects the form you use by then
   ([T476](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A476-first-tap-and-late-refusals)).
 - **View pane** in a notification closes what covers the pane, such as Settings,
   as **View task** does

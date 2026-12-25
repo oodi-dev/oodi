@@ -7,7 +7,7 @@ import { Button } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
 import { Text } from '../../ui/Text';
 import { StageFields, useAgentModels } from './NewTaskDialog';
-import { SubmitHint, submitKey } from './newForm';
+import { revealError, SubmitHint, submitKey } from './newForm';
 
 interface Props {
   /** Open while set. */
@@ -33,8 +33,8 @@ function defaultStage(task: Task | null): ReviewStage {
 export function AddReviewDialog({ task, onClose, add }: Props) {
   const isOpen = task !== null;
   const [stage, setStage] = useState<ReviewStage>(() => defaultStage(task));
-  /** The task whose review is being added, also once this was closed. */
-  const [submitting, setSubmitting] = useState<number | null>(null);
+  /** The tasks whose review is being added, also once this was closed. */
+  const [submitting, setSubmitting] = useState<ReadonlySet<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const fieldsRef = useRef<HTMLDivElement>(null);
   const taskId = task?.id;
@@ -52,11 +52,12 @@ export function AddReviewDialog({ task, onClose, add }: Props) {
   const models = useAgentModels(isOpen, [(stage.reviewer ?? implementer).cli]);
 
   const submit = async () => {
-    if (!task || submitting === task.id) return;
+    if (!task || submitting.has(task.id)) return;
     const late = sending(`add a review to ${taskRef(task.id)}`);
-    setSubmitting(task.id);
+    setError(null);
+    setSubmitting((ids) => new Set(ids).add(task.id));
     const failure = await add(stage);
-    setSubmitting((id) => (id === task.id ? null : id));
+    setSubmitting((ids) => new Set([...ids].filter((id) => id !== task.id)));
     if (late(failure)) return;
     if (failure) setError(failure);
     else onClose();
@@ -77,7 +78,7 @@ export function AddReviewDialog({ task, onClose, add }: Props) {
           <Button className="ml-auto" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" loading={submitting === taskId} onClick={() => void submit()}>
+          <Button variant="primary" loading={!!task && submitting.has(task.id)} onClick={() => void submit()}>
             Add stage
           </Button>
         </>
@@ -102,7 +103,7 @@ export function AddReviewDialog({ task, onClose, add }: Props) {
           />
         )}
         {error && (
-          <Banner role="alert" status="error" title="Can't add the stage">
+          <Banner ref={revealError} role="alert" status="error" title="Can't add the stage">
             {error}
           </Banner>
         )}

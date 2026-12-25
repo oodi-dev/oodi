@@ -16,6 +16,7 @@ const api = async <T>(route: string, body?: object): Promise<T> => {
   return (await response.json()) as T;
 };
 
+type Dialog = ReturnType<Page['getByRole']>;
 const toasts = (page: Page) => page.locator('[data-toast-id]');
 const dismiss = (page: Page) =>
   page.evaluate(async () => (await import('/src/lib/notifications.ts' as string)).dismissAllNotifications());
@@ -28,31 +29,36 @@ const go = async (page: Page, pathname: string) => {
   await settled(page);
 };
 
-/** The page's control socket, whose requests with `type` the test answers itself. */
+/** What the test answers itself. */
+const HELD = ['add_stages', 'new_doc', 'open_doc', 'save_task_profile'] as const;
+type Held = (typeof HELD)[number];
+
+/** Holds those requests on the page's control socket. */
 async function intercept(page: Page) {
   let socket: WebSocketRoute;
-  let type: string | null = null;
-  const held: string[] = [];
+  const held: { id: string; type: Held }[] = [];
   await page.routeWebSocket(/\/ws\/control/, (route) => {
     socket = route;
     const server = route.connectToServer();
     route.onMessage((message) => {
       const request = JSON.parse(String(message));
-      if (type && [request.type, request.action?.type].includes(type)) held.push(request.request_id);
+      const type = HELD.find((type) => [request.type, request.action?.type].includes(type));
+      if (type) held.push({ id: request.request_id, type });
       else server.send(message);
     });
   });
+  const waiting = (type: Held) => held.filter((request) => request.type === type).length;
   return {
-    hold: (next: string) => (type = next),
-    sent: () => poll(() => held.length > 0, { message: `${type} was never sent` }),
-    answer: async (error: string | null) => {
-      type = null;
-      for (const request_id of held.splice(0))
+    waiting,
+    sent: (type: Held, count = 1) =>
+      poll(() => waiting(type) === count, { message: `${count} of ${type} were never sent` }),
+    /** Answers the oldest `count`. */
+    answer: async (error: string | null, count = held.length) => {
+      for (const { id: request_id } of held.splice(0, count))
         socket.send(JSON.stringify({ type: 'command_result', request_id, error }));
       await settled(page);
     },
     lose: async () => {
-      type = null;
       held.length = 0;
       await socket.close();
       await settled(page);
@@ -68,6 +74,13 @@ export async function lateAnswerChecks(chromium: Browser) {
     ids.push((await api<{ id: number }>('/tasks', task)).id);
   }
   const { id: epic } = await api<{ id: number }>('/epics', { title: 'Docs' });
+  for (const name of ['Earlier', 'Later'])
+    await api('/task-profiles', {
+      name,
+      implementer: { cli: 'claude' },
+      stages: [],
+      outcome: { type: 'pull_request' },
+    });
   // Their repositories are missing, so they wait for the user, where stages can still be added.
   for (const id of ids)
     await poll(async () => (await api<{ attention: object | null }>(`/tasks/${id}`)).attention, {
@@ -104,9 +117,8 @@ export async function lateAnswerChecks(chromium: Browser) {
     };
     const sendReview = async (id: number) => {
       const review = await openReview(id);
-      control.hold('add_stages');
       await review.getByRole('button', { name: 'Add stage' }).click();
-      await control.sent();
+      await control.sent('add_stages');
       return review;
     };
     /** Closes what asked, answers it, and expects exactly this toast. */
@@ -123,7 +135,7 @@ export async function lateAnswerChecks(chromium: Browser) {
       assert.equal(await toasts(page).count(), 1);
       await dismiss(page);
     };
-    const escape = (dialog: ReturnType<Page['getByRole']>) => async () => {
+    const escape = (dialog: Dialog) => async () => {
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden' });
     };
@@ -168,6 +180,39 @@ export async function lateAnswerChecks(chromium: Browser) {
       }
     });
 
+    await step('two tasks have a review on the way, each once', async () => {
+      const [one, two] = ids;
+      const submitIn = (review: Dialog) => review.getByRole('button', { name: 'Add stage' });
+      const busy = async (review: Dialog) => (await submitIn(review).getAttribute('aria-busy')) === 'true';
+      await escape(await sendReview(one))();
+      await go(page, `/tasks/${two}`);
+      const second = await openReview(two);
+      await submitIn(second).click();
+      await control.sent('add_stages', 2);
+      await escape(second)();
+
+      await go(page, `/tasks/${one}`);
+      const first = await openReview(one);
+      assert(await busy(first), `T${one} is still adding its review`);
+      await submitIn(first).click({ force: true });
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await settled(page);
+      assert.equal(control.waiting('add_stages'), 2, 'nothing is sent twice');
+      await control.answer(null, 1);
+      assert(await first.isVisible(), 'the reopened dialog stays open');
+      assert(!(await busy(first)), `T${one} can have another review`);
+      await escape(first)();
+
+      await go(page, `/tasks/${two}`);
+      await openReview(two);
+      assert(await busy(second), `T${two} is still adding its review`);
+      await control.answer(null);
+      assert(!(await busy(second)));
+      await escape(second)();
+      assert.equal(await toasts(page).count(), 0);
+      await go(page, `/tasks/${one}`);
+    });
+
     await step('a closed New doc says that the doc was not created', async () => {
       await go(page, `/epics/${epic}`);
       await page.getByRole('tab', { name: 'Docs' }).click();
@@ -178,11 +223,47 @@ export async function lateAnswerChecks(chromium: Browser) {
       ] as const) {
         await page.getByRole('button', { name: 'New doc', exact: true }).click();
         await form.getByRole('textbox', { name: 'Path' }).fill('design');
-        control.hold('new_doc');
         await form.getByRole('button', { name: 'Create and edit' }).click();
-        await control.sent();
+        await control.sent('new_doc');
         await expectToast(escape(form), answer, title, body);
       }
+    });
+
+    await step('a doc created late opens no editor', async () => {
+      const form = page.getByRole('dialog', { name: 'New doc' });
+      const path = form.getByRole('textbox', { name: 'Path' });
+      const history = page.getByRole('tab', { name: 'History' });
+      const open = () => page.getByRole('button', { name: 'New doc', exact: true }).click();
+      const create = async () => {
+        await open();
+        await path.fill('one');
+        await form.getByRole('button', { name: 'Create and edit' }).click();
+        await control.sent('new_doc');
+      };
+      await create();
+      await escape(form)();
+      await open();
+      await path.fill('two');
+      await control.answer(null);
+      assert.equal(control.waiting('open_doc'), 0);
+      assert.equal(await path.inputValue(), 'two');
+      await escape(form)();
+
+      await create();
+      await escape(form)();
+      await history.click();
+      await control.answer(null);
+      assert.equal(control.waiting('open_doc'), 0);
+      assert.equal(await history.getAttribute('aria-selected'), 'true');
+
+      // Still open, it does.
+      await page.getByRole('tab', { name: 'Docs' }).click();
+      await create();
+      await control.answer(null);
+      await form.waitFor({ state: 'hidden' });
+      await control.sent('open_doc');
+      await control.answer('Not now.');
+      await dismiss(page);
     });
 
     await step('a closed Save as profile says that the profile was not saved', async () => {
@@ -198,10 +279,31 @@ export async function lateAnswerChecks(chromium: Browser) {
       ] as const) {
         await form.getByRole('button', { name: 'Save as profile' }).click();
         await naming.getByRole('textbox', { name: 'Profile name' }).fill('Quick');
-        control.hold('save_task_profile');
         await naming.getByRole('button', { name: 'Save', exact: true }).click();
-        await control.sent();
+        await control.sent('save_task_profile');
         await expectToast(escape(naming), answer, title, body);
+      }
+
+      // Saved late, it leaves the profile picked since alone.
+      const picker = form.getByRole('combobox', { name: 'Profile' });
+      for (const [closed, picked] of [
+        [true, 'Later'],
+        [false, 'Earlier'],
+      ] as const) {
+        await picker.click();
+        await page.getByRole('option', { name: 'Later' }).click();
+        await form.getByRole('button', { name: 'Save as profile' }).click();
+        await naming.getByRole('textbox', { name: 'Profile name' }).fill('Earlier');
+        await naming
+          .getByRole('button', { name: 'Save', exact: true })
+          .or(naming.getByRole('button', { name: 'Replace' }))
+          .click();
+        await control.sent('save_task_profile');
+        if (closed) await escape(naming)();
+        await control.answer(null);
+        await toasts(page).filter({ hasText: 'Task profile saved: Earlier' }).waitFor();
+        await poll(async () => (await picker.textContent())?.includes(picked), { message: `${picked} is picked` });
+        await dismiss(page);
       }
       await page.keyboard.press('Escape');
       await form.waitFor({ state: 'hidden' });
@@ -255,9 +357,8 @@ export async function lateAnswerChecks(chromium: Browser) {
       const review = phone.getByRole('dialog', { name: `Add a review stage to task T${ids[0]}` });
       await review.waitFor();
       await settled(phone);
-      control.hold('add_stages');
       await review.getByRole('button', { name: 'Add stage' }).tap();
-      await control.sent();
+      await control.sent('add_stages');
       await phone.goBack();
       await review.waitFor({ state: 'hidden' });
       await control.answer('Refused.');
@@ -266,6 +367,37 @@ export async function lateAnswerChecks(chromium: Browser) {
         .filter({ hasText: 'Refused.' })
         .waitFor();
       assert.equal(await toasts(phone).count(), 1);
+
+      await dismiss(phone);
+      for (const viewport of [
+        { width: 320, height: 568 },
+        { width: 844, height: 390 },
+      ]) {
+        await phone.setViewportSize(viewport);
+        await settled(phone);
+        await phone.locator('[data-phone-page]').getByRole('button', { name: 'More actions' }).tap();
+        await phone.getByRole('menuitem', { name: 'Add review' }).tap();
+        await review.waitFor();
+        await settled(phone);
+        const alert = review.getByRole('alert').filter({ hasText: 'Refused.' });
+        // The second time, scrolled away from the first.
+        for (let time = 0; time < 2; time++) {
+          await review.getByRole('combobox').first().scrollIntoViewIfNeeded();
+          await review.getByRole('button', { name: 'Add stage' }).tap();
+          await control.sent('add_stages');
+          await control.answer('Refused.');
+          await alert.waitFor();
+          await settled(phone);
+          const shown = await alert.evaluate((alert) => {
+            const footer = alert.closest('[role="dialog"], dialog')!.querySelector('footer')!;
+            const { top, bottom } = alert.getBoundingClientRect();
+            return { top, bottom, footer: footer.getBoundingClientRect().top };
+          });
+          assert(shown.top >= 0 && shown.bottom <= shown.footer + 1, JSON.stringify({ viewport, time, shown }));
+        }
+        await phone.goBack();
+        await review.waitFor({ state: 'hidden' });
+      }
     });
     assert.deepEqual(errors, []);
   } finally {

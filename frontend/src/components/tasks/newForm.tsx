@@ -111,6 +111,11 @@ export function useKeptForm<V, P>({
   };
 }
 
+/** The `ref` of a form's error, which can come up below the fold. Clear the error on submit, so the next one is new. */
+export function revealError(banner: HTMLDivElement | null) {
+  banner?.scrollIntoView({ block: 'nearest' });
+}
+
 /**
  * Tells the user that a New form's submission failed while the form was out of
  * view. Chosen as the reply arrives: a visible form has its inline error only,
