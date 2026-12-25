@@ -196,6 +196,18 @@ describe('the trail', () => {
     expect(history.entries).toHaveLength(3);
   });
 
+  test("keeps a deep link's pane as the levels come under it", () => {
+    const history = new FakeHistory('/s/a/w/b');
+    const storage = memory();
+    const trail = new Trail(storage, history);
+    trail.record('/s/a/w/b', false);
+    trail.pane = 'chat';
+    trail.seed(['/', '/tasks/464'], '/s/a/w/b');
+    expect(trail.pane).toBe('chat');
+    expect(trail.previous()).toEqual({ path: '/tasks/464' });
+    expect(new Trail(storage, history).pane).toBe('chat');
+  });
+
   test('survives a storage it cannot read', () => {
     const history = new FakeHistory('/');
     history.push('/more');

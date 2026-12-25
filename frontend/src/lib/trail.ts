@@ -93,7 +93,8 @@ export class Trail {
     // The router calls an entry without a key `default`. What a page keeps is found by it.
     const kept = { usr: null, ...current, key: current?.key ?? 'default', idx: above.length };
     this.history.pushState(kept, '', path);
-    this.entries = [...above, path].map((path) => ({ path }));
+    // Its window may have shown before the levels were known.
+    this.entries = [...above.map((path) => ({ path })), { ...this.entries[0], path }];
     this.save();
   }
 }
