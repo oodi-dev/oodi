@@ -121,6 +121,8 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
   const stop = `${stuck?.id}-${task.attention?.since}`;
   const told = prompt.about === stop ? prompt.state : null;
   const reachable = stuckChat.connected && !!stuckChat.view?.live;
+  // What it does, if its place doesn't say so already, such as waiting for a usage limit.
+  const doing = isFinished(task) || draft || pending.length || problem ? null : taskStatus(task);
   const why = task.attention && attentionDescription(task.attention);
 
   return (
@@ -171,6 +173,11 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
       {view.outcome && (
         <Text role="status" color="secondary" className="px-1" data-phone-outcome>
           {view.outcome}
+        </Text>
+      )}
+      {doing && doing !== place.state?.label && (
+        <Text color="secondary" className="px-1 wrap-anywhere" data-phone-status>
+          {doing}
         </Text>
       )}
       {task.phase === 'canceled' && task.cancel_reason && (

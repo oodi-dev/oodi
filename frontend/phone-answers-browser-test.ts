@@ -380,6 +380,19 @@ try {
       await place(page).getByText('Accepted').waitFor();
     });
 
+    await step(`${name}: a page says what its task waits for`, async () => {
+      // The fake agent's title for one that hits its limit for an hour.
+      const paused = await task('Switch CLI', { epic, outcome: { type: 'pull_request', merge: 'manual' } });
+      await go(page, `/tasks/${paused}`);
+      await page
+        .locator('[data-phone-status]')
+        .getByText('Usage limit reached · resumes at')
+        .waitFor({ timeout: 30_000 });
+      await act(paused, { type: 'cancel' });
+      await place(page).getByText('Canceled').waitFor();
+      assert.equal(await page.locator('[data-phone-status]').count(), 0);
+    });
+
     await step(`${name}: a late reply doesn't move the user from where they went`, async () => {
       const { id: empty } = await post<{ id: number }>('/epics', { title: 'Nothing here', repo });
       const kept = await task('Read meanwhile', { draft: true });
