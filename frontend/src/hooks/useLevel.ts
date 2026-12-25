@@ -20,6 +20,8 @@ interface Entry {
 /** From the browser, as the router's state can be a render behind. */
 const entryNow = () => window.history.state as Entry | null;
 export const levelNow = () => entryNow()?.usr?.level;
+/** `usePlaceEntry`'s key now, for what ends after its page may be gone. */
+export const placeNow = () => levelNow()?.place ?? entryNow()?.key ?? 'default';
 
 /** By name, those that show. */
 const shown = new Set<string>();

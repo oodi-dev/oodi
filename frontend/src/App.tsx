@@ -125,11 +125,11 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   const setNavigateFn = useStore((s) => s.setNavigateFn);
   const setControlSendFn = useStore((s) => s.setControlSendFn);
   useEffect(() => {
-    setNavigateFn((path) => {
+    setNavigateFn((path, { replace = false } = {}) => {
       const { pathname, search } = window.location;
       const here = path === pathname + search;
       // Closing the level over it is enough.
-      if (!here || !levelNow()) navigate(path, { replace: here });
+      if (!here || !levelNow()) navigate(path, { replace: replace || here });
     });
     setControlSendFn(send);
     return () => {

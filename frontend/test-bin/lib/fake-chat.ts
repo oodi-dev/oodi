@@ -68,6 +68,11 @@ function script(text: string): Step[] {
       question: 'Which approach?',
       options: ['Rewrite the module', 'Patch the existing one', 'Add a feature flag', 'Leave it alone for now'],
     }];
+  if (words.includes('ask twice'))
+    return [
+      { kind: 'tool', command: 'ls first', output: 'hello.txt', ask: true },
+      { kind: 'tool', command: 'ls second', output: 'hello.txt', ask: true },
+    ];
   if (words.includes('permission'))
     return [
       { kind: 'think', text: 'I need to list the files.' },

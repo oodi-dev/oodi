@@ -1,17 +1,18 @@
 import { useState } from 'react';
 import type { Answer } from '../../generated/protocol';
-import { ProblemCard, RequestPage } from '../RequestPage';
+import { RequestCard } from '../RequestCard';
 import { Heading, Text } from '../Text';
 
 const command =
   'for name in "$@"; do\n  curl --fail --silent "https://example.com/releases/$name" --output "/tmp/$name"\ndone';
 
-export default function RequestPages() {
-  const [answer, setAnswer] = useState<Answer | string>();
+export default function RequestsOnPages() {
+  const [answer, setAnswer] = useState<Answer>();
   return (
     <div className="grid max-w-md gap-4">
       <Heading level={3}>Permission</Heading>
-      <RequestPage
+      <RequestCard
+        page
         from="Claude Code, Implementer"
         canExplainDenial
         request={{
@@ -27,7 +28,8 @@ export default function RequestPages() {
         onAnswer={setAnswer}
       />
       <Heading level={3}>One question</Heading>
-      <RequestPage
+      <RequestCard
+        page
         request={{
           kind: 'question',
           questions: [
@@ -45,9 +47,9 @@ export default function RequestPages() {
         }}
         onAnswer={setAnswer}
       />
-      <Heading level={3}>Several questions, disabled</Heading>
-      <RequestPage
-        disabled
+      <Heading level={3}>Several questions</Heading>
+      <RequestCard
+        page
         request={{
           kind: 'question',
           questions: [
@@ -66,18 +68,15 @@ export default function RequestPages() {
         }}
         onAnswer={setAnswer}
       />
-      <Heading level={3}>A failure and a stop</Heading>
-      <ProblemCard
-        failed
-        title="Checks failed on the pull request"
-        choices={[{ label: 'Fix checks', variant: 'primary', onClick: () => setAnswer('Fix checks') }]}
-      >
-        test-browser (webkit) failed
-      </ProblemCard>
-      <ProblemCard
-        title="The agent stopped without reporting"
-        choices={[{ label: 'Remind to report', variant: 'primary', onClick: () => setAnswer('Remind') }]}
-        onWords={setAnswer}
+      <Heading level={3}>Disabled</Heading>
+      <RequestCard
+        page
+        disabled
+        request={{
+          kind: 'question',
+          questions: [{ id: 'free', header: null, question: 'What is next?', options: [], multi_select: false }],
+        }}
+        onAnswer={setAnswer}
       />
       <Text role="status" className="wrap-anywhere">
         {answer && JSON.stringify(answer)}

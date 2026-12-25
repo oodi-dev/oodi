@@ -8,7 +8,7 @@ import { useLadderState } from '../../hooks/useLadderState';
 import { useLevel } from '../../hooks/useLevel';
 import { formatSince } from '../../lib/agentGroups';
 import { lastWords } from '../../lib/chat/lastWords';
-import { PLANNER_STATE_LABELS } from '../../lib/epics';
+import { PLANNER_STATE_LABELS, epicTasks } from '../../lib/epics';
 import { nextNeed } from '../../lib/phoneNext';
 import { canStart, finishedAt, phoneDelivered } from '../../lib/phoneOverview';
 import { phoneNeeds } from '../../lib/phoneNeeds';
@@ -22,7 +22,7 @@ import { EmptyState } from '../../ui/EmptyState';
 import { EpicProgress } from '../../ui/EpicProgress';
 import { ListRow } from '../../ui/ListRow';
 import { LoadingText } from '../../ui/LoadingText';
-import { ProblemCard } from '../../ui/RequestPage';
+import { ProblemCard } from '../../ui/ProblemCard';
 import { StateDot } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
 import { AgentMarkdown, type ResolveLink } from '../AgentMarkdown';
@@ -30,10 +30,12 @@ import { useEpicActions } from '../tasks/epicActions';
 import { PlannerDialog, plannerStartLabels } from '../tasks/PlannerDialog';
 import { useNow } from '../tasks/TasksView';
 import { AgentAsk } from './AgentAsk';
+import { NextButton } from './NextButton';
 import { usePhoneBar } from './PhoneBar';
 import { PhonePage, PhoneSection } from './PhonePage';
 import { Gone } from './PhoneTask';
 import { TaskRow } from './TaskRow';
+import { startable } from './startable';
 import { useStill } from './useOverview';
 import { MoreActions, useLeave, usePageActions } from './usePageActions';
 
@@ -74,13 +76,16 @@ function sort(tasks: Task[], canStartNow: (task: Task) => boolean, asking: Set<T
 function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }) {
   const navigate = useNavigate();
   const now = useNow(30_000);
-  const { state, profiles } = useStill({ state: useLadderState(), profiles: useStore((s) => s.taskProfiles) });
-  const actions = useEpicActions(epic, state.tasks, request);
-  const { mine, planner, closed, drafts } = actions;
+  const live = { state: useLadderState(), profiles: useStore((s) => s.taskProfiles) };
+  // Only what shows keeps still under a finger. What acts, and asks first, goes by the tasks as they are.
+  const { state, profiles } = useStill(live);
+  const mine = epicTasks(epic.id, state.tasks);
+  const actions = useEpicActions(epic, live.state.tasks, request);
+  const { planner, closed, drafts } = actions;
   const { pane } = planner;
-  const live = planner.state === 'running' && pane;
-  const chat = useChat(live && pane.chat ? pane.id : null);
-  const asks = live && pane.agent_status.state === 'blocked';
+  const running = planner.state === 'running' && pane;
+  const chat = useChat(running && pane.chat ? pane.id : null);
+  const asks = running && pane.agent_status.state === 'blocked';
   const words = chat.view && lastWords(chat.view);
   const [settled, settle] = useKept<string | null>('settled', null);
   useLevel('planner', actions.closePlannerDialog, actions.plannerDialogOpen);
@@ -92,6 +97,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
   const lists = sort(mine, (task) => canStart(task, byId, byEpic, profiles), new Set(needs));
 
   const start = async (id: number) => {
+    if (!startable(id)) return;
     setStarting((was) => new Set(was).add(id));
     await request({ type: 'task_action', id, action: { type: 'start' } });
     setStarting((was) => new Set([...was].filter((item) => item !== id)));
@@ -151,17 +157,8 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
 
   const next = settled !== null && !asks ? nextNeed(state, epicPath(epic.id)) : null;
   const button = next ? (
-    <Button
-      size="lg"
-      variant="primary"
-      className="min-h-11"
-      onClick={() =>
-        'path' in next ? navigate(next.path, { replace: true }) : useStore.getState().navigateToPane(next.pane)
-      }
-    >
-      {`Next: ${next.label}`}
-    </Button>
-  ) : asks ? null : live ? (
+    <NextButton next={next} />
+  ) : asks ? null : running ? (
     <Button size="lg" className="min-h-11" onClick={() => useStore.getState().navigateToPane(pane.id)}>
       Message planner
     </Button>
@@ -216,7 +213,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
           {`${settled}${next ? '' : ' Nothing else needs you.'}`}
         </Text>
       )}
-      {!asks && live && (
+      {!asks && running && (
         <PhoneSection title="Planner">
           <ListRow
             align="start"
@@ -281,7 +278,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
         />
         <ListRow align="start" title="Created" description={`${formatSince(epic.created_at, now)} ago`} />
       </PhoneSection>
-      <MoreActions page={page} except={[live ? null : 'start_planner']} />
+      <MoreActions page={page} except={[running ? null : 'start_planner']} />
     </PhonePage>
   );
 }

@@ -64,10 +64,12 @@ interface Options {
   request: ControlRequest;
   /** Whether its page still shows, so a second question can. */
   shown: () => boolean;
+  /** One done after a second question, for which `act` had returned false. */
+  onDone?: (action: TaskAction) => void;
 }
 
 /** Runs task actions, each once at a time, and asks again when the server finds more to lose. Render `dialogs`. */
-export function useTaskActs({ current, tasks, request, shown }: Options) {
+export function useTaskActs({ current, tasks, request, shown, onDone }: Options) {
   const allSessions = useStore((s) => s.allSessions);
   const workspaces = useStore((s) => s.workspaces);
   const currentSelection = useRef(current);
@@ -134,6 +136,9 @@ export function useTaskActs({ current, tasks, request, shown }: Options) {
       setBusy(new Map(sent.current));
     }
   };
+  const again = async (id: number, action: TaskAction) => {
+    if (await act(id, action)) onDone?.(action);
+  };
   const dialogs = (
     <>
       <ConfirmDialog
@@ -149,7 +154,7 @@ export function useTaskActs({ current, tasks, request, shown }: Options) {
         }
         onClose={() => setLoss(null)}
         onConfirm={() => {
-          if (confirmLoss) void act(confirmLoss.id, { type: 'accept', force: true });
+          if (confirmLoss) void again(confirmLoss.id, { type: 'accept', force: true });
           setLoss(null);
         }}
       >
@@ -169,7 +174,7 @@ export function useTaskActs({ current, tasks, request, shown }: Options) {
         onClose={() => setMorePrograms(null)}
         onConfirm={(_option, programs) => {
           if (confirmMore) {
-            void act(confirmMore.id, { type: 'clean_up', keep_branch: true, programs: programs ?? [] });
+            void again(confirmMore.id, { type: 'clean_up', keep_branch: true, programs: programs ?? [] });
           }
           setMorePrograms(null);
         }}

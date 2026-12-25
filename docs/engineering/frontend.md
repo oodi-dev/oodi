@@ -318,17 +318,27 @@ is an address of its own (`subpagePath`): `?docs` and `?doc=<path>`, `?changes`,
   applies, its question and what it does. The bar takes one (`taskBar`), a problem's
   card a few (`taskFixes`), and **More actions** all but the bar's. The abilities and
   the questions come from `taskActions.ts` and `epicActions.ts`, as on the wide pages,
-  and `useTaskActs` sends them. Accept, Retry and Mark step done ask first only here.
+  and `useTaskActs` sends them. Accept, Retry, Mark step done, and having oodi merge or
+  accept ask first only here.
+- The report under **Accept** is the one that accepting delivers (`reportStep`), which can
+  be older than a review. The others open from their steps.
 - What needs the user comes first. `AgentAsk` reads the agent's request from its chat
-  (`useChat`) and shows it as `ui/RequestPage`, whole. An agent in a terminal gets a card
-  that opens the terminal. A card that just appeared takes no press for half a second.
+  (`useChat`) and shows it as `ui/RequestCard` with `page`, whole. An agent in a terminal
+  gets a card that opens the terminal. A request that just appeared takes no press for half
+  a second. The card of an agent that stopped is bound to that agent's pane, as another can
+  ask meanwhile. `usePrompt` follows words to it until their echo, and offers them again if
+  they were refused or the connection dropped.
 - After an answer or a decision the bar's button is **Next** with what `nextNeed` in
   `lib/phoneNext.ts` finds, in the order of `phoneNeeds`. A merge or acceptance the
   same task still waits for comes before it. Next replaces the entry, so Back leaves
-  the round. What was settled is kept per entry.
-- An epic's rows hold still through a press (`useStill`), as **Start** sits in them.
+  the round, also from an agent's window. What was settled is kept per entry.
+- An epic's rows hold still through a press (`useStill`), as **Start** sits in them. What
+  acts goes by the live tasks: a question closes once it is about others than it named.
+- A reply can come after the user left. `useShown` and `useLeave` compare the place, and a
+  refusal then shows as a toast.
 
-Tests: `phone-pages.test.ts` and `phone-pages-browser-test.ts`. Tablets and narrow
+Tests: `phone-pages.test.ts`, `phone-pages-browser-test.ts` for a round through the pages,
+and `phone-answers-browser-test.ts` for what changes under the finger. Tablets and narrow
 windows keep the wide pages.
 
 **Back.** The button, a swipe and Android's Back are the same step in the browser's

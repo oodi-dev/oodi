@@ -1,6 +1,6 @@
 import type { AttentionReason, Report, TaskView as Task } from '../../generated/protocol';
 import type { StepAbilities, TaskAbilities } from '../tasks/taskActions';
-import { taskGroup, taskIsActive, unfinished } from '../../lib/tasks';
+import { reportStep, taskGroup, taskIsActive, unfinished } from '../../lib/tasks';
 
 /** An action on what a task waits for. `pull_request` opens it. */
 export type Fix =
@@ -50,9 +50,12 @@ export function taskBar(task: Task, can: TaskAbilities, { asks, agent }: { asks:
   return agent && unfinished(task) ? 'message' : null;
 }
 
-/** The newest step report and its step, or that of step `index`. */
+/** The report of step `index`, else the one that accepting delivers, else the newest. */
 export function stepReport(task: Task, index?: number): { index: number; report: Report } | null {
-  const at = index ?? task.steps.reduce((last, step, i) => (step.report ? i : last), -1);
+  const delivers = reportStep(task);
+  const at =
+    index ??
+    (delivers ? task.steps.indexOf(delivers) : task.steps.reduce((last, step, i) => (step.report ? i : last), -1));
   const report = task.steps[at]?.report;
   return report ? { index: at, report } : null;
 }

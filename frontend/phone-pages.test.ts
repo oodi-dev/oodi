@@ -1,13 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import { stepReport, taskBar, taskFixes, taskSince } from './src/components/phone/taskPage';
-import { confirmAcceptReport, confirmRetry, stepAbilities, taskAbilities } from './src/components/tasks/taskActions';
+import { confirmAcceptReport, confirmAutoAccept, confirmAutoMerge, confirmRetry, stepAbilities, taskAbilities } from './src/components/tasks/taskActions';
 import type { AttentionReason, EpicView, SessionSnapshot, Step, TaskView as Task } from './src/generated/protocol';
 import { lastWords } from './src/lib/chat/lastWords';
 import type { ChatView, Row } from './src/lib/chat/model';
 import type { LadderState } from './src/lib/ladder';
 import { nextNeed } from './src/lib/phoneNext';
 import { placeAbove, placeName, placesAbove, subpage, subpagePath } from './src/lib/phonePlaces';
+import { promptState } from './src/lib/chat/prompt';
 import { plain } from './src/lib/plain';
+import { reportStep, reportText, taskOutcome } from './src/lib/tasks';
 
 const REPORT = { type: 'report', accept: 'manual' } as const;
 const task = (id: number, more: object = {}) =>
@@ -95,6 +97,16 @@ describe('what a stop offers', () => {
   });
 });
 
+test('having oodi merge or accept says what that does', () => {
+  const unchecked = confirmAutoMerge(task(1), 'auto_unchecked');
+  expect(unchecked.description).toContain('Checks may fail after the merge');
+  expect(unchecked.subject).not.toBe(confirmAutoMerge(task(1), 'auto').subject);
+  for (const { description } of [unchecked, confirmAutoMerge(task(1), 'auto'), confirmAutoAccept(task(1))]) {
+    expect(description).toContain('can be right away');
+    expect(description).toContain('worktree, window, and branch');
+  }
+});
+
 describe('Next', () => {
   const pane = (id: string) => ({ id, agent_status: { state: 'blocked' } });
   const state = (tasks: Task[], panes: string[] = [], epics: object[] = []) =>
@@ -178,6 +190,36 @@ describe('what was said last', () => {
     expect(stepReport(item, 9)).toBeNull();
   });
 
+  test('is the report that accepting delivers, on a task for one', () => {
+    const research = done('Complete research');
+    const review = (summary: string, by_user = false) =>
+      step({ kind: 'review', stage: 0, report: { kind: 'done', summary, findings: null, by_user } });
+    const of = (steps: Step[], fixer = 'implementer') => task(1, { outcome: REPORT, stages: [{ fixer }], steps });
+    for (const last of [review('Looks good'), review('Marked done by the user.', true)]) {
+      const item = of([research, last]);
+      expect(stepReport(item)?.report.summary).toBe('Complete research');
+      expect(stepReport(item)?.report.summary).toBe(reportText(item)!);
+      // The review stays readable from its step.
+      expect(stepReport(item, 1)?.report.summary).toBe(last.report!.summary);
+    }
+    const skipped = { ...research, report: { ...research.report!, summary: 'Marked done by the user.', by_user: true } };
+    expect(stepReport(of([research, skipped]))?.index).toBe(0);
+    expect(stepReport(of([research, review('Rewritten')], 'reviewer'))?.report.summary).toBe('Rewritten');
+    // Before there is one, the newest.
+    expect(reportStep(of([review('Looks good')]))).toBeUndefined();
+    expect(stepReport(of([review('Looks good')]))?.report.summary).toBe('Looks good');
+  });
+
+  test('is how it ended', () => {
+    const ended = { phase: 'done', outcome: REPORT };
+    expect(taskOutcome(task(1, { ...ended, accepted: true }))).toBe('Accepted');
+    expect(taskOutcome(task(1, ended))).toBe('Ended without acceptance');
+    expect(taskOutcome(task(1, { phase: 'canceled', cancel_reason: 'Canceled because T2 was' }))).toBe('Canceled');
+    expect(taskOutcome(task(1, { phase: 'done', pr: pr({ status: 'merged' }) }))).toBe('Merged');
+    expect(taskOutcome(task(1, { phase: 'done', pr: pr({ status: 'closed' }) }))).toBe('Ended without a merge');
+    expect(taskOutcome(task(1))).toBeNull();
+  });
+
   test('has its age by its state', () => {
     const running = task(1, { steps: [done('First'), step({ started_at: 30 })] });
     expect(taskSince(running, null)).toBe(30);
@@ -187,4 +229,22 @@ describe('what was said last', () => {
     expect(taskSince(task(1, { phase: 'done', finished_at: 50 }), null)).toBe(50);
     expect(taskSince(task(1, { phase: 'draft' }), null)).toBeNull();
   });
+});
+
+test('words to an agent are on their way until they arrive or fail', () => {
+  const sent = { text: 'Go on', seq: 4 };
+  const user = (key: string, text = 'Go on') => ({ key, kind: 'user', text });
+  const state = (rows: object[], { prompted = false, connected = true } = {}) =>
+    promptState({ view: { rows, prompted } as unknown as ChatView, connected }, sent);
+  expect(state([user('3')], { prompted: true })).toBe('sending');
+  expect(state([user('5')])).toBe('arrived');
+  // An error of the turn it started.
+  expect(state([user('5'), { key: '6', kind: 'error' }])).toBe('arrived');
+  // Refused by the server, by the agent's host, and lost with the connection, before and after it is back.
+  expect(state([user('3')])).toBe('failed');
+  expect(state([{ key: '5', kind: 'error' }], { prompted: true })).toBe('failed');
+  expect(state([], { prompted: true, connected: false })).toBe('failed');
+  expect(state([user('5', 'From another device')])).toBe('failed');
+  // Its echo can come with the reconnect.
+  expect(state([user('5')], { connected: false })).toBe('arrived');
 });

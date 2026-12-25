@@ -52,6 +52,7 @@
   "pane-corner-browser-test.ts": 16,
   "pane-layout-browser-test.ts": 44,
   "pane-surfaces-browser-test.ts": 53,
+  "phone-answers-browser-test.ts": 35,
   "phone-frame-browser-test.ts": 46,
   "phone-overview-browser-test.ts": 30,
   "phone-pages-browser-test.ts": 50,

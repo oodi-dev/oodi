@@ -1,14 +1,13 @@
 import { cva } from 'class-variance-authority';
-import { useState } from 'react';
-import type { Answer, PermissionOption, Question } from '../generated/protocol';
+import { useState, type ReactNode } from 'react';
+import type { Answer } from '../generated/protocol';
 import { BaseButton, Button } from './Button';
 import { cardFrame } from './Card';
 import { TextInput } from './Field';
 import { isComposing } from './keys';
+import { RequestPage } from './RequestPage';
+import { SKIP, decide, useQuestionAnswers, type Permission, type Questions } from './requestAnswers';
 import { Text } from './Text';
-
-type Permission = { kind: 'permission'; title: string; detail: string | null; options: PermissionOption[] };
-type Questions = { kind: 'question'; questions: Question[] };
 
 interface RequestCardProps {
   request: Permission | Questions;
@@ -16,6 +15,13 @@ interface RequestCardProps {
   /** Only agents that accept a reason for denial. */
   canExplainDenial?: boolean;
   onAnswer: (answer: Answer) => void;
+}
+
+interface RequestCardOptions extends RequestCardProps {
+  /** In a phone's page, which scrolls as a whole: all of the command and each choice in view. */
+  page?: boolean;
+  /** On a page, above it: who asks. */
+  from?: ReactNode;
 }
 
 export function requestDetails(row: Permission | Questions) {
@@ -34,7 +40,8 @@ const requestCard = cva(
 );
 
 /** Keep mounted and key by the occurrence of the request to preserve unfinished answers. */
-export function RequestCard({ request, ...props }: RequestCardProps) {
+export function RequestCard({ request, page, from, ...props }: RequestCardOptions) {
+  if (page) return <RequestPage {...props} request={request} from={from} />;
   return (
     <div data-request-card className={requestCard({ kind: request.kind })}>
       {request.kind === 'permission' ? (
@@ -93,13 +100,7 @@ function PermissionForm({
               size="sm"
               variant={i === 0 ? 'primary' : 'secondary'}
               disabled={disabled}
-              onClick={() =>
-                onAnswer({
-                  option_id: option.id,
-                  text: option.id === 'deny' ? reason.trim() || null : null,
-                  answers: {},
-                })
-              }
+              onClick={() => onAnswer(decide(option.id, reason))}
             >
               {option.label}
             </BaseButton>
@@ -111,43 +112,22 @@ function PermissionForm({
 }
 
 function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & { request: Questions }) {
-  // IDs can be arbitrary form field names, including Object properties.
-  const [picked, setPicked] = useState(() => new Map<string, string[]>());
-  const [custom, setCustom] = useState(() => new Map<string, string>());
+  const { answered, complete, fields, pick, write, isPicked, written } = useQuestionAnswers(row.questions);
   const single = row.questions.length === 1 ? row.questions[0] : null;
-  const answered = (id: string) => !!custom.get(id)?.trim() || !!picked.get(id)?.length;
-  const submit = (choice?: string) => {
-    const answers = Object.fromEntries(
-      row.questions.map(({ id, multi_select }) => [
-        id,
-        choice ?? (custom.get(id)?.trim() || (multi_select ? '' : (picked.get(id)?.[0] ?? ''))),
-      ]),
-    );
-    const selections = Object.fromEntries(
-      row.questions.filter((q) => q.multi_select).map(({ id }) => [id, picked.get(id) ?? []]),
-    );
-    onAnswer({ option_id: null, text: null, answers, selections });
-  };
   const actions = (
     <div className="flex flex-wrap gap-1 shrink-0 on-selected">
-      {(!single || single.multi_select || !!custom.get(single.id)) && (
+      {(!single || single.multi_select || !!written(single.id)) && (
         <Button
           size="sm"
           className={action}
           variant="primary"
-          disabled={disabled || row.questions.some((q) => !answered(q.id))}
-          onClick={() => submit()}
+          disabled={disabled || !complete}
+          onClick={() => onAnswer(fields())}
         >
           Answer
         </Button>
       )}
-      <Button
-        size="sm"
-        className={action}
-        variant="secondary"
-        disabled={disabled}
-        onClick={() => onAnswer({ option_id: null, text: null, answers: {} })}
-      >
+      <Button size="sm" className={action} variant="secondary" disabled={disabled} onClick={() => onAnswer(SKIP)}>
         Skip
       </Button>
     </div>
@@ -184,27 +164,17 @@ function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & {
                 {question.options.map((option) => (
                   <BaseButton
                     className={choice}
-                    aria-pressed={
-                      !single || question.multi_select ? !!picked.get(question.id)?.includes(option.label) : undefined
-                    }
+                    aria-pressed={!single || question.multi_select ? isPicked(question.id, option.label) : undefined}
                     key={option.label}
                     size="sm"
                     tooltip={option.description ?? undefined}
-                    variant={picked.get(question.id)?.includes(option.label) ? 'primary' : 'secondary'}
+                    variant={isPicked(question.id, option.label) ? 'primary' : 'secondary'}
                     disabled={disabled}
-                    onClick={() => {
-                      if (single && !question.multi_select) {
-                        submit(option.label);
-                      } else {
-                        const prior = picked.get(question.id) ?? [];
-                        const next =
-                          question.multi_select && prior.includes(option.label)
-                            ? prior.filter((value) => value !== option.label)
-                            : [...(question.multi_select ? prior : []), option.label];
-                        setPicked(new Map(picked).set(question.id, next));
-                        if (!question.multi_select) setCustom(new Map(custom).set(question.id, ''));
-                      }
-                    }}
+                    onClick={() =>
+                      single && !question.multi_select
+                        ? onAnswer(fields({ id: question.id, text: option.label }))
+                        : pick(question, option.label)
+                    }
                   >
                     {option.label}
                   </BaseButton>
@@ -218,15 +188,12 @@ function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & {
                     placeholder={question.options.length ? 'Other…' : 'Your answer…'}
                     size="sm"
                     disabled={disabled}
-                    value={custom.get(question.id) ?? ''}
-                    onChange={(value) => {
-                      setCustom(new Map(custom).set(question.id, value));
-                      if (!question.multi_select && value) setPicked(new Map(picked).set(question.id, []));
-                    }}
+                    value={written(question.id)}
+                    onChange={(value) => write(question, value)}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter' && !isComposing(event.nativeEvent) && single && answered(question.id)) {
                         event.preventDefault();
-                        submit();
+                        onAnswer(fields());
                       }
                     }}
                   />

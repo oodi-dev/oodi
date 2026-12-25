@@ -1,10 +1,8 @@
-import { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { TaskView as Task } from '../../generated/protocol';
 import { useKept } from '../../hooks/useKept';
 import { formatSince } from '../../lib/agentGroups';
-import { chatConnection } from '../../lib/chat/connection';
 import { lastWords } from '../../lib/chat/lastWords';
 import { FORGES, changeRef } from '../../lib/forges';
 import { subpage, subpagePath, taskPlace, type PlaceText } from '../../lib/phonePlaces';
@@ -19,9 +17,11 @@ import {
   formatDuration,
   mergeSummary,
   paneRole,
+  reportStep,
   rowTiming,
   stepAgent,
   stepLabel,
+  taskOutcome,
   taskRef,
   taskRows,
   taskStatus,
@@ -39,12 +39,12 @@ import { Collapsible } from '../../ui/Collapsible';
 import { EmptyState } from '../../ui/EmptyState';
 import { ListRow } from '../../ui/ListRow';
 import { MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../../ui/Menu';
-import { ProblemCard } from '../../ui/RequestPage';
+import { ProblemCard } from '../../ui/ProblemCard';
 import { StateDot, type StateShape } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
 import { AgentMarkdown } from '../AgentMarkdown';
 import { BranchChanges } from '../files/GitCommitDiffPreview';
-import { attentionDescription, attentionTitle } from '../tasks/taskActions';
+import { attentionDescription, attentionTitle, isFinished } from '../tasks/taskActions';
 import { useNow } from '../tasks/TasksView';
 import { AgentAsk } from './AgentAsk';
 import { usePhoneBar } from './PhoneBar';
@@ -93,7 +93,11 @@ function usePlace(task: Task, view: ReturnType<typeof useTaskPage>) {
     now,
     place: {
       ...place,
-      state: place.state && { ...place.state, detail: since === null ? undefined : formatSince(since, now) },
+      state: place.state && {
+        ...place.state,
+        label: (isFinished(task) && taskOutcome(task)) || place.state.label,
+        detail: since === null ? undefined : formatSince(since, now),
+      },
     },
   };
 }
@@ -101,7 +105,7 @@ function usePlace(task: Task, view: ReturnType<typeof useTaskPage>) {
 function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
   const navigate = useNavigate();
   const view = useTaskPage(task, request);
-  const { state, can, step, pending, problem, agent, chat, page, workspace } = view;
+  const { state, can, step, pending, problem, chat, stuck, stuckChat, prompt, page, workspace } = view;
   const { place, now } = usePlace(task, view);
   const here = taskPath(task.id);
   const role = (paneId: string) => paneRole(task, workspace, paneId).role;
@@ -113,8 +117,9 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
   // An agent that stopped may have asked something in its last words.
   const stopped = task.attention?.reason === 'question' || task.attention?.reason === 'agent_error';
   const words = chat.view && lastWords(chat.view);
-  // Until the agent works again.
-  const [told, setTold] = useState<number | null>(null);
+  const stuckWords = stuckChat.view && lastWords(stuckChat.view);
+  const told = prompt.pane === stuck?.id ? prompt.state : null;
+  const reachable = stuckChat.connected && !!stuckChat.view?.live;
   const why = task.attention && attentionDescription(task.attention);
 
   return (
@@ -131,8 +136,10 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
       )}
       {problem && (
         <ProblemCard
+          // What was typed was for this stop, and goes once it arrived.
+          key={`${stuck?.id}-${task.attention?.since}-${told === 'arrived'}`}
           title={task.attention ? attentionTitle(task) : taskStatus(task)}
-          disabled={told !== null && told === task.attention?.since}
+          disabled={told !== null && prompt.settling}
           failed={!!task.attention && PROBLEMS.includes(task.attention.reason)}
           choices={fixes.map((fix, i) => {
             const variant = i ? 'secondary' : 'primary';
@@ -145,18 +152,19 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
             const { label, busy } = page.actions[fix];
             return { label, variant, loading: busy, onClick: () => page.press(fix) };
           })}
-          onWords={
-            stopped && chat.view?.live && agent
-              ? (text) => {
-                  if (chatConnection(agent.id).send({ type: 'prompt', text, images: [], delivery: 'steer' })) {
-                    setTold(task.attention!.since);
-                    view.settle('Answered.');
-                  }
-                }
-              : undefined
+          onWords={stopped && stuck && stuckChat.view ? (text) => prompt.send(stuck.id, text) : undefined}
+          wordsDisabled={!reachable || told === 'sending' || told === 'arrived'}
+          wordsNote={
+            told === 'failed'
+              ? reachable
+                ? 'It didn’t reach the agent. Send it again.'
+                : 'It didn’t reach the agent. You can send it again once it is connected.'
+              : told === 'sending'
+                ? 'Sending…'
+                : null
           }
         >
-          {why ?? (stopped ? words : null)}
+          {why ?? (stopped ? stuckWords : null)}
         </ProblemCard>
       )}
       {view.outcome && (
@@ -164,8 +172,13 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
           {view.outcome}
         </Text>
       )}
+      {task.phase === 'canceled' && task.cancel_reason && (
+        <Text className="px-1 wrap-anywhere" data-phone-cancel-reason>
+          {task.cancel_reason}
+        </Text>
+      )}
       {report ? (
-        <PhoneSection title="Last report">
+        <PhoneSection title={reportStep(task) ? 'Report' : 'Last report'}>
           <ReportRow task={task} index={report.index} now={now} onClick={() => navigate(subpagePath(here, 'report'))} />
         </PhoneSection>
       ) : (
@@ -450,22 +463,20 @@ const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 const CHECKS = { pending: 'running', success: 'passed', failure: 'failed' };
 
 /** Who merges or accepts, while that can change. */
-function Deciding({ task, view: { workspace, act, acts } }: { task: Task; view: ReturnType<typeof useTaskPage> }) {
+function Deciding({ task, view: { decidable, act, page } }: { task: Task; view: ReturnType<typeof useTaskPage> }) {
   const { outcome } = task;
-  if (
-    ['draft', 'blocked', 'merged', 'done', 'canceled'].includes(task.phase) ||
-    workspace?.phase === 'cleaned_up' ||
-    acts.isBusy(task.id, 'set_merge') ||
-    acts.isBusy(task.id, 'set_accept')
-  )
-    return null;
+  if (!decidable) return null;
   return (
     <>
       {outcome.type === 'pull_request' ? (
         <MenuRadioGroup
           label="Who merges"
           value={outcome.merge}
-          onChange={(merge) => merge !== outcome.merge && void act({ type: 'set_merge', merge })}
+          onChange={(merge) => {
+            if (merge === outcome.merge) return;
+            if (merge === 'manual') void act({ type: 'set_merge', merge });
+            else page.press(merge);
+          }}
         >
           {MERGE_OPTIONS.map(({ value, label }) => (
             <MenuRadioItem key={value} value={value}>
@@ -477,7 +488,11 @@ function Deciding({ task, view: { workspace, act, acts } }: { task: Task; view: 
         <MenuRadioGroup
           label="Who accepts"
           value={outcome.accept}
-          onChange={(accept) => accept !== outcome.accept && void act({ type: 'set_accept', accept })}
+          onChange={(accept) => {
+            if (accept === outcome.accept) return;
+            if (accept === 'manual') void act({ type: 'set_accept', accept });
+            else page.press('auto_accept');
+          }}
         >
           {ACCEPT_OPTIONS.map(({ value, label }) => (
             <MenuRadioItem key={value} value={value}>
@@ -491,7 +506,7 @@ function Deciding({ task, view: { workspace, act, acts } }: { task: Task; view: 
   );
 }
 
-/** A step's report in full, the last one's with the task's own action. */
+/** A step's report in full. The one that accepting delivers, else the newest, has the task's own action. */
 function ReportPage({ task, request, step }: { task: Task; request: ControlRequest; step: string }) {
   const view = useTaskPage(task, request);
   const back = usePhoneBar();

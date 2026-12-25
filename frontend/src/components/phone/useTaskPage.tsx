@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import type { TaskAction, TaskView as Task } from '../../generated/protocol';
 import { useChat } from '../../hooks/useChat';
 import { useKept } from '../../hooks/useKept';
@@ -16,6 +15,8 @@ import { NewTaskDialog } from '../tasks/NewTaskDialog';
 import {
   confirmAccept,
   confirmAcceptReport,
+  confirmAutoAccept,
+  confirmAutoMerge,
   confirmCancel,
   confirmCleanUp,
   confirmDelete,
@@ -28,9 +29,11 @@ import {
   taskAbilities,
 } from '../tasks/taskActions';
 import { useTaskActs } from '../tasks/useTaskActs';
+import { NextButton } from './NextButton';
 import { usePhoneBar } from './PhoneBar';
 import { taskBar } from './taskPage';
-import { useLeave, usePageActions, type PageAction } from './usePageActions';
+import { useLeave, usePageActions, useShown, type PageAction } from './usePageActions';
+import { usePrompt } from './usePrompt';
 
 type Name =
   | 'merge'
@@ -43,6 +46,9 @@ type Name =
   | 'retry'
   | 'mark_done'
   | 'dismiss'
+  | 'auto'
+  | 'auto_unchecked'
+  | 'auto_accept'
   | 'add_review'
   | 'edit'
   | 'back_to_draft'
@@ -56,11 +62,18 @@ const BAR_LABELS = { merge: 'Merge', accept: 'Accept', start: 'Start', message: 
 
 /** A task's state and actions, for its page and what that opens. */
 export function useTaskPage(task: Task, request: ControlRequest) {
-  const navigate = useNavigate();
   const state = useLadderState();
   const { tasks, workspaces, epics } = state;
   const workspace = taskWorkspace(task, workspaces);
-  const acts = useTaskActs({ current: task, tasks, request, shown: () => true });
+  // What this visit settled, so the bar goes on with what needs the user next.
+  const [settled, settle] = useKept<string | null>('settled', null);
+  const acts = useTaskActs({
+    current: task,
+    tasks,
+    request,
+    shown: useShown(),
+    onDone: ({ type }) => type === 'accept' && settle('Accepted.'),
+  });
   const { pending } = acts;
   const epic = epics.find((item) => item.id === task.epic);
   const can = taskAbilities(task, workspace, epic?.state === 'closed');
@@ -69,13 +82,21 @@ export function useTaskPage(task: Task, request: ControlRequest) {
   const agent = findPaneState(state, step.agentPane !== workspace?.shell_pane ? step.agentPane : null);
   const chat = useChat(agent?.chat ? agent.id : null);
   const { attention } = task;
+  // The one that stopped can be another than the one that asks.
+  const stuck = findPaneState(state, attention?.pane_id ?? null);
+  const stuckChat = useChat(stuck?.chat ? stuck.id : null);
+  const prompt = usePrompt(() => settle('Answered.'));
   const problem = attention
     ? showsAttention(attention, pending[0])
     : !pending.length && taskGroup(task) === 'attention';
+  // Who merges or accepts can change until it does.
+  const decidable =
+    !['draft', 'blocked', 'merged', 'done', 'canceled'].includes(task.phase) &&
+    workspace?.phase !== 'cleaned_up' &&
+    !acts.isBusy(task.id, 'set_merge') &&
+    !acts.isBusy(task.id, 'set_accept');
   const leave = useLeave(task.epic === null ? '/' : epicPath(task.epic));
 
-  // What this visit settled, so the bar goes on with what needs the user next.
-  const [settled, settle] = useKept<string | null>('settled', null);
   const [form, setForm] = useState<'edit' | 'review' | 'from-report' | null>(null);
   useLevel('task-form', () => setForm(null), form !== null);
 
@@ -137,6 +158,27 @@ export function useTaskPage(task: Task, request: ControlRequest) {
       description: 'Hides it until the agent works again.',
       ...plain('dismiss', 'Dismissed.'),
     },
+    auto: {
+      label: 'Merge once checks pass',
+      applies: decidable && task.outcome.type === 'pull_request',
+      unlisted: true,
+      confirm: () => confirmAutoMerge(task, 'auto'),
+      run: () => void act({ type: 'set_merge', merge: 'auto' }),
+    },
+    auto_unchecked: {
+      label: 'Merge without waiting for checks',
+      applies: decidable && task.outcome.type === 'pull_request',
+      unlisted: true,
+      confirm: () => confirmAutoMerge(task, 'auto_unchecked'),
+      run: () => void act({ type: 'set_merge', merge: 'auto_unchecked' }),
+    },
+    auto_accept: {
+      label: 'Accept once the work is done',
+      applies: decidable && task.outcome.type === 'report',
+      unlisted: true,
+      confirm: () => confirmAutoAccept(task),
+      run: () => void act({ type: 'set_accept', accept: 'auto' }),
+    },
     add_review: { label: 'Add review', applies: step.addReview, run: () => setForm('review') },
     edit: { label: 'Edit draft', applies: can.edit, run: () => setForm('edit') },
     back_to_draft: { label: 'Back to draft', applies: can.backToDraft, ...plain('back_to_draft') },
@@ -186,16 +228,7 @@ export function useTaskPage(task: Task, request: ControlRequest) {
   const decides = own === 'merge' || own === 'accept';
   const goesOn = next && !decides;
   const button = goesOn ? (
-    <Button
-      size="lg"
-      variant="primary"
-      className="min-h-11"
-      onClick={() =>
-        'path' in next ? navigate(next.path, { replace: true }) : useStore.getState().navigateToPane(next.pane)
-      }
-    >
-      {`Next: ${next.label}`}
-    </Button>
+    <NextButton next={next} />
   ) : (
     own && (
       <Button
@@ -245,11 +278,15 @@ export function useTaskPage(task: Task, request: ControlRequest) {
     state,
     workspace,
     can,
+    decidable,
     step,
     pending,
     problem,
     agent,
     chat,
+    stuck,
+    stuckChat,
+    prompt,
     page,
     bar,
     own: goesOn ? null : own,
@@ -257,6 +294,5 @@ export function useTaskPage(task: Task, request: ControlRequest) {
     outcome,
     settle,
     act,
-    acts,
   };
 }

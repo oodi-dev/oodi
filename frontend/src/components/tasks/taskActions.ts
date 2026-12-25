@@ -260,6 +260,34 @@ export function confirmMerge(task: Task): ConfirmSpec {
   };
 }
 
+/** Where having oodi merge asks first, as on a phone. */
+export function confirmAutoMerge(task: Task, merge: 'auto' | 'auto_unchecked'): ConfirmSpec {
+  const unchecked = merge === 'auto_unchecked';
+  return {
+    title: unchecked ? `Merge ${taskRef(task.id)} without waiting for checks?` : `Merge ${taskRef(task.id)} by itself?`,
+    description:
+      (unchecked
+        ? 'oodi merges as soon as the last step is done, which can be right away, without asking again. Checks may fail after the merge, when nobody is assigned to fix them.'
+        : 'oodi merges once the last step is done and checks pass, which can be right away, without asking again.') +
+      ' It then removes the task’s worktree, window, and branch.',
+    actionLabel: unchecked ? 'Merge without checks' : 'Merge once checks pass',
+    actionVariant: unchecked ? undefined : 'primary',
+    subject: `${subject(task)}-${merge}`,
+  };
+}
+
+/** Where having oodi accept asks first, as on a phone. */
+export function confirmAutoAccept(task: Task): ConfirmSpec {
+  return {
+    title: `Accept the report of ${taskRef(task.id)} by itself?`,
+    description:
+      'oodi accepts the report after the last step, which can be right away, without asking again. It then stops the task’s agents and removes its worktree, window, and branch, unless that would lose work. You can still read the report.',
+    actionLabel: 'Accept once done',
+    actionVariant: 'primary',
+    subject: `${subject(task)}-auto`,
+  };
+}
+
 export function confirmCleanUp(task: Task, tasks: Task[], workspace: Workspace | null | undefined): ConfirmSpec {
   return {
     title: 'Remove the worktree?',

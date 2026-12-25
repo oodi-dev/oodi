@@ -7,7 +7,7 @@ import { useLadderState } from '../../hooks/useLadderState';
 import { formatSince } from '../../lib/agentGroups';
 import { ladderOf } from '../../lib/ladder';
 import { openPlace } from '../../lib/openPlace';
-import { canStart, finishedAt, phoneOverview, progressLine, sinceLabel } from '../../lib/phoneOverview';
+import { finishedAt, phoneOverview, progressLine, sinceLabel } from '../../lib/phoneOverview';
 import { MORE_PATH, paneState, shownPane, windowTitle } from '../../lib/phonePlaces';
 import { FINISHED_BATCH, taskRef, taskState, taskStatus } from '../../lib/tasks';
 import { epicPath, taskPath } from '../../lib/views';
@@ -21,15 +21,13 @@ import { ScreenBar } from '../../ui/Screen';
 import { StateDot, type StateShape } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
 import { PhonePage, PhoneSection } from './PhonePage';
+import { startable } from './startable';
 import { useOverviewTime, useRecordLook, useStill, type Visit } from './useOverview';
 
 function Start({ id, request }: { id: number; request: ControlRequest }) {
   const [busy, setBusy] = useState(false);
   const start = async () => {
-    const { tasks, epics, taskProfiles } = useStore.getState();
-    const byId = new Map(tasks.map((task) => [task.id, task]));
-    const task = byId.get(id);
-    if (!task || !canStart(task, byId, new Map(epics.map((epic) => [epic.id, epic])), taskProfiles)) return;
+    if (!startable(id)) return;
     setBusy(true);
     await request({ type: 'task_action', id, action: { type: 'start' } });
     setBusy(false);

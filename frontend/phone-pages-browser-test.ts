@@ -273,6 +273,7 @@ try {
       await poll(async () => (await finished.count()) === 5);
       await finished.last().getByRole('button').tap();
       await at(page, `/tasks/${past[0]}`);
+      await place(page).getByText('Accepted').waitFor();
       await look(page, 'finished', name);
       await action(page, /^Back to/).tap();
       await at(page, `/epics/${epic}`);
@@ -394,6 +395,23 @@ try {
       await at(page, `/tasks/${asking}`);
     });
 
+    await step(`${name}: having oodi merge asks first`, async () => {
+      const merge = async () => (await get<{ outcome: { merge: string } }>(`/tasks/${asking}`)).outcome.merge;
+      const choose = async () => {
+        await press(page, 'More actions');
+        await settled(page);
+        await page.getByRole('menuitemradio', { name: 'Merge without waiting for checks' }).tap();
+        await confirm.getByText('Checks may fail after the merge').waitFor();
+      };
+      await choose();
+      await confirm.getByRole('button', { name: 'Back' }).tap();
+      await confirm.waitFor({ state: 'hidden' });
+      assert.equal(await merge(), 'manual');
+      await choose();
+      await confirm.getByRole('button', { name: 'Merge without checks' }).tap();
+      await poll(async () => (await merge()) === 'auto_unchecked');
+    });
+
     await step(`${name}: canceling is out of the way and asks first`, async () => {
       await press(page, 'More actions');
       await settled(page);
@@ -406,6 +424,9 @@ try {
       await confirm.getByText('Stops its agents.').waitFor();
       await confirm.getByRole('button', { name: 'Cancel task' }).tap();
       await poll(async () => (await taskOf(asking)).phase === 'canceled');
+      await place(page).getByText('Canceled').waitFor();
+      await go(page, `/tasks/${merging}`);
+      await place(page).getByText('Merged').waitFor({ timeout: 30_000 });
     });
 
     await step(`${name}: a draft starts from its epic or its page`, async () => {

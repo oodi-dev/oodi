@@ -170,7 +170,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Tooltip`, `InfoTip` | A few words on hover and focus, and a longer explanation behind a button |
 | `TextInput`, `TextArea`, `Field` | Text, and the label and messages around any control |
 | `RequestCard` | A permission or one or more questions from an agent |
-| `RequestPage`, `ProblemCard` | A request on a phone's page, all of it in view, and what went wrong with what to do about it |
+| `ProblemCard` | What went wrong on a phone's page, with what to do about it |
 | `Composer`, `ComposerStatus` | A chat's message box, with suggestions for words such as `/re` or `@src` |
 | `Caret`, `CompositionInput` | The cursor in a line that isn't a field, and the unseen input of a canvas |
 | `Checkbox` | A choice that a button applies later, with its label beside it |
@@ -497,10 +497,12 @@ mounted until resolved. Use `requestDetails(request)` for the full text,
 including option descriptions, in a `Dialog`. The parent supplies navigation,
 the region name and focus. See [Questions during a turn](chat.md#questions-during-a-turn).
 
-`RequestPage` takes the same `request` and `onAnswer`, for a page that scrolls. A
-command wraps instead of scrolling in a box, choices are full-width buttons, and
-**Answer in words** opens a field below them. `ProblemCard` has the same shape for a
-failure: a title, the error, `choices` with at most one `primary`, and optionally `onWords`.
+`RequestCard page` is for a phone's page, which scrolls as a whole, with `from` for who
+asks. A command wraps instead of scrolling in a box, choices are full-width buttons, and
+**Answer in words** opens a field below them. Both forms answer through `requestAnswers.ts`.
+`ProblemCard` has the same shape for a failure: a title, the error, `choices` with at most
+one `primary`, and optionally `onWords`, whose text stays until the card goes. Say in
+`wordsNote` if it didn't arrive.
 
 Use `Message` inside the list and `MessageNotice` for an entry without a sender.
 `ToolCalls` takes a stable key per call and `openPath` for its file links. A
