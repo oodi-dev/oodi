@@ -1,6 +1,13 @@
 import { AppFrame } from './components/AppFrame';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserRouter, Navigate, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import {
+  Navigate,
+  Routes,
+  Route,
+  unstable_HistoryRouter as HistoryRouter,
+  useNavigate,
+  useLocation,
+} from 'react-router-dom';
 import { useStore } from './state/store';
 import { useControlSocket } from './hooks/useControlSocket';
 import { recordSessionMruVisit } from './state/sessionMru';
@@ -63,7 +70,7 @@ import { dismissNotification } from './lib/notifications';
 import { filledBy, useOnePane } from './hooks/useOnePane';
 import { useDesktopVersion } from './hooks/useDesktopVersion';
 import { useVisualViewport } from './hooks/useVisualViewport';
-import { levelNow, useLevels, usePlaceEntry } from './hooks/useLevel';
+import { passesEntry, useLevels, usePlaceEntry } from './hooks/useLevel';
 import { MobileKeyBar } from './components/MobileKeyBar';
 import { usePhoneTrail } from './components/phone/PhoneBar';
 import { PhoneEpic } from './components/phone/PhoneEpic';
@@ -73,6 +80,7 @@ import { PhoneOverview } from './components/phone/PhoneOverview';
 import { PhoneTask } from './components/phone/PhoneTask';
 import { PhoneWindowPlace, usePhonePane, usePhoneWindowBar } from './components/phone/PhoneWindow';
 import { MORE_PATH } from './lib/phonePlaces';
+import { levelNow, placeNow, steps, tabHistory } from './lib/steps';
 import { NARROW_QUERY, PHONE_QUERY, TOUCH_QUERY } from './lib/touch';
 import { Bar } from './ui/Bar';
 import { CenteredPage } from './ui/CenteredPage';
@@ -120,16 +128,21 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   const helpOverlayActive = overlay?.mode === 'keys';
   const modalOverlayActive = goToOpen || helpOverlayActive;
 
-  // Expose the router's navigate to code outside <BrowserRouter> (the control
+  // Expose the router's navigate to code outside the router (the control
   // socket's OS-notification onclick) so clicking a notification jumps to the pane.
   const setNavigateFn = useStore((s) => s.setNavigateFn);
   const setControlSendFn = useStore((s) => s.setControlSendFn);
   useEffect(() => {
     setNavigateFn((path, { replace = false } = {}) => {
-      const { pathname, search } = window.location;
-      const here = path === pathname + search;
-      // Closing the level over it is enough.
-      if (!here || !levelNow()) navigate(path, { replace: replace || here });
+      const from = placeNow();
+      steps.after(() => {
+        // It would take the place of another.
+        if (replace && placeNow() !== from) return;
+        const { pathname, search } = window.location;
+        const here = path === pathname + search;
+        // Closing the level over it is enough.
+        if (!here || !levelNow()) navigate(path, { replace: replace || here });
+      });
     });
     setControlSendFn(send);
     return () => {
@@ -428,6 +441,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
 const VERSION_MISMATCH_TOAST = 'version-mismatch';
 
 export function App() {
+  const [history] = useState(() => tabHistory(passesEntry));
   const { send, request, retry } = useControlSocket();
   const allSessions = useStore((s) => s.allSessions);
   const config = useStore((s) => s.config);
@@ -483,11 +497,11 @@ export function App() {
 
   return (
     // Navigation renders synchronously, so an action leaving the pages finds its panes shown.
-    <BrowserRouter useTransitions={false}>
+    <HistoryRouter history={history} useTransitions={false}>
       <ConnectionBanner retry={retry} />
       <NotificationToasts />
       <KeyOverlay />
       <AppInner send={send} request={request} />
-    </BrowserRouter>
+    </HistoryRouter>
   );
 }

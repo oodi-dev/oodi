@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Ellipsis } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { RunningProgram } from '../../generated/protocol';
-import { placeNow, usePlaceEntry } from '../../hooks/useLevel';
+import { usePlaceEntry } from '../../hooks/useLevel';
+import { leavePlace, placeNow, steps } from '../../lib/steps';
 import type { ConfirmSpec } from '../../lib/pageKeys';
-import { tabTrail } from '../../lib/trail';
 import { Button } from '../../ui/Button';
 import { Menu, MenuItem } from '../../ui/Menu';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -107,11 +107,7 @@ export function MoreActions<Name extends string>({
 export function useLeave(up: string) {
   const navigate = useNavigate();
   const { key } = usePlaceEntry();
-  return () => {
-    if (placeNow() !== key) return;
-    if (tabTrail().previous() === null) navigate(up, { replace: true });
-    else navigate(-1);
-  };
+  return () => steps.after(() => placeNow() === key && leavePlace(navigate, up));
 }
 
 /** Whether this page still shows, for what is known only later. */

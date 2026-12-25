@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useArmedKeys } from '../../hooks/useArmedKeys';
 import { useLadderState } from '../../hooks/useLadderState';
-import { levelNow } from '../../hooks/useLevel';
-import { FIND, placeAbove, placeName, placesAbove } from '../../lib/phonePlaces';
+import { placeAbove, placeName, placesAbove } from '../../lib/phonePlaces';
+import { leavePlace, noteStep } from '../../lib/steps';
 import { pressKey, takesKeys } from '../../lib/touchKeys';
 import { tabTrail } from '../../lib/trail';
 import { useStore } from '../../state/store';
@@ -18,7 +18,7 @@ export function usePhoneTrail(phone: boolean) {
   const type = useNavigationType();
   const path = pathname + search;
   useLayoutEffect(() => {
-    tabTrail().record(levelNow()?.name === 'find' ? path + FIND : path, type === 'PUSH');
+    noteStep(path, type === 'PUSH');
   }, [key, path, type]);
   const state = useLadderState();
   // A task names its epic once both have come.
@@ -40,7 +40,7 @@ export function PhoneBack({ compact }: { compact?: boolean }) {
   const up = placeAbove(path, state) ?? '/';
   const previous = tabTrail().previous();
   const to = placeName(previous?.path ?? up, path, state, previous?.pane);
-  const back = () => (tabTrail().previous() === null ? navigate(up, { replace: true }) : navigate(-1));
+  const back = () => leavePlace(navigate, up);
   return compact ? (
     <IconButton
       className="min-h-11 min-w-11"

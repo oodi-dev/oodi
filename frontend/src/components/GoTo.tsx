@@ -27,10 +27,10 @@ import { Palette } from '../ui/Palette';
 import { StateDot } from '../ui/StateDot';
 import { Text } from '../ui/Text';
 import { useMediaQuery } from '../ui/useMediaQuery';
-import { useKept } from '../hooks/useKept';
-import { useLevel } from '../hooks/useLevel';
+import { keep, useKept } from '../hooks/useKept';
+import { useLevel, useLevelEntry } from '../hooks/useLevel';
 import { usePressHint } from '../hooks/usePressHint';
-import { NARROW_QUERY, PHONE_QUERY } from '../lib/touch';
+import { NARROW_QUERY } from '../lib/touch';
 
 interface Props {
   send: (msg: ClientMessage) => void;
@@ -77,7 +77,7 @@ function GoToPalette({ send }: Props) {
   const sessionSort = getSessionSort(useStore((s) => s.config));
   const recentItems = useRecentItems();
   const navigate = useNavigate();
-  const { key, pathname } = useLocation();
+  const { pathname } = useLocation();
   const narrow = useMediaQuery(NARROW_QUERY);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pressHint = usePressHint(dialogRef);
@@ -96,10 +96,10 @@ function GoToPalette({ send }: Props) {
     [epics, tasks, workspaces, sessions, agentPanes, memberNames],
   );
 
-  useLevel('find', () => setOpen(false));
+  const keepLevel = useLevel('find', () => setOpen(false));
   // Back from a result finds the words again. Elsewhere it opens anew.
-  const entry = useMediaQuery(PHONE_QUERY) ? key : null;
-  const [query, setQuery] = useKept('find', '', entry);
+  const entry = useLevelEntry('find');
+  const [query, setQuery, forgetQuery] = useKept('find', '', entry);
   const [helpOpen, setHelpOpen] = useState(false);
   const helpId = useId();
   const helpRef = useRef<HTMLDivElement>(null);
@@ -109,11 +109,17 @@ function GoToPalette({ send }: Props) {
   }, [helpOpen]);
   // A level, and the place to start at in it: the current one on opening, as Recent has it.
   const [first] = useState(() => (current.selected ? entryId(current.selected) : null));
-  const [{ scope, start }, setLevel] = useKept<{ scope: GoToScope; start: string | null }>(
+  const [{ scope, start }, setLevel, forgetLevel] = useKept<{ scope: GoToScope; start: string | null }>(
     'find-level',
     { scope: null, start: first },
     entry,
   );
+  // Its entry goes a moment later. Until then it could be opened again.
+  const close = () => {
+    forgetQuery();
+    forgetLevel();
+    setOpen(false);
+  };
 
   const list = useMemo(() => goToList(ladder, data, recent, scope, query), [ladder, data, recent, scope, query]);
   // Kind labels are mono: one column as wide as the longest, within bounds.
@@ -178,10 +184,15 @@ function GoToPalette({ send }: Props) {
         }
       }}
       onPick={(item) => {
+        // It may still wait for its entry.
+        keepLevel((entry) => {
+          keep(entry, 'find', query);
+          keep(entry, 'find-level', { scope, start });
+        });
         openPlace(ladder, item.result.entry.step, send, navigate);
         setOpen(false);
       }}
-      onClose={() => setOpen(false)}
+      onClose={close}
       end={
         // Bounded, so the field keeps its room; the kind leads, so a cut keeps it.
         <span className="flex max-w-[30vw]">
