@@ -260,6 +260,25 @@ export function confirmMerge(task: Task): ConfirmSpec {
   };
 }
 
+/** Where Merge doesn't show beside the checks, as on a phone: also says what speaks against it. */
+export function confirmMergeNow(task: Task): ConfirmSpec {
+  const spec = confirmMerge(task);
+  const { pr, readiness } = task;
+  if (readiness === 'mergeable') return spec;
+  const against = [
+    pr?.status === 'draft' && 'The pull request is a draft.',
+    pr?.conflicts && 'It conflicts with its base.',
+    pr?.checks === 'failure' ? 'Its checks failed.' : pr?.checks !== 'success' && 'Its checks haven’t passed yet.',
+  ].filter(Boolean);
+  return {
+    ...spec,
+    description: [...against, spec.description].join(' '),
+    actionLabel: against.length ? 'Merge anyway' : spec.actionLabel,
+    actionVariant: against.length ? undefined : spec.actionVariant,
+    subject: `${spec.subject}-${against.join('')}`,
+  };
+}
+
 /** Where having oodi merge asks first, as on a phone. */
 export function confirmAutoMerge(task: Task, merge: 'auto' | 'auto_unchecked'): ConfirmSpec {
   const unchecked = merge === 'auto_unchecked';

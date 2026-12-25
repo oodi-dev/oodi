@@ -319,12 +319,14 @@ is an address of its own (`subpagePath`): `?docs` and `?doc=<path>`, `?changes`,
   card a few (`taskFixes`), and **More actions** all but the bar's. The abilities and
   the questions come from `taskActions.ts` and `epicActions.ts`, as on the wide pages,
   and `useTaskActs` sends them. Accept, Retry, Mark step done, and having oodi merge or
-  accept ask first only here.
+  accept ask first only here. Merge's question also names what speaks against it
+  (`confirmMergeNow`), as the button doesn't stand beside the checks.
 - The report under **Accept** is the one that accepting delivers (`reportStep`), which can
   be older than a review. The others open from their steps.
 - What needs the user comes first. `AgentAsk` reads the agent's request from its chat
   (`useChat`) and shows it as `ui/RequestCard` with `page`, whole. An agent in a terminal
-  gets a card that opens the terminal. A request that just appeared takes no press for half
+  gets a card that opens the terminal. The agent being answered stays first when another
+  one asks, so what is typed isn't lost. A request that just appeared takes no press for half
   a second. The card of an agent that stopped is bound to that agent's pane, as another can
   ask meanwhile. `usePrompt` follows words to it until their echo, and offers them again if
   they were refused or the connection dropped.

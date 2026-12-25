@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { stepReport, taskBar, taskFixes, taskSince } from './src/components/phone/taskPage';
-import { confirmAcceptReport, confirmAutoAccept, confirmAutoMerge, confirmRetry, stepAbilities, taskAbilities } from './src/components/tasks/taskActions';
+import { confirmAcceptReport, confirmAutoAccept, confirmAutoMerge, confirmMergeNow, confirmRetry, stepAbilities, taskAbilities } from './src/components/tasks/taskActions';
 import type { AttentionReason, EpicView, SessionSnapshot, Step, TaskView as Task } from './src/generated/protocol';
 import { lastWords } from './src/lib/chat/lastWords';
 import type { ChatView, Row } from './src/lib/chat/model';
@@ -105,6 +105,20 @@ test('having oodi merge or accept says what that does', () => {
     expect(description).toContain('can be right away');
     expect(description).toContain('worktree, window, and branch');
   }
+});
+
+test('merging before the checks passed says so', () => {
+  const merge = (readiness: string, more: object) => confirmMergeNow(task(1, { readiness, pr: pr(more) }));
+  const ready = merge('mergeable', { checks: 'success' });
+  expect(ready.actionLabel).toBe('Merge');
+  expect(ready.description).not.toContain('checks');
+  const running = merge('checks_running', { checks: 'pending' });
+  expect(running.description).toContain('Its checks haven’t passed yet.');
+  expect(running.actionLabel).toBe('Merge anyway');
+  const failed = merge('checks_failed', { checks: 'failure', conflicts: true });
+  expect(failed.description).toContain('It conflicts with its base. Its checks failed.');
+  // It is about the checks as they were.
+  expect(new Set([ready, running, failed].map((spec) => spec.subject)).size).toBe(3);
 });
 
 describe('Next', () => {

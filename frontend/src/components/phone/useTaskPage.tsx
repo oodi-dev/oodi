@@ -21,7 +21,7 @@ import {
   confirmCleanUp,
   confirmDelete,
   confirmMarkDone,
-  confirmMerge,
+  confirmMergeNow,
   confirmRestart,
   confirmRetry,
   showsAttention,
@@ -117,7 +117,7 @@ export function useTaskPage(task: Task, request: ControlRequest) {
     merge: {
       label: 'Merge',
       applies: can.merge,
-      confirm: () => confirmMerge(task),
+      confirm: () => confirmMergeNow(task),
       run: () => void act({ type: 'merge' }, 'Asked to merge.'),
       busy: acts.isBusy(task.id, 'merge'),
     },
