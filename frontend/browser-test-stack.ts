@@ -704,7 +704,7 @@ async function runFile(index: number, entry: Run, retry = false): Promise<void> 
   }
   if (error) console.error(error);
   const seconds = Math.round((Date.now() - startedAt) / 1000);
-  if (code !== 0 && interrupted) {
+  if (interrupted) {
     console.error(`interrupted ${label(entry)}; stack logs in ${dir}`);
   } else if (code !== 0) {
     const step = error ? `with a stack error (${error})` : failedStep(test, output);

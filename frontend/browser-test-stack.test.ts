@@ -42,6 +42,8 @@ echo '{"reason":"compiler-artifact","target":{"name":"oodi"},"executable":"backe
       writeFileSync(path.join(dir, 'trace'), 'keep');
       writeFileSync(path.resolve(dir, '../../backend/oodi'), 'private copy');
       writeFileSync(process.env.TMPDIR + '/test', JSON.stringify({pid: process.pid, dir}));
+      // The test may handle TERM and exit successfully during an interruption.
+      process.on('SIGTERM', () => process.exit(0));
       // Outlive the leader even after the group gets TERM.
       await Bun.spawn(['/bin/sh', '-c', 'trap "" TERM; echo $$ > "$TMPDIR/descendant"; exec sleep 20']).exited;
     `,
@@ -69,7 +71,9 @@ echo '{"reason":"compiler-artifact","target":{"name":"oodi"},"executable":"backe
         expect(pids.every((p) => p > 1 && !processGone(p))).toBe(true);
         expect(existsSync(binary)).toBe(true);
         runner.kill(signal);
-        await runner.exited;
+        const code = await runner.exited;
+        if (signal === 'SIGKILL') expect(runner.signalCode).toBe(signal);
+        else expect(code).toBe(1);
         await poll(() => pids.every(processGone) && !existsSync(binary), {
           message: () => 'still running: ' + pids.filter((p) => !processGone(p)),
         });
