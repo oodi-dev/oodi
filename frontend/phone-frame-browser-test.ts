@@ -317,6 +317,7 @@ try {
         const { panes, active_pane } = windows[active_window];
         return panes[active_pane].id as string;
       }, pane);
+    const heardOfLeaving = (page: Page) => poll(async () => (await activePane(page)) !== pane);
     /** Selects the shell beside the chat, as another client. */
     const selectShell = async (page: Page) => {
       await page.evaluate(async (pane) => {
@@ -331,7 +332,7 @@ try {
                 pane_id: panes.find((item) => item.id !== pane)!.id,
               });
       }, pane);
-      await poll(async () => (await activePane(page)) !== pane);
+      await heardOfLeaving(page);
     };
     const switcher = (page: Page) => place(page).getByRole('button', { name: /Go to another window$/ });
     const choosePane = async (page: Page, number: number) => {
@@ -364,6 +365,7 @@ try {
         if (place === taskWindow) await chatShown(page);
       }
       await leaveTaskWindow(other);
+      await heardOfLeaving(page);
       await page.evaluate(() => history.go(4));
       await check();
       await leaveTaskWindow(other);
@@ -428,7 +430,7 @@ try {
       for (const heard of [true, false]) {
         if (heard) {
           await leaveTaskWindow(other);
-          await poll(async () => (await activePane(page)) !== pane);
+          await heardOfLeaving(page);
         }
         await connect(false);
         if (!heard) {
@@ -438,7 +440,9 @@ try {
         await page.goForward();
         await poll(() => new URL(page.url()).pathname === taskWindow);
         await connect(true);
-        await poll(async () => (await title(page).innerText()) === TASK, { message: `the task's window, heard: ${heard}` });
+        await poll(async () => (await title(page).innerText()) === TASK, {
+          message: `the task's window, heard: ${heard}`,
+        });
         await chatShown(page);
         await at(page, taskWindow);
         await page.goBack();
@@ -901,15 +905,47 @@ try {
       await page.close();
     });
 
-    await step(`${name}: Back closes a dialog once, though the page renders late`, async () => {
-      const page = await context.newPage();
-      // React renders by messages, and a busy phone runs timers before them.
-      await page.addInitScript(() => {
+    /** React renders by messages, and a busy phone runs timers before them. */
+    const renderLate = (page: Page) =>
+      page.addInitScript(() => {
         const post = MessagePort.prototype.postMessage;
         MessagePort.prototype.postMessage = function (...message: unknown[]) {
           setTimeout(() => Reflect.apply(post, this, message), 40);
         };
       });
+
+    await step(`${name}: a swipe back leaves a window that another client just switched`, async () => {
+      const page = await context.newPage();
+      await renderLate(page);
+      page.setDefaultTimeout(10_000);
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.goto(`${url}/tasks/${running}`);
+      await bar(page).getByRole('button', { name: 'Message agent' }).tap();
+      await at(page, taskWindow);
+      const index = await page.evaluate(() => history.state.idx as number);
+      await page.evaluate(async (pane) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const has = (window: Session['windows'][number]) => window.panes.some((item) => item.id === pane);
+        // As the server's message does. The page is still showing the window's new address as the browser goes back.
+        useStore.setState({
+          allSessions: (useStore.getState().allSessions as Session[]).map((session) =>
+            session.windows.some(has)
+              ? { ...session, active_window: session.windows.findIndex((window) => !has(window)) }
+              : session,
+          ),
+        });
+        setTimeout(() => history.back(), 10);
+      }, pane);
+      await title(page).getByText(TASK).waitFor();
+      await bar(page).getByRole('button', { name: 'Message agent' }).waitFor();
+      await at(page, `/tasks/${running}`);
+      assert.equal(await page.evaluate(() => history.state.idx), index - 1);
+      await page.close();
+    });
+
+    await step(`${name}: Back closes a dialog once, though the page renders late`, async () => {
+      const page = await context.newPage();
+      await renderLate(page);
       page.setDefaultTimeout(10_000);
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto(`${url}/tasks/${running}`);

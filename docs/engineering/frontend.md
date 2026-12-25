@@ -369,6 +369,9 @@ still leaves the window. A chat and its terminal are two addresses of one window
 until the server has switched to its window. While reconnecting, as after unlocking a
 phone, both wait and ask once connected. They also wait when the last known state
 already shows the right window or pane, as another client can have switched since.
+`SessionView` changes the address only while the browser is still at the entry it
+shows (`placeNow`). After a swipe back the page renders a moment later, and would
+put the window's address over the place below.
 
 What covers a place is a step as well. `useLevel(name, close)` gives Settings, Find,
 dialogs, the file browser and the New dialog a history entry with the place's address,

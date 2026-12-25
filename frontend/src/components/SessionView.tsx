@@ -2,6 +2,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useCallback, useEffect, useRef } from 'react';
 import { PHONE_QUERY } from '../lib/touch';
 import { usePlaceEntry } from '../hooks/useLevel';
+import { placeNow } from '../lib/steps';
 import { sessionPath } from '../lib/views';
 import { useMediaQuery } from '../ui/useMediaQuery';
 import { useStore } from '../state/store';
@@ -28,6 +29,14 @@ export function SessionView({ send }: Props) {
     windowName: string;
   }>();
   const navigate = useNavigate();
+  const { key, type } = usePlaceEntry();
+  /** Changes this place's address, unless the browser has left it and the page is only about to. */
+  const correct = useCallback(
+    (to: string) => {
+      if (placeNow() === key) navigate(to, { replace: true });
+    },
+    [key, navigate],
+  );
   const allSessions = useStore((s) => s.allSessions);
 
   const decodedSessionName = sessionName ?? ''; // useParams already decodes the route segment
@@ -39,9 +48,9 @@ export function SessionView({ send }: Props) {
     if (session) shown.current = session;
     else if (allSessions.length) {
       const renamed = shown.current?.name === decodedSessionName && allSessions.find((s) => s.id === shown.current?.id);
-      navigate(renamed ? sessionPath(renamed) : '/', { replace: true });
+      correct(renamed ? sessionPath(renamed) : '/');
     }
-  }, [session, decodedSessionName, allSessions, navigate]);
+  }, [session, decodedSessionName, allSessions, correct]);
 
   // While reconnecting, such as on a phone just unlocked, nothing can be sent.
   const connected = useStore((s) => s.controlConnectionState === 'connected');
@@ -79,7 +88,6 @@ export function SessionView({ send }: Props) {
 
   // On a phone, Back between two windows of a session shows the other one.
   const phone = useMediaQuery(PHONE_QUERY);
-  const { key, type } = usePlaceEntry();
   const entry = useRef(key);
   useEffect(() => {
     if (entry.current === key) return;
@@ -101,9 +109,9 @@ export function SessionView({ send }: Props) {
     // A renamed window keeps what else its address says.
     const search = !windowName || lastWindow.current === active.id ? window.location.search : '';
     lastWindow.current = active.id;
-    if (window.location.pathname !== target) navigate(target + search, { replace: true });
+    if (window.location.pathname !== target) correct(target + search);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active?.id, active?.name, windowIds, session?.name, navigate]);
+  }, [active?.id, active?.name, windowIds, session?.name, correct]);
 
   // Renders nothing: the terminal grid (SessionPool), StatusBar and Overlay are
   // owned by AppInner so they persist across session switches. SessionView is an
