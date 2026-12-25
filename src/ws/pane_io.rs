@@ -11,7 +11,11 @@ use serde::Deserialize;
 use std::sync::atomic::Ordering;
 use uuid::Uuid;
 
-use crate::{config, AppState};
+use crate::{
+    config,
+    pty::{SizeOwner, ViewerMode},
+    AppState,
+};
 
 #[derive(Deserialize)]
 pub struct PaneParams {
@@ -28,6 +32,8 @@ pub struct PaneParams {
     /// only accepts `true`/`false` for `bool`, and a parse failure would reject the
     /// whole query and fail the WebSocket upgrade. `is_truthy` treats `1`/`true` as set.
     mirror: Option<String>,
+    #[serde(default)]
+    viewer: ViewerMode,
 }
 
 /// Whether a query flag string means "enabled" (`1` or `true`, case-insensitive).
@@ -56,7 +62,15 @@ pub async fn handle(
     ws.max_message_size(64 * 1024)
         .on_upgrade(move |socket| async move {
             Box::pin(handle_socket(
-                socket, pane_id, cols, rows, mirror, deflater, state, principal,
+                socket,
+                pane_id,
+                cols,
+                rows,
+                mirror,
+                params.viewer,
+                deflater,
+                state,
+                principal,
             ))
             .await;
         })
@@ -83,8 +97,16 @@ fn input_mode_frame(hidden: Option<bool>, inputs: u64) -> Message {
 }
 
 /// Tell a viewer whether its size drives the PTY.
-fn owner_frame(owner: bool) -> Message {
-    Message::Text(format!(r#"{{"type":"owner","owner":{owner}}}"#).into())
+fn owner_frame(owner: Option<SizeOwner>, viewer: Uuid) -> Message {
+    Message::Text(
+        serde_json::json!({
+            "type": "owner",
+            "owner": owner.is_some_and(|o| o.id == viewer),
+            "phone": owner.map(|o| o.phone),
+        })
+        .to_string()
+        .into(),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -94,6 +116,7 @@ async fn handle_socket(
     cols: u16,
     rows: u16,
     mirror: bool,
+    viewer: ViewerMode,
     mut deflater: Option<crate::connect::PaneDeflater>,
     state: AppState,
     principal: Option<crate::auth::Principal>,
@@ -106,7 +129,7 @@ async fn handle_socket(
         let attachment = mgr.find_pty_mut(pane_id).map(|pty| {
             pty.ensure_spawned(cols, rows)?;
             if !mirror {
-                pty.attach_viewer(viewer_id, cols, rows);
+                pty.attach_viewer(viewer_id, cols, rows, viewer);
             }
             let (rx, replay) = pty.subscribe_replay();
             // After subscribing, so a later resize arrives as a live frame.
@@ -152,7 +175,6 @@ async fn handle_socket(
                 return;
             }
         };
-    let is_owner = |owner: &Option<Uuid>| !mirror && *owner == Some(viewer_id);
     // The key overlay asks whether the terminal hides input, as of each input
     // frame and before the output of a prompt that hides it.
     let watching = std::sync::atomic::AtomicBool::new(false);
@@ -179,11 +201,11 @@ async fn handle_socket(
         let mut ping = super::keepalive::ticker();
         let mut pending = replay;
         let mut replaying = true;
-        let mut owner = is_owner(&owner_rx.borrow_and_update());
+        let mut owner = *owner_rx.borrow_and_update();
         let mut first = vec![if mirror {
             current_size_frame(size)
         } else {
-            owner_frame(owner)
+            owner_frame(owner, viewer_id)
         }];
         if deflater.is_some() {
             first.insert(
@@ -271,10 +293,10 @@ async fn handle_socket(
                     if changed.is_err() {
                         return;
                     }
-                    let next = is_owner(&owner_rx.borrow_and_update());
+                    let next = *owner_rx.borrow_and_update();
                     if next != owner {
                         owner = next;
-                        if !send_frame(&mut ws_tx, owner_frame(owner)).await {
+                        if !send_frame(&mut ws_tx, owner_frame(owner, viewer_id)).await {
                             return;
                         }
                     }
@@ -346,6 +368,7 @@ async fn handle_socket(
                             ControlMsg::Resize { cols, rows } => {
                                 pty.resize_viewer(viewer_id, cols, rows)
                             }
+                            ControlMsg::Viewer { mode } => pty.set_viewer_mode(viewer_id, mode),
                             ControlMsg::Claim => pty.claim_viewer(viewer_id),
                             ControlMsg::WatchInput { .. } | ControlMsg::Ping => {}
                         }
@@ -458,6 +481,9 @@ enum ControlMsg {
     Resize {
         cols: u16,
         rows: u16,
+    },
+    Viewer {
+        mode: ViewerMode,
     },
     /// User input in this viewer: make its size drive the PTY.
     Claim,

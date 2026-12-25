@@ -7,6 +7,7 @@ import { Button } from '../../ui/Button';
 import { LoadingText } from '../../ui/LoadingText';
 import { Text } from '../../ui/Text';
 import type { LayoutRect, PaneState, SessionState } from '../../state/types';
+import { TerminalViewport } from '../TerminalViewport';
 import { usePaneTerminal } from '../../hooks/usePaneTerminal';
 import { CONNECTION_STATE_LABEL } from '../../lib/connectionState';
 import { workspaceFolder } from '../../lib/vscodeFolder';
@@ -216,15 +217,15 @@ export function TaskAgent({
  * when it is stacked among them; beside them, in no scroller, it scrolls the
  * agent.
  */
-function useWheelToDetails(ref: RefObject<HTMLElement | null>, focused: () => boolean) {
-  const focusedRef = useRef(focused);
-  focusedRef.current = focused;
+function useWheelToDetails(ref: RefObject<HTMLElement | null>, keepWheel: (event: WheelEvent) => boolean) {
+  const keepWheelRef = useRef(keepWheel);
+  keepWheelRef.current = keepWheel;
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       // Ctrl is the browser's zoom (and a trackpad's pinch).
-      if (e.ctrlKey || focusedRef.current()) return;
+      if (e.ctrlKey || keepWheelRef.current(e)) return;
       const details = detailsScroller(el);
       if (!details) return;
       e.preventDefault();
@@ -307,7 +308,7 @@ function TaskTerminal({
   );
   const containerRef = useRef<HTMLDivElement>(null);
   const visibleRef = useRef(true);
-  const { term, termRef, claimRef, owns, connection, connectionError, initialReplayRendered } = usePaneTerminal({
+  const terminal = usePaneTerminal({
     containerRef,
     paneId,
     termOptions,
@@ -315,6 +316,7 @@ function TaskTerminal({
     // The iOS keyboard resizes the box in steps; the agent redraws once.
     fitDelay: 150,
   });
+  const { term, termRef, claimRef, owns, phone, connection, connectionError } = terminal;
 
   useEffect(() => {
     term?.setTheme(config?.theme ?? STARTUP_THEME);
@@ -325,7 +327,12 @@ function TaskTerminal({
   }, [transparent, term]);
 
   // An agent's full-screen interface would take the wheel as arrow keys.
-  useWheelToDetails(containerRef, () => !!containerRef.current?.contains(document.activeElement));
+  useWheelToDetails(
+    containerRef,
+    (e) =>
+      (!!terminal.phoneFit && Math.abs(e.deltaX) > Math.abs(e.deltaY)) ||
+      !!containerRef.current?.contains(document.activeElement),
+  );
 
   // A quick connect shows no label, which would only flash by.
   const [slow, setSlow] = useState(false);
@@ -343,7 +350,7 @@ function TaskTerminal({
     };
   }, [focusRef, termRef]);
 
-  const offer = connection === 'connected' && !owns;
+  const offer = !phone && connection === 'connected' && !owns;
   useEffect(() => {
     // Focus stays on the terminal, not the button that goes.
     const fit = () => {
@@ -356,14 +363,7 @@ function TaskTerminal({
 
   return (
     <>
-      {/* A gutter in the terminal's color, as panes have. */}
-      <div
-        ref={containerRef}
-        data-task-terminal={paneId}
-        className="absolute inset-3"
-        // `visibility` keeps layout, so the grid is sized while the replay stays hidden.
-        style={{ visibility: initialReplayRendered ? 'visible' : 'hidden' }}
-      />
+      <TerminalViewport containerRef={containerRef} terminal={terminal} taskPane={paneId} />
       {connection !== 'connected' && (slow || connectionError) && (
         <LoadingText
           loading={!connectionError}

@@ -52,6 +52,7 @@
   "pane-corner-browser-test.ts": 16,
   "pane-layout-browser-test.ts": 44,
   "pane-surfaces-browser-test.ts": 53,
+  "phone-terminal-browser-test.ts": 42,
   "phone-views-browser-test.ts": 134,
   "popup-browser-test.ts": 35,
   "recent-browser-test.ts": 52,

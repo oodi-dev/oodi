@@ -367,7 +367,7 @@ try {
       await show(page, '/tasks/1');
       await hideChat(page);
       const panel = page.locator('[data-task-agent-panel]');
-      const buttons = ['Show the chat', 'Fit to this screen', 'Open window'].map((name) => panel.getByRole('button', { name }));
+      const buttons = ['Show the chat', touch ? 'Fit to phone' : 'Fit to this screen', 'Open window'].map((name) => panel.getByRole('button', { name }));
       for (const button of buttons) await button.waitFor();
       await settled(page);
       const bounds = (await panel.boundingBox())!;

@@ -86,6 +86,7 @@ export const MIGRATED: string[] = [
   'components/TailscaleButton.tsx',
   'components/TeamSettings.tsx',
   'components/TerminalPane.tsx',
+  'components/TerminalViewport.tsx',
   'components/ToastLayer.tsx',
   'components/VscodeSurface.tsx',
   'components/WhichKey.tsx',

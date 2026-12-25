@@ -1151,12 +1151,7 @@ try {
   await slowGhost.waitFor();
   // The pane's terminal, under the chat, leaves focus in the input once
   // its replay shows.
-  await waitForAsync(
-    slow,
-    async (pane) =>
-      document.querySelector<HTMLElement>(`[data-pane-id="${pane}"] > div > .inset-3`)?.style.visibility === 'visible',
-    claude,
-  );
+  await slow.locator(`[data-pane-id="${claude}"] [data-pane-terminal]`).waitFor();
   await waitForAsync(slow, async (pane) => !!document.activeElement?.closest(`[data-chat-pane="${pane}"]`), claude);
   await composer(slow, claude).fill('my own next prompt');
   await composer(slow, claude).press('Enter');
