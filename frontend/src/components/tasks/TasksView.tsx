@@ -27,7 +27,7 @@ import type {
   TaskAction,
   Workspace,
 } from '../../generated/protocol';
-import type { ClientMessage } from '../../protocol/messages';
+import type { ClientMessage, ControlRequest } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import { FIT } from '../../lib/location';
 import { formatSince } from '../../lib/agentGroups';
@@ -156,7 +156,7 @@ function replacementControl(from: Element) {
 
 interface Props {
   send: (msg: ClientMessage) => void;
-  request: (msg: ClientMessage) => Promise<string | null>;
+  request: ControlRequest;
   /** Shows the pane in its window. */
   onGoToPane: (paneId: string) => void;
   /** The task the URL selects. */
@@ -477,6 +477,10 @@ export function TasksView({
   }, [editingId, editing]);
   // The task a review stage is being added to.
   const [addingTo, setAddingTo] = useState<number | null>(null);
+  const adding = tasks.find((task) => task.id === addingTo && canChangeStages(task)) ?? null;
+  useEffect(() => {
+    if (addingTo !== null && !adding) setAddingTo(null);
+  }, [addingTo, adding]);
   // The detail's agent: Fit to this screen while offered, and what focuses its terminal or chat.
   const [agentClaim, setAgentClaim] = useState<{ fit: () => void } | null>(null);
   const agentInput = useRef<(() => void) | null>(null);
@@ -1591,12 +1595,15 @@ export function TasksView({
       />
       {dialogs}
       <AddReviewDialog
-        task={tasks.find((task) => task.id === addingTo && canChangeStages(task)) ?? null}
+        task={adding}
         onClose={() => setAddingTo(null)}
         add={(stage) =>
           addingTo === null
             ? Promise.resolve(null)
-            : request({ type: 'task_action', id: addingTo, action: { type: 'add_stages', stages: [stage] } })
+            : request(
+                { type: 'task_action', id: addingTo, action: { type: 'add_stages', stages: [stage] } },
+                { inlineError: true },
+              )
         }
       />
       {showList && (

@@ -25,6 +25,7 @@ import { AGENT_SHAPE, AGENT_GROUP_LABELS, formatSince, groupAgents, summarizeAge
 import { formatCost, formatTokens, recentUsage } from '../lib/agentUsage';
 import { MirrorPane } from './MirrorPane';
 import { KeyHint } from '../ui/KeyHint';
+import { useHeldInPress } from '../hooks/useHeldInPress';
 import { usePressHint } from '../hooks/usePressHint';
 import { chromePalette } from '../lib/chrome-colors';
 import { AgentUsageView } from './AgentUsageView';
@@ -1772,9 +1773,7 @@ function MemberPages({ route, send, request }: Props) {
             data-page-hints
             data-page-hints-hidden={inSurface || undefined}
           >
-            {footerHints.map((h) => (
-              <KeyHint key={h.action} keys={h.keys} label={h.label} onPress={pressHint} />
-            ))}
+            <FooterHints hints={footerHints} onPress={pressHint} />
           </div>
         </footer>
       </PageKeysContext.Provider>
@@ -1789,6 +1788,11 @@ function MemberPages({ route, send, request }: Props) {
       />
     </div>
   );
+}
+
+/** Apart from the view, which needn't render on every press. */
+function FooterHints({ hints, onPress }: { hints: PageHint[]; onPress: (keys: string) => void }) {
+  return useHeldInPress(hints).map((h) => <KeyHint key={h.action} keys={h.keys} label={h.label} onPress={onPress} />);
 }
 
 /** A page's primary New button, opening the New dialog on its kind; narrow screens show its icon. */

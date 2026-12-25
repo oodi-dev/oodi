@@ -20,8 +20,10 @@ import { isComposing } from '../../ui/keys';
 import { FileText, ListTodo, Plus } from 'lucide-react';
 import type { Doc, EpicView, TaskView as Task } from '../../generated/protocol';
 import type { GitCommitDiffResult, GitLogCommit, GitLogResult } from '../../protocol/file-messages';
-import type { ClientMessage } from '../../protocol/messages';
+import type { ClientMessage, ControlRequest } from '../../protocol/messages';
+import { useLateAnswer } from '../../hooks/useLateAnswer';
 import { useStore } from '../../state/store';
+import { revealError } from './newForm';
 import { formatSince } from '../../lib/agentGroups';
 import { parsePagePath, workspacePath } from '../../lib/views';
 import { NativeEditor } from '../NativeEditor';
@@ -577,7 +579,7 @@ const nearest = <T,>(items: readonly T[], found: T | undefined, at: number) =>
 export function useEpicPage(
   epic: EpicView | undefined,
   actions: EpicActions,
-  request: (msg: ClientMessage) => Promise<string | null>,
+  request: ControlRequest,
   /** The task to start with, when Back returns to the page. */
   startTask: number | null = null,
 ) {
@@ -710,9 +712,7 @@ export function useEpicPage(
       open: openDoc,
       create: async (path: string) => {
         if (id === undefined) return null;
-        const failure = await request({ type: 'epic_action', id, action: { type: 'new_doc', doc: path } });
-        if (!failure) void openDoc(path);
-        return failure;
+        return request({ type: 'epic_action', id, action: { type: 'new_doc', doc: path } }, { inlineError: true });
       },
       toggle,
       /** Why no compaction can start, while one is under way. */
@@ -877,7 +877,12 @@ function EpicDocs({
   );
   return (
     <div data-epic-docs className="flex flex-col gap-4">
-      <NewDocDialog isOpen={docs.creating} onClose={() => docs.setCreating(false)} create={docs.create} />
+      <NewDocDialog
+        isOpen={docs.creating}
+        onClose={() => docs.setCreating(false)}
+        create={docs.create}
+        open={docs.open}
+      />
       <div className="flex gap-2 items-center justify-between flex-wrap">
         <Text variant="supporting" className="min-w-0 flex-1">
           Click a doc's name to edit it here, in the native editor of the epic's docs window. oodi commits edits once
@@ -949,14 +954,18 @@ function NewDocDialog({
   isOpen,
   onClose,
   create,
+  open,
 }: {
   isOpen: boolean;
   onClose: () => void;
   create: (doc: string) => Promise<string | null>;
+  /** Shows the doc in the editor. */
+  open: (doc: string) => Promise<void>;
 }) {
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const sending = useLateAnswer(isOpen);
   useEffect(() => {
     if (isOpen) {
       setName('');
@@ -967,11 +976,18 @@ function NewDocDialog({
   const path = docName(name);
   const submit = async () => {
     if (!path || submitting) return;
+    const late = sending(`create ${path}`);
+    setError(null);
     setSubmitting(true);
     const failure = await create(path);
     setSubmitting(false);
-    if (failure) setError(failure);
-    else onClose();
+    if (late(failure)) return;
+    if (failure) {
+      setError(failure);
+      return;
+    }
+    onClose();
+    void open(path);
   };
   return (
     <Dialog
@@ -1007,7 +1023,7 @@ function NewDocDialog({
         }}
       />
       {error && (
-        <Banner role="alert" status="error" title="Can't create the doc">
+        <Banner ref={revealError} role="alert" status="error" title="Can't create the doc">
           {error}
         </Banner>
       )}

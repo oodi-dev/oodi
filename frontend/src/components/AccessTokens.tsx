@@ -48,18 +48,18 @@ export function AccessTokens() {
   const [revoking, setRevoking] = useState<AccountToken | null>(null);
 
   useEffect(() => {
-    void run('load', async () => setTokens(await call<AccountToken[]>(PATH)));
+    void run('load', null, async () => setTokens(await call<AccountToken[]>(PATH)));
   }, [run]);
 
   const create = () =>
-    run('create', async () => {
+    run('create', 'create an access token', async () => {
       const made = await call<CreatedToken>(PATH, 'POST', { label: label.trim(), days: Number(days) });
       setCreated(made);
       setTokens((current) => [...(current ?? []), made.info]);
       setLabel('');
     });
   const revoke = (token: AccountToken) =>
-    run('revoke', async () => {
+    run('revoke', `revoke the access token ${token.label}`, async () => {
       await call(`${PATH}/${token.id}`, 'DELETE');
       setTokens((current) => (current ?? []).filter((t) => t.id !== token.id));
       setCreated((current) => (current?.info.id === token.id ? null : current));
