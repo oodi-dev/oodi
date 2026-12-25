@@ -1,103 +1,19 @@
 /**
  * Checks the design system's rules (docs/engineering/design-system.md):
  *
- * - Everywhere: only `src/ui/` imports Base UI, and no class uses one of
- *   Tailwind's own colors, sizes, or radii, which `src/ui/theme.css` removes.
- * - In `src/ui/` and `MIGRATED`: no Astryx, and no arbitrary colors or sizes.
- * - In `MIGRATED`: utilities for layout only. Appearance is `src/ui/`'s.
+ * Only src/ui/ imports Base UI and owns appearance. Every screen uses
+ * layout utilities and the tokens in src/ui/theme.css.
  *
  * Tailwind itself reads the classes, so what counts is the CSS they generate.
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parser as jsParser } from '@lezer/javascript';
 import { __unstable__loadDesignSystem as loadDesignSystem } from 'tailwindcss';
 
-/**
- * Files and directories (ending in `/`) under `src/` that no longer use
- * Astryx. Add a screen when its migration lands.
- */
-export const MIGRATED: string[] = [
-  'App.tsx',
-  'components/AccessTokens.tsx',
-  'components/AccountMenu.tsx',
-  'components/AgentBroadcastDialog.tsx',
-  'components/AgentIcon.tsx',
-  'components/AgentLimitsPanel.tsx',
-  'components/AgentMarkdown.tsx',
-  'components/AgentUsageView.tsx',
-  'components/AppFrame.tsx',
-  'components/AppNav.tsx',
-  'components/AuthGate.tsx',
-  'components/AutomationPausedBanner.tsx',
-  'components/BrowserSurface.tsx',
-  'components/ChatComposer.tsx',
-  'components/ChatContext.tsx',
-  'components/ChatMenu.tsx',
-  'components/ChatRows.tsx',
-  'components/ChatScroller.tsx',
-  'components/ChatSurface.tsx',
-  'components/CommandPalette.tsx',
-  'components/ConfigErrorBanner.tsx',
-  'components/ConfigPage.tsx',
-  'components/ConfirmDialog.tsx',
-  'components/ConnectSettings.tsx',
-  'components/ConnectionBanner.tsx',
-  'components/EditorKeys.tsx',
-  'components/EditorMenu.tsx',
-  'components/EditorSearch.tsx',
-  'components/FileBrowserOverlay.tsx',
-  'components/ForgeBadge.tsx',
-  'components/FormFields.tsx',
-  'components/GitIndicators.tsx',
-  'components/GoTo.tsx',
-  'components/HealthPanel.tsx',
-  'components/InfoDialog.tsx',
-  'components/KeyOverlay.tsx',
-  'components/KeysDialog.tsx',
-  'components/LocationBar.tsx',
-  'components/MemberAvatar.tsx',
-  'components/MobileKeyBar.tsx',
-  'components/MultipassButton.tsx',
-  'components/NativeEditor.tsx',
-  'components/NotificationToasts.tsx',
-  'components/NvimSurface.tsx',
-  'components/NvimWidgets.tsx',
-  'components/Overlay.tsx',
-  'components/PagesView.tsx',
-  'components/PanePicker.tsx',
-  'components/PaneSearch.tsx',
-  'components/PaneTitleBar.tsx',
-  'components/PaneWidget.tsx',
-  'components/PopupDialog.tsx',
-  'components/ProcessOverlay.tsx',
-  'components/ProgressCard.tsx',
-  'components/RecentWindowLabel.tsx',
-  'components/RecentWindowName.tsx',
-  'components/RecentWindows.tsx',
-  'components/ShaderLayerStack.tsx',
-  'components/ShaderParameterFields.tsx',
-  'components/ShaderWallpaper.tsx',
-  'components/StateErrorBanner.tsx',
-  'components/StatusBar.tsx',
-  'components/SurfaceStatus.tsx',
-  'components/SysStatBar.tsx',
-  'components/SystemInfoPanel.tsx',
-  'components/TailscaleButton.tsx',
-  'components/TeamSettings.tsx',
-  'components/TerminalPane.tsx',
-  'components/TerminalViewport.tsx',
-  'components/ToastLayer.tsx',
-  'components/VscodeSurface.tsx',
-  'components/WhichKey.tsx',
-  'components/WindowControls.tsx',
-  'components/files/',
-  'components/PaneItems.tsx',
-  'components/phone/',
-  'components/processes/',
-  'components/tasks/',
-  'hooks/useOnePane.ts',
-];
+function allow(file: string, why: string, ...values: string[]) {
+  return values.map((text) => ({ file, text, why }));
+}
 
 /** Allowed anyway: terminal and measured surfaces. `text` is what the check reports; say why. */
 export const EXCEPTIONS: { file: string; text: string; why: string }[] = [
@@ -129,15 +45,106 @@ export const EXCEPTIONS: { file: string; text: string; why: string }[] = [
     text: '#ffffff',
     why: "Mixed into the focus line's own color, for the bright edge that runs along it.",
   },
+  ...allow(
+    'components/FilePath.tsx',
+    'Keep the first four characters before the file extension.',
+    'min-w-[min(50%,4ch)]',
+  ),
+  ...allow('components/WindowView.tsx', 'Keep terminal layout while Recent windows covers the stage.', 'opacity-0'),
+  ...allow('lib/paneTerminal.ts', 'Fallback selection color for a terminal with no palette.', 'rgb(80'),
+  ...allow('lib/desktopTransparency.ts', 'Match the desktop title bar opacity.', 'color-mix(in'),
+  ...allow('lib/popupGlass.ts', 'Blend popups with the terminal using the configured opacity.', 'color-mix(in'),
+  ...['features', 'gitSigns', 'problems', 'theme', 'virtualText'].flatMap((name) =>
+    allow(
+      `lib/nativeEditor/${name}.ts`,
+      'CodeMirror blends syntax and selection colors with the editor background.',
+      'color-mix(in',
+    ),
+  ),
+  ...allow(
+    'index.css',
+    'The chat reserves space for the transcript, requests and composer in short panes.',
+    'max-height: min(30cqh, max(3.5rem, 100cqh - 256px))',
+    'max-height: min(10rem, 20cqh)',
+    '--request-controls: 284px',
+    'max-height: clamp(44px, 100cqh - 100px, 76px)',
+    'min-height: 46px',
+    'max-height: min(26rem, max(15.5rem, 45cqh))',
+    'max-height: min(26rem, max(15.5rem, 48cqh))',
+    'background: linear-gradient(to bottom, transparent, var(--btm-chat-background) 24px)',
+    'height: calc(8 * (100% - 100cqh + 10000px))',
+    'max-height: calc(100cqh - 32px)',
+    'max-height: min(26rem, max(13rem, 45cqh))',
+    'max-height: max(44px, 100cqh - 138px)',
+    '--room: calc(100cqh - 320px)',
+    'max-height: clamp(1lh, 100cqh - var(--request-controls, 272px), 112px)',
+    'flex: 1 1 8rem',
+    'max-height: max(64px, 100cqh - 138px)',
+    'padding-inline: 5px',
+    'max-height: calc(100cqh - 10px)',
+    'padding: 2px 5px',
+    'max-height: max(76px, 100cqh - 138px)',
+    'max-height: 44px',
+  ),
+  ...allow(
+    'index.css',
+    'The terminal and opaque surfaces share the inactive tint and animated focus line.',
+    'opacity: 0.3',
+    'animation: btm-bloom 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)',
+    '--btm-inactive-tint: color-mix(in srgb, var(--color-text-primary) var(--btm-inactive-shift), transparent)',
+    'opacity: calc(1 - var(--btm-inactive-fade))',
+    'background: color-mix( in srgb, var(--color-text-primary) calc(var(--btm-inactive-shift) / var(--btm-inactive-fade)), var(--color-background-body) )',
+    'background: linear-gradient( to right, transparent calc(var(--btm-bi-pct) - 20%), var(--btm-border-edge) var(--btm-bi-pct) )',
+    'animation: btm-fade-out 0.25s linear var(--btm-border-speed) forwards',
+  ),
+  ...allow(
+    'index.css',
+    'The highlight travels the width of the working label.',
+    '--btm-shimmer: color-mix(in oklab, currentColor, light-dark(black, white) 70%)',
+    'background-image: linear-gradient(90deg, currentColor 40%, var(--btm-shimmer) 50%, currentColor 60%)',
+    'background-size: 300% 100%',
+    'animation: btm-agent-shimmer 2s ease-in-out infinite',
+    'background-position: 100% 0',
+    'animation: btm-agent-shimmer 2.4s ease-in-out infinite',
+  ),
+  ...allow(
+    'index.css',
+    'The timeline distinguishes overlapping bars by pattern and tint.',
+    'background: color-mix(in oklab, var(--btm-seg) 18%, transparent)',
+    'background: color-mix(in oklab, var(--btm-seg) 35%, transparent)',
+    'background: repeating-linear-gradient(135deg, var(--btm-seg) 0 1.5px, transparent 1.5px 5px), color-mix(in oklab, var(--btm-seg) 10%, var(--color-background-body))',
+    'opacity: 0.4',
+    'border-inline: var(--border-width) dashed color-mix(in oklab, var(--color-text-secondary) 60%, transparent)',
+    'background: color-mix(in oklab, var(--color-text-secondary) 10%, transparent)',
+  ),
+  ...allow(
+    'index.css',
+    'The configured toolbar and dialog glass blends with the terminal.',
+    'backdrop-filter: blur(var(--btm-backdrop-blur, 2px)) !important',
+    'background-color: color-mix( in srgb, light-dark(#011228, #111112) calc(var(--btm-backdrop-dim, 0.5) * 100%), transparent ) !important',
+    '-webkit-backdrop-filter: blur(var(--btm-toolbar-blur, 40px)) saturate(var(--btm-toolbar-saturate, 1))',
+    'backdrop-filter: blur(var(--btm-toolbar-blur, 40px)) saturate(var(--btm-toolbar-saturate, 1))',
+    '--btm-frame: color-mix( in srgb, var(--color-text-primary) var(--btm-frame-shift), color-mix(in srgb, var(--color-background-surface) var(--btm-toolbar-opacity, 0%), var(--color-background-body)) )',
+    'background-image: linear-gradient( color-mix(in srgb, var(--color-text-primary) var(--btm-frame-shift), transparent) 0 0 ) !important',
+    'background-color: color-mix( in srgb, var(--color-background-surface) var(--btm-toolbar-opacity, 0%), transparent ) !important',
+  ),
 ];
 
-/** These define the tokens. */
-const DEFINITIONS = new Set(['ui/color.ts', 'ui/tokens.ts', 'ui/theme.css']);
+/** Palette, typography and color definitions, outside screen styling. */
+const DEFINITIONS = new Set([
+  'ui/color.ts',
+  'ui/tokens.ts',
+  'ui/theme.css',
+  'state/startupTheme.ts', // The bundled fallback palettes, also read by Rust.
+  'fonts.css', // Font faces and their available weights.
+  'lib/swatchColor.ts', // Parsing and serializing CSS color values.
+  'shaders/Aquarium.ts', // The wallpaper's own artwork.
+]);
 
 const frontend = path.dirname(import.meta.dir);
 const src = path.join(frontend, 'src');
 
-export type Zone = 'app' | 'ui' | 'migrated';
+export type Zone = 'app' | 'ui';
 export interface Problem {
   line: number;
   text: string;
@@ -220,7 +227,6 @@ function checkClass(name: string, zone: Zone, isClass: boolean): string | null {
     const removed = (isClass || /[-:]/.test(name)) && isRemoved(name);
     return removed ? "Tailwind's own; use a token from src/ui/theme.css" : null;
   }
-  if (zone === 'app') return null;
   // Hiding text for screen readers sets a border width, but no look.
   const appearance = !/(^|:)(not-)?sr-only$/.test(name) && properties.some((property) => APPEARANCE.test(property));
   for (const candidate of ours.parseCandidate(name)) {
@@ -237,8 +243,7 @@ function checkClass(name: string, zone: Zone, isClass: boolean): string | null {
       return 'time of its own; use duration-fast, -medium, or -layout';
     }
   }
-  if (zone === 'migrated' && isClass && appearance)
-    return 'appearance belongs in src/ui/; use a component or add a variant';
+  if (zone === 'app' && isClass && appearance) return 'appearance belongs in src/ui/; use a component or add a variant';
   return null;
 }
 
@@ -253,7 +258,6 @@ const kebab = (key: string) => key.replace(/[A-Z]/g, (letter) => `-${letter.toLo
 
 export function checkSource(source: string, zone: Zone): Problem[] {
   const problems: Problem[] = [];
-  const strict = zone !== 'app';
   const report = (at: number, text: string, rule: string) =>
     problems.push({ line: source.slice(0, at).split('\n').length, text, rule });
   const read = (node: SyntaxNode) => source.slice(node.from, node.to);
@@ -264,7 +268,6 @@ export function checkSource(source: string, zone: Zone): Problem[] {
 
   function checkImport(node: SyntaxNode, from: string) {
     if (zone !== 'ui' && /^@base-ui\//.test(from)) report(node.from, from, 'only src/ui/ imports Base UI');
-    if (strict && /^@astryxdesign\//.test(from)) report(node.from, from, 'no Astryx here');
   }
 
   /** In `style={{ … }}`, or a variable declared as `CSSProperties`. */
@@ -313,13 +316,10 @@ export function checkSource(source: string, zone: Zone): Problem[] {
     const text = source.slice(from, to);
     const attribute = enclosing(node, 'JSXAttribute');
     const name = attribute?.firstChild ? read(attribute.firstChild) : null;
-    if (strict) {
-      if (/(^|[\s.])astryx-/.test(text)) report(from, text.trim(), 'no Astryx here');
-      if (/^(fill|stroke|stopColor|floodColor)$/.test(name ?? '') && NAMED_COLOR.test(text))
-        report(from, text, ARBITRARY);
-      // Classes are checked below, as Tailwind reads them.
-      for (const word of text.split(/\s+/)) if (COLOR.test(word) && !propertiesOf(word)) report(from, word, ARBITRARY);
-    }
+    if (/^(fill|stroke|stopColor|floodColor)$/.test(name ?? '') && NAMED_COLOR.test(text))
+      report(from, text, ARBITRARY);
+    // Classes are checked below, as Tailwind reads them.
+    for (const word of text.split(/\s+/)) if (COLOR.test(word) && !propertiesOf(word)) report(from, word, ARBITRARY);
     if (name && !/class(name)?$/i.test(name)) return;
     const words = [...text.matchAll(/\S+/g)];
     let isClass = name !== null;
@@ -335,7 +335,7 @@ export function checkSource(source: string, zone: Zone): Problem[] {
   tsParser.parse(source).iterate({
     enter({ node }) {
       if (node.name === 'Number') {
-        if (strict && isInStyle(node)) checkStyle(node);
+        if (isInStyle(node)) checkStyle(node);
         return;
       }
       if (!/^(String|TemplateString|JSXAttributeValue)$/.test(node.name)) return;
@@ -345,7 +345,7 @@ export function checkSource(source: string, zone: Zone): Problem[] {
         return;
       }
       if (parent.name === 'LiteralType') return;
-      if (strict && isInStyle(node)) checkStyle(node);
+      if (isInStyle(node)) checkStyle(node);
       // The text between `${…}`, whose own strings come later.
       let from = node.from + 1;
       for (let child = node.firstChild; child; child = child.nextSibling) {
@@ -360,7 +360,6 @@ export function checkSource(source: string, zone: Zone): Problem[] {
 }
 
 export function checkStyles(source: string, zone: Zone): Problem[] {
-  if (zone === 'app') return [];
   const problems: Problem[] = [];
   const report = (at: number, text: string, rule: string) =>
     problems.push({ line: source.slice(0, at).split('\n').length, text, rule });
@@ -373,39 +372,30 @@ export function checkStyles(source: string, zone: Zone): Problem[] {
   for (const { 0: statement, 1: end, index } of code.matchAll(/[^{};]+([{};]|$)/g)) {
     const text = statement.replace(/[{};]$/, '').trim();
     const at = index + statement.search(/\S/);
-    if (end === '{') {
-      // Selectors and conditions, which can't read variables.
-      if (/\.astryx-/.test(text)) report(at, text, 'no Astryx here');
-    } else if (text.startsWith('@apply')) {
+    if (end === '{') continue;
+    if (text.startsWith('@apply')) {
       for (const { 0: word, index: offset } of text.matchAll(/(?<=\s)\S+/g)) {
         const why = checkClass(word, zone, true);
         if (why) report(at + offset, word, why);
       }
     } else if (!text.startsWith('@')) {
       const [, property, value] = /^([\w-]+)\s*:([\s\S]*)$/.exec(text) ?? [];
-      if (property && isArbitrary(property, value.trim())) report(at, text, ARBITRARY);
+      if (property && isArbitrary(property, value.trim())) report(at, text.replace(/\s+/g, ' '), ARBITRARY);
     }
   }
   return problems;
 }
 
-function zoneOf(file: string): Zone {
-  if (file.startsWith('ui/')) return 'ui';
-  return MIGRATED.some((entry) => (entry.endsWith('/') ? file.startsWith(entry) : file === entry)) ? 'migrated' : 'app';
-}
-
 function run(): string[] {
   const output: string[] = [];
   const unused = new Set(EXCEPTIONS);
-  for (const entry of MIGRATED)
-    if (!existsSync(path.join(src, entry))) output.push(`scripts/lint-ui.ts: no src/${entry} (MIGRATED)`);
   const files = (readdirSync(src, { recursive: true }) as string[])
     .map((file) => file.split(path.sep).join('/'))
     .filter((file) => /\.(tsx?|css)$/.test(file) && !file.startsWith('generated/') && !DEFINITIONS.has(file));
   for (const file of files.sort()) {
     const source = readFileSync(path.join(src, file), 'utf8');
     const check = file.endsWith('.css') ? checkStyles : checkSource;
-    for (const { line, text, rule } of check(source, zoneOf(file))) {
+    for (const { line, text, rule } of check(source, file.startsWith('ui/') ? 'ui' : 'app')) {
       const exception = EXCEPTIONS.find((entry) => entry.file === file && entry.text === text);
       if (exception) unused.delete(exception);
       else output.push(`frontend/src/${file}:${line}: ${text}: ${rule}`);

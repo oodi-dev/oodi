@@ -11,7 +11,7 @@ export function firstControl(root: HTMLElement | null): HTMLElement | undefined 
   return [...(root?.querySelectorAll<HTMLElement>(CONTROLS) ?? [])].find(
     (item) =>
       item.tabIndex >= 0 &&
-      !item.matches(':disabled, [aria-disabled="true"], [data-info-tip], .astryx-field-label + button') &&
+      !item.matches(':disabled, [aria-disabled="true"], [data-info-tip]') &&
       item.checkVisibility(),
   );
 }

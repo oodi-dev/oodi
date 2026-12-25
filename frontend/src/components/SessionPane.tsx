@@ -407,7 +407,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
           <div
             key={divider.id}
             onPointerDown={(e) => onDividerPointerDown(divider, e)}
-            className={DIVIDER_TOUCH_TARGET}
+            className={`${DIVIDER_TOUCH_TARGET} ${divider.orientation === 'vertical' ? 'w-2' : 'h-2'}`}
             // Final positions, ahead of the boxes still moving there.
             data-settling={settling || undefined}
             // Above the surfaces over panes, whose edges its hit area overlaps.
@@ -417,7 +417,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                     position: 'absolute',
                     ...dividerStyle(divider),
                     transform: 'translateX(-50%)',
-                    width: '8px',
                     cursor: 'col-resize',
                     pointerEvents: settling ? 'none' : undefined,
                     zIndex: 32,
@@ -426,7 +425,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                     position: 'absolute',
                     ...dividerStyle(divider),
                     transform: 'translateY(-50%)',
-                    height: '8px',
                     cursor: 'row-resize',
                     pointerEvents: settling ? 'none' : undefined,
                     zIndex: 32,
@@ -481,22 +479,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                 zIndex: 35,
               }}
             >
-              <span
-                data-display-pane={rect.paneId}
-                aria-current={active}
-                style={{
-                  color: active ? 'var(--color-background-body)' : 'var(--color-text-primary)',
-                  background: active ? 'var(--color-text-accent)' : 'var(--color-background-body)',
-                  border: active ? '4px double currentColor' : '2px solid currentColor',
-                  borderRadius: 'var(--radius-element)',
-                  padding: '0.1em 0.4em',
-                  fontFamily: 'var(--oodi-font)',
-                  fontWeight: 'bold',
-                  // Scale the digit with the pane, clamped so tiny panes stay legible.
-                  fontSize: 'clamp(1.5rem, 8vmin, 6rem)',
-                  lineHeight: 1,
-                }}
-              >
+              <span data-display-pane={rect.paneId} aria-current={active}>
                 {n}
               </span>
             </div>
@@ -525,7 +508,7 @@ function ZoomFrame({ rect, line, background }: { rect: LayoutRect; line: string;
         ref={lineRef}
         aria-hidden
         data-zoom-frame
-        style={{ ...style, borderTop: `2px solid ${line}`, zIndex: ZOOMED_Z + 2 }}
+        style={{ ...style, borderTop: `var(--pane-line-width) solid ${line}`, zIndex: ZOOMED_Z + 2 }}
       />
     </>
   );
@@ -545,7 +528,7 @@ function PaneGhost({ from, to, color, onDone }: { from: Bounds; to: Bounds; colo
       style={{
         position: 'absolute',
         ...paneRectStyle(to),
-        border: `1px solid ${color}`,
+        border: `var(--border-width) solid ${color}`,
         pointerEvents: 'none',
       }}
     />

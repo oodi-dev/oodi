@@ -1,9 +1,9 @@
 # Design system
 
-`frontend/src/ui/` is oodi's own design system: tokens, and components built on
-[Base UI](https://base-ui.com) where it helps. It is replacing Astryx one area
-at a time. Until that ends, both are in the app, and `frontend/AGENTS.md` says
-which to use where. The look is described in [Frontend](frontend.md).
+Use `frontend/src/ui/` for every screen. It owns the tokens, components,
+and interaction patterns. Some components use [Base UI](https://base-ui.com)
+for behavior. [Frontend](frontend.md) covers the frame, navigation and how to
+apply the system on each device.
 
 | File | Holds |
 | --- | --- |
@@ -15,7 +15,7 @@ which to use where. The look is described in [Frontend](frontend.md).
 | `src/ui/time.ts` | Relative times and dates, for `Timestamp` |
 | `src/ui/layers.ts`, `src/ui/popup.tsx` | What dialogs and popups [share](#popups-and-layers) |
 | `src/ui/*.tsx` | The [components](#components) |
-| `src/lib/astryx-theme.ts` | The same tokens as an Astryx theme, and Astryx's component overrides |
+| `src/components/OodiTheme.tsx` | Applies the active palette and Settings preview to the page |
 | `scripts/lint-ui.ts` | The check of the rules below |
 
 ## Rules
@@ -26,18 +26,17 @@ which to use where. The look is described in [Frontend](frontend.md).
 3. Only tokens: no arbitrary colors or sizes (`bg-[#222]`, `text-[13px]`), no
    opacity on a color (`bg-accent-bg/20`), as its contrast is untested, and no
    literals in `style`, which is for measured values.
-4. Only `src/ui/` imports Base UI, and nothing in it imports Astryx.
+4. Only `src/ui/` imports Base UI.
 5. Each component has all its states in the gallery, and accessible roles and
    names. Tests find elements by role, not by class.
 
 `just lint-frontend` checks 1, 3, and 4 with `scripts/lint-ui.ts`. It asks
 Tailwind which CSS a class generates, so it knows new utilities by itself, also
 in `@apply`. In a `style` or `CSSProperties`, it reports a literal that is the value or a branch of
-it, not one in a calculation. It checks `src/ui/` and the screens listed in its
-`MIGRATED`; add a file or directory there in the change that removes its last
-Astryx component. Terminal and measured surfaces that need a value of their own
-go in its `EXCEPTIONS`, with the reason. An exception that nothing needs anymore
-fails the check.
+it, not one in a calculation. It checks every new screen automatically.
+For measured surfaces, terminal effects and brand colors, list the exact
+exception and reason in `EXCEPTIONS`. An unused exception fails the check.
+`DEFINITIONS` lists the sources of tokens, fonts, color parsing and artwork.
 
 ## Component gallery
 
@@ -91,10 +90,27 @@ Add assertions for the component's specific roles and names as needed.
 
 `createTokens` computes every token from the palette, the terminal font, and
 `animations`. `OodiTheme.tsx` sets them as CSS variables on `:root`, from the
-settings preview while Settings is open, and passes the same values to Astryx.
-Change a value only in `tokens.ts`; both libraries follow.
-A malformed color in a scheme gives way to the default scheme's, for both, as
-the values go into a stylesheet (`safePalette`).
+settings preview while Settings is open. `safePalette` replaces malformed
+colors with defaults before writing CSS. `settings-browser-test.ts` checks
+the computed tokens, including the preview and touch sizes.
+
+The app uses Tailwind Preflight with a few browser defaults in `index.css`.
+The cascade order is `theme`, `base`, `components`, `utilities`. The root
+stylesheet sets the browser's `color-scheme`. The matching `data-theme` on
+`html` selects `dark:` utilities, including in portals. Keep the app's inherited
+body role on `#root`. Portals outside it take their typography from components.
+Markdown paragraphs keep body type even inside small editor popups.
+
+`ui/textScale.ts` scales the root font-size tokens in the app and gallery.
+On iOS it observes the system body font and measures each Dynamic Type
+style against its default size. Other browsers can expose Android's scale
+through `env(preferred-text-scale, 1)`. Keep the root element's own font
+size unchanged so rem spacing stays put. The terminal grid and local
+`terminalTypeScale` sizes follow the configured terminal font.
+
+Use `ui/useMediaQuery` for a live media query, `Link` for navigation and
+`CopyButton` for clipboard feedback. Give announcements to a mounted
+status region near the action so updates are heard inside modal dialogs.
 
 Components read tokens through the utilities of `theme.css`:
 
@@ -611,8 +627,8 @@ question (`role="alertdialog"`) has none either, only its Cancel or Back.
 
 ### Popups and layers
 
-Base UI and Astryx each only know their own popups. `popup.tsx` and `layers.ts`
-make them work together, so build new popups on `usePopup`:
+Build popups on `usePopup` in `popup.tsx`. It registers them with
+`layers.ts`, which also tracks native dialogs.
 
 - **Place.** A popup is portaled into the `<dialog>` around its trigger, or the
   body, as the rest of the page is inert. It is a manual popover, so no overflow
@@ -626,7 +642,7 @@ make them work together, so build new popups on `usePopup`:
   indicator, by the `--safe-*` variables of `theme.css`. `--safe-bottom` is 0 while
   the on-screen keyboard is open.
 - **Escape, Back, and presses outside** go to the top layer only. `layers.ts`
-  keeps the order, also of Astryx's popups, and decides as the key is pressed.
+  records the top layer when the key is pressed.
   So a tooltip closes before the menu under it that has the focus, and a
   `Dialog`'s `onKeyDown` gets Escape only with no popup over the dialog.
   `modalGuard` still keeps a dialog open that refuses. On a page without a
@@ -646,23 +662,15 @@ make them work together, so build new popups on `usePopup`:
   as `.btm-mono` or `on-selected`.
 
 `ui-popups-browser-test.ts` and `ui-popups-webkit-browser-test.ts` check all of
-this in both engines, with popups and dialogs of both libraries in each other
+this in both engines, with popups inside nested dialogs
 (`test-fixtures/ui-popups.tsx`).
 
 ### Layout
 
-There are no stack components: use Tailwind's flex utilities on the element that
-fits, `flex items-center gap-2` or `flex flex-col gap-3`. The steps are the same
-as those of Astryx's `gap`. In a component that comes from Astryx:
-
-| Astryx | Tailwind |
-| --- | --- |
-| `HStack`, `VStack` | `flex`, `flex flex-col` |
-| `gap={1.5}`, `padding={2}`, `paddingInline={3}` | `gap-1.5`, `p-2`, `px-3` |
-| `HStack`'s `vAlign`, `VStack`'s `hAlign` | `items-start`, `items-center`, `items-end` |
-| `HStack`'s `hAlign`, `VStack`'s `vAlign` | `justify-end`, `justify-between`, `justify-center` |
-| `wrap="wrap"`, `isScrollable` | `flex-wrap`, `overflow-auto` |
-| `as="span"` | the element itself |
+Choose a semantic element and lay it out with flex or grid. Use
+`flex items-center gap-2` for a row and `flex flex-col gap-3` for a column.
+Give shrinking text `min-w-0` and a scrolling child `min-h-0`. Use
+`items-*` across the main axis and `justify-*` along it.
 
 ### Adding one
 
@@ -682,26 +690,10 @@ const button = cva('focus-ring inline-flex items-center rounded-md type-label ho
 <BaseButton className={cn(button({ variant, size }), className)} />;
 ```
 
-Design the props from how oodi uses the component. Don't copy Astryx's or wrap
-its component: its API would become ours. shadcn/ui is source to adapt, from its
+Design the props from how oodi uses the component. shadcn/ui is source to adapt, from its
 Base UI variants, one component at a time; don't run `shadcn init`, which sets
 up its own theme. Add the component to `third-party/shadcn-ui/NOTICE`.
 
 Base UI's own `Button` isn't used. When it is disabled but focusable, it cancels
 every key but Tab, so Escape doesn't close the native dialog around it. Its
 triggers take ours through `render`.
-
-## Until Astryx is gone
-
-- `createAstryxTheme` passes Astryx every token under the same name.
-  `tokens.test.ts` checks that, and `settings-browser-test.ts` that the page
-  agrees, also in a preview.
-- oodi's variables are in the `theme` cascade layer, below Astryx's. Astryx sets
-  them again on its theme element and scales font sizes by the reader's text
-  size (iOS Dynamic Type, Android's font scale). oodi has to take that over, or
-  drop it, when Astryx goes.
-- Astryx also supplies the CSS reset, `data-theme` on the root (Tailwind's
-  `dark:` uses it), its syntax colors, and its slow durations. oodi has no
-  tokens for the last two: `CodeBlock` uses the hues' text colors.
-- `.btm-focus-ring` in `index.css` draws the outline without an offset, for
-  the Timeline's rows.

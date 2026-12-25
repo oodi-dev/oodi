@@ -983,7 +983,7 @@ try {
   await page.keyboard.press('Escape');
   console.log('PASS tall completion menus and docs flip or scroll within the editor after resizing');
 
-  // Floats get their own grid, drawn in an Astryx card that replaces Neovim's border.
+  // Floats get their own grid, drawn in a card that replaces Neovim's border.
   await page.setViewportSize({ width: 1200, height: 800 });
   await rpc('nvim_set_current_line', ['float probe']);
   await rpc('nvim_exec_lua', [
@@ -1104,7 +1104,7 @@ try {
   await page.keyboard.press('0');
   await poll(async () => (await floatCount()) === 0, { message: 'the diagnostic float closes when the cursor moves' });
   await rpc('nvim_exec_lua', ['vim.diagnostic.reset(vim.api.nvim_create_namespace("oodi_test"))', []]);
-  console.log('PASS floats render in cropped Astryx frames, scroll and focus with the mouse, and close with Neovim');
+  console.log('PASS floats render in cropped frames, scroll and focus with the mouse, and close with Neovim');
   await rpc('nvim_exec_lua', [
     `_G.oodi_test_focus = {}
     vim.api.nvim_create_autocmd({ "FocusGained", "FocusLost" }, {

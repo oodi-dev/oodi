@@ -1,11 +1,9 @@
-import { useEffect, useMemo, type ReactNode } from 'react';
-import { Theme } from '@astryxdesign/core/theme';
+import { watchTextSize } from '../ui/textScale';
+import { useLayoutEffect, useMemo, type ReactNode } from 'react';
 import type { Theme as TerminalTheme } from '../state/types';
-import { LayerProvider } from '@astryxdesign/core/Layer';
 import { useStore } from '../state/store';
 import { STARTUP_THEME, STARTUP_DISPLAY } from '../state/startupTheme';
 import { getAnimations, getTerminalFontFamily } from '../state/configDefaults';
-import { createAstryxTheme } from '../lib/astryx-theme';
 import { createTokens, terminalColorMode, tokenStyleSheet } from '../ui/tokens';
 
 // Config including the open settings preview.
@@ -21,28 +19,28 @@ export function useTerminalPalette(): TerminalTheme {
   return effective ? effective.theme : STARTUP_THEME;
 }
 
-/** Sets oodi's design tokens and, until the migration to `src/ui/` ends, Astryx's theme from them. */
 export function OodiTheme({ children }: { children: ReactNode }) {
+  useLayoutEffect(watchTextSize, []);
   const effective = useEffectiveConfig();
-  const palette = useTerminalPalette();
+  const palette = effective?.theme ?? STARTUP_THEME;
   const family = effective ? getTerminalFontFamily(effective) : STARTUP_DISPLAY.fontFamily;
   const animations = effective ? getAnimations(effective) : STARTUP_DISPLAY.animations;
   const scheme = effective?.color_palette;
   const mode = terminalColorMode(palette);
-  const { styleSheet, theme } = useMemo(() => {
+  const styleSheet = useMemo(() => {
     const inputs = { palette, scheme, fontFamily: family, animations };
     const tokens = createTokens(inputs);
-    return { styleSheet: tokenStyleSheet(tokens, mode), theme: createAstryxTheme(tokens, inputs) };
+    return tokenStyleSheet(tokens, mode);
   }, [palette, scheme, family, animations, mode]);
-  useEffect(() => {
-    document.documentElement.toggleAttribute('data-no-animations', !animations);
-  }, [animations]);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = mode;
+    root.toggleAttribute('data-no-animations', !animations);
+  }, [mode, animations]);
   return (
     <>
       <style data-oodi-tokens>{styleSheet}</style>
-      <Theme theme={theme} mode={mode}>
-        <LayerProvider>{children}</LayerProvider>
-      </Theme>
+      {children}
     </>
   );
 }

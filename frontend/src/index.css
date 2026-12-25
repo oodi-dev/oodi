@@ -1,9 +1,7 @@
-@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
+@layer theme, base, components, utilities;
 
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/preflight.css" layer(base);
-@import "@astryxdesign/core/reset.css";
-@import "@astryxdesign/core/astryx.css";
 @import "./ui/theme.css";
 /* Exclude tests, scripts and the development gallery. */
 @import "tailwindcss/utilities.css" layer(utilities) source("./");
@@ -12,13 +10,40 @@
 @plugin "@tailwindcss/typography";
 @custom-variant dark (&:is([data-theme="dark"] *));
 
-
 @layer base {
+  /* The app adds these defaults to Tailwind Preflight. */
   body {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     color: var(--color-text-primary);
     font-family: var(--font-family-body);
   }
+  /* Markdown paragraphs keep body type inside editor and completion popups. */
+  :where(p) {
+    color: var(--color-text-primary);
+    font-family: var(--font-family-body);
+    font-size: var(--text-body-size);
+    font-weight: var(--text-body-weight);
+    line-height: var(--text-body-leading);
+  }
+  :where(pre, code) {
+    line-height: var(--text-code-leading);
+  }
+  :where(button, [role="button"]) {
+    cursor: pointer;
+  }
+  :where(:disabled, [aria-disabled="true"]) {
+    cursor: default;
+  }
+  :where([type="search"])::-webkit-search-cancel-button {
+    appearance: none;
+  }
+  :where(dialog) {
+    outline: none;
+  }
   #root {
+    font-size: var(--text-body-size);
+    line-height: var(--text-body-leading);
     /* useVisualViewport sets it on touch devices. */
     height: min(var(--btm-viewport-height, 100dvh), 100dvh);
   }
@@ -37,7 +62,7 @@
 }
 @container (width < 17rem) {
   [data-chat-header] {
-    padding-inline: 4px;
+    padding-inline: var(--spacing-1);
   }
   [data-chat-info] > svg {
     display: none;
@@ -197,7 +222,7 @@
 }
 /* It would cut off a ring outside the box. */
 [data-chat-requests] + [data-chat-composer-row] [data-composer] {
-  outline-offset: -2px;
+  outline-offset: calc(0px - var(--focus-outline-width));
 }
 
 /* A long draft scrolls inside after ten lines, sooner where a short chat or a
@@ -218,19 +243,19 @@
     display: none;
   }
   [data-composer-body] {
-    padding: 4px;
-    gap: 2px;
+    padding: var(--spacing-1);
+    gap: var(--spacing-0-5);
   }
   [data-chat-requests] > :first-child {
     gap: 0;
   }
   [data-chat-requests] [data-request-card] {
-    padding: 4px;
+    padding: var(--spacing-1);
   }
 }
 @container (height < 420px) {
   [data-chat-scroller] > :last-child > :last-child {
-    padding: 0 4px 4px;
+    padding: 0 var(--spacing-1) var(--spacing-1);
   }
   [data-composer-body] {
     display: grid;
@@ -259,12 +284,12 @@
 @media (pointer: fine) {
   @container (width < 280px) or (height < 420px) {
     [data-composer-actions] {
-      min-height: 28px;
+      min-height: var(--size-element-sm);
     }
     [data-composer-actions] button:not([data-chat-suggestion]) {
-      padding-inline: 4px;
-      min-width: 28px;
-      min-height: 28px;
+      padding-inline: var(--spacing-1);
+      min-width: var(--size-element-sm);
+      min-height: var(--size-element-sm);
     }
   }
 }
@@ -273,7 +298,7 @@
     display: grid;
     grid-template-columns: fit-content(40%) minmax(0, 1fr);
     align-items: center;
-    gap: 4px;
+    gap: var(--spacing-1);
   }
 }
 @container (height < 420px) and (width < 224px) {
@@ -298,7 +323,7 @@
     padding: 2px 5px;
   }
   [data-chat-has-requests] [data-chat-images] > [data-thumbnail] {
-    width: 28px;
+    width: var(--size-element-sm);
   }
   [data-chat-requests] + [data-chat-composer-row] {
     max-height: max(76px, 100cqh - 138px);
@@ -307,11 +332,11 @@
     margin-bottom: 0;
   }
   [data-chat-requests] [data-request-card] {
-    gap: 2px;
+    gap: var(--spacing-0-5);
     padding-block: 0;
   }
   [data-chat-requests] [data-permission-actions] {
-    gap: 2px;
+    gap: var(--spacing-0-5);
   }
 }
 @container (height < 310px) and (width >= 440px) {
@@ -341,47 +366,6 @@
   font-weight: inherit;
 }
 
-/* oodi chrome animations (command sheet, keybinding/switcher modals). */
-@keyframes btm-blink {
-  0%,
-  49% {
-    opacity: 1;
-  }
-  50%,
-  100% {
-    opacity: 0;
-  }
-}
-@keyframes btm-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes btm-out {
-  to {
-    opacity: 0;
-    transform: translateY(6px) scale(0.99);
-  }
-}
-@keyframes btm-sheet-out {
-  to {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-}
-@keyframes btm-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
 @keyframes btm-fade-out {
   to {
     opacity: 0;
@@ -453,7 +437,7 @@
 .btm-pane-border {
   position: absolute;
   inset: 0 0 auto;
-  height: 2px;
+  height: var(--pane-line-width);
   pointer-events: none;
   z-index: 2;
   background: var(--btm-border-color);
@@ -461,8 +445,8 @@
 /* `sweep` — drawn from left to right, with a bright tail behind the leading
    edge that fades once the sweep completes. */
 .btm-pane-border--sweep {
-  mask-image: linear-gradient(to right, #000 var(--btm-bi-pct), transparent 0);
-  animation: btm-pane-border-draw var(--btm-border-speed, 0.35s) linear forwards;
+  mask-image: linear-gradient(to right, currentColor var(--btm-bi-pct), transparent 0);
+  animation: btm-pane-border-draw var(--btm-border-speed) linear forwards;
 }
 .btm-pane-border--sweep::after {
   --btm-bi-pct: inherit;
@@ -472,35 +456,15 @@
   background: linear-gradient(
     to right,
     transparent calc(var(--btm-bi-pct) - 20%),
-    var(--btm-border-edge, #fff) var(--btm-bi-pct)
+    var(--btm-border-edge) var(--btm-bi-pct)
   );
-  animation: btm-fade-out 0.25s linear var(--btm-border-speed, 0.35s) forwards;
+  animation: btm-fade-out 0.25s linear var(--btm-border-speed) forwards;
 }
 /* `wipe` — drawn from right to left. */
 .btm-pane-border--wipe {
-  mask-image: linear-gradient(to left, #000 var(--btm-bi-pct), transparent 0);
-  animation: btm-pane-border-draw var(--btm-border-speed, 0.35s) linear forwards;
+  mask-image: linear-gradient(to left, currentColor var(--btm-bi-pct), transparent 0);
+  animation: btm-pane-border-draw var(--btm-border-speed) linear forwards;
 }
-@keyframes btm-prefix-in {
-  from {
-    opacity: 0;
-    transform: translateX(16px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes btm-prefix-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 rgba(224, 138, 99, 0);
-  }
-  50% {
-    box-shadow: 0 0 15px rgba(224, 138, 99, 0.8);
-  }
-}
-
 /* Working badge (PaneTitleBar.tsx): a highlight sweeps across the label. */
 @media (prefers-reduced-motion: no-preference) {
   .btm-agent-shimmer > span {
@@ -537,11 +501,12 @@
    so nothing is told by color alone. */
 .btm-timeline-seg {
   --btm-seg: var(--color-text-secondary);
+  --btm-seg-min: calc(2 * var(--border-width));
   position: absolute;
-  top: 2px;
-  bottom: 2px;
-  min-width: 2px;
-  border-radius: 3px;
+  top: var(--btm-seg-min);
+  bottom: var(--btm-seg-min);
+  min-width: var(--btm-seg-min);
+  border-radius: var(--timeline-radius);
   background: var(--btm-seg);
   padding: 0;
   border: 0;
@@ -549,16 +514,16 @@
 }
 /* Apart from the next by a pixel at each side, and never out of the track. The legend's are spans. */
 button.btm-timeline-seg {
-  --btm-seg-inset: 1px;
-  left: min(100% - 2px, var(--btm-seg-at) + var(--btm-seg-inset));
-  width: max(2px, var(--btm-seg-width) - 2 * var(--btm-seg-inset));
+  --btm-seg-inset: var(--border-width);
+  left: min(100% - var(--btm-seg-min), var(--btm-seg-at) + var(--btm-seg-inset));
+  width: max(var(--btm-seg-min), var(--btm-seg-width) - 2 * var(--btm-seg-inset));
 }
 button.btm-timeline-seg[data-overlay] {
   --btm-seg-inset: 0px;
 }
 .btm-timeline-seg:focus-visible {
-  outline: 2px solid var(--color-text-primary);
-  outline-offset: 1px;
+  outline: var(--focus-outline-width) solid var(--color-text-primary);
+  outline-offset: var(--border-width);
   z-index: 3;
 }
 .btm-timeline-seg[data-timeline-segment='plan'] {
@@ -582,7 +547,7 @@ button.btm-timeline-seg[data-overlay] {
 .btm-timeline-seg[data-timeline-segment='ci'] {
   --btm-seg: var(--color-data-categorical-cyan);
   background: color-mix(in oklab, var(--btm-seg) 18%, transparent);
-  box-shadow: inset 0 0 0 2px var(--btm-seg);
+  box-shadow: inset 0 0 0 var(--btm-seg-min) var(--btm-seg);
 }
 .btm-timeline-seg[data-timeline-segment='merge'] {
   background: color-mix(in oklab, var(--btm-seg) 35%, transparent);
@@ -591,7 +556,7 @@ button.btm-timeline-seg[data-overlay] {
   top: 25%;
   bottom: 25%;
   background: transparent;
-  border: 1px dashed var(--btm-seg);
+  border: var(--border-width) dashed var(--btm-seg);
 }
 .btm-timeline-seg[data-timeline-segment='waiting'] {
   --btm-seg: var(--color-text-primary);
@@ -601,7 +566,7 @@ button.btm-timeline-seg[data-overlay] {
   background:
     repeating-linear-gradient(135deg, var(--btm-seg) 0 1.5px, transparent 1.5px 5px),
     color-mix(in oklab, var(--btm-seg) 10%, var(--color-background-body));
-  box-shadow: inset 0 0 0 1px var(--btm-seg);
+  box-shadow: inset 0 0 0 var(--border-width) var(--btm-seg);
 }
 .btm-timeline-seg[data-faded] {
   opacity: 0.4;
@@ -620,23 +585,23 @@ button.btm-timeline-seg[data-overlay] {
   top: 50%;
   z-index: 2;
   translate: 0 -50%;
-  border-block: 5px solid transparent;
+  border-block: var(--timeline-arrow) solid transparent;
   pointer-events: none;
 }
 .btm-timeline-cont[data-timeline-continues='before'] {
-  left: 1px;
-  border-inline-end: 5px solid var(--color-text-primary);
+  left: var(--border-width);
+  border-inline-end: var(--timeline-arrow) solid var(--color-text-primary);
 }
 .btm-timeline-cont[data-timeline-continues='after'] {
-  right: 1px;
-  border-inline-start: 5px solid var(--color-text-primary);
+  right: var(--border-width);
+  border-inline-start: var(--timeline-arrow) solid var(--color-text-primary);
 }
 .btm-timeline-grid {
   position: absolute;
-  left: min(100% - 1px, var(--btm-grid-at));
+  left: min(100% - var(--border-width), var(--btm-grid-at));
   top: 0;
   bottom: 0;
-  width: 1px;
+  width: var(--border-width);
   background: var(--color-border);
 }
 .btm-timeline-grid[data-day] {
@@ -653,14 +618,14 @@ button.btm-timeline-seg[data-overlay] {
   position: absolute;
   top: 0;
   bottom: 0;
-  border-inline: 1px dashed color-mix(in oklab, var(--color-text-secondary) 60%, transparent);
+  border-inline: var(--border-width) dashed color-mix(in oklab, var(--color-text-secondary) 60%, transparent);
   background: color-mix(in oklab, var(--color-text-secondary) 10%, transparent);
   pointer-events: none;
 }
 @media (forced-colors: active) {
   .btm-timeline-seg {
     forced-color-adjust: none;
-    border: 1px solid CanvasText;
+    border: var(--border-width) solid CanvasText;
   }
 }
 
@@ -668,9 +633,6 @@ button.btm-timeline-seg[data-overlay] {
   @keyframes btm-bloom {
     from { opacity: 0.3; }
     to   { opacity: 1; }
-  }
-  @keyframes btm-prefix-pulse {
-    from, to { box-shadow: none; }
   }
   @keyframes btm-pane-border-draw {
     from, to { --btm-bi-pct: 100%; }
@@ -725,7 +687,7 @@ dialog::backdrop {
 }
 @supports (animation-timeline: scroll()) {
   nav.btm-side-nav > div:has(> .btm-nav-body) {
-    --btm-nav-fade: 1.5rem;
+    --btm-nav-fade: var(--spacing-6);
     scroll-padding-block: var(--btm-nav-fade);
     mask:
       linear-gradient(black, black) no-clip subtract,
@@ -741,7 +703,7 @@ dialog::backdrop {
   }
   /* Leave the fourth Recent link clear below a pinned account. */
   nav.btm-side-nav[data-compact-account] > div:has(> .btm-nav-body) {
-    --btm-nav-fade: 0.5rem;
+    --btm-nav-fade: var(--spacing-2);
   }
   /* The collapsed rail is too narrow for a scrollbar; the fades show it scrolls. */
   nav.btm-side-nav-collapsed > div:has(> .btm-nav-body) {
@@ -765,7 +727,7 @@ dialog::backdrop {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
-    gap: 1rem;
+    gap: var(--spacing-4);
   }
 }
 
@@ -809,7 +771,7 @@ dialog::backdrop {
 }
 .btm-wterm-url > div {
   position: absolute;
-  box-shadow: inset 0 -1px currentColor;
+  box-shadow: inset 0 calc(0px - var(--border-width)) currentColor;
 }
 .btm-wterm-url-hover {
   cursor: pointer;
@@ -840,11 +802,11 @@ dialog::backdrop {
 
 /* Page bars have 4px for the focus ring. Window controls fill the bar. */
 [data-location-bar='page'] {
-  --focus-outline-offset: 2px;
+  --focus-outline-offset: var(--focus-outline-width);
 }
 
 [data-location-bar='window'] {
-  --focus-outline-offset: calc(-1 * var(--focus-outline-width));
+  --focus-outline-offset: calc(0px - var(--focus-outline-width));
 }
 
 /* The theme's focus outline for plain buttons. */
@@ -861,13 +823,13 @@ dialog::backdrop {
 /* A page's section (list, detail) with the keyboard. */
 [data-page-section]:not([data-page-section='usage']):focus-visible,
 #page-usage:has(> [data-page-section]:focus-visible) {
-  outline: 2px solid var(--color-text-primary);
-  outline-offset: 6px;
+  outline: var(--focus-outline-width) solid var(--color-text-primary);
+  outline-offset: var(--spacing-1-5);
   border-radius: var(--radius-element);
 }
 /* Flush columns have no gutter for it. */
 [data-page-section]:is([data-page-section='list'], [data-page-section='timeline']):focus-visible {
-  outline-offset: -2px;
+  outline-offset: calc(0px - var(--focus-outline-width));
   border-radius: 0;
 }
 /* Nor has the detail, whose agent's terminal would cover its own outline. */
@@ -880,18 +842,18 @@ dialog::backdrop {
   inset: 0;
   z-index: 40;
   pointer-events: none;
-  outline: 2px solid var(--color-text-primary);
-  outline-offset: -2px;
+  outline: var(--focus-outline-width) solid var(--color-text-primary);
+  outline-offset: calc(0px - var(--focus-outline-width));
 }
 
 [data-page-section][role='tabpanel'] {
-  scroll-margin: 8px;
+  scroll-margin: var(--spacing-2);
 }
 
 /* Usage scrolls by keyboard. Its narrower frame owns the ring. */
 [data-page-section='usage']:focus-visible {
   outline: none;
-  clip-path: inset(0 16px);
+  clip-path: inset(0 var(--spacing-4));
 }
 
 /* A popover (ToastLayer.tsx) in the top right corner. It takes no space and only its cards and buttons take presses. */
@@ -908,8 +870,8 @@ dialog::backdrop {
   background: none;
   flex-direction: column;
   align-items: flex-end;
-  gap: 8px;
-  padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
+  gap: var(--spacing-2);
+  padding: var(--spacing-2) max(var(--spacing-2), var(--safe-right)) var(--spacing-2) max(var(--spacing-2), var(--safe-left));
   pointer-events: none;
 }
 .btm-toasts:popover-open {
@@ -918,7 +880,7 @@ dialog::backdrop {
 .btm-toast-cards {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  width: min(100%, 400px);
+  gap: var(--spacing-2);
+  width: min(100%, var(--toast-width));
   min-width: 0;
 }

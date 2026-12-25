@@ -13,7 +13,7 @@ export default function Screens() {
           place={
             <Place
               id="T462"
-              context="in E44 oodi - design system (replace Astryx)"
+              context="in E44 oodi - design system (shared styles)"
               title="Check the design system’s colors in every theme that oodi ships with"
               state={{ shape: 'attention', label: 'Needs you', detail: '4m' }}
             />

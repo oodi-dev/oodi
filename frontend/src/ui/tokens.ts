@@ -4,6 +4,7 @@
  * `theme.css` maps them to Tailwind utilities. See docs/engineering/design-system.md.
  */
 import type { CSSProperties } from 'react';
+import { scaledSize } from './textScale';
 import { FALLBACK_DARK_THEME, FALLBACK_LIGHT_THEME } from '../state/startupTheme';
 import type { BaseTheme, Theme } from '../state/types';
 import { chartColor, contrastRatio, luminance, mix, parseHex, readableColor, toHex, withAlpha } from './color';
@@ -26,7 +27,7 @@ const palettes = new WeakMap<Theme, Theme>();
  * from files and URLs, and the server doesn't check their colors, which would
  * otherwise go into the stylesheet as they are.
  */
-export function safePalette(palette: Theme): Theme {
+function safePalette(palette: Theme): Theme {
   let safe = palettes.get(palette);
   if (!safe) {
     const [background, foreground] = [hexColor(palette.background), hexColor(palette.foreground)];
@@ -302,9 +303,9 @@ export const SELECTED_TEXT = [
 // ── Type ─────────────────────────────────────────────────────────────────────
 
 /** The UI's font. */
-export const UI_FONT = { family: 'Geist Variable', fallbacks: 'system-ui, sans-serif, Symbols Nerd Font Mono' };
+const UI_FONT = { family: 'Geist Variable', fallbacks: 'system-ui, sans-serif, Symbols Nerd Font Mono' };
 /** After the configured terminal font. The bundled Nerd Font covers icons (e.g. from Neovim) it lacks. */
-export const CODE_FALLBACKS = 'Symbols Nerd Font Mono, monospace';
+const CODE_FALLBACKS = 'Symbols Nerd Font Mono, monospace';
 
 /** Quoted unless it is a plain identifier, which may be generic (`monospace`). */
 const fontFamily = (family: string, fallbacks: string) =>
@@ -485,15 +486,11 @@ export function createTokens({ palette, scheme, fontFamily, animations }: TokenI
   };
 }
 
-/**
- * The stylesheet that sets the tokens on the root. Its layer is below
- * Astryx's, which sets the same values and, until the migration ends, scales
- * the font sizes with the reader's text size on iOS and Android.
- */
+/** Apply the same palette to the app and to popups portaled to the body. */
 export function tokenStyleSheet(tokens: Tokens, mode: ColorMode): string {
   const declare = (values: Tokens) =>
     Object.entries(values)
-      .map(([name, value]) => `${name}: ${value};`)
+      .map(([name, value]) => `${name}: ${scaledSize(name, value)};`)
       .join('\n');
   return `@layer theme {
 :root {

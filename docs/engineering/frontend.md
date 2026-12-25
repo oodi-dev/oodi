@@ -1,12 +1,46 @@
 # Frontend
 
-## UI and theme
+## Building a screen
 
-oodi's own [design system](design-system.md) in `src/ui/` draws every screen.
-Astryx, which it replaces, still supplies the reset and its theme. `OodiTheme.tsx` derives the tokens
-for both from the resolved terminal palette and font family, including settings
-previews. Semantic colors, contrast, and scales belong in `ui/tokens.ts`, such as
-the radii: 4px controls and 6px panels.
+Start with the [design system](design-system.md). The [gallery](design-system.md#component-gallery)
+shows the available components and their states. Use `src/ui/` for appearance,
+including text roles, control variants, keyboard focus, and disabled states.
+Compose them with layout utilities in the screen. Add a missing variant
+alongside its component and examples. Run `just lint-frontend` and the gallery
+and screen browser tests.
+
+Check both pointer types. A narrow mouse window keeps the computer UI.
+A narrow touchscreen gets [phone places](#phones). Keep each terminal and
+its socket mounted across navigation, size changes, and theme previews.
+
+### Choose the interaction
+
+| Intent | Use |
+| --- | --- |
+| Navigate to a page | `Link to` in a sentence, `ButtonLink` beside actions |
+| Open an external URL | `Link href`, with `bare` to preserve a Markdown label |
+| Act on a name in place | `ActionLink` |
+| Open a row with its own controls | `ListRow` with separate `actions` |
+| Explain a field | `tip` for optional details, `description` for essential instructions |
+| Report progress or an empty result | `LoadingText` or `EmptyState` with a specific title |
+
+Use a component's own prop types. Keep the accessible name stable when the
+action starts. Buttons marked `disabled` stay focusable and ignore presses.
+Keep handlers on the button so a press on a nested icon takes the same path
+as Enter. Let [popups and dialogs](design-system.md#popups-and-layers)
+handle Escape before page shortcuts. Verify where focus returns after each
+level closes, including when a menu item opens a dialog.
+
+## Theme and contrast
+
+`OodiTheme` applies `ui/tokens.ts` to the document from the resolved terminal
+palette and font, including during Settings previews. The app and portaled
+controls share these variables. Use `ui/theme.css` for their utilities.
+Set text with a role such as `Text variant="supporting"` so it follows
+[system text sizing](design-system.md#tokens). Use `mono` for identifiers.
+Allow labels to wrap or truncate with an accessible full name. Check that
+larger text leaves the actions reachable. Controls have 4px corners and
+panels 6px. Terminal panes stay square.
 
 Text needs 4.5:1 and essential icons and control edges 3:1 on every fill they are
 drawn on, also hovered and pressed. `colorTokens` moves each palette color
@@ -25,6 +59,8 @@ there and to `tokens.test.ts`, which checks all bundled schemes:
   full opacity. Don't use opacity to make text quieter.
 - The disabled color is only for what can't be used. An option that is off says
   so ("wrap: off").
+
+## Windows and navigation
 
 Go to marks the highlighted option (the input's active descendant) and
 `oodi pick` marks the current list row with a 3px inset line.
@@ -54,6 +90,8 @@ opaque surfaces by a veil on `[data-pane-tinted]`. The bars and the pages
 out. Pages are flush columns, but its live tiles stand apart,
 as their agents may share no session or repository.
 
+## Dialogs and actions
+
 Dialogs take a size class from `lib/dialogSize.ts` (S 420px, M 640px, L 960px,
 XL `min(1440px, 94vw)` × 88dvh; `fixed` keeps tabbed ones one height), and
 fill the screen on narrow ones. The command palette keeps a fixed 480px
@@ -76,13 +114,14 @@ and say what to do next where there is something to do (`KeyCap` for its key).
 A list row with its own controls (an epic's doc rows) isn't clickable as a
 whole: its name is an `ActionLink` that opens it, so no control nests in another.
 **New task** stays a primary button beside a page's own primary action
-(**Start**, **Accept**, **Start all**): oodi's convention, though Astryx asks
-for one primary button per view.
+(**Start**, **Accept**, **Start all**).
 Every action that destroys something asks first, from the palette and bound
 keys too. Confirmations name their action in the title and the button
 ("Kill pane?", "Kill pane"), with the consequences in the description.
 Confirming acts on the ID of what the dialog named, not on what is active by
 then.
+
+## Loading and recovery
 
 After authentication, show recovery even when the first control connection
 fails before the session list arrives. **Retry now** skips the delay or
@@ -114,6 +153,8 @@ Other loading indicators use `Spinner` with a `label`.
 the root. `OodiTheme` sets it when animations are off.
 A `Spinner` is only for loading, fetching, and submitting. The Health tab has
 one for all its checks, whose rows say "Checking…".
+
+## Navigation and status
 
 `SysStatBar` draws the server's stats as dots on a 3px grid (`lib/sysStats.ts`)
 in the text color alone, at three levels: lit, half lit, and unlit. Load never
@@ -148,9 +189,9 @@ anyway** in `WorkspacesView`, or a task's other **Remove review** buttons). A
 loads until its whole batch is done, which `cleaningUpStale` in the store keeps
 while the page is closed.
 
-Focus outlines use the theme's `--focus-outline-*`. `List` clips its rows' sides,
-so `index.css` draws a `ListItem`'s outline inside the row. A `ListRow` draws its
-own inside its button.
+Use `focus-ring` for keyboard focus. Use `focus-ring-inset` where a scroller
+or a list would clip the outline. `ListRow` handles this itself. Timeline
+rows use `.btm-focus-ring` in `index.css` to put the ring at the edge.
 
 The mark's SVG masters are in `extras/brand` (`favicon.svg`,
 `app-icon-light.svg`, `app-icon-dark.svg`, `mark.svg` in `currentColor`);
@@ -185,21 +226,21 @@ reduced motion, and only if `getAnimations(config)`.
 A choice that a button applies later is a `Checkbox`, as in **Start planner**.
 Use a `Switch` for what applies at once. Two options with short labels are a
 `SegmentedControl`. Options can't have descriptions, so explain them in the
-field's `tip`. Screens still on Astryx also take `Checkbox` and `SegmentedControl`
-from `src/ui/` when they need a tip. Segment labels truncate when they lack room.
+field's `tip`. Segment labels truncate when they lack room.
 `expectSegmentsFit` checks them in a browser test at phone width. Two long
 labels stay a `Selector`.
 
-Fonts: body text and headings use Geist Sans; the Astryx code role (and `Kbd`)
-uses the configured terminal font. Identifiers and code-like chrome go in
-`.btm-mono` (`src/ui/theme.css`), which also remaps `--font-family-body` and
-`--font-weight-normal` so Astryx inputs and menus inside follow the terminal
-font and weight. It covers the narrow status bar, system stats, pane titles,
+Body text and headings use Geist Sans. The code role and `KeyCap` use the
+configured terminal font. Use `mono` on text components or `.btm-mono` on a
+group of identifiers. It sets the terminal weight and tabular numerals.
+It covers the narrow status bar, system stats, pane titles,
 file browser, process viewer, Neovim surface, command palette labels, and
 session/window names; prose, labels, and descriptions stay sans.
 
 Terminal geometry, live mirrors, and file previews retain specialized rendering.
 UI navigation must preserve terminal and socket lifetimes.
+
+## Input and layout by device
 
 Tablets (`(pointer: coarse)`, `lib/touch.ts`, as wterm decides, without phones) get
 `MobileKeyBar` in the footer. It and the location bar are 44px high, as their

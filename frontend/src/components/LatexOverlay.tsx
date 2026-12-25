@@ -20,60 +20,51 @@ export function LatexOverlay({ theme, termFont, matches, onHover, onClose }: Pro
       // Keep keyboard focus in the terminal.
       onMouseDown={(e) => e.preventDefault()}
       onMouseLeave={() => onHover(null)}
+      className="absolute inset-y-2 right-2 z-5 flex flex-col overflow-hidden"
       style={{
-        position: 'absolute',
-        top: 8,
-        right: 8,
-        bottom: 8,
-        width: 'min(460px, 48%)',
-        display: 'flex',
-        flexDirection: 'column',
+        width: 'min(var(--formula-width), 48%)',
         background: withAlpha(c.panelBg, 0.95),
-        border: `1px solid ${c.border}`,
+        border: `var(--border-width) solid ${c.border}`,
         borderRadius: 'var(--radius-element)',
-        boxShadow: `0 8px 30px ${withAlpha('#000000', 0.35)}`,
+        boxShadow: 'var(--shadow-formulas)',
         color: c.fg,
-        zIndex: 5,
-        overflow: 'hidden',
       }}
     >
       <div
+        className="flex flex-none items-center gap-2 px-2.5 py-1.5"
         style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          padding: '6px 10px',
-          borderBottom: `1px solid ${c.borderDim}`,
+          borderBottom: `var(--border-width) solid ${c.borderDim}`,
           fontSize: Math.max(10, Math.round(termFont * 0.75)),
           color: c.fgMuted,
-          flex: 'none',
         }}
       >
-        <span style={{ color: c.accent, fontWeight: 800 }}>∑</span>
+        <span style={{ color: c.accent, fontWeight: 'var(--formula-symbol-weight)' }}>∑</span>
         <span>LaTeX · {matches.length}</span>
-        <span style={{ flex: 1 }} />
+        <span className="flex-1" />
         <button
           type="button"
           aria-label="Close LaTeX overlay"
           onClick={onClose}
-          style={{ color: c.fgMuted, cursor: 'pointer', lineHeight: 1 }}
+          style={{ color: c.fgMuted, lineHeight: 'var(--formula-close-leading)' }}
         >
           ×
         </button>
       </div>
-      <div style={{ overflowY: 'auto', padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div className="flex flex-col gap-1.5 overflow-y-auto p-2">
         {matches.length === 0 && (
-          <div style={{ color: c.fgDim, fontSize: termFont * 0.8, padding: 6 }}>No LaTeX on screen.</div>
+          <div className="p-1.5" style={{ color: c.fgDim, fontSize: termFont * 0.8 }}>
+            No LaTeX on screen.
+          </div>
         )}
         {matches.map((m, i) => (
           <div
             key={i}
             title={m.tex}
             onMouseEnter={() => onHover(m)}
+            className={m.display ? 'px-3 py-2.5' : 'px-3 py-1.5'}
             style={{
-              padding: m.display ? '10px 12px' : '6px 12px',
               borderRadius: 'var(--radius-inner)',
-              border: `1px solid ${c.borderDim}`,
+              border: `var(--border-width) solid ${c.borderDim}`,
               background: withAlpha(c.bodyBg, 0.6),
               fontSize: Math.round(termFont * 1.1),
               overflowX: 'auto',

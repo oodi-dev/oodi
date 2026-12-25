@@ -163,11 +163,18 @@
   --ease-out: var(--ease-standard);
 }
 
-/* In a layer, so that a utility on the same element, such as a role's weight, wins. */
-/* What a phone's notch, rounded corners, and home indicator cover. The on-screen
-   keyboard covers the last (`useVisualViewport`). */
 @layer base {
   :root {
+    --pane-line-width: 2px;
+    --formula-symbol-weight: 800;
+    --formula-close-leading: 1;
+    --shadow-formulas: 0 8px 30px rgb(0 0 0 / 35%);
+    --formula-width: 460px;
+    --timeline-radius: 3px;
+    --timeline-arrow: 5px;
+    --toast-width: 400px;
+
+    /* The on-screen keyboard covers the home indicator (useVisualViewport). */
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
     --safe-bottom: var(--btm-safe-bottom, env(safe-area-inset-bottom, 0px));
@@ -176,6 +183,38 @@
 }
 
 @layer components {
+  [data-thumbnail-pane] {
+    position: absolute;
+    inset: min(3px, 5cqmin);
+    overflow: hidden;
+    padding: min(4px, 10cqmin);
+    border-radius: var(--radius-inner);
+  }
+  [data-thumbnail-pane][data-dimmed] {
+    opacity: 0.6;
+  }
+  [data-thumbnail-pane][data-animated] {
+    transition: border-color 100ms ease, box-shadow 100ms ease, background 100ms ease, opacity 100ms ease;
+  }
+  [data-thumbnail-pane][data-hovered] {
+    box-shadow: 0 0 0 var(--border-width) var(--thumbnail-edge), 0 0 18px var(--thumbnail-glow);
+  }
+
+  /* Scale the pane number with the viewport, keeping small digits legible. */
+  [data-display-pane] {
+    color: var(--color-text-primary);
+    background: var(--color-background-body);
+    border: var(--pane-line-width) solid currentColor;
+    border-radius: var(--radius-element);
+    padding: 0.1em 0.4em;
+    font: bold clamp(1.5rem, 8vmin, 6rem) / 1 var(--oodi-font);
+  }
+  [data-display-pane][aria-current='true'] {
+    color: var(--color-background-body);
+    background: var(--color-text-accent);
+    border: 4px double currentColor;
+  }
+
   /* What is pressed for itself, above a card's own button (`z-10`, and its utilities win over this). */
   .lift-controls
     :where(
@@ -204,7 +243,7 @@
   }
 
   /* Code-like chrome (paths, keys, stats, Neovim) stays on the terminal font and
-     weight; the remaps reach Astryx components that set body font or weight. */
+     weight, including components that set body font or weight. */
   .btm-mono {
     --font-family-body: var(--font-family-code);
     --font-weight-normal: var(--oodi-font-weight);
@@ -303,7 +342,7 @@
   background-image: linear-gradient(var(--color-error-overlay-pressed) 0 0);
 }
 
-/* The keyboard's focus outline, as Astryx draws it. */
+/* The keyboard focus outline. */
 @utility focus-ring {
   @variant focus-visible {
     outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color);

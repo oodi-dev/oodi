@@ -2,7 +2,7 @@
   "agent-motion-browser-test.ts": 14,
   "agent-usage-browser-test.ts": 68,
   "agents-narrow-tile-browser-test.ts": 35,
-  "astryx-browser-test.ts": 70,
+  "ui-browser-test.ts": 70,
   "automation-paused-browser-test.ts": 22,
   "capture-pane-browser-test.ts": 11,
   "chat-browser-test.ts": 252,

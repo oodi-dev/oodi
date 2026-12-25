@@ -23,8 +23,7 @@ export const PANE_MOTION = 'pane-motion';
 function motion(el: Element): Motion | null {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
   const style = getComputedStyle(el);
-  // Astryx's medium band is for transitions that rearrange the layout;
-  // `animations = false` sets it to 5 ms.
+  // Disabled animations still have a 5 ms duration.
   const duration = parseFloat(style.getPropertyValue('--duration-medium-min'));
   if (!(duration > 5)) return null;
   return { duration, easing: style.getPropertyValue('--ease-standard').trim() || 'ease-out' };

@@ -1,3 +1,4 @@
+import { watchTextSize } from '../textScale';
 import { useLayoutEffect, useState, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_COLOR_SCHEMES, colorSchemeLabel } from '../../lib/colorSchemeLabel';
@@ -115,6 +116,7 @@ function tokensFor(scheme: string, phone: boolean) {
 }
 
 function Theme({ scheme, tokens }: { scheme: string; tokens: Tokens }) {
+  useLayoutEffect(watchTextSize, []);
   const mode = terminalColorMode(schemes[scheme].palette);
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = mode;

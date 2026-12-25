@@ -3,18 +3,15 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { BaseTheme, Theme } from './src/generated/protocol';
 import { checks, parseScheme, type Check } from './src/ui/gallery/contrast';
-import { createAstryxTheme } from './src/lib/astryx-theme';
 import { contrastRatio, mix, readableColor } from './src/ui/color';
 import {
   activeLineColor,
   colorTokens,
   createTokens,
-  SELECTED_TEXT,
   terminalColorMode,
   tokenStyleSheet,
   TOUCH_MEDIA,
   TOUCH_TOKENS,
-  type Tokens,
 } from './src/ui/tokens';
 import { FALLBACK_DARK_THEME, FALLBACK_LIGHT_THEME } from './src/state/startupTheme';
 
@@ -58,9 +55,6 @@ describe('tokens', () => {
           expect(activeLineColor(palette)).toBe(activeLineColor(fallback));
           const tokens = createTokens(inputs(palette, { base09: value } as BaseTheme));
           expect(tokens).toEqual(expected);
-          expect(createAstryxTheme(tokens, inputs(palette)).localTokens).toEqual(
-            createAstryxTheme(expected, inputs(fallback)).localTokens,
-          );
         }
       }
     }
@@ -87,8 +81,17 @@ describe('tokens', () => {
     const tokens = createTokens(inputs(FALLBACK_LIGHT_THEME));
     const [root, touch] = tokenStyleSheet(tokens, 'light').split(`@media ${TOUCH_MEDIA}`);
     expect(root).toContain('color-scheme: light;');
-    for (const [name, value] of Object.entries(tokens)) expect(root).toContain(`\n${name}: ${value};`);
-    for (const [name, value] of Object.entries(TOUCH_TOKENS)) expect(touch).toContain(`\n${name}: ${value};`);
+    for (const [css, values] of [
+      [root, tokens],
+      [touch, TOUCH_TOKENS],
+    ] as const) {
+      for (const [name, value] of Object.entries(values)) {
+        if (name === '--font-size-5xl') expect(css).toContain(`${name}: calc(${value} * var(--scale-title0,`);
+        else if (name.startsWith('--font-size-')) {
+          expect(css).toContain(`\n${name}: min(calc(${value} * var(--scale-`);
+        } else expect(css).toContain(`\n${name}: ${value};`);
+      }
+    }
     expect(Object.keys(tokens)).toContainValues(Object.keys(TOUCH_TOKENS));
   });
 
@@ -112,38 +115,6 @@ describe('tokens', () => {
         expect(contrastRatio(tokens['--color-on-accent'], tokens['--color-accent'])).toBeGreaterThanOrEqual(4.5);
       }
     }
-  });
-});
-
-// Until the migration to src/ui/ ends.
-describe('the Astryx theme', () => {
-  const tokens = createTokens(inputs(FALLBACK_DARK_THEME));
-  const theme = createAstryxTheme(tokens, inputs(FALLBACK_DARK_THEME));
-
-  test('has the same values', () => {
-    for (const [name, value] of Object.entries(tokens)) expect((theme.tokens as Tokens)[name as '--']).toBe(value);
-    expect(theme.localTokens?.['--astryx-theme-neutral-color-status-fill-error']).toBe(FALLBACK_DARK_THEME.red);
-  });
-
-  test('has the same type sizes on touch devices', () => {
-    // The neutral theme's one adaptation, for `TOUCH_MEDIA`.
-    const [rule] = theme.__adaptationRules!;
-    expect(theme.__adaptationRules).toHaveLength(1);
-    expect(rule.tokens as Tokens).toMatchObject(TOUCH_TOKENS);
-  });
-
-  test('takes the text colors of selected rows and segments, and the slider thumb', () => {
-    const { item, slider, ...components } = theme.components!;
-    for (const name of SELECTED_TEXT)
-      expect((item!.selected as Tokens)[`--color-text-${name}`]).toBe(tokens[`--on-selected-text-${name}`]);
-    expect((components['segmented-control-item']!.base as Tokens)['--color-text-secondary']).toBe(
-      tokens['--on-neutral-text-secondary'],
-    );
-    expect((slider!.base as Tokens)['--color-accent']).toBe(tokens['--color-thumb']);
-    // Gray, from `activeLineColor`.
-    expect(components['tab-indicator']!.selected).toEqual({
-      backgroundColor: 'var(--btm-tab-line, var(--color-accent))',
-    });
   });
 });
 

@@ -29,5 +29,4 @@ updates:
     ignore:
       # Pinned; bumps need manual checks (see AGENTS.md).
       - dependency-name: "@wterm/*"
-      - dependency-name: "@astryxdesign/*"
       - dependency-name: shaders

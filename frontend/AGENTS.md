@@ -1,35 +1,33 @@
 # oodi frontend
 
-Read the [frontend guide](../docs/engineering/frontend.md) for UI conventions,
-mobile input, routing, and component lifetimes. Preserve terminal instances
-and socket connections when changing navigation.
+Read [Design system](../docs/engineering/design-system.md) for the component
+catalog and [Frontend](../docs/engineering/frontend.md) for the app frame,
+input, routing, and lifetimes. Keep terminals and sockets alive when changing
+navigation.
 
-## Components and copy
+## Build a screen
 
-- oodi's own [design system](../docs/engineering/design-system.md) in `src/ui/`
-  has replaced Astryx in every screen. Use only `src/ui/`, and add a component
-  it lacks there, not in the screen. List a new component file in `MIGRATED` in
-  `scripts/lint-ui.ts`. Only `src/ui/` imports Base UI. Astryx's theme and
-  reset are still there until their removal.
-- Phones have [their own frame](../docs/engineering/frontend.md#phones): one
-  place at a time, Back and at most one action. Check a change to a page or a
-  window there too.
-- Keep essential text visible, including confirmations and empty states.
-  Put detailed explanations in a field's `labelTooltip` (`tip` in `src/ui/`) or
-  an `InfoTip` beside other labels.
-- Use the shared sizes in `src/lib/dialogSize.ts` for dialogs,
-  `LoadingText` for loading and connection states in a line of text, and
-  `Spinner` with a `label` for other loading indicators.
+- Compose components from `src/ui/`. Only that directory imports Base UI.
+  Add a missing variant or component there with its states in the
+  [gallery](../docs/engineering/design-system.md#component-gallery).
+- Use Tailwind for layout. Keep appearance in components and use the tokens
+  mapped in `src/ui/theme.css`. A caller's `className` controls layout and
+  position. Use inline styles for measured values such as pane geometry.
+- Keep prose and labels sans serif. Use `mono` or `.btm-mono` for identifiers.
+  Show essential text, including confirmations and empty states. Put optional
+  explanations in a field's `tip` or an `InfoTip`.
+- Use `Dialog` and the sizes in `src/lib/dialogSize.ts`. Use `LoadingText` for
+  loading and connection messages and a labeled `Spinner` elsewhere.
+- Derive colors, contrast, and scales in `src/ui/tokens.ts`. `OodiTheme` applies
+  them to the document, including during Settings previews.
 
-## Styling and rendering
+## Check the result
 
-- Prefer component props and theme tokens for layout, spacing, and colors.
-  `src/components/OodiTheme.tsx` derives them from the terminal palette and
-  font, for both libraries. Keep colors, contrast, and scales in
-  `src/ui/tokens.ts`, and only Astryx's overrides in `src/lib/astryx-theme.ts`.
-- Tailwind's own colors, text sizes, radii, and shadows don't exist here. Use
-  the names in `src/ui/theme.css`. `just lint-frontend` reports others, and in
-  `src/ui/` and migrated areas also arbitrary values.
-- Use `.btm-mono` for identifiers and code. Keep prose and labels sans serif.
-- Use plain DOM elements, inline styles, and pixel measurements where terminal
-  rendering, pane geometry, or custom surfaces need precise positioning.
+- `just lint-frontend` checks all screens. Explain any required exception for
+  a measured surface in `scripts/lint-ui.ts`.
+- Check light and dark schemes with mouse and touch. A narrow mouse window
+  keeps the computer UI. [Phones](../docs/engineering/frontend.md#phones)
+  show one place at a time with Back and at most one action. Preserve safe
+  areas, keyboard clearance, touch targets and scroll position.
+- Test by accessible role and name. Run the affected browser files and
+  `gallery-browser-test.ts` for shared components, alongside repository checks.

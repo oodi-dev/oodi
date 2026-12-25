@@ -6,21 +6,17 @@ const reported = (source: string, zone: Zone) => checkSource(source, zone).map((
 const classes = (names: string, zone: Zone) => reported(`<div className="${names}" />`, zone);
 
 describe('the design system check', () => {
-  test('keeps Base UI in src/ui/, and Astryx out of it and of migrated screens', () => {
+  test('keeps Base UI in src/ui/', () => {
     const base = "import { Menu } from '@base-ui/react/menu';";
-    const astryx = "import { Button } from '@astryxdesign/core/Button';\nconst row = '.astryx-list-item';";
     expect(reported(base, 'app')).toEqual(['@base-ui/react/menu']);
-    expect(reported("const menu = import('@base-ui/react/menu');", 'migrated')).toEqual(['@base-ui/react/menu']);
+    expect(reported("const menu = import('@base-ui/react/menu');", 'app')).toEqual(['@base-ui/react/menu']);
     expect(reported("export { Menu } from '@base-ui/react/menu';", 'app')).toEqual(['@base-ui/react/menu']);
     expect(reported(base, 'ui')).toEqual([]);
-    expect(reported(astryx, 'app')).toEqual([]);
-    for (const zone of ['ui', 'migrated'] as const)
-      expect(reported(astryx, zone)).toEqual(['@astryxdesign/core/Button', '.astryx-list-item']);
   });
 
   test("finds Tailwind's own colors, sizes, and radii everywhere", () => {
     const own = 'text-red-500 hover:bg-black rounded-2xl rounded text-6xl font-light shadow-2xl';
-    for (const zone of ['app', 'ui', 'migrated'] as const) expect(classes(own, zone)).toEqual(own.split(' '));
+    for (const zone of ['app', 'ui'] as const) expect(classes(own, zone)).toEqual(own.split(' '));
     // Words outside classes, and the text beside them.
     expect(reported('<Icon variant="rounded" label="shadow">rounded</Icon>', 'app')).toEqual([]);
   });
@@ -30,7 +26,7 @@ describe('the design system check', () => {
       'text-[13px] bg-[#fff] bg-[red] w-[20rem] leading-[1.3] rounded-[3px] bg-accent-bg/20 text-sm/6 duration-150 ' +
       'hover:bg-[rgb(0_0_0/10%)] [gap:3px] max-w-[calc(100%-12px)]';
     expect(classes(arbitrary, 'ui')).toEqual(arbitrary.split(' '));
-    expect(classes(arbitrary, 'app')).toEqual([]);
+    expect(classes(arbitrary, 'app')).toEqual(arbitrary.split(' '));
     const fine =
       'type-label text-secondary bg-neutral hover:bg-overlay-hover rounded-md h-control-md p-2 w-1/2 size-[1em] ' +
       'max-h-(--available-height) max-w-[min(100%,80vw)] grid-cols-[auto_1fr] rounded-[inherit] [&>svg]:size-4 ' +
@@ -41,7 +37,7 @@ describe('the design system check', () => {
   test('takes only tokens for a property of its own', () => {
     const own =
       '[color:red] [background:blue] [border-top:1px_solid_var(--color-border)] [font-family:Arial] [font-weight:600]';
-    for (const zone of ['ui', 'migrated'] as const) expect(classes(own, zone)).toEqual(own.split(' '));
+    for (const zone of ['ui', 'app'] as const) expect(classes(own, zone)).toEqual(own.split(' '));
     expect(classes('[color:var(--color-text-primary)] [border-radius:inherit] [grid-area:main]', 'ui')).toEqual([]);
     expect(classes('text-[color:var(--x,red)]', 'ui')).toEqual(['text-[color:var(--x,red)]']);
   });
@@ -74,7 +70,7 @@ describe('the design system check', () => {
     const style =
       "<p style={{ width, top: y + offset, left: 12, padding: '3px 0', color: 'red', zIndex: 2, height: '100%', '--x': 3 }} />";
     expect(reported(style, 'ui')).toEqual(['left: 12', 'padding: 3px 0', 'color: red']);
-    expect(reported(style, 'app')).toEqual([]);
+    expect(reported(style, 'app')).toEqual(['left: 12', 'padding: 3px 0', 'color: red']);
   });
 
   test('follows a style to its branches, but not into calculations', () => {
@@ -91,7 +87,7 @@ describe('the design system check', () => {
       'top: 3',
       'opacity: 0.5',
     ];
-    for (const zone of ['ui', 'migrated'] as const) expect(reported(style, zone)).toEqual(found);
+    for (const zone of ['ui', 'app'] as const) expect(reported(style, zone)).toEqual(found);
   });
 
   test('knows styles by their type, and colors of SVG shapes', () => {
@@ -108,32 +104,32 @@ describe('the design system check', () => {
   test('counts rings, shadows, and gradients as appearance', () => {
     const look = 'ring-accent shadow-accent from-accent inset-ring-accent';
     expect(classes(look, 'ui')).toEqual([]);
-    expect(classes(look, 'migrated')).toEqual(look.split(' '));
+    expect(classes(look, 'app')).toEqual(look.split(' '));
     const own = 'ring-accent/20 from-[red] shadow-[0_0_3px_red]';
     expect(classes(own, 'ui')).toEqual(own.split(' '));
-    expect(classes('sr-only focus:not-sr-only', 'migrated')).toEqual([]);
+    expect(classes('sr-only focus:not-sr-only', 'app')).toEqual([]);
   });
 
   test('counts text colors for a tint as appearance', () => {
     expect(classes('on-selected on-neutral', 'ui')).toEqual([]);
-    expect(classes('on-selected on-neutral', 'migrated')).toEqual(['on-selected', 'on-neutral']);
+    expect(classes('on-selected on-neutral', 'app')).toEqual(['on-selected', 'on-neutral']);
   });
 
-  test('leaves appearance to src/ui/ in migrated screens', () => {
+  test('leaves appearance to src/ui/ on every screen', () => {
     const look = 'bg-surface text-secondary border border-border rounded-md type-label font-medium shadow-sm';
     const layout = 'flex min-w-0 gap-2 p-3 truncate max-md:hidden absolute inset-0 text-start btm-mono';
-    expect(classes(`${layout} ${look}`, 'migrated')).toEqual(look.split(' '));
+    expect(classes(`${layout} ${look}`, 'app')).toEqual(look.split(' '));
     expect(classes(look, 'ui')).toEqual([]);
-    expect(reported("const row = 'flex bg-muted';", 'migrated')).toEqual(['bg-muted']);
+    expect(reported("const row = 'flex bg-muted';", 'app')).toEqual(['bg-muted']);
     // A variant's name, not a class.
-    expect(reported("<Button variant={on ? 'outline' : 'underline'} />", 'migrated')).toEqual([]);
+    expect(reported("<Button variant={on ? 'outline' : 'underline'} />", 'app')).toEqual([]);
   });
 
-  test('checks the stylesheets of src/ui/', () => {
+  test('checks stylesheets everywhere', () => {
     const css =
       '/* #fff */\n.a {\n  color: #fff;\n  gap: 3px;\n  margin: 0px var(--spacing-1);\n}\n@media (width < 640px) {\n}';
     expect(checkStyles(css, 'ui').map(({ line }) => line)).toEqual([3, 4]);
-    expect(checkStyles(css, 'app')).toEqual([]);
+    expect(checkStyles(css, 'app').map(({ line }) => line)).toEqual([3, 4]);
   });
 
   test('reads declarations and @apply on any line', () => {
