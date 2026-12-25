@@ -2517,7 +2517,7 @@ try {
   await tryAgain.tap();
   await tryAgain.waitFor({ state: 'detached' });
   const frame = page.locator('[data-screen-bar]:visible');
-  await frame.getByRole('button', { name: 'Terminal', exact: true }).tap();
+  await page.locator('[data-place]:visible').getByRole('button', { name: 'Terminal', exact: true }).tap();
   await until(
     'the terminal without the chat',
     async () => (await surface(page, pane_id).getAttribute('aria-hidden')) === 'true',

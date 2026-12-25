@@ -57,7 +57,7 @@ export function PhoneWindowPlace({ session, window, send }: Props) {
       <div className="flex items-center justify-between gap-2">
         <Windows session={session} window={window} send={send} agent={chat?.agent} />
         {chat && pane ? (
-          <div className="flex shrink-0 items-center gap-1 -me-3" data-screen-bar="header">
+          <div className="flex shrink-0 items-center gap-1 -me-3">
             <Button
               className="min-h-11 min-w-11"
               onClick={() => {
