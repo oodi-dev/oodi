@@ -54,6 +54,7 @@
   "pane-surfaces-browser-test.ts": 53,
   "phone-chat-browser-test.ts": 28,
   "phone-frame-browser-test.ts": 46,
+  "phone-overview-browser-test.ts": 30,
   "phone-terminal-browser-test.ts": 42,
   "phone-views-browser-test.ts": 134,
   "popup-browser-test.ts": 35,

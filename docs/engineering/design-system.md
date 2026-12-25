@@ -180,6 +180,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Collapsible` | A button that shows or hides a section |
 | `Stepper`, `Step` | The steps in a process, with details, times, and actions |
 | `ProgressBar` | A percentage of work completed or capacity used |
+| `EpicProgress` | An epic's finished, running and waiting-for-you tasks as shares of its total |
 | `SegmentedControl` | One of two to four options with short labels, all in view |
 | `SectionNav` | Vertical navigation beside a section, or on its own |
 | `Tabs`, `TabList`, `Tab`, `TabPanel` | Views in one place |
@@ -388,6 +389,10 @@ Put a time or action in `end` and details in the children.
 `ProgressBar` takes a percentage. Use `formatValue` to say what it measures,
 or `hideLabel` where the surrounding text already gives the label and value.
 A named `Spinner` covers work with no known percentage.
+
+`EpicProgress` takes counts (`finished`, `running`, `needs`, `total`). Leave
+the remaining part empty. Always include the counts in nearby text since
+the bar is decorative.
 
 **Tabs.** `TabList` needs a `label`. Arrows, Home, and End move the focus, and
 Enter or Space opens the tab, as opening one can load or move things. Tab leaves
