@@ -27,7 +27,7 @@ import { Palette } from '../ui/Palette';
 import { StateDot } from '../ui/StateDot';
 import { Text } from '../ui/Text';
 import { useMediaQuery } from '../ui/useMediaQuery';
-import { useKept } from '../hooks/useKept';
+import { keep, useKept } from '../hooks/useKept';
 import { useLevel, useLevelEntry } from '../hooks/useLevel';
 import { usePressHint } from '../hooks/usePressHint';
 import { NARROW_QUERY } from '../lib/touch';
@@ -96,7 +96,7 @@ function GoToPalette({ send }: Props) {
     [epics, tasks, workspaces, sessions, agentPanes, memberNames],
   );
 
-  useLevel('find', () => setOpen(false));
+  const keepLevel = useLevel('find', () => setOpen(false));
   // Back from a result finds the words again. Elsewhere it opens anew.
   const entry = useLevelEntry('find');
   const [query, setQuery, forgetQuery] = useKept('find', '', entry);
@@ -184,6 +184,11 @@ function GoToPalette({ send }: Props) {
         }
       }}
       onPick={(item) => {
+        // It may still wait for its entry.
+        keepLevel((entry) => {
+          keep(entry, 'find', query);
+          keep(entry, 'find-level', { scope, start });
+        });
         openPlace(ladder, item.result.entry.step, send, navigate);
         setOpen(false);
       }}

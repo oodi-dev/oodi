@@ -1,32 +1,17 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useNavigationType, type NavigationType } from 'react-router-dom';
-import { steps } from '../lib/steps';
+import { entryNow, levelNow, placeNow, steps, type Entry } from '../lib/steps';
 import { PHONE_QUERY } from '../lib/touch';
-
-/**
- * What a phone shows over a place, such as Settings or Find, is an entry of its own in the browser's
- * history, with the place's address. So Back, a swipe, and Android's Back close it first.
- */
-interface Level {
-  name: string;
-  /** The router key of the place under it. */
-  place: string;
-}
-
-interface Entry {
-  key?: string;
-  usr?: { level?: Level } | null;
-}
-
-/** From the browser, as the router's state can be a render behind. */
-const entryNow = () => window.history.state as Entry | null;
-export const levelNow = () => entryNow()?.usr?.level;
 
 /** Those that show, by name, the last one on top. The entry is the top one's, which it takes by `enter`. */
 const shown = new Map<string, () => void>();
 const top = () => [...shown.keys()].pop();
 
-/** While `active`, it is a level over the place. `close` may refuse, or go up a level inside it. */
+/**
+ * While `active`, it is a level over the place. `close` may refuse, or go up a level inside it.
+ * Returns what to call before it closes for another place that Back returns from: it makes sure that
+ * the level has its entry, and passes its key.
+ */
 export function useLevel(name: string, close: () => void, active = true) {
   const navigate = useNavigate();
   const { key } = useLocation();
@@ -34,20 +19,16 @@ export function useLevel(name: string, close: () => void, active = true) {
   const latest = useRef({ navigate, close });
   latest.current = { navigate, close };
 
-  const enter = useCallback(
-    () =>
-      steps.after(() => {
-        const at = levelNow();
-        if (top() !== name || at?.name === name) return;
-        const entry = entryNow();
-        const { pathname, search } = window.location;
-        latest.current.navigate(pathname + search, {
-          replace: !!at,
-          state: { ...entry?.usr, level: { name, place: at?.place ?? entry?.key ?? 'default' } },
-        });
-      }),
-    [name],
-  );
+  const take = useCallback(() => {
+    const at = levelNow();
+    if (at?.name === name) return;
+    const { pathname, search } = window.location;
+    latest.current.navigate(pathname + search, {
+      replace: !!at,
+      state: { ...entryNow()?.usr, level: { name, place: placeNow() } },
+    });
+  }, [name]);
+  const enter = useCallback(() => steps.after(() => top() === name && take()), [name, take]);
 
   useEffect(() => {
     // Not by a hook, as turning a phone can match a tablet for a moment.
@@ -84,6 +65,17 @@ export function useLevel(name: string, close: () => void, active = true) {
     // It may stay, such as Settings with changes to keep.
     window.setTimeout(enter);
   }, [key, place, type, name, active, enter]);
+
+  return useCallback(
+    (keep: (entry: string) => void) => {
+      if (!shown.has(name)) return;
+      steps.after(() => {
+        take();
+        keep(entryNow()!.key!);
+      });
+    },
+    [name, take],
+  );
 }
 
 /** Opens the level of an entry come back to, by `reopen`. Others only showed once, so Back passes them. */

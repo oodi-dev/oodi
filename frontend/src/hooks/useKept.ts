@@ -18,6 +18,8 @@ class Entries<T> {
 }
 
 const kept = new Entries<unknown>();
+/** For `useKept` of `entry`. */
+export const keep = (entry: string, name: string, value: unknown) => kept.set(`${entry}/${name}`, value);
 const scrolls = new Entries<Map<string, number>>();
 
 /**

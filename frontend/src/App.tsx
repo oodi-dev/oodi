@@ -70,7 +70,7 @@ import { dismissNotification } from './lib/notifications';
 import { filledBy, useOnePane } from './hooks/useOnePane';
 import { useDesktopVersion } from './hooks/useDesktopVersion';
 import { useVisualViewport } from './hooks/useVisualViewport';
-import { levelNow, useLevels, usePlaceEntry } from './hooks/useLevel';
+import { useLevels, usePlaceEntry } from './hooks/useLevel';
 import { MobileKeyBar } from './components/MobileKeyBar';
 import { usePhoneTrail } from './components/phone/PhoneBar';
 import { PhoneMore } from './components/phone/PhoneMore';
@@ -78,7 +78,7 @@ import { usePhoneVisit } from './components/phone/useOverview';
 import { PhoneOverview } from './components/phone/PhoneOverview';
 import { PhoneWindowPlace, usePhonePane, usePhoneWindowBar } from './components/phone/PhoneWindow';
 import { MORE_PATH } from './lib/phonePlaces';
-import { steps, tabHistory } from './lib/steps';
+import { levelNow, steps, tabHistory } from './lib/steps';
 import { NARROW_QUERY, PHONE_QUERY, TOUCH_QUERY } from './lib/touch';
 import { Bar } from './ui/Bar';
 import { CenteredPage } from './ui/CenteredPage';
@@ -137,7 +137,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
         const here = path === pathname + search;
         // Closing the level over it is enough.
         if (!here || !levelNow()) navigate(path, { replace: here });
-      }, true),
+      }),
     );
     setControlSendFn(send);
     return () => {

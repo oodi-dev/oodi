@@ -591,10 +591,13 @@ try {
       await poll(async () => (await index()) === 1);
       /** Closes what shows, and returns while the browser still has to go back. */
       const close = async (what: Locator, how: () => Promise<void> = () => set(closed)) => {
+        await leave(how);
+        await what.waitFor({ state: 'hidden' });
+      };
+      const leave = async (how: () => Promise<void>) => {
         await settled(page);
         await page.evaluate(() => (window as unknown as Steps).steps.hold());
         await how();
-        await what.waitFor({ state: 'hidden' });
         await poll(async () => (await page.evaluate(() => (window as unknown as Steps).steps.held())) === 1);
       };
       const show = async (state: object, what: Locator) => {
@@ -697,6 +700,66 @@ try {
         await back(page).tap();
         await release();
         await more('Back from Tasks');
+      });
+
+      await step(`${name}: a window's new address, only while it shows`, async () => {
+        /** Another client shows another window of the session. */
+        const change = async (index: number) => {
+          await waitForAsync(
+            page,
+            async ([id, index]) => {
+              const { useStore } = await import('/src/state/store.tsx' as string);
+              const { allSessions, controlSendFn } = useStore.getState();
+              const session = allSessions.find((session: Session) => session.id === id);
+              if (session.active_window === index) return true;
+              controlSendFn({ type: 'switch_window', session_id: id, index });
+              return false;
+            },
+            [homelab.id, index] as const,
+          );
+          await settled(page);
+        };
+        await goToPane(page, homelab.pane_id);
+        await at(page, plainWindow);
+        await leave(() => back(page).tap());
+        await change(1);
+        await release();
+        await more('Back from the window');
+        await change(0);
+        await goToPane(page, homelab.pane_id);
+        await at(page, plainWindow);
+        await show(aboutOpen, about);
+        await close(about);
+        await change(1);
+        await release();
+        await at(page, '/s/homelab/w/logs');
+        assert.equal(await index(), 2);
+        await change(0);
+        await at(page, plainWindow);
+        await back(page).tap();
+        await more('Back from the changed window');
+      });
+
+      await step(`${name}: a result in Find opened again`, async () => {
+        // After another dialog, as its entry has no words.
+        await show(aboutOpen, about);
+        await close(about);
+        await show({ goToOpen: true }, find);
+        await field.fill('Draft 12');
+        await find.getByRole('option', { name: /Draft 12/ }).tap();
+        await find.waitFor({ state: 'hidden' });
+        await release();
+        await poll(() => /\/tasks\/\d+$/.test(page.url()));
+        await settled(page);
+        assert.equal(await index(), 3);
+        assert.equal(await back(page).getAttribute('aria-label'), 'Back to Find');
+        await back(page).tap();
+        await find.getByRole('option', { name: /Draft 12/ }).waitFor();
+        assert.equal(await field.inputValue(), 'Draft 12');
+        await settled(page);
+        await page.goBack();
+        await find.waitFor({ state: 'hidden' });
+        await more('Back from Find');
       });
 
       await step(`${name}: Find opened again starts anew`, async () => {
