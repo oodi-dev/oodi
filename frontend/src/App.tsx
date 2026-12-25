@@ -68,6 +68,7 @@ import { MobileKeyBar } from './components/MobileKeyBar';
 import { usePhoneTrail } from './components/phone/PhoneBar';
 import { PhoneEpic } from './components/phone/PhoneEpic';
 import { PhoneMore } from './components/phone/PhoneMore';
+import { usePhoneVisit } from './components/phone/useOverview';
 import { PhoneOverview } from './components/phone/PhoneOverview';
 import { PhoneTask } from './components/phone/PhoneTask';
 import { PhoneWindowPlace, usePhonePane, usePhoneWindowBar } from './components/phone/PhoneWindow';
@@ -138,6 +139,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   }, [navigate, send, setNavigateFn, setControlSendFn]);
 
   usePhoneTrail(phone);
+  const visit = usePhoneVisit(phone);
   useLevels({ find: () => useStore.getState().setGoToOpen(true) });
   const { key: placeKey } = usePlaceEntry();
 
@@ -386,7 +388,9 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
             )}
           </WindowView>
         </Screen>
-        {phone && location.pathname === '/' && <PhoneOverview key={placeKey} send={send} />}
+        {phone && visit && location.pathname === '/' && (
+          <PhoneOverview key={placeKey} visit={visit} send={send} request={request} />
+        )}
         {phone && location.pathname === MORE_PATH && <PhoneMore key={placeKey} />}
         {phoneTask !== null && <PhoneTask key={placeKey} id={phoneTask} request={request} />}
         {phoneEpic !== null && <PhoneEpic key={placeKey} id={phoneEpic} request={request} />}

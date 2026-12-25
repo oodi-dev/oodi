@@ -180,6 +180,8 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
   // As the overview counts.
   const total = mine.filter((task) => !endedUnmerged(task)).length;
   const finished = mine.filter(phoneDelivered).length;
+  // One that was delivered and still needs the user, as for its cleanup, fills the bar once.
+  const undecided = needs.filter((task) => !phoneDelivered(task) && !endedUnmerged(task)).length;
   const counts = [
     total ? `${finished} of ${total} ${total === 1 ? 'task' : 'tasks'} finished` : 'No tasks',
     lists.running.length > 0 && `${lists.running.length} running`,
@@ -198,7 +200,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
         children: (
           <span className="flex flex-col gap-1.5 pt-1" data-phone-progress>
             {total > 0 && (
-              <EpicProgress total={total} finished={finished} running={lists.running.length} needs={needs.length} />
+              <EpicProgress total={total} finished={finished} running={lists.running.length} needs={undecided} />
             )}
             <Text variant="supporting">{counts.join(' · ')}</Text>
           </span>

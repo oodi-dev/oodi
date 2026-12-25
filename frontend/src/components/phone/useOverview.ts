@@ -4,6 +4,7 @@ import type { Look } from '../../lib/phoneOverview';
 import { useStore } from '../../state/store';
 
 const STORAGE = 'oodi-phone-look';
+const FIRST = 'oodi-phone-first';
 const AWAY = 60_000;
 const READING = 5_000;
 const ROW_DWELL = 1_000;
@@ -18,6 +19,8 @@ function readLook(): Visit {
     const saved = JSON.parse(localStorage.getItem(STORAGE) ?? 'null');
     if (saved && Number.isFinite(saved.at) && saved.at <= now && Array.isArray(saved.finished))
       return { at: saved.at, finished: new Set(saved.finished), seen: new Set() };
+    const first = Number(localStorage.getItem(FIRST));
+    if (first > 0 && first <= now) return { at: first, seen: new Set() };
   } catch {
     // Storage can be unavailable.
   }
@@ -58,6 +61,68 @@ export function useOverviewTime() {
   return now;
 }
 
+/** A long title can be taller than the whole scroll area, especially in landscape. */
+function watchNews(root: HTMLElement, look: Visit, read: () => void) {
+  const viewport = root.closest('[data-keep-scroll]')!;
+  const unseen = new Set(
+    [...root.querySelectorAll<HTMLElement>('[data-news]')].filter((row) => !look.seen.has(Number(row.dataset.news))),
+  );
+  if (!unseen.size) {
+    read();
+    return;
+  }
+
+  let observer: IntersectionObserver | undefined;
+  const dwelling = new Map<HTMLElement, number>();
+  // Measure only on resize. All normal rows share the half-row threshold.
+  const resize = new ResizeObserver(() => {
+    observer?.disconnect();
+    const available = viewport.clientHeight;
+    if (!available) {
+      for (const timeout of dwelling.values()) window.clearTimeout(timeout);
+      dwelling.clear();
+      return;
+    }
+    const thresholds = new Map([...unseen].map((row) => [row, Math.min(0.5, available / (2 * row.offsetHeight))]));
+    observer = new IntersectionObserver(
+      (entries, source) => {
+        if (source !== observer || document.hidden) return;
+        for (const entry of entries) {
+          const row = entry.target as HTMLElement;
+          if (!unseen.has(row)) continue;
+          if (!entry.isIntersecting || entry.intersectionRatio < thresholds.get(row)!) {
+            window.clearTimeout(dwelling.get(row));
+            dwelling.delete(row);
+          } else if (!dwelling.has(row)) {
+            const timeout = window.setTimeout(() => {
+              dwelling.delete(row);
+              look.seen.add(Number(row.dataset.news));
+              unseen.delete(row);
+              observer?.unobserve(row);
+              resize.unobserve(row);
+              if (!unseen.size) {
+                resize.disconnect();
+                read();
+              }
+            }, ROW_DWELL);
+            dwelling.set(row, timeout);
+          }
+        }
+      },
+      { threshold: [...new Set(thresholds.values())] },
+    );
+    for (const row of unseen) observer.observe(row);
+  });
+  resize.observe(viewport);
+  for (const row of unseen) resize.observe(row);
+  return () => {
+    resize.disconnect();
+    observer?.disconnect();
+    observer = undefined;
+    for (const timeout of dwelling.values()) window.clearTimeout(timeout);
+  };
+}
+
 /** Save only the deliveries shown, once the reader has reached them all. Never change this visit. */
 export function useRecordLook(root: RefObject<HTMLDivElement | null>, finished: number[], ready: boolean, look: Visit) {
   const connected = useStore((s) => s.controlConnectionState === 'connected');
@@ -67,6 +132,7 @@ export function useRecordLook(root: RefObject<HTMLDivElement | null>, finished: 
   const save = useEffectEvent(() => {
     try {
       localStorage.setItem(STORAGE, JSON.stringify({ at: Date.now() / 1000, finished }));
+      localStorage.removeItem(FIRST);
     } catch {
       // The current visit still works.
     }
@@ -74,52 +140,31 @@ export function useRecordLook(root: RefObject<HTMLDivElement | null>, finished: 
   useEffect(() => {
     if (!ready || covered || !connected || !root.current) return;
     let timer: number;
-    let observer: IntersectionObserver | undefined;
-    const dwelling = new Map<Element, number>();
+    let unwatch: (() => void) | undefined;
     const stop = () => {
       window.clearTimeout(timer);
-      observer?.disconnect();
-      observer = undefined;
-      for (const timeout of dwelling.values()) window.clearTimeout(timeout);
-      dwelling.clear();
+      unwatch?.();
     };
     const begin = () => {
       stop();
       if (document.hidden || !root.current) return;
-      const unseen = new Set(
-        [...root.current.querySelectorAll<HTMLElement>('[data-news]')].filter(
-          (row) => !look.seen.has(Number(row.dataset.news)),
-        ),
-      );
+      // Pin the first day's cutoff until a full look replaces it, even across reloads.
+      if (!look.finished) {
+        try {
+          if (!localStorage.getItem(STORAGE)) localStorage.setItem(FIRST, String(look.at));
+        } catch {
+          // Storage can be unavailable.
+        }
+      }
+      let elapsed = false;
       let read = false;
-      const record = () => {
-        if (!read || unseen.size || document.hidden) return;
-        save();
-      };
-      observer = new IntersectionObserver(
-        (entries, source) => {
-          if (source !== observer || document.hidden) return;
-          for (const entry of entries) {
-            const row = entry.target as HTMLElement;
-            window.clearTimeout(dwelling.get(row));
-            dwelling.delete(row);
-            if (entry.intersectionRatio < 0.5) continue;
-            const timeout = window.setTimeout(() => {
-              dwelling.delete(row);
-              look.seen.add(Number(row.dataset.news));
-              unseen.delete(row);
-              source.unobserve(row);
-              record();
-            }, ROW_DWELL);
-            dwelling.set(row, timeout);
-          }
-        },
-        { threshold: 0.5 },
-      );
-      for (const row of unseen) observer.observe(row);
-      timer = window.setTimeout(() => {
+      unwatch = watchNews(root.current, look, () => {
         read = true;
-        record();
+        if (elapsed && !document.hidden) save();
+      });
+      timer = window.setTimeout(() => {
+        elapsed = true;
+        if (read && !document.hidden) save();
       }, READING);
     };
     begin();

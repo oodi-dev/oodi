@@ -53,6 +53,7 @@
   "pane-layout-browser-test.ts": 44,
   "pane-surfaces-browser-test.ts": 53,
   "phone-frame-browser-test.ts": 46,
+  "phone-overview-browser-test.ts": 30,
   "phone-pages-browser-test.ts": 50,
   "phone-terminal-browser-test.ts": 42,
   "phone-views-browser-test.ts": 134,

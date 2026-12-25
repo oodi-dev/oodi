@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- The phone overview shows what needs you, what is running, and which tasks
+  were merged or accepted since your last look on this device. Each epic has
+  a progress bar. When nothing is running, you can start drafts here
+  ([#675](https://github.com/oodi-dev/oodi/pull/675)).
 - Phones have new pages for epics and tasks. A question, permission, or failure comes
   first, with its choices and **Answer in words**, and **Next** goes on with the next thing
   that needs you. Merge, Accept, and Start are at the bottom, and merging and
