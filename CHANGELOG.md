@@ -100,6 +100,14 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- The first tap or click on Tasks, Usage and the other pages is no longer lost when
+  the key hints at the bottom need more or fewer lines. The bar now keeps its height
+  until you let go
+  ([T476](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A476-first-tap-and-late-refusals)).
+- If you close **Add review**, **New doc**, **Save as profile**, or a section of Settings
+  while its request is running, a toast says if it failed or the connection was
+  lost. A late answer no longer shows in, or closes, the form for another task
+  ([T476](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A476-first-tap-and-late-refusals)).
 - **View pane** in a notification closes what covers the pane, such as Settings,
   as **View task** does
   ([T464](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A464-phone-frame)).

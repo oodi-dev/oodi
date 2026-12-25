@@ -323,16 +323,48 @@ try {
       await labels.nth(1).waitFor();
       assert.equal(await lines.count(), 3, 'two models and their total');
       const model = page.getByRole('button', { name: 'gpt-5' }).last();
-      // Without a focused control, the keys bar may take another line, which moves the end of the page.
-      await page.locator('[data-agent-usage]').focus();
-      await settled(page);
-      await model.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      // At the end of the page, which moves if the keys bar changes its height as the focus leaves Output.
+      await page.locator('[data-agent-usage]').evaluate((el) => {
+        const scroller = el.closest('[data-tab-panel]')!.parentElement!;
+        scroller.scrollTop = scroller.scrollHeight;
+      });
       await settled(page);
       await press(model);
       await page.getByRole('button', { name: 'All models' }).waitFor();
       assert.equal(await lines.count(), 1);
       assert.equal(await labels.count(), 1);
     }));
+
+    if (device.name === 'phone')
+      await step(`${scheme} tablet: a tap on the row above the keys bar, from the filter`, () => onTablet(async () => {
+        await show(page, '/tasks');
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const [task] = useStore.getState().tasks;
+          useStore.setState({
+            tasks: Array.from({ length: 40 }, (_, i) => ({ ...task, id: i + 1, title: `Task ${i + 1}` })),
+          });
+        });
+        await page.locator('[data-task-row]').nth(39).waitFor();
+        await page.locator('[data-page-filter] input').tap();
+        const bar = page.locator('[data-page-hints]');
+        await poll(async () => !(await bar.innerText()).includes('new task'), { message: 'the filter has keys of its own' });
+        await settled(page);
+        const before = (await bar.boundingBox())!;
+        // The last row whose middle shows. The bar's next line would cover it.
+        const row = await page.locator('[data-task-row]').evaluateAll((rows, bottom) => {
+          const middles = rows.map((el) => {
+            const { x, y, width, height } = el.getBoundingClientRect();
+            return { id: el.getAttribute('data-task-row')!, x: x + width / 2, y: y + height / 2 };
+          });
+          return middles.filter(({ y }) => y < bottom - 12).at(-1)!;
+        }, before.y);
+        await page.touchscreen.tap(row.x, row.y);
+        await page.waitForURL(`${url}/tasks/${row.id}`);
+        await poll(async () => (await bar.boundingBox())!.height > before.height, { message: 'the bar never grew after it' });
+        // Back on a phone, the task would stay the place.
+        await show(page, '/usage');
+      }));
 
     await step(`${scheme} ${device.name}: a task's list and links`, () => onTablet(async () => {
       await show(page, '/tasks');

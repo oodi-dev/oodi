@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ExternalLink, Trash2 } from 'lucide-react';
 import type { ConnectStatus, PasskeySummary } from '../generated/protocol';
 import { useStore } from '../state/store';
+import { useLateAnswer } from '../hooks/useLateAnswer';
 import { needsPasskey } from './AuthGate';
 import type { SettingsExit } from './ConfigPage';
 import { QrCode } from '../ui/QrCode';
@@ -167,6 +168,7 @@ export function ConnectSettings({ status, exit }: { status: ConnectStatus; exit:
   const [removing, setRemoving] = useState<PasskeySummary | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const enrolled = useRef(status.passkeys.length);
+  const sending = useLateAnswer(true);
 
   // A used link has done its job.
   useEffect(() => {
@@ -174,7 +176,8 @@ export function ConnectSettings({ status, exit }: { status: ConnectStatus; exit:
     enrolled.current = status.passkeys.length;
   }, [status.passkeys.length]);
 
-  const act = async (name: string, path: string, method: string): Promise<Response | null> => {
+  const act = async (name: string, path: string, method: string, what: string): Promise<Response | null> => {
+    const late = sending(what);
     setBusy(name);
     setError(null);
     try {
@@ -182,6 +185,7 @@ export function ConnectSettings({ status, exit }: { status: ConnectStatus; exit:
       if (needsPasskey(response)) return null;
       if (!response.ok) {
         const message = (await response.text()) || response.statusText;
+        if (late(message)) return null;
         // Over the relay, changes take a sign-in under 5 minutes old.
         if (response.status === 403 && message.includes('reauth')) setReauth(true);
         else setError(message);
@@ -190,7 +194,8 @@ export function ConnectSettings({ status, exit }: { status: ConnectStatus; exit:
       setReauth(false);
       return response;
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'The request failed.');
+      const message = failure instanceof Error ? failure.message : 'The request failed.';
+      if (!late(message)) setError(message);
       return null;
     } finally {
       setBusy(null);
@@ -198,19 +203,19 @@ export function ConnectSettings({ status, exit }: { status: ConnectStatus; exit:
   };
 
   const enroll = async () => {
-    const response = await act('enroll', '/api/connect/enrollments', 'POST');
+    const response = await act('enroll', '/api/connect/enrollments', 'POST', 'add a passkey');
     if (!response) return;
     const { url, expires_in }: { url: string; expires_in: number } = await response.json();
     setLink({ url, expires: Math.floor(Date.now() / 1000) + expires_in });
   };
 
   const remove = async (passkey: PasskeySummary) => {
-    await act('remove', `/api/connect/passkeys/${encodeURIComponent(passkey.id)}`, 'DELETE');
+    await act('remove', `/api/connect/passkeys/${encodeURIComponent(passkey.id)}`, 'DELETE', 'remove the passkey');
     setRemoving(null);
   };
 
   const signOut = async () => {
-    await act('sign-out', '/api/connect/sign-out-everywhere', 'POST');
+    await act('sign-out', '/api/connect/sign-out-everywhere', 'POST', 'sign out everywhere');
     setSigningOut(false);
   };
 
@@ -360,7 +365,12 @@ export function ConnectSetup() {
       current = false;
     };
   }, []);
+  const sending = useLateAnswer(true);
   const connect = async () => {
+    const late = sending('set up oodi connect');
+    const fail = (message: string) => {
+      if (!late(message)) setError(message);
+    };
     setBusy(true);
     setError(null);
     try {
@@ -371,9 +381,9 @@ export function ConnectSetup() {
         cache: 'no-store',
       });
       // On success, the pushed status replaces this form.
-      if (!response.ok) setError((await response.text()) || response.statusText);
+      if (!response.ok) fail((await response.text()) || response.statusText);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'The request failed.');
+      fail(failure instanceof Error ? failure.message : 'The request failed.');
     } finally {
       setBusy(false);
     }

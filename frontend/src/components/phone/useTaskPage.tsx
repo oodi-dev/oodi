@@ -272,7 +272,12 @@ export function useTaskPage(task: Task, request: ControlRequest) {
       <AddReviewDialog
         task={form === 'review' && step.addReview ? task : null}
         onClose={() => setForm(null)}
-        add={(stage) => request({ type: 'task_action', id: task.id, action: { type: 'add_stages', stages: [stage] } })}
+        add={(stage) =>
+          request(
+            { type: 'task_action', id: task.id, action: { type: 'add_stages', stages: [stage] } },
+            { inlineError: true },
+          )
+        }
       />
     </>
   );

@@ -27,7 +27,7 @@ import type {
   TaskAction,
   Workspace,
 } from '../../generated/protocol';
-import type { ClientMessage } from '../../protocol/messages';
+import type { ClientMessage, ControlRequest } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import { FIT } from '../../lib/location';
 import { formatSince } from '../../lib/agentGroups';
@@ -156,7 +156,7 @@ function replacementControl(from: Element) {
 
 interface Props {
   send: (msg: ClientMessage) => void;
-  request: (msg: ClientMessage) => Promise<string | null>;
+  request: ControlRequest;
   /** Shows the pane in its window. */
   onGoToPane: (paneId: string) => void;
   /** The task the URL selects. */
@@ -1596,7 +1596,10 @@ export function TasksView({
         add={(stage) =>
           addingTo === null
             ? Promise.resolve(null)
-            : request({ type: 'task_action', id: addingTo, action: { type: 'add_stages', stages: [stage] } })
+            : request(
+                { type: 'task_action', id: addingTo, action: { type: 'add_stages', stages: [stage] } },
+                { inlineError: true },
+              )
         }
       />
       {showList && (

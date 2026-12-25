@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReviewStage, TaskView as Task } from '../../generated/protocol';
+import { useLateAnswer } from '../../hooks/useLateAnswer';
 import { taskRef, defaultAgent, reportText } from '../../lib/tasks';
 import { Banner } from '../../ui/Banner';
 import { Button } from '../../ui/Button';
@@ -32,10 +33,12 @@ function defaultStage(task: Task | null): ReviewStage {
 export function AddReviewDialog({ task, onClose, add }: Props) {
   const isOpen = task !== null;
   const [stage, setStage] = useState<ReviewStage>(() => defaultStage(task));
-  const [submitting, setSubmitting] = useState(false);
+  /** The task whose review is being added, also once this was closed. */
+  const [submitting, setSubmitting] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fieldsRef = useRef<HTMLDivElement>(null);
   const taskId = task?.id;
+  const sending = useLateAnswer(taskId);
   useEffect(() => {
     if (!task) return;
     setStage(defaultStage(task));
@@ -49,10 +52,12 @@ export function AddReviewDialog({ task, onClose, add }: Props) {
   const models = useAgentModels(isOpen, [(stage.reviewer ?? implementer).cli]);
 
   const submit = async () => {
-    if (submitting) return;
-    setSubmitting(true);
+    if (!task || submitting === task.id) return;
+    const late = sending(`add a review to ${taskRef(task.id)}`);
+    setSubmitting(task.id);
     const failure = await add(stage);
-    setSubmitting(false);
+    setSubmitting((id) => (id === task.id ? null : id));
+    if (late(failure)) return;
     if (failure) setError(failure);
     else onClose();
   };
@@ -72,7 +77,7 @@ export function AddReviewDialog({ task, onClose, add }: Props) {
           <Button className="ml-auto" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" loading={submitting} onClick={() => void submit()}>
+          <Button variant="primary" loading={submitting === taskId} onClick={() => void submit()}>
             Add stage
           </Button>
         </>
