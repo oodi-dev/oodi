@@ -29,6 +29,7 @@ import { Menu, MenuGroup, MenuItem } from '../../ui/Menu';
 import { Place } from '../../ui/Screen';
 import { StateDot } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
+import { PhoneChatSettings } from '../ChatSurface';
 import { PaneItems } from '../PaneItems';
 import { useFocused, usePhoneBar } from './PhoneBar';
 
@@ -41,28 +42,64 @@ interface Props {
 export function PhoneWindowPlace({ session, window, send }: Props) {
   const state = useLadderState();
   const keyboard = useKeyboardOpen();
-  const paneId = shownPane(window)?.id;
+  const pane = shownPane(window);
+  const paneId = pane?.id;
+  const surface = useStore((s) => paneSurface(s, paneId));
+  const chat = surface === 'chat' ? pane?.chat : null;
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const previous = tabTrail().previous();
+  const chatPane = pane?.chat ? pane : window.panes.find((item) => item.chat);
+  const backToChat = previous?.path === pathname && (previous.pane ?? paneId) === chatPane?.id;
   const latex = useStore((s) => (paneId ? (s.latexCounts.get(paneId) ?? 0) : 0));
   const latexOpen = useStore((s) => !!paneId && s.latexPanes.has(paneId));
   return (
-    <Place {...windowPlace(session, window, state)}>
+    <Place {...windowPlace(session, window, state, !!chat)}>
       <div className="flex items-center justify-between gap-2">
-        <Windows session={session} window={window} send={send} />
-        {keyboard ? (
+        <Windows session={session} window={window} send={send} agent={chat?.agent} />
+        {chat && pane ? (
+          <div className="flex shrink-0 items-center gap-1 -me-3">
+            <Button
+              className="min-h-11 min-w-11"
+              onClick={() => {
+                if (pane.editor.shown) hideSurface('native', pane.id, send);
+                navigate(terminalPath(pathname));
+              }}
+            >
+              Terminal
+            </Button>
+            {keyboard ? <DoneButton /> : <PhoneChatSettings key={pane.id} paneId={pane.id} />}
+          </div>
+        ) : keyboard ? (
           <DoneButton className="-me-3" />
         ) : (
-          (latex > 0 || latexOpen) && (
-            <Button
-              variant="ghost"
-              className="-me-3 min-h-11 min-w-11"
-              icon={<Sigma />}
-              aria-label="Formulas in the output"
-              aria-pressed={latexOpen}
-              onClick={() => useStore.getState().toggleLatex(paneId!)}
-            >
-              {String(latex)}
-            </Button>
-          )
+          <div className="flex shrink-0 items-center gap-1 empty:hidden">
+            {!surface && chatPane && !backToChat && (
+              <Button
+                className="min-h-11 min-w-11"
+                onClick={() => {
+                  if (chatPane.id !== paneId)
+                    send({ type: 'select_pane', session_id: session.id, pane_id: chatPane.id });
+                  if (showsTerminal(search)) navigate(pathname, { replace: true });
+                  else if (chatPane.id === paneId) useStore.getState().toggleChat(paneId, true);
+                }}
+              >
+                Chat
+              </Button>
+            )}
+            {(latex > 0 || latexOpen) && (
+              <Button
+                variant="ghost"
+                className="-me-3 min-h-11 min-w-11"
+                icon={<Sigma />}
+                aria-label="Formulas in the output"
+                aria-pressed={latexOpen}
+                onClick={() => useStore.getState().toggleLatex(paneId!)}
+              >
+                {String(latex)}
+              </Button>
+            )}
+          </div>
         )}
       </div>
     </Place>
@@ -70,10 +107,11 @@ export function PhoneWindowPlace({ session, window, send }: Props) {
 }
 
 /** The window's name, which opens the others. One takes this one's place, so Back still leaves. */
-function Windows({ session, window, send }: Props) {
+function Windows({ session, window, send, agent }: Props & { agent?: string }) {
   const state = useLadderState();
   const navigate = useNavigate();
   const parts = paneParts(session, window);
+  const label = agent ? `Chat with ${agent}${window.panes.length > 1 ? ' · ' + parts[2] : ''}` : parts.join(' › ');
   const ladder = ladderOf(state);
   const replace = (path: string) => navigate(path, { replace: true });
   const here = <Text variant="supporting">Here</Text>;
@@ -99,13 +137,18 @@ function Windows({ session, window, send }: Props) {
         <Button
           variant="ghost"
           className="-ms-3 min-h-11 max-w-full shrink justify-start"
-          aria-label={`${parts.join(', ')}. Go to another window`}
+          aria-label={`${agent ? label : parts.join(', ')}. Go to another window`}
           data-phone-windows
         >
           {/* Laid out by itself, as a button's own label is cut off. */}
           <span className="flex items-center gap-1.5">
-            <Text variant="compact" color="secondary" mono className="text-start wrap-anywhere whitespace-normal">
-              {parts.join(' › ')}
+            <Text
+              variant={agent ? 'supporting' : 'compact'}
+              color="secondary"
+              mono={!agent}
+              className="text-start wrap-anywhere whitespace-normal"
+            >
+              {label}
             </Text>
             <ChevronDown aria-hidden />
           </span>
@@ -188,7 +231,6 @@ export function usePhonePane(session: SessionSnapshot | null | undefined, send: 
 /** A window's bar: Type, or the way out of what covers its terminal. */
 export function usePhoneWindowBar(window: WindowSnapshot | undefined, send: (message: ClientMessage) => void) {
   const { pathname, search } = useLocation();
-  const navigate = useNavigate();
   const pane = window && shownPane(window);
   const paneId = pane?.id;
   const surface = useStore((s) => paneSurface(s, paneId));
@@ -199,13 +241,7 @@ export function usePhoneWindowBar(window: WindowSnapshot | undefined, send: (mes
     if (paneId && chat) useStore.getState().toggleChat(paneId, !terminal);
   }, [paneId, chat, terminal, pathname]);
   let action: ReactNode = null;
-  if (paneId && surface === 'chat')
-    action = (
-      <Button size="lg" className="min-h-11" onClick={() => navigate(terminalPath(pathname))}>
-        Terminal
-      </Button>
-    );
-  else if (paneId && surface)
+  if (paneId && surface && surface !== 'chat')
     action = (
       <Button
         size="lg"
@@ -219,7 +255,8 @@ export function usePhoneWindowBar(window: WindowSnapshot | undefined, send: (mes
       </Button>
     );
   else if (paneId) action = <TypeButton terminalId={paneId} />;
-  return usePhoneBar(action);
+  const bar = usePhoneBar(action);
+  return surface === 'chat' ? null : bar;
 }
 
 /** Closes the keyboard, as an iPhone's has no key for it. */

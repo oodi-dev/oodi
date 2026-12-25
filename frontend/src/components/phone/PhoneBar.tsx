@@ -8,6 +8,8 @@ import { pressKey, takesKeys } from '../../lib/touchKeys';
 import { tabTrail } from '../../lib/trail';
 import { useStore } from '../../state/store';
 import { useKeyboardOpen } from '../../ui/keyboard';
+import { ChevronLeft } from 'lucide-react';
+import { IconButton } from '../../ui/Button';
 import { BackButton, KeyRow, ScreenBar } from '../../ui/Screen';
 
 /** Notes where this tab goes, and puts the levels above a page it opened with under it. */
@@ -30,18 +32,25 @@ export function usePhoneTrail(phone: boolean) {
 }
 
 /** Goes where a swipe and Android's Back go. A tab that knows of no place before goes up a level. */
-function PhoneBack() {
+export function PhoneBack({ compact }: { compact?: boolean }) {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const state = useLadderState();
   const path = pathname + search;
   const up = placeAbove(path, state) ?? '/';
   const previous = tabTrail().previous();
-  return (
-    <BackButton
-      to={placeName(previous?.path ?? up, path, state, previous?.pane)}
-      onClick={() => (tabTrail().previous() === null ? navigate(up, { replace: true }) : navigate(-1))}
+  const to = placeName(previous?.path ?? up, path, state, previous?.pane);
+  const back = () => (tabTrail().previous() === null ? navigate(up, { replace: true }) : navigate(-1));
+  return compact ? (
+    <IconButton
+      className="min-h-11 min-w-11"
+      label={`Back to ${to}`}
+      tooltip={false}
+      icon={<ChevronLeft />}
+      onClick={back}
     />
+  ) : (
+    <BackButton to={to} onClick={back} />
   );
 }
 

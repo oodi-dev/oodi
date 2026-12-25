@@ -2388,7 +2388,7 @@ try {
   await fine.close();
 }
 
-// On a phone, the composer sits above the frame's bar.
+// On a phone, the composer shares the bar with Back.
 const phone = await launchBrowser(engineOr(webkit));
 try {
   const context = await phone.newContext({ ...devices['iPhone 15'], colorScheme: schemeOr('dark') });
@@ -2401,7 +2401,7 @@ try {
   assert(response.ok(), await response.text());
   const { pane_id } = (await response.json()) as { pane_id: string };
   await surface(page, pane_id).waitFor({ state: 'visible', timeout: 20_000 });
-  const input = composer(page, pane_id);
+  const input = surface(page, pane_id).getByRole('combobox');
   await checkComposerDock(input);
   await input.tap();
   await page.keyboard.type('hi from a phone');
@@ -2409,8 +2409,11 @@ try {
   await shows(page, pane_id, 'You said: hi from a phone');
   await checkChatEviction(page, pane_id);
   const inputBox = await input.boundingBox();
-  const bar = await page.locator('[data-screen-bar]:visible').boundingBox();
-  assert(inputBox && bar && inputBox.y + inputBox.height <= bar.y + 1, JSON.stringify({ inputBox, bar }));
+  const back = await page.getByRole('button', { name: /^Back to / }).boundingBox();
+  assert(
+    inputBox && back && back.x + back.width <= inputBox.x && Math.abs(back.y - inputBox.y) < 4,
+    JSON.stringify({ inputBox, back }),
+  );
   const phoneChat = surface(page, pane_id);
   await input.fill('four choices');
   await page.keyboard.press('Enter');
@@ -2444,9 +2447,11 @@ try {
   await waitState(page, pane_id, 'done');
   await input.fill('slow job');
   await page.keyboard.press('Enter');
-  const stop = phoneChat.getByRole('button', { name: 'Stop', exact: true });
-  await stop.waitFor();
-  await checkChatLayout(phoneChat, ['Stop']);
+  await waitState(page, pane_id, 'working');
+  await checkChatLayout(phoneChat, []);
+  await page.getByRole('button', { name: 'Chat settings' }).tap();
+  const stop = page.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'Stop', exact: true });
+  await checkTapTargets(stop);
   await stop.tap();
   await waitState(page, pane_id, 'done');
   await input.fill('a long path please');
@@ -2484,17 +2489,18 @@ try {
   await remove.waitFor({ state: 'detached' });
   await phoneChat.getByRole('button', { name: 'Remove before.png', exact: true }).tap();
   await phoneChat.locator('[data-chat-images]').waitFor({ state: 'detached' });
-  // Resolving the focused field on a phone shouldn't bring up the keyboard in Message.
+  // A write-in uses the same focused field on a phone.
   await input.tap();
   await page.keyboard.type('a question');
   await page.keyboard.press('Enter');
-  const other = surface(page, pane_id).getByRole('textbox', { name: 'Other answer' });
-  await other.tap();
+  const other = phoneChat.getByRole('combobox', { name: 'Answer' });
+  await other.waitFor();
+  assert(await other.evaluate((el) => document.activeElement === el));
   await page.keyboard.type('Amber');
   await page.keyboard.press('Enter');
   await other.waitFor({ state: 'detached' });
   await shows(page, pane_id, 'You picked Amber.');
-  assert(await input.evaluate((el) => el !== document.activeElement), 'answer focused Message on a phone');
+  assert(await input.evaluate((el) => document.activeElement === el), 'Message kept the focus after answering');
   await input.fill('crash now');
   await page.keyboard.press('Enter');
   const resume = phoneChat.getByRole('button', { name: 'Resume', exact: true });
@@ -2511,7 +2517,7 @@ try {
   await tryAgain.tap();
   await tryAgain.waitFor({ state: 'detached' });
   const frame = page.locator('[data-screen-bar]:visible');
-  await frame.getByRole('button', { name: 'Terminal', exact: true }).tap();
+  await page.locator('[data-place]:visible').getByRole('button', { name: 'Terminal', exact: true }).tap();
   await until(
     'the terminal without the chat',
     async () => (await surface(page, pane_id).getAttribute('aria-hidden')) === 'true',

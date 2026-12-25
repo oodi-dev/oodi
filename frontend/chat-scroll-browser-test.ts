@@ -399,7 +399,12 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
       assert.deepEqual(await focus(), dock);
       assert.deepEqual(await place(), before);
       await page.keyboard.press('Tab');
-      assert(await hasFocus(input), 'Tab goes back to Message');
+      // WebKit skips buttons with the default keyboard settings.
+      if (type === chromium) {
+        assert(await hasFocus(page.getByRole('button', { name: /^Back to / })), 'Tab reaches Back first');
+        await page.keyboard.press('Tab');
+      }
+      assert(await hasFocus(input), 'Tab goes on to Message');
       assert.equal(await chat.getByRole('group').and(chat.locator('[tabindex="-1"]')).count(), 0);
       // Focus that goes somewhere stays there.
       await chat.getByRole('log').evaluate((el) => el.focus({ preventScroll: true }));

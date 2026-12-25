@@ -11,10 +11,12 @@ import {
   type RefObject,
 } from 'react';
 import { DIALOG_HEIGHTS, DIALOG_MAX_HEIGHT, DIALOG_WIDTHS, type DialogSize } from '../lib/dialogSize';
+import { PHONE_QUERY } from '../lib/touch';
 import { Button, IconButton } from './Button';
 import { cn } from './cn';
 import { addLayer, hasEscape, hasForeignPopup, isForeignEscape, rememberFocus, takeEscape } from './layers';
 import { Text } from './Text';
+import { useMediaQuery } from './useMediaQuery';
 
 export interface DialogProps extends Omit<ComponentProps<'dialog'>, 'title' | 'open' | 'onClose' | 'ref' | 'style'> {
   open: boolean;
@@ -81,6 +83,7 @@ export function Dialog({
   onClick,
   ...props
 }: DialogProps) {
+  const phone = useMediaQuery(PHONE_QUERY);
   const own = useRef<HTMLDialogElement>(null);
   const dialog = ref ?? own;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -197,6 +200,7 @@ export function Dialog({
             {actions}
             {(closedBy === 'any' || (closedBy === 'closerequest' && props.role !== 'alertdialog')) && (
               <IconButton
+                className={phone ? 'min-w-11' : undefined}
                 size="sm"
                 icon={<X />}
                 label="Close"
