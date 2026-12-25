@@ -42,6 +42,11 @@ Allow labels to wrap or truncate with an accessible full name. Check that
 larger text leaves the actions reachable. Controls have 4px corners and
 panels 6px. Terminal panes stay square.
 
+`useFontLoader` checks both terminal font weights. Navigation can cancel a
+download, which rejects `document.fonts.load` in WebKit. Leave fallback to
+the browser on rejection. Show the missing-font warning only when both
+lookups return no faces and the font is absent locally.
+
 Text needs 4.5:1 and essential icons and control edges 3:1 on every fill they are
 drawn on, also hovered and pressed. `colorTokens` moves each palette color
 toward black or white until it passes, or as far as helps, so a color that
