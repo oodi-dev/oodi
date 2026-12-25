@@ -42,6 +42,8 @@ export default function Calls() {
         />
       </Message>
       <Text>{path}</Text>
+      <Text as="p">Phones have no editor to open a file in, so its name is text.</Text>
+      <ToolCalls calls={[edit]} />
       <States states={['rest', 'hover', 'focus', 'pressed']}>
         {() => <ToolCalls calls={[edit]} openPath={openPath} />}
       </States>

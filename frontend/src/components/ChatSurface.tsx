@@ -437,7 +437,8 @@ export function ChatSurface({
           loaded={loaded}
           canSend={canSend && !(phoneWindow && current && connection.isAnswering(current))}
           math={math}
-          openPath={openPath}
+          // The editor is on a computer.
+          openPath={phone ? undefined : openPath}
           composer={
             <div data-chat-composer-row>
               <ChatComposer
@@ -817,7 +818,7 @@ function Transcript({
   loaded: boolean;
   canSend: boolean;
   math: boolean;
-  openPath: (path: string, line: number | null) => void;
+  openPath?: (path: string, line: number | null) => void;
   composer: ReactNode;
 }) {
   const reveal = useCallback((key: string) => panel.current?.(key, 'marker'), [panel]);

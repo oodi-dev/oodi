@@ -112,7 +112,11 @@ export function Field({
           </span>
         )}
         {optional && !hideLabel && <span className="type-supporting text-secondary">Optional</span>}
-        {tip != null && <InfoTip label={`About ${label}`}>{tip}</InfoTip>}
+        {tip != null && (
+          <InfoTip atField label={`About ${label}`}>
+            {tip}
+          </InfoTip>
+        )}
       </div>
       {children}
       <div id={messageId} className="contents">
@@ -236,7 +240,7 @@ export function TextInput(props: TextInputProps) {
             icon={<X />}
             label={`Clear ${field.label}`}
             tooltip="Clear"
-            className="-my-1 -me-1.5"
+            className="-my-1 -me-1.5 phone:-me-2.5 phone:min-w-11"
             onClick={() => {
               onChange('');
               element.current?.focus();

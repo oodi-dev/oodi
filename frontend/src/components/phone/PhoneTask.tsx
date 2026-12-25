@@ -48,7 +48,7 @@ import { attentionDescription, attentionTitle, isFinished } from '../tasks/taskA
 import { useNow } from '../tasks/TasksView';
 import { AgentAsk } from './AgentAsk';
 import { usePhoneBar } from './PhoneBar';
-import { PhonePage, PhoneSection } from './PhonePage';
+import { Fact, PhonePage, PhoneSection } from './PhonePage';
 import { stepReport, taskFixes, taskSince } from './taskPage';
 import { MoreActions } from './usePageActions';
 import { useLastLine } from './useLastLine';
@@ -398,18 +398,6 @@ function Details({ task, view, described }: { task: Task; view: ReturnType<typeo
   const base = workspace?.base ?? task.requested_base;
   const repo = workspace?.repo_root ?? task.repo;
   const next = <ChevronRight aria-hidden className="size-4" />;
-  const fact = (name: string, value: string | null | undefined, more = '') =>
-    value && (
-      <ListRow
-        align="start"
-        title={<span className="wrap-anywhere">{name}</span>}
-        description={
-          <Text variant="inherit" mono className="wrap-anywhere">
-            {value + more}
-          </Text>
-        }
-      />
-    );
   return (
     <PhoneSection title="Details">
       {step.changes && (
@@ -460,10 +448,23 @@ function Details({ task, view, described }: { task: Task; view: ReturnType<typeo
           </Collapsible>
         </li>
       )}
-      {fact('Window', window && `${window.session.name} › ${window.win.name}`)}
-      {fact('Branch', workspace?.branch, base ? ` from ${base}` : '')}
-      {!workspace?.branch && fact('Base branch', base)}
-      {fact('Repository', repo)}
+      {window && <Fact name="Window" mono>{`${window.session.name} › ${window.win.name}`}</Fact>}
+      {workspace?.branch ? (
+        <Fact name="Branch" mono>
+          {workspace.branch + (base ? ` from ${base}` : '')}
+        </Fact>
+      ) : (
+        base && (
+          <Fact name="Base branch" mono>
+            {base}
+          </Fact>
+        )
+      )}
+      {repo && (
+        <Fact name="Repository" mono>
+          {repo}
+        </Fact>
+      )}
     </PhoneSection>
   );
 }

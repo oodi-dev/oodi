@@ -15,7 +15,6 @@ import { useNavigate } from 'react-router-dom';
 import { FilterMiss } from './FilterMiss';
 import { ArrowLeft, ChevronDown, ChevronUp, CircleAlert, ListTodo, Plus, Search, X } from 'lucide-react';
 import clsx from 'clsx';
-import { PHONE_QUERY } from '../../lib/touch';
 import { useOnePane } from '../../hooks/useOnePane';
 import { getAnimations } from '../../state/configDefaults';
 import type {
@@ -140,7 +139,6 @@ import { Selector } from '../../ui/Selector';
 import { StateDot } from '../../ui/StateDot';
 import { Step as StepperStep, Stepper, type StepProps } from '../../ui/Stepper';
 import { Text } from '../../ui/Text';
-import { useMediaQuery } from '../../ui/useMediaQuery';
 import { epicPath, taskPath, workspacePath } from '../../lib/views';
 import { EpicTokens } from './EpicPage';
 import { formatTokens } from '../../lib/epics';
@@ -492,10 +490,8 @@ export function TasksView({
   const chatHidden = useStore((s) => s.chatHidden);
   // The detail's timeline row's scale.
   const [rowTimeMode, setRowTimeMode] = useTimeMode('task', 'wall');
-  // Narrow screens and phones show the list or one task, full width.
+  // Narrow screens show the list or one task, full width.
   const narrow = useOnePane();
-  // A phone's frame has the title and Back.
-  const phone = useMediaQuery(PHONE_QUERY);
   const toolbarInPage = useStore((s) => s.locationFit >= FIT.toolbar);
   // The timeline shows a task only once one is chosen; the list on wide screens, the first shown.
   const fallback = narrow || timeline ? undefined : visible[0];
@@ -507,7 +503,7 @@ export function TasksView({
   // The section with focus, and whether the filter has it.
   const [section, setSection] = useState<string | null>(null);
   const [inFilter, setInFilter] = useState(false);
-  // On phones keep an empty query editable until blur.
+  // On narrow screens keep an empty query editable until blur.
   const keepToolbar = !narrow || filtering || (section === 'list' && inFilter);
   const showList = !timeline && (hasItems || keepToolbar) && (!narrow || !selected);
   // The timeline keeps its toolbar with no tasks: narrow screens switch the layout back there.
@@ -1498,7 +1494,7 @@ export function TasksView({
   );
   const toolbar = (
     <div className="flex shrink-0 flex-col gap-2">
-      {(narrow || toolbarInPage) && !phone && (
+      {(narrow || toolbarInPage) && (
         <TasksLayoutSwitch
           layout={layout}
           onChange={(next) => {
@@ -1611,7 +1607,6 @@ export function TasksView({
           )}
           tabIndex={-1}
           data-task-list
-          data-keep-scroll="list"
           onMouseDown={(e) => {
             // Blurring an emptied filter would remove the pressed control before its click.
             if (

@@ -2,9 +2,7 @@ import { useEffect, useState, type SVGProps } from 'react';
 import type { TailscaleStatus } from '../generated/protocol';
 import { useStore } from '../state/store';
 import { IconButton } from '../ui/Button';
-import { cn } from '../ui/cn';
 import { CopyButton } from '../ui/CopyButton';
-import { RowTrigger } from '../ui/ListRow';
 import { Popover } from '../ui/Popover';
 import { QrCode } from '../ui/QrCode';
 import { StateDot } from '../ui/StateDot';
@@ -108,39 +106,33 @@ function Details({ status }: { status: TailscaleStatus }) {
   );
 }
 
-/** The tailnet address of a server started with `--tailscale`, in the side nav's footer. A `row` says so in words. */
-export function TailscaleButton({ tooltips = true, row = false }: { tooltips?: boolean; row?: boolean }) {
+/** The tailnet address of a server started with `--tailscale`, in the side nav's footer. */
+export function TailscaleButton({ tooltips = true }: { tooltips?: boolean }) {
   const status = useStore((state) => state.tailscale);
   if (!status) return null;
   const label =
     status.state === 'serving' ? 'Tailnet' : status.state === 'error' ? 'Tailnet: not serving' : 'Tailnet: starting';
-  const glyph = <TailscaleGlyph opacity={status.state === 'serving' ? 1 : 0.5} />;
   return (
-    <span className={cn('relative', row ? 'flex' : 'inline-flex')}>
+    <span className="relative inline-flex">
       <Popover
         label="Tailnet"
         side="top"
         align="start"
         className="w-90"
         trigger={
-          row ? (
-            <RowTrigger icon={glyph}>{label}</RowTrigger>
-          ) : (
-            <IconButton label={label} tooltip={tooltips ? label : false} size="sm" icon={glyph} />
-          )
+          <IconButton
+            label={label}
+            tooltip={tooltips ? label : false}
+            size="sm"
+            icon={<TailscaleGlyph opacity={status.state === 'serving' ? 1 : 0.5} />}
+          />
         }
       >
         <Details status={status} />
       </Popover>
       {/* On the corner, as the About button's update dot, so it doesn't widen the row. The button's name says it. */}
       {status.state === 'error' && (
-        <span
-          data-tailscale-dot
-          className={cn(
-            'pointer-events-none absolute flex',
-            row ? 'end-2 top-1/2 -translate-y-1/2' : 'end-0.5 top-0.5',
-          )}
-        >
+        <span data-tailscale-dot className="pointer-events-none absolute end-0.5 top-0.5 flex">
           <StateDot shape="attention" />
         </span>
       )}

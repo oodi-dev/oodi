@@ -263,7 +263,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
           compact
           title="No tasks yet"
           description={
-            closed ? 'Reopen the epic to add tasks to it.' : 'The planner creates them, or you do on a computer.'
+            closed ? 'Reopen the epic to add tasks to it.' : 'The planner creates them, or you do under More.'
           }
         />
       )}

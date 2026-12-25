@@ -7,9 +7,6 @@ class Entries<T> {
   get(key: string) {
     return this.entries.get(key);
   }
-  delete(key: string) {
-    this.entries.delete(key);
-  }
   set(key: string, value: T) {
     this.entries.delete(key);
     this.entries.set(key, value);
@@ -18,37 +15,20 @@ class Entries<T> {
 }
 
 const kept = new Entries<unknown>();
-/** For `useKept` of `entry`. */
-export const keep = (entry: string, name: string, value: unknown) => kept.set(`${entry}/${name}`, value);
 const scrolls = new Entries<Map<string, number>>();
 
-/**
- * State that is still there after Back, such as an expanded list. Its component mounts anew per place.
- * `entry` is another entry's key than the place's, or null while there is none to keep it for.
- * The last function forgets it, for when the entry is closed.
- */
-export function useKept<T>(name: string, initial: T, entry?: string | null): [T, (value: T) => void, () => void] {
-  const place = usePlaceEntry().key;
-  const id = entry === null ? null : `${entry ?? place}/${name}`;
-  const [value, setValue] = useState(() => (id === null || kept.get(id) === undefined ? initial : (kept.get(id) as T)));
+/** State that is still there after Back, such as an expanded list. Its component mounts anew per place. */
+export function useKept<T>(name: string, initial: T): [T, (value: T) => void] {
+  const id = `${usePlaceEntry().key}/${name}`;
+  const [value, setValue] = useState(() => (kept.get(id) === undefined ? initial : (kept.get(id) as T)));
   const set = useCallback(
     (next: T) => {
-      if (id !== null) kept.set(id, next);
+      kept.set(id, next);
       setValue(next);
     },
     [id],
   );
-  // Typed before the entry was there.
-  const last = useRef(id);
-  useLayoutEffect(() => {
-    if (last.current === id) return;
-    last.current = id;
-    if (id !== null) kept.set(id, value);
-  }, [id, value]);
-  const forget = useCallback(() => {
-    if (id !== null) kept.delete(id);
-  }, [id]);
-  return [value, set, forget];
+  return [value, set];
 }
 
 /** How long a list may still grow to where it was. */

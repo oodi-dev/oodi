@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { checkContrast, command, focusName, hasFocus, launchBrowser, poll, pressKey, setColorScheme, settled, step, watchNotifications } from './browser-test-utils';
+import { checkContrast, command, focusName, hasFocus, launchBrowser, poll, pressKey, setColorScheme, settled, step, strayTaps, watchNotifications } from './browser-test-utils';
 import type { EpicView, TaskView, Workspace } from './src/generated/protocol';
 import type { NewKind, NewRequest } from './src/lib/newItem';
 
@@ -67,12 +67,13 @@ const connect = async (on: Page, to = '/tasks') => {
   on.on('pageerror', (error) => errors.push(error.message));
   await on.goto(`${url}${to}`);
   const access = on.getByLabel('Access token');
-  await access.or(on.locator('[data-pages-view]')).first().waitFor();
+  const shown = on.locator('[data-pages-view], [data-phone-page]').filter({ visible: true }).first();
+  await access.or(shown).first().waitFor();
   if (await access.isVisible()) {
     await access.fill(token);
     await on.getByRole('button', { name: 'Connect', exact: true }).click();
   }
-  await on.locator('[data-pages-view]').waitFor();
+  await shown.waitFor();
   await settled(on);
 };
 
@@ -951,39 +952,13 @@ try {
       implementer: { cli: 'claude', model: null, effort: null },
       draft: true,
     });
-    /** What taps 2px inside the top and bottom of each control of the form reach instead. */
-    const strays = (kind: NewKind) =>
-      form(kind, small).evaluate((form) => {
-        const controls = form.querySelectorAll<HTMLElement>(
-          'a, button, label:has(input), [role="combobox"], input:not([type]), input[type="text"], textarea',
-        );
-        const missed: string[] = [];
-        for (const control of controls) {
-          // Base UI's inputs for forms are hidden.
-          if (!control.checkVisibility() || control.ariaHidden === 'true') continue;
-          control.scrollIntoView({ block: 'center' });
-          const box = control.getBoundingClientRect();
-          const { left, top, bottom } = box;
-          // The visible part of a link that is cut off.
-          const right = Math.min(box.right, control.closest('.truncate')?.getBoundingClientRect().right ?? Infinity);
-          const reached = [top + 2, bottom - 2].flatMap((y) =>
-            [0.1, 0.3, 0.5, 0.7, 0.9].map((x) => document.elementFromPoint(left + (right - left) * x, y)!),
-          );
-          // An input's box takes its presses too.
-          const other = reached.find(
-            (hit) => !control.contains(hit) && !(control.matches('input, textarea') && hit.contains(control)),
-          );
-          if (other) missed.push(`${control.ariaLabel ?? (control.textContent || control.tagName)}: ${other.outerHTML.slice(0, 200)}`);
-        }
-        return missed;
-      });
     await request({ kind: 'task' }, small);
     await form('task', small).getByRole('checkbox', { name: 'Plan first' }).check();
     await form('task', small).locator('[data-dependency-add] [role="combobox"]').click();
     await small.getByRole('option', { name: long }).click();
     await form('task', small).locator(`[data-task-dependency="${id}"]`).waitFor();
     await settled(small);
-    assert.deepEqual(await strays('task'), []);
+    assert.deepEqual(await strayTaps(form('task', small)), []);
     // A row's button is level with its field.
     const middle = async (target: Locator) => {
       const box = (await target.boundingBox())!;
@@ -992,14 +967,13 @@ try {
     const remove = form('task', small).getByRole('button', { name: 'Remove stage 1' });
     const apart = (await middle(remove)) - (await middle(picker('task', 'Fixes', small).first()));
     assert(Math.abs(apart) <= 1, `the remove button is ${apart}px off`);
-    // Lines and buttons end where the form does.
+    // Lines end where the form does.
     const end = async (target: Locator) => {
       const box = (await target.boundingBox())!;
       return Math.round(box.x + box.width);
     };
     const edge = await end(picker('task', 'Merging', small));
     assert.equal(await end(remove), edge, 'the stage fills its line');
-    assert.equal(await end(button('task', 'Create task', small)), edge, 'the buttons are at the end');
     await discard('task', small);
     await tab('Epic', small).click();
     await field('epic', 'Primary repository', small).fill(repo);
@@ -1007,7 +981,7 @@ try {
     const starts = form('epic', small).getByRole('checkbox', { name: 'Planner may start tasks' });
     await planner.check();
     await settled(small);
-    assert.deepEqual(await strays('epic'), []);
+    assert.deepEqual(await strayTaps(form('epic', small)), []);
     const label = (await form('epic', small).locator('label').filter({ hasText: 'Start a planner' }).boundingBox())!;
     await small.touchscreen.tap(label.x + label.width / 2, label.y + label.height - 2);
     await poll(async () => !(await planner.isChecked()), { message: 'the tap missed its checkbox' });
@@ -1017,10 +991,17 @@ try {
     // Disabled without a repository, it changes nothing.
     assert(await planner.isDisabled());
     await planner.click({ force: true });
-    assert(await button('epic', 'Discard', small).isDisabled(), 'the form is still untouched');
+    assert.equal(await button('epic', 'Discard', small).count(), 0, 'the form is still untouched');
     await field('epic', 'Primary repository', small).fill(repo);
     assert(!(await planner.isChecked()), 'nor later');
     await discard('epic', small);
+    await tab('Workspace', small).click();
+    for (const start of ['A branch by name', 'A ref, detached']) {
+      await choose(picker('workspace', 'Check out', small), start);
+      assert.deepEqual(await strayTaps(form('workspace', small)), [], start);
+    }
+    await discard('workspace', small);
+    assert.deepEqual(await strayTaps(form('workspace', small)), []);
     await phone.close();
   });
 
@@ -1055,7 +1036,7 @@ try {
         const what = `${kind} at ${width}px`;
         await request({ kind, ...first }, small);
         await field(kind, 'Title', small).fill('By touch');
-        await dialogOf(small).getByRole('button', { name: 'Close' }).tap();
+        await dialogOf(small).getByRole('button', { name: /^Back to / }).tap();
         await hidden(small);
         await request({ kind, ...second }, small);
         assert.equal(await field(kind, 'Title', small).inputValue(), 'By touch', what);
@@ -1073,7 +1054,7 @@ try {
         await alert.getByRole('button', { name: 'Discard' }).tap();
         await alert.waitFor({ state: 'hidden' });
         assert.equal(await field(kind, 'Title', small).inputValue(), '', what);
-        await dialogOf(small).getByRole('button', { name: 'Close' }).tap();
+        await dialogOf(small).getByRole('button', { name: /^Back to / }).tap();
         await hidden(small);
       }
     }

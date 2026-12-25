@@ -1022,7 +1022,6 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
               : 'relative flex w-80 shrink-0 flex-col gap-3 overflow-auto p-4'
           }
           tabIndex={-1}
-          data-keep-scroll="list"
           data-page-section="list"
         >
           {list}

@@ -28,8 +28,7 @@ Editors and the [browser](browser.md) share these controls.
   the key moves them there.
 - Their button in the location bar is highlighted while they cover the active
   pane. Neovim and VS Code have a menu there with **Hide** and **Shut down**.
-  Hiding keeps them running. On phones, **Show terminal** at the bottom hides
-  whichever one covers the pane.
+  Hiding keeps them running. Phones have none of them.
 - If Neovim, VS Code, or the browser doesn't start, the pane says why. **Retry**
   starts it again, and **Close** or Esc returns to the terminal.
 - Clients share one Neovim, one VS Code, and one browser per server. Each

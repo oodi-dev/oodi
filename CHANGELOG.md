@@ -10,27 +10,35 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
-- On phones, chat fills the page. Tap **Terminal** at the top to see the same
-  agent's terminal and **Back to Chat** to return. Type an answer to a question
-  in the message box. Your unfinished message comes back afterward
-  ([#676](https://github.com/oodi-dev/oodi/pull/676)).
-- The phone overview shows what needs you, what is running, and which tasks
-  were merged or accepted since your last look on this device. Each epic has
-  a progress bar. When nothing is running, you can start drafts here
-  ([#675](https://github.com/oodi-dev/oodi/pull/675)).
-- Phones have new pages for epics and tasks. A question, permission, or failure comes
-  first, with its choices and **Answer in words**, and **Next** goes on with the next thing
-  that needs you. Merge, Accept, and Start are at the bottom, and merging and
-  accepting ask first. An epic shows its progress, its planner's last words, and its tasks
-  by what they need. Reports, docs, and a branch's changes open to read
-  ([#677](https://github.com/oodi-dev/oodi/pull/677)).
-- Phones have a new UI that shows one place at a time, from an overview of epics
-  and tasks to a task and its chat or terminal. The top says where you are and in
-  what state, **Back** names where it goes and does the same as a swipe, and lists
-  come back as you left them. In a terminal, **Type** opens the keyboard with one
-  row of keys. It replaces the buttons, pane map, and navigation drawer.
-  Editors, the file browser, Recent windows, and the command palette are no longer on phones
-  ([T464](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A464-phone-frame)).
+- Phones have a new UI. It shows one place at a time, from an overview down to an
+  epic, a task, and its agent's chat or terminal. The top says where you are and in
+  what state. The bottom has **Back**, named after where it goes, and the one thing
+  you most likely want next. A swipe back does the same as **Back**, and pages come
+  back as you left them
+  ([#674](https://github.com/oodi-dev/oodi/pull/674),
+  [T470](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A470-phone-find-more-cleanup)).
+  - The overview shows what needs you, what is running, and what was merged or
+    accepted since your last look on this device. When nothing is running, you can
+    start drafts there ([#675](https://github.com/oodi-dev/oodi/pull/675)).
+  - A task's page starts with its question, permission, or failure, with the choices
+    and **Answer in words**. **Next** goes on to the next thing that needs you. Merge,
+    Accept, and Start are at the bottom, and merging and accepting ask first. An epic
+    shows its progress, its planner's last words, and its tasks by what they need.
+    Reports, docs, and a branch's changes open to read
+    ([#677](https://github.com/oodi-dev/oodi/pull/677)).
+  - Chat fills the page, and **Terminal** at the top shows the same agent's terminal.
+    Type the answer to a question in the message box. Your unfinished message comes
+    back afterward ([#676](https://github.com/oodi-dev/oodi/pull/676)).
+  - In a terminal, **Type** opens the keyboard with one row of keys. It replaces the
+    buttons, pane map, and navigation drawer.
+  - **Find** searches tasks, epics, workspaces, and windows by number, title, or name,
+    and shows the recent ones before you type.
+  - **More** has new tasks and chats, usage and plan limits, Settings, and your account.
+    Settings, sign-in, and the New dialog say where you are and go back like every page.
+  - Editors, the browser, files and Git, processes, splits, Live agents, the timeline,
+    Recent windows, the command palette, key bindings, CPU and memory meters, and the
+    Sandbox and Tailnet buttons are only on computers and tablets now. A link to one of
+    them says so and offers the closest page.
 - In narrow windows, the Tools menu in the status bar lists the window's panes
   instead of a map over the terminal
   ([T464](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A464-phone-frame)).
@@ -60,7 +68,7 @@ actions, saved state, and API types can change in any release.
   focus and Enter opens the file. Long signatures no longer push the word out of
   Neovim's completion menu
   ([#666](https://github.com/oodi-dev/oodi/pull/666)).
-- The command palette and Go to match the rest. On phones their results are at
+- The command palette and Go to match the rest. On tablets their results are at
   least 44px tall
   ([#667](https://github.com/oodi-dev/oodi/pull/667)).
 - Epics and Usage use the same controls as Tasks. Usage totals now appear in
@@ -68,8 +76,8 @@ actions, saved state, and API types can change in any release.
   ([#664](https://github.com/oodi-dev/oodi/pull/664)).
 - Sign-in and the smaller dialogs match the rest: **About**, **Key bindings**,
   confirmations, prompts, pickers, **Broadcast prompt**, config errors, popups,
-  and the Multipass and Tailnet panels. On phones **Key bindings** fills the
-  screen and rows and fields are 44px tall
+  and the Multipass and Tailnet panels. On touchscreens rows and fields are
+  44px tall
   ([#662](https://github.com/oodi-dev/oodi/pull/662)).
 - Files, Git, and the process viewer use the same controls as the New dialog.
   Git additions and deletions keep their signs as readable as their text

@@ -78,7 +78,7 @@ export function AddReviewDialog({ task, onClose, add }: Props) {
         </>
       }
     >
-      <div className="flex flex-col gap-4" ref={fieldsRef}>
+      <div className="flex flex-col gap-4 phone:gap-6" ref={fieldsRef}>
         {task?.outcome.type !== 'report' && (
           <Text variant="supporting" as="p">
             {ready

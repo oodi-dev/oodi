@@ -55,7 +55,7 @@ export function PaneUsageTable({ rows }: { rows: UsageRow[] }) {
     const index = rows.findIndex((row) => row.key === focused);
     if (index >= 0) focusIndexRef.current = index;
     const row = tableRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
-    // A hidden list (phones) can't scroll, and may lose its position.
+    // A hidden list (narrow windows) can't scroll, and may lose its position.
     if (!row || row.offsetParent === null) {
       revealedRef.current = null;
       return;

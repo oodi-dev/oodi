@@ -33,6 +33,7 @@ import {
   type DisplayPreferences,
 } from './displayPreferences';
 import { sameBounds } from './layout';
+import { isPhone } from '../lib/touch';
 import { taskPath } from '../lib/views';
 import type { NewRequest } from '../lib/newItem';
 
@@ -128,7 +129,7 @@ interface AppStore {
   goToOpen: boolean;
   // The New dialog, asked for by the new-* actions and the nav's "+", which the pages open once they show.
   newRequested: NewRequest | null;
-  // The phone-width sidebar drawer, opened from the status bar.
+  // The sidebar drawer of narrow windows, opened from the status bar.
   mobileNavOpen: boolean;
   // Where pages portal their actions: the location bar's end, while it shows.
   locationActionsSlot: HTMLElement | null;
@@ -325,12 +326,12 @@ export const editorShown = (s: { allSessions: SessionState[] }, paneId: string |
 /** Whether the recent windows view has the keyboard: from opening until the panes show again. */
 export const recentWindowsCover = (s: AppStore) => s.recentWindowsOpen || s.panesHidden;
 
-/** What this tab shows over a pane's terminal. */
 /** The router's, for code outside it. */
 type Navigate = (path: string, options?: { replace?: boolean }) => void;
 
 export type PaneSurface = 'browser' | 'vscode' | 'neovim' | 'native' | 'chat';
 
+/** What this tab shows over a pane's terminal. Phones have only the chat. */
 export function paneSurface(s: AppStore, paneId: string | null | undefined): PaneSurface | null {
   if (!paneId) return null;
   if (s.browserOpen && s.browserPaneId === paneId) return 'browser';
@@ -338,7 +339,7 @@ export function paneSurface(s: AppStore, paneId: string | null | undefined): Pan
   if (s.nvimOpen && s.nvimPaneId === paneId) return 'neovim';
   const pane = findPaneState(s, paneId);
   if (pane?.chat && !s.chatHidden.has(paneId)) return 'chat';
-  return pane?.editor.shown ? 'native' : null;
+  return pane?.editor.shown && !isPhone() ? 'native' : null;
 }
 
 export type EditorSurface = Exclude<PaneSurface, 'browser' | 'chat'>;

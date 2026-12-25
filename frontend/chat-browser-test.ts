@@ -2501,6 +2501,8 @@ try {
   await other.waitFor({ state: 'detached' });
   await shows(page, pane_id, 'You picked Amber.');
   assert(await input.evaluate((el) => document.activeElement === el), 'Message kept the focus after answering');
+  // Such as the one that the images stay.
+  await dismissNotifications(page);
   await input.fill('crash now');
   await page.keyboard.press('Enter');
   const resume = phoneChat.getByRole('button', { name: 'Resume', exact: true });

@@ -38,7 +38,7 @@ export function CodePreview({ visible }: { visible: boolean }) {
     return result.line ?? null;
   }, [searchMode, contentSearchResults, focusedIndex, selectedFile]);
 
-  // A phone can load the match while the preview is still hidden.
+  // A narrow window can load the match while the preview is still hidden.
   useLayoutEffect(() => {
     if (!visible || targetLine == null) return;
     const scrollArea = content.current?.closest('[data-preview-viewport]');

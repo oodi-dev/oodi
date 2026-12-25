@@ -134,8 +134,8 @@ PTY. Followers also report their available size, ready for a handoff.
   claims once after its first replay, on show and when attended again
   (`autoClaim` in `usePaneTerminal`). A reconnect or rebuild repeats that
   claim only for an owner. Popups claim on input.
-- On `PHONE_QUERY`, panes, task terminals and popups follow a shown
-  desktop or tablet. Neither input nor a focus change sends a claim.
+- On `PHONE_QUERY`, panes and popups follow a shown desktop or tablet.
+  Neither input nor a focus change sends a claim.
   **Fit to phone** claims without changing focus. A page or the overview over a
   terminal parks it, though it stays mounted and connected. `TerminalViewport` measures the
   space including the offer so removing it doesn't cause a second resize.

@@ -102,7 +102,7 @@ export function useTaskPage(task: Task, request: ControlRequest) {
   const leave = useLeave(task.epic === null ? '/' : epicPath(task.epic));
 
   const [form, setForm] = useState<'edit' | 'review' | 'from-report' | null>(null);
-  useLevel('task-form', () => setForm(null), form !== null);
+  useLevel('task-review', () => setForm(null), form === 'review');
 
   const act = async (action: TaskAction, done?: string | (() => void)) => {
     if (!(await acts.act(task.id, action))) return;

@@ -639,9 +639,9 @@ try {
           });
           await settings.waitFor();
           await openSettingsSection(settings, 'General');
-          const vscode = settings.getByRole('switch', { name: 'VS Code keys' });
-          const was = await vscode.isChecked();
-          await vscode.click();
+          const setting = settings.getByRole('switch', { name: options ? 'Animations' : 'VS Code keys' });
+          const was = await setting.isChecked();
+          await setting.click();
           await settings.getByText('1 pending change', { exact: true }).waitFor();
           await page.mouse.move(0, 0);
           await settled(page);
@@ -678,12 +678,15 @@ try {
             await cdp.until(`${then} && still()`);
           }
           // Its Close still asks. The wide layout has another in the footer.
-          await button(settings, 'Close').first().click();
+          await settings
+            .getByRole('button', { name: options ? /^Back to / : 'Close' })
+            .first()
+            .click();
           await button(alert, 'Keep editing').click();
           await alert.waitFor({ state: 'hidden' });
           await settings.getByText('1 pending change', { exact: true }).waitFor();
           if (options) await openSettingsSection(settings, 'General');
-          assert.equal(await vscode.isChecked(), !was);
+          assert.equal(await setting.isChecked(), !was);
           if (options) await back(only);
           await back(asked);
           await button(alert, 'Discard changes').click();

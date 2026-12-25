@@ -43,7 +43,7 @@ const chevron = <ChevronRight aria-hidden className="size-3.5 shrink-0 group-ari
 
 type OpenPath = (path: string, line: number | null) => void;
 
-function Call({ call, openPath }: { call: ToolCall; openPath: OpenPath }) {
+function Call({ call, openPath }: { call: ToolCall; openPath?: OpenPath }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const paths = id + '-paths';
@@ -75,22 +75,28 @@ function Call({ call, openPath }: { call: ToolCall; openPath: OpenPath }) {
         </button>
         {call.paths.length > 0 && (
           <span id={paths} className="flex min-w-0 flex-wrap gap-x-2">
-            {call.paths.map(({ path, line }) => (
-              <a
-                key={path}
-                href="#"
-                data-chat-path={path}
-                className="btm-mono flex min-w-0 items-center rounded-sm type-supporting wrap-anywhere text-accent hover:underline focus-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-                onClick={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  openPath(path, line);
-                }}
-              >
-                {path.slice(path.lastIndexOf('/') + 1) || path}
-                {line ? `:${line}` : ''}
-              </a>
-            ))}
+            {call.paths.map(({ path, line }) => {
+              const name = `${path.slice(path.lastIndexOf('/') + 1) || path}${line ? `:${line}` : ''}`;
+              return openPath ? (
+                <a
+                  key={path}
+                  href="#"
+                  data-chat-path={path}
+                  className="btm-mono flex min-w-0 items-center rounded-sm type-supporting wrap-anywhere text-accent hover:underline focus-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    openPath(path, line);
+                  }}
+                >
+                  {name}
+                </a>
+              ) : (
+                <Text key={path} variant="supporting" mono className="wrap-anywhere" data-chat-path={path}>
+                  {name}
+                </Text>
+              );
+            })}
           </span>
         )}
       </div>
@@ -103,8 +109,8 @@ function Call({ call, openPath }: { call: ToolCall; openPath: OpenPath }) {
   );
 }
 
-/** Keep the first call mounted as its group grows, and open details intact while folded. */
-export function ToolCalls({ calls, openPath }: { calls: ToolCall[]; openPath: OpenPath }) {
+/** Without `openPath`, files are only named. Keep the first call mounted as its group grows, and open details intact while folded. */
+export function ToolCalls({ calls, openPath }: { calls: ToolCall[]; openPath?: OpenPath }) {
   const [open, setOpen] = useState(true);
   const id = useId();
   const latest = calls[calls.length - 1];

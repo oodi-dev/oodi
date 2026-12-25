@@ -25,7 +25,7 @@ agents with your default first when available. Pick one with the arrow
 keys and Enter. The location bar's chat button lists them too, and shows or
 hides the chat over the active pane when it has one, as **Toggle chat** in
 the palette does. On narrow windows, use the Tools menu. On a phone, a window
-with a chat opens it, and **Terminal** at the bottom shows the terminal. In a [sandboxed session](../features/sandbox.md),
+with a chat opens it, and **Terminal** at the top shows the terminal. In a [sandboxed session](../features/sandbox.md),
 the menus list the agents installed in the VM for the session's shell.
 
 `oodi chat` takes the agent (`claude`, `codex`, `agy`, `grok`, `opencode`, or `copilot`; the

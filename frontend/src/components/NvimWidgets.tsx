@@ -534,7 +534,7 @@ function MenuList({
                 )}
               </span>
             }
-            // On phones the icon says it, so that the word has room.
+            // In narrow windows the icon says it, so that the word has room.
             meta={item.kind && <Token className={cn(kindIcons[item.kind] && 'max-md:sr-only')}>{item.kind}</Token>}
           />
         ))}

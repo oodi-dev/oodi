@@ -55,7 +55,8 @@ export function Switch({
         aria-disabled={inactive || undefined}
         aria-busy={loading || undefined}
         className={cn(
-          'touch-target relative ms-auto inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-border-strong bg-surface px-0.5 text-secondary focus-ring',
+          // The margin has its wider area.
+          'touch-target touch-target-wide phone:me-1 relative ms-auto inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-border-strong bg-surface px-0.5 text-secondary focus-ring',
           'aria-checked:justify-end aria-checked:border-transparent aria-checked:bg-accent-bg aria-checked:text-on-accent',
           disabled && 'opacity-50',
           !inactive && 'cursor-pointer hover:veil-hover active:veil-pressed',

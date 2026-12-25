@@ -116,6 +116,8 @@ for (const { name: device, phone, options } of testDevices) {
 
       await step(on('info'), async () => {
         for (const [tab, name] of [['about', 'About'], ['system', 'System'], ['health', 'Health']]) {
+          // On a computer.
+          if (phone && tab === 'system') continue;
           await show(page, { mode: 'info', title: 'About oodi', tab });
           const panel = page.getByRole('tabpanel', { name });
           await panel.waitFor();
@@ -164,7 +166,8 @@ for (const { name: device, phone, options } of testDevices) {
         // Its Close button and a press outside refuse too, once, and the focus goes back.
         const opener = page.getByRole('button', { name: 'Ask', exact: true });
         for (const refuse of [
-          () => press(dialog.getByRole('button', { name: 'Close', exact: true })),
+          // A phone has Back alone.
+          () => press(dialog.getByRole('button', { name: phone ? 'Back' : 'Close', exact: true })),
           () => (phone ? page.touchscreen.tap(5, 5) : page.mouse.click(5, 5)),
         ]) {
           await opener.focus();
@@ -348,14 +351,7 @@ for (const { name: device, phone, options } of testDevices) {
         await setError(null);
         await closed();
       });
-      await step(on('Multipass and Tailnet'), async () => {
-        const go = (route: string) =>
-          page.evaluate(async (route) => {
-            const { useStore } = await import('/src/state/store.tsx' as string);
-            useStore.getState().navigateFn(route);
-          }, route);
-        const { pathname } = new URL(page.url());
-        if (phone) await go('/more');
+      if (!phone) await step(on('Multipass and Tailnet'), async () => {
         await page.evaluate(async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);
           useStore.setState({
@@ -373,18 +369,17 @@ for (const { name: device, phone, options } of testDevices) {
         const tailnet = page.getByRole('dialog', { name: 'Tailnet' });
         await tailnet.getByRole('img', { name: 'QR code' }).waitFor();
         await capture('tailnet', tailnet);
-        // Each copy of the link has a code of its own. Only Chromium lets a test read it.
-        if (!phone) await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+        // Each copy of the link has a code of its own.
+        await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
         const copyLink = tailnet.getByRole('button', { name: 'Copy sign-in link' });
         const shownCodes = codes;
         await press(copyLink);
         await tailnet.getByText('Copied', { exact: true }).waitFor({ state: 'attached' });
         assert.equal(codes, shownCodes + 1);
-        if (!phone)
-          assert.equal(
-            await page.evaluate(() => navigator.clipboard.readText()),
-            `https://engine.example.ts.net/pair?code=c0de${codes}`,
-          );
+        assert.equal(
+          await page.evaluate(() => navigator.clipboard.readText()),
+          `https://engine.example.ts.net/pair?code=c0de${codes}`,
+        );
         canPair = false;
         await press(copyLink);
         await tailnet.getByText('Couldn’t copy', { exact: true }).waitFor({ state: 'attached' });
@@ -392,7 +387,6 @@ for (const { name: device, phone, options } of testDevices) {
         await page.keyboard.press('Escape');
         await tailnet.waitFor({ state: 'hidden' });
         await setState(page, { sandboxHealth: null, tailscale: null });
-        if (phone) await go(pathname);
       });
       await step(on('cards'), async () => {
         await page.evaluate(() => window.dialogs.show('cards'));

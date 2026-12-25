@@ -2,16 +2,20 @@ import { describe, expect, test } from 'bun:test';
 import { KeyboardMeter } from './src/ui/keyboard';
 import { Trail, type TrailHistory } from './src/lib/trail';
 import {
-  pagePlace,
+  findPath,
+  findWords,
+  phoneRoute,
   placeAbove,
   placeName,
   placesAbove,
   windowPlace,
+  workspacePane,
+  workspacePlace,
   paneParts,
   terminalPath,
 } from './src/lib/phonePlaces';
-import type { LadderState } from './src/lib/ladder';
-import { parsePagePath } from './src/lib/views';
+import { createLadder, type LadderState } from './src/lib/ladder';
+import { findPlaces } from './src/lib/phoneFind';
 
 describe('the keyboard', () => {
   const portrait = { width: 390, page: 800, visible: 800, field: false };
@@ -274,9 +278,25 @@ const state = {
       phase: 'active',
       created_at: 1,
     },
+    {
+      id: 9,
+      title: 'Try WebGPU',
+      owner: null,
+      session_id: 's',
+      window_id: 'w-try',
+      shell_pane: 'p3',
+      phase: 'active',
+      created_at: 2,
+    },
   ],
   allSessions: [
-    { id: 's', name: 'oodi', owner: null, active_window: 0, windows: [win('w-task', 'task-464', pane('p1', true))] },
+    {
+      id: 's',
+      name: 'oodi',
+      owner: null,
+      active_window: 0,
+      windows: [win('w-task', 'task-464', pane('p1', true)), win('w-try', 'ws-9', pane('p3'))],
+    },
     { id: 'h', name: 'home lab', owner: null, active_window: 0, windows: [win('w-main', 'main', pane('p2'))] },
   ],
   agentPanes: new Set<string>(),
@@ -290,20 +310,22 @@ describe("a phone's places", () => {
     expect(placesAbove('/tasks/7', state)).toEqual(['/']);
     expect(placesAbove('/tasks/999', state)).toEqual(['/']);
     expect(placesAbove('/s/gone/w/main', state)).toEqual(['/']);
-    expect(placesAbove('/workspaces/1', state)).toEqual(['/', '/workspaces']);
+    expect(placesAbove('/workspaces/9', state)).toEqual(['/']);
+    expect(placesAbove('/s/oodi/w/ws-9', state)).toEqual(['/', '/workspaces/9']);
+    expect(placesAbove('/usage', state)).toEqual(['/', '/more']);
+    expect(placesAbove('/find', state)).toEqual(['/']);
     expect(placeAbove('/', state)).toBeNull();
   });
 
   test('have names for Back', () => {
     const window = '/s/oodi/w/task-464';
     expect(placeName('/', '/more', state)).toBe('Overview');
-    expect(placeName('/more', '/tasks', state)).toBe('More');
-    expect(placeName('/tasks', '/tasks/7', state)).toBe('Tasks');
+    expect(placeName('/more', '/usage', state)).toBe('More');
     expect(placeName('/epics/44', '/tasks/464', state)).toBe('E44');
     expect(placeName('/tasks/464', window, state)).toBe('T464');
     expect(placeName(window, terminalPath(window), state)).toBe('Chat');
     expect(placeName(window, '/usage', state)).toBe('task-464');
-    expect(placeName('/#find', '/tasks/464', state)).toBe('Find');
+    expect(placeName(findPath('frame'), '/tasks/464', state)).toBe('Find');
     expect(placeName('/s/home%20lab/w/main', '/usage', state)).toBe('main');
   });
 
@@ -320,6 +342,68 @@ describe("a phone's places", () => {
       state: { shape: 'done', label: 'Shell' },
     });
     expect(paneParts(lab, lab.windows[0])).toEqual(['home lab', 'main', 'pane 0']);
-    expect(pagePlace(parsePagePath('/tasks/999')!, state)).toEqual({ id: 'T999', title: 'No such task' });
+    expect(workspacePlace(9, state)).toEqual({
+      id: 'W9',
+      context: 'Workspace, not part of a task',
+      title: 'Try WebGPU',
+      state: { shape: 'done', label: 'Shell' },
+    });
+    expect(workspacePlace(99, state)).toEqual({ id: 'W99', title: 'No such workspace' });
+    const workspace = { ...state.workspaces[1], agent: { pane_id: 'p1' } } as (typeof state.workspaces)[0];
+    const pane = (item: typeof workspace) => workspacePane(item, state.allSessions)?.id;
+    expect(pane(workspace)).toBe('p1');
+    expect(pane({ ...workspace, agent: { ...workspace.agent!, pane_id: 'closed' } })).toBe('p3');
+    expect(pane({ ...workspace, agent: null, shell_pane: 'closed' })).toBeUndefined();
+  });
+
+  test('take over from the lists', () => {
+    for (const list of ['/tasks', '/epics', '/needs-you', '/workspaces']) expect(phoneRoute(list, '')).toBe('/');
+    expect(phoneRoute('/needs-you', '?filter=E44')).toBe('/epics/44');
+    expect(phoneRoute('/tasks', '?filter=two+words')).toBe(findPath('two words'));
+    expect(phoneRoute('/find/', '?words=alpha')).toBe('/find?words=alpha');
+    expect(phoneRoute('/more/', '')).toBe('/more');
+    // Else it would be another site's.
+    expect(phoneRoute('//example.com/', '')).toBe('/example.com');
+    expect(phoneRoute('/tasks/', '?filter=E44')).toBe('/epics/44');
+    expect(phoneRoute('/tasks/464/', '?report')).toBe('/tasks/464?report');
+    expect(findWords(new URL(findPath('two words'), 'http://oodi').search)).toBe('two words');
+    expect(phoneRoute('/needs-you/464', '?report')).toBe('/tasks/464?report');
+    for (const stays of ['/', '/find', '/tasks/464', '/epics/44', '/workspaces/9', '/usage', '/live', '/s/oodi/w/ws-9'])
+      expect(phoneRoute(stays, '')).toBeNull();
+  });
+});
+
+describe('Find', () => {
+  const find = (words: string) =>
+    findPlaces(createLadder(state), { ...state, sessions: state.allSessions, memberNames: new Map() }, words).map(
+      ({ place }) => `${place.kind} ${place.id}`,
+    );
+
+  test('finds by number, title, or name', () => {
+    expect(find('464')[0]).toBe('task 464');
+    expect(find('#464')[0]).toBe('task 464');
+    expect(find('t7')[0]).toBe('task 7');
+    expect(find('e44')[0]).toBe('epic 44');
+    expect(find('design sys')).toEqual(['epic 44']);
+    expect(find('webgpu')).toEqual(['workspace 9']);
+    expect(find('home lab')).toEqual(['window w-main']);
+    expect(find(' ')).toEqual([]);
+    expect(find('zzz')).toEqual([]);
+  });
+
+  test('finds an exact number among any number of better titles', () => {
+    const [task] = state.tasks;
+    const tasks = [
+      ...Array.from({ length: 64 }, (_, i) => ({ ...task, id: 100 + i, title: '5 further task' })),
+      { ...task, id: 5, title: 'anything' },
+    ];
+    const many = { ...state, tasks };
+    const found = findPlaces(createLadder(many), { ...many, sessions: many.allSessions, memberNames: new Map() }, '5');
+    expect(found[0].place).toEqual({ kind: 'task', id: 5 });
+    expect(found.filter(({ place }) => place.kind === 'task').length).toBe(65);
+  });
+
+  test("leaves out a task's window and workspace, whose page has them", () => {
+    expect(find('phone frame')).toEqual(['task 464']);
   });
 });

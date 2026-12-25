@@ -6,7 +6,7 @@ import { repoRules } from '../../lib/keptForm';
 import { Banner } from '../../ui/Banner';
 import { Button } from '../../ui/Button';
 import { Checkbox } from '../../ui/Checkbox';
-import { DialogBody, DialogFooter } from '../../ui/Dialog';
+import { DialogBody, DialogFooter, useFramed } from '../../ui/Dialog';
 import { TextArea, TextInput } from '../../ui/Field';
 import { AgentFields, RepoField, useAgentModels } from './NewTaskDialog';
 import { PLANNER_STARTS_TIP, PLANNER_TIP } from './PlannerDialog';
@@ -77,6 +77,8 @@ export function NewEpicForm({ repo: initialRepo, onBusyChange, onCreated, ...ope
   useLayoutEffect(() => setError(null), [baseline]);
   useEffect(() => onBusyChange?.(submitting), [submitting, onBusyChange]);
 
+  // A phone's bar has room for Back and one action.
+  const framed = useFramed();
   const canSubmit = !submitting && pending === null && title.trim() !== '';
 
   const submit = async () => {
@@ -131,7 +133,7 @@ export function NewEpicForm({ repo: initialRepo, onBusyChange, onCreated, ...ope
 
   return (
     <div ref={rootRef} className="flex h-full min-h-0 flex-col" onKeyDownCapture={submitKey(submit)}>
-      <DialogBody className="flex flex-col gap-4">
+      <DialogBody className="flex flex-col gap-4 phone:gap-6">
         {pending !== null && <RepoConflict kind="epic" current={repo} wanted={pending} onChoose={choose} />}
         <div data-first-field>
           <TextInput
@@ -188,17 +190,31 @@ export function NewEpicForm({ repo: initialRepo, onBusyChange, onCreated, ...ope
             {error}
           </Banner>
         )}
+        {framed && unfinished && (
+          <Button
+            variant="ghost"
+            disabled={submitting}
+            className="min-h-11 self-start"
+            onClick={() => onDiscard?.(discard)}
+          >
+            Discard
+          </Button>
+        )}
       </DialogBody>
       <DialogFooter data-form-footer>
-        <SubmitHint label="create epic" />
-        <Button
-          variant="ghost"
-          disabled={submitting || !unfinished}
-          className="ml-auto"
-          onClick={() => onDiscard?.(discard)}
-        >
-          Discard
-        </Button>
+        {!framed && (
+          <>
+            <SubmitHint label="create epic" />
+            <Button
+              variant="ghost"
+              disabled={submitting || !unfinished}
+              className="ml-auto"
+              onClick={() => onDiscard?.(discard)}
+            >
+              Discard
+            </Button>
+          </>
+        )}
         <Button variant="primary" disabled={!canSubmit} loading={submitting} onClick={() => void submit()}>
           Create epic
         </Button>

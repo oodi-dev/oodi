@@ -5,7 +5,6 @@ import { capitalize } from '../lib/actionLabel';
 import { formatBytes } from '../lib/processFormat';
 import { useStore } from '../state/store';
 import { Button, IconButton } from '../ui/Button';
-import { RowTrigger } from '../ui/ListRow';
 import { Popover } from '../ui/Popover';
 import { StateDot, type DotShape } from '../ui/StateDot';
 import { Text } from '../ui/Text';
@@ -21,8 +20,8 @@ const panesNote = (panes: number, verb: string) =>
     ? ''
     : ` Its ${panes === 1 ? 'sandboxed pane offers' : `${panes} sandboxed panes offer`} to ${verb} it again.`;
 
-/** The shared Multipass instance sandboxed sessions run in. A `row` says so in words. */
-export function MultipassButton({ row = false }: { row?: boolean }) {
+/** The shared Multipass instance sandboxed sessions run in. */
+export function MultipassButton() {
   const available = useStore((state) => !!state.config?.multipass);
   const health = useStore((state) => state.sandboxHealth);
   const [open, setOpen] = useState(false);
@@ -175,15 +174,13 @@ export function MultipassButton({ row = false }: { row?: boolean }) {
         open={open}
         onOpenChange={setOpen}
         className="w-90"
-        trigger={
-          row ? <RowTrigger icon={<Box />}>{label}</RowTrigger> : <IconButton label={label} size="sm" icon={<Box />} />
-        }
+        trigger={<IconButton label={label} size="sm" icon={<Box />} />}
       >
         {content}
       </Popover>
       {/* The button's name says it. */}
       {health && (
-        <span className={row ? 'pointer-events-none absolute end-2 flex' : 'flex'}>
+        <span className="flex">
           <StateDot shape={DOT[health.level]} />
         </span>
       )}

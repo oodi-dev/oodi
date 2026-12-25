@@ -1,4 +1,4 @@
-import type { SessionSnapshot, TaskView as Task, WindowSnapshot } from '../generated/protocol';
+import type { SessionSnapshot, TaskView as Task, WindowSnapshot, Workspace } from '../generated/protocol';
 import type { PaneState } from '../state/types';
 import { paneIdsInOrder } from '../state/layout';
 import type { DotShape } from '../ui/StateDot';
@@ -7,7 +7,8 @@ import { cliLabel } from './agents';
 import { epicStatus, epicTasks, EPIC_SHAPE, EPIC_STATUS_LABELS } from './epics';
 import { ladderOf, type LadderState, type Step } from './ladder';
 import { ownsAgentPane, taskRef, taskState } from './tasks';
-import { PAGE_TITLES, epicPath, pagePath, parsePagePath, type PageRoute } from './views';
+import { PAGE_TITLES, epicPath, parsePagePath, taskPath, workspacePath } from './views';
+import { workspaceStatus } from './workspaces';
 
 /**
  * What a phone's places are called, and what is above them: overview, epic, task, then its window. A
@@ -15,6 +16,34 @@ import { PAGE_TITLES, epicPath, pagePath, parsePagePath, type PageRoute } from '
  */
 
 export const MORE_PATH = '/more';
+export const FIND_PATH = '/find';
+/** Those that only phones have. */
+export const isPhonePlace = (pathname: string) => ['/', MORE_PATH, FIND_PATH].includes(withoutSlash(pathname));
+
+/** The router ignores a slash at the end. Two at the start would be another site's. */
+const withoutSlash = (pathname: string) => pathname.replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1');
+
+/** Find, with words to start from. */
+export const findPath = (words = '') => FIND_PATH + (words && `?${new URLSearchParams({ words })}`);
+export const findWords = (search: string) => new URLSearchParams(search).get('words') ?? '';
+
+/**
+ * Where a page's address goes on a phone. The overview and Find do the work of the lists, so a
+ * filtered one becomes a search. Null if it stays.
+ */
+export function phoneRoute(pathname: string, search: string): string | null {
+  const path = withoutSlash(pathname);
+  if (path !== pathname) return phoneRoute(path, search) ?? path + search;
+  const route = parsePagePath(pathname);
+  if (!route || route.page === 'live' || route.page === 'usage') return null;
+  if (route.taskId !== null) return route.page === 'needs-you' ? taskPath(route.taskId) + search : null;
+  if (route.epicId != null || route.workspaceId != null) return null;
+  const words = new URLSearchParams(search).get('filter')?.trim();
+  if (!words) return '/';
+  const epic = /^E(\d+)$/i.exec(words);
+  return epic ? epicPath(Number(epic[1])) : findPath(words);
+}
+
 const TERMINAL = 'terminal';
 
 export const terminalPath = (pathname: string) => `${pathname}?${TERMINAL}`;
@@ -64,6 +93,9 @@ function windowOwner(window: WindowSnapshot, state: LadderState): Step | undefin
     .pop();
 }
 
+const windowWorkspace = (window: WindowSnapshot, { workspaces }: LadderState) =>
+  workspaces.find((item) => item.window_id === window.id && item.phase !== 'cleaned_up');
+
 /** Up a level, or null at the overview. */
 export function placeAbove(path: string, state: LadderState): string | null {
   const { pathname, search } = new URL(path, 'http://oodi');
@@ -78,11 +110,13 @@ export function placeAbove(path: string, state: LadderState): string | null {
       if (epic != null) return epicPath(epic);
       return '/';
     }
-    const item = route.taskId ?? route.epicId ?? route.workspaceId;
-    return item == null || route.page === 'epics' ? '/' : pagePath(route.page);
+    return route.page === 'live' || route.page === 'usage' ? MORE_PATH : '/';
   }
   const at = windowAt(pathname, state.allSessions);
-  return (at && windowOwner(at.window, state)?.route) ?? '/';
+  const owner = at && windowOwner(at.window, state);
+  if (owner) return owner.route;
+  const workspace = at && windowWorkspace(at.window, state);
+  return workspace ? workspacePath(workspace.id) : '/';
 }
 
 /** From the overview down to the place above `path`. */
@@ -92,15 +126,12 @@ export function placesAbove(path: string, state: LadderState): string[] {
   return above;
 }
 
-/** Marks a trail's path that has Find over it. */
-export const FIND = '#find';
-
 /** What Back calls a place, seen from `from`. `pane` is the one that a window showed. */
 export function placeName(path: string, from: string, state: LadderState, pane?: string): string {
-  const { pathname, search, hash } = new URL(path, 'http://oodi');
-  if (hash === FIND) return 'Find';
+  const { pathname, search } = new URL(path, 'http://oodi');
   if (pathname === '/') return 'Overview';
   if (pathname === MORE_PATH) return 'More';
+  if (pathname === FIND_PATH) return 'Find';
   const sub = subpage(pathname, search);
   if (sub) return sub.name === 'doc' ? sub.value.split('/').pop()! : SUBPAGES[sub.name];
   const route = parsePagePath(pathname);
@@ -165,18 +196,28 @@ export function paneState(pane: PaneState | undefined, agentPanes: Set<string>):
   return { shape: AGENT_SHAPE[group], label: `${agent ? cliLabel(agent) : 'Agent'} ${group}` };
 }
 
-/** Where a page is. Lists have only their name. */
-export function pagePlace(route: PageRoute, state: LadderState): PlaceText {
-  if (route.taskId !== null) {
-    const task = state.tasks.find((item) => item.id === route.taskId);
-    return task ? taskPlace(task, state) : { id: taskRef(route.taskId), title: 'No such task' };
-  }
-  if (route.epicId != null) return epicPlace(route.epicId, state);
-  if (route.workspaceId != null) {
-    const workspace = state.workspaces.find((item) => item.id === route.workspaceId);
-    return { id: `W${route.workspaceId}`, context: 'Workspace', title: workspace?.title || 'No such workspace' };
-  }
-  return { title: PAGE_TITLES[route.page] };
+export function workspacePlace(id: number, state: LadderState): PlaceText {
+  const workspace = state.workspaces.find((item) => item.id === id);
+  if (!workspace) return { id: `W${id}`, title: 'No such workspace' };
+  const context = workspace.owner ? 'Workspace' : 'Workspace, not part of a task';
+  return { id: `W${id}`, context, title: workspace.title, state: workspaceState(workspace, state) };
+}
+
+/** Its agent's pane, or once that closed its shell. */
+export function workspacePane({ agent, shell_pane }: Workspace, sessions: SessionSnapshot[]): PaneState | undefined {
+  const panes = sessions.flatMap((session) => session.windows.flatMap((window) => window.panes));
+  const live = (id: string | null | undefined) => panes.find((pane) => pane.id === id);
+  return live(agent?.pane_id) ?? live(shell_pane);
+}
+
+/** Its agent's state, or what is wrong with it. */
+export function workspaceState(workspace: Workspace, state: LadderState): { shape: DotShape; label: string } {
+  const { phase, missing, agent } = workspace;
+  const label = workspaceStatus(workspace);
+  if (phase === 'setup') return { shape: 'working', label };
+  if (phase === 'cleaned_up') return { shape: 'done', label };
+  if (phase === 'error' || missing || agent?.error) return { shape: 'error', label };
+  return paneState(workspacePane(workspace, state.allSessions), state.agentPanes);
 }
 
 /** Where a window is, by what it belongs to. */
@@ -196,14 +237,9 @@ export function windowPlace(
       ? { shape: AGENT_SHAPE[status], label: AGENT_GROUP_LABELS[status] }
       : paneState(pane, state.agentPanes);
   if (owner) return { id: owner.label, context: 'Planner', title: owner.title, state: agent };
-  const workspace = state.workspaces.find((item) => item.window_id === window.id && item.phase !== 'cleaned_up');
-  if (workspace?.title)
-    return { id: `W${workspace.id}`, context: 'Workspace, not part of a task', title: workspace.title, state: agent };
-  return {
-    context: 'Not part of a task',
-    title: windowTitle(session, window),
-    state: agent,
-  };
+  const workspace = windowWorkspace(window, state);
+  if (workspace?.title) return { ...workspacePlace(workspace.id, state), state: agent };
+  return { context: 'Not part of a task', title: windowTitle(session, window), state: agent };
 }
 
 export function windowTitle(session: SessionSnapshot, window: WindowSnapshot, index?: number) {

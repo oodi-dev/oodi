@@ -310,6 +310,22 @@ by shrinking the visual viewport in WebKit and the page in Chromium. Set
 change with the keyboard closed and the field blurred so the keyboard meter
 can learn the available height.
 
+## Phones
+
+A narrow touchscreen is a phone, in the test's eyes too (`PHONE_QUERY`), and
+has [its own places](frontend.md#phones). Test what phones don't have, such as
+lists, the drawer and the key bar, on a tablet at least 768px wide or in a
+narrow window without touch.
+
+- `phone-frame-browser-test.ts`: places, Back and the history, reconnecting.
+- `phone-overview-`, `phone-pages-` and `phone-answers-browser-test.ts`: the
+  overview, epics and tasks, and what they ask.
+- `phone-find-more-browser-test.ts`: Find, More, Usage, Settings, sign-in, the
+  New forms, workspaces, old addresses, and that nothing is left of what phones
+  don't have. It goes through every screen in both orientations and checks
+  sizes, contrast and touch targets. Set `OODI_FIND_SCREENSHOTS` to a
+  path prefix to save them.
+
 ## Chat scrolling
 
 `chat-scroll.test.ts` checks the changes of state in `ChatScroll` against a

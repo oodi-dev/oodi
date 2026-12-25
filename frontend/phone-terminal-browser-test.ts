@@ -12,7 +12,7 @@ import {
   setColorScheme,
   settled,
   signIn,
-  showAgentWorkspace,
+  showAgentEpic,
   step,
   waitForAsync,
 } from './browser-test-utils';
@@ -91,14 +91,14 @@ const hide = (page: Page, hidden: boolean) =>
     document.dispatchEvent(new Event('visibilitychange'));
   }, hidden);
 
-async function swipe(page: Page, sideways: boolean) {
+async function swipe(page: Page, sideways: boolean, x = 255) {
   const session = await page.context().newCDPSession(page);
   const start = Date.now() - 120;
   const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', i: number) =>
     session.send('Input.dispatchTouchEvent', {
       type,
       timestamp: (start + i * 20) / 1000,
-      touchPoints: type === 'touchEnd' ? [] : [{ x: 255 - (sideways ? i * 25 : 0), y: 200 + (sideways ? 0 : i * 20) }],
+      touchPoints: type === 'touchEnd' ? [] : [{ x: x - (sideways ? i * 25 : 0), y: 200 + (sideways ? 0 : i * 20) }],
     });
   await send('touchStart', 0);
   for (let i = 1; i <= 5; i++) await send('touchMove', i);
@@ -270,14 +270,24 @@ try {
       });
 
       if (engine === chromium) {
-        await step('swiping down at the top of history returns to the page', async () => {
-          const pane = await desktop.locator('[data-pane-id]').first().getAttribute('data-pane-id');
-          const other = await browser.newPage({ viewport: portrait, hasTouch: true, isMobile: true });
-          await signIn(other, url + '/workspaces');
+        await step('on a small tablet, swiping down at the top of history returns to the page', async () => {
+          // Its own pane, as a tablet takes its size.
+          const post = async (route: string, body: object) => {
+            const response = await fetch(url + '/api/' + route, {
+              method: 'POST',
+              body: JSON.stringify(body),
+              headers: { Authorization: 'Bearer ' + process.env.OODI_AUTH_TOKEN, 'Content-Type': 'application/json' },
+            });
+            assert(response.ok, route);
+            return response;
+          };
+          const { pane_id: pane } = (await (await post('sessions', { name: 'swiped' })).json()) as { pane_id: string };
+          await post(`panes/${pane}/input`, { text: 'seq 200', keys: ['Enter'] });
+          const other = await browser.newPage({ viewport: { width: 780, height: 800 }, hasTouch: true, isMobile: true });
+          await signIn(other, url + '/epics');
           await settled(other);
-          await showAgentWorkspace(other, 1, pane!);
-          await other.getByRole('button', { name: 'Fit to phone' }).waitFor();
-          const detail = other.locator('[data-workspace-detail]');
+          await showAgentEpic(other, 1, pane);
+          const detail = other.locator('[data-epic-page]');
           // The replay's last render goes to the bottom.
           const term = detail.locator('[data-pane-terminal]');
           await poll(async () => {
@@ -285,16 +295,19 @@ try {
             await settled(other);
             return term.evaluate((el) => el.scrollTop === 0);
           });
-          const before = await detail.evaluate((el) => {
+          // Its middle, right of the list.
+          const box = (await term.boundingBox())!;
+          const x = box.x + box.width / 2;
+          const before = await detail.evaluate((el, x) => {
             const term = el.querySelector<HTMLElement>('[data-pane-terminal]')!;
             (document.activeElement as HTMLElement)?.blur();
             el.scrollTop = el.scrollHeight;
             term.scrollTop = 0;
-            if (!term.contains(document.elementFromPoint(255, 200)) || term.scrollHeight <= term.clientHeight)
+            if (!term.contains(document.elementFromPoint(x, 200)) || term.scrollHeight <= term.clientHeight)
               throw new Error('swipe must start on history');
             return el.scrollTop;
-          });
-          await swipe(other, false);
+          }, x);
+          await swipe(other, false, x);
           const tops = () =>
             detail.evaluate((el) => [el.scrollTop, el.querySelector('[data-pane-terminal]')!.scrollTop]);
           let now: number[] = [];
@@ -302,7 +315,6 @@ try {
             message: () => `the page stays at ${now[0]} of ${before}, the terminal at ${now[1]}`,
           });
           await other.close();
-          assert.deepEqual(await history(desktop), beforeHistory);
         });
       }
 

@@ -9,8 +9,6 @@ import { Text } from '../../ui/Text';
 import type { LayoutRect, PaneState, SessionState } from '../../state/types';
 import { TerminalViewport } from '../TerminalViewport';
 import { usePaneTerminal } from '../../hooks/usePaneTerminal';
-import { PHONE_QUERY } from '../../lib/touch';
-import { useMediaQuery } from '../../ui/useMediaQuery';
 import { CONNECTION_STATE_LABEL } from '../../lib/connectionState';
 import { workspaceFolder } from '../../lib/vscodeFolder';
 import { terminalTransparency, useTerminalOptions } from '../TerminalPane';
@@ -72,7 +70,6 @@ export function TaskAgent({
   focusRef,
   onDoubleEscape,
 }: Props) {
-  const phone = useMediaQuery(PHONE_QUERY);
   const sessions = useStore((s) => s.allSessions);
   const place = panePlace(sessions, paneId);
   const chatHidden = useStore((s) => s.chatHidden.has(paneId));
@@ -163,12 +160,9 @@ export function TaskAgent({
               Fit to this screen
             </Button>
           )}
-          {/* A phone's bar has it. */}
-          {!phone && (
-            <Button size="sm" data-page-action={openAction} onClick={() => onGoToPane(paneId)}>
-              Open window
-            </Button>
-          )}
+          <Button size="sm" data-page-action={openAction} onClick={() => onGoToPane(paneId)}>
+            Open window
+          </Button>
         </div>
       </div>
       <div
@@ -223,7 +217,7 @@ export function TaskAgent({
  * when it is stacked among them; beside them, in no scroller, it scrolls the
  * agent.
  */
-function useWheelToDetails(ref: RefObject<HTMLElement | null>, keepWheel: (event: WheelEvent) => boolean) {
+function useWheelToDetails(ref: RefObject<HTMLElement | null>, keepWheel: () => boolean) {
   const keepWheelRef = useRef(keepWheel);
   keepWheelRef.current = keepWheel;
   useEffect(() => {
@@ -231,7 +225,7 @@ function useWheelToDetails(ref: RefObject<HTMLElement | null>, keepWheel: (event
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       // Ctrl is the browser's zoom (and a trackpad's pinch).
-      if (e.ctrlKey || keepWheelRef.current(e)) return;
+      if (e.ctrlKey || keepWheelRef.current()) return;
       const details = detailsScroller(el);
       if (!details) return;
       e.preventDefault();
@@ -322,7 +316,7 @@ function TaskTerminal({
     // The iOS keyboard resizes the box in steps; the agent redraws once.
     fitDelay: 150,
   });
-  const { term, termRef, claimRef, owns, phone, connection, connectionError } = terminal;
+  const { term, termRef, claimRef, owns, connection, connectionError } = terminal;
 
   useEffect(() => {
     term?.setTheme(config?.theme ?? STARTUP_THEME);
@@ -333,12 +327,7 @@ function TaskTerminal({
   }, [transparent, term]);
 
   // An agent's full-screen interface would take the wheel as arrow keys.
-  useWheelToDetails(
-    containerRef,
-    (e) =>
-      (!!terminal.phoneFit && Math.abs(e.deltaX) > Math.abs(e.deltaY)) ||
-      !!containerRef.current?.contains(document.activeElement),
-  );
+  useWheelToDetails(containerRef, () => !!containerRef.current?.contains(document.activeElement));
 
   // A quick connect shows no label, which would only flash by.
   const [slow, setSlow] = useState(false);
@@ -356,7 +345,7 @@ function TaskTerminal({
     };
   }, [focusRef, termRef]);
 
-  const offer = !phone && connection === 'connected' && !owns;
+  const offer = connection === 'connected' && !owns;
   useEffect(() => {
     // Focus stays on the terminal, not the button that goes.
     const fit = () => {

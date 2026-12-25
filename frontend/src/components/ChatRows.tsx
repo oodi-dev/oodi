@@ -24,7 +24,7 @@ export function ChatRows({
   loaded: boolean;
   reveal: (key: string) => void;
   math: boolean;
-  openPath: OpenPath;
+  openPath?: OpenPath;
 }) {
   const rows = view?.rows ?? [];
   const hidden = view?.hidden ?? 0;
@@ -184,7 +184,7 @@ const ToolGroup = memo(
     rows: ToolRow[];
     waits: boolean[];
     revisions: number[];
-    openPath: OpenPath;
+    openPath?: OpenPath;
   }) {
     const calls = rows.map((row, index): ToolCall => {
       const paths = [...new Set([...row.edits, ...row.locations].map((item) => item.path))].slice(0, 3);

@@ -3,7 +3,6 @@ import { taskRef, taskStatus } from '../../lib/tasks';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { FilterMiss } from './FilterMiss';
 import { ArrowLeft, FolderGit2, Plus, Search } from 'lucide-react';
-import { PHONE_QUERY } from '../../lib/touch';
 import { useOnePane } from '../../hooks/useOnePane';
 import type { CleanupReason, Workspace, WorkspaceAction } from '../../generated/protocol';
 import type { ClientMessage } from '../../protocol/messages';
@@ -19,10 +18,12 @@ import {
   nextStale,
   ownerEpic,
   ownerTask,
+  workspaceAbilities,
   workspaceAction,
   workspaceAgentLabel,
   workspaceRef,
   workspaceStatus,
+  type WorkspaceAbilities,
 } from '../../lib/workspaces';
 import type { NewRequest } from '../../lib/newItem';
 import { NewTaskDialog } from './NewTaskDialog';
@@ -41,7 +42,6 @@ import { Link } from '../../ui/Link';
 import { List, ListRow } from '../../ui/ListRow';
 import { MetadataItem, MetadataList } from '../../ui/MetadataList';
 import { Text } from '../../ui/Text';
-import { useMediaQuery } from '../../ui/useMediaQuery';
 import { EpicBadge, TaskBadge, useRemember } from './References';
 import { AgentStatusBadge } from '../PaneTitleBar';
 import { usePageFocus, usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
@@ -108,39 +108,9 @@ function useNow(wake: (now: number) => number | null) {
   return now;
 }
 
-/** What the selected workspace allows, as its buttons show it. */
-interface Allowed {
-  open: boolean;
-  promote: boolean;
-  retry: boolean;
-  cleanUp: boolean;
-  keepBranch: boolean;
-  delete: boolean;
-}
-
-function allowed(ws: Workspace | undefined, epicState: string | undefined): Allowed {
-  if (!ws) return { open: false, promote: false, retry: false, cleanUp: false, keepBranch: false, delete: false };
-  const cleanedUp = ws.phase === 'cleaned_up';
-  const standalone = ws.owner == null;
-  // A planner's goes with its epic: retried while it's open, cleaned up once it closed.
-  const planner = ownerEpic(ws) != null;
-  const released = planner && epicState !== 'open';
-  const usable = ws.phase === 'active' && !ws.missing;
-  const cleanUp = (standalone || released) && !cleanedUp && ws.phase !== 'setup';
-  return {
-    open: usable,
-    promote: standalone && usable,
-    retry:
-      (standalone || (planner && !released)) && (ws.phase === 'error' || (ws.phase === 'active' && !!ws.agent?.error)),
-    cleanUp,
-    keepBranch: cleanUp && ws.own_branch && !!ws.branch && !ws.missing,
-    delete: (standalone || planner) && cleanedUp,
-  };
-}
-
 interface WorkspacesCtx {
   selected: Workspace | undefined;
-  can: Allowed;
+  can: WorkspaceAbilities;
   /** Its prompt: whether it has a Show more toggle, and whether it shows whole. */
   prompt: { toggle: boolean; open: boolean };
   /** Its agent's chat is hidden, for its terminal. */
@@ -206,8 +176,6 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     [groups, staleShown],
   );
   const narrow = useOnePane();
-  // Its frame has the title and Back.
-  const phone = useMediaQuery(PHONE_QUERY);
   const selected = workspaces.find((ws) => ws.id === selectedId) ?? (narrow ? undefined : ordered[0]);
   const workspacesLoaded = useStore((s) => s.workspacesLoaded);
   const id = useId();
@@ -479,10 +447,11 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     },
     chatHidden: !!agentPane && agentChat && chatHidden.has(agentPane),
     fit: agentPane && !(agentChat && !chatHidden.has(agentPane)) ? agentClaim : null,
-    can: allowed(selected, epicState(selected)),
+    can: workspaceAbilities(selected, epicState(selected)),
     busy: (type) => (selected ? busy.get(`${selected.id}:${type}`) : undefined),
     // Only while it can still be cleaned up: one cleaned up elsewhere (the CLI) drops it.
-    refusal: selected && allowed(selected, epicState(selected)).cleanUp ? refusals.get(selected.id) : undefined,
+    refusal:
+      selected && workspaceAbilities(selected, epicState(selected)).cleanUp ? refusals.get(selected.id) : undefined,
     agentPane,
     stale: staleMembers,
     cleaningUpStale,
@@ -903,7 +872,6 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
         <div
           className={`relative flex flex-col gap-3 overflow-auto p-4 ${narrow ? 'min-w-0 flex-1' : 'w-80 shrink-0'}`}
           tabIndex={-1}
-          data-keep-scroll="list"
           data-page-section="list"
         >
           {list}
@@ -937,8 +905,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
               onGoToPane={onGoToPane}
               send={send}
               back={
-                narrow &&
-                !phone && (
+                narrow && (
                   <Button
                     icon={<ArrowLeft />}
                     variant="ghost"
@@ -1029,7 +996,7 @@ interface DetailProps {
   ws: Workspace;
   now: number;
   stale: boolean;
-  can: Allowed;
+  can: WorkspaceAbilities;
   busy: WorkspacesCtx['busy'];
   refusal: Refusal | undefined;
   keepBranch: boolean;
@@ -1064,7 +1031,6 @@ function WorkspaceDetail({
   back,
 }: DetailProps) {
   const remember = useRemember();
-  const phone = useMediaQuery(PHONE_QUERY);
   const cleanUpBy = busy('clean_up');
   const cleanedUp = ws.phase === 'cleaned_up';
   const standalone = ws.owner == null;
@@ -1142,8 +1108,6 @@ function WorkspaceDetail({
   return (
     <AgentSplit
       data-workspace-detail={ws.id}
-      // The keyboard covers most of a phone.
-      scrollsToAgent={phone}
       agent={
         agentPane && (
           <TaskAgent
@@ -1165,11 +1129,9 @@ function WorkspaceDetail({
       {back}
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          {!phone && (
-            <Text variant="large" tabular className="min-w-0 wrap-anywhere">
-              W{ws.id} {ws.title}
-            </Text>
-          )}
+          <Text variant="large" tabular className="min-w-0 wrap-anywhere">
+            W{ws.id} {ws.title}
+          </Text>
           {stale && <Badge>Stale</Badge>}
         </div>
         {activity}

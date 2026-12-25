@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '../Button';
 import { Heading, Text } from '../Text';
-import { BackButton, KeyRow, Place, Screen, ScreenBar } from '../Screen';
+import { BackButton, DoneButton, KeyRow, Place, Screen, ScreenBar } from '../Screen';
 
 export default function Screens() {
   const [ctrl, setCtrl] = useState(false);
@@ -52,6 +52,8 @@ export default function Screens() {
         />
       </div>
       <Text variant="supporting">Last key: {last}</Text>
+      <Heading level={3}>While typing in a field</Heading>
+      <DoneButton />
     </>
   );
 }

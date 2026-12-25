@@ -134,7 +134,7 @@ export function Overlay({ sessionId, send, config }: Props) {
           </>
         }
       >
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-4 phone:gap-6">
           <TextInput
             label={overlay.action === 'new-worktree' ? 'Branch' : 'Name'}
             value={overlay.value}

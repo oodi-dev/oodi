@@ -2,7 +2,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useCallback, useEffect, useRef } from 'react';
 import { PHONE_QUERY } from '../lib/touch';
 import { usePlaceEntry } from '../hooks/useLevel';
-import { placeNow } from '../lib/steps';
+import { correctAddress } from '../lib/steps';
 import { sessionNamed, sessionPath } from '../lib/views';
 import { useMediaQuery } from '../ui/useMediaQuery';
 import { useStore } from '../state/store';
@@ -31,12 +31,7 @@ export function SessionView({ send }: Props) {
   const navigate = useNavigate();
   const { key, type } = usePlaceEntry();
   /** Changes this place's address, unless the browser has left it and the page is only about to. */
-  const correct = useCallback(
-    (to: string) => {
-      if (placeNow() === key) navigate(to, { replace: true });
-    },
-    [key, navigate],
-  );
+  const correct = useCallback((to: string) => correctAddress(navigate, key, to), [key, navigate]);
   const allSessions = useStore((s) => s.allSessions);
 
   const decodedSessionName = sessionName ?? ''; // useParams already decodes the route segment

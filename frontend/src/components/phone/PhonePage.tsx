@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useKeptScroll } from '../../hooks/useKept';
 import { Card } from '../../ui/Card';
-import { List } from '../../ui/ListRow';
+import { List, ListRow } from '../../ui/ListRow';
 import { Place, Screen, type PlaceProps } from '../../ui/Screen';
 import { Heading, Text } from '../../ui/Text';
 import { ReconnectingIndicator } from '../ConnectionBanner';
@@ -52,5 +52,20 @@ export function PhoneSection({ title, count, children }: { title: string; count?
         <List aria-label={title}>{children}</List>
       </Card>
     </section>
+  );
+}
+
+/** One that a page's Details name. */
+export function Fact({ name, mono = false, children }: { name: string; mono?: boolean; children: ReactNode }) {
+  return (
+    <ListRow
+      align="start"
+      title={<span className="wrap-anywhere">{name}</span>}
+      description={
+        <Text variant="inherit" mono={mono} className="wrap-anywhere">
+          {children}
+        </Text>
+      }
+    />
   );
 }

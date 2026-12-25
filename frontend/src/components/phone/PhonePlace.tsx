@@ -1,0 +1,33 @@
+import { useLocation } from 'react-router-dom';
+import { FIND_PATH, MORE_PATH } from '../../lib/phonePlaces';
+import type { PageRoute } from '../../lib/views';
+import type { ClientMessage, ControlRequest } from '../../protocol/messages';
+import { PhoneEpic } from './PhoneEpic';
+import { PhoneFind } from './PhoneFind';
+import { PhoneLive } from './PhoneLive';
+import { PhoneMore } from './PhoneMore';
+import { PhoneOverview } from './PhoneOverview';
+import { PhoneTask } from './PhoneTask';
+import { PhoneUsage } from './PhoneUsage';
+import { PhoneWorkspace } from './PhoneWorkspace';
+import type { Visit } from './useOverview';
+
+interface Props {
+  route: PageRoute | null;
+  visit: Visit | null;
+  send: (message: ClientMessage) => void;
+  request: ControlRequest;
+}
+
+/** What an address shows on a phone, over the windows, which have none here. */
+export function PhonePlace({ route, visit, send, request }: Props) {
+  const { pathname } = useLocation();
+  if (pathname === '/') return visit && <PhoneOverview visit={visit} send={send} request={request} />;
+  if (pathname === FIND_PATH) return <PhoneFind send={send} />;
+  if (pathname === MORE_PATH) return <PhoneMore />;
+  if (!route) return null;
+  if (route.taskId !== null) return <PhoneTask id={route.taskId} request={request} />;
+  if (route.epicId != null) return <PhoneEpic id={route.epicId} request={request} />;
+  if (route.workspaceId != null) return <PhoneWorkspace id={route.workspaceId} />;
+  return route.page === 'usage' ? <PhoneUsage /> : <PhoneLive />;
+}

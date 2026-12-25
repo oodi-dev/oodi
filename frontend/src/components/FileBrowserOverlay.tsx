@@ -1550,7 +1550,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           e.preventDefault();
           if (isFilterActive) e.stopPropagation();
           if (!focusedEntry || !focusedFullPath) break;
-          // Closing the filter leaves a phone's preview.
+          // Closing the filter leaves a narrow window's preview.
           if (isFilterActive && !(narrow && previewShown)) closeFileFilter();
           if (e.ctrlKey) {
             insertPath(focusedFullPath);

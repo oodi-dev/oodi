@@ -8,7 +8,7 @@ import { formatSince } from '../../lib/agentGroups';
 import { ladderOf } from '../../lib/ladder';
 import { openPlace } from '../../lib/openPlace';
 import { finishedAt, phoneOverview, progressLine, sinceLabel } from '../../lib/phoneOverview';
-import { MORE_PATH, paneState, shownPane, windowTitle } from '../../lib/phonePlaces';
+import { FIND_PATH, MORE_PATH, windowTitle } from '../../lib/phonePlaces';
 import { FINISHED_BATCH, taskRef, taskState, taskStatus } from '../../lib/tasks';
 import { epicPath, taskPath } from '../../lib/views';
 import type { ClientMessage, ControlRequest } from '../../protocol/messages';
@@ -21,6 +21,7 @@ import { ScreenBar } from '../../ui/Screen';
 import { StateDot, type StateShape } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
 import { PhonePage, PhoneSection } from './PhonePage';
+import { WindowRow, WorkspaceRow } from './PlaceRows';
 import { startable } from './startable';
 import { useOverviewTime, useRecordLook, useStill, type Visit } from './useOverview';
 
@@ -126,6 +127,9 @@ export function PhoneOverview({ visit, send, request }: Props) {
       return window && !asking.has(window.id) ? [{ session, window, step }] : [];
     }),
   );
+  const own = workspaces
+    .filter((item) => !item.owner && item.phase !== 'cleaned_up' && !(item.window_id && asking.has(item.window_id)))
+    .sort((a, b) => b.id - a.id);
   const since = sinceLabel(look.at, now);
   const title = needs.count
     ? `${needs.count} ${needs.count === 1 ? 'thing needs' : 'things need'} you`
@@ -166,12 +170,7 @@ export function PhoneOverview({ visit, send, request }: Props) {
       }
       bar={
         <ScreenBar>
-          <Button
-            size="lg"
-            icon={<Search />}
-            className="min-h-11 flex-1"
-            onClick={() => useStore.getState().setGoToOpen(true)}
-          >
+          <Button size="lg" icon={<Search />} className="min-h-11 flex-1" onClick={() => navigate(FIND_PATH)}>
             Find
           </Button>
           <Button
@@ -259,23 +258,22 @@ export function PhoneOverview({ visit, send, request }: Props) {
             </div>
           )}
           {!tasks.length && !progress.size && !needs.count && (
-            <EmptyState compact title="No tasks yet" description="Start one under More, or on a computer." />
+            <EmptyState compact title="No tasks yet" description="Start one under More." />
           )}
-          {windows.length > 0 && (
-            <PhoneSection title="Not part of a task" count={windows.length}>
-              {windows.map(({ session, window, step }) => {
-                const { shape, label } = paneState(shownPane(window), state.agentPanes);
-                return (
-                  <ListRow
-                    key={window.id}
-                    align="start"
-                    media={<StateDot shape={shape} />}
-                    title={<span className="wrap-anywhere">{windowTitle(session, window)}</span>}
-                    description={label}
-                    onClick={() => openPlace(ladder, step, send, navigate)}
-                  />
-                );
-              })}
+          {windows.length + own.length > 0 && (
+            <PhoneSection title="Not part of a task" count={windows.length + own.length}>
+              {own.map((workspace) => (
+                <WorkspaceRow key={workspace.id} workspace={workspace} state={state} />
+              ))}
+              {windows.map(({ session, window, step }) => (
+                <WindowRow
+                  key={window.id}
+                  session={session}
+                  window={window}
+                  state={state}
+                  onClick={() => openPlace(ladder, step, send, navigate)}
+                />
+              ))}
             </PhoneSection>
           )}
         </div>

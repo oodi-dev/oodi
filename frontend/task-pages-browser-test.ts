@@ -275,7 +275,7 @@ try {
       await page.locator('[data-compaction-side="current"]').waitFor();
     }));
 
-    await step(`${scheme} ${device.name}: usage charts, limits and totals`, async () => {
+    await step(`${scheme} ${device.name}: usage charts, limits and totals`, () => onTablet(async () => {
       await page.route('**/api/agent-limits', (route) =>
         route.fulfill({ json: [{
           agent: 'codex', plan: 'Pro', updated_at: Date.now() / 1000,
@@ -322,13 +322,19 @@ try {
       const labels = chart.getByText('gpt-5', { exact: true });
       await labels.nth(1).waitFor();
       assert.equal(await lines.count(), 3, 'two models and their total');
-      await press(page.getByRole('button', { name: 'gpt-5' }).last());
+      const model = page.getByRole('button', { name: 'gpt-5' }).last();
+      // Without a focused control, the keys bar may take another line, which moves the end of the page.
+      await page.locator('[data-agent-usage]').focus();
+      await settled(page);
+      await model.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await settled(page);
+      await press(model);
       await page.getByRole('button', { name: 'All models' }).waitFor();
       assert.equal(await lines.count(), 1);
       assert.equal(await labels.count(), 1);
-    });
+    }));
 
-    await step(`${scheme} ${device.name}: a task's list and links`, async () => {
+    await step(`${scheme} ${device.name}: a task's list and links`, () => onTablet(async () => {
       await show(page, '/tasks');
       const row = page.locator('[data-task-row="2"]');
       await row.waitFor();
@@ -345,7 +351,7 @@ try {
       await show(page, '/tasks');
       await press(page.locator('[data-task-row="1"] [data-task-epic-badge]'));
       await page.waitForURL(/\/epics\/1$/);
-    });
+    }));
 
     await step(`${scheme} ${device.name}: a long task scrolls in its own area`, () => onTablet(async () => {
       for (const [id, field, options] of [[1, 'Merging', 3], [2, 'Acceptance', 2]] as const) {
@@ -393,7 +399,7 @@ try {
       await other.close();
     }));
 
-    await step(`${scheme} ${device.name}: a promoted workspace`, async () => {
+    await step(`${scheme} ${device.name}: a promoted workspace`, () => onTablet(async () => {
       await show(page, '/workspaces');
       const row = page.locator('[data-workspace-row]').first();
       const title = row.getByText(LONG_TITLE);
@@ -408,7 +414,7 @@ try {
       }
       await press(row.getByRole('button'));
       await page.locator('[data-workspace-detail]').waitFor();
-    });
+    }));
 
     await step(`${scheme} ${device.name}: a press on the timeline opens its own task`, async () => {
       // Phones have no timeline.
@@ -431,7 +437,7 @@ try {
       if (touch) await page.setViewportSize({ width, height });
     });
 
-    await step(`${scheme} ${device.name}: Live agents' session and tile menus`, async () => {
+    await step(`${scheme} ${device.name}: Live agents' session and tile menus`, () => onTablet(async () => {
       await show(page, '/live');
       await page.locator('[data-agent-row]').nth(3).waitFor();
       const showAll = page.getByRole('button', { name: 'Show all', exact: true });
@@ -447,7 +453,6 @@ try {
         const menu = page.getByRole('menu', { name: 'Agent actions' });
         await menu.waitFor();
         await settled(page);
-        assert(await menu.evaluate((el) => !!el.closest('dialog')), 'a sheet');
         await page.keyboard.press('Escape');
         await menu.waitFor({ state: 'hidden' });
         await poll(() => hasFocus(trigger), { message: 'the menu gives the focus back' });
@@ -465,7 +470,7 @@ try {
         },
         { session, pane: agents[1] },
       );
-    });
+    }));
     await step(`${scheme} ${device.name}: a finished task's facts`, () => onTablet(async () => {
       await show(page, '/tasks/1');
       await page.evaluate(async () => {
@@ -481,7 +486,8 @@ try {
       assert.equal((await spare('Usage')) > 0, touch, 'room for a tap on the info tip');
     }));
 
-    await step(`${scheme} ${device.name}: empty pages in a short window`, async () => {
+    // A short touchscreen is a phone.
+    if (!touch) await step(`${scheme} ${device.name}: empty pages in a short window`, async () => {
       await page.setViewportSize({ width, height: 240 });
       for (const route of ['/tasks', '/workspaces']) {
         await show(page, route);
