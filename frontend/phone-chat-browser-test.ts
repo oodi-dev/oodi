@@ -92,6 +92,10 @@ try {
     timeout: 60000,
     message: 'task chat',
   });
+  const shell = (await api<Workspace[]>('/workspaces')).find(
+    (w) => w.owner && 'task' in w.owner && w.owner.task === task.id,
+  )?.shell_pane;
+  assert(shell);
   const planner = await poll(
     async () =>
       (await api<Workspace[]>('/workspaces')).find((w) => w.owner && 'epic' in w.owner && w.owner.epic === epic.id)
@@ -113,30 +117,31 @@ try {
       page.setDefaultTimeout(10000);
       await signIn(page, url + '/');
       const visit = async (id: string) => {
+        if (id === taskPane || id === shell || id === planner) {
+          await page.goto(url + (id === planner ? '/epics/' + epic.id : '/tasks/' + task.id));
+          await place(page)
+            .getByText(id === planner ? epicTitle : taskTitle, { exact: true })
+            .waitFor();
+        }
         const path = await waitForAsync(
           page,
-          async (id) => {
+          async ({ id, chat }) => {
             const { useStore } = await import('/src/state/store.tsx' as string);
             const { allSessions, tasksLoaded, workspacesLoaded, epicsLoaded } = useStore.getState();
             if (!tasksLoaded || !workspacesLoaded || !epicsLoaded) return;
             for (const session of allSessions as SessionSnapshot[])
               for (const window of session.windows)
-                if (window.panes.some((p) => p.id === id && p.chat))
+                if (window.panes.some((p) => p.id === id && (!chat || p.chat)))
                   return '/s/' + encodeURIComponent(session.name) + '/w/' + encodeURIComponent(window.name);
           },
-          id,
+          { id, chat: id !== shell },
         );
-        if (id === taskPane || id === planner) {
-          await page.goto(url + (id === taskPane ? '/tasks/' + task.id : '/epics/' + epic.id));
-          await place(page)
-            .getByText(id === taskPane ? taskTitle : epicTitle, { exact: true })
-            .waitFor();
-        }
         await page.evaluate(async (id) => {
           const { useStore } = await import('/src/state/store.tsx' as string);
           useStore.getState().navigateToPane(id);
         }, id);
         await page.waitForURL(url + path);
+        if (id === shell) return;
         await page.locator(`[data-chat-pane="${id}"]:visible`).waitFor();
         await poll(() => input(page).isEditable(), { message: 'chat ready' });
         await settled(page);
@@ -148,6 +153,32 @@ try {
         await input(page).fill(text);
         await input(page).press('Enter');
       };
+      await step(name + ' the task shell opens its chat in one tap and Back still goes to the task', async () => {
+        await visit(shell);
+        const header = place(page);
+        await button(page, 'Type').waitFor();
+        await page.locator(`[data-pane-id="${shell}"] [data-pane-terminal]:not([inert])`).first().waitFor();
+        const link = button(header, 'Chat');
+        await link.waitFor();
+        assert.equal(await back(page).getAttribute('aria-label'), 'Back to T' + task.id);
+        await screenshot(page, 'shell');
+        await page.evaluate(async (id) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().setLatexCount(id, 2);
+        }, shell);
+        const formulas = button(header, 'Formulas in the output');
+        await formulas.waitFor();
+        await checkTargets(header);
+        const left = (await link.boundingBox())!;
+        const right = (await formulas.boundingBox())!;
+        const gap = right.x - left.x - left.width;
+        assert(gap >= 0 && gap <= 5, 'Chat and Formulas stay together');
+        await link.tap();
+        await page.locator(`[data-chat-pane="${taskPane}"]:visible`).waitFor();
+        await button(header, 'Terminal').waitFor();
+        await button(page, 'Back to T' + task.id).tap();
+        await page.waitForURL(url + '/tasks/' + task.id);
+      });
       await step(name + ' task and planner, terminal and Back', async () => {
         for (const [id, title, above] of [
           [taskPane, taskTitle, 'T' + task.id],
@@ -169,6 +200,7 @@ try {
           await button(header, 'Terminal').tap();
           await page.waitForURL(/\?terminal$/);
           await button(page, 'Type').waitFor();
+          assert.equal(await button(header, 'Chat').count(), 0);
           await page.locator(`[data-pane-id="${id}"] [data-pane-terminal]:not([inert])`).first().waitFor();
           await button(page, 'Back to Chat').tap();
           await chat(page).waitFor();
@@ -468,7 +500,7 @@ try {
         await chat(page).getByText('You picked Just green.').waitFor();
         await ready();
       });
-      await step(name + ' a completed group cannot discard a separate write-in', async () => {
+      await step(name + ' a group needs exactly one blank for a separate write-in', async () => {
         await chat(page).evaluate(async (el) => {
           const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
           const connection = chatConnection(el.getAttribute('data-chat-pane'));
@@ -493,13 +525,19 @@ try {
           });
         });
         const fields = panel.getByRole('textbox');
-        await fields.first().fill('One');
+        const checkHint = async (text: string) => {
+          await input(page).press('Enter');
+          const toast = page.locator('[data-toast-id]').filter({ hasText: text });
+          await button(toast, 'Dismiss notification').tap();
+          assert.equal(await input(page).inputValue(), 'Two');
+          assert(await button(panel, 'Answer').isDisabled());
+        };
         await input(page).fill('Two');
-        await input(page).blur();
+        await checkHint('Answer the other questions on the card, leaving one blank for this text.');
+        await fields.first().fill('One');
         assert(await button(panel, 'Answer').isEnabled());
         await fields.last().fill('Another');
-        assert(await button(panel, 'Answer').isDisabled());
-        assert.equal(await input(page).inputValue(), 'Two');
+        await checkHint('Clear the answer box or leave one question blank for it.');
         await input(page).fill('');
         assert(await button(panel, 'Answer').isEnabled());
       });

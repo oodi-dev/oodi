@@ -14,6 +14,7 @@ type Questions = { kind: 'question'; questions: Question[] };
 export interface WriteIn {
   text: string;
   read: Ref<() => Answer | null>;
+  onInvalid?: (hint: string) => void;
 }
 
 interface RequestCardProps {
@@ -140,8 +141,15 @@ function QuestionForm({ request: row, disabled, onAnswer, writeIn }: RequestCard
   const missing = row.questions.filter((q) => !answered(q.id));
   const target = single ?? (missing.length === 1 ? missing[0] : null);
   const complete = text ? !!target : !missing.length;
+  const hint = missing.length
+    ? 'Answer the other questions on the card, leaving one blank for this text.'
+    : 'Clear the answer box or leave one question blank for it.';
   const read = () => {
-    if (disabled || !complete) return null;
+    if (disabled) return null;
+    if (!complete) {
+      if (text) writeIn?.onInvalid?.(hint);
+      return null;
+    }
     return fields(text && target ? { id: target.id, text } : undefined);
   };
   useImperativeHandle(writeIn?.read, () => read);
@@ -269,7 +277,7 @@ function QuestionForm({ request: row, disabled, onAnswer, writeIn }: RequestCard
       </div>
       {!single && text && !missing.length && (
         <Text variant="supporting" className="on-selected">
-          Clear the answer box or leave one question blank for it.
+          {hint}
         </Text>
       )}
       {!single && actions}

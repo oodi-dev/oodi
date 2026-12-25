@@ -49,7 +49,8 @@ export function PhoneWindowPlace({ session, window, send }: Props) {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const previous = tabTrail().previous();
-  const backToChat = previous?.path === pathname && (!previous.pane || previous.pane === paneId);
+  const chatPane = pane?.chat ? pane : window.panes.find((item) => item.chat);
+  const backToChat = previous?.path === pathname && (previous.pane ?? paneId) === chatPane?.id;
   const latex = useStore((s) => (paneId ? (s.latexCounts.get(paneId) ?? 0) : 0));
   const latexOpen = useStore((s) => !!paneId && s.latexPanes.has(paneId));
   return (
@@ -72,9 +73,16 @@ export function PhoneWindowPlace({ session, window, send }: Props) {
         ) : keyboard ? (
           <DoneButton className="-me-3" />
         ) : (
-          <>
-            {pane?.chat && showsTerminal(search) && !backToChat && (
-              <Button className="min-h-11 min-w-11" onClick={() => navigate(pathname, { replace: true })}>
+          <div className="flex shrink-0 items-center gap-1 empty:hidden">
+            {chatPane && !backToChat && (
+              <Button
+                className="min-h-11 min-w-11"
+                onClick={() => {
+                  if (chatPane.id !== paneId)
+                    send({ type: 'select_pane', session_id: session.id, pane_id: chatPane.id });
+                  if (showsTerminal(search)) navigate(pathname, { replace: true });
+                }}
+              >
                 Chat
               </Button>
             )}
@@ -90,7 +98,7 @@ export function PhoneWindowPlace({ session, window, send }: Props) {
                 {String(latex)}
               </Button>
             )}
-          </>
+          </div>
         )}
       </div>
     </Place>

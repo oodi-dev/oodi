@@ -312,6 +312,8 @@ See `phone-overview-browser-test.ts`.
 **Chat in a window.** The place names the agent and opens the window list.
 **Terminal** opens the same pane with `?terminal`. The return link is **Back
 to Chat** when chat is the previous place, otherwise **Chat** in the place.
+From a shell, **Chat** selects the window's first chat pane. It clears
+`?terminal` if present, replacing the entry so Back still goes up.
 The settings button gives way to **Done** above the keyboard. The bottom
 bar lives in the [chat dock](chat.md#the-message-box), also in landscape.
 This lets the transcript use all the space above it and keeps one textarea

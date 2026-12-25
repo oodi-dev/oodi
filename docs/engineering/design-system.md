@@ -497,6 +497,8 @@ card. This hides the card's own write-in for a single question. Both
 the card's Answer button and `read.current()` use that text with the
 checked options. The function returns `null` for an incomplete or
 ambiguous answer or a disabled card.
+For a group with text in the box, `writeIn.onInvalid` can show a hint
+when the card has no blank left or needs more answers first.
 Key it by the occurrence of the request and keep it
 mounted until resolved. Use `requestDetails(request)` for the full text,
 including option descriptions, in a `Dialog`. The parent supplies navigation,

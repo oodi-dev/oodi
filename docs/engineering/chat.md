@@ -518,8 +518,9 @@ restore pending answers. The server sends answer errors without an ID.
 For a single question the box replaces the card's write-in field.
 For a group, fill in the card. Send and Answer both include the checked
 options and use the text for the last empty field. If all fields are full
-and the box has text, Answer stays disabled and the card explains why. See
-`phone-chat-browser-test.ts` for the keyboard and navigation checks.
+and the box has text, Answer stays disabled and the card explains why.
+Send explains whether to clear the box or answer more questions on the card.
+See `phone-chat-browser-test.ts` for the keyboard and navigation checks.
 
 **Keys.** Several places take them, in this order:
 

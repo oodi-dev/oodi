@@ -108,7 +108,9 @@ function usePhoneAnswers(chatId: string, current: RequestRow | undefined, connec
     });
   }, [pending, editing, chatId]);
 
-  const writeIn = key ? { text: drafts.get(key) ?? '', read } : undefined;
+  const writeIn: WriteIn | undefined = key
+    ? { text: drafts.get(key) ?? '', read, onInvalid: (hint) => useStore.getState().showToast(hint, 'info') }
+    : undefined;
   const send = (row: RequestRow, fields: Answer) => {
     if (!connection.answer(row, fields)) {
       useStore.getState().showToast('Could not send the answer. Check the request and try again.', 'error');
@@ -129,11 +131,7 @@ function usePhoneAnswers(chatId: string, current: RequestRow | undefined, connec
             return false;
           }
           const fields = read.current?.();
-          if (!fields) {
-            useStore.getState().showToast('Leave one question blank on the card for this answer', 'info');
-            return false;
-          }
-          return send(current, fields);
+          return fields ? send(current, fields) : false;
         },
       }
     : null;
@@ -610,7 +608,7 @@ function ChatSettingsDialog({ paneId, close }: { paneId: string; close: () => vo
   const canSend = connected && !!view?.live;
   const tokens = view && view.totals.input + view.totals.output;
   return (
-    <Dialog title="Chat settings" className="[&>header_button]:min-w-11" open size="S" onClose={close}>
+    <Dialog title="Chat settings" open size="S" onClose={close}>
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <StateToken view={view} connected={connected} />
@@ -842,7 +840,6 @@ function Transcript({
   return (
     <ChatScroller
       scroll={scroll}
-      phoneWindow={phoneWindow}
       hasRequests={hasRequests}
       dock={
         // Keep controls clear of WebKit's overlay scrollbar.
@@ -1005,14 +1002,7 @@ function RequestPanel({
           onClick={() => inspect(current.key)}
         />
         {inspecting === current.key && (
-          <Dialog
-            open
-            className={phoneWindow ? '[&>header_button]:min-w-11' : undefined}
-            title={kind}
-            size="M"
-            onClose={() => inspect(null)}
-            flush
-          >
+          <Dialog open title={kind} size="M" onClose={() => inspect(null)} flush>
             <DialogBody tabIndex={0} className="whitespace-pre-wrap wrap-anywhere">
               {requestDetails(current)}
             </DialogBody>
