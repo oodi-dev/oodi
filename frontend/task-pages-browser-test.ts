@@ -43,8 +43,8 @@ git('commit', '-qm', 'Initial');
 const LONG_TITLE = 'A task with a title that is much longer than any list or phone has room for on one line of its own';
 const DEVICES = [
   { name: 'desktop', touch: false, width: 1440, height: 800 },
-  { name: 'phone', touch: true, width: 390, height: 844 },
-  { name: 'narrow phone', touch: true, width: 320, height: 568 },
+  { name: 'phone', touch: true, width: 390, height: 844, tablet: { width: 820, height: 1180 } },
+  { name: 'narrow phone', touch: true, width: 320, height: 568, tablet: { width: 768, height: 1024 } },
 ] as const;
 
 const connect = async (page: Page) => {
@@ -141,6 +141,12 @@ try {
 
   const check = async (browser: Browser, scheme: 'light' | 'dark', device: (typeof DEVICES)[number]) => {
     const { touch, width, height } = device;
+    // Phones have their own pages for one task or epic (`phone-pages-browser-test.ts`).
+    const onTablet = async (run: () => Promise<void>) => {
+      if ('tablet' in device) await page.setViewportSize(device.tablet);
+      await run();
+      await page.setViewportSize({ width, height });
+    };
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, colorScheme: scheme });
     const page = await context.newPage();
     const press = (locator: Locator) => (touch ? locator.tap() : locator.click());
@@ -155,9 +161,10 @@ try {
       await list.waitFor();
       await settled(page);
       assert.equal(await list.getByRole('option').count(), options, name);
-      assert.equal(await list.evaluate((el) => !!el.closest('dialog')), touch, `${name}: a sheet`);
+      const view = page.viewportSize()!;
+      assert.equal(await list.evaluate((el) => !!el.closest('dialog')), view.width < 768, `${name}: a sheet`);
       const box = (await list.boundingBox())!;
-      assert(box.x >= 0 && box.x + box.width <= width && box.y + box.height <= height, JSON.stringify(box));
+      assert(box.x >= 0 && box.x + box.width <= view.width && box.y + box.height <= view.height, JSON.stringify(box));
       await page.keyboard.press('Escape');
       await list.waitFor({ state: 'hidden' });
       await poll(() => hasFocus(field), { message: `${name}: focus` });
@@ -166,7 +173,7 @@ try {
     const capture = async (name: string) => {
       const prefix = process.env.OODI_EPIC_SCREENSHOTS;
       await settled(page);
-      if (prefix) await page.screenshot({ path: `${prefix}-${width}-${scheme}-${name}.png` });
+      if (prefix) await page.screenshot({ path: `${prefix}-${page.viewportSize()!.width}-${scheme}-${name}.png` });
     };
 
     const expectFullLabels = async (controls: Locator) => {
@@ -177,7 +184,7 @@ try {
       assert.deepEqual(cut, [], 'cut-off choices');
       if (touch) assert.deepEqual(await touchMisses(controls), []);
     };
-    await step(`${scheme} ${device.name}: epic sections`, async () => {
+    await step(`${scheme} ${device.name}: epic sections`, () => onTablet(async () => {
       await show(page, '/epics');
       const list = page.locator('[data-epic-row="1"]');
       await list.waitFor();
@@ -251,7 +258,7 @@ try {
       await press(page.locator('[data-epic-compaction-link]'));
       const choice = page.getByRole('radiogroup', { name: 'Side for index.md' });
       const card = page.locator('[data-epic-compaction]');
-      if (width === 320 && process.env.OODI_EPIC_SCREENSHOTS) {
+      if (touch && process.env.OODI_EPIC_SCREENSHOTS) {
         await card.evaluate((el) => el.scrollIntoView({ block: 'start' }));
         await capture('compaction-header');
       }
@@ -266,7 +273,7 @@ try {
       assert.deepEqual(await strays(page, '[data-agent-split]'), []);
       await press(choice.getByRole('radio', { name: 'Keep current' }));
       await page.locator('[data-compaction-side="current"]').waitFor();
-    });
+    }));
 
     await step(`${scheme} ${device.name}: usage charts, limits and totals`, async () => {
       await page.route('**/api/agent-limits', (route) =>
@@ -340,7 +347,7 @@ try {
       await page.waitForURL(/\/epics\/1$/);
     });
 
-    await step(`${scheme} ${device.name}: a long task scrolls in its own area`, async () => {
+    await step(`${scheme} ${device.name}: a long task scrolls in its own area`, () => onTablet(async () => {
       for (const [id, field, options] of [[1, 'Merging', 3], [2, 'Acceptance', 2]] as const) {
         await show(page, `/tasks/${id}`);
         await page.locator('[data-task-detail]').getByRole('button', { name: 'Show more' }).first().click();
@@ -353,9 +360,9 @@ try {
         if (touch) assert.deepEqual(await touchMisses(facts), [], `T${id}`);
         await checkSelector(field, options);
       }
-    });
+    }));
 
-    await step(`${scheme} ${device.name}: the agent's buttons beside its role`, async () => {
+    await step(`${scheme} ${device.name}: the agent's buttons beside its role`, () => onTablet(async () => {
       // Another viewer has the terminal's size.
       const other = await context.newPage();
       await other.setViewportSize({ width: 1200, height: 700 });
@@ -367,8 +374,7 @@ try {
       await show(page, '/tasks/1');
       await hideChat(page);
       const panel = page.locator('[data-task-agent-panel]');
-      // A phone's bar opens the window.
-      const names = touch ? ['Show the chat', 'Fit to phone'] : ['Show the chat', 'Fit to this screen', 'Open window'];
+      const names = ['Show the chat', 'Fit to this screen', 'Open window'];
       const buttons = names.map((name) => panel.getByRole('button', { name }));
       for (const button of buttons) await button.waitFor();
       await settled(page);
@@ -385,7 +391,7 @@ try {
       await press(buttons[0]);
       await buttons[0].waitFor({ state: 'hidden' });
       await other.close();
-    });
+    }));
 
     await step(`${scheme} ${device.name}: a promoted workspace`, async () => {
       await show(page, '/workspaces');
@@ -460,7 +466,7 @@ try {
         { session, pane: agents[1] },
       );
     });
-    await step(`${scheme} ${device.name}: a finished task's facts`, async () => {
+    await step(`${scheme} ${device.name}: a finished task's facts`, () => onTablet(async () => {
       await show(page, '/tasks/1');
       await page.evaluate(async () => {
         const { useStore } = await import('/src/state/store.tsx' as string);
@@ -473,7 +479,7 @@ try {
           .evaluate((el) => el.clientHeight - el.querySelector('dd')!.clientHeight);
       assert.equal(await spare('Merging'), 0, 'Merging has room for a selector');
       assert.equal((await spare('Usage')) > 0, touch, 'room for a tap on the info tip');
-    });
+    }));
 
     await step(`${scheme} ${device.name}: empty pages in a short window`, async () => {
       await page.setViewportSize({ width, height: 240 });

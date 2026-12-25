@@ -140,7 +140,8 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
     title: `Cancel E${id}'s tasks?`,
     description: `Cancels its ${open.length} unfinished ${tasksWord(open.length)}, drafts included, one at a time. Running tasks stop their agents; their worktrees, branches, and pull requests stay until you clean up.`,
     actionLabel: 'Cancel all',
-    subject: `${id}`,
+    // Consent covers these tasks only.
+    subject: JSON.stringify([id, open.map((t) => t.id)]),
   });
   const draftCount = `${drafts.length} ${drafts.length === 1 ? 'draft' : 'drafts'}`;
   const taskCount = `${open.length} unfinished ${tasksWord(open.length)}`;

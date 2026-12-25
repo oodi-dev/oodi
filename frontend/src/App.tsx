@@ -73,12 +73,14 @@ import { useVisualViewport } from './hooks/useVisualViewport';
 import { passesEntry, useLevels, usePlaceEntry } from './hooks/useLevel';
 import { MobileKeyBar } from './components/MobileKeyBar';
 import { usePhoneTrail } from './components/phone/PhoneBar';
+import { PhoneEpic } from './components/phone/PhoneEpic';
 import { PhoneMore } from './components/phone/PhoneMore';
 import { usePhoneVisit } from './components/phone/useOverview';
 import { PhoneOverview } from './components/phone/PhoneOverview';
+import { PhoneTask } from './components/phone/PhoneTask';
 import { PhoneWindowPlace, usePhonePane, usePhoneWindowBar } from './components/phone/PhoneWindow';
 import { MORE_PATH } from './lib/phonePlaces';
-import { levelNow, steps, tabHistory } from './lib/steps';
+import { levelNow, placeNow, steps, tabHistory } from './lib/steps';
 import { NARROW_QUERY, PHONE_QUERY, TOUCH_QUERY } from './lib/touch';
 import { Bar } from './ui/Bar';
 import { CenteredPage } from './ui/CenteredPage';
@@ -131,14 +133,17 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   const setNavigateFn = useStore((s) => s.setNavigateFn);
   const setControlSendFn = useStore((s) => s.setControlSendFn);
   useEffect(() => {
-    setNavigateFn((path) =>
+    setNavigateFn((path, { replace = false } = {}) => {
+      const from = placeNow();
       steps.after(() => {
+        // It would take the place of another.
+        if (replace && placeNow() !== from) return;
         const { pathname, search } = window.location;
         const here = path === pathname + search;
         // Closing the level over it is enough.
-        if (!here || !levelNow()) navigate(path, { replace: here });
-      }),
-    );
+        if (!here || !levelNow()) navigate(path, { replace: replace || here });
+      });
+    });
     setControlSendFn(send);
     return () => {
       setNavigateFn(null);
@@ -184,9 +189,13 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
     rememberPageRoute(location.pathname, route);
   }, [location.pathname]);
   useRecordVisits(location.pathname);
+  // Phones have their own pages for one task or epic.
+  const phoneTask = phone ? (shownPage?.taskId ?? null) : null;
+  const phoneEpic = phone ? (shownPage?.epicId ?? null) : null;
+  const widePage = phoneTask === null && phoneEpic === null ? shownPage : null;
   // Mounted on first show and kept, hidden, like the session pool.
-  const [pagesMounted, setPagesMounted] = useState(shownPage !== null);
-  if (shownPage && !pagesMounted) setPagesMounted(true);
+  const [pagesMounted, setPagesMounted] = useState(widePage !== null);
+  if (widePage && !pagesMounted) setPagesMounted(true);
   // The recent windows view is a mode of the window view.
   const pagesShown = shownPage !== null;
   const recentWindowsOpen = useStore((s) => s.recentWindowsOpen);
@@ -396,7 +405,9 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
           <PhoneOverview key={placeKey} visit={visit} send={send} request={request} />
         )}
         {phone && location.pathname === MORE_PATH && <PhoneMore key={placeKey} />}
-        {pagesMounted && <PagesView route={shownPage} send={send} request={request} />}
+        {phoneTask !== null && <PhoneTask key={placeKey} id={phoneTask} request={request} />}
+        {phoneEpic !== null && <PhoneEpic key={placeKey} id={phoneEpic} request={request} />}
+        {pagesMounted && <PagesView route={widePage} send={send} request={request} />}
         <Routes>
           <Route path="/" element={null} />
           <Route path={MORE_PATH} element={null} />

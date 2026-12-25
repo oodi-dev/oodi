@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { devices, webkit, type Page, type WebSocketRoute } from 'playwright';
-import { launchBrowser, openSettingsSection, poll, section, settled, showAgentTask, waitForAsync } from './browser-test-utils';
+import { launchBrowser, openSettingsSection, poll, section, settled, showAgentWorkspace, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -1280,7 +1280,7 @@ try {
   await narrow.getByRole('button', { name: 'Timeline', exact: true }).click();
   await narrow.getByRole('radio', { name: 'List', exact: true }).click();
 
-  section("a task's agent on a phone");
+  section("a workspace's agent on a phone");
   // Stacked among the details, a task's agent fills the detail area once scrolled to, chat or terminal.
   const shownWindow = await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -1304,7 +1304,7 @@ try {
     page.evaluate((pane) => {
       const box = document.querySelector<HTMLElement>(`[data-task-agent="${pane}"]`)!;
       const panel = box.closest<HTMLElement>('[data-task-agent-panel]')!;
-      const detail = box.closest<HTMLElement>('[data-task-detail]')!;
+      const detail = box.closest<HTMLElement>('[data-workspace-detail]')!;
       detail.scrollTop += panel.getBoundingClientRect().top - detail.getBoundingClientRect().top;
       const area = detail.parentElement!.getBoundingClientRect();
       // In a short area, as much of the role row as fits.
@@ -1325,7 +1325,7 @@ try {
     assert(box.height >= area.height * 0.8, `${what}: the agent is ${box.height}px tall in a ${area.height}px area`);
     assert(box.top >= area.top && box.bottom <= area.bottom + 1, `${what}: the agent spans ${box.top}-${box.bottom}px, outside the area's ${area.top}-${area.bottom}px`);
   };
-  await showAgentTask(page, 1, chatAgent);
+  await showAgentWorkspace(page, 1, chatAgent);
   await page.locator(`[data-task-agent="${chatAgent}"]`).getByRole('combobox', { name: 'Message' }).waitFor();
   const chatGeometry = await agentGeometry(chatAgent);
   checkFills(chatGeometry, 'chat');
@@ -1358,7 +1358,7 @@ try {
           document.elementFromPoint(inputRect.left + inputRect.width / 2, inputRect.top + inputRect.height / 2),
         );
       return {
-        area: rect(box.closest('[data-task-detail]'))!,
+        area: rect(box.closest('[data-workspace-detail]'))!,
         box: rect(box)!,
         input: rect(input),
         hit,
@@ -1386,7 +1386,7 @@ try {
   await keyboardSteps([null]);
   await composer.evaluate((input) => input.blur());
 
-  await showAgentTask(page, 2, terminalAgent);
+  await showAgentWorkspace(page, 2, terminalAgent);
   await page.locator(`[data-task-agent="${terminalAgent}"] [data-pane-terminal]`).waitFor();
   await waitForAsync(page, (pane) => !!document.querySelector(`[data-task-agent="${pane}"] [data-task-terminal]`)?.checkVisibility(), terminalAgent);
   await settled(page);
@@ -1453,7 +1453,7 @@ try {
   }, terminalAgent);
   await write(page, '\x1b[?1049h');
   const swipeDetails = () => page.evaluate((pane) => {
-    const detail = document.querySelector<HTMLElement>('[data-task-detail]')!;
+    const detail = document.querySelector<HTMLElement>('[data-workspace-detail]')!;
     detail.scrollTop = detail.scrollHeight;
     const before = detail.scrollTop;
     const element = document.querySelector(`[data-task-agent="${pane}"] [data-pane-terminal]`)!;
@@ -1490,7 +1490,7 @@ try {
   assert((await api(`/api/windows/${shownWindow}/select`, { method: 'POST' })).ok);
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.setState({ tasks: [] });
+    useStore.setState({ workspaces: [] });
     useStore.getState().navigateFn('/tasks');
   });
   await page.waitForURL(/\/tasks$/);

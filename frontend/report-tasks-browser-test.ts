@@ -238,27 +238,27 @@ try {
   await page.keyboard.press('m');
   await dialog.getByText(/Which color/).waitFor();
 
-  // Answer on a phone while the desktop confirmation is still open.
-  const phone = await browser.newPage({ viewport: { width: 375, height: 720 }, hasTouch: true,
+  // Answer on a tablet while the desktop confirmation is still open.
+  const tablet = await browser.newPage({ viewport: { width: 820, height: 1180 }, hasTouch: true,
     storageState: await page.context().storageState() });
-  await phone.goto(`${OODI_TEST_URL}/needs-you/${id}`);
-  const small = phone.locator(`[data-task-detail="${id}"]`);
+  await tablet.goto(`${OODI_TEST_URL}/needs-you/${id}`);
+  const small = tablet.locator(`[data-task-detail="${id}"]`);
   await small.locator('[data-chat-requests]').getByText('Which color?').filter({ visible: true }).waitFor();
   // A refusal for a request that has since resolved must still be reported.
   const held = Promise.withResolvers<void>();
-  await phone.route(endpoint, async route => {
+  await tablet.route(endpoint, async route => {
     await held.promise;
     await route.fulfill({
       status: 409, json: { error: 'Uncommitted work remains', reasons: [{ kind: 'changes', count: 1, files: ['work.txt'] }] },
     });
   }, { times: 1 });
   await small.getByRole('button', { name: 'Accept', exact: true }).tap();
-  const sent = phone.waitForRequest(endpoint);
-  await phone.getByRole('alertdialog').getByRole('button', { name: 'Accept anyway' }).tap();
+  const sent = tablet.waitForRequest(endpoint);
+  await tablet.getByRole('alertdialog').getByRole('button', { name: 'Accept anyway' }).tap();
   await sent;
   await small.getByRole('button', { name: 'Go to agent' }).tap();
   const blue = small.getByRole('button', { name: 'Blue', exact: true });
-  await waitForAsync(phone, () => !!document.activeElement?.closest('[data-chat-request]'));
+  await waitForAsync(tablet, () => !!document.activeElement?.closest('[data-chat-request]'));
   assert(await blue.evaluate(el => {
     const box = el.getBoundingClientRect();
     return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
@@ -271,9 +271,9 @@ try {
   await row.getByText('Ready to accept').waitFor();
   await small.getByRole('button', { name: 'Go to agent' }).waitFor({ state: 'detached' });
   held.resolve();
-  await phone.getByText(/Uncommitted work remains/).first().waitFor();
-  assert.equal(await phone.getByRole('alertdialog').count(), 0);
-  await phone.close();
+  await tablet.getByText(/Uncommitted work remains/).first().waitFor();
+  assert.equal(await tablet.getByRole('alertdialog').count(), 0);
+  await tablet.close();
   await deliver.click();
   await waitForAsync(page, async (id) => {
     const { useStore } = await import('/src/state/store.tsx' as string);

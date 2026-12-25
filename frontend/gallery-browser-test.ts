@@ -1102,6 +1102,32 @@ try {
     assert(await button('Browser tests').last().isDisabled());
     assert(await button('Skip').last().isDisabled());
   });
+  await step('a request on a page answers as its card does', async () => {
+    await show('RequestPage');
+    const result = async () => JSON.parse(await main.getByRole('status').innerText());
+    const form = main.getByRole('region', { name: 'Question' }).filter({ hasText: 'Which checks should run?' });
+    const button = (name: string) => form.getByRole('button', { name, exact: true });
+    const send = button('Send answers');
+    await button('Browser').click();
+    assert(await send.isDisabled());
+    await form.getByRole('textbox', { name: 'Or in words' }).fill('  Lint  ');
+    assert.equal(await button('Browser').getAttribute('aria-pressed'), 'true');
+    await form.getByRole('textbox', { name: 'Your answer' }).fill('Settings');
+    await send.click();
+    assert.deepEqual(await result(), {
+      option_id: null, text: null,
+      answers: { checks: 'Lint', name: 'Settings' },
+      selections: { checks: ['Browser'] },
+    });
+    await button('Skip').click();
+    assert.deepEqual(await result(), { option_id: null, text: null, answers: {} });
+    const permission = main.getByRole('region', { name: 'Permission' });
+    await permission.getByRole('button', { name: 'Answer in words' }).click();
+    await permission.getByRole('textbox').fill('Use the cache');
+    await permission.getByRole('button', { name: 'Deny and send' }).click();
+    assert.deepEqual(await result(), { option_id: 'deny', text: 'Use the cache', answers: {} });
+    assert(await main.getByRole('button', { name: 'Skip' }).last().isDisabled());
+  });
   await step('a composer: suggestions, sent texts, and focus', async () => {
     await show('Composer');
     const message = main.getByRole('combobox', { name: 'Message', exact: true });

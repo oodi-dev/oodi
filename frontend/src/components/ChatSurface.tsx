@@ -35,7 +35,8 @@ import {
   SquareTerminal,
 } from 'lucide-react';
 import type { AgentCli, AgentModels, Answer, PaneChat } from '../generated/protocol';
-import { chatConnection, type ChatConnection, type ChatConnectionState } from '../lib/chat/connection';
+import { useChat } from '../hooks/useChat';
+import { chatConnection, type ChatConnection } from '../lib/chat/connection';
 import { ChatComposer } from './ChatComposer';
 import { ChatContext } from './ChatContext';
 import { ChatRows, requestTitle } from './ChatRows';
@@ -71,21 +72,6 @@ function agentModels(agent: AgentCli): Promise<AgentModels> {
     models.set(agent, list);
   }
   return list;
-}
-
-function useChat(paneId: string): ChatConnectionState {
-  const connection = chatConnection(paneId);
-  const [state, setState] = useState(connection.state);
-  const [, render] = useState(0);
-  useEffect(() => {
-    connection.onError = (message) => useStore.getState().showToast(message, 'error');
-    // Views change in place: re-render on every emit.
-    return connection.subscribe((next) => {
-      setState(next);
-      render((n) => n + 1);
-    });
-  }, [connection]);
-  return state;
 }
 
 // A focused sentence keeps its destination, even if another client answers.

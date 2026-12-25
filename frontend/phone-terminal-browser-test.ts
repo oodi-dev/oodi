@@ -12,7 +12,7 @@ import {
   setColorScheme,
   settled,
   signIn,
-  showAgentTask,
+  showAgentWorkspace,
   step,
   waitForAsync,
 } from './browser-test-utils';
@@ -270,19 +270,19 @@ try {
       });
 
       if (engine === chromium) {
-        await step('swiping down at the top of history returns to task details', async () => {
+        await step('swiping down at the top of history returns to the page', async () => {
           const pane = await desktop.locator('[data-pane-id]').first().getAttribute('data-pane-id');
-          const task = await browser.newPage({ viewport: portrait, hasTouch: true, isMobile: true });
-          await signIn(task, url + '/tasks');
-          await settled(task);
-          await showAgentTask(task, 1, pane!);
-          await task.getByRole('button', { name: 'Fit to phone' }).waitFor();
-          const detail = task.locator('[data-task-detail]');
+          const other = await browser.newPage({ viewport: portrait, hasTouch: true, isMobile: true });
+          await signIn(other, url + '/workspaces');
+          await settled(other);
+          await showAgentWorkspace(other, 1, pane!);
+          await other.getByRole('button', { name: 'Fit to phone' }).waitFor();
+          const detail = other.locator('[data-workspace-detail]');
           // The replay's last render goes to the bottom.
           const term = detail.locator('[data-pane-terminal]');
           await poll(async () => {
             await term.evaluate((el) => (el.scrollTop = 0));
-            await settled(task);
+            await settled(other);
             return term.evaluate((el) => el.scrollTop === 0);
           });
           const before = await detail.evaluate((el) => {
@@ -294,14 +294,14 @@ try {
               throw new Error('swipe must start on history');
             return el.scrollTop;
           });
-          await swipe(task, false);
+          await swipe(other, false);
           const tops = () =>
             detail.evaluate((el) => [el.scrollTop, el.querySelector('[data-pane-terminal]')!.scrollTop]);
           let now: number[] = [];
           await poll(async () => (now = await tops())[0] < before - 50, {
             message: () => `the page stays at ${now[0]} of ${before}, the terminal at ${now[1]}`,
           });
-          await task.close();
+          await other.close();
           assert.deepEqual(await history(desktop), beforeHistory);
         });
       }

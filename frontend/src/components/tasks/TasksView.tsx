@@ -19,8 +19,6 @@ import { PHONE_QUERY } from '../../lib/touch';
 import { useOnePane } from '../../hooks/useOnePane';
 import { getAnimations } from '../../state/configDefaults';
 import type {
-  CleanupReason,
-  RunningProgram,
   FailedCheck,
   AcceptMode,
   MergeMode,
@@ -85,10 +83,9 @@ import {
 } from '../../lib/tasks';
 import { NewTaskDialog } from './NewTaskDialog';
 import type { NewRequest } from '../../lib/newItem';
-import { acceptReport, cleanUpTask, describeReason } from '../../lib/workspaces';
 
 import { AgentMarkdown } from '../AgentMarkdown';
-import { ConfirmDialog } from '../ConfirmDialog';
+import { useTaskActs } from './useTaskActs';
 import { AddReviewDialog } from './AddReviewDialog';
 import { DependencyList, DependencyPicker } from './DependencyPicker';
 import { STAGE_ICONS } from './stageIcons';
@@ -106,14 +103,13 @@ import {
 import {
   additionalRequests,
   attentionDescription,
+  attentionTitle,
   confirmAccept,
   confirmCancel,
   confirmCleanUp,
-  confirmCleanUpAgain,
   confirmDelete,
   confirmMerge,
   confirmRestart,
-  requestKey,
   showsAttention,
   stepAbilities,
   taskAbilities,
@@ -121,7 +117,7 @@ import {
   type TaskAbilities,
 } from './taskActions';
 import { taskSegments, type Segment, type TimeMode } from '../../lib/taskTimeline';
-import { FORGES, changeRef } from '../../lib/forges';
+import { changeRef } from '../../lib/forges';
 import { TaskAgent } from './TaskAgent';
 import { AgentSplit } from './AgentSplit';
 import { EpicBadge, useRemember } from './References';
@@ -770,76 +766,12 @@ export function TasksView({
     });
   };
 
-  const currentSelection = useRef(current);
-  useLayoutEffect(() => {
-    currentSelection.current = current;
-  }, [current]);
-  const pending = current ? pendingTaskAgents(current, allSessions) : [];
-  const requests = requestKey(pending);
-  const [loss, setLoss] = useState<ReportLoss | null>(null);
-  const confirmLoss = loss && loss.requests === requests && stillReady(current, loss) ? loss : null;
-  useEffect(() => {
-    if (loss && !confirmLoss) setLoss(null);
-  }, [loss, confirmLoss]);
-  // A cleanup refused as other programs run than the ones confirmed.
-  const [morePrograms, setMorePrograms] = useState<{ id: number; programs: RunningProgram[] } | null>(null);
-  const confirmMore =
-    morePrograms &&
-    current?.id === morePrograms.id &&
-    taskAbilities(current, taskWorkspace(current, workspaces), false).cleanUp
-      ? morePrograms
-      : null;
-  useEffect(() => {
-    if (morePrograms && !confirmMore) setMorePrograms(null);
-  }, [morePrograms, confirmMore]);
-  // Actions awaiting their result, so a second click doesn't send another.
-  const sent = useRef(new Map<string, TaskAction>());
-  const [busy, setBusy] = useState<ReadonlyMap<string, TaskAction>>(sent.current);
-  const act = async (id: number, action: TaskAction) => {
-    const key = `${id}:${action.type}`;
-    if (sent.current.has(key)) return;
-    sent.current.set(key, action);
-    setBusy(new Map(sent.current));
-    try {
-      if (action.type === 'clean_up') {
-        const result = await cleanUpTask(id, action.programs ?? []);
-        if (result.ok) return;
-        const changed = result.reasons.find((reason) => reason.kind === 'programs');
-        if (changed && rootRef.current?.checkVisibility() && currentSelection.current?.id === id) {
-          setMorePrograms({ id, programs: changed.programs });
-          return;
-        }
-        useStore.getState().showToast(`Task ${taskRef(id)}: ${result.error}`, 'error');
-        return;
-      }
-      if (action.type !== 'accept') {
-        await request({ type: 'task_action', id, action });
-        return;
-      }
-      // Both Accept and Discard and accept need the report and requests the user saw.
-      if (!current || current.id !== id) return;
-      const target = { id, steps: current.steps.length, source: reportText(current), requests };
-      if (!liveReportMatches(target)) return;
-      const result = await acceptReport(id, action.force);
-      if (result.ok) return;
-      if (!action.force && result.reasons.length) {
-        const refusal = { ...target, reasons: result.reasons };
-        if (
-          rootRef.current?.checkVisibility() &&
-          stillReady(currentSelection.current, refusal) &&
-          liveReportMatches(target)
-        ) {
-          setLoss(refusal);
-          return;
-        }
-      }
-      useStore.getState().showToast(`Task ${taskRef(id)}: ${result.error}`, 'error');
-    } finally {
-      sent.current.delete(key);
-      setBusy(new Map(sent.current));
-    }
-  };
-  const isBusy = (id: number, type: TaskAction['type']) => busy.has(`${id}:${type}`);
+  const { act, busy, isBusy, pending, dialogs } = useTaskActs({
+    current,
+    tasks,
+    request,
+    shown: () => !!rootRef.current?.checkVisibility(),
+  });
   /** The review stage being removed, unless it's gone and only the reply is missing. */
   const removingStage = (task: Task) => {
     const action = busy.get(`${task.id}:remove_stage`);
@@ -1661,44 +1593,7 @@ export function TasksView({
         }}
         request={request}
       />
-      <ConfirmDialog
-        spec={
-          confirmLoss
-            ? {
-                title: `Accept report ${taskRef(confirmLoss.id)} and discard work?`,
-                description:
-                  'Accepting removes the worktree and branch, discards this work and stops programs running there.',
-                actionLabel: 'Discard and accept',
-              }
-            : null
-        }
-        onClose={() => setLoss(null)}
-        onConfirm={() => {
-          if (confirmLoss) void act(confirmLoss.id, { type: 'accept', force: true });
-          setLoss(null);
-        }}
-      >
-        {confirmLoss?.reasons.map((reason, index) => (
-          <LossReason key={index} reason={reason} />
-        ))}
-      </ConfirmDialog>
-      <ConfirmDialog
-        spec={
-          confirmMore && current
-            ? confirmCleanUpAgain(
-                confirmCleanUp(current, tasks, taskWorkspace(current, workspaces)),
-                confirmMore.programs,
-              )
-            : null
-        }
-        onClose={() => setMorePrograms(null)}
-        onConfirm={(_option, programs) => {
-          if (confirmMore) {
-            void act(confirmMore.id, { type: 'clean_up', keep_branch: true, programs: programs ?? [] });
-          }
-          setMorePrograms(null);
-        }}
-      />
+      {dialogs}
       <AddReviewDialog
         task={tasks.find((task) => task.id === addingTo && canChangeStages(task)) ?? null}
         onClose={() => setAddingTo(null)}
@@ -1806,8 +1701,7 @@ export function TasksView({
               onGoToPane={onGoToPane}
               send={send}
               back={
-                (narrow || timeline) &&
-                !phone && (
+                (narrow || timeline) && (
                   <Button
                     icon={<ArrowLeft />}
                     variant="ghost"
@@ -1974,7 +1868,7 @@ interface DetailProps {
   task: Task;
   tasks: Task[];
   now: number;
-  act: (action: TaskAction) => Promise<void>;
+  act: (action: TaskAction) => Promise<unknown>;
   isBusy: (type: TaskAction['type']) => boolean;
   /** The review stage whose removal is under way. */
   removingStage: number | null;
@@ -2026,7 +1920,6 @@ function TaskDetail({
   back,
 }: DetailProps) {
   const animate = useAnimate(task);
-  const phone = useMediaQuery(PHONE_QUERY);
   const animations = useStore((s) => getAnimations(s.config));
   const isDraft = task.phase === 'draft';
   const workspace = useTaskWorkspace(task);
@@ -2234,11 +2127,9 @@ function TaskDetail({
       {back}
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          {!phone && (
-            <Text variant="large" tabular className="min-w-0 wrap-anywhere">
-              {taskRef(task.id)} {task.title}
-            </Text>
-          )}
+          <Text variant="large" tabular className="min-w-0 wrap-anywhere">
+            {taskRef(task.id)} {task.title}
+          </Text>
           {task.outcome.type === 'report' && <Badge>Report</Badge>}
           {isDraft && <PendingBadge label="Draft" />}
           {task.phase === 'blocked' && <PendingBadge label="Blocked" />}
@@ -2340,55 +2231,6 @@ function TaskDetail({
   );
 }
 
-interface ReportTarget {
-  requests: string;
-  id: number;
-  steps: number;
-  source: string | null;
-}
-
-interface ReportLoss extends ReportTarget {
-  reasons: CleanupReason[];
-}
-
-function liveReportMatches(target: ReportTarget) {
-  const { tasks, allSessions } = useStore.getState();
-  const task = tasks.find((t) => t.id === target.id);
-  return task && stillReady(task, target) && requestKey(pendingTaskAgents(task, allSessions)) === target.requests;
-}
-
-function stillReady(task: Task | undefined, loss: ReportTarget) {
-  return (
-    task?.id === loss.id &&
-    task.phase === 'ready' &&
-    task.readiness === 'report' &&
-    task.steps.length === loss.steps &&
-    reportText(task) === loss.source
-  );
-}
-
-function LossReason({ reason }: { reason: CleanupReason }) {
-  const items = reason.kind === 'changes' ? reason.files : reason.kind === 'commits' ? reason.examples : [];
-  const more = 'count' in reason ? reason.count - items.length : 0;
-  return (
-    <div className="wrap-anywhere" data-report-loss={reason.kind}>
-      <Text variant="label">{describeReason(reason)}</Text>
-      {items.length > 0 && (
-        <ul className="list-disc pl-5">
-          {items.map((item, i) => (
-            <li key={i}>
-              <Text variant="inherit" mono>
-                {item}
-              </Text>
-            </li>
-          ))}
-          {more > 0 && <li>and {more} more</li>}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 const TaskReport = memo(function TaskReport({ source }: { source: string | null }) {
   if (!source) return null;
   const copy = async () => {
@@ -2480,41 +2322,6 @@ function TaskDependencies({
       )}
     </div>
   );
-}
-
-function attentionTitle(task: Task): string {
-  const step = task.phase === 'running' ? task.steps[task.steps.length - 1] : undefined;
-  const where = step ? ` (${stepLabel(step, task.outcome.type === 'report')})` : '';
-  switch (task.attention?.reason) {
-    case 'question':
-      return `The agent stopped without reporting${where}`;
-    case 'agent_error':
-      return `The agent stopped on an error${where}`;
-    case 'blocked':
-      return `The agent is waiting for a decision${where}`;
-    case 'agent_exited':
-      return `The agent stopped${where}`;
-    case 'pane_closed':
-      return `The step's pane was closed${where}`;
-    case 'checks_failed':
-      return 'Checks failed on the pull request';
-    case 'conflicts':
-      return 'The pull request conflicts with its base';
-    case 'forge_unreachable':
-      return task.pr
-        ? `Can’t reach the ${FORGES[task.pr.forge].change} on ${FORGES[task.pr.forge].name}; oodi keeps trying`
-        : 'Can’t reach the pull request; oodi keeps trying';
-    case 'pr_closed':
-      return 'The pull request was closed';
-    case 'missing':
-      return 'The task’s repository or worktree is gone';
-    case 'error':
-      if (task.phase === 'ready' && task.outcome.type === 'report' && task.outcome.accept === 'auto')
-        return 'oodi didn’t accept the report';
-      return 'Something went wrong';
-    default:
-      return 'Something went wrong';
-  }
 }
 
 const MERGE_LABELS: Record<MergeMode, string> = {

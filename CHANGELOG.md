@@ -18,6 +18,12 @@ actions, saved state, and API types can change in any release.
   were merged or accepted since your last look on this device. Each epic has
   a progress bar. When nothing is running, you can start drafts here
   ([#675](https://github.com/oodi-dev/oodi/pull/675)).
+- Phones have new pages for epics and tasks. A question, permission, or failure comes
+  first, with its choices and **Answer in words**, and **Next** goes on with the next thing
+  that needs you. Merge, Accept, and Start are at the bottom, and merging and
+  accepting ask first. An epic shows its progress, its planner's last words, and its tasks
+  by what they need. Reports, docs, and a branch's changes open to read
+  ([#677](https://github.com/oodi-dev/oodi/pull/677)).
 - Phones have a new UI that shows one place at a time, from an overview of epics
   and tasks to a task and its chat or terminal. The top says where you are and in
   what state, **Back** names where it goes and does the same as a swipe, and lists

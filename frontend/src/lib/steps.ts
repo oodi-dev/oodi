@@ -2,7 +2,7 @@
  * The router's history, one step at a time. The browser goes back a moment after it is asked to. A place
  * pushed in between would be the one it leaves, so whatever comes in that time waits for it, however long.
  */
-import { UNSAFE_createBrowserHistory as createBrowserHistory } from 'react-router-dom';
+import { UNSAFE_createBrowserHistory as createBrowserHistory, type NavigateFunction } from 'react-router-dom';
 import { FIND } from './phonePlaces';
 import { tabTrail } from './trail';
 
@@ -112,6 +112,16 @@ export const noteStep = (path: string, pushed: boolean) =>
   tabTrail().record(levelNow()?.name === 'find' ? path + FIND : path, pushed);
 
 export const steps = new Steps();
+
+/** Goes back from the place, or up to `up` where this tab knows of none before it. */
+export function leavePlace(navigate: NavigateFunction, up: string) {
+  steps.after(() => {
+    // What was over it may not have left yet.
+    if (levelNow()) navigate(-1);
+    steps.after(() => (tabTrail().previous() === null ? navigate(up, { replace: true }) : navigate(-1)));
+  });
+}
+
 export const tabHistory = (passes: () => boolean) => {
   const history = createBrowserHistory({ v5Compat: true });
   const { push, replace } = history;
