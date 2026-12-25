@@ -8,7 +8,7 @@ const SETTLE_MS = 5000;
 
 /** Sends words to an agent, and follows them until they arrive. */
 export function usePrompt(onArrived: () => void) {
-  const [sent, setSent] = useState<(SentPrompt & { pane: string; id: number }) | null>(null);
+  const [sent, setSent] = useState<(SentPrompt & { pane: string; about: string; id: number }) | null>(null);
   const [settling, setSettling] = useState(false);
   const chat = useChat(sent?.pane ?? null);
   const state = sent && promptState(chat, sent);
@@ -27,16 +27,16 @@ export function usePrompt(onArrived: () => void) {
     return () => window.clearTimeout(timer);
   }, [state, id]);
   return {
-    /** The agent it went to, and what became of it. */
-    pane: sent?.pane,
+    /** What it answered, and what became of it. */
+    about: sent?.about,
     state,
     /** For a moment, unless it failed, as the task can still show the agent as stopped. */
     settling: settling && state !== null && state !== 'failed',
-    send: (pane: string, text: string) => {
+    send: (pane: string, text: string, about: string) => {
       const connection = chatConnection(pane);
       const seq = connection.state.view?.lastSeq ?? 0;
       connection.send({ type: 'prompt', text, images: [], delivery: 'steer' });
-      setSent({ pane, text, seq, id: (sent?.id ?? 0) + 1 });
+      setSent({ pane, about, text, seq, id: (sent?.id ?? 0) + 1 });
     },
   };
 }

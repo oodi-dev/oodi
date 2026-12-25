@@ -118,7 +118,8 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
   const stopped = task.attention?.reason === 'question' || task.attention?.reason === 'agent_error';
   const words = chat.view && lastWords(chat.view);
   const stuckWords = stuckChat.view && lastWords(stuckChat.view);
-  const told = prompt.pane === stuck?.id ? prompt.state : null;
+  const stop = `${stuck?.id}-${task.attention?.since}`;
+  const told = prompt.about === stop ? prompt.state : null;
   const reachable = stuckChat.connected && !!stuckChat.view?.live;
   const why = task.attention && attentionDescription(task.attention);
 
@@ -137,7 +138,7 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
       {problem && (
         <ProblemCard
           // What was typed was for this stop, and goes once it arrived.
-          key={`${stuck?.id}-${task.attention?.since}-${told === 'arrived'}`}
+          key={`${stop}-${told === 'arrived'}`}
           title={task.attention ? attentionTitle(task) : taskStatus(task)}
           disabled={told !== null && prompt.settling}
           failed={!!task.attention && PROBLEMS.includes(task.attention.reason)}
@@ -152,7 +153,7 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
             const { label, busy } = page.actions[fix];
             return { label, variant, loading: busy, onClick: () => page.press(fix) };
           })}
-          onWords={stopped && stuck && stuckChat.view ? (text) => prompt.send(stuck.id, text) : undefined}
+          onWords={stopped && stuck && stuckChat.view ? (text) => prompt.send(stuck.id, text, stop) : undefined}
           wordsDisabled={!reachable || told === 'sending' || told === 'arrived'}
           wordsNote={
             told === 'failed'
