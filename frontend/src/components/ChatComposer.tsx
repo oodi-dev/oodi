@@ -12,10 +12,12 @@ import { Button, IconButton } from '../ui/Button';
 import { Composer, ComposerStatus, insertDictated, insertText, type SuggestionSource } from '../ui/Composer';
 import { Thumbnail } from '../ui/Thumbnail';
 import { KeyCap } from '../ui/KeyCap';
+import { useKeyboardOpen } from '../ui/keyboard';
 import { isComposing } from '../ui/keys';
 import { Text } from '../ui/Text';
 import { Tooltip } from '../ui/Tooltip';
 import { useMediaQuery } from '../ui/useMediaQuery';
+import { PhoneBack } from './phone/PhoneBar';
 
 const MAX_IMAGES = 4;
 const MAX_PROMPT_BYTES = 256 * 1024;
@@ -31,7 +33,15 @@ interface Attached extends ChatImage {
   name: string;
 }
 
-function DraftImages({ images, onRemove }: { images: Attached[]; onRemove: (index: number) => void }) {
+function DraftImages({
+  images,
+  answering,
+  onRemove,
+}: {
+  images: Attached[];
+  answering: boolean;
+  onRemove: (index: number) => void;
+}) {
   const [index, setIndex] = useState(0);
   const current = Math.min(index, images.length - 1);
   return (
@@ -55,6 +65,7 @@ function DraftImages({ images, onRemove }: { images: Attached[]; onRemove: (inde
         key={`name-${current}-${images[current].name}`}
         className="min-w-0 grow shrink-0 basis-6 overflow-x-auto whitespace-nowrap [scrollbar-width:thin]"
       >
+        {answering && 'Next message · '}
         {images[current].name}
       </Text>
     </div>
@@ -218,6 +229,9 @@ export function ChatComposer({
   connected,
   visible,
   phone,
+  phoneWindow,
+  answer,
+  onEditing,
   root,
   inputRef,
   suggestion,
@@ -231,6 +245,9 @@ export function ChatComposer({
   connected: boolean;
   visible: boolean;
   phone: boolean;
+  phoneWindow: boolean;
+  answer: { text: string; change: (text: string) => void; submit: () => boolean } | null;
+  onEditing?: (active: boolean) => void;
   root: string | null;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   /** The agent's guess at the next prompt. */
@@ -242,7 +259,8 @@ export function ChatComposer({
   /** Ends the chat and closes the pane; false if not connected. */
   onClose: (onError: (message: string) => void) => boolean;
 }) {
-  const [draft, setDraft] = useState(() => {
+  const keyboard = useKeyboardOpen();
+  const [message, setMessage] = useState(() => {
     try {
       return sessionStorage.getItem(draftKey(chatId)) ?? '';
     } catch {
@@ -251,8 +269,11 @@ export function ChatComposer({
   });
   const [images, setImages] = useState<Attached[]>([]);
   const [sent, setSent] = useState<string[]>([]);
+  const draft = answer?.text ?? message;
   const updateDraft = (value: string) => {
-    setDraft(value);
+    onEditing?.(!!value && inputRef.current === document.activeElement);
+    if (answer) return answer.change(value);
+    setMessage(value);
     try {
       if (value) sessionStorage.setItem(draftKey(chatId), value);
       else sessionStorage.removeItem(draftKey(chatId));
@@ -330,9 +351,13 @@ export function ChatComposer({
   // `now` stops a running turn to answer the message at once.
   const submit = (delivery: Delivery = 'steer') => {
     const text = draft.trim();
-    if (!live || (!text && !images.length)) return;
+    if (!live || (!text && (answer || !images.length))) return;
     if (new TextEncoder().encode(text).length > MAX_PROMPT_BYTES) {
       useStore.getState().showToast('The message exceeds 256 KiB', 'error');
+      return;
+    }
+    if (answer) {
+      if (answer.submit()) closeKeys.disarm();
       return;
     }
     if (
@@ -351,10 +376,11 @@ export function ChatComposer({
     closeKeys.disarm();
   };
 
-  const hasMessage = !!draft.trim() || images.length > 0;
+  const hasMessage = !!draft.trim() || (!answer && images.length > 0);
   // Ghost text in an empty composer, until a turn runs or a request waits.
   // Sending clears it until the echo (`ChatView.prompted`).
-  const ghost = live && !running && !view?.pending.length && !draft && !images.length ? suggestion : null;
+  const ghost =
+    !phoneWindow && live && !running && !view?.pending.length && !draft && !images.length ? suggestion : null;
   const acceptGhost = () => {
     if (ghost && inputRef.current) insertText(inputRef.current, ghost);
   };
@@ -391,7 +417,7 @@ export function ChatComposer({
     onStop,
     onClear: () => {
       updateDraft('');
-      setImages([]);
+      if (!answer) setImages([]);
     },
     onClose,
   });
@@ -404,9 +430,11 @@ export function ChatComposer({
         ? view?.startFailure
           ? 'The agent couldn’t start'
           : 'The agent isn’t running'
-        : running
-          ? `${view?.agent === 'codex' || view?.agent === 'claude' ? 'Steer the turn' : 'Queue a message'}${touch ? '' : `, or ${SEND_NOW_KEY} to send now`}…`
-          : `Message ${cliLabel(view?.agent ?? 'claude')}…`;
+        : phoneWindow
+          ? `${answer ? 'Answer' : 'Message'} ${view!.agent}`
+          : running
+            ? `${view?.agent === 'codex' || view?.agent === 'claude' ? 'Steer the turn' : 'Queue a message'}${touch ? '' : `, or ${SEND_NOW_KEY} to send now`}…`
+            : `Message ${cliLabel(view?.agent ?? 'claude')}…`;
   return (
     <div
       className="flex flex-col"
@@ -417,90 +445,124 @@ export function ChatComposer({
         if (!event.isPropagationStopped()) closeKeys.onKeyDownCapture(event);
       }}
     >
-      <Composer
-        ref={inputRef}
-        label="Message"
-        value={draft}
-        onChange={updateDraft}
-        placeholder={placeholder}
-        ghost={!!ghost}
-        suggestions={suggestions}
-        history={sent}
-        disabled={!live}
-        onSubmit={submit}
-        onFiles={(files) => void addFiles(files)}
-        onKeyDown={onGhostKey}
-        attachments={
-          images.length > 0 && (
-            <DraftImages images={images} onRemove={(i) => setImages((prev) => prev.filter((_, j) => j !== i))} />
-          )
-        }
-        note={
-          dictation.listening && (
-            // Its last lines.
-            <Text
-              as="div"
-              variant="supporting"
-              data-chat-interim
-              className="flex max-h-[2lh] flex-col justify-end overflow-hidden px-1"
-            >
-              <span className="wrap-anywhere">{dictation.interim || 'Listening…'}</span>
-            </Text>
-          )
-        }
-        actions={
-          <>
-            {ghost &&
-              (touch ? (
-                <Button size="sm" variant="ghost" className="shrink" onClick={acceptGhost} data-chat-suggestion>
-                  Use suggestion
-                </Button>
-              ) : (
-                <Tooltip content="Tab accepts the suggestion">
-                  <span className="inline-flex" data-chat-suggestion>
-                    <KeyCap keys="tab" />
-                  </span>
-                </Tooltip>
-              ))}
-            {live && running && hasMessage && (
-              <Button
-                // Short panes hide the label (index.css).
-                aria-label="Send now"
-                tooltip={`Stop the turn and send this message (${SEND_NOW_KEY})`}
-                icon={<Zap />}
-                className={ACTION}
-                onClick={() => submit('now')}
-                data-chat-now
+      <div
+        className={phoneWindow ? 'flex items-end gap-2' : 'contents'}
+        data-screen-bar={phoneWindow && visible ? '' : undefined}
+        data-answering={!!answer || undefined}
+        onFocusCapture={() => {
+          if (document.activeElement === inputRef.current && draft) onEditing?.(true);
+        }}
+        onBlurCapture={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) onEditing?.(false);
+        }}
+      >
+        {phoneWindow && !keyboard && <PhoneBack compact />}
+        <Composer
+          ref={inputRef}
+          label={answer ? 'Answer' : 'Message'}
+          value={draft}
+          onChange={updateDraft}
+          placeholder={placeholder}
+          ghost={!!ghost}
+          suggestions={suggestions}
+          history={answer ? [] : sent}
+          disabled={!live}
+          onSubmit={submit}
+          onFiles={(files) => {
+            if (answer)
+              useStore.getState().showToast('Images stay with your next message. Answers use text only.', 'info');
+            void addFiles(files);
+          }}
+          onKeyDown={onGhostKey}
+          attachments={
+            images.length > 0 && (
+              <DraftImages
+                answering={!!answer}
+                images={images}
+                onRemove={(i) => setImages((prev) => prev.filter((_, j) => j !== i))}
+              />
+            )
+          }
+          note={
+            dictation.listening && (
+              // Its last lines.
+              <Text
+                as="div"
+                variant="supporting"
+                data-chat-interim
+                className="flex max-h-[2lh] flex-col justify-end overflow-hidden px-1"
               >
-                Send now
-              </Button>
-            )}
-            {dictates && (
-              <IconButton
-                ref={dictationButton}
-                icon={<Mic />}
-                label={dictation.listening ? 'Stop dictation' : 'Start dictation'}
-                variant={dictation.listening ? 'secondary' : 'ghost'}
-                className={ACTION}
-                onClick={dictation.toggle}
-              />
-            )}
-            {live && running && (
-              <IconButton icon={<Square />} label="Stop" variant="secondary" className={ACTION} onClick={onStop} />
-            )}
-            {(!live || !running || hasMessage) && (
-              <IconButton
-                icon={<ArrowUp />}
-                label="Send"
-                variant="primary"
-                className={ACTION}
-                disabled={!live || !hasMessage}
-                onClick={() => submit()}
-              />
-            )}
-          </>
-        }
-      />
+                <span className="wrap-anywhere">{dictation.interim || 'Listening…'}</span>
+              </Text>
+            )
+          }
+          actions={
+            phoneWindow ? null : (
+              <>
+                {ghost &&
+                  (touch ? (
+                    <Button size="sm" variant="ghost" className="shrink" onClick={acceptGhost} data-chat-suggestion>
+                      Use suggestion
+                    </Button>
+                  ) : (
+                    <Tooltip content="Tab accepts the suggestion">
+                      <span className="inline-flex" data-chat-suggestion>
+                        <KeyCap keys="tab" />
+                      </span>
+                    </Tooltip>
+                  ))}
+                {live && running && hasMessage && (
+                  <Button
+                    // Short panes hide the label (index.css).
+                    aria-label="Send now"
+                    tooltip={`Stop the turn and send this message (${SEND_NOW_KEY})`}
+                    icon={<Zap />}
+                    className={ACTION}
+                    onClick={() => submit('now')}
+                    data-chat-now
+                  >
+                    Send now
+                  </Button>
+                )}
+                {dictates && (
+                  <IconButton
+                    ref={dictationButton}
+                    icon={<Mic />}
+                    label={dictation.listening ? 'Stop dictation' : 'Start dictation'}
+                    variant={dictation.listening ? 'secondary' : 'ghost'}
+                    className={ACTION}
+                    onClick={dictation.toggle}
+                  />
+                )}
+                {live && running && (
+                  <IconButton icon={<Square />} label="Stop" variant="secondary" className={ACTION} onClick={onStop} />
+                )}
+                {(!live || !running || hasMessage) && (
+                  <IconButton
+                    icon={<ArrowUp />}
+                    label="Send"
+                    variant="primary"
+                    className={ACTION}
+                    disabled={!live || !hasMessage}
+                    onClick={() => submit()}
+                  />
+                )}
+              </>
+            )
+          }
+        />
+        {phoneWindow && keyboard && (
+          <Button
+            variant="primary"
+            className="min-h-11 min-w-11"
+            disabled={!live || !hasMessage}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => submit()}
+          >
+            Send
+          </Button>
+        )}
+      </div>
       {closeKeys.hint}
     </div>
   );

@@ -142,7 +142,7 @@ export async function openFollowingChat(page: Page, url: string, token: string, 
   const { pane_id: pane } = (await created.json()) as { pane_id: string };
   const chat = page.locator(`[data-chat-pane="${pane}"]`);
   const scroller = chat.locator('[data-chat-scroller]');
-  const input = chat.getByRole('combobox', { name: 'Message', exact: true });
+  const input = chat.getByRole('combobox', { name: /^(Message|Answer)$/ });
   const ready = chat.locator('[data-chat-header]').getByText('Ready', { exact: true });
   const newMessages = chat.getByRole('button', { name: 'New messages', exact: true });
   const terminal = await page.locator(`[data-pane-id="${pane}"] [data-pane-terminal]`).elementHandle();

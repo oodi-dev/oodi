@@ -10,12 +10,13 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useLevel } from '../hooks/useLevel';
 import { BaseButton, Button, IconButton } from '../ui/Button';
 import { Collapsible } from '../ui/Collapsible';
 import { Dialog, DialogBody } from '../ui/Dialog';
 import { LoadingText } from '../ui/LoadingText';
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem } from '../ui/Menu';
-import { RequestCard, requestDetails } from '../ui/RequestCard';
+import { RequestCard, requestDetails, type WriteIn } from '../ui/RequestCard';
 import { StateDot } from '../ui/StateDot';
 import { Text } from '../ui/Text';
 import { Token } from '../ui/Token';
@@ -35,12 +36,12 @@ import {
 } from 'lucide-react';
 import type { AgentCli, AgentModels, Answer, PaneChat } from '../generated/protocol';
 import { useChat } from '../hooks/useChat';
-import { chatConnection } from '../lib/chat/connection';
+import { chatConnection, type ChatConnection } from '../lib/chat/connection';
 import { ChatComposer } from './ChatComposer';
 import { ChatContext } from './ChatContext';
 import { ChatRows, requestTitle } from './ChatRows';
 import { ChatScroller, CommitGuard, type ChatScrollRef } from './ChatScroller';
-import { shortCount } from '../lib/chat/context';
+import { contextDetail, shortCount } from '../lib/chat/context';
 import { loadedRenderTex, loadRenderTex } from '../lib/katexLoad';
 import { backgroundSummary, type ChatView, type RequestRow } from '../lib/chat/model';
 import { usePaneMotion } from '../lib/paneMotion';
@@ -71,6 +72,56 @@ function agentModels(agent: AgentCli): Promise<AgentModels> {
     models.set(agent, list);
   }
   return list;
+}
+
+// A focused sentence keeps its destination, even if another client answers.
+function usePhoneAnswers(chatId: string, current: RequestRow | undefined, connection: ChatConnection) {
+  const [drafts, setDrafts] = useState(() => new Map<string, string>());
+  // Undefined follows the card. Null keeps an unfinished message.
+  const [editing, setEditing] = useState<string | null>();
+  const read = useRef<() => Answer | null>(null);
+  const pending = connection.state.view?.pending;
+  const key = current?.kind === 'question' ? chatId + ':' + current.key : null;
+  const question = current && !connection.isAnswering(current) ? key : null;
+  const target = editing === undefined ? question : editing;
+  useEffect(() => {
+    setDrafts((prior) => {
+      if (!prior.size) return prior;
+      const keep = new Set(pending?.map((row) => chatId + ':' + row.key));
+      if (editing) keep.add(editing);
+      const next = new Map([...prior].filter(([key]) => keep.has(key)));
+      return next.size === prior.size ? prior : next;
+    });
+  }, [pending, editing, chatId]);
+
+  const writeIn: WriteIn | undefined = key
+    ? { text: drafts.get(key) ?? '', read, onInvalid: (hint) => useStore.getState().showToast(hint, 'info') }
+    : undefined;
+  const send = (row: RequestRow, fields: Answer) => {
+    if (!connection.answer(row, fields)) {
+      useStore.getState().showToast('Could not send the answer. Check the request and try again.', 'error');
+      return false;
+    }
+    setEditing(undefined);
+    return true;
+  };
+  const answer = target
+    ? {
+        text: drafts.get(target) ?? '',
+        change: (text: string) => setDrafts((prior) => new Map(prior).set(target, text)),
+        submit: () => {
+          if (!current || target !== question) {
+            useStore
+              .getState()
+              .showToast('That question is no longer open. Copy or clear your answer to continue.', 'info');
+            return false;
+          }
+          const fields = read.current?.();
+          return fields ? send(current, fields) : false;
+        },
+      }
+    : null;
+  return { writeIn, answer, send, editing: (active: boolean) => setEditing(active ? target : undefined) };
 }
 
 type RevealRequest = (key: string, from: 'marker' | 'task') => void;
@@ -139,6 +190,9 @@ export function ChatSurface({
   const phoneWindow = phone && inactive !== undefined;
   const takesFocus = active && !phoneWindow;
   const panel = useRef<RevealRequest>(null);
+  const [selected, select] = useState<string | null>(null);
+  const current = view?.pending.find((row) => row.key === selected) ?? view?.pending[0];
+  const phoneAnswers = usePhoneAnswers(chat.id, phoneWindow ? current : undefined, connection);
   useLayoutEffect(() => {
     if (!loaded || !onReady) return;
     onReady(() => {
@@ -178,7 +232,6 @@ export function ChatSurface({
   );
 
   const { effort, efforts } = useEfforts(view);
-  const pickEffort = (value: string) => connection.send({ type: 'set_effort', effort: value });
   const agent = view?.agent ?? chat.agent;
   const meta = AGENTS.get(agent);
   const [settings, setSettings] = useState(false);
@@ -224,84 +277,60 @@ export function ChatSurface({
       }}
     >
       {/* Held at its final size while the box moves; the container the header's @max-* classes measure. */}
-      <div ref={contentRef} className="[container-type:size] absolute inset-0 flex flex-col">
+      <div
+        ref={contentRef}
+        className={`[container-type:size] absolute inset-0 flex flex-col ${phoneWindow ? 'mb-(--safe-bottom) sideways:mb-0' : ''}`}
+      >
         {titleBar}
-        <div className="flex flex-wrap items-center gap-1 shrink-0 px-2 py-1" data-chat-header data-loading-header>
-          <div data-chat-info className="flex flex-wrap items-center gap-1 min-w-0 flex-1">
-            {meta && <meta.logo role="img" aria-label={cliLabel(agent)} className="size-4 shrink-0" />}
-            <div data-chat-settings-toggle>
+        {phoneWindow ? (
+          <div role="status" className="sr-only" data-chat-header>
+            <StateToken view={view} connected={connected} />
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-1 shrink-0 px-2 py-1" data-chat-header data-loading-header>
+            <div data-chat-info className="flex flex-wrap items-center gap-1 min-w-0 flex-1">
+              {meta && <meta.logo role="img" aria-label={cliLabel(agent)} className="size-4 shrink-0" />}
+              <div data-chat-settings-toggle>
+                <IconButton
+                  label="Chat settings"
+                  tooltip={`${cliLabel(agent)} model, effort and mode`}
+                  size="sm"
+                  className={TOUCH_BUTTON}
+                  aria-expanded={settings}
+                  icon={<SlidersHorizontal />}
+                  onClick={() => setSettings(!settings)}
+                />
+              </div>
+              <div data-chat-settings={settings} className="flex-wrap items-center gap-1 min-w-0">
+                <Text weight="semibold" lines={1} className="@max-sm:hidden">
+                  {cliLabel(agent)}
+                </Text>
+                <ChatChoices view={view} connection={connection} canSend={canSend} effort={effort} efforts={efforts} />
+              </div>
+              <div data-chat-state className="flex min-w-0 max-w-full">
+                <StateToken view={view} connected={connected} />
+              </div>
+              {view && (view.context || view.totals.input + view.totals.output > 0) && (
+                <div data-chat-totals className="flex flex-wrap items-center gap-x-3 gap-y-1 ml-auto mr-1 min-w-0">
+                  {view.context && <ChatContext context={view.context} />}
+                  {view.totals.input + view.totals.output > 0 && (
+                    <Text variant="supporting" tabular lines={1} data-chat-usage>
+                      {shortCount(view.totals.input + view.totals.output)} tokens
+                      {view.totals.cost > 0 && ` · $${view.totals.cost.toFixed(2)}`}
+                    </Text>
+                  )}
+                </div>
+              )}
+            </div>
+            <div data-chat-actions className="flex items-center gap-1 ml-auto shrink-0 self-start">
               <IconButton
-                label="Chat settings"
-                tooltip={`${cliLabel(agent)} model, effort and mode`}
+                label="Render LaTeX"
                 size="sm"
                 className={TOUCH_BUTTON}
-                aria-expanded={settings}
-                icon={<SlidersHorizontal />}
-                onClick={() => setSettings(!settings)}
+                icon={<Sigma />}
+                aria-pressed={math}
+                onClick={() => useStore.getState().setChatMath(paneId, !math)}
               />
-            </div>
-            <div data-chat-settings={settings} className="flex-wrap items-center gap-1 min-w-0">
-              <Text weight="semibold" lines={1} className="@max-sm:hidden">
-                {cliLabel(agent)}
-              </Text>
-              {view && (
-                <ModelMenu
-                  view={view}
-                  canSend={canSend}
-                  onPick={(model) => connection.send({ type: 'set_model', model })}
-                />
-              )}
-              {(efforts.length > 0 || effort) && (
-                <Menu label="Effort" trigger={setting(effortLabel(effort), !canSend || !efforts.length)}>
-                  <MenuRadioGroup value={effort} onChange={pickEffort}>
-                    {efforts.map((value) => (
-                      <MenuRadioItem key={value} value={value}>
-                        {value}
-                      </MenuRadioItem>
-                    ))}
-                  </MenuRadioGroup>
-                </Menu>
-              )}
-              {view && view.info.modes.length > 0 && (
-                <Menu label="Mode" trigger={setting(modeLabel(view), !canSend)}>
-                  <MenuRadioGroup
-                    value={view.info.mode}
-                    onChange={(mode) => connection.send({ type: 'set_mode', mode })}
-                  >
-                    {view.info.modes.map((mode) => (
-                      <MenuRadioItem key={mode.id} value={mode.id}>
-                        {mode.name}
-                      </MenuRadioItem>
-                    ))}
-                  </MenuRadioGroup>
-                </Menu>
-              )}
-            </div>
-            <div data-chat-state className="flex min-w-0 max-w-full">
-              <StateToken view={view} connected={connected} />
-            </div>
-            {view && (view.context || view.totals.input + view.totals.output > 0) && (
-              <div data-chat-totals className="flex flex-wrap items-center gap-x-3 gap-y-1 ml-auto mr-1 min-w-0">
-                {view.context && <ChatContext context={view.context} />}
-                {view.totals.input + view.totals.output > 0 && (
-                  <Text variant="supporting" tabular lines={1} data-chat-usage>
-                    {shortCount(view.totals.input + view.totals.output)} tokens
-                    {view.totals.cost > 0 && ` · $${view.totals.cost.toFixed(2)}`}
-                  </Text>
-                )}
-              </div>
-            )}
-          </div>
-          <div data-chat-actions className="flex items-center gap-1 ml-auto shrink-0 self-start">
-            <IconButton
-              label="Render LaTeX"
-              size="sm"
-              className={TOUCH_BUTTON}
-              icon={<Sigma />}
-              aria-pressed={math}
-              onClick={() => useStore.getState().setChatMath(paneId, !math)}
-            />
-            {!phoneWindow && (
               <IconButton
                 label="Show the terminal"
                 size="sm"
@@ -309,30 +338,11 @@ export function ChatSurface({
                 icon={<SquareTerminal />}
                 onClick={() => useStore.getState().toggleChat(paneId, false)}
               />
-            )}
-            <Menu
-              label="Chat actions"
-              align="end"
-              trigger={<IconButton label="Chat actions" size="sm" className={TOUCH_BUTTON} icon={<Ellipsis />} />}
-            >
-              <MenuItem
-                disabled={!canSend || !view?.sessionId || taskAgent}
-                onClick={() => connection.send({ type: 'continue_in_tui' })}
-              >
-                {taskAgent ? 'Continue in the TUI (after its task)' : 'Continue in the TUI'}
-              </MenuItem>
-              <MenuItem disabled={!canSend} onClick={() => connection.send({ type: 'stop' })}>
-                End the chat
-              </MenuItem>
-              <MenuItem disabled={!connected} onClick={() => connection.send({ type: 'close' })}>
-                End the chat and close the pane
-              </MenuItem>
-            </Menu>
-            {!phoneWindow && !titleBar && paneIndex !== undefined && (
-              <PaneNumber index={paneIndex} isActive={!inactive} />
-            )}
+              <ChatActions connection={connection} view={view} connected={connected} taskAgent={taskAgent} />
+              {!titleBar && paneIndex !== undefined && <PaneNumber index={paneIndex} isActive={!inactive} />}
+            </div>
           </div>
-        </div>
+        )}
         {view?.plan && <PlanCard entries={view.plan} scroll={scroll} />}
         {loaded && view?.pause && (
           <div className="flex flex-wrap items-center gap-1 shrink-0 px-2 pb-1" data-chat-pause>
@@ -393,6 +403,7 @@ export function ChatSurface({
           scroll={scroll}
           paneVisible={paneVisible}
           titled={!!titleBar}
+          phoneWindow={phoneWindow}
           settings={settings}
           connected={connected}
           loaded={loaded}
@@ -411,12 +422,20 @@ export function ChatSurface({
         />
         <Transcript
           panel={panel}
-          paneId={paneId}
+          phoneWindow={phoneWindow}
+          selected={current?.key}
+          select={select}
+          writeIn={phoneAnswers.writeIn}
+          sendAnswer={(row, fields) =>
+            phoneWindow && row.kind === 'question'
+              ? phoneAnswers.send(row, fields)
+              : connection.send({ type: 'answer', request_id: row.requestId, ...fields })
+          }
           visible={visible}
           view={view}
           scroll={scroll}
           loaded={loaded}
-          canSend={canSend}
+          canSend={canSend && !(phoneWindow && current && connection.isAnswering(current))}
           math={math}
           openPath={openPath}
           composer={
@@ -428,6 +447,9 @@ export function ChatSurface({
                 connected={connected}
                 visible={active}
                 phone={phone}
+                phoneWindow={phoneWindow}
+                answer={phoneWindow ? phoneAnswers.answer : null}
+                onEditing={phoneWindow ? phoneAnswers.editing : undefined}
                 root={root}
                 inputRef={inputRef}
                 suggestion={config?.chat_prompt_suggestions === false ? null : (view?.suggestion ?? null)}
@@ -466,6 +488,152 @@ function StartFailureNotice({ failure }: { failure: NonNullable<ChatView['startF
         </Text>
       )}
     </div>
+  );
+}
+
+interface ChoicesProps {
+  connection: ChatConnection;
+  view: ChatView | null;
+  canSend: boolean;
+  effort: string | null;
+  efforts: string[];
+}
+
+function ChatChoices({ view, connection, canSend, effort, efforts }: ChoicesProps) {
+  const pickEffort = (value: string) => connection.send({ type: 'set_effort', effort: value });
+  return (
+    <>
+      {view && (
+        <ModelMenu view={view} canSend={canSend} onPick={(model) => connection.send({ type: 'set_model', model })} />
+      )}
+      {(efforts.length > 0 || effort) && (
+        <Menu label="Effort" trigger={setting(effortLabel(effort), !canSend || !efforts.length)}>
+          <MenuRadioGroup value={effort} onChange={pickEffort}>
+            {efforts.map((value) => (
+              <MenuRadioItem key={value} value={value}>
+                {value}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </Menu>
+      )}
+      {view && view.info.modes.length > 0 && (
+        <Menu label="Mode" trigger={setting(modeLabel(view), !canSend)}>
+          <MenuRadioGroup value={view.info.mode} onChange={(mode) => connection.send({ type: 'set_mode', mode })}>
+            {view.info.modes.map((mode) => (
+              <MenuRadioItem key={mode.id} value={mode.id}>
+                {mode.name}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </Menu>
+      )}
+    </>
+  );
+}
+
+function ChatActions({
+  view,
+  connection,
+  connected,
+  taskAgent,
+}: {
+  view: ChatView | null;
+  connection: ChatConnection;
+  connected: boolean;
+  taskAgent: boolean;
+}) {
+  const canSend = connected && !!view?.live;
+  return (
+    <Menu
+      label="Chat actions"
+      align="end"
+      trigger={<IconButton label="Chat actions" size="sm" className={TOUCH_BUTTON} icon={<Ellipsis />} />}
+    >
+      <MenuItem
+        disabled={!canSend || !view?.sessionId || taskAgent}
+        onClick={() => connection.send({ type: 'continue_in_tui' })}
+      >
+        {taskAgent ? 'Continue in the TUI (after its task)' : 'Continue in the TUI'}
+      </MenuItem>
+      <MenuItem disabled={!canSend} onClick={() => connection.send({ type: 'stop' })}>
+        End the chat
+      </MenuItem>
+      <MenuItem disabled={!connected} onClick={() => connection.send({ type: 'close' })}>
+        End the chat and close the pane
+      </MenuItem>
+    </Menu>
+  );
+}
+
+/** The phone's place owns the trigger. Subscribe to the pane's existing socket only while open. */
+export function PhoneChatSettings({ paneId }: { paneId: string }) {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  useLevel('chat-settings', close, open);
+  return (
+    <>
+      <IconButton
+        className="min-h-11 min-w-11"
+        label="Chat settings"
+        icon={<SlidersHorizontal />}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      />
+      {open && <ChatSettingsDialog paneId={paneId} close={close} />}
+    </>
+  );
+}
+
+function ChatSettingsDialog({ paneId, close }: { paneId: string; close: () => void }) {
+  const { view, connected } = useChat(paneId);
+  const connection = chatConnection(paneId);
+  const taskAgent = useStore((s) => taskAgentPane(s.tasks, paneId));
+  const math = useStore((s) => s.chatMath.has(paneId));
+  const efforts = useEfforts(view);
+  const canSend = connected && !!view?.live;
+  const tokens = view && view.totals.input + view.totals.output;
+  return (
+    <Dialog title="Chat settings" open size="S" onClose={close}>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <StateToken view={view} connected={connected} />
+          {view?.running && (
+            <Button
+              className={TOUCH_BUTTON}
+              disabled={!canSend}
+              onClick={() => {
+                connection.send({ type: 'interrupt' });
+                close();
+              }}
+            >
+              Stop
+            </Button>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          <ChatChoices view={view} connection={connection} canSend={canSend} {...efforts} />
+        </div>
+        {view?.context && <Text variant="supporting">{contextDetail(view.context)}</Text>}
+        {!!tokens && view && (
+          <Text variant="supporting">
+            {shortCount(tokens)} tokens{view.totals.cost > 0 && ` · $${view.totals.cost.toFixed(2)}`}
+          </Text>
+        )}
+        <div className="flex items-center justify-between gap-2">
+          <Button
+            className={TOUCH_BUTTON}
+            variant="ghost"
+            aria-pressed={math}
+            icon={<Sigma />}
+            onClick={() => useStore.getState().setChatMath(paneId, !math)}
+          >
+            Render LaTeX
+          </Button>
+          <ChatActions view={view} connection={connection} connected={connected} taskAgent={taskAgent} />
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -618,9 +786,21 @@ function PlanCard({ entries, scroll }: { entries: { content: string; status: str
   );
 }
 
+interface RequestSelection {
+  phoneWindow: boolean;
+  selected?: string;
+  select: (key: string) => void;
+  writeIn?: WriteIn;
+  sendAnswer: (row: RequestRow, fields: Answer) => boolean;
+}
+
 function Transcript({
   panel,
-  paneId,
+  phoneWindow,
+  selected,
+  select,
+  writeIn,
+  sendAnswer,
   visible,
   view,
   scroll,
@@ -629,9 +809,8 @@ function Transcript({
   math,
   openPath,
   composer,
-}: {
+}: RequestSelection & {
   panel: RefObject<RevealRequest | null>;
-  paneId: string;
   visible: boolean;
   view: ChatView | null;
   scroll: ChatScrollRef;
@@ -641,12 +820,7 @@ function Transcript({
   openPath: (path: string, line: number | null) => void;
   composer: ReactNode;
 }) {
-  const connection = chatConnection(paneId);
   const reveal = useCallback((key: string) => panel.current?.(key, 'marker'), [panel]);
-  const answer = useCallback(
-    (requestId: string, fields: Answer) => connection.send({ type: 'answer', request_id: requestId, ...fields }),
-    [connection],
-  );
   const hasRequests = !!view?.pending.length;
   const hidden = view?.hidden ?? 0;
   return (
@@ -654,15 +828,20 @@ function Transcript({
       scroll={scroll}
       hasRequests={hasRequests}
       dock={
-        <div className="min-w-0 w-full" data-chat-dock>
+        // Keep controls clear of WebKit's overlay scrollbar.
+        <div className={phoneWindow ? 'min-w-0 w-full pe-4' : 'min-w-0 w-full'} data-chat-dock>
           {hasRequests && (
             <RequestPanel
               ref={panel}
+              phoneWindow={phoneWindow}
+              selected={selected}
+              select={select}
+              writeIn={writeIn}
+              sendAnswer={sendAnswer}
               visible={visible}
               pending={view.pending}
               live={canSend}
               canExplainDenial={view.agent === 'claude'}
-              answer={answer}
             />
           )}
           {composer}
@@ -701,21 +880,23 @@ function useMathLoad(paneId: string, on: boolean) {
 
 function RequestPanel({
   ref,
+  phoneWindow,
+  selected,
+  select,
+  writeIn,
+  sendAnswer,
   visible,
   pending,
   live,
   canExplainDenial,
-  answer,
-}: {
+}: RequestSelection & {
   ref: Ref<RevealRequest>;
   visible: boolean;
   pending: RequestRow[];
   live: boolean;
   canExplainDenial: boolean;
-  answer: (requestId: string, answer: Answer) => void;
 }) {
   const preview = useId();
-  const [selected, select] = useState<string | null>(null);
   const [collapsed, collapse] = useState(false);
   const [inspecting, inspect] = useState<string | null>(null);
   // A modal stays in the top layer even when its chat becomes inert.
@@ -730,7 +911,12 @@ function RequestPanel({
     const observer = new ResizeObserver(() => {
       const height = pane.clientHeight;
       if (!height) return;
-      if (height < 180 && !short && !pane.querySelector('[data-chat-request]:focus-within')) collapse(true);
+      if (
+        height < 180 &&
+        !short &&
+        !pane.querySelector('[data-chat-request]:focus-within, [data-answering] textarea:focus')
+      )
+        collapse(true);
       short = height < 180;
     });
     observer.observe(pane);
@@ -751,7 +937,7 @@ function RequestPanel({
       // A marker preserves the reader's position. A task may need to scroll to its chat.
       setTarget({ preventScroll: from === 'marker' });
     },
-    [],
+    [select],
   );
   useLayoutEffect(() => {
     if (target) {
@@ -761,6 +947,7 @@ function RequestPanel({
     }
   }, [target]);
 
+  useLevel('chat-request', () => inspect(null), phoneWindow && visible && inspecting === current.key);
   const toggle = collapsed ? 'Expand request' : 'Collapse request';
   const kind = current.kind === 'question' ? 'Question' : 'Permission';
   return (
@@ -837,7 +1024,8 @@ function RequestPanel({
           key={row.key}
           hidden={collapsed || row !== current}
           data-chat-row={row.kind}
-          className="min-h-0 flex flex-col"
+          // A very narrow card needs the full width for the question above its choices.
+          className={phoneWindow ? 'min-h-0 flex flex-col @max-3xs:-me-4' : 'min-h-0 flex flex-col'}
         >
           <div
             className="min-h-0 flex flex-col"
@@ -850,9 +1038,10 @@ function RequestPanel({
           >
             <RequestCard
               request={row}
+              writeIn={row === current ? writeIn : undefined}
               disabled={!live}
               canExplainDenial={canExplainDenial}
-              onAnswer={(fields) => answer(row.requestId, fields)}
+              onAnswer={(fields) => sendAnswer(row, fields)}
             />
           </div>
         </div>

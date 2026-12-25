@@ -192,7 +192,8 @@ try {
           [`/tasks/${running}`, 'task'],
           [`/tasks/${running}?changes`, 'changes'],
           [`/tasks/${running}?report`, 'report'],
-          [taskWindow, 'terminal'],
+          [taskWindow, 'chat'],
+          [`${taskWindow}?terminal`, 'terminal'],
           [plainWindow, 'session'],
         ] as const) {
           await page.evaluate(async (route) => {
@@ -251,7 +252,7 @@ try {
       await at(page, taskWindow);
       assert.equal(await back(page).getAttribute('aria-label'), `Back to T${running}`);
       assert.equal(await title(page).innerText(), TASK);
-      await bar(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
+      await place(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
       await at(page, `${taskWindow}?terminal`);
       assert.equal(await back(page).getAttribute('aria-label'), 'Back to Chat');
       await type(page).waitFor();
@@ -317,7 +318,7 @@ try {
       await poll(async () => (await switcher(page).innerText()).includes(`pane ${number}`));
       await settled(page);
     };
-    const chatShown = (page: Page) => bar(page).getByRole('button', { name: 'Terminal', exact: true }).waitFor();
+    const chatShown = (page: Page) => place(page).getByRole('button', { name: 'Terminal', exact: true }).waitFor();
 
     await step(`${name}: a link and Back show their window, though another is active`, async () => {
       const other = await open(context, '/');
@@ -353,7 +354,7 @@ try {
       const page = await open(context, `/tasks/${running}`);
       await bar(page).getByRole('button', { name: 'Message agent' }).tap();
       await at(page, taskWindow);
-      await bar(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
+      await place(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
       await at(page, `${taskWindow}?terminal`);
       await choosePane(page, 0);
       for (const go of [() => back(page).tap(), () => page.goBack()]) {
@@ -405,7 +406,7 @@ try {
       await poll(async () => (await title(page).innerText()) === TASK);
       await chatShown(page);
 
-      await bar(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
+      await place(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
       await at(page, `${taskWindow}?terminal`);
       await choosePane(page, 0);
       await connect(false);
@@ -440,7 +441,7 @@ try {
       assert.equal(await page.evaluate(() => history.state?.idx ?? 0), 0);
       release();
       await poll(async () => (await page.evaluate(() => history.state.idx)) === 3);
-      await bar(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
+      await place(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
       await at(page, `${taskWindow}?terminal`);
       await choosePane(page, 0);
       assert.equal(await back(page).getAttribute('aria-label'), 'Back to Chat');

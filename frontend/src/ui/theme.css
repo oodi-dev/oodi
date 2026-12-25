@@ -343,6 +343,15 @@
   }
 }
 
+/* An image above the box would push Send below a phone's keyboard. */
+@custom-variant short-composer {
+  @container (height < 250px) {
+    [data-chat-has-requests] & {
+      @slot;
+    }
+  }
+}
+
 /* A row without room for its controls beside its text. */
 @custom-variant narrow-row {
   @container (width < 42rem) {

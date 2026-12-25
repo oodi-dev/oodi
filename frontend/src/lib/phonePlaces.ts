@@ -2,7 +2,7 @@ import type { SessionSnapshot, TaskView as Task, WindowSnapshot } from '../gener
 import type { PaneState } from '../state/types';
 import { paneIdsInOrder } from '../state/layout';
 import type { DotShape } from '../ui/StateDot';
-import { AGENT_SHAPE, agentGroup } from './agentGroups';
+import { AGENT_GROUP_LABELS, AGENT_SHAPE, agentGroup } from './agentGroups';
 import { cliLabel } from './agents';
 import { epicStatus, epicTasks, EPIC_SHAPE, EPIC_STATUS_LABELS } from './epics';
 import { ladderOf, type LadderState, type Step } from './ladder';
@@ -180,12 +180,21 @@ export function pagePlace(route: PageRoute, state: LadderState): PlaceText {
 }
 
 /** Where a window is, by what it belongs to. */
-export function windowPlace(session: SessionSnapshot, window: WindowSnapshot, state: LadderState): PlaceText {
+export function windowPlace(
+  session: SessionSnapshot,
+  window: WindowSnapshot,
+  state: LadderState,
+  chat = false,
+): PlaceText {
   const pane = shownPane(window);
   const owner = windowOwner(window, state);
   const task = owner?.place.kind === 'task' && state.tasks.find((item) => item.id === owner.place.id);
   if (task) return taskPlace(task, state);
-  const agent = paneState(pane, state.agentPanes);
+  const status = pane && agentGroup(pane.agent_status.state);
+  const agent =
+    chat && status && status !== 'blocked'
+      ? { shape: AGENT_SHAPE[status], label: AGENT_GROUP_LABELS[status] }
+      : paneState(pane, state.agentPanes);
   if (owner) return { id: owner.label, context: 'Planner', title: owner.title, state: agent };
   const workspace = state.workspaces.find((item) => item.window_id === window.id && item.phase !== 'cleaned_up');
   if (workspace?.title)

@@ -1,13 +1,20 @@
 import { cva } from 'class-variance-authority';
-import { useState, type ReactNode } from 'react';
+import { useImperativeHandle, useState, type ReactNode, type Ref } from 'react';
 import type { Answer } from '../generated/protocol';
 import { BaseButton, Button } from './Button';
 import { cardFrame } from './Card';
+import { cn } from './cn';
 import { TextInput } from './Field';
 import { isComposing } from './keys';
 import { RequestPage } from './RequestPage';
 import { SKIP, decide, useQuestionAnswers, type Permission, type Questions } from './requestAnswers';
 import { Text } from './Text';
+
+export interface WriteIn {
+  text: string;
+  read: Ref<() => Answer | null>;
+  onInvalid?: (hint: string) => void;
+}
 
 interface RequestCardProps {
   request: Permission | Questions;
@@ -15,6 +22,8 @@ interface RequestCardProps {
   /** Only agents that accept a reason for denial. */
   canExplainDenial?: boolean;
   onAnswer: (answer: Answer) => void;
+  /** A composer supplies the write-in for a single question or the last unanswered field. */
+  writeIn?: WriteIn;
 }
 
 interface RequestCardOptions extends RequestCardProps {
@@ -111,23 +120,44 @@ function PermissionForm({
   );
 }
 
-function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & { request: Questions }) {
+function QuestionForm({ request: row, disabled, onAnswer, writeIn }: RequestCardProps & { request: Questions }) {
   const { answered, complete, fields, pick, write, isPicked, written } = useQuestionAnswers(row.questions);
   const single = row.questions.length === 1 ? row.questions[0] : null;
+  const text = writeIn?.text.trim();
+  const missing = row.questions.filter((q) => !answered(q.id));
+  const target = single ?? (missing.length === 1 ? missing[0] : null);
+  const ready = text ? !!target : complete;
+  const hint = missing.length
+    ? 'Answer the other questions on the card, leaving one blank for this text.'
+    : 'Clear the answer box or leave one question blank for it.';
+  const read = () => {
+    if (disabled) return null;
+    if (!ready) {
+      if (text) writeIn?.onInvalid?.(hint);
+      return null;
+    }
+    return fields(text && target ? { id: target.id, text } : undefined);
+  };
+  useImperativeHandle(writeIn?.read, () => read);
+  const submit = () => {
+    const answer = read();
+    if (answer) onAnswer(answer);
+  };
+  const inline = !!single && !!writeIn;
   const actions = (
-    <div className="flex flex-wrap gap-1 shrink-0 on-selected">
+    <div className={cn('flex flex-wrap gap-1 shrink-0 on-selected', inline && 'ms-auto')}>
       {(!single || single.multi_select || !!written(single.id)) && (
-        <Button
-          size="sm"
-          className={action}
-          variant="primary"
-          disabled={disabled || !complete}
-          onClick={() => onAnswer(fields())}
-        >
+        <Button size="sm" className={action} variant="primary" disabled={disabled || !ready} onClick={() => submit()}>
           Answer
         </Button>
       )}
-      <Button size="sm" className={action} variant="secondary" disabled={disabled} onClick={() => onAnswer(SKIP)}>
+      <Button
+        size="sm"
+        className={action}
+        variant={inline ? 'ghost' : 'secondary'}
+        disabled={disabled}
+        onClick={() => onAnswer(SKIP)}
+      >
         Skip
       </Button>
     </div>
@@ -157,7 +187,7 @@ function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & {
             <div
               className="contents"
               data-short-choices={
-                single && question.options.length > 0 && question.options.length <= 2 ? '' : undefined
+                !inline && single && question.options.length > 0 && question.options.length <= 2 ? '' : undefined
               }
             >
               <div className="flex min-h-6 flex-wrap items-center gap-1 overflow-y-auto pointer-fine:overscroll-contain on-selected empty:hidden pointer-coarse:min-h-11">
@@ -179,31 +209,44 @@ function QuestionForm({ request: row, disabled, onAnswer }: RequestCardProps & {
                     {option.label}
                   </BaseButton>
                 ))}
+                {inline && actions}
               </div>
-              <div className="flex flex-wrap items-center gap-1 shrink-0">
-                <div className="min-w-0 flex-auto basis-20">
-                  <TextInput
-                    label={question.options.length ? 'Other answer' : 'Your answer'}
-                    hideLabel
-                    placeholder={question.options.length ? 'Other…' : 'Your answer…'}
-                    size="sm"
-                    disabled={disabled}
-                    value={written(question.id)}
-                    onChange={(value) => write(question, value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' && !isComposing(event.nativeEvent) && single && answered(question.id)) {
-                        event.preventDefault();
-                        onAnswer(fields());
-                      }
-                    }}
-                  />
+              {!inline && (
+                <div className="flex flex-wrap items-center gap-1 shrink-0">
+                  <div className="min-w-0 flex-auto basis-20">
+                    <TextInput
+                      label={question.options.length ? 'Other answer' : 'Your answer'}
+                      hideLabel
+                      placeholder={question.options.length ? 'Other…' : 'Your answer…'}
+                      size="sm"
+                      disabled={disabled}
+                      value={written(question.id)}
+                      onChange={(value) => write(question, value)}
+                      onKeyDown={(event) => {
+                        if (
+                          event.key === 'Enter' &&
+                          !isComposing(event.nativeEvent) &&
+                          single &&
+                          answered(question.id)
+                        ) {
+                          event.preventDefault();
+                          submit();
+                        }
+                      }}
+                    />
+                  </div>
+                  {single && actions}
                 </div>
-                {single && actions}
-              </div>
+              )}
             </div>
           </div>
         ))}
       </div>
+      {!single && text && !missing.length && (
+        <Text variant="supporting" className="on-selected">
+          {hint}
+        </Text>
+      )}
       {!single && actions}
     </>
   );

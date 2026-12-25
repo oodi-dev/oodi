@@ -388,10 +388,13 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
       await following(`after the ${change} change`, log);
     };
     await titles(false);
+    // Phone settings open over the transcript and model names no longer change its height.
     for (const change of ['model', 'plan', 'collapse'] as const) {
+      if (phone && change === 'model') continue;
       await check(`${change} shrinking keeps following`, () => atChatSize(chat, 520, 871, () => shrink(change)));
     }
-    await check('closing Chat settings keeps following', () => atChatSize(chat, 400, 371, () => shrink('settings')));
+    if (!phone)
+      await check('closing Chat settings keeps following', () => atChatSize(chat, 400, 371, () => shrink('settings')));
 
     for (const away of [false, true]) {
       await check(`expiry during streaming, reader ${away ? 'away' : 'following'}`, async () => {
@@ -459,22 +462,33 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
         await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : null });
         await atChatSize(chat, 450, 600, async () => {
           // Five lines become ten. Even with 44px triggers the fold must not lower the bottom.
-          await input.fill(Array(5).fill('A draft that wraps onto two lines in the narrow chat.').join('\n'));
+          await input.fill(
+            Array(5)
+              .fill(
+                phone
+                  ? 'A draft that wraps onto two lines here.'
+                  : 'A draft that wraps onto two lines in the narrow chat.',
+              )
+              .join('\n'),
+          );
           await toBottom();
-          const resized = await chat.evaluate(async (root) => {
+          const resized = await chat.evaluate(async (root, phone) => {
             const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
             const box = el.querySelector('[data-chat-lowest-height] > div')!;
             const before = { top: el.scrollTop, box: box.scrollTop };
             let scrolls = 0;
             const onScroll = (event: Event) => event.target === el && scrolls++;
             root.addEventListener('scroll', onScroll, { capture: true });
+            // A phone's settings no longer fold. Give it the same change in height.
+            if (phone) root.style.height = '644px';
             root.style.width = '300px';
             const narrow = { top: el.scrollTop, box: box.scrollTop };
+            if (phone) root.style.height = '600px';
             root.style.width = '450px';
             for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
             root.removeEventListener('scroll', onScroll, { capture: true });
             return { before, narrow, scrolls };
-          });
+          }, phone);
           const details = JSON.stringify(resized);
           console.log(`  ${details}`);
           const { before, narrow, scrolls } = resized;

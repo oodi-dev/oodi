@@ -481,8 +481,9 @@ Activating a split pane leaves focus on a marker or its revealed card.
 
 On touch devices, Done on the on-screen keyboard leaves focus on the document
 body. `keepFocus` in `ChatScroller` then puts it on the dock, without
-scrolling, so that Tab goes back to the text. The dock is a group and
-focusable only until focus moves on.
+scrolling. The dock is a group and focusable only until focus moves on.
+Tab starts at its first control. In a phone window Back comes before
+the text field. With WebKit's default keyboard settings Tab skips buttons.
 
 Keep the composer mounted so drafts and images survive. Wait for the
 card to resolve before moving focus. A user can move to a different
@@ -494,6 +495,36 @@ control while the answer is in flight, or another client can answer.
 `Composer` (`src/ui/`): one `<textarea>` on desktops and phones. It stays
 mounted and focusable after the chat ends (`readOnly` and `aria-disabled`, not
 `disabled`), as Ctrl+C and Ctrl+D close the pane from it.
+
+In a [phone window](frontend.md#phones), Back sits beside the box until
+the keyboard opens. Then Send takes its place. The placeholder always
+names the agent, so there is no prompt suggestion. For a question, the
+same box takes a written answer. Each request occurrence has its own draft
+keyed by chat and sequence number. Images stay with the message. Permissions
+keep their own decisions.
+
+With a request open and less than 250px of chat height, the phone's
+`short-composer` layout puts the thumbnail strip beside the box.
+Stacking the two can put the answer and Send below the keyboard.
+
+Keep the destination of a nonempty, focused draft until it is sent,
+cleared or blurred. A question can arrive halfway through a message.
+If another client resolves a question halfway through an answer, leave
+the text available to copy and block submission. Blurring the box then
+returns to the selected request or message.
+
+On sending an answer, switch the box back to Message immediately. Keep
+the card mounted but disabled until the reply. `ChatConnection` tracks
+the submitted request row, since an agent can reuse a request ID. If
+the socket drops, the host exits or the server refuses the answer,
+restore pending answers. The server sends answer errors without an ID.
+
+For a single question the box replaces the card's write-in field.
+For a group, fill in the card. Send and Answer both include the checked
+options and use the text for the last empty field. If all fields are full
+and the box has text, Answer stays disabled and the card explains why.
+Send explains whether to clear the box or answer more questions on the card.
+See `phone-chat-browser-test.ts` for the keyboard and navigation checks.
 
 **Keys.** Several places take them, in this order:
 
@@ -594,7 +625,7 @@ outline preserves the image size. Keep tooltips off the previews so they
 can't cover permission buttons.
 Keep the action group right-aligned and the placeholder to one line,
 including suggestions. Below 180px of pane height the panel folds
-to one line unless a card has focus. It can still be expanded.
+to one line unless a card or its answer box has focus. It can still be expanded.
 
 While the panel is mounted, `ChatScroller` has `data-chat-has-requests` so the scroll button floats above the dock. Keep this tied to
 the panel's render condition. Testing for the panel with `:has()` on the
