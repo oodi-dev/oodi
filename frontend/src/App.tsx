@@ -1,6 +1,13 @@
 import { AppFrame } from './components/AppFrame';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserRouter, Navigate, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import {
+  Navigate,
+  Routes,
+  Route,
+  unstable_HistoryRouter as HistoryRouter,
+  useNavigate,
+  useLocation,
+} from 'react-router-dom';
 import { useStore } from './state/store';
 import { useControlSocket } from './hooks/useControlSocket';
 import { recordSessionMruVisit } from './state/sessionMru';
@@ -71,6 +78,7 @@ import { usePhoneVisit } from './components/phone/useOverview';
 import { PhoneOverview } from './components/phone/PhoneOverview';
 import { PhoneWindowPlace, usePhonePane, usePhoneWindowBar } from './components/phone/PhoneWindow';
 import { MORE_PATH } from './lib/phonePlaces';
+import { steps, tabHistory } from './lib/steps';
 import { NARROW_QUERY, PHONE_QUERY, TOUCH_QUERY } from './lib/touch';
 import { Bar } from './ui/Bar';
 import { CenteredPage } from './ui/CenteredPage';
@@ -118,17 +126,19 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   const helpOverlayActive = overlay?.mode === 'keys';
   const modalOverlayActive = goToOpen || helpOverlayActive;
 
-  // Expose the router's navigate to code outside <BrowserRouter> (the control
+  // Expose the router's navigate to code outside the router (the control
   // socket's OS-notification onclick) so clicking a notification jumps to the pane.
   const setNavigateFn = useStore((s) => s.setNavigateFn);
   const setControlSendFn = useStore((s) => s.setControlSendFn);
   useEffect(() => {
-    setNavigateFn((path) => {
-      const { pathname, search } = window.location;
-      const here = path === pathname + search;
-      // Closing the level over it is enough.
-      if (!here || !levelNow()) navigate(path, { replace: here });
-    });
+    setNavigateFn((path) =>
+      steps.after(() => {
+        const { pathname, search } = window.location;
+        const here = path === pathname + search;
+        // Closing the level over it is enough.
+        if (!here || !levelNow()) navigate(path, { replace: here });
+      }, true),
+    );
     setControlSendFn(send);
     return () => {
       setNavigateFn(null);
@@ -420,6 +430,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
 const VERSION_MISMATCH_TOAST = 'version-mismatch';
 
 export function App() {
+  const [history] = useState(tabHistory);
   const { send, request, retry } = useControlSocket();
   const allSessions = useStore((s) => s.allSessions);
   const config = useStore((s) => s.config);
@@ -475,11 +486,11 @@ export function App() {
 
   return (
     // Navigation renders synchronously, so an action leaving the pages finds its panes shown.
-    <BrowserRouter useTransitions={false}>
+    <HistoryRouter history={history} useTransitions={false}>
       <ConnectionBanner retry={retry} />
       <NotificationToasts />
       <KeyOverlay />
       <AppInner send={send} request={request} />
-    </BrowserRouter>
+    </HistoryRouter>
   );
 }

@@ -550,6 +550,187 @@ try {
       await page.close();
     });
 
+    await step(`${name}: what is chosen before the browser has gone back isn't undone`, async () => {
+      const page = await context.newPage();
+      // A slow phone: the browser goes back only once `release` lets it.
+      await page.addInitScript(() => {
+        const go = history.go.bind(history);
+        const held: number[] = [];
+        let hold = false;
+        history.go = (delta) => void (hold ? held.push(delta!) : go(delta));
+        Object.assign(window, {
+          steps: {
+            hold: () => (hold = true),
+            held: () => held.length,
+            release: () => {
+              hold = false;
+              held.splice(0).forEach((delta) => go(delta));
+            },
+          },
+        });
+      });
+      page.setDefaultTimeout(10_000);
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.goto(`${url}/more`);
+      type Steps = Window & { steps: { hold(): void; held(): number; release(): void } };
+      const release = () => page.evaluate(() => (window as unknown as Steps).steps.release());
+      const set = (state: object) =>
+        page.evaluate(async (state) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.setState(state);
+        }, state);
+      const index = () => page.evaluate(() => history.state.idx as number);
+      const closed = { overlay: null, settingsOpen: false, goToOpen: false };
+      const aboutOpen = { overlay: { mode: 'info' } };
+      const about = page.getByRole('dialog', { name: 'oodi', exact: true });
+      const settings = page.getByRole('dialog', { name: 'Settings' });
+      const find = page.getByRole('dialog', { name: 'Go to' });
+      const field = find.getByRole('combobox');
+      const tasks = page.locator('[data-phone-page]').getByRole('button', { name: /^Tasks/ });
+      await tasks.waitFor();
+      await poll(async () => (await index()) === 1);
+      /** Closes what shows, and returns while the browser still has to go back. */
+      const close = async (what: Locator, how: () => Promise<void> = () => set(closed)) => {
+        await settled(page);
+        await page.evaluate(() => (window as unknown as Steps).steps.hold());
+        await how();
+        await what.waitFor({ state: 'hidden' });
+        await poll(async () => (await page.evaluate(() => (window as unknown as Steps).steps.held())) === 1);
+      };
+      const show = async (state: object, what: Locator) => {
+        await set(state);
+        await what.waitFor();
+      };
+      /** At More, with nothing left over it. */
+      const more = async (why: string) => {
+        await at(page, '/more');
+        for (const dialog of [about, settings, find]) assert.equal(await dialog.count(), 0, why);
+        assert.equal(await index(), 1, why);
+      };
+
+      await step(`${name}: another place`, async () => {
+        await show(aboutOpen, about);
+        await close(about);
+        await tasks.tap();
+        await release();
+        await at(page, '/tasks');
+        assert.equal(await back(page).getAttribute('aria-label'), 'Back to More');
+        await back(page).tap();
+        await more('Back from Tasks');
+      });
+
+      await step(`${name}: another dialog`, async () => {
+        await show(aboutOpen, about);
+        await close(about);
+        await show({ settingsOpen: true }, settings);
+        await release();
+        await settled(page);
+        await poll(async () => (await index()) === 2);
+        assert(await settings.isVisible());
+        await page.goBack();
+        await settings.waitFor({ state: 'hidden' });
+        await more('Back from Settings');
+      });
+
+      await step(`${name}: another dialog, closed too`, async () => {
+        await show(aboutOpen, about);
+        await close(about);
+        await show(aboutOpen, about);
+        await set(closed);
+        await about.waitFor({ state: 'hidden' });
+        await settled(page);
+        await release();
+        await more('both closed');
+      });
+
+      await step(`${name}: two dialogs, closed at once and one by one`, async () => {
+        await show({ goToOpen: true }, find);
+        await show(aboutOpen, about);
+        await close(about);
+        await tasks.tap();
+        await release();
+        await at(page, '/tasks');
+        await page.goBack();
+        await more('Back from Tasks');
+        // Only the upper one.
+        await show({ goToOpen: true }, find);
+        await show(aboutOpen, about);
+        await settled(page);
+        await page.goBack();
+        await about.waitFor({ state: 'hidden' });
+        await settled(page);
+        assert(await find.isVisible());
+        await show(aboutOpen, about);
+        await settled(page);
+        await set({ overlay: null });
+        await about.waitFor({ state: 'hidden' });
+        await settled(page);
+        assert(await find.isVisible());
+        assert.equal(await index(), 2);
+        await page.goBack();
+        await find.waitFor({ state: 'hidden' });
+        await more('Back from Find');
+      });
+
+      await step(`${name}: View task in a notification`, async () => {
+        await show(aboutOpen, about);
+        await close(about);
+        await show({ settingsOpen: true }, settings);
+        await page.evaluate(async (taskId) => {
+          const { showNotification } = await import('/src/lib/notifications.ts' as string);
+          showNotification({ message: 'Look here', level: 'info', persistent: true, taskId });
+        }, running);
+        await page.getByRole('button', { name: 'View task' }).tap();
+        await settings.waitFor({ state: 'hidden' });
+        await release();
+        await at(page, `/tasks/${running}`);
+        assert.equal(await back(page).getAttribute('aria-label'), 'Back to More');
+        await back(page).tap();
+        await more('Back from the task');
+      });
+
+      await step(`${name}: Back`, async () => {
+        await tasks.tap();
+        await at(page, '/tasks');
+        await show(aboutOpen, about);
+        await close(about);
+        await back(page).tap();
+        await release();
+        await more('Back from Tasks');
+      });
+
+      await step(`${name}: Find opened again starts anew`, async () => {
+        await show({ goToOpen: true }, find);
+        await field.fill('Draft 3');
+        await find.getByRole('option', { name: /Draft 3/ }).waitFor();
+        await close(find, () => page.keyboard.press('Escape'));
+        await show({ goToOpen: true }, find);
+        assert.equal(await field.inputValue(), '');
+        await field.fill('Draft 12');
+        await release();
+        await poll(async () => (await index()) === 2);
+        await settled(page);
+        assert.equal(await field.inputValue(), 'Draft 12');
+        // They belong to the step it has now.
+        await find.getByRole('option', { name: /Draft 12/ }).tap();
+        await poll(() => /\/tasks\/\d+$/.test(page.url()));
+        await find.waitFor({ state: 'hidden' });
+        await back(page).tap();
+        await find.waitFor();
+        assert.equal(await field.inputValue(), 'Draft 12');
+        await settled(page);
+        await page.goBack();
+        await find.waitFor({ state: 'hidden' });
+        await more('Back from Find');
+        await show({ goToOpen: true }, find);
+        assert.equal(await field.inputValue(), '');
+        await settled(page);
+        await page.goBack();
+        await find.waitFor({ state: 'hidden' });
+      });
+      await page.close();
+    });
+
     await step(`${name}: Back returns to Find with its words`, async () => {
       const page = await open(context, '/');
       const find = page.getByRole('dialog', { name: 'Go to' });

@@ -388,6 +388,8 @@ try {
           await page.addInitScript(() =>
             Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Linux x86_64' }),
           );
+          // A reload would keep the closed Go to's step, which opens it again.
+          await waitForAsync(page, () => !history.state?.usr?.level);
           await page.reload();
           await waitForAsync(page, async () => {
             const { useStore } = await import('/src/state/store.tsx' as string);

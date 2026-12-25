@@ -4,6 +4,7 @@ import { useArmedKeys } from '../../hooks/useArmedKeys';
 import { useLadderState } from '../../hooks/useLadderState';
 import { levelNow } from '../../hooks/useLevel';
 import { FIND, placeAbove, placeName, placesAbove } from '../../lib/phonePlaces';
+import { steps } from '../../lib/steps';
 import { pressKey, takesKeys } from '../../lib/touchKeys';
 import { tabTrail } from '../../lib/trail';
 import { useStore } from '../../state/store';
@@ -40,7 +41,10 @@ function PhoneBack() {
   return (
     <BackButton
       to={placeName(previous?.path ?? up, path, state, previous?.pane)}
-      onClick={() => (tabTrail().previous() === null ? navigate(up, { replace: true }) : navigate(-1))}
+      onClick={() =>
+        // What was over the place may still be leaving.
+        steps.after(() => (tabTrail().previous() === null ? navigate(up, { replace: true }) : navigate(-1)))
+      }
     />
   );
 }
