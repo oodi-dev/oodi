@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { devices, webkit, type Page, type WebSocketRoute } from 'playwright';
-import { launchBrowser, openSettingsSection, poll, section, settled, waitForAsync } from './browser-test-utils';
+import { launchBrowser, openSettingsSection, poll, section, settled, showAgentTask, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -45,13 +45,13 @@ async function waitForSize(page: Page, size: number[], message: string) {
   ).catch(async () => assert.fail(`${message}: ${await termSize(page)}, not ${size}`));
 }
 
-// The phone owns the size: the other viewer follows its grid, not its own.
-async function waitForOwner(phone: Page, other: Page, otherSize: number[], message: string) {
+// Both viewers now use the smaller grid.
+async function waitForOwner(smaller: Page, other: Page, otherSize: number[], message: string) {
   let sizes: number[][] = [];
   await poll(async () => {
-    sizes = [await termSize(phone), await termSize(other)];
+    sizes = [await termSize(smaller), await termSize(other)];
     return sizes[0].join() === sizes[1].join() && sizes[0].join() !== otherSize.join();
-  }).catch(() => assert.fail(`${message}: the phone is ${sizes[0]}, the other viewer ${sizes[1]}`));
+  }).catch(() => assert.fail(`${message}: the smaller viewer is ${sizes[0]}, the other viewer ${sizes[1]}`));
 }
 
 async function connect(page: Page) {
@@ -91,6 +91,115 @@ async function write(page: Page, data: string) {
   await page.evaluate((data) => {
     (window as unknown as { term: { write(data: string): void } }).term.write(data);
   }, data);
+}
+
+// A narrow desktop uses one-pane mode without matching PHONE_QUERY.
+async function checkAutoClaim(page: Page, owner: Page, ownerSize: number[]) {
+  // Model the server coalescing ownership updates when two viewers claim in succession.
+  let coalesceOwnership = false;
+  let coalescedOwner: boolean | undefined;
+  // Open pane sockets, to drop them, and replays finished.
+  const paneSockets: { close(): Promise<void> }[] = [];
+  let replays = 0;
+  const claims: number[] = [];
+  await page.routeWebSocket(/\/ws\/pane\//, (socket) => {
+    const server = socket.connectToServer();
+    paneSockets.push(socket, server);
+    socket.onMessage((message) => {
+      if (typeof message === 'string' && JSON.parse(message).type === 'claim') claims.push(replays);
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      if (typeof message === 'string' && JSON.parse(message).type === 'ready') replays++;
+      if (coalesceOwnership && typeof message === 'string') {
+        const frame = JSON.parse(message);
+        if (frame.type === 'owner') {
+          coalescedOwner = frame.owner;
+          return;
+        }
+      }
+      socket.send(message);
+    });
+  });
+  await connect(page);
+  await waitForOwner(page, owner, ownerSize, 'the narrow window took the size after its replay');
+  assert.deepEqual(claims, [1], 'the first claim followed replay');
+  const fitHere = page.getByRole('button', { name: 'Fit to this screen' });
+  // One-pane mode claims instead of offering to fit.
+  assert.equal(await fitHere.count(), 0);
+  // The wider viewer claims back. The narrow window stays a follower.
+  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
+  await waitForSize(page, ownerSize, 'the owner claimed back');
+  await settled(page);
+  assert.deepEqual(await termSize(page), ownerSize, 'the idle narrow window took the size back');
+  assert.equal(await fitHere.count(), 0);
+  // Blur, then focus after a frame, so the page renders in between as it would.
+  const refocus = async () => {
+    await page.evaluate(async () => {
+      Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true });
+      window.dispatchEvent(new Event('blur'));
+      await new Promise(requestAnimationFrame);
+    });
+    await page.evaluate(() => {
+      delete (document as { hasFocus?: unknown }).hasFocus;
+      window.dispatchEvent(new Event('focus'));
+    });
+  };
+  // Regaining focus is a shown event, even if the narrow window never learned about a brief claim.
+  coalesceOwnership = true;
+  await refocus();
+  await waitForOwner(page, owner, ownerSize, 'the narrow window took the size on focus');
+  await until(() => coalescedOwner === true, 'the server did not report the narrow window claiming');
+  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
+  await waitForSize(page, ownerSize, 'the owner claimed back before the narrow window received its ownership update');
+  await until(() => coalescedOwner === false, 'the server did not report the desktop claiming back');
+  coalesceOwnership = false;
+  await refocus();
+  await waitForOwner(page, owner, ownerSize, 'the narrow window claimed on the next focus after coalesced ownership updates');
+  // A page that has lost focus doesn't claim.
+  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
+  await waitForSize(page, ownerSize, 'the owner claimed back');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true });
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await settled(page);
+  assert.deepEqual(await termSize(page), ownerSize, 'an unfocused narrow window took the size');
+  // The visibility guard also applies when the document reports focus.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    delete (document as { hasFocus?: unknown }).hasFocus;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await settled(page);
+  assert.deepEqual(await termSize(page), ownerSize, 'a hidden narrow window took the size');
+  await page.evaluate(() => {
+    delete (document as { hidden?: unknown }).hidden;
+    delete (document as { visibilityState?: unknown }).visibilityState;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await waitForOwner(page, owner, ownerSize, 'the narrow window took the size when it became visible');
+  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
+  await waitForSize(page, ownerSize, 'the owner claimed back');
+  // A reconnect isn't a shown event: an idle follower stays one, an owner takes the size back.
+  const reconnect = async () => {
+    const before = replays;
+    await Promise.all(paneSockets.splice(0).map((socket) => socket.close()));
+    await until(() => replays > before, 'the narrow window did not reconnect');
+  };
+  await reconnect();
+  await settled(page);
+  assert.deepEqual(await termSize(page), ownerSize, 'the idle narrow window took the size on reconnect');
+  await refocus();
+  await waitForOwner(page, owner, ownerSize, 'the narrow window took the size on focus');
+  await reconnect();
+  await waitForOwner(page, owner, ownerSize, 'the narrow window took the size back after a reconnect');
+  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
+  await waitForSize(page, ownerSize, 'the owner claimed back');
+  assert.deepEqual(claims, [1, 1, 1, 1, 2, 3], 'claim only on show, focus and an owner reconnect');
+  await page.close();
 }
 
 const browser = await launchBrowser(webkit);
@@ -201,6 +310,7 @@ try {
     return state.terminals.get(state.getActivePaneId(state.allSessions[0].id))?.cols > 100;
   });
   const ownerSize = await termSize(owner);
+  await checkAutoClaim(await browser.newPage({ viewport: { width: 600, height: 900 } }), owner, ownerSize);
   await connect(page);
   const fitHere = page.getByRole('button', { name: 'Fit to this screen' });
   await page.getByRole('button', { name: 'Fit to phone' }).waitFor();
@@ -1314,37 +1424,6 @@ try {
   });
   if (!terminalResponse.ok) assert.fail(await terminalResponse.text());
   const { pane_id: terminalAgent } = await terminalResponse.json();
-  const showTask = async (id: number, pane: string) => {
-    await page.evaluate(
-      async ({ id, pane }) => {
-        const { useStore } = await import('/src/state/store.tsx' as string);
-        const agent = { cli: 'claude', model: null, effort: null };
-        const now = Date.now() / 1000;
-        const step = {
-          kind: 'implement', stage: null, agent, pane_id: pane, launched: true, started_at: now - 60, ended_at: null,
-          report: null, reported_at: null, head: null, restarted: false, reminded: false, models: [], chat: null,
-          usage: null, attempts: [], waits: [], model_window: null,
-        };
-        const task = {
-          id, title: `An agent on a phone ${id}`, body: 'Its description.', repo: '/r', repo_name: 'r',
-          requested_base: 'main', plan: null, implementer: agent, planner_implements: false, stages: [],
-          outcome: { type: 'pull_request', merge: 'manual' }, planner_questions: 'ask', implementer_questions: 'ask', reviewer_questions: 'decide',
-          interface: 'tui', permissions: 'auto', created_at: now - 120, finished_at: null, phase: 'running',
-          steps: [step], workspace: null, planner_pane: null, implementer_pane: pane, pr: null,
-          merge_requested_at: null, merge_duration: null, merge_armed: false, marked_ready: null, attention: null,
-          waits: [], usage: null, check_rounds: [], request: null, dependencies: [],
-          cancel_reason: null,
-        };
-        const state = useStore.getState();
-        useStore.setState({ tasks: [task] });
-        state.navigateFn(`/tasks/${id}`);
-      },
-      { id, pane },
-    );
-    await page.waitForURL(new RegExp(`/tasks/${id}$`));
-    await page.locator(`[data-task-agent="${pane}"]`).waitFor();
-    await settled(page);
-  };
   // The agent's panel scrolled to the detail's top, or its box to the bottom; the box and the area, in CSS pixels.
   const agentGeometry = (pane: string) =>
     page.evaluate((pane) => {
@@ -1371,7 +1450,7 @@ try {
     assert(box.height >= area.height * 0.8, `${what}: the agent is ${box.height}px tall in a ${area.height}px area`);
     assert(box.top >= area.top && box.bottom <= area.bottom + 1, `${what}: the agent spans ${box.top}-${box.bottom}px, outside the area's ${area.top}-${area.bottom}px`);
   };
-  await showTask(1, chatAgent);
+  await showAgentTask(page, 1, chatAgent);
   await page.locator(`[data-task-agent="${chatAgent}"]`).getByRole('combobox', { name: 'Message' }).waitFor();
   const chatGeometry = await agentGeometry(chatAgent);
   checkFills(chatGeometry, 'chat');
@@ -1429,7 +1508,7 @@ try {
   await keyboardSteps([fit.viewport]);
   await composer.evaluate((input) => input.blur());
 
-  await showTask(2, terminalAgent);
+  await showAgentTask(page, 2, terminalAgent);
   await page.locator(`[data-task-agent="${terminalAgent}"] [data-pane-terminal]`).waitFor();
   await waitForAsync(page, (pane) => !!document.querySelector(`[data-task-agent="${pane}"] [data-task-terminal]`)?.checkVisibility(), terminalAgent);
   await settled(page);
@@ -1495,7 +1574,7 @@ try {
     term.onData((bytes: Uint8Array) => (record.input += new TextDecoder().decode(bytes)));
   }, terminalAgent);
   await write(page, '\x1b[?1049h');
-  const swiped = await page.evaluate((pane) => {
+  const swipeDetails = () => page.evaluate((pane) => {
     const detail = document.querySelector<HTMLElement>('[data-task-detail]')!;
     detail.scrollTop = detail.scrollHeight;
     const before = detail.scrollTop;
@@ -1514,7 +1593,18 @@ try {
     send('touchend', start + 100);
     return before - detail.scrollTop;
   }, terminalAgent);
+  const swiped = await swipeDetails();
   assert(swiped >= 90, `the swipe scrolled the details by ${swiped}px`);
+  assert.equal(await takeInput(page), '', 'the agent got no keys from the swipe');
+  // A shared grid still passes vertical swipes to the details.
+  const taskViewer = new WebSocket(`${url.replace(/^http/, 'ws')}/ws/pane/${terminalAgent}?cols=142&rows=34`, {
+    headers: { Authorization: `Bearer ${token}` },
+  } as any);
+  await page.getByRole('button', { name: 'Fit to phone' }).waitFor();
+  await settled(page);
+  const followingSwipe = await swipeDetails();
+  assert(followingSwipe >= 90, `the follower scrolled the details by ${followingSwipe}px`);
+  taskViewer.close();
   assert.equal(await takeInput(page), '', 'the agent got no keys from the swipe');
   await write(page, '\x1b[?1049l');
   await api(`/api/panes/${terminalAgent}`, { method: 'DELETE' });

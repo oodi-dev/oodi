@@ -136,18 +136,21 @@ PTY. Followers also report their available size, ready for a handoff.
   claim only for an owner. Popups claim on input.
 - On `PHONE_QUERY`, panes, task terminals and popups follow a shown
   desktop or tablet. Neither input nor a focus change sends a claim.
-  **Fit to phone** claims explicitly. `TerminalViewport` measures the
+  **Fit to phone** claims without changing focus. `TerminalViewport` measures the
   space including the offer so removing it doesn't cause a second resize.
 - A phone can size a pane alone. A desktop joining or showing its parked
   terminal again takes precedence over a phone. A desktop can also take
   the size back by typing or clicking. A desktop that loses focus still
-  counts while it shows the pane. With only desktops, parking a pane
-  preserves the old claim order.
+  counts while it shows the pane. Switching windows or sessions, opening a
+  page, or covering the terminal with chat, an editor or a browser parks
+  the desktop viewer. Recent windows keeps the desktop or tablet grid
+  for the preview. With only desktops, parking preserves claim order.
 - A phone parks on leaving the terminal, blur, page hide or lock. It stays
   connected and receives output but can't own the size. With no eligible
   viewer the PTY keeps its grid. A timer gap also releases a fit on wake.
   Showing the phone again and reconnecting both join behind existing
-  viewers. Dead sockets expire through the usual keepalive.
+  viewers. A change of orientation preserves a fit even if the viewport
+  briefly matches a tablet. Dead sockets expire through the usual keepalive.
 
 For a phone follower, `PaneTerminal.followOnPhone` gives the native outer
 scroller the whole grid width at the configured cell size. The grid itself
@@ -155,7 +158,11 @@ moves, so wterm's row bounds still give the right mouse and touch coordinates.
 Vertical history stays on wterm. Without history wterm resets its own scroll
 position, so the outer scroller also holds any extra rows. Horizontal swipes
 stay native even in mouse mode. Vertical swipes still go to the program on
-the live screen. Typing follows the cursor through redraws until a gesture.
+the live screen. On a stacked task page, an unfocused terminal passes vertical
+wheel events to the details and allows vertical scroll chaining. Typing follows
+the cursor through redraws until a gesture. When the keyboard shrinks a focused
+view, keep a visible cursor or the live prompt in view before the first key.
+A reader higher in history keeps their place.
 
 `phone-terminal-browser-test.ts` exercises two viewers with a real PTY,
 including alternate-screen redraws on SIGWINCH. It uses Chromium's touch

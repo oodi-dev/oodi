@@ -775,7 +775,7 @@ dialog::backdrop {
 /* Native panning leaves the emulator's own vertical history scroller intact. */
 .btm-phone-follow {
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
 .btm-phone-follow > .wterm {

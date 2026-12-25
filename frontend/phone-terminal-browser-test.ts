@@ -12,6 +12,7 @@ import {
   setColorScheme,
   settled,
   signIn,
+  showAgentTask,
   step,
   waitForAsync,
 } from './browser-test-utils';
@@ -37,7 +38,7 @@ writeFileSync(
 import os, signal, tty
 def draw(*args):
     w, h = os.get_terminal_size()
-    print(f"\033[2J\033[HGrid {w}x{h}\033[{h};{w}H#\033[H", end="", flush=True)
+    print(f"\033[2J\033[HGrid {w}x{h}\033[{h};{w}H#\033[{h};1H", end="", flush=True)
 for i in range(120):
     print(f"Build {i:03}    Checking terminal rendering and input across devices")
 print("Ready for input", flush=True)
@@ -53,7 +54,7 @@ draw()
 while True:
     c = os.read(0, 1)
     if c == b"M" or c == b"m":
-        print("\033[2;1H" + report, end="", flush=True)
+        print("\0337\033[2;1H" + report + "\0338", end="", flush=True)
     elif c == b"\033":
         report = ""
     else:
@@ -139,8 +140,8 @@ try {
         window.terminal.element.scrollTop = 150;
       });
       await settled(desktop);
-      const before = await history(desktop);
-      assert(before.lines.length > 50 && before.top > 0);
+      const beforeHistory = await history(desktop);
+      assert(beforeHistory.lines.length > 50 && beforeHistory.top > 0);
       const fit = phone.getByRole('button', { name: 'Fit to phone' });
       const following = async () => {
         await fit.waitFor();
@@ -155,6 +156,20 @@ try {
       };
       await connect(phone, name);
       await following();
+      await step(engine.name() + ' keeps the grid under Recent windows', async () => {
+        await desktop.keyboard.press('Control+a');
+        await desktop.keyboard.press('w');
+        const hidden = desktop.locator('[data-panes-stage][inert]');
+        await hidden.waitFor({ state: 'attached' });
+        await settled(desktop);
+        await following();
+        await desktop.keyboard.press('Escape');
+        await hidden.waitFor({ state: 'detached' });
+        await settled(desktop);
+        assert.deepEqual(await history(desktop), beforeHistory);
+        assert.deepEqual(await desktop.evaluate(() => window.sizes), []);
+      });
+
       await step(engine.name() + ' follows through rotation and both color schemes', async () => {
         for (const scheme of schemes) {
           await setColorScheme(phone, scheme);
@@ -175,6 +190,40 @@ try {
         await phone.setViewportSize(portrait);
         await settled(phone);
         await following();
+      });
+
+      const focused = () => phone.evaluate(() => window.terminal.element.contains(document.activeElement));
+      const keyboard = { ...portrait, height: 480 };
+      const cursorVisible = () =>
+        waitForAsync(phone, () => {
+          const term = window.terminal;
+          const box = term.element.parentElement!.getBoundingClientRect();
+          const rect = term.cursorRect();
+          return (
+            rect.left >= box.left && rect.right <= box.right + 1 && rect.top >= box.top && rect.bottom <= box.bottom + 1
+          );
+        });
+      const openKeyboard = async () => {
+        await phone.evaluate(() => window.terminal.blur());
+        await phone.touchscreen.tap(130, 200);
+        await poll(focused);
+        await phone.setViewportSize(keyboard);
+        await settled(phone);
+        await cursorVisible();
+        await phone.setViewportSize(portrait);
+        await settled(phone);
+      };
+      await step(engine.name() + ' keeps the prompt above the keyboard before typing', async () => {
+        await phone.evaluate(() => window.terminal.scrollToBottom());
+        await openKeyboard();
+        await phone.evaluate(() => {
+          window.terminal.element.scrollTop = 150;
+        });
+        await phone.setViewportSize(keyboard);
+        await settled(phone);
+        assert.equal((await history(phone)).top, 150);
+        await phone.setViewportSize(portrait);
+        await settled(phone);
       });
 
       await step(engine.name() + ' pans, reads history and types', async () => {
@@ -205,18 +254,8 @@ try {
         await phone.touchscreen.tap(130, 200);
         await phone.evaluate(() => window.terminal.paste('a'.repeat(85)));
         await phone.keyboard.type('typed');
-        await waitForAsync(phone, () => {
-          const term = window.terminal;
-          const box = term.element.parentElement!.getBoundingClientRect();
-          const rect = term.cursorRect();
-          return (
-            term.readLines().at(-1)?.endsWith('typed') &&
-            rect.left >= box.left &&
-            rect.right <= box.right + 1 &&
-            rect.top >= box.top &&
-            rect.bottom <= box.bottom + 1
-          );
-        });
+        await waitForAsync(phone, () => window.terminal.readLines().at(-1)?.endsWith('typed'));
+        await cursorVisible();
         await hide(phone, true);
         await hide(phone, false);
         await settled(phone);
@@ -224,10 +263,35 @@ try {
         assert.equal(sockets.length, 1);
         await reconnect();
         assert(await phone.evaluate(() => window.terminal.element.isConnected));
-        assert.deepEqual(await history(desktop), before);
+        assert.deepEqual(await history(desktop), beforeHistory);
         assert.deepEqual(await desktop.evaluate(() => window.sizes), []);
         assert.deepEqual(claims, []);
       });
+
+      if (engine === chromium) {
+        await step('swiping down at the top of history returns to task details', async () => {
+          const pane = await desktop.locator('[data-pane-id]').first().getAttribute('data-pane-id');
+          const task = await browser.newPage({ viewport: portrait, hasTouch: true, isMobile: true });
+          await signIn(task, url + '/tasks');
+          await settled(task);
+          await showAgentTask(task, 1, pane!);
+          await task.getByRole('button', { name: 'Fit to phone' }).waitFor();
+          const detail = task.locator('[data-task-detail]');
+          const before = await detail.evaluate((el) => {
+            const term = el.querySelector<HTMLElement>('[data-pane-terminal]')!;
+            (document.activeElement as HTMLElement)?.blur();
+            el.scrollTop = el.scrollHeight;
+            term.scrollTop = 0;
+            if (!term.contains(document.elementFromPoint(255, 200)) || term.scrollHeight <= term.clientHeight)
+              throw new Error('swipe must start on history');
+            return el.scrollTop;
+          });
+          await swipe(task, false);
+          await poll(async () => (await detail.evaluate((el) => el.scrollTop)) < before - 50);
+          await task.close();
+          assert.deepEqual(await history(desktop), beforeHistory);
+        });
+      }
 
       const redraw = async (size: number[], pages = [desktop, phone]) => {
         for (const page of pages) {
@@ -250,6 +314,7 @@ try {
       await step(engine.name() + ' sends the scrolled cell to a mouse program', async () => {
         await phone.keyboard.type('%');
         await redraw(original);
+        await openKeyboard();
         await phone.evaluate(() => {
           const view = window.terminal.element.parentElement!;
           view.scrollLeft = 400;
@@ -285,16 +350,33 @@ try {
       });
 
       const fitPhone = async () => {
+        const hadFocus = await focused();
         await fit.tap();
         await fit.waitFor({ state: 'detached' });
         await waitForAsync(phone, () => window.terminal.cols < 60);
         await redraw(await grid(phone));
+        assert.equal(await focused(), hadFocus, 'Fit to phone changed keyboard focus');
       };
       await step(engine.name() + ' fits, yields, sleeps and reconnects', async () => {
+        await phone.evaluate(() => window.terminal.blur());
+        assert(!(await focused()));
         await fitPhone();
+        for (const size of [sizes[2], { width: 844, height: 844 }, portrait]) {
+          await phone.setViewportSize(size);
+          await settled(phone);
+          await waitForAsync(phone, () => {
+            const t = window.terminal;
+            const fits = t.proposeDimensions();
+            return fits && t.cols === fits.cols && t.rows === fits.rows;
+          });
+          await redraw(await grid(phone));
+          assert.equal(await fit.count(), 0);
+        }
         await desktop.keyboard.press('Shift');
         await following();
         await redraw(original);
+        await phone.evaluate(() => window.terminal.focus());
+        assert(await focused());
         await fitPhone();
         await hide(phone, true);
         await redraw(original, [desktop]);

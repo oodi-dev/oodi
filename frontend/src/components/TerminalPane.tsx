@@ -175,7 +175,7 @@ export function TerminalPane({
     visibleRef,
     registry,
     onWriteRef: latexPokeRef,
-    shown: rendering && !chatCovers && !recentWindowsCovered,
+    shown: rendering && !chatCovers,
     autoClaim: onePane && rendering && attended,
   });
 

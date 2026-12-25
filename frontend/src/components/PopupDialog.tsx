@@ -54,7 +54,6 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
   const visibleRef = useRef(true);
   const recentWindowsCovered = useStore(recentWindowsCover);
   const terminal = usePaneTerminal({
-    shown: !recentWindowsCovered,
     containerRef,
     paneId: popup.id,
     termOptions,

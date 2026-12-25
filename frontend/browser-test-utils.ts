@@ -130,6 +130,42 @@ type TestHook = {
   request(msg: { type: string; [key: string]: unknown }): Promise<string | null>;
 };
 
+/** Show a running task backed by an existing pane. */
+export async function showAgentTask(page: Page, id: number, pane: string) {
+  await page.evaluate(
+    async ({ id, pane }) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const agent = { cli: 'claude', model: null, effort: null };
+      const now = Date.now() / 1000;
+      const step = {
+        kind: 'implement', stage: null, agent, pane_id: pane, launched: true, started_at: now - 60, ended_at: null,
+        report: null, reported_at: null, head: null, restarted: false, reminded: false, models: [], chat: null,
+        usage: null, attempts: [], waits: [], model_window: null,
+      };
+      const task = {
+        id, title: `An agent on a phone ${id}`, body: 'Its description.', repo: '/r', repo_name: 'r',
+        requested_base: 'main', plan: null, implementer: agent, planner_implements: false, stages: [],
+        outcome: { type: 'pull_request', merge: 'manual' }, planner_questions: 'ask', implementer_questions: 'ask', reviewer_questions: 'decide',
+        interface: 'tui', permissions: 'auto', created_at: now - 120, finished_at: null, phase: 'running',
+        steps: [step], workspace: null, planner_pane: null, implementer_pane: pane, pr: null,
+        merge_requested_at: null, merge_duration: null, merge_armed: false, marked_ready: null, attention: null,
+        waits: [], usage: null, check_rounds: [], request: null, dependencies: [],
+        cancel_reason: null,
+      };
+      const state = useStore.getState();
+      useStore.setState({ tasks: [task] });
+      state.navigateFn(`/tasks/${id}`);
+    },
+    { id, pane },
+  );
+  await page.waitForURL(new RegExp(`/tasks/${id}$`));
+  await page.locator(`[data-task-agent="${pane}"]`).waitFor();
+  await settled(page);
+}
+
+/** Whether a path shows a page (Tasks, Epics…), not a window. */
+export const isPagePath = (path: string) => /^\/(needs-you|epics|tasks|workspaces|live|usage)(\/|$)/.test(path);
+
 /**
  * Wait until the page has caught up and stopped moving: every command it sent
  * has its result, and every broadcast before them is applied (a ping on its
@@ -138,9 +174,6 @@ type TestHook = {
  * or an `update_config` command, instead of a sleep. `writeConfig` reloads
  * through the file watcher, later: wait for the config field in the store.
  */
-/** Whether a path shows a page (Tasks, Epics…), not a window. */
-export const isPagePath = (path: string) => /^\/(needs-you|epics|tasks|workspaces|live|usage)(\/|$)/.test(path);
-
 export async function settled(page: Page, timeout = 30_000) {
   await waitForAsync(
     page,

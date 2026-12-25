@@ -13,7 +13,7 @@ interface Props {
 
 /** The offer uses space the terminal gets back when the phone owns the grid. */
 export function TerminalViewport({ containerRef, terminal, className, taskPane }: Props) {
-  const { viewportRef, phoneFit, initialReplayRendered, claimRef, term } = terminal;
+  const { viewportRef, phoneFit, initialReplayRendered, claimRef } = terminal;
   return (
     <div ref={viewportRef} className={cn('absolute inset-3 flex flex-col', className)}>
       {phoneFit && (
@@ -25,10 +25,8 @@ export function TerminalViewport({ containerRef, terminal, className, taskPane }
             size="sm"
             variant="ghost"
             className="min-h-11"
-            onClick={() => {
-              claimRef.current?.();
-              term?.focus();
-            }}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => claimRef.current?.()}
           >
             Fit to phone
           </Button>

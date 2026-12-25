@@ -70,7 +70,7 @@ actions, saved state, and API types can change in any release.
 
 - Opening, scrolling or typing in a terminal on a phone keeps the desktop's
   grid. Swipe sideways to read it or choose **Fit to phone** to resize it
-  for everyone ([T466](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A466-phone-terminal-follow)).
+  for everyone ([#673](https://github.com/oodi-dev/oodi/pull/673)).
 - Pinned chat requests keep their choices and permission text reachable
   in short panes with draft images. The request arrows wrap together in
   narrow panes ([#672](https://github.com/oodi-dev/oodi/pull/672)).

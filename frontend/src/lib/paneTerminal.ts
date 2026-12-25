@@ -670,8 +670,23 @@ export class PaneTerminal {
     const offRender = this.onRender(() => {
       if (mode === 'typing') this.revealPhoneCursor();
     });
+    let height = view.clientHeight;
     const observer = new ResizeObserver(() => {
-      if (mode !== 'reading') this.revealPhoneCursor();
+      const previous = height;
+      height = view.clientHeight;
+      if (mode !== 'reading') {
+        this.revealPhoneCursor();
+      } else if (height < previous && this.element.contains(document.activeElement)) {
+        // A tap opens the keyboard before the first key. Leave scrolled-up history alone.
+        const cursor = this.cursorRect();
+        const top = view.getBoundingClientRect().top;
+        const vertical = this.verticalScroller(view);
+        if (
+          vertical.scrollHeight - vertical.scrollTop <= previous + 5 ||
+          (cursor.top >= top && cursor.bottom <= top + previous + 1)
+        )
+          this.revealPhoneCursor();
+      }
     });
     observer.observe(view);
     const events = new AbortController();
@@ -688,6 +703,11 @@ export class PaneTerminal {
     };
   }
 
+  // wterm scrolls history. With no history the outer viewport pans a tall grid too.
+  private verticalScroller(view: HTMLElement) {
+    return this.element.scrollHeight > this.element.clientHeight ? this.element : view;
+  }
+
   revealPhoneCursor() {
     const view = this.phoneViewport;
     if (!view || !view.clientWidth) return;
@@ -695,8 +715,7 @@ export class PaneTerminal {
     const box = view.getBoundingClientRect();
     if (cursor.left < box.left) view.scrollLeft -= Math.ceil(box.left - cursor.left);
     else if (cursor.right > box.right) view.scrollLeft += Math.ceil(cursor.right - box.right);
-    // wterm scrolls history. With no history the outer viewport pans a tall grid too.
-    const vertical = this.element.scrollHeight > this.element.clientHeight ? this.element : view;
+    const vertical = this.verticalScroller(view);
     if (cursor.top < box.top) vertical.scrollTop -= Math.ceil(box.top - cursor.top);
     else if (cursor.bottom > box.bottom) vertical.scrollTop += Math.ceil(cursor.bottom - box.bottom);
   }

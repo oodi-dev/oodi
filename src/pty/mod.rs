@@ -1185,12 +1185,13 @@ impl PtyHandle {
         let Some(index) = self.viewers.iter().position(|v| v.id == id) else {
             return;
         };
-        if self.viewers[index].mode == mode {
+        let previous = self.viewers[index].mode;
+        if previous == mode {
             return;
         }
         self.viewers[index].mode = mode;
-        // A returning phone joins at the back, even after an explicit fit.
-        if mode == ViewerMode::Phone {
+        // Resume behind other viewers. Rotation can briefly match a tablet.
+        if previous == ViewerMode::Idle {
             let viewer = self.viewers.remove(index);
             self.viewers.push(viewer);
         }
@@ -2377,6 +2378,9 @@ mod lifecycle_tests {
         pane.resize_viewer(phone, 80, 10);
         assert_eq!(pane.size(), (142, 40));
         pane.claim_viewer(phone);
+        pane.set_viewer_mode(phone, Desktop);
+        pane.set_viewer_mode(phone, Phone);
+        assert_eq!(pane.size(), (80, 10));
         pane.attach_viewer(second, 32, 20, Phone);
         assert_eq!(pane.size(), (80, 10));
         pane.set_viewer_mode(phone, Idle);

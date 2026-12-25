@@ -217,15 +217,15 @@ export function TaskAgent({
  * when it is stacked among them; beside them, in no scroller, it scrolls the
  * agent.
  */
-function useWheelToDetails(ref: RefObject<HTMLElement | null>, focused: () => boolean) {
-  const focusedRef = useRef(focused);
-  focusedRef.current = focused;
+function useWheelToDetails(ref: RefObject<HTMLElement | null>, keepWheel: (event: WheelEvent) => boolean) {
+  const keepWheelRef = useRef(keepWheel);
+  keepWheelRef.current = keepWheel;
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       // Ctrl is the browser's zoom (and a trackpad's pinch).
-      if (e.ctrlKey || focusedRef.current()) return;
+      if (e.ctrlKey || keepWheelRef.current(e)) return;
       const details = detailsScroller(el);
       if (!details) return;
       e.preventDefault();
@@ -329,7 +329,9 @@ function TaskTerminal({
   // An agent's full-screen interface would take the wheel as arrow keys.
   useWheelToDetails(
     containerRef,
-    () => !!terminal.phoneFit || !!containerRef.current?.contains(document.activeElement),
+    (e) =>
+      (!!terminal.phoneFit && Math.abs(e.deltaX) > Math.abs(e.deltaY)) ||
+      !!containerRef.current?.contains(document.activeElement),
   );
 
   // A quick connect shows no label, which would only flash by.
