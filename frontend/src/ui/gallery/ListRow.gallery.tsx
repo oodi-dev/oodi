@@ -4,7 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { Badge, BadgeLink } from '../Badge';
 import { Button, IconButton } from '../Button';
 import { KeyCap } from '../KeyCap';
-import { List, ListRow } from '../ListRow';
+import { List, ListRow, RowTrigger } from '../ListRow';
+import { Menu, MenuItem } from '../Menu';
 import { StateDot } from '../StateDot';
 import { Heading, Text } from '../Text';
 import { States } from './States';
@@ -55,6 +56,18 @@ export default function ListRows() {
             onClick={() => setSelected(id)}
           />
         ))}
+      </List>
+      <Heading level={3} id="opens-menu">
+        One that opens a menu
+      </Heading>
+      <List aria-labelledby="opens-menu">
+        <ListRow media={<Pencil aria-hidden className="size-4" />} title="New task" onClick={() => {}} />
+        <li>
+          <Menu label="New chat" trigger={<RowTrigger icon={<Bot />}>New chat</RowTrigger>}>
+            <MenuItem>Claude Code</MenuItem>
+            <MenuItem>Codex</MenuItem>
+          </Menu>
+        </li>
       </List>
       <Heading level={3} id="linked">
         With a link below their age

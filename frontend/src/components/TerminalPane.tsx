@@ -166,7 +166,7 @@ export function TerminalPane({
   const chatCovers = useStore((s) => chatOver(s, paneId));
   // A phone shows one thing at a time, so a dialog covers the terminal too, which then gives up its fit.
   const phone = useMediaQuery(PHONE_QUERY);
-  const dialogCovers = phone && (settingsOpen || goToOpen || fileBrowserOpen || !!overlay);
+  const dialogCovers = phone && (settingsOpen || goToOpen || fileBrowserOpen || !!overlay || popupShown);
   const termOptions = useTerminalOptions(config);
   // A pane under the built-in Neovim keeps its geometry but needn't render.
   const rendering = visible && !nvimOpen;

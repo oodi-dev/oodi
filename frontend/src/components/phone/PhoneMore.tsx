@@ -1,12 +1,18 @@
-import { Info, Plus, Settings2 } from 'lucide-react';
+import { Info, MessagesSquare, Plus, Settings2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useTeamMe } from '../../hooks/useTeamMe';
-import { PAGES, PAGE_TITLES, pagePath } from '../../lib/views';
+import { cliLabel } from '../../lib/agents';
+import { chatAgents, openNewChat } from '../../lib/chat/agents';
+import { PAGES, PAGE_TITLES, lastSession, pagePath } from '../../lib/views';
 import { useStore } from '../../state/store';
-import { ListRow } from '../../ui/ListRow';
+import { ListRow, RowTrigger } from '../../ui/ListRow';
+import { Menu, MenuItem } from '../../ui/Menu';
 import { Text } from '../../ui/Text';
 import { AccountMenu } from '../AccountMenu';
+import { AGENTS } from '../AgentIcon';
 import { PAGE_ICONS, usePageCounts } from '../AppNav';
+import { MultipassButton } from '../MultipassButton';
+import { TailscaleButton } from '../TailscaleButton';
 import { usePhoneBar } from './PhoneBar';
 import { PhonePage, PhoneSection } from './PhonePage';
 
@@ -16,6 +22,8 @@ export function PhoneMore() {
   const counts = usePageCounts();
   const me = useTeamMe();
   const update = useStore((s) => s.updateStatus);
+  const sandbox = useStore((s) => !!s.config?.multipass);
+  const tailnet = useStore((s) => s.tailscale !== null);
   const { setNewRequested, setSettingsOpen, setOverlay } = useStore.getState();
   return (
     <PhonePage place={{ title: 'More' }} bar={usePhoneBar()}>
@@ -48,6 +56,7 @@ export function PhoneMore() {
             navigate(pagePath('tasks'));
           }}
         />
+        <NewChat />
         <ListRow
           media={<Settings2 aria-hidden className="size-4" />}
           title="Settings"
@@ -59,10 +68,47 @@ export function PhoneMore() {
           description={update?.state === 'available' ? `${update.latest} is available` : undefined}
           onClick={() => setOverlay({ mode: 'info', title: 'About oodi' })}
         />
+        {sandbox && (
+          <li>
+            <MultipassButton row />
+          </li>
+        )}
+        {tailnet && (
+          <li>
+            <TailscaleButton row />
+          </li>
+        )}
       </PhoneSection>
       <Text variant="supporting" as="p" className="px-1">
         Editors, splits, and key bindings are on a computer.
       </Text>
     </PhonePage>
+  );
+}
+
+/** In a window of the session used last. */
+function NewChat() {
+  const config = useStore((s) => s.config);
+  const health = useStore((s) => s.sandboxHealth);
+  const session = useStore((s) => lastSession(s.allSessions));
+  const agents = chatAgents(config, session, health) ?? [];
+  if (!session || !agents.length) return null;
+  return (
+    <li>
+      <Menu sheet label="New chat" trigger={<RowTrigger icon={<MessagesSquare />}>New chat</RowTrigger>}>
+        {agents.map((agent) => {
+          const Logo = AGENTS.get(agent)?.logo;
+          return (
+            <MenuItem
+              key={agent}
+              icon={Logo && <Logo aria-hidden />}
+              onClick={() => void openNewChat(session.id, agent)}
+            >
+              {cliLabel(agent)}
+            </MenuItem>
+          );
+        })}
+      </Menu>
+    </li>
   );
 }

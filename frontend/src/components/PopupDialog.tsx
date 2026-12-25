@@ -128,6 +128,7 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
             label="Close popup"
             icon={<X />}
             size="sm"
+            className={phone ? 'min-h-11 min-w-11' : undefined}
             onClick={() => send({ type: 'close_popup', id: popup.id })}
           />
         </div>

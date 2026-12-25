@@ -45,7 +45,8 @@ export function Screen({ place, bar, status, contentRef, className, children, ..
         ref={contentRef}
         className={cn(
           'relative min-h-0 min-w-0 flex-1',
-          framed && 'row-start-2 sideways:col-start-2 sideways:row-span-2 sideways:row-start-1',
+          framed &&
+            'row-start-2 sideways:col-start-2 sideways:row-span-2 sideways:row-start-1 sideways:mb-(--safe-bottom)',
         )}
       >
         {children}
