@@ -473,6 +473,25 @@ try {
         await button(panel, 'Blue').tap();
         await panel.waitFor({ state: 'hidden' });
       });
+      await step(name + ' one way back from a file or its uncovered terminal', async () => {
+        await ready();
+        await say('Edit hello.txt');
+        await chat(page).getByText('Edited hello.txt.').waitFor();
+        await chat(page).getByRole('link', { name: /hello.txt/ }).first().tap();
+        const show = button(page, 'Show chat');
+        await show.waitFor();
+        const header = place(page);
+        assert.equal(await button(header, 'Chat').count(), 0);
+        await show.tap();
+        await button(header, 'Terminal').waitFor();
+        // A file link hides the chat locally, even if the file never opens.
+        await page.evaluate(async (id) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().toggleChat(id, false);
+        }, codex);
+        await button(header, 'Chat').tap();
+        await button(header, 'Terminal').waitFor();
+      });
       await step(name + ' Answer uses the checked options and the write-in', async () => {
         const grok = await api<{ pane_id: string }>('/chats', {
           pane_id: session.pane_id,

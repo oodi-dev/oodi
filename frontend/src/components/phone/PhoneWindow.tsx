@@ -74,13 +74,14 @@ export function PhoneWindowPlace({ session, window, send }: Props) {
           <DoneButton className="-me-3" />
         ) : (
           <div className="flex shrink-0 items-center gap-1 empty:hidden">
-            {chatPane && !backToChat && (
+            {!surface && chatPane && !backToChat && (
               <Button
                 className="min-h-11 min-w-11"
                 onClick={() => {
                   if (chatPane.id !== paneId)
                     send({ type: 'select_pane', session_id: session.id, pane_id: chatPane.id });
                   if (showsTerminal(search)) navigate(pathname, { replace: true });
+                  else if (chatPane.id === paneId) useStore.getState().toggleChat(paneId, true);
                 }}
               >
                 Chat
