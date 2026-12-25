@@ -18,6 +18,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { processGone } from './browser-stack-process';
 import { acquireBackend, INPUTS, Interrupted, prune, type Backend } from './browser-test-backend';
 
 setDefaultTimeout(30_000);
@@ -59,6 +60,7 @@ while [ $# -gt 0 ]; do
   [ "$1" = --target-dir ] && { kind=snapshot; target=$2; }
   shift
 done
+echo $$ > '${dir}/build.pid'
 echo "$kind $PWD" >> '${dir}/builds'
 source=$(cat src/main.rs)
 [ -z "$source" ] && exit 1
@@ -360,6 +362,8 @@ unixTest('a killed build leaves nothing to reuse and blocks nobody', async () =>
   await until(() => f.builds()[0]?.startsWith('snapshot'));
   child.kill('SIGKILL');
   await child.exited;
+  const cargo = Number(readFileSync(path.join(f.dir, 'build.pid'), 'utf8'));
+  await until(() => processGone(cargo));
   expect(readdirSync(f.entries)).toEqual([]);
   rmSync(path.join(f.dir, 'hold'));
   expect((await f.acquire()).source).toBe('built');

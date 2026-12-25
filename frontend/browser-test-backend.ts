@@ -13,7 +13,7 @@
  * worktree. See docs/engineering/testing.md.
  */
 import { Database } from 'bun:sqlite';
-import { spawn, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   chmodSync,
@@ -37,6 +37,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { startGroup } from './browser-stack-process';
 
 /** Bump when a build's recipe changes in a way the key doesn't show. */
 const SCHEMA = 1;
@@ -150,10 +151,11 @@ async function run(
   args: string[],
   options: { cwd: string; env?: NodeJS.ProcessEnv; errors?: string; quiet?: boolean },
 ) {
-  const child = spawn(command, args, {
+  const child = startGroup(command, args, {
     cwd: options.cwd,
     env: options.env ?? context.env,
-    stdio: ['ignore', 'pipe', options.errors ? 'pipe' : options.quiet ? 'ignore' : 'inherit'],
+    stdout: 'pipe',
+    stderr: options.errors ? 'pipe' : options.quiet ? 'ignore' : 'inherit',
   });
   context.track(child);
   const chunks: Buffer[] = [];

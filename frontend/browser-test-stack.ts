@@ -56,6 +56,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import {
   chmodSync,
+  closeSync,
   createWriteStream,
   existsSync,
   mkdirSync,
@@ -67,6 +68,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { exited, removeOnExit, startGroup, stopGroup } from './browser-stack-process';
 import { installEpicTrash } from './browser-epic-trash';
 import { acquireBackend, Interrupted, type Backend } from './browser-test-backend';
 import { baseEnv, claimed, claimPort, makeXdg, probePort } from './browser-stack-env';
@@ -118,47 +120,28 @@ const runs = shardRuns(tests, repeat, shard);
 
 let interrupted = false;
 const live = new Set<ChildProcess>();
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
   process.on(signal, () => {
     interrupted = true;
-    for (const child of live) kill(child, 'SIGTERM');
+    for (const child of live) stopGroup(child);
   });
 }
 
-function kill(child: ChildProcess, signal: NodeJS.Signals) {
-  try {
-    // Detached children lead their own process group (Vite runs under bunx).
-    process.kill(-child.pid!, signal);
-  } catch {
-    child.kill(signal);
-  }
-}
-
-function exited(child: ChildProcess) {
-  return new Promise<number>((resolve) => {
-    if (child.exitCode !== null || child.signalCode !== null) resolve(child.exitCode ?? 1);
-    else child.once('exit', (code) => resolve(code ?? 1));
-  });
-}
-
-async function stop(child: ChildProcess) {
-  kill(child, 'SIGTERM');
-  const timeout = Bun.sleep(5000).then(() => 'timeout' as const);
-  if ((await Promise.race([exited(child), timeout])) === 'timeout') kill(child, 'SIGKILL');
-  await exited(child);
-  live.delete(child);
-}
-
-function start(command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; log?: string }) {
-  const output = options.log ? openSync(options.log, 'a') : 'inherit';
-  const child = spawn(command, args, {
-    cwd: options.cwd,
-    env: options.env,
-    detached: !!options.log,
-    stdio: ['ignore', output, output],
-  });
+function track(child: ChildProcess) {
   live.add(child);
-  return child;
+  child.once('exit', () => live.delete(child));
+  if (interrupted) stopGroup(child);
+}
+
+function start(command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; log: string }) {
+  const output = openSync(options.log, 'a');
+  try {
+    const child = startGroup(command, args, { cwd: options.cwd, env: options.env, stdout: output, stderr: output });
+    track(child);
+    return child;
+  } finally {
+    closeSync(output);
+  }
 }
 
 type Team = 'admin' | 'bootstrap' | 'sso' | 'sso bootstrap' | 'sso checks' | undefined;
@@ -497,7 +480,6 @@ async function withPorts(
     writeFileSync(path.join(dir, 'backend.pid'), String(current.pid));
     void exited(current).then((code) => {
       if (!stopping && !interrupted && code === 0) {
-        live.delete(current);
         backend = launchBackend();
         restart(backend);
       }
@@ -540,7 +522,7 @@ async function withPorts(
     return await run(url, `http://127.0.0.1:${backendPort}`, token, xdg.XDG_CONFIG_HOME, teamJson, ssoTest);
   } finally {
     stopping = true;
-    await Promise.all([stop(vite), stop(backend)]);
+    await Promise.all([stopGroup(vite), stopGroup(backend)]);
     releases.stop(true);
     provider?.stop();
   }
@@ -560,26 +542,22 @@ const optimizeLog = path.join(temp, 'vite-optimize.log');
 const optimize = start('bunx', ['vite', 'optimize'], { cwd: frontend, env: baseEnv(), log: optimizeLog });
 const backendDir = path.join(temp, 'backend');
 // Failed and interrupted runs keep their logs, not a backend.
-process.on('exit', () => rmSync(path.join(backendDir, 'oodi'), { force: true }));
+const removeBinary = removeOnExit(path.join(backendDir, 'oodi'));
 const [acquired, optimized] = await Promise.all([
   acquireBackend({
     root,
     dir: backendDir,
     fresh: freshBackend,
-    track: (child) => {
-      live.add(child);
-      child.once('close', () => live.delete(child));
-    },
+    track,
     interrupted: () => interrupted,
   }).catch((error): Backend | undefined => {
     if (!(error instanceof Interrupted)) console.error(String(error));
   }),
   exited(optimize),
 ]);
-live.delete(optimize);
-if (!acquired) process.exit(1);
-if (optimized !== 0) {
-  console.error(readFileSync(optimizeLog, 'utf8'));
+if (!acquired || optimized !== 0) {
+  await removeBinary();
+  if (optimized !== 0) console.error(readFileSync(optimizeLog, 'utf8'));
   process.exit(1);
 }
 const { binary, source: backendSource } = acquired;
@@ -597,7 +575,6 @@ function buildUi() {
       log,
     });
     const code = await exited(build);
-    live.delete(build);
     if (code !== 0) throw new Error(`vite build failed\n${readFileSync(log, 'utf8')}`);
     return out;
   })());
@@ -641,10 +618,10 @@ async function runFile(index: number, entry: Run, retry = false): Promise<void> 
     code = await withStack(
       dir,
       async (url, backendUrl, token, configHome, teamJson, sso) => {
-        const child = spawn('bun', [test], {
+        const child = startGroup('bun', [test], {
           cwd: frontend,
-          detached: true,
-          stdio: ['ignore', 'pipe', 'pipe'],
+          stdout: 'pipe',
+          stderr: 'pipe',
           env: {
             ...process.env,
             OODI_TEST_URL: url,
@@ -677,7 +654,7 @@ async function runFile(index: number, entry: Run, retry = false): Promise<void> 
               : {}),
           },
         });
-        live.add(child);
+        track(child);
         const file = createWriteStream(log);
         for (const [stream, out] of [
           [child.stdout!, process.stdout],
@@ -698,7 +675,6 @@ async function runFile(index: number, entry: Run, retry = false): Promise<void> 
         child.stdout!.destroy();
         child.stderr!.destroy();
         await new Promise((resolve) => file.end(resolve));
-        live.delete(child);
         return code;
       },
       path.basename(test) === 'chat-browser-test.ts',
@@ -756,6 +732,7 @@ await Promise.all(
   }),
 );
 
+await removeBinary();
 const failed = results.filter((result) => !result.ok);
 if (repeat > 1) {
   console.log('\nRuns per file:');

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chromium, request } from 'playwright';
+import { processGone } from '../browser-stack-process';
 import { probePort } from '../browser-stack-env';
 import { withReleaseStack } from '../release-stack';
 import { poll } from '../browser-test-utils';
@@ -59,7 +60,7 @@ await assert.rejects(
   },
 );
 
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGKILL'] as const) {
   const child = Bun.spawn([process.execPath, import.meta.path, 'child'], {
     stdout: 'pipe',
     stderr: 'inherit',
@@ -71,19 +72,11 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
   const stack = JSON.parse(new TextDecoder().decode(value));
   process.kill(stack.pid, 0);
   child.kill(signal);
-  assert.equal(await child.exited, { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 }[signal]);
-  await poll(
-    () => {
-      try {
-        process.kill(stack.pid, 0);
-        return false;
-      } catch (error) {
-        return (error as NodeJS.ErrnoException).code === 'ESRCH';
-      }
-    },
-    { message: signal + ' left server running' },
-  );
-  assert(!existsSync(stack.dir));
+  const code = await child.exited;
+  if (signal === 'SIGKILL') assert.equal(child.signalCode, signal);
+  else assert.equal(code, { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 }[signal]);
+  await poll(() => processGone(stack.pid), { message: signal + ' left server running' });
+  await poll(() => !existsSync(stack.dir), { message: signal + ' left release directory' });
   assert.equal(await probePort('127.0.0.1', stack.port), stack.port);
 }
 
