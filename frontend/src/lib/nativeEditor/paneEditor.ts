@@ -56,8 +56,13 @@ import { workspaceFolder } from '../vscodeFolder';
 import type { VimHost } from './vim';
 import { IS_MAC } from '../nvimKeys';
 import { optionChordKey } from '../macOption';
+import { dismissNotification, showNotification } from '../notifications';
 
 type Vim = typeof import('./vim');
+const VIM_LOAD_ERROR = 'vim-load-error';
+
+// WebKit can make a separate request per pane for the same setting change.
+let vimLoad: { promise: Promise<Vim>; reported: boolean } | null = null;
 
 /** The keymap scope of chords run ahead of vim (`keydown`). */
 const EARLY_SCOPE = 'oodi-early';
@@ -490,8 +495,8 @@ export class PaneEditor {
 
   /** Where mappings apply: without vim, VS Code's chords; with it, its mode once nothing is pending. */
   private mappingMode(): KeyMode | null {
-    if (!this.vim) return 'plain';
-    return this.vimLib?.mappingMode(this.view) ?? null;
+    if (!this.vim || !this.vimLib) return 'plain';
+    return this.vimLib.mappingMode(this.view);
   }
 
   private runMapping(entry: KeyEntry, mode: KeyMode) {
@@ -665,8 +670,10 @@ export class PaneEditor {
   setVim(on: boolean) {
     if (on === this.vim) return;
     this.vim = on;
+    if (!on && !this.vimLib) dismissNotification(VIM_LOAD_ERROR);
     if (!on || this.vimLib) return this.applyVim();
-    void import('./vim').then(
+    const load = (vimLoad ??= { promise: import('./vim'), reported: false });
+    void load.promise.then(
       (lib) => {
         if (this.destroyed || !this.vim || this.vimLib) return;
         this.vimLib = lib;
@@ -675,9 +682,15 @@ export class PaneEditor {
         this.applyVim();
       },
       () => {
-        if (this.destroyed || !this.vim) return;
-        this.vim = false;
-        this.events.error("Couldn't load Vim keybindings. Turn Vim off and on to try again.");
+        vimLoad = null;
+        // Only one live pane should announce the failure.
+        if (this.destroyed || !this.vim || load.reported) return;
+        load.reported = true;
+        showNotification({
+          id: VIM_LOAD_ERROR,
+          level: 'error',
+          message: "Couldn't load Vim keybindings. Turn Vim off and on to try again.",
+        });
       },
     );
   }

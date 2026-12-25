@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { webkit, type Locator, type WebSocketRoute } from 'playwright';
 import {
-  checkContrast, command, dismissNotifications, hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, takesConversion,
+  checkContrast, command, hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, takesConversion,
   testDevices, touchMisses, waitForAsync, writeConfig,
 } from './browser-test-utils';
 import type { SurfaceName } from './test-fixtures/surfaces';
@@ -185,19 +185,31 @@ for (const { phone: touch, options } of testDevices) {
           await command(page, { type: 'editor_view', pane_id: pane, op: { kind: 'show' } });
         }
         await text.getByText('A thing to do.').waitFor();
-        await page.route('**/nativeEditor/vim.ts*', (route) => route.abort(), { times: 1 });
+        const { pane_id: other } = await api(`/api/panes/${pane}/split`, 'POST', { direction: 'down', select: false });
+        await api(`/api/panes/${other}/open-editor`, 'POST', { path: notes, line: 1, editor: 'native' });
+        const second = page.locator(`[data-editor-pane="${other}"]`);
+        await second.getByText('A thing to do.').waitFor();
+        const failureToast = page.locator('[data-btm-toast]').filter({ hasText: "Couldn't load Vim keybindings" });
+        let downloads = 0;
+        await page.route('**/nativeEditor/vim.ts*', (route) => (++downloads === 1 ? route.abort() : route.continue()));
         const vim = async (vim_mode: boolean) => {
           await command(page, { type: 'update_config', update: { vim_mode } });
           await settled(page);
         };
         await vim(true);
-        await page.locator('[data-btm-toast]').filter({ hasText: "Couldn't load Vim keybindings" }).waitFor();
-        await dismissNotifications(page);
+        await failureToast.first().waitFor();
+        await settled(page);
+        assert.equal(downloads, 1);
+        assert.equal(await failureToast.count(), 1);
         await vim(false);
+        await failureToast.waitFor({ state: 'detached' });
         await vim(true);
         await editor.getByLabel('Vim mode').getByText('NORMAL').waitFor();
+        await second.getByLabel('Vim mode').getByText('NORMAL').waitFor();
         await vim(false);
         await editor.getByLabel('Vim mode').waitFor({ state: 'detached' });
+        await api(`/api/panes/${other}`, 'DELETE');
+        await second.waitFor({ state: 'detached' });
         assert.deepEqual(errors, []);
       });
       await step(on('editor'), async () => {
