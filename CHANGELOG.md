@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- The phone overview shows what needs you, what is running, and which tasks
+  were merged or accepted since your last look on this device. Each epic has
+  a progress bar. When nothing is running, you can start drafts here
+  ([T467](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A467-phone-overview)).
 - Phones have a new UI that shows one place at a time, from an overview of epics
   and tasks to a task and its chat or terminal. The top says where you are and in
   what state, **Back** names where it goes and does the same as a swipe, and lists

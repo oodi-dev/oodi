@@ -1,0 +1,93 @@
+import { expect, test } from 'bun:test';
+import type { EpicView, SessionSnapshot, TaskView as Task } from './src/generated/protocol';
+import { phoneOverview, progressLine, sinceLabel } from './src/lib/phoneOverview';
+
+const epic = { id: 2, state: 'open' } as EpicView;
+const closed = { id: 1, state: 'closed' } as EpicView;
+const task = (id: number, phase: Task['phase'], fields: object = {}) =>
+  ({ id, phase, request: {}, steps: [], dependencies: [], epic: 2, ...fields }) as Task;
+const ids = (tasks: Task[]) => tasks.map((t) => t.id);
+
+test('questions take precedence over decisions and each pane belongs to at most one row', () => {
+  const sessions = [
+    { windows: [{ panes: ['a', 'b', 'c', 'd'].map((id) => ({ id, agent_status: { state: 'blocked' } })) }] },
+  ] as SessionSnapshot[];
+  const tasks = [
+    task(1, 'ready', { readiness: 'mergeable' }),
+    task(4, 'running', { steps: [{ pane_id: 'a' }], implementer_pane: 'b' }),
+    task(3, 'ready', { readiness: 'merge_failed' }),
+    task(5, 'ready', { readiness: 'checks_running' }),
+    task(2, 'ready', {
+      readiness: 'report',
+      outcome: { type: 'report' },
+      steps: [{ kind: 'implement', report: { kind: 'done', summary: 'Ready' } }],
+    }),
+    task(6, 'ready', { readiness: 'merging' }),
+    task(7, 'draft'),
+    task(8, 'setup', { epic: null }),
+    task(9, 'ready', { readiness: 'mergeable', implementer_pane: 'd', epic: null }),
+  ];
+  const result = phoneOverview(tasks, sessions, [epic], [], { at: 5 });
+  expect(ids(result.needs.tasks)).toEqual([3, 4, 9, 1, 2]);
+  expect(ids([...result.needs.requesting])).toEqual([4, 9]);
+  expect(result.needs.agents.map((a) => a.pane.id)).toEqual(['c']);
+  expect(result.needs.count).toBe(6);
+  expect(ids(result.running)).toEqual([8, 6, 5]);
+  expect(result.drafts).toEqual([]);
+  expect(result.progress.get(2)).toEqual({ total: 7, finished: 0, news: 0, needs: 4, running: 2 });
+  expect(progressLine(result.progress.get(2)!, '10:00')).toBe('0 of 7 finished · 2 running · 4 need you');
+});
+
+test('delivery is news once, even through cleanup, late pushes and a closed epic', () => {
+  const tasks = [
+    task(1, 'done', { pr: { status: 'merged' }, finished_at: 10 }),
+    task(2, 'done', { accepted: true, finished_at: 20 }),
+    task(3, 'merged', { merge_requested_at: 17, merge_duration: 2 }),
+    task(4, 'canceled', { finished_at: 30, epic: null }),
+    task(5, 'done', { finished_at: 40, epic: null }),
+    task(6, 'merged', { epic: 1 }),
+  ];
+  const first = phoneOverview(tasks, [], [epic, closed], [], { at: 15 });
+  expect(ids(first.news)).toEqual([6, 2, 3]);
+  expect(ids(first.past)).toEqual([5, 4]);
+  expect(first.progress.has(1)).toBeFalse();
+  expect(first.progress.get(2)).toMatchObject({ finished: 3, news: 2 });
+  const next = phoneOverview(
+    [
+      ...tasks.slice(0, 5),
+      task(6, 'done', { epic: 1, pr: { status: 'merged' }, finished_at: 40 }),
+      task(7, 'done', { accepted: true, finished_at: 30, epic: null }),
+    ],
+    [],
+    [epic, closed],
+    [],
+    { at: 30, finished: new Set(first.finished) },
+  );
+  expect(ids(next.news)).toEqual([7]);
+  expect(next.loose).toEqual([]);
+});
+
+test('quiet starts require open epics, a present profile and satisfied dependencies', () => {
+  const after = (id: number, upstream: number) =>
+    task(id, 'draft', { dependencies: [{ task: upstream, on_cancel: 'cancel' }] });
+  const tasks = [
+    task(1, 'done', { accepted: true, finished_at: 10 }),
+    task(2, 'draft', { epic: 1 }),
+    task(3, 'draft', { request: { profile: 'missing' } }),
+    task(4, 'blocked', { epic: null }),
+    task(5, 'draft', { epic: null }),
+    after(6, 1),
+    after(7, 2),
+    after(8, 90),
+    task(9, 'draft', { request: null }),
+  ];
+  const result = phoneOverview(tasks, [], [epic, closed], [], { at: 20 });
+  expect(ids(result.drafts)).toEqual([5, 6]);
+  expect(ids(result.loose)).toEqual([4]);
+});
+
+test('since uses local time and names the day across midnight', () => {
+  const at = new Date(2026, 6, 3, 13, 10).getTime() / 1000;
+  expect(sinceLabel(at, at + 10)).toBe('13:10');
+  expect(sinceLabel(at, at + 86400)).toBe('Jul 3 at 13:10');
+});

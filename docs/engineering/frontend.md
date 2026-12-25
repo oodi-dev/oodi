@@ -275,6 +275,28 @@ draws it around a window (`App.tsx`), a page (`PagesView`), and the phone's own
   height settles, the meter goes by the last height without a field or, if the
   focus stays, by the old width, and ignores the square a turning phone is for a moment.
 
+**Overview.** `PhoneOverview` groups tasks across epics. `lib/phoneNeeds.ts`
+orders questions and problems before merge and acceptance decisions, then
+requests in panes outside tasks. A blocked agent takes priority over the
+task's normal state. Select its exact pane when it has no task. Progress
+counts each task in one part of `EpicProgress`. Checks, automatic acceptance
+and pending merges still run. With nothing running, offer **Start** on
+drafts whose dependencies are met, profile exists and epic is open, or
+which have no epic and otherwise qualify. Remaining standalone tasks and
+plain windows follow. Hold the displayed snapshot through a press and
+momentum scroll, and check Start against the live task again on release.
+
+A phone starts with merges and accepted reports from the past 24 hours.
+`useOverview.ts` keeps the same cutoff through Back. It saves the time and
+delivered task IDs in local storage (`oodi-phone-look`) after five seconds
+on a connected, visible overview with no covering level and once at least
+half of each new delivery row has come into view. This includes manual
+deliveries. IDs keep a delayed update in the same second from being lost
+and a merged task from appearing twice through cleanup. Reloading, opening
+a new tab or returning after a minute in the background on the overview
+uses that saved look. A shorter absence keeps the current one. See
+`phone-overview-browser-test.ts`.
+
 **Back.** The button, a swipe and Android's Back are the same step in the browser's
 history. `lib/trail.ts` keeps the paths of this tab's entries, as browsers don't
 tell, so Back can name the one before. A page opened from a link or in a new tab

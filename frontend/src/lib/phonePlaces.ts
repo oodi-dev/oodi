@@ -6,7 +6,6 @@ import { AGENT_SHAPE, agentGroup } from './agentGroups';
 import { cliLabel } from './agents';
 import { epicStatus, epicTasks, EPIC_SHAPE, EPIC_STATUS_LABELS } from './epics';
 import { ladderOf, type LadderState, type Step } from './ladder';
-import { needsYouItems } from './needsYou';
 import { ownsAgentPane, taskRef, taskState } from './tasks';
 import { PAGE_TITLES, epicPath, pagePath, parsePagePath, type PageRoute } from './views';
 
@@ -183,12 +182,4 @@ export function paneParts(session: SessionSnapshot, window: WindowSnapshot): str
   const pane = shownPane(window);
   const number = pane ? paneIdsInOrder(window.layout).indexOf(pane.id) : 0;
   return [session.name, window.name, `pane ${number}`];
-}
-
-/** What needs the user, for the overview's state. */
-export function overviewState(state: LadderState): { shape: DotShape; label: string } {
-  const { count } = needsYouItems(state.tasks, state.allSessions);
-  return count
-    ? { shape: 'attention', label: `${count} ${count === 1 ? 'needs' : 'need'} you` }
-    : { shape: 'done', label: 'Nothing needs you' };
 }

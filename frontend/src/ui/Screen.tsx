@@ -81,6 +81,8 @@ export interface PlaceProps {
   /** What it belongs to: `in E44 Design system`, or `Epic` before its number. */
   context?: string;
   title: string;
+  /** Include the place name when the visible title only describes its state. */
+  headingLabel?: string;
   state?: PlaceState;
   /** Below the title, such as the window's name. */
   children?: ReactNode;
@@ -88,7 +90,7 @@ export interface PlaceProps {
 }
 
 /** Where this is, and in what state. Nothing in it is cut off. Beside a keyboard, only number, title, and state stay. */
-export function Place({ id, context, title, state, children, headingRef }: PlaceProps) {
+export function Place({ id, context, title, headingLabel, state, children, headingRef }: PlaceProps) {
   const keyboard = useKeyboardOpen();
   const above = !keyboard && !!(id || context);
   const shown = state && (
@@ -115,6 +117,7 @@ export function Place({ id, context, title, state, children, headingRef }: Place
       <div className="flex items-start justify-between gap-3">
         <Heading
           ref={headingRef}
+          aria-label={headingLabel}
           level={1}
           size={keyboard ? 6 : 4}
           tabIndex={-1}

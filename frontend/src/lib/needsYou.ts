@@ -19,6 +19,11 @@ interface BlockedPane {
 
 /** The unfiltered page and its badge. Check ownership against every task, including running ones. */
 export function needsYouItems(tasks: TaskView[], sessions: SessionSnapshot[]) {
+  return needsYouWithRequests(tasks, sessions).items;
+}
+
+/** A ready task can still have an agent waiting for an answer. */
+export function needsYouWithRequests(tasks: TaskView[], sessions: SessionSnapshot[]) {
   const requesting = new Set<TaskView>();
   const agents: BlockedPane[] = [];
   for (const session of sessions)
@@ -30,7 +35,7 @@ export function needsYouItems(tasks: TaskView[], sessions: SessionSnapshot[]) {
         else agents.push({ session, window, pane });
       }
   const listed = tasks.filter((task) => waitsOnUser(task) || requesting.has(task));
-  return { tasks: listed, agents, count: listed.length + agents.length };
+  return { requesting, items: { tasks: listed, agents, count: listed.length + agents.length } };
 }
 
 export function paneOwner(pane: PaneSnapshot, ws: Workspace | undefined, epics: EpicView[], tasks: TaskView[]) {

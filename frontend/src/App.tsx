@@ -380,7 +380,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
             )}
           </WindowView>
         </Screen>
-        {phone && location.pathname === '/' && <PhoneOverview key={placeKey} send={send} />}
+        {phone && location.pathname === '/' && <PhoneOverview key={placeKey} send={send} request={request} />}
         {phone && location.pathname === MORE_PATH && <PhoneMore key={placeKey} />}
         {pagesMounted && <PagesView route={shownPage} send={send} request={request} />}
         <Routes>

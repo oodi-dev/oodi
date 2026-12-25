@@ -1,66 +1,158 @@
 import { Ellipsis, Search } from 'lucide-react';
+import { Fragment, memo, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import type { TaskView as Task } from '../../generated/protocol';
 import { useKept } from '../../hooks/useKept';
 import { useLadderState } from '../../hooks/useLadderState';
-import { epicTasks, epicProgress, progressText, sortEpics } from '../../lib/epics';
+import { formatSince } from '../../lib/agentGroups';
 import { ladderOf } from '../../lib/ladder';
+import { blockedAgentRows } from '../../lib/needsYou';
 import { openPlace } from '../../lib/openPlace';
-import { MORE_PATH, epicPlace, overviewState, paneState, shownPane, taskPlace } from '../../lib/phonePlaces';
-import { FINISHED_BATCH, TASK_GROUP_LABELS, groupTasks, taskStatus } from '../../lib/tasks';
+import { canStart, finishedAt, phoneOverview, progressLine, sinceLabel } from '../../lib/phoneOverview';
+import { MORE_PATH, paneState, shownPane } from '../../lib/phonePlaces';
+import { FINISHED_BATCH, taskRef, taskState, taskStatus } from '../../lib/tasks';
 import { epicPath, taskPath } from '../../lib/views';
-import type { TaskView as Task } from '../../generated/protocol';
-import type { ClientMessage } from '../../protocol/messages';
+import type { ClientMessage, ControlRequest } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import { Button } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
+import { EpicProgress } from '../../ui/EpicProgress';
 import { ListRow } from '../../ui/ListRow';
 import { ScreenBar } from '../../ui/Screen';
-import { StateDot } from '../../ui/StateDot';
+import { StateDot, type StateShape } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
 import { PhonePage, PhoneSection } from './PhonePage';
+import { useLook, useRecordLook, useStill } from './useOverview';
 
-/** How many finished tasks show at first. */
-const FINISHED_SHOWN = 3;
+function Start({ id, request }: { id: number; request: ControlRequest }) {
+  const [busy, setBusy] = useState(false);
+  const start = async () => {
+    const { tasks, epics, taskProfiles } = useStore.getState();
+    const byId = new Map(tasks.map((task) => [task.id, task]));
+    const task = byId.get(id);
+    if (!task || !canStart(task, byId, new Map(epics.map((epic) => [epic.id, epic])), taskProfiles)) return;
+    setBusy(true);
+    await request({ type: 'task_action', id, action: { type: 'start' } });
+    setBusy(false);
+  };
+  return (
+    <Button className="min-h-11 min-w-11" aria-label={`Start ${taskRef(id)}`} loading={busy} onClick={start}>
+      Start
+    </Button>
+  );
+}
 
-/** Where a phone starts: epics, tasks by what they need, and sessions without a task. */
-export function PhoneOverview({ send }: { send: (message: ClientMessage) => void }) {
-  const state = useLadderState();
+interface RowProps {
+  id: number;
+  title: string;
+  shape: StateShape;
+  status: string;
+  epic: number | null;
+  age: string;
+  news: boolean;
+  start?: ControlRequest;
+}
+
+// A session update or a new tasks snapshot rarely changes more than one row.
+const TaskRow = memo(function TaskRow({ id, title, shape, status, epic, age, news, start }: RowProps) {
   const navigate = useNavigate();
-  const loaded = useStore((s) => s.tasksLoaded && s.epicsLoaded);
-  const [finished, setFinished] = useKept('finished', FINISHED_SHOWN);
+  return (
+    <ListRow
+      data-news={news ? id : undefined}
+      align="start"
+      media={<StateDot shape={shape} />}
+      title={<span className="wrap-anywhere">{title}</span>}
+      description={
+        <span className="wrap-anywhere">
+          <Text variant="inherit" mono>
+            {taskRef(id)}
+          </Text>
+          {!start && ` · ${status}`}
+          {epic != null && (
+            <>
+              {' '}
+              · <Text variant="inherit" mono>{`E${epic}`}</Text>
+            </>
+          )}
+        </span>
+      }
+      meta={
+        <Text variant="supporting" tabular>
+          {age}
+        </Text>
+      }
+      actions={start && <Start id={id} request={start} />}
+      onClick={() => navigate(taskPath(id))}
+    />
+  );
+});
+
+interface Props {
+  send: (message: ClientMessage) => void;
+  request: ControlRequest;
+}
+
+export function PhoneOverview({ send, request }: Props) {
+  const navigate = useNavigate();
+  const [limit, setLimit] = useKept('finished', 3);
+  const { state, profiles, now, look, loaded } = useStill({
+    loaded: useStore((s) => s.tasksLoaded && s.epicsLoaded),
+    state: useLadderState(),
+    profiles: useStore((s) => s.taskProfiles),
+    ...useLook(),
+  });
+  const { tasks, allSessions, epics, workspaces } = state;
+  const overview = useMemo(
+    () => phoneOverview(tasks, allSessions, epics, profiles, look),
+    [tasks, allSessions, epics, profiles, look],
+  );
+  const { needs, running, news, drafts, loose, past, progress, byEpic } = overview;
+  const root = useRef<HTMLDivElement>(null);
+  useRecordLook(root, overview.finished, loaded, look);
   const ladder = ladderOf(state);
-  const epics = sortEpics(state.epics).filter((epic) => epic.state !== 'closed');
-  const groups = groupTasks(state.tasks);
-  const windows = state.allSessions.flatMap((session) =>
+  const agents = blockedAgentRows(needs.agents, workspaces, epics, new Map(), '');
+  const asking = new Set(needs.agents.map(({ window }) => window.id));
+  const windows = allSessions.flatMap((session) =>
     ladder.plainWindows(session.id).flatMap((step) => {
       const window = session.windows.find((item) => item.id === step.place.id);
-      return window ? [{ session, window, step }] : [];
+      return window && !asking.has(window.id) ? [{ session, window, step }] : [];
     }),
   );
-  const row = (task: Task) => {
-    const place = taskPlace(task, state);
+  const since = sinceLabel(look.at, now);
+  const title = needs.count
+    ? `${needs.count} ${needs.count === 1 ? 'thing needs' : 'things need'} you`
+    : 'Nothing needs you';
+  const active = running.length
+    ? `${running.length} ${running.length === 1 ? 'task' : 'tasks'} running`
+    : 'Nothing is running';
+  const summary = `${active}, ${news.length || 'nothing'} finished since ${since}`;
+  const row = (task: Task, kind?: 'news' | 'start') => {
+    const { shape } = taskState(task);
+    const asks = needs.requesting.has(task);
+    const age =
+      finishedAt(task) ?? task.attention?.since ?? task.steps[task.steps.length - 1]?.started_at ?? task.created_at;
     return (
-      <ListRow
+      <TaskRow
         key={task.id}
-        align="start"
-        media={<StateDot shape={place.state!.shape} label={place.state!.label} />}
-        title={<span className="wrap-anywhere">{task.title}</span>}
-        description={
-          <span className="wrap-anywhere">
-            <Text variant="inherit" mono>
-              {place.id}
-            </Text>
-            {` · ${taskStatus(task)}`}
-            {task.epic != null && ` · E${task.epic}`}
-          </span>
-        }
-        onClick={() => navigate(taskPath(task.id))}
+        id={task.id}
+        title={task.title}
+        shape={asks ? 'attention' : shape}
+        status={asks ? 'Waiting for an answer' : taskStatus(task)}
+        epic={task.epic}
+        age={formatSince(age, now)}
+        news={kind === 'news'}
+        start={kind === 'start' ? request : undefined}
       />
     );
   };
+  const hidden = past.length - limit;
   return (
     <PhonePage
-      place={{ title: 'Overview', state: overviewState(state) }}
+      place={
+        loaded
+          ? { title, headingLabel: `Overview. ${title}`, children: <Text color="secondary">{summary}</Text> }
+          : { title: 'Loading overview…' }
+      }
       bar={
         <ScreenBar>
           <Button
@@ -83,66 +175,103 @@ export function PhoneOverview({ send }: { send: (message: ClientMessage) => void
         </ScreenBar>
       }
     >
-      {epics.length > 0 && (
-        <PhoneSection title="Epics" count={epics.length}>
-          {epics.map((epic) => {
-            const { state: status } = epicPlace(epic.id, state);
-            return (
-              <ListRow
-                key={epic.id}
-                align="start"
-                media={<StateDot shape={status!.shape} label={status!.label} />}
-                title={<span className="wrap-anywhere">{epic.title}</span>}
-                description={
-                  <span className="wrap-anywhere">
-                    <Text variant="inherit" mono>{`E${epic.id}`}</Text>
-                    {` · ${progressText(epicProgress(epicTasks(epic.id, state.tasks)))}`}
-                  </span>
-                }
-                onClick={() => navigate(epicPath(epic.id))}
-              />
-            );
-          })}
-        </PhoneSection>
-      )}
-      {groups.map(([group, tasks]) => {
-        const hidden = group === 'finished' ? Math.max(0, tasks.length - finished) : 0;
-        return (
-          <div key={group} className="flex flex-col gap-1">
-            <PhoneSection title={TASK_GROUP_LABELS[group]} count={tasks.length}>
-              {(hidden ? tasks.slice(0, finished) : tasks).map(row)}
+      {loaded && (
+        <div ref={root} className="flex flex-col gap-5">
+          {progress.size > 0 && (
+            <PhoneSection title="Epics">
+              {[...progress].map(([id, counts]) => (
+                <ListRow
+                  key={id}
+                  title={<span className="wrap-anywhere">{byEpic.get(id)!.title}</span>}
+                  description={
+                    <span className="flex flex-col gap-1.5 pt-0.5">
+                      <EpicProgress {...counts} />
+                      <span className="wrap-anywhere">
+                        <Text variant="inherit" mono>{`E${id}`}</Text>
+                        {progressLine(counts, since)
+                          .split(' · ')
+                          .map((part) => (
+                            <Fragment key={part}>
+                              {' '}
+                              · <span className="inline-block">{part}</span>
+                            </Fragment>
+                          ))}
+                      </span>
+                    </span>
+                  }
+                  onClick={() => navigate(epicPath(id))}
+                />
+              ))}
             </PhoneSection>
-            {hidden > 0 && (
-              <Button
-                variant="ghost"
-                className="min-h-11 w-full"
-                onClick={() => setFinished(finished + FINISHED_BATCH)}
-              >
-                {`Show ${Math.min(hidden, FINISHED_BATCH)} more`}
-              </Button>
-            )}
-          </div>
-        );
-      })}
-      {loaded && !groups.length && !epics.length && (
-        <EmptyState compact title="No tasks yet" description="Start one under More, or on a computer." />
-      )}
-      {windows.length > 0 && (
-        <PhoneSection title="Not part of a task" count={windows.length}>
-          {windows.map(({ session, window, step }) => {
-            const { shape, label } = paneState(shownPane(window), state.agentPanes);
-            return (
-              <ListRow
-                key={window.id}
-                align="start"
-                media={<StateDot shape={shape} />}
-                title={<span className="wrap-anywhere">{`Session ${session.name}, window ${window.name}`}</span>}
-                description={label}
-                onClick={() => openPlace(ladder, step, send, navigate)}
-              />
-            );
-          })}
-        </PhoneSection>
+          )}
+          {needs.count > 0 && (
+            <PhoneSection title="Needs you" count={needs.count}>
+              {needs.tasks.map((task) => row(task))}
+              {agents.map(({ pane, location, owner, context, question }) => (
+                <ListRow
+                  key={pane.id}
+                  align="start"
+                  media={<StateDot shape="attention" />}
+                  title={
+                    <Text mono className="wrap-anywhere">
+                      {location}
+                    </Text>
+                  }
+                  description={
+                    <span className="wrap-anywhere">{[owner, context, question].filter(Boolean).join(' · ')}</span>
+                  }
+                  onClick={() => useStore.getState().navigateToPane(pane.id)}
+                />
+              ))}
+            </PhoneSection>
+          )}
+          {running.length > 0 && (
+            <PhoneSection title="Running" count={running.length}>
+              {running.map((task) => row(task))}
+            </PhoneSection>
+          )}
+          {news.length > 0 && (
+            <PhoneSection title={`Finished since ${since}`}>{news.map((task) => row(task, 'news'))}</PhoneSection>
+          )}
+          {drafts.length > 0 && (
+            <PhoneSection title="Can start" count={drafts.length}>
+              {drafts.map((task) => row(task, 'start'))}
+            </PhoneSection>
+          )}
+          {loose.length + past.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <PhoneSection title="Tasks without an epic" count={loose.length + past.length}>
+                {loose.map((task) => row(task))}
+                {past.slice(0, limit).map((task) => row(task))}
+              </PhoneSection>
+              {hidden > 0 && (
+                <Button variant="ghost" className="min-h-11 w-full" onClick={() => setLimit(limit + FINISHED_BATCH)}>
+                  {`Show ${Math.min(hidden, FINISHED_BATCH)} more`}
+                </Button>
+              )}
+            </div>
+          )}
+          {!tasks.length && !progress.size && !needs.count && (
+            <EmptyState compact title="No tasks yet" description="Start one under More, or on a computer." />
+          )}
+          {windows.length > 0 && (
+            <PhoneSection title="Not part of a task" count={windows.length}>
+              {windows.map(({ session, window, step }) => {
+                const { shape, label } = paneState(shownPane(window), state.agentPanes);
+                return (
+                  <ListRow
+                    key={window.id}
+                    align="start"
+                    media={<StateDot shape={shape} />}
+                    title={<span className="wrap-anywhere">{`Session ${session.name}, window ${window.name}`}</span>}
+                    description={label}
+                    onClick={() => openPlace(ladder, step, send, navigate)}
+                  />
+                );
+              })}
+            </PhoneSection>
+          )}
+        </div>
       )}
     </PhonePage>
   );
