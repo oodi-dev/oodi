@@ -503,6 +503,10 @@ same box takes a written answer. Each request occurrence has its own draft
 keyed by chat and sequence number. Images stay with the message. Permissions
 keep their own decisions.
 
+With a request open and less than 250px of chat height, the phone's
+`short-composer` layout puts the thumbnail strip beside the box.
+Stacking the two can put the answer and Send below the keyboard.
+
 Keep the destination of a nonempty, focused draft until it is sent,
 cleared or blurred. A question can arrive halfway through a message.
 If another client resolves a question halfway through an answer, leave

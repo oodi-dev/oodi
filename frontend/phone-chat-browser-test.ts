@@ -378,6 +378,16 @@ try {
       await step(name + ' requests keep their own drafts', async () => {
         await ready();
         await input(page).fill('Still writing');
+        await input(page).evaluate(async (el) => {
+          const clipboardData = new DataTransfer();
+          const canvas = new OffscreenCanvas(1, 1);
+          canvas.getContext('2d');
+          const png = await canvas.convertToBlob();
+          clipboardData.items.add(new File([png], 'draft.png', { type: 'image/png' }));
+          el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+        });
+        const remove = button(chat(page), 'Remove draft.png');
+        await remove.waitFor();
         await input(page).blur();
         await page.evaluate(async (id) => {
           const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
@@ -389,7 +399,22 @@ try {
           });
         }, codex);
         await panel.getByText('1 of 2').waitFor();
-        await input(page).fill('Green');
+        for (const size of sizes) {
+          await page.setViewportSize(size);
+          await settled(page);
+          await input(page).tap();
+          await keyboard(page, size, true);
+          await input(page).fill('Green');
+          await settled(page);
+          const row = chat(page).locator('[data-chat-composer-row]');
+          assert(await row.evaluate((el) => el.scrollHeight <= el.clientHeight), 'image, answer and Send fit');
+          await checkTargets(row);
+          await screenshot(page, 'attachment-' + size.width);
+          await button(place(page), 'Done').tap();
+          await keyboard(page, size, false);
+        }
+        await page.setViewportSize(portrait);
+        await settled(page);
         await button(panel, 'Next request').tap();
         await input(page).fill('It reads well');
         await button(panel, 'Previous request').tap();
@@ -403,6 +428,7 @@ try {
         await button(panel, 'Skip').tap();
         await panel.waitFor({ state: 'hidden' });
         assert.equal(await input(page).inputValue(), 'Still writing');
+        await remove.tap();
       });
       await step(name + ' a focused sentence keeps its destination', async () => {
         await input(page).fill('Please also upd');

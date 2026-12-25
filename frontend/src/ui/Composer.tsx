@@ -280,13 +280,17 @@ export function Composer({
       className={cn(
         'relative flex min-w-0 flex-col rounded-lg border border-border-strong bg-popover text-primary',
         'cursor-text focus-ring-field',
-        actions === null && 'flex-1',
+        actions === null && 'flex-1 short-composer:flex-row',
       )}
     >
       {attachments && (
         <div
           data-composer-attachments
-          className="min-w-0 cursor-default rounded-t-lg border-b border-border bg-muted px-3 py-2"
+          className={cn(
+            'min-w-0 cursor-default rounded-t-lg border-b border-border bg-muted px-3 py-2',
+            actions === null &&
+              'short-composer:flex short-composer:w-14 short-composer:shrink-0 short-composer:items-center short-composer:rounded-tr-none short-composer:rounded-bl-lg short-composer:border-e short-composer:border-b-0',
+          )}
         >
           {attachments}
         </div>
@@ -294,7 +298,9 @@ export function Composer({
       <div
         data-composer-body
         className={
-          actions === null ? 'min-w-0 px-1' : 'flex min-w-0 flex-col gap-2 p-3 pointer-coarse:gap-1 pointer-coarse:p-2'
+          actions === null
+            ? 'min-w-0 px-1 short-composer:flex-1'
+            : 'flex min-w-0 flex-col gap-2 p-3 pointer-coarse:gap-1 pointer-coarse:p-2'
         }
       >
         <div className="flex min-w-0 flex-col gap-1">
