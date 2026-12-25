@@ -37,6 +37,8 @@ interface Browser {
   place: () => string;
   /** It answers only where it has an entry to go to. */
   canGoBack: () => boolean;
+  /** Nothing shows for the entry it came to, so it goes on. */
+  passes: () => boolean;
 }
 
 interface Waiting {
@@ -62,7 +64,7 @@ export class Steps {
     while (!this.going && this.waiting.length) this.waiting.shift()!.run();
   }
 
-  over(history: History, { place, canGoBack }: Browser): History {
+  over(history: History, { place, canGoBack, passes }: Browser): History {
     return {
       get action() {
         return history.action;
@@ -75,6 +77,12 @@ export class Steps {
       encodeLocation: (to) => history.encodeLocation(to),
       listen: (heard) =>
         history.listen((update) => {
+          if (update.action === 'POP' && passes() && canGoBack()) {
+            // Before what waits, or a second Back would only leave this entry.
+            this.going = true;
+            history.go(-1);
+            return;
+          }
           heard(update);
           if (update.action === 'POP') this.arrive();
         }),
@@ -104,7 +112,7 @@ export const noteStep = (path: string, pushed: boolean) =>
   tabTrail().record(levelNow()?.name === 'find' ? path + FIND : path, pushed);
 
 export const steps = new Steps();
-export const tabHistory = () => {
+export const tabHistory = (passes: () => boolean) => {
   const history = createBrowserHistory({ v5Compat: true });
   const { push, replace } = history;
   // Here too, as of two at once only the last renders.
@@ -122,5 +130,6 @@ export const tabHistory = () => {
   return steps.over(history, {
     place: placeNow,
     canGoBack: () => navigation?.canGoBack ?? (entryNow()?.idx ?? 0) > 0,
+    passes,
   });
 };

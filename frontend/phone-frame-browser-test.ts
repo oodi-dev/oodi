@@ -703,6 +703,57 @@ try {
         await more('Back from Tasks');
       });
 
+      await step(`${name}: Back at once`, async () => {
+        await tasks.tap();
+        await at(page, '/tasks');
+        await show(aboutOpen, about);
+        await settled(page);
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.setState({ overlay: null });
+          const buttons = [...document.querySelectorAll<HTMLElement>('[data-screen-bar] [aria-label^="Back to "]')];
+          buttons.find((button) => button.checkVisibility())!.click();
+        });
+        await more('Back from Tasks');
+      });
+
+      await step(`${name}: Back twice, past a dialog that closed for another place`, async () => {
+        await tasks.tap();
+        await at(page, '/tasks');
+        await show(aboutOpen, about);
+        await settled(page);
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.setState({ overlay: null });
+          useStore.getState().navigateFn('/usage');
+        });
+        await at(page, '/usage');
+        assert.equal(await index(), 4);
+        await leave(() => back(page).tap());
+        await back(page).tap();
+        await release();
+        await more('Back from Usage and Tasks');
+      });
+
+      await step(`${name}: a dialog opened after other steps`, async () => {
+        await tasks.tap();
+        await at(page, '/tasks');
+        await leave(() => back(page).tap());
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().navigateFn('/usage');
+        });
+        await back(page).tap();
+        await show(aboutOpen, about);
+        await release();
+        await at(page, '/more');
+        await poll(async () => (await index()) === 2);
+        assert(await about.isVisible());
+        await page.goBack();
+        await about.waitFor({ state: 'hidden' });
+        await more('Back from the dialog');
+      });
+
       await step(`${name}: a window's new address, only while it shows`, async () => {
         /** Another client shows another window of the session. */
         const change = async (index: number) => {

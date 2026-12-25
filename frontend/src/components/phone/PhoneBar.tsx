@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useArmedKeys } from '../../hooks/useArmedKeys';
 import { useLadderState } from '../../hooks/useLadderState';
 import { placeAbove, placeName, placesAbove } from '../../lib/phonePlaces';
-import { noteStep, steps } from '../../lib/steps';
+import { levelNow, noteStep, steps } from '../../lib/steps';
 import { pressKey, takesKeys } from '../../lib/touchKeys';
 import { tabTrail } from '../../lib/trail';
 import { useStore } from '../../state/store';
@@ -42,7 +42,10 @@ export function PhoneBack({ compact }: { compact?: boolean }) {
   const to = placeName(previous?.path ?? up, path, state, previous?.pane);
   // What was over the place may still be leaving.
   const back = () =>
-    steps.after(() => (tabTrail().previous() === null ? navigate(up, { replace: true }) : navigate(-1)));
+    steps.after(() => {
+      if (levelNow()) navigate(-1);
+      steps.after(() => (tabTrail().previous() === null ? navigate(up, { replace: true }) : navigate(-1)));
+    });
   return compact ? (
     <IconButton
       className="min-h-11 min-w-11"

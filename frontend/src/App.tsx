@@ -70,7 +70,7 @@ import { dismissNotification } from './lib/notifications';
 import { filledBy, useOnePane } from './hooks/useOnePane';
 import { useDesktopVersion } from './hooks/useDesktopVersion';
 import { useVisualViewport } from './hooks/useVisualViewport';
-import { useLevels, usePlaceEntry } from './hooks/useLevel';
+import { passesEntry, useLevels, usePlaceEntry } from './hooks/useLevel';
 import { MobileKeyBar } from './components/MobileKeyBar';
 import { usePhoneTrail } from './components/phone/PhoneBar';
 import { PhoneMore } from './components/phone/PhoneMore';
@@ -430,7 +430,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
 const VERSION_MISMATCH_TOAST = 'version-mismatch';
 
 export function App() {
-  const [history] = useState(tabHistory);
+  const [history] = useState(() => tabHistory(passesEntry));
   const { send, request, retry } = useControlSocket();
   const allSessions = useStore((s) => s.allSessions);
   const config = useStore((s) => s.config);

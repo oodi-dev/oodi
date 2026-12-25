@@ -6,6 +6,13 @@ import { PHONE_QUERY } from '../lib/touch';
 /** Those that show, by name, the last one on top. The entry is the top one's, which it takes by `enter`. */
 const shown = new Map<string, () => void>();
 const top = () => [...shown.keys()].pop();
+/** Those that open again as Back comes to their entry. */
+let reopens: Record<string, () => void> = {};
+/** Others only showed once, so Back passes their entries. */
+export const passesEntry = () => {
+  const at = levelNow();
+  return !!at && !shown.has(at.name) && !reopens[at.name];
+};
 
 /**
  * While `active`, it is a level over the place. `close` may refuse, or go up a level inside it.
@@ -28,7 +35,14 @@ export function useLevel(name: string, close: () => void, active = true) {
       state: { ...entryNow()?.usr, level: { name, place: placeNow() } },
     });
   }, [name]);
-  const enter = useCallback(() => steps.after(() => top() === name && take()), [name, take]);
+  const waits = useRef(false);
+  const enter = useCallback(() => {
+    waits.current = true;
+    steps.after(() => {
+      waits.current = false;
+      if (top() === name) take();
+    });
+  }, [name, take]);
 
   useEffect(() => {
     // Not by a hook, as turning a phone can match a tablet for a moment.
@@ -54,7 +68,8 @@ export function useLevel(name: string, close: () => void, active = true) {
     const last = seen.current;
     if (last.key === key) return;
     seen.current = { key, place };
-    if (!active || !shown.has(name)) return;
+    // It opened after what changed the place.
+    if (!active || !shown.has(name) || waits.current) return;
     const at = levelNow();
     if (at && shown.has(at.name)) return;
     // The place under it got another address, such as a renamed window's.
@@ -78,20 +93,19 @@ export function useLevel(name: string, close: () => void, active = true) {
   );
 }
 
-/** Opens the level of an entry come back to, by `reopen`. Others only showed once, so Back passes them. */
+/** Opens the level of an entry come back to, by `reopen`. Also leaves one that a reload came to. */
 export function useLevels(reopen: Record<string, () => void>) {
   const navigate = useNavigate();
   const { key } = useLocation();
-  const latest = useRef({ navigate, reopen });
-  latest.current = { navigate, reopen };
+  const latest = useRef(navigate);
+  latest.current = navigate;
+  reopens = reopen;
   useEffect(() => {
     const timer = window.setTimeout(() =>
       steps.after(() => {
+        if (passesEntry()) return latest.current(-1);
         const at = levelNow();
-        if (!at || shown.has(at.name)) return;
-        const { navigate, reopen } = latest.current;
-        if (reopen[at.name]) reopen[at.name]();
-        else navigate(-1);
+        if (at && !shown.has(at.name)) reopens[at.name]();
       }),
     );
     return () => window.clearTimeout(timer);

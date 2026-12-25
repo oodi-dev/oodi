@@ -3,7 +3,7 @@ import { Steps } from './src/lib/steps';
 
 type Router = ReturnType<Steps['over']>;
 
-/** A browser's history that goes only once `answer` is called. `/x#1` is a level over `/x`. */
+/** A browser's history that goes only once `answer` is called. `/x#1` is a level over `/x`, `/x#closed` one that is gone. */
 function browser(entries = ['/', '/more']) {
   let index = entries.length - 1;
   let heard: Parameters<Router['listen']>[0] = () => {};
@@ -21,7 +21,11 @@ function browser(entries = ['/', '/more']) {
       go: (delta: number) => void asked.push(delta),
       listen: (listener: typeof heard) => ((heard = listener), () => {}),
     } as unknown as Router,
-    { place: () => places[index].split('#')[0], canGoBack: () => index > 0 },
+    {
+      place: () => places[index].split('#')[0],
+      canGoBack: () => index > 0,
+      passes: () => places[index].endsWith('#closed'),
+    },
   );
   history.listen(() => {});
   return {
@@ -57,6 +61,17 @@ test('one step back at a time, each before what came after it', () => {
   expect(shown()).toEqual(['/', '/more']);
   answer();
   expect(shown()).toEqual(['/', '/epics']);
+});
+
+test('two steps back go two places back, past what is closed', () => {
+  const { history, shown, answer } = browser(['/', '/more', '/tasks', '/tasks#closed', '/epics']);
+  history.go(-1);
+  history.go(-1);
+  answer();
+  answer();
+  expect(shown()).toEqual(['/', '/more', '/tasks']);
+  answer();
+  expect(shown()).toEqual(['/', '/more']);
 });
 
 test('an address is corrected only where it was asked for', () => {
