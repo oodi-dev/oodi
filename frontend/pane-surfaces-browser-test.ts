@@ -846,7 +846,7 @@ try {
     await command(page, { type: 'kill_pane', session_id: await sessionId(), pane_id: chat });
   });
 
-  await step('phones name, retry and close a surface beside Menu and the minimap', async () => {
+  await step("phones retry and close a surface under the window's place", async () => {
     await poll(async () => (await activePane(page)) === pane || (await activePane(page)) === other);
     const context = await browser.newContext({
       hasTouch: true,
@@ -855,19 +855,17 @@ try {
     });
     const phone = await context.newPage();
     phone.on('pageerror', (error) => errors.push(error.message));
-    await phone.goto(url);
-    const dock = phone.locator('[data-phone-dock]');
-    const map = dock.getByRole('navigation', { name: 'Panes' });
-    await map.waitFor();
-    const { status, onRetry, inTerminal } = pageOf(phone);
-    const button = (name: string, pressed: boolean) => dock.getByRole('button', { name, exact: true, pressed });
-    const [session, win] = await phone.evaluate(async () => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      const session = useStore.getState().allSessions[0];
-      return [session.name, session.windows[session.active_window].name] as [string, string];
-    });
-    const menu = dock.getByRole('button', { name: `Menu, session ${session}, window ${win}`, exact: true });
-    const HIDE = { neovim: 'Hide Neovim', vscode: 'Hide VS Code', browser: 'Hide browser' };
+    await phone.goto(`${url}/s/0`);
+    const name = phone.locator('[data-phone-windows]');
+    await name.waitFor();
+    const sheet = phone.getByRole('menu', { name: 'Go to another window' });
+    const bar = (action: string) => phone.locator('[data-screen-bar]').getByRole('button', { name: action, exact: true });
+    const { status, onRetry } = pageOf(phone);
+    // Nothing covers it, and only Type or a tap opens the keyboard.
+    const inTerminal = async (id: string) => {
+      await bar('Type').waitFor();
+      await phone.locator(`[data-pane-id="${id}"] [data-pane-terminal]`).waitFor();
+    };
     for (const viewport of [
       { width: 390, height: 844 },
       { width: 320, height: 568 },
@@ -879,8 +877,7 @@ try {
         return shell?.clientWidth === width && shell.clientHeight === height;
       }, viewport);
       await dismissNotifications(phone);
-      await button('Editor', false).waitFor();
-      const height = (await dock.boundingBox())!.height;
+      await bar('Type').waitFor();
       for (const surface of SURFACES) {
         const at = `${surface.surface} at ${viewport.width}×${viewport.height}`;
         const from = await activePane(phone);
@@ -891,10 +888,8 @@ try {
         const reachable = async () => {
           await onRetry(surface.surface);
           await settled(phone);
-          await button(HIDE[surface.surface], true).waitFor();
-          await pressable(menu, `Menu, ${at}`);
-          await pressable(map, `the minimap, ${at}`);
-          assert.equal((await dock.boundingBox())!.height, height, `the dock, ${at}`);
+          await pressable(name, `the window's name, ${at}`);
+          await pressable(bar('Show terminal'), `the way out, ${at}`);
           for (const action of [retry, close]) {
             await pressable(action, at);
             assert((await action.boundingBox())!.height >= 44, at);
@@ -910,17 +905,18 @@ try {
         await poll(() => started(surface.program) > before, { message: `Retry, ${at}` });
         await reachable();
 
-        // Another pane has none of it, and the way back is the minimap.
-        await map.locator('button:not([aria-current="true"])').first().tap();
+        // Another pane has none of it.
+        await name.tap();
+        await sheet.getByRole('menuitem', { name: /Pane \d/ }).filter({ hasNotText: 'Here' }).first().tap();
         await poll(async () => (await activePane(phone)) !== from, { message: `the other pane, ${at}` });
-        await button('Editor', false).waitFor();
         await inTerminal(await activePane(phone));
-        await pressable(menu, `Menu in the other pane, ${at}`);
+        await sheet.waitFor({ state: 'hidden' });
+        await settled(phone);
+        await pressable(name, `the window's name in the other pane, ${at}`);
         await command(phone, { type: 'select_pane', session_id: await sessionId(), pane_id: from });
         await reachable();
-        if (surface.surface === 'neovim') await button('Hide Neovim', true).tap();
+        if (surface.surface === 'neovim') await bar('Show terminal').tap();
         else await close.tap();
-        await button('Editor', false).waitFor();
         await inTerminal(from);
       }
     }
@@ -932,8 +928,7 @@ try {
     });
     await openSurface(phone, SURFACES[0], await activePane(phone));
     await poll(() => held !== undefined, { message: 'a held start' });
-    await dock.getByRole('button', { name: 'Chat', exact: true }).tap();
-    const sheet = phone.getByRole('dialog', { name: 'Chat' });
+    await name.tap();
     await sheet.waitFor();
     held!.send('Held.');
     await held!.close({ code: 1011 });
@@ -944,13 +939,7 @@ try {
     await sheet.waitFor({ state: 'hidden' });
     await onRetry('neovim');
     await status('neovim').getByRole('button', { name: 'Close', exact: true }).tap();
-    await button('Editor', false).waitFor();
-    // Phones have no Esc key: the dock's reaches the card.
-    await openSurface(phone, SURFACES[1], await activePane(phone));
-    await onRetry('vscode');
-    await dock.getByRole('button', { name: 'Keys', exact: true }).tap();
-    await dock.getByRole('button', { name: 'Esc', exact: true }).tap();
-    await button('Editor', false).waitFor();
+    await bar('Type').waitFor();
     // Zoomed while another pane is active, it still gets them.
     const active = await activePane(phone);
     const zoomed = panes.find((id) => id !== active)!;
@@ -960,21 +949,14 @@ try {
     await openSurface(phone, SURFACES[0], zoomed);
     await onRetry('neovim');
     assert.equal(await activePane(phone), active);
-    // The dock's button and the keys' own.
-    await poll(async () => (await dock.getByRole('button', { name: 'Hide Neovim', exact: true }).count()) === 2, {
-      message: 'the keys name what is shown',
-    });
-    await dock.getByRole('button', { name: 'Esc', exact: true }).tap();
+    await bar('Show terminal').tap();
     await inTerminal(zoomed);
     await command(phone, zoom);
     await inTerminal(active);
     // The native editor too, in one tap.
     await openEditor(await activePane(phone));
-    await dock
-      .getByRole('toolbar', { name: 'Quick actions' })
-      .getByRole('button', { name: 'Hide editor', pressed: true })
-      .tap();
-    await button('Editor', false).waitFor();
+    await bar('Show terminal').tap();
+    await bar('Type').waitFor();
     await context.close();
   });
   assert.deepEqual(errors, []);

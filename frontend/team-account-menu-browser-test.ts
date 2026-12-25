@@ -352,8 +352,7 @@ try {
       storageState: await ada.context().storageState(),
     });
     const phone = await context.newPage();
-    await phone.goto(url);
-    await phone.getByRole('button', { name: /^Menu, session / }).tap();
+    await phone.goto(`${url}/more`);
     await trigger(phone).tap();
     await details(phone).waitFor();
     await settled(phone);
@@ -376,7 +375,7 @@ try {
     await ada.setViewportSize({ width: 1200, height: 800 });
   });
 
-  await step('the phone drawer shows the avatar and name beside its close button', async () => {
+  await step('More on a phone names the account', async () => {
     // Ada's session: a second authenticator with her passkey would be refused as a clone.
     const context = await browser.newContext({
       ...devices['Pixel 7'],
@@ -384,18 +383,11 @@ try {
     });
     const phone = await context.newPage();
     await phone.goto(url);
-    await phone.getByLabel('Terminal').first().waitFor({ state: 'attached' });
-    await settled(phone);
-    await phone.getByRole('button', { name: /^Menu, session / }).tap();
-    const drawer = phone.getByRole('dialog', { name: 'Navigation' });
-    const account = drawer.getByRole('button', { name: 'Account: Ada', exact: true });
+    await phone.getByRole('button', { name: 'More', exact: true }).tap();
+    const account = phone.getByRole('button', { name: 'Account: Ada', exact: true });
     await account.getByText('Ada').waitFor();
     await settled(phone);
-    const row = (await account.boundingBox())!;
-    const close = (await drawer.getByRole('button', { name: 'Close navigation' }).boundingBox())!;
-    assert(row.x < 16, 'the avatar is at the left');
-    assert(row.x + row.width <= close.x, 'the account overlaps the close button');
-    assert(Math.abs(row.y + row.height / 2 - (close.y + close.height / 2)) <= 2, 'they share a row');
+    assert((await account.boundingBox())!.height >= 44, 'the account fits a finger');
     await account.tap();
     await details(phone).getByText('ada@example.com').waitFor();
     await settled(phone);
@@ -403,7 +395,6 @@ try {
     const settings = phone.getByRole('dialog', { name: 'Settings' });
     await settings.waitFor();
     await settings.getByRole('textbox', { name: 'Name', exact: true }).waitFor();
-    await phone.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
     await settled(phone);
     await context.close();
   });
@@ -416,7 +407,15 @@ try {
       useStore.getState().setMobileNavOpen(true);
     });
     const drawer = ada.getByRole('dialog', { name: 'Navigation' });
-    await drawer.getByRole('button', { name: 'Account: Ada', exact: true }).click();
+    const account = drawer.getByRole('button', { name: 'Account: Ada', exact: true });
+    await account.getByText('Ada').waitFor();
+    await settled(ada);
+    const row = (await account.boundingBox())!;
+    const close = (await drawer.getByRole('button', { name: 'Close navigation' }).boundingBox())!;
+    assert(row.x < 16, 'the avatar is at the left');
+    assert(row.x + row.width <= close.x, 'the account overlaps the close button');
+    assert(Math.abs(row.y + row.height / 2 - (close.y + close.height / 2)) <= 2, 'they share a row');
+    await account.click();
     await ada.getByRole('menuitem', { name: 'Members' }).click();
     const settings = ada.getByRole('dialog', { name: 'Settings' });
     await settings.locator('[data-member="Ada"]').waitFor();

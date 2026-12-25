@@ -32,7 +32,7 @@ try {
     const page = await context.newPage();
     if (pauseClock) await page.clock.install();
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.goto(url);
+    await page.goto(`${url}/s/0`);
     await page.getByLabel('Access token').fill(token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
     // After a resize the pointer left by Connect can pin the first card.
@@ -296,7 +296,7 @@ try {
     await notifyAll(8, 'Tall', phone, long);
     await expectStack(phone, 3, 'a phone');
     await phone.setViewportSize({ width: 664, height: 390 });
-    await expectStack(phone, 1, 'a rotated phone');
+    await expectStack(phone, 2, 'a rotated phone');
     await dismissAll(phone).tap();
     await toasts(phone).first().waitFor({ state: 'detached', timeout: 5000 });
     await settled(phone);

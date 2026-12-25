@@ -508,7 +508,7 @@ export async function launchBrowser(type: BrowserType = chromium, options: Launc
   };
   browser.newContext = async (options) => {
     const context = await newContext(options);
-    // DOM snapshots break mobile-browser-test.ts in WebKit (its minimap never shows).
+    // DOM snapshots break mobile-browser-test.ts in WebKit (its panes never show).
     const snapshots = type.name() !== 'webkit';
     await context.tracing.start({ screenshots: true, snapshots, title: traceName });
     open.add(context);

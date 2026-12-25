@@ -62,9 +62,10 @@ while True:
 `,
 );
 
-async function connect(page: Page, name: string) {
+async function connect(page: Page, name: string, phone = false) {
   await signIn(page, url + '/s/' + name);
   await page.locator('[data-pane-terminal]:visible').waitFor();
+  if (phone) await page.getByRole('button', { name: 'Type', exact: true }).tap();
   await waitForAsync(page, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const term = [...useStore.getState().terminals.values()][0] as PaneTerminal;
@@ -154,7 +155,7 @@ try {
         await poll(() => sockets.length === count + 1);
         await following();
       };
-      await connect(phone, name);
+      await connect(phone, name, true);
       await following();
       await step(engine.name() + ' keeps the grid under Recent windows', async () => {
         await desktop.keyboard.press('Control+a');
@@ -277,6 +278,13 @@ try {
           await showAgentTask(task, 1, pane!);
           await task.getByRole('button', { name: 'Fit to phone' }).waitFor();
           const detail = task.locator('[data-task-detail]');
+          // The replay's last render goes to the bottom.
+          const term = detail.locator('[data-pane-terminal]');
+          await poll(async () => {
+            await term.evaluate((el) => (el.scrollTop = 0));
+            await settled(task);
+            return term.evaluate((el) => el.scrollTop === 0);
+          });
           const before = await detail.evaluate((el) => {
             const term = el.querySelector<HTMLElement>('[data-pane-terminal]')!;
             (document.activeElement as HTMLElement)?.blur();
@@ -287,7 +295,12 @@ try {
             return el.scrollTop;
           });
           await swipe(task, false);
-          await poll(async () => (await detail.evaluate((el) => el.scrollTop)) < before - 50);
+          const tops = () =>
+            detail.evaluate((el) => [el.scrollTop, el.querySelector('[data-pane-terminal]')!.scrollTop]);
+          let now: number[] = [];
+          await poll(async () => (now = await tops())[0] < before - 50, {
+            message: () => `the page stays at ${now[0]} of ${before}, the terminal at ${now[1]}`,
+          });
           await task.close();
           assert.deepEqual(await history(desktop), beforeHistory);
         });

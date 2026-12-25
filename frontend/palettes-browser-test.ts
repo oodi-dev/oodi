@@ -77,10 +77,10 @@ try {
           assert(heights.every((height) => height >= 44), `${name}: ${heights}`);
         };
         // A cold Vite takes a while.
-        await page.goto(url, { timeout: 30_000 });
+        await page.goto(`${url}/s/0`, { timeout: 30_000 });
         // Leaving during its request is an error in WebKit.
         await page.getByLabel('Access token').waitFor();
-        await signIn(page, url);
+        await signIn(page, `${url}/s/0`);
         await waitForAsync(page, async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);
           const state = useStore.getState();

@@ -128,7 +128,7 @@ export async function openFollowingChat(page: Page, url: string, token: string, 
       else ws.send(data);
     });
   });
-  await page.goto(url);
+  await page.goto(`${url}/s/0`);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const shell = await waitForAsync(page, async () => {

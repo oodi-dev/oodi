@@ -367,7 +367,7 @@ export async function checkPendingDelete(browser: Browser, context: BrowserConte
     await button(phone, c).tap({ force: true });
     await settled(phone);
     assert.equal(await phone.getByRole('alertdialog').count(), 0);
-    await phone.getByRole('button', { name: 'All epics', exact: true }).tap();
+    await go(phone, '/epics');
     await row(phone, c).getByText('Deleting…').waitFor();
     await fits(`[data-epic-row="${c}"] [data-epic-row-deleting]`, width);
     if (width === 320) {

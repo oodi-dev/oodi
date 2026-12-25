@@ -433,7 +433,7 @@ try {
     const phone = await browser.newPage({
       ...devices['iPhone 13'],
       colorScheme: 'light',
-      viewport: { width: 390, height: 664 },
+      viewport: { width: 820, height: 1180 },
       storageState: await ada.context().storageState(),
     });
     await phone.addInitScript(() => {
@@ -443,18 +443,21 @@ try {
         },
       });
     });
+    // A tablet's rail has the switch. Turned into a phone, the form has to fit.
     await phone.goto(url);
-    await phone.getByRole('button', { name: /^Menu, session / }).tap();
+    const rail = phone.getByRole('navigation', { name: 'Navigation' });
+    await rail.getByRole('button', { name: /Appearance: Light.*This browser/ }).waitFor();
     assert(
       await phone.evaluate(async () => {
         const { STARTUP_THEME, FALLBACK_LIGHT_THEME } = await import('/src/state/startupTheme.ts' as string);
         return STARTUP_THEME.background === FALLBACK_LIGHT_THEME.background;
       }),
     );
-    const drawer = phone.getByRole('dialog', { name: 'Navigation' });
-    await drawer.getByRole('button', { name: /Appearance: Light.*This browser/ }).tap();
-    await drawer.getByRole('button', { name: /Appearance: Auto/ }).waitFor();
-    await drawer.getByRole('button', { name: 'Settings', exact: true }).tap();
+    await rail.getByRole('button', { name: /Appearance: Light.*This browser/ }).tap();
+    await rail.getByRole('button', { name: /Appearance: Auto/ }).waitFor();
+    await rail.getByRole('button', { name: 'Settings', exact: true }).tap();
+    await phone.getByRole('dialog', { name: 'Settings', exact: true }).waitFor();
+    await phone.setViewportSize({ width: 390, height: 664 });
     const form = phone.getByRole('dialog', { name: 'Settings', exact: true });
     // It covers the form's title and Close until dismissed.
     const unavailable = form.locator('[data-toast-id]').filter({ hasText: 'Browser storage unavailable' });

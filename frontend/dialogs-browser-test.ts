@@ -90,7 +90,7 @@ for (const { name: device, phone, options } of testDevices) {
 
       await step(on('sign-in'), async () => {
         // A cold Vite takes a while.
-        await page.goto(url, { timeout: 30_000 });
+        await page.goto(`${url}/s/0`, { timeout: 30_000 });
         const field = page.getByLabel('Access token');
         await field.fill('wrong');
         await press(page.getByRole('button', { name: 'Connect', exact: true }));
@@ -99,7 +99,7 @@ for (const { name: device, phone, options } of testDevices) {
         if (shots) await page.screenshot({ path: `${shots}-${device}-${scheme}-sign-in.png` });
         await checkContrast(page.locator('#access-token'), on('sign-in'));
       });
-      await signIn(page, url);
+      await signIn(page, `${url}/s/0`);
       await waitForAsync(page, async () => {
         const { useStore } = await import('/src/state/store.tsx' as string);
         return useStore.getState().terminals.size > 0 && !!useStore.getState().config;
@@ -348,7 +348,8 @@ for (const { name: device, phone, options } of testDevices) {
         await setError(null);
         await closed();
       });
-      await step(on('Multipass and Tailnet'), async () => {
+      // Phones have no buttons for these.
+      if (!phone) await step(on('Multipass and Tailnet'), async () => {
         await page.evaluate(async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);
           useStore.setState({

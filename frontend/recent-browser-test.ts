@@ -578,7 +578,7 @@ try {
     assert.equal(new URL(page.url()).pathname, `/tasks/${task}`);
   });
 
-  await step('Recent opens by tap and stays inline in the drawer through rotation', async () => {
+  await step('Recent opens by tap and stays inline in the drawer of a narrow window', async () => {
     const touch = await launchBrowser(webkit);
     try {
       const tablet = await touch.newPage({
@@ -590,17 +590,20 @@ try {
       await checkList(tablet);
       await tablet.locator(`[data-recent-item="task:${task}"]`).tap();
       await tablet.getByRole('menu', { name: 'Recent' }).waitFor({ state: 'hidden' });
-      await tablet.setViewportSize({ width: 390, height: 844 });
-      await tablet.locator('[data-pages-view]').getByRole('button', { name: 'Menu', exact: true }).tap();
-      const drawer = tablet.locator('dialog.btm-side-nav');
+      const narrow = await touch.newPage({
+        viewport: { width: 390, height: 844 }, storageState: await page.context().storageState(),
+      });
+      await narrow.goto(page.url());
+      await narrow.locator('[data-pages-view]').getByRole('button', { name: 'Menu', exact: true }).click();
+      const drawer = narrow.locator('dialog.btm-side-nav');
       await drawer.waitFor();
-      await checkList(tablet);
-      await tablet.setViewportSize({ width: 844, height: 390 });
-      await settled(tablet);
-      await checkList(tablet);
-      await drawer.locator(`[data-recent-item="workspace:${ws}"]`).tap();
+      await checkList(narrow);
+      await narrow.setViewportSize({ width: 700, height: 390 });
+      await settled(narrow);
+      await checkList(narrow);
+      await drawer.locator(`[data-recent-item="workspace:${ws}"]`).click();
       await drawer.waitFor({ state: 'hidden' });
-      await tablet.waitForURL(/\/s\/proj\/w\//);
+      await narrow.waitForURL(/\/s\/proj\/w\//);
     } finally {
       await touch.close();
     }

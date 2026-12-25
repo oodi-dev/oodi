@@ -636,28 +636,28 @@ try {
   assert.equal(await page.getByRole('dialog').count(), 0, 'agent keys cannot cancel a task');
   await pressKey(page, 'ArrowUp');
   assert(await focusMatches(page, '[data-task-row="1"] button'));
-  await step('touch back returns to the filtered Needs you list or Timeline', async () => {
-    const touch = await browser.newPage({
-      storageState: await context.storageState(), hasTouch: true, colorScheme: 'light', viewport: { width: 390, height: 844 },
+  await step('Back in a narrow window returns to the filtered Needs you list or Timeline', async () => {
+    const narrow = await browser.newPage({
+      storageState: await context.storageState(), colorScheme: 'light', viewport: { width: 390, height: 844 },
     });
-    await touch.goto(`${url}/needs-you`);
-    const search = touch.getByRole('searchbox', { name: 'Filter tasks and agents' });
+    await narrow.goto(`${url}/needs-you`);
+    const search = narrow.getByRole('searchbox', { name: 'Filter tasks and agents' });
     await search.fill('T1');
-    const back = touch.locator('[data-page-action="tasks-back"]');
+    const back = narrow.locator('[data-page-action="tasks-back"]');
     for (const [selector, label] of [['[data-task-row="1"]', 'Needs you'], ['[data-timeline-row-button]', 'Timeline']]) {
-      if (label === 'Timeline') await touch.getByRole('radio', { name: label }).tap();
-      const row = touch.locator(selector);
-      await row.tap();
+      if (label === 'Timeline') await narrow.getByRole('radio', { name: label }).click();
+      const row = narrow.locator(selector);
+      await row.click();
       await back.getByText(label, { exact: true }).waitFor();
-      await settled(touch);
+      await settled(narrow);
       assert.equal(await search.count(), 0);
-      await expectPageHints(touch, [], ['/: filter', 'esc: clear filter']);
-      await back.getByText(label, { exact: true }).tap();
+      await expectPageHints(narrow, [], ['/: filter', 'esc: clear filter']);
+      await back.getByText(label, { exact: true }).click();
       await row.waitFor();
       assert.equal(await search.inputValue(), 'T1');
-      assert.equal(await touch.locator('[data-blocked-agent]').count(), 0);
+      assert.equal(await narrow.locator('[data-blocked-agent]').count(), 0);
     }
-    await touch.close();
+    await narrow.close();
   });
   // In the narrow list Tab still has another section before leaving the page.
   await page.setViewportSize({ width: 500, height: 800 });
