@@ -62,6 +62,11 @@ export function startGroup(
     detached: true,
     stdio: ['pipe', stdout, stderr, dir ? 'pipe' : 'ignore'],
   });
+  if (child.pid === undefined) {
+    // Bun reports a missing cwd asynchronously and never emits exit.
+    child.once('error', () => {});
+    throw new Error(`Could not start ${command} in ${cwd}`);
+  }
   child.once('exit', () => child.stdin!.destroy());
   return child;
 }

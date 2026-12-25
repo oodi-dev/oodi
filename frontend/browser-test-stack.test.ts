@@ -2,10 +2,16 @@ import { expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { processGone } from './browser-stack-process';
+import { processGone, startGroup } from './browser-stack-process';
 import { poll } from './browser-test-utils';
 
 const unixTest = test.skipIf(process.platform === 'win32');
+
+unixTest('a missing working directory fails before waiting for a group to exit', () => {
+  const cwd = mkdtempSync(path.join(tmpdir(), 'oodi-gone-'));
+  rmSync(cwd, { recursive: true });
+  expect(() => startGroup('true', [], { cwd, env: process.env, stdout: 'ignore', stderr: 'ignore' })).toThrow();
+});
 
 // Run the real harness with lightweight listeners in place of Cargo's binary and Vite.
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGKILL'] as const) {
