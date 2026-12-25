@@ -367,7 +367,8 @@ still leaves the window. A chat and its terminal are two addresses of one window
 (`?terminal`). An address doesn't name the pane, so the trail keeps it per entry
 (`usePhonePane`), and Back selects it again. `SessionView` leaves the address alone
 until the server has switched to its window. While reconnecting, as after unlocking a
-phone, both wait and ask once connected.
+phone, both wait and ask once connected. They also wait when the last known state
+already shows the right window or pane, as another client can have switched since.
 
 What covers a place is a step as well. `useLevel(name, close)` gives Settings, Find,
 dialogs, the file browser and the New dialog a history entry with the place's address,

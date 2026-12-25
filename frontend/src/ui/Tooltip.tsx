@@ -68,6 +68,10 @@ export function Tooltip({
       onOpenChange={(open, details) => {
         // After a tap, browsers still move an emulated mouse, also off the element.
         if (!open && touched.current && details.reason === 'trigger-hover') return details.cancel();
+        // One that the keyboard opened stays while its element has the focus. The mouse can leave without
+        // moving, as the page under it does.
+        if (!open && details.reason === 'trigger-hover' && movesFocus() && popup.trigger.current?.matches(':focus'))
+          return details.cancel();
         // A pending hover can finish during the close, or restart on a small movement.
         if (onPress && open && details.reason === 'trigger-hover' && ignoreHover.current) return details.cancel();
         // Not when a closing menu or dialog gives focus back: Escape would then close this first.

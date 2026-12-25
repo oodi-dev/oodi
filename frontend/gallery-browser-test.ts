@@ -400,9 +400,25 @@ try {
     await icon('Close search').hover();
     await tooltip.waitFor({ state: 'detached' });
     await show('Tooltip');
-    // Also why a button is disabled, and by keyboard.
     const save = main.getByRole('button', { name: 'Save', exact: true });
-    await main.getByRole('button', { name: 'Run', exact: true }).focus();
+    // One from the keyboard stays when a mouse that rested on its button leaves.
+    const run = main.getByRole('button', { name: 'Run', exact: true });
+    const background = tooltip.filter({ hasText: 'Runs in the background' });
+    await run.hover();
+    await background.waitFor();
+    await save.focus();
+    await page.keyboard.press('Shift+Tab');
+    await focused(run);
+    await background.waitFor();
+    for (let i = 0; i < 3; i++) {
+      await page.mouse.move(0, i);
+      await run.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    }
+    assert.equal(await background.and(body.locator('[data-open]')).count(), 1);
+    await page.keyboard.press('Shift+Tab');
+    await background.waitFor({ state: 'detached' });
+    // Also why a button is disabled, and by keyboard.
+    await run.focus();
     await page.keyboard.press('Tab');
     assert(await hasFocus(save));
     await tooltip.filter({ hasText: 'Nothing changed yet' }).waitFor();

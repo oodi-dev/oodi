@@ -50,7 +50,10 @@ export function SessionView({ send }: Props) {
   const show = useCallback(
     (name: string) => {
       const index = session?.windows.findIndex((win) => win.name === name) ?? -1;
-      if (!session || index < 0 || index === session.active_window) return;
+      if (!session || index < 0) return;
+      wanted.current = null;
+      // Another client can have switched since the connection was lost, so the address still counts then.
+      if (connected && index === session.active_window) return;
       wanted.current = { id: session.windows[index].id, from: session.windows[session.active_window]?.id };
       if (connected) send({ type: 'switch_window', session_id: session.id, index });
     },
@@ -91,8 +94,9 @@ export function SessionView({ send }: Props) {
   useEffect(() => {
     if (!session || !active) return;
     const wait = wanted.current;
-    if (wait?.from === active.id && session.windows.some((win) => win.id === wait.id)) return;
-    wanted.current = null;
+    const waits = !!wait && wait.id !== active.id;
+    if (waits && wait.from === active.id && session.windows.some((win) => win.id === wait.id)) return;
+    if (waits || connected) wanted.current = null;
     const target = sessionPath(session);
     // A renamed window keeps what else its address says.
     const search = !windowName || lastWindow.current === active.id ? window.location.search : '';

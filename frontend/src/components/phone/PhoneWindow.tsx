@@ -218,7 +218,8 @@ export function usePhonePane(session: SessionSnapshot | null | undefined, send: 
     const pane = wanted.current;
     const other = pane && pane !== paneId && window.panes.some((item) => item.id === pane);
     if (other && !connected) return;
-    wanted.current = undefined;
+    // Another client can have selected one since the connection was lost.
+    if (connected) wanted.current = undefined;
     if (other) {
       send({ type: 'select_pane', session_id: session.id, pane_id: pane });
       return;

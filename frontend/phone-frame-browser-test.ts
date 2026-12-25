@@ -307,6 +307,32 @@ try {
       }, pane);
       await poll(() => !page.url().includes(taskWindow));
     };
+    /** What the page knows to be the active pane in the task's session. */
+    const activePane = (page: Page) =>
+      page.evaluate(async (pane) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const { windows, active_window } = useStore
+          .getState()
+          .allSessions.find((item: Session) => item.windows.some((window) => window.panes.some((p) => p.id === pane)));
+        const { panes, active_pane } = windows[active_window];
+        return panes[active_pane].id as string;
+      }, pane);
+    /** Selects the shell beside the chat, as another client. */
+    const selectShell = async (page: Page) => {
+      await page.evaluate(async (pane) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const { allSessions, controlSendFn } = useStore.getState();
+        for (const session of allSessions as Session[])
+          for (const { panes } of session.windows)
+            if (panes.some((item) => item.id === pane))
+              controlSendFn({
+                type: 'select_pane',
+                session_id: session.id,
+                pane_id: panes.find((item) => item.id !== pane)!.id,
+              });
+      }, pane);
+      await poll(async () => (await activePane(page)) !== pane);
+    };
     const switcher = (page: Page) => place(page).getByRole('button', { name: /Go to another window$/ });
     const choosePane = async (page: Page, number: number) => {
       await switcher(page).tap();
@@ -398,23 +424,48 @@ try {
       await chatShown(page);
       await page.goBack();
       await at(page, `/tasks/${running}`);
-      await leaveTaskWindow(other);
-      await connect(false);
+      // The page may have heard that another client left the window, or lost its connection before.
+      for (const heard of [true, false]) {
+        if (heard) {
+          await leaveTaskWindow(other);
+          await poll(async () => (await activePane(page)) !== pane);
+        }
+        await connect(false);
+        if (!heard) {
+          await leaveTaskWindow(other);
+          assert.equal(await activePane(page), pane);
+        }
+        await page.goForward();
+        await poll(() => new URL(page.url()).pathname === taskWindow);
+        await connect(true);
+        await poll(async () => (await title(page).innerText()) === TASK, { message: `the task's window, heard: ${heard}` });
+        await chatShown(page);
+        await at(page, taskWindow);
+        await page.goBack();
+        await at(page, `/tasks/${running}`);
+      }
       await page.goForward();
-      await poll(() => new URL(page.url()).pathname === taskWindow);
-      await connect(true);
-      await poll(async () => (await title(page).innerText()) === TASK);
-      await chatShown(page);
+      await at(page, taskWindow);
 
-      await place(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
-      await at(page, `${taskWindow}?terminal`);
-      await choosePane(page, 0);
-      await connect(false);
-      await page.goBack();
-      await poll(() => page.url() === url + taskWindow);
-      await connect(true);
-      await poll(async () => (await switcher(page).innerText()).includes('pane 1'));
-      await chatShown(page);
+      // The same for a pane.
+      for (const heard of [true, false]) {
+        await place(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
+        await at(page, `${taskWindow}?terminal`);
+        if (heard) await choosePane(page, 0);
+        await connect(false);
+        if (!heard) {
+          await selectShell(other);
+          assert.equal(await activePane(page), pane);
+        }
+        await page.goBack();
+        await poll(() => page.url() === url + taskWindow);
+        await connect(true);
+        await poll(async () => (await switcher(page).innerText()).includes('pane 1'), {
+          message: `the chat's pane, heard: ${heard}`,
+        });
+        await chatShown(page);
+        await settled(page);
+      }
       await page.close();
       await other.close();
     });
@@ -847,6 +898,47 @@ try {
         await page.goBack();
         await find.waitFor({ state: 'hidden' });
       });
+      await page.close();
+    });
+
+    await step(`${name}: Back closes a dialog once, though the page renders late`, async () => {
+      const page = await context.newPage();
+      // React renders by messages, and a busy phone runs timers before them.
+      await page.addInitScript(() => {
+        const post = MessagePort.prototype.postMessage;
+        MessagePort.prototype.postMessage = function (...message: unknown[]) {
+          setTimeout(() => Reflect.apply(post, this, message), 40);
+        };
+      });
+      page.setDefaultTimeout(10_000);
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.goto(`${url}/tasks/${running}`);
+      await bar(page).getByRole('button', { name: 'Message agent' }).tap();
+      await at(page, taskWindow);
+      const index = await page.evaluate(() => history.state.idx as number);
+      const dialog = page.getByRole('dialog', { name: 'Chat settings' });
+      /** Messages come in order, so what React had to render before these is done. */
+      const rendered = () =>
+        page.evaluate(async () => {
+          for (let i = 0; i < 2; i++)
+            await new Promise((resolve) => {
+              const { port1, port2 } = new MessageChannel();
+              port1.onmessage = resolve;
+              port2.postMessage(null);
+            });
+        });
+      for (let i = 0; i < 2; i++) {
+        await place(page).getByRole('button', { name: 'Chat settings', exact: true }).tap();
+        await dialog.waitFor();
+        await settled(page);
+        await rendered();
+        await page.goBack();
+        await dialog.waitFor({ state: 'hidden' });
+        await poll(() => page.evaluate(() => !history.state.usr?.level));
+        await at(page, taskWindow);
+        assert.equal(await page.evaluate(() => history.state.idx), index);
+        await chatShown(page);
+      }
       await page.close();
     });
 

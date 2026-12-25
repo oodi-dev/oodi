@@ -548,6 +548,9 @@ try {
     });
     await narrow.goto(url + '/usage');
     await narrow.locator('[data-pages-view]').waitFor();
+    const hoverDelay: number = await narrow.evaluate(
+      async () => (await import('/src/ui/Tooltip.tsx' as string)).TOOLTIP_DELAY,
+    );
     await narrow.evaluate(async (id) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       const session = useStore.getState().allSessions.find((s: { id: string }) => s.id === id);
@@ -567,7 +570,7 @@ try {
       const quiet = async () => {
         await cpu.waitFor();
         await settled(mouse);
-        await mouse.waitForTimeout(400); // absence: past the tooltip's 200ms hover delay
+        await mouse.waitForTimeout(hoverDelay + 100); // absence: past the hover delay
         assert.deepEqual(await mouse.getByRole('tooltip').allTextContents(), []);
       };
       await sessionButton.waitFor();
@@ -628,6 +631,8 @@ try {
     await drawer.waitFor();
     await settled(narrow);
     assert(await drawer.evaluate((el) => el.contains(document.activeElement)));
+    // Its meters come with the first reading, and move the buttons.
+    await drawer.getByRole('img', { name: /^CPU:/ }).waitFor();
     const appearance = drawer.getByRole('button', { name: /^Appearance:/ });
     const tooltip = narrow.getByRole('tooltip').filter({ hasText: 'Appearance' });
     assert.equal(await tooltip.count(), 0);
@@ -639,7 +644,8 @@ try {
     await menu.press('Enter');
     await appearance.waitFor();
     await settled(narrow);
-    await narrow.waitForTimeout(400); // absence: past the tooltip's 200ms hover delay
+    assert(await appearance.evaluate((el) => el.matches(':hover')), 'the drawer opened over the pointer');
+    await narrow.waitForTimeout(hoverDelay + 100); // absence: past the hover delay
     assert.equal(await tooltip.count(), 0);
     await drawer.locator('[data-recent-item]').last().focus();
     await narrow.keyboard.press('Tab');

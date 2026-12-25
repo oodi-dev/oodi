@@ -10,6 +10,7 @@ import {
   schemes,
   settled,
   step,
+  tabKey,
   testDevices,
 } from './browser-test-utils';
 import { openFollowingChat, scrollDetails } from './chat-browser-utils';
@@ -398,12 +399,9 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
       await input.evaluate((el) => (el as HTMLElement).blur());
       assert.deepEqual(await focus(), dock);
       assert.deepEqual(await place(), before);
-      await page.keyboard.press('Tab');
-      // WebKit skips buttons with the default keyboard settings.
-      if (type === chromium) {
-        assert(await hasFocus(page.getByRole('button', { name: /^Back to / })), 'Tab reaches Back first');
-        await page.keyboard.press('Tab');
-      }
+      await page.keyboard.press(tabKey(page));
+      assert(await hasFocus(page.getByRole('button', { name: /^Back to / })), 'Tab reaches Back first');
+      await page.keyboard.press(tabKey(page));
       assert(await hasFocus(input), 'Tab goes on to Message');
       assert.equal(await chat.getByRole('group').and(chat.locator('[tabindex="-1"]')).count(), 0);
       // Focus that goes somewhere stays there.

@@ -177,20 +177,37 @@ try {
     });
     await step(`an epic and its planner stay put on ${size}`, async () => {
       epic ||= (await post('/api/epics', { title: 'Ship it', repo, planner: true })).id;
-      await go(page, `/epics/${epic}`);
-      const dock = page.locator(`[data-epic-page="${epic}"] [data-task-agent] [data-chat-dock]`);
-      await dock.waitFor({ timeout: 30_000 });
-      await page.locator(`[data-epic-page="${epic}"] [data-chat-header]`).getByText('Ready', { exact: true }).waitFor();
-      await check(page, `an epic on ${size}`);
-      if (phone) {
-        const scrolled = await page.locator(`[data-epic-page="${epic}"]`).evaluate((el) => {
-          let node: Element | null = el;
-          while (node && (node.scrollTop = 150) && !node.scrollTop) node = node.parentElement;
-          return node?.scrollTop ?? 0;
-        });
-        assert(scrolled > 0, 'the epic scrolls');
-        await check(page, 'a scrolled epic on phone');
+      if (!phone) {
+        await go(page, `/epics/${epic}`);
+        const dock = page.locator(`[data-epic-page="${epic}"] [data-task-agent] [data-chat-dock]`);
+        await dock.waitFor({ timeout: 30_000 });
+        const header = page.locator(`[data-epic-page="${epic}"] [data-chat-header]`);
+        await header.getByText('Ready', { exact: true }).waitFor();
+        await check(page, `an epic on ${size}`);
+        return;
       }
+      const implementer = { cli: 'claude', model: null, effort: null };
+      for (let i = 1; i <= 5; i++)
+        await post('/api/tasks', { title: `Draft ${i}`, body: '', repo, epic, implementer, draft: true });
+      await go(page, `/epics/${epic}`);
+      const planner = page.locator('[data-phone-planner]');
+      await planner.getByText('Idle', { exact: true }).waitFor({ timeout: 30_000 });
+      await page.getByText('Draft 5', { exact: false }).first().waitFor();
+      await check(page, `an epic on ${size}`);
+      const scrolled = await page.locator('[data-phone-page] [data-keep-scroll]').evaluate((el) => {
+        el.scrollTop = 150;
+        return el.scrollTop;
+      });
+      assert(scrolled > 0, 'the epic scrolls');
+      await check(page, 'a scrolled epic on phone');
+      // The planner's chat is a page of its own.
+      await page.getByRole('button', { name: 'Message planner', exact: true }).tap();
+      const chat = page.locator('[data-chat-pane]:visible');
+      await chat.locator('[data-chat-dock]').waitFor();
+      // Its own header is hidden there.
+      const header = chat.locator('[data-chat-header]');
+      await header.getByText('Ready', { exact: true }).waitFor({ state: 'attached' });
+      await check(page, 'its planner on phone');
     });
     await step(`a chat stays put on ${size}`, async () => {
       const pane_id = await page.evaluate(async () => {
@@ -204,7 +221,8 @@ try {
       }, chat);
       const surface = page.locator(`[data-chat-pane="${chat}"]:not([inert])`);
       await surface.getByText('You said: hello').waitFor();
-      await surface.locator('[data-chat-header]').getByText('Ready', { exact: true }).waitFor();
+      const header = surface.locator('[data-chat-header]');
+      await header.getByText('Ready', { exact: true }).waitFor({ state: phone ? 'attached' : 'visible' });
       await check(page, `a chat on ${size}`, { expire: true });
     });
     await step(`dialogs stay put and open on ${size}`, async () => {
