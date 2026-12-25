@@ -291,6 +291,44 @@ try {
         await news.evaluate((el) => el.scrollIntoView({ block: 'center' }));
         await poll(async () => (await read()).length === 2);
       });
+      await step(`${name}: read a long title on a small phone on its side`, async () => {
+        await page.setViewportSize({ width: 568, height: 320 });
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const { tasks } = useStore.getState();
+          const merged = tasks.find((task: TaskView) => task.id === 43);
+          useStore.setState({
+            tasks: [
+              {
+                ...merged,
+                id: 49,
+                phase: 'merged',
+                finished_at: null,
+                title: 'WWWWWW '.repeat(28).trim(),
+                attention: { reason: 'error', since: Math.floor(Date.now() / 1000) },
+              },
+            ],
+          });
+        });
+        const row = list(page, /Finished since/).getByRole('button', { name: /T49 · Merged/ });
+        await row.waitFor();
+        await list(page, 'Needs you')
+          .getByRole('button', { name: /T49 · Error/ })
+          .waitFor();
+        await row.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await settled(page);
+        const height = await row.evaluate((el) => el.clientHeight);
+        const available = await root(page)
+          .locator('[data-keep-scroll]')
+          .evaluate((el) => el.clientHeight);
+        assert(height > 2 * available, 'half the row would never fit');
+        await page.clock.fastForward(6000);
+        assert.deepEqual(
+          await page.evaluate(() => JSON.parse(localStorage.getItem('oodi-phone-look')!).finished),
+          [49],
+        );
+        await page.setViewportSize(sizes[0]);
+      });
       await step(`${name}: only a read overview advances the next visit, Back keeps this one`, async () => {
         await page.evaluate(() =>
           localStorage.setItem('oodi-phone-look', JSON.stringify({ at: Date.now() / 1000 - 3600, finished: [] })),

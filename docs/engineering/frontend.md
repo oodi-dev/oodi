@@ -299,6 +299,7 @@ A phone starts with merges and accepted reports from the past 24 hours.
 delivered task IDs in local storage (`oodi-phone-look`) after five seconds
 on a connected, visible overview with no covering level and once at least
 half of each new delivery row has stayed in view for one continuous second.
+For a row taller than the scroll area, half the scroll area suffices.
 This includes manual deliveries. IDs keep a delayed update in the same
 second from being lost and a merged task from appearing twice through
 cleanup. `usePhoneVisit` tracks visibility across all phone places. Reloading,
