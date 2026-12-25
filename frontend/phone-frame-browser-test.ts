@@ -177,6 +177,21 @@ try {
       pane,
     );
     const taskWindow = await windowOf(pane);
+    const names = await page.evaluate(async (pane) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      for (const session of useStore.getState().allSessions)
+        for (const window of session.windows)
+          if (window.panes.some((item: { id: string }) => item.id === pane))
+            return {
+              session: { id: session.id as string, name: session.name as string },
+              window: { id: window.id as string, name: window.name as string },
+            };
+      throw new Error(`no window has ${pane}`);
+    }, pane);
+    const rename = async (session: string, window: string) => {
+      await post(`/sessions/${names.session.id}/rename`, { name: session });
+      await post(`/windows/${names.window.id}/rename`, { name: window });
+    };
     const plainWindow = await windowOf(homelab.pane_id);
 
     await step(`${name}: every place says where it is, uncut, at each size and in both schemes`, async () => {
@@ -307,6 +322,33 @@ try {
       }, pane);
       await poll(() => !page.url().includes(taskWindow));
     };
+    /** What the page knows to be the active pane in the task's session. */
+    const activePane = (page: Page) =>
+      page.evaluate(async (pane) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const { windows, active_window } = useStore
+          .getState()
+          .allSessions.find((item: Session) => item.windows.some((window) => window.panes.some((p) => p.id === pane)));
+        const { panes, active_pane } = windows[active_window];
+        return panes[active_pane].id as string;
+      }, pane);
+    const heardOfLeaving = (page: Page) => poll(async () => (await activePane(page)) !== pane);
+    /** Selects the shell beside the chat, as another client. */
+    const selectShell = async (page: Page) => {
+      await page.evaluate(async (pane) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const { allSessions, controlSendFn } = useStore.getState();
+        for (const session of allSessions as Session[])
+          for (const { panes } of session.windows)
+            if (panes.some((item) => item.id === pane))
+              controlSendFn({
+                type: 'select_pane',
+                session_id: session.id,
+                pane_id: panes.find((item) => item.id !== pane)!.id,
+              });
+      }, pane);
+      await heardOfLeaving(page);
+    };
     const switcher = (page: Page) => place(page).getByRole('button', { name: /Go to another window$/ });
     const choosePane = async (page: Page, number: number) => {
       await switcher(page).tap();
@@ -338,6 +380,7 @@ try {
         if (place === taskWindow) await chatShown(page);
       }
       await leaveTaskWindow(other);
+      await heardOfLeaving(page);
       await page.evaluate(() => history.go(4));
       await check();
       await leaveTaskWindow(other);
@@ -370,6 +413,35 @@ try {
       await page.close();
     });
 
+    await step(`${name}: Back and Forward find a session renamed since`, async () => {
+      const page = await open(context, `/tasks/${running}`);
+      const renamed = taskWindow.replace(/^\/s\/[^/]+/, '/s/moved');
+      await bar(page).getByRole('button', { name: 'Message agent' }).tap();
+      await at(page, taskWindow);
+      await place(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
+      await at(page, `${taskWindow}?terminal`);
+      await rename('moved', names.window.name);
+      await at(page, `${renamed}?terminal`);
+      await page.goBack();
+      await at(page, renamed);
+      await chatShown(page);
+      await page.goBack();
+      await at(page, `/tasks/${running}`);
+      await rename(names.session.name, names.window.name);
+      await waitForAsync(
+        page,
+        async (name) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          return (useStore.getState().allSessions as Session[]).some((session) => session.name === name);
+        },
+        names.session.name,
+      );
+      await page.goForward();
+      await at(page, taskWindow);
+      await chatShown(page);
+      await page.close();
+    });
+
     await step(`${name}: Back while reconnecting shows its window and pane once connected`, async () => {
       const other = await open(context, '/');
       const page = await context.newPage();
@@ -398,23 +470,70 @@ try {
       await chatShown(page);
       await page.goBack();
       await at(page, `/tasks/${running}`);
-      await leaveTaskWindow(other);
-      await connect(false);
+      // The page may have heard that another client left the window, or lost its connection before. That client may
+      // also have renamed what the address names.
+      for (const [heard, renamed] of [
+        [true, false],
+        [false, false],
+        [false, true],
+      ]) {
+        if (heard) {
+          await leaveTaskWindow(other);
+          await heardOfLeaving(page);
+        }
+        await connect(false);
+        if (!heard) {
+          await leaveTaskWindow(other);
+          if (renamed) await rename('moved', 'renamed');
+          assert.equal(await activePane(page), pane);
+        }
+        await page.goForward();
+        await poll(() => new URL(page.url()).pathname === taskWindow);
+        await connect(true);
+        await poll(async () => (await title(page).innerText()) === TASK, {
+          message: `the task's window, heard: ${heard}, renamed: ${renamed}`,
+        });
+        await chatShown(page);
+        await at(page, renamed ? '/s/moved/w/renamed' : taskWindow);
+        if (renamed) {
+          await rename(names.session.name, names.window.name);
+          await at(page, taskWindow);
+        }
+        await page.goBack();
+        await at(page, `/tasks/${running}`);
+      }
       await page.goForward();
-      await poll(() => new URL(page.url()).pathname === taskWindow);
-      await connect(true);
-      await poll(async () => (await title(page).innerText()) === TASK);
-      await chatShown(page);
+      await at(page, taskWindow);
 
-      await place(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
-      await at(page, `${taskWindow}?terminal`);
-      await choosePane(page, 0);
-      await connect(false);
-      await page.goBack();
-      await poll(() => page.url() === url + taskWindow);
-      await connect(true);
-      await poll(async () => (await switcher(page).innerText()).includes('pane 1'));
-      await chatShown(page);
+      // The same for a pane.
+      for (const [heard, renamed] of [
+        [true, false],
+        [false, false],
+        [false, true],
+      ]) {
+        await place(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
+        await at(page, `${taskWindow}?terminal`);
+        if (heard) await choosePane(page, 0);
+        await connect(false);
+        if (!heard) {
+          await selectShell(other);
+          if (renamed) await rename(names.session.name, 'renamed');
+          assert.equal(await activePane(page), pane);
+        }
+        await page.goBack();
+        await poll(() => page.url() === url + taskWindow);
+        await connect(true);
+        await poll(async () => (await switcher(page).innerText()).includes('pane 1'), {
+          message: `the chat's pane, heard: ${heard}, renamed: ${renamed}`,
+        });
+        await chatShown(page);
+        await settled(page);
+        if (renamed) {
+          await at(page, taskWindow.replace(/[^/]+$/, 'renamed'));
+          await rename(names.session.name, names.window.name);
+          await at(page, taskWindow);
+        }
+      }
       await page.close();
       await other.close();
     });
@@ -850,6 +969,79 @@ try {
       await page.close();
     });
 
+    /** React renders by messages, and a busy phone runs timers before them. */
+    const renderLate = (page: Page) =>
+      page.addInitScript(() => {
+        const post = MessagePort.prototype.postMessage;
+        MessagePort.prototype.postMessage = function (...message: unknown[]) {
+          setTimeout(() => Reflect.apply(post, this, message), 40);
+        };
+      });
+
+    await step(`${name}: a swipe back leaves a window that another client just switched`, async () => {
+      const page = await context.newPage();
+      await renderLate(page);
+      page.setDefaultTimeout(10_000);
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.goto(`${url}/tasks/${running}`);
+      await bar(page).getByRole('button', { name: 'Message agent' }).tap();
+      await at(page, taskWindow);
+      const index = await page.evaluate(() => history.state.idx as number);
+      await page.evaluate(async (pane) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const has = (window: Session['windows'][number]) => window.panes.some((item) => item.id === pane);
+        // As the server's message does. The page is still showing the window's new address as the browser goes back.
+        useStore.setState({
+          allSessions: (useStore.getState().allSessions as Session[]).map((session) =>
+            session.windows.some(has)
+              ? { ...session, active_window: session.windows.findIndex((window) => !has(window)) }
+              : session,
+          ),
+        });
+        setTimeout(() => history.back(), 10);
+      }, pane);
+      await title(page).getByText(TASK).waitFor();
+      await bar(page).getByRole('button', { name: 'Message agent' }).waitFor();
+      await at(page, `/tasks/${running}`);
+      assert.equal(await page.evaluate(() => history.state.idx), index - 1);
+      await page.close();
+    });
+
+    await step(`${name}: Back closes a dialog once, though the page renders late`, async () => {
+      const page = await context.newPage();
+      await renderLate(page);
+      page.setDefaultTimeout(10_000);
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.goto(`${url}/tasks/${running}`);
+      await bar(page).getByRole('button', { name: 'Message agent' }).tap();
+      await at(page, taskWindow);
+      const index = await page.evaluate(() => history.state.idx as number);
+      const dialog = page.getByRole('dialog', { name: 'Chat settings' });
+      /** Messages come in order, so what React had to render before these is done. */
+      const rendered = () =>
+        page.evaluate(async () => {
+          for (let i = 0; i < 2; i++)
+            await new Promise((resolve) => {
+              const { port1, port2 } = new MessageChannel();
+              port1.onmessage = resolve;
+              port2.postMessage(null);
+            });
+        });
+      for (let i = 0; i < 2; i++) {
+        await place(page).getByRole('button', { name: 'Chat settings', exact: true }).tap();
+        await dialog.waitFor();
+        await settled(page);
+        await rendered();
+        await page.goBack();
+        await dialog.waitFor({ state: 'hidden' });
+        await poll(() => page.evaluate(() => !history.state.usr?.level));
+        await at(page, taskWindow);
+        assert.equal(await page.evaluate(() => history.state.idx), index);
+        await chatShown(page);
+      }
+      await page.close();
+    });
+
     await step(`${name}: Back returns to Find with its words`, async () => {
       const page = await open(context, '/');
       const find = page.getByRole('dialog', { name: 'Go to' });
@@ -872,6 +1064,40 @@ try {
       await at(page, '/');
       await bar(page).getByRole('button', { name: 'Find' }).tap();
       assert.equal(await field.inputValue(), '', 'opened anew');
+      await page.close();
+    });
+
+    await step(`${name}: Back returns to Find before what closed it is done`, async () => {
+      const page = await context.newPage();
+      // As where the result's page takes long to render.
+      await page.addInitScript(() => {
+        const later = window.setTimeout;
+        window.setTimeout = ((run: TimerHandler, delay?: number, ...args: unknown[]) =>
+          later(run, delay || 100, ...args)) as typeof window.setTimeout;
+      });
+      page.setDefaultTimeout(10_000);
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.goto(url);
+      const find = page.getByRole('dialog', { name: 'Go to' });
+      await bar(page).getByRole('button', { name: 'Find' }).tap();
+      await find.getByRole('combobox').fill('Draft 12');
+      await poll(() => page.evaluate(() => history.state.usr?.level?.name === 'find'));
+      await page.evaluate(() => {
+        const push = history.pushState;
+        history.pushState = function (...args) {
+          push.apply(this, args);
+          history.pushState = push;
+          setTimeout(() => history.back(), 20);
+        };
+      });
+      const index = await page.evaluate(() => history.state.idx as number);
+      await find.getByRole('option', { name: /Draft 12/ }).tap();
+      await poll(() => page.evaluate(() => history.pushState === History.prototype.pushState));
+      // Past the late timers.
+      await page.waitForTimeout(400);
+      await find.waitFor();
+      assert.equal(await find.getByRole('combobox').inputValue(), 'Draft 12');
+      assert.equal(await page.evaluate(() => history.state.idx), index);
       await page.close();
     });
 

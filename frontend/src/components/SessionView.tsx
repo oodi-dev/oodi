@@ -2,7 +2,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useCallback, useEffect, useRef } from 'react';
 import { PHONE_QUERY } from '../lib/touch';
 import { usePlaceEntry } from '../hooks/useLevel';
-import { sessionPath } from '../lib/views';
+import { placeNow } from '../lib/steps';
+import { sessionNamed, sessionPath } from '../lib/views';
 import { useMediaQuery } from '../ui/useMediaQuery';
 import { useStore } from '../state/store';
 import { ClientMessage } from '../protocol/messages';
@@ -28,20 +29,23 @@ export function SessionView({ send }: Props) {
     windowName: string;
   }>();
   const navigate = useNavigate();
+  const { key, type } = usePlaceEntry();
+  /** Changes this place's address, unless the browser has left it and the page is only about to. */
+  const correct = useCallback(
+    (to: string) => {
+      if (placeNow() === key) navigate(to, { replace: true });
+    },
+    [key, navigate],
+  );
   const allSessions = useStore((s) => s.allSessions);
 
   const decodedSessionName = sessionName ?? ''; // useParams already decodes the route segment
-  const session = allSessions.find((s) => s.name === decodedSessionName);
+  const session = sessionNamed(allSessions, decodedSessionName);
 
-  // Follow the server's name on rename. A killed session leaves the route.
-  const shown = useRef(session);
+  // A killed session leaves the route.
   useEffect(() => {
-    if (session) shown.current = session;
-    else if (allSessions.length) {
-      const renamed = shown.current?.name === decodedSessionName && allSessions.find((s) => s.id === shown.current?.id);
-      navigate(renamed ? sessionPath(renamed) : '/', { replace: true });
-    }
-  }, [session, decodedSessionName, allSessions, navigate]);
+    if (!session && allSessions.length) correct('/');
+  }, [session, allSessions, correct]);
 
   // While reconnecting, such as on a phone just unlocked, nothing can be sent.
   const connected = useStore((s) => s.controlConnectionState === 'connected');
@@ -50,7 +54,10 @@ export function SessionView({ send }: Props) {
   const show = useCallback(
     (name: string) => {
       const index = session?.windows.findIndex((win) => win.name === name) ?? -1;
-      if (!session || index < 0 || index === session.active_window) return;
+      if (!session || index < 0) return;
+      wanted.current = null;
+      // Another client can have switched since the connection was lost, so the address still counts then.
+      if (connected && index === session.active_window) return;
       wanted.current = { id: session.windows[index].id, from: session.windows[session.active_window]?.id };
       if (connected) send({ type: 'switch_window', session_id: session.id, index });
     },
@@ -76,7 +83,6 @@ export function SessionView({ send }: Props) {
 
   // On a phone, Back between two windows of a session shows the other one.
   const phone = useMediaQuery(PHONE_QUERY);
-  const { key, type } = usePlaceEntry();
   const entry = useRef(key);
   useEffect(() => {
     if (entry.current === key) return;
@@ -91,15 +97,19 @@ export function SessionView({ send }: Props) {
   useEffect(() => {
     if (!session || !active) return;
     const wait = wanted.current;
-    if (wait?.from === active.id && session.windows.some((win) => win.id === wait.id)) return;
-    wanted.current = null;
-    const target = sessionPath(session);
+    const waits = !!wait && wait.id !== active.id;
+    // Until the server has switched, the address changes only if a rename left it without a window.
+    const next = waits && wait.from === active.id && session.windows.find((win) => win.id === wait.id);
+    if (next && session.name === decodedSessionName && session.windows.some((win) => win.name === windowName)) return;
+    if (!next && (waits || connected)) wanted.current = null;
+    const shows = next || active;
+    const target = sessionPath(session, shows);
     // A renamed window keeps what else its address says.
-    const search = !windowName || lastWindow.current === active.id ? window.location.search : '';
-    lastWindow.current = active.id;
-    if (window.location.pathname !== target) navigate(target + search, { replace: true });
+    const search = !windowName || next || lastWindow.current === active.id ? window.location.search : '';
+    lastWindow.current = shows.id;
+    if (window.location.pathname !== target) correct(target + search);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active?.id, active?.name, windowIds, session?.name, navigate]);
+  }, [active?.id, active?.name, windowIds, session?.name, correct]);
 
   // Renders nothing: the terminal grid (SessionPool), StatusBar and Overlay are
   // owned by AppInner so they persist across session switches. SessionView is an

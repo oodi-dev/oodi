@@ -89,17 +89,25 @@ export function lastPagePath(): string {
   return pagePath('tasks');
 }
 
-export function sessionPath(session: SessionState): string {
-  const win = session.windows[session.active_window];
+/** The address of the session's active window, or of `win`. */
+export function sessionPath(session: SessionState, win = session.windows[session.active_window]): string {
   const base = `/s/${encodeURIComponent(session.name)}`;
   return win ? `${base}/w/${encodeURIComponent(win.name)}` : base;
 }
+
+/** Which session had each name last. Older history entries keep the name from before a rename. */
+const idsByName = new Map<string, string>();
+
+/** The session that an address names, also by a name it had before. */
+export const sessionNamed = (sessions: SessionState[], name: string) =>
+  sessions.find((s) => s.name === name) ?? sessions.find((s) => s.id === idsByName.get(name));
 
 /**
  * Track this tab's last and previous sessions by ID so their names follow renames.
  * A session known only by name gets its ID on the first matching snapshot.
  */
 export function followRenames(sessions: SessionState[]) {
+  for (const { name, id } of sessions) idsByName.set(name, id);
   try {
     for (const key of ['oodi-last-session', 'oodi-prev-session']) {
       const name = sessionStorage.getItem(key);

@@ -34,6 +34,7 @@ import {
   lastWindowPath,
   parsePagePath,
   rememberPageRoute,
+  sessionNamed,
   sessionPath,
 } from './lib/views';
 import { useRecordVisits } from './hooks/useRecordVisits';
@@ -206,7 +207,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   const currentSessionNameMatch = location.pathname.match(/^\/s\/([^/]+)/);
   const currentSessionName = currentSessionNameMatch ? decodeURIComponent(currentSessionNameMatch[1]) : null;
   const lastSessionName = currentSessionName ?? sessionStorage.getItem('oodi-last-session');
-  const currentSessionId = allSessions.find((s) => s.name === lastSessionName)?.id ?? null;
+  const currentSessionId = (lastSessionName && sessionNamed(allSessions, lastSessionName)?.id) || null;
   // Pages act on the last session's panes, as / does.
   const keySessionId = currentSessionId ?? lastSession(allSessions)?.id ?? '';
   const switchToSession = useCallback(
@@ -220,10 +221,8 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
 
   // The session shown right now is derived from the URL. Settings is an
   // in-place overlay, so opening it never changes the session route.
-  const activeSessionId = currentSessionName
-    ? (allSessions.find((s) => s.name === currentSessionName)?.id ?? null)
-    : null;
-  const activeSession = activeSessionId ? allSessions.find((session) => session.id === activeSessionId) : null;
+  const activeSession = currentSessionName ? sessionNamed(allSessions, currentSessionName) : null;
+  const activeSessionId = activeSession?.id ?? null;
   const activeWindow = activeSession?.windows[activeSession.active_window];
 
   // Neovim shows over its pane while that pane's window is shown.
@@ -260,7 +259,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
     if (currentSessionName) {
       const prevCurrent = sessionStorage.getItem('oodi-last-session');
       const prevId = sessionStorage.getItem('oodi-last-session-id');
-      const id = useStore.getState().allSessions.find((s) => s.name === currentSessionName)?.id ?? null;
+      const id = sessionNamed(useStore.getState().allSessions, currentSessionName)?.id ?? null;
       // A renamed session is the same one: no previous session.
       if (prevCurrent && prevCurrent !== currentSessionName && !(id && prevId === id)) {
         sessionStorage.setItem('oodi-prev-session', prevCurrent);

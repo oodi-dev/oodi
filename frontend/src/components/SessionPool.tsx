@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { sessionNamed } from '../lib/views';
 import { useStore } from '../state/store';
 import { ClientMessage } from '../protocol/messages';
 import { SessionPane } from './SessionPane';
@@ -33,7 +34,7 @@ export function SessionPool({ send, request }: Props) {
   // SessionPane is shown — but the pool is left untouched.
   const match = location.pathname.match(/^\/s\/([^/]+)/);
   const activeSessionName = match ? decodeURIComponent(match[1]) : null;
-  const activeSessionId = allSessions.find((s) => s.name === activeSessionName)?.id ?? null;
+  const activeSessionId = (activeSessionName && sessionNamed(allSessions, activeSessionName)?.id) || null;
 
   // LRU membership: sessionIds, most-recently-active first, capped at POOL_LIMIT.
   // Seed synchronously from the initial URL so the first paint already has the

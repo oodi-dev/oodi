@@ -207,18 +207,27 @@ export function usePhonePane(session: SessionSnapshot | null | undefined, send: 
   // The address comes first as the window changes.
   const here = !!session && pathname === sessionPath(session);
   const seen = useRef(key);
+  const address = useRef(pathname);
   const wanted = useRef<string | undefined>(undefined);
   const connected = useStore((s) => s.controlConnectionState === 'connected');
   useEffect(() => {
     if (seen.current !== key) {
       seen.current = key;
-      wanted.current = type === 'POP' ? tabTrail().pane : undefined;
+      const pane = wanted.current;
+      const named = session?.windows.find((win) => sessionPath(session, win) === pathname);
+      // A renamed window's new address, unlike a choice in the window, which may keep the address.
+      const renamed =
+        type === 'REPLACE' && address.current !== pathname && (!named || named.panes.some((item) => item.id === pane));
+      if (type === 'POP') wanted.current = tabTrail().pane;
+      else if (!renamed) wanted.current = undefined;
     }
+    address.current = pathname;
     if (!here || !paneId) return;
     const pane = wanted.current;
     const other = pane && pane !== paneId && window.panes.some((item) => item.id === pane);
     if (other && !connected) return;
-    wanted.current = undefined;
+    // Another client can have selected one since the connection was lost.
+    if (connected) wanted.current = undefined;
     if (other) {
       send({ type: 'select_pane', session_id: session.id, pane_id: pane });
       return;

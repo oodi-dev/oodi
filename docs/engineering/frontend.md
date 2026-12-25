@@ -367,7 +367,13 @@ still leaves the window. A chat and its terminal are two addresses of one window
 (`?terminal`). An address doesn't name the pane, so the trail keeps it per entry
 (`usePhonePane`), and Back selects it again. `SessionView` leaves the address alone
 until the server has switched to its window. While reconnecting, as after unlocking a
-phone, both wait and ask once connected.
+phone, both wait and ask once connected. They also wait when the last known state
+already shows the right window or pane, as another client can have switched since.
+A session or window renamed meanwhile keeps what is wanted, as both go by ID: the
+address gets the new name first, and the switch follows.
+`SessionView` changes the address only while the browser is still at the entry it
+shows (`placeNow`). After a swipe back the page renders a moment later, and would
+put the window's address over the place below.
 
 What covers a place is a step as well. `useLevel(name, close)` gives Settings, Find,
 dialogs, the file browser and the New dialog a history entry with the place's address,
@@ -961,8 +967,10 @@ tool to Tools and return it on expansion. Page actions follow the store's
 New in place before moving the Tasks layout switch into the page, following
 the focused layout option when it moves.
 
-`SessionView` follows the server's name after a rename. The tab's remembered
-sessions (`oodi-last-session`, `oodi-prev-session`) keep their IDs (`-id`).
+`SessionView` follows the server's name after a rename. Older history entries
+keep the old name, so look up the session of an address with `sessionNamed`. The
+tab's remembered sessions (`oodi-last-session`, `oodi-prev-session`) keep their
+IDs (`-id`).
 `followRenames` in `lib/views.ts` updates the names before rendering each
 session list, so Sessions, `prefix + a`, and `last-session` follow a rename
 made elsewhere. `recordSessionMruVisit` keeps the browser order for Go to
