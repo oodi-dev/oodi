@@ -391,6 +391,8 @@ try {
       await action(page, `Back to T${asking}`).tap();
       await page.locator('[data-phone-shell]').getByRole('button').tap();
       await page.locator('[data-pane-terminal]:visible').waitFor();
+      // The window can still show its chat, with a bar of its own.
+      await action(page, 'Type').waitFor();
       await action(page, `Back to T${asking}`).tap();
       await at(page, `/tasks/${asking}`);
     });
