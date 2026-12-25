@@ -16,7 +16,7 @@ import { Collapsible } from '../ui/Collapsible';
 import { Dialog, DialogBody } from '../ui/Dialog';
 import { LoadingText } from '../ui/LoadingText';
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem } from '../ui/Menu';
-import { RequestCard, requestDetails } from '../ui/RequestCard';
+import { RequestCard, requestDetails, type WriteIn } from '../ui/RequestCard';
 import { StateDot } from '../ui/StateDot';
 import { Text } from '../ui/Text';
 import { Token } from '../ui/Token';
@@ -88,6 +88,58 @@ function useChat(paneId: string): ChatConnectionState {
   return state;
 }
 
+// A focused sentence keeps its destination, even if another client answers.
+function usePhoneAnswers(chatId: string, current: RequestRow | undefined, connection: ChatConnection) {
+  const [drafts, setDrafts] = useState(() => new Map<string, string>());
+  // Undefined follows the card. Null keeps an unfinished message.
+  const [editing, setEditing] = useState<string | null>();
+  const read = useRef<() => Answer | null>(null);
+  const pending = connection.state.view?.pending;
+  const key = current?.kind === 'question' ? chatId + ':' + current.key : null;
+  const question = current && !connection.isAnswering(current) ? key : null;
+  const target = editing === undefined ? question : editing;
+  useEffect(() => {
+    setDrafts((prior) => {
+      if (!prior.size) return prior;
+      const keep = new Set(pending?.map((row) => chatId + ':' + row.key));
+      if (editing) keep.add(editing);
+      const next = new Map([...prior].filter(([key]) => keep.has(key)));
+      return next.size === prior.size ? prior : next;
+    });
+  }, [pending, editing, chatId]);
+
+  const writeIn = key ? { text: drafts.get(key) ?? '', read } : undefined;
+  const send = (row: RequestRow, fields: Answer) => {
+    if (!connection.answer(row, fields)) {
+      useStore.getState().showToast('Could not send the answer. Check the request and try again.', 'error');
+      return false;
+    }
+    setEditing(undefined);
+    return true;
+  };
+  const answer = target
+    ? {
+        text: drafts.get(target) ?? '',
+        change: (text: string) => setDrafts((prior) => new Map(prior).set(target, text)),
+        submit: () => {
+          if (!current || target !== question) {
+            useStore
+              .getState()
+              .showToast('That question is no longer open. Copy or clear your answer to continue.', 'info');
+            return false;
+          }
+          const fields = read.current?.();
+          if (!fields) {
+            useStore.getState().showToast('Leave one question blank on the card for this answer', 'info');
+            return false;
+          }
+          return send(current, fields);
+        },
+      }
+    : null;
+  return { writeIn, answer, send, editing: (active: boolean) => setEditing(active ? target : undefined) };
+}
+
 type RevealRequest = (key: string, from: 'marker' | 'task') => void;
 
 /** An agent shown as a chat over its pane. */
@@ -156,8 +208,7 @@ export function ChatSurface({
   const panel = useRef<RevealRequest>(null);
   const [selected, select] = useState<string | null>(null);
   const current = view?.pending.find((row) => row.key === selected) ?? view?.pending[0];
-  const question = phoneWindow && current?.kind === 'question' ? current : null;
-  const writeIn = useRef<(text: string) => Answer | null>(null);
+  const phoneAnswers = usePhoneAnswers(chat.id, phoneWindow ? current : undefined, connection);
   useLayoutEffect(() => {
     if (!loaded || !onReady) return;
     onReady(() => {
@@ -390,13 +441,17 @@ export function ChatSurface({
           phoneWindow={phoneWindow}
           selected={current?.key}
           select={select}
-          writeIn={question ? writeIn : undefined}
-          paneId={paneId}
+          writeIn={phoneAnswers.writeIn}
+          sendAnswer={(row, fields) =>
+            phoneWindow && row.kind === 'question'
+              ? phoneAnswers.send(row, fields)
+              : connection.send({ type: 'answer', request_id: row.requestId, ...fields })
+          }
           visible={visible}
           view={view}
           scroll={scroll}
           loaded={loaded}
-          canSend={canSend}
+          canSend={canSend && !(phoneWindow && current && connection.isAnswering(current))}
           math={math}
           openPath={openPath}
           composer={
@@ -409,20 +464,8 @@ export function ChatSurface({
                 visible={active}
                 phone={phone}
                 phoneWindow={phoneWindow}
-                question={question}
-                onWriteIn={(text) => {
-                  const fields = writeIn.current?.(text);
-                  if (!fields || !question) {
-                    useStore
-                      .getState()
-                      .showToast('Complete the answers on the card or leave one blank for this answer', 'info');
-                    return false;
-                  }
-                  if (!connection.state.view?.pending.some((row) => row.key === question.key)) return false;
-                  if (connection.send({ type: 'answer', request_id: question.requestId, ...fields })) return true;
-                  useStore.getState().showToast('The chat is reconnecting; try again', 'error');
-                  return false;
-                }}
+                answer={phoneWindow ? phoneAnswers.answer : null}
+                onEditing={phoneWindow ? phoneAnswers.editing : undefined}
                 root={root}
                 inputRef={inputRef}
                 suggestion={config?.chat_prompt_suggestions === false ? null : (view?.suggestion ?? null)}
@@ -763,7 +806,8 @@ interface RequestSelection {
   phoneWindow: boolean;
   selected?: string;
   select: (key: string) => void;
-  writeIn?: Ref<(text: string) => Answer | null>;
+  writeIn?: WriteIn;
+  sendAnswer: (row: RequestRow, fields: Answer) => boolean;
 }
 
 function Transcript({
@@ -772,7 +816,7 @@ function Transcript({
   selected,
   select,
   writeIn,
-  paneId,
+  sendAnswer,
   visible,
   view,
   scroll,
@@ -783,7 +827,6 @@ function Transcript({
   composer,
 }: RequestSelection & {
   panel: RefObject<RevealRequest | null>;
-  paneId: string;
   visible: boolean;
   view: ChatView | null;
   scroll: ChatScrollRef;
@@ -793,12 +836,7 @@ function Transcript({
   openPath: (path: string, line: number | null) => void;
   composer: ReactNode;
 }) {
-  const connection = chatConnection(paneId);
   const reveal = useCallback((key: string) => panel.current?.(key, 'marker'), [panel]);
-  const answer = useCallback(
-    (requestId: string, fields: Answer) => connection.send({ type: 'answer', request_id: requestId, ...fields }),
-    [connection],
-  );
   const hasRequests = !!view?.pending.length;
   const hidden = view?.hidden ?? 0;
   return (
@@ -816,11 +854,11 @@ function Transcript({
               selected={selected}
               select={select}
               writeIn={writeIn}
+              sendAnswer={sendAnswer}
               visible={visible}
               pending={view.pending}
               live={canSend}
               canExplainDenial={view.agent === 'claude'}
-              answer={answer}
             />
           )}
           {composer}
@@ -863,18 +901,17 @@ function RequestPanel({
   selected,
   select,
   writeIn,
+  sendAnswer,
   visible,
   pending,
   live,
   canExplainDenial,
-  answer,
 }: RequestSelection & {
   ref: Ref<RevealRequest>;
   visible: boolean;
   pending: RequestRow[];
   live: boolean;
   canExplainDenial: boolean;
-  answer: (requestId: string, answer: Answer) => void;
 }) {
   const preview = useId();
   const [collapsed, collapse] = useState(false);
@@ -891,7 +928,12 @@ function RequestPanel({
     const observer = new ResizeObserver(() => {
       const height = pane.clientHeight;
       if (!height) return;
-      if (height < 180 && !short && !pane.querySelector('[data-chat-request]:focus-within')) collapse(true);
+      if (
+        height < 180 &&
+        !short &&
+        !pane.querySelector('[data-chat-request]:focus-within, [data-answering] textarea:focus')
+      )
+        collapse(true);
       short = height < 180;
     });
     observer.observe(pane);
@@ -1023,7 +1065,7 @@ function RequestPanel({
               writeIn={row === current ? writeIn : undefined}
               disabled={!live}
               canExplainDenial={canExplainDenial}
-              onAnswer={(fields) => answer(row.requestId, fields)}
+              onAnswer={(fields) => sendAnswer(row, fields)}
             />
           </div>
         </div>

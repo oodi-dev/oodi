@@ -56,7 +56,7 @@ const checkTargets = async (root: Locator) => {
   assert.deepEqual(await touchMisses(root.locator('button, textarea'), { wide: true }), []);
 };
 async function keyboard(page: Page, size: typeof portrait, open: boolean) {
-  const height = size.height - (size.width > size.height ? 200 : 280);
+  const height = size.height - (size.width > size.height ? 230 : 280);
   if (page.context().browser()!.browserType().name() === 'webkit') {
     await page.evaluate(
       (height) => {
@@ -87,7 +87,7 @@ try {
     repo,
     implementer: { cli: 'claude' },
   });
-  const session = await api<{ pane_id: string }>('/sessions', { name: 'workshop' });
+  const session = await api<{ pane_id: string }>('/sessions', { name: 'workshop for the new phone design' });
   const taskPane = await poll(async () => (await api<TaskView>('/tasks/' + task.id)).implementer_pane, {
     timeout: 60000,
     message: 'task chat',
@@ -111,6 +111,29 @@ try {
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
       page.setDefaultTimeout(10000);
+      // Hold an answer until the test has typed again. Other messages flow normally.
+      const gate: { mode: 'hold' | 'refuse' | 'drop' | null; release?: () => void } = { mode: null };
+      const sent: string[] = [];
+      await page.routeWebSocket(`**/ws/chat/${codex}*`, (ws) => {
+        const server = ws.connectToServer();
+        ws.onMessage((data) => {
+          const { type } = JSON.parse(String(data));
+          if (type === 'answer' || type === 'prompt') sent.push(type);
+          if (type === 'answer' && gate.mode) {
+            const mode = gate.mode;
+            gate.mode = null;
+            if (mode === 'hold') gate.release = () => server.send(data);
+            if (mode === 'refuse')
+              ws.send(JSON.stringify({ type: 'error', message: 'Answer refused', request_id: null }));
+            if (mode === 'drop') {
+              // Stop forwarding replies into the closed client socket.
+              server.onMessage(() => {});
+              void server.close();
+              void ws.close();
+            }
+          } else server.send(data);
+        });
+      });
       await signIn(page, url + '/');
       const visit = async (id: string) => {
         const path = await waitForAsync(
@@ -126,7 +149,7 @@ try {
           },
           id,
         );
-        if (id !== codex) {
+        if (id === taskPane || id === planner) {
           await page.goto(url + (id === taskPane ? '/tasks/' + task.id : '/epics/' + epic.id));
           await place(page)
             .getByText(id === taskPane ? taskTitle : epicTitle, { exact: true })
@@ -176,7 +199,7 @@ try {
       });
       await visit(codex);
       await step(name + ' session, chat settings and Back', async () => {
-        assert.match(await place(page).innerText(), /Session workshop, window/);
+        assert.match(await place(page).innerText(), /Session workshop for the new phone design, window/);
         await say('What is in the folder?');
         await chat(page).getByText('You said: What is in the folder?').waitFor();
         await screenshot(page, 'session');
@@ -219,14 +242,15 @@ try {
           await step(name + ' ' + size.width + ' ' + scheme, async () => {
             await page.setViewportSize(size);
             await settled(page);
-            // A short keyboard viewport folds the card. Check its open layout at each size.
-            const expand = button(panel, 'Expand request');
-            if (await expand.isVisible()) await expand.tap();
             await button(panel, 'Red').waitFor();
             const box = input(page);
             const row = chat(page).locator('[data-chat-composer-row]');
             assert.equal(await box.getAttribute('aria-placeholder'), 'Answer codex');
             assert.equal(await row.getByRole('button').count(), 1);
+            assert.deepEqual(await row.locator('button, textarea').evaluateAll((all) => all.map((el) => el.tagName)), [
+              'BUTTON',
+              'TEXTAREA',
+            ]);
             assert.equal(await panel.getByRole('textbox').count(), 0);
             assert((await place(page).innerText()).includes('Chat with codex'));
             assert((await place(page).innerText()).includes('Needs you'));
@@ -244,6 +268,12 @@ try {
             assert.equal(await row.getByRole('button').count(), 1);
             assert(await button(row, 'Send').isDisabled());
             await box.fill('Amber');
+            await button(panel, 'Collapse request').waitFor();
+            const title = panel.locator('[data-chat-preview]:visible, [data-request-text]:visible').first();
+            assert((await title.innerText()).includes('Which color?'));
+            const label = (await title.boundingBox())!;
+            const field = (await box.boundingBox())!;
+            assert(label.height >= 16 && label.y + label.height <= field.y && field.height >= 44);
             await checkTargets(row);
             await checkTargets(place(page));
             assert(await hasFocus(box));
@@ -252,24 +282,40 @@ try {
             await button(place(page), 'Done').tap();
             await keyboard(page, size, false);
             assert(!(await hasFocus(box)));
+            await button(panel, 'Collapse request').waitFor();
+            await button(panel, 'Red').waitFor();
           });
       }
       await step(name + ' sending an answer, then a message, leaves the keyboard open', async () => {
         await page.setViewportSize(portrait);
         await settled(page);
+        const scroller = chat(page).locator('[data-chat-scroller]');
         await input(page).tap();
         await keyboard(page, portrait, true);
+        // Target checks scroll controls into view. Start the following check at the bottom.
+        if (!(await scroller.evaluate(scrollDetails)).follow) {
+          await button(chat(page), 'Scroll to bottom').tap();
+          await input(page).tap();
+          await keyboard(page, portrait, true);
+        }
+        await poll(async () => (await scroller.evaluate(scrollDetails)).follow);
         const send = button(chat(page), 'Send');
         await input(page).fill('Amber');
+        gate.mode = 'hold';
+        const before = sent.length;
         await send.tap();
+        await poll(() => !!gate.release);
+        await input(page).press('Enter');
+        await page.keyboard.type('Now write the tests');
+        gate.release!();
         await chat(page).getByText('You picked Amber.').waitFor();
+        assert.deepEqual(sent.slice(before), ['answer']);
         assert.equal(await input(page).getAttribute('aria-placeholder'), 'Message codex');
-        assert.equal(await input(page).inputValue(), '');
+        assert.equal(await input(page).inputValue(), 'Now write the tests');
         assert(await hasFocus(input(page)));
         await input(page).fill('Write a long reply');
         await send.tap();
         await chat(page).getByText('Line 59 of a long reply.').waitFor();
-        const scroller = chat(page).locator('[data-chat-scroller]');
         await poll(async () => (await scroller.evaluate(scrollDetails)).gap < 1, { message: 'following a long reply' });
         await button(place(page), 'Done').tap();
         await keyboard(page, portrait, false);
@@ -290,6 +336,7 @@ try {
       });
       await step(name + ' requests keep their own drafts', async () => {
         await input(page).fill('Still writing');
+        await input(page).blur();
         await page.evaluate(async (id) => {
           const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
           chatConnection(id).send({
@@ -314,6 +361,133 @@ try {
         await button(panel, 'Skip').tap();
         await panel.waitFor({ state: 'hidden' });
         assert.equal(await input(page).inputValue(), 'Still writing');
+      });
+      await step(name + ' a focused sentence keeps its destination', async () => {
+        await input(page).fill('Please also upd');
+        await page.evaluate(async (id) => {
+          const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+          chatConnection(id).send({
+            type: 'prompt',
+            text: 'async question then finish',
+            images: [],
+            delivery: 'steer',
+          });
+        }, codex);
+        await button(panel, 'Red').waitFor();
+        assert.equal(await input(page).getAttribute('aria-placeholder'), 'Message codex');
+        await page.keyboard.type('ate the docs');
+        const before = sent.length;
+        await input(page).press('Enter');
+        await poll(() => sent.length > before);
+        assert.deepEqual(sent.slice(before), ['prompt']);
+        await chat(page).getByText('Please also update the docs', { exact: true }).waitFor();
+        await button(panel, 'Skip').tap();
+        await panel.waitFor({ state: 'hidden' });
+        await say('Another question');
+        await button(panel, 'Blue').waitFor();
+        await input(page).fill('Light');
+        // An answer from another client bypasses the local card.
+        await page.evaluate(async (id) => {
+          const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+          const connection = chatConnection(id);
+          connection.send({
+            type: 'answer',
+            request_id: connection.state.view.pending[0].requestId,
+            answers: { color: 'Blue' },
+            selections: {},
+            text: null,
+            option_id: null,
+          });
+        }, codex);
+        await panel.waitFor({ state: 'hidden' });
+        await page.keyboard.type(' green');
+        assert.equal(await input(page).inputValue(), 'Light green');
+        const after = sent.length;
+        await input(page).press('Enter');
+        await settled(page);
+        assert.equal(sent.length, after);
+        assert.equal(await input(page).inputValue(), 'Light green');
+        await input(page).blur();
+        assert.equal(await input(page).inputValue(), '');
+      });
+      await step(name + ' refused and disconnected answers restore the draft', async () => {
+        await say('Ask a question again');
+        await button(panel, 'Red').waitFor();
+        for (const mode of ['refuse', 'drop'] as const) {
+          gate.mode = mode;
+          await say('Keep this answer');
+          await poll(() => !gate.mode);
+          await poll(
+            async () => (await input(page).isEditable()) && (await input(page).inputValue()) === 'Keep this answer',
+          );
+          assert.equal(await input(page).getAttribute('aria-placeholder'), 'Answer codex');
+          if (mode === 'refuse') {
+            const toast = page.locator('[data-toast-id]').filter({ hasText: 'Answer refused' });
+            await button(toast, 'Dismiss notification').tap();
+          }
+        }
+        await button(panel, 'Blue').tap();
+        await panel.waitFor({ state: 'hidden' });
+      });
+      await step(name + ' Answer uses the checked options and the write-in', async () => {
+        const grok = await api<{ pane_id: string }>('/chats', {
+          pane_id: session.pane_id,
+          window: true,
+          agent: 'grok',
+        });
+        await visit(grok.pane_id);
+        await say('multiple question');
+        const red = button(panel, 'Red, white');
+        await red.tap();
+        await input(page).tap();
+        await keyboard(page, portrait, true);
+        await input(page).fill('Green as well');
+        await button(place(page), 'Done').tap();
+        await keyboard(page, portrait, false);
+        await screenshot(page, 'multiple');
+        await button(panel, 'Answer').tap();
+        await chat(page).getByText('You picked Red, white, Green as well.').waitFor();
+        await say('multiple question');
+        await red.waitFor();
+        await input(page).fill('Just green');
+        await input(page).blur();
+        await button(panel, 'Answer').tap();
+        await chat(page).getByText('You picked Just green.').waitFor();
+      });
+      await step(name + ' a completed group cannot discard a separate write-in', async () => {
+        await chat(page).evaluate(async (el) => {
+          const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+          const connection = chatConnection(el.getAttribute('data-chat-pane'));
+          const questions = ['First', 'Second'].map((id) => ({
+            id,
+            question: id,
+            header: null,
+            multi_select: false,
+            options: [],
+          }));
+          connection.receive({
+            type: 'events',
+            events: [
+              {
+                seq: connection.state.view.lastSeq + 1,
+                at: Date.now(),
+                type: 'question',
+                request_id: 'group',
+                questions,
+              },
+            ],
+          });
+        });
+        const fields = panel.getByRole('textbox');
+        await fields.first().fill('One');
+        await input(page).fill('Two');
+        await input(page).blur();
+        assert(await button(panel, 'Answer').isEnabled());
+        await fields.last().fill('Another');
+        assert(await button(panel, 'Answer').isDisabled());
+        assert.equal(await input(page).inputValue(), 'Two');
+        await input(page).fill('');
+        assert(await button(panel, 'Answer').isEnabled());
       });
       assert.deepEqual(errors, []);
     } finally {

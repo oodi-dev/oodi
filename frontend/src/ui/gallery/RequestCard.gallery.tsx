@@ -27,7 +27,7 @@ const checks: Question = {
 };
 
 export default function Requests() {
-  const writeIn = useRef<(text: string) => Answer | null>(null);
+  const writeIn = useRef<() => Answer | null>(null);
   const [answer, setAnswer] = useState<Answer>();
   return (
     <>
@@ -61,10 +61,12 @@ export default function Requests() {
         onAnswer={setAnswer}
       />
       <Heading level={3}>Write-in from a composer</Heading>
-      <RequestCard writeIn={writeIn} request={{ kind: 'question', questions: [checks] }} onAnswer={setAnswer} />
-      <Button onClick={() => setAnswer(writeIn.current?.('Also run unit tests') ?? undefined)}>
-        Send “Also run unit tests”
-      </Button>
+      <RequestCard
+        writeIn={{ read: writeIn, text: 'Also run unit tests' }}
+        request={{ kind: 'question', questions: [checks] }}
+        onAnswer={setAnswer}
+      />
+      <Button onClick={() => setAnswer(writeIn.current?.() ?? undefined)}>Send “Also run unit tests”</Button>
       <Heading level={3}>Reconnecting</Heading>
       <RequestCard disabled request={{ kind: 'question', questions: [checks] }} onAnswer={setAnswer} />
       <Text role="status" className="wrap-anywhere">

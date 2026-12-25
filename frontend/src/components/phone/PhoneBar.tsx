@@ -43,7 +43,7 @@ export function PhoneBack({ compact }: { compact?: boolean }) {
   const back = () => (tabTrail().previous() === null ? navigate(up, { replace: true }) : navigate(-1));
   return compact ? (
     <IconButton
-      className="order-first min-h-11 min-w-11"
+      className="min-h-11 min-w-11"
       label={`Back to ${to}`}
       tooltip={false}
       icon={<ChevronLeft />}

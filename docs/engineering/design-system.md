@@ -487,10 +487,11 @@ A `Thumbnail` in the attachments slot takes the image's `name`, `src`,
 the muted warning color and questions use the muted accent. Only text and
 buttons use the matching text colors. Inputs keep their own surface and
 text colors. The card keeps the choices and write-ins.
-For a separate answer box, pass a `writeIn` ref to the active card. Its
-function takes the text and returns the answer fields or `null` if it
-cannot tell which question to answer. This also hides the card's own
-write-in for a single question.
+For a separate answer box, pass `writeIn={{ text, read }}` to the active
+card. This hides the card's own write-in for a single question. Both
+the card's Answer button and `read.current()` use that text with the
+checked options. The function returns `null` for an incomplete or
+ambiguous answer or a disabled card.
 Key it by the occurrence of the request and keep it
 mounted until resolved. Use `requestDetails(request)` for the full text,
 including option descriptions, in a `Dialog`. The parent supplies navigation,

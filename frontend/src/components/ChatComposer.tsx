@@ -3,7 +3,7 @@ import { ArrowUp, Mic, Square, Zap } from 'lucide-react';
 import type { ChatImage, Delivery } from '../generated/protocol';
 import { useDictation } from '../hooks/useDictation';
 import { cliLabel } from '../lib/agents';
-import type { ChatView, RequestRow } from '../lib/chat/model';
+import type { ChatView } from '../lib/chat/model';
 import { searchPaths } from '../lib/nativeEditor/quickOpen';
 import { IS_MAC } from '../lib/nvimKeys';
 import { TOUCH_QUERY } from '../lib/touch';
@@ -230,8 +230,8 @@ export function ChatComposer({
   visible,
   phone,
   phoneWindow,
-  question,
-  onWriteIn,
+  answer,
+  onEditing,
   root,
   inputRef,
   suggestion,
@@ -246,8 +246,8 @@ export function ChatComposer({
   visible: boolean;
   phone: boolean;
   phoneWindow: boolean;
-  question: RequestRow | null;
-  onWriteIn: (text: string) => boolean;
+  answer: { text: string; change: (text: string) => void; submit: () => boolean } | null;
+  onEditing?: (active: boolean) => void;
   root: string | null;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   /** The agent's guess at the next prompt. */
@@ -269,22 +269,10 @@ export function ChatComposer({
   });
   const [images, setImages] = useState<Attached[]>([]);
   const [sent, setSent] = useState<string[]>([]);
-  // A request can arrive while typing, or be answered by another client.
-  const [answers, setAnswers] = useState(() => new Map<string, string>());
-  const pending = view?.pending;
-  useEffect(() => {
-    setAnswers((prior) => {
-      if (!prior.size) return prior;
-      const active = new Map([...prior].filter(([key]) => pending?.some((row) => row.key === key)));
-      return active.size === prior.size ? prior : active;
-    });
-  }, [pending]);
-  const draft = question ? (answers.get(question.key) ?? '') : message;
+  const draft = answer?.text ?? message;
   const updateDraft = (value: string) => {
-    if (question) {
-      setAnswers(new Map(answers).set(question.key, value));
-      return;
-    }
+    onEditing?.(!!value && inputRef.current === document.activeElement);
+    if (answer) return answer.change(value);
     setMessage(value);
     try {
       if (value) sessionStorage.setItem(draftKey(chatId), value);
@@ -363,16 +351,13 @@ export function ChatComposer({
   // `now` stops a running turn to answer the message at once.
   const submit = (delivery: Delivery = 'steer') => {
     const text = draft.trim();
-    if (!live || (!text && (question || !images.length))) return;
+    if (!live || (!text && (answer || !images.length))) return;
     if (new TextEncoder().encode(text).length > MAX_PROMPT_BYTES) {
       useStore.getState().showToast('The message exceeds 256 KiB', 'error');
       return;
     }
-    if (question) {
-      if (onWriteIn(text)) {
-        updateDraft('');
-        closeKeys.disarm();
-      }
+    if (answer) {
+      if (answer.submit()) closeKeys.disarm();
       return;
     }
     if (
@@ -391,7 +376,7 @@ export function ChatComposer({
     closeKeys.disarm();
   };
 
-  const hasMessage = !!draft.trim() || (!question && images.length > 0);
+  const hasMessage = !!draft.trim() || (!answer && images.length > 0);
   // Ghost text in an empty composer, until a turn runs or a request waits.
   // Sending clears it until the echo (`ChatView.prompted`).
   const ghost =
@@ -432,7 +417,7 @@ export function ChatComposer({
     onStop,
     onClear: () => {
       updateDraft('');
-      if (!question) setImages([]);
+      if (!answer) setImages([]);
     },
     onClose,
   });
@@ -446,7 +431,7 @@ export function ChatComposer({
           ? 'The agent couldn’t start'
           : 'The agent isn’t running'
         : phoneWindow
-          ? `${question ? 'Answer' : 'Message'} ${view!.agent}`
+          ? `${answer ? 'Answer' : 'Message'} ${view!.agent}`
           : running
             ? `${view?.agent === 'codex' || view?.agent === 'claude' ? 'Steer the turn' : 'Queue a message'}${touch ? '' : `, or ${SEND_NOW_KEY} to send now`}…`
             : `Message ${cliLabel(view?.agent ?? 'claude')}…`;
@@ -463,20 +448,28 @@ export function ChatComposer({
       <div
         className={phoneWindow ? 'flex items-end gap-2' : 'contents'}
         data-screen-bar={phoneWindow && visible ? '' : undefined}
+        data-answering={!!answer || undefined}
+        onFocusCapture={() => {
+          if (document.activeElement === inputRef.current && draft) onEditing?.(true);
+        }}
+        onBlurCapture={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) onEditing?.(false);
+        }}
       >
+        {phoneWindow && !keyboard && <PhoneBack compact />}
         <Composer
           ref={inputRef}
-          label={question ? 'Answer' : 'Message'}
+          label={answer ? 'Answer' : 'Message'}
           value={draft}
           onChange={updateDraft}
           placeholder={placeholder}
           ghost={!!ghost}
           suggestions={suggestions}
-          history={question ? [] : sent}
+          history={answer ? [] : sent}
           disabled={!live}
           onSubmit={submit}
           onFiles={(files) => {
-            if (question)
+            if (answer)
               useStore.getState().showToast('Images stay with your next message. Answers use text only.', 'info');
             void addFiles(files);
           }}
@@ -484,7 +477,7 @@ export function ChatComposer({
           attachments={
             images.length > 0 && (
               <DraftImages
-                answering={!!question}
+                answering={!!answer}
                 images={images}
                 onRemove={(i) => setImages((prev) => prev.filter((_, j) => j !== i))}
               />
@@ -558,20 +551,17 @@ export function ChatComposer({
             )
           }
         />
-        {phoneWindow &&
-          (keyboard ? (
-            <Button
-              variant="primary"
-              className="min-h-11 min-w-11"
-              disabled={!live || !hasMessage}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => submit()}
-            >
-              Send
-            </Button>
-          ) : (
-            <PhoneBack compact />
-          ))}
+        {phoneWindow && keyboard && (
+          <Button
+            variant="primary"
+            className="min-h-11 min-w-11"
+            disabled={!live || !hasMessage}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => submit()}
+          >
+            Send
+          </Button>
+        )}
       </div>
       {closeKeys.hint}
     </div>

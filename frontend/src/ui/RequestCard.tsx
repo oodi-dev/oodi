@@ -3,12 +3,18 @@ import { useImperativeHandle, useState, type Ref } from 'react';
 import type { Answer, PermissionOption, Question } from '../generated/protocol';
 import { BaseButton, Button } from './Button';
 import { cardFrame } from './Card';
+import { cn } from './cn';
 import { TextInput } from './Field';
 import { isComposing } from './keys';
 import { Text } from './Text';
 
 type Permission = { kind: 'permission'; title: string; detail: string | null; options: PermissionOption[] };
 type Questions = { kind: 'question'; questions: Question[] };
+
+export interface WriteIn {
+  text: string;
+  read: Ref<() => Answer | null>;
+}
 
 interface RequestCardProps {
   request: Permission | Questions;
@@ -17,7 +23,7 @@ interface RequestCardProps {
   canExplainDenial?: boolean;
   onAnswer: (answer: Answer) => void;
   /** A composer supplies the write-in for a single question or the last unanswered field. */
-  writeIn?: Ref<(text: string) => Answer | null>;
+  writeIn?: WriteIn;
 }
 
 export function requestDetails(row: Permission | Questions) {
@@ -130,21 +136,28 @@ function QuestionForm({ request: row, disabled, onAnswer, writeIn }: RequestCard
     );
     return { option_id: null, text: null, answers, selections };
   };
-  useImperativeHandle(writeIn, () => (text) => {
-    const missing = row.questions.filter((q) => !answered(q.id));
-    const target = single ?? (missing.length === 1 ? missing[0] : null);
-    return target && !disabled ? fields({ id: target.id, text }) : null;
-  });
-  const submit = () => onAnswer(fields());
+  const text = writeIn?.text.trim();
+  const missing = row.questions.filter((q) => !answered(q.id));
+  const target = single ?? (missing.length === 1 ? missing[0] : null);
+  const complete = text ? !!target : !missing.length;
+  const read = () => {
+    if (disabled || !complete) return null;
+    return fields(text && target ? { id: target.id, text } : undefined);
+  };
+  useImperativeHandle(writeIn?.read, () => read);
+  const submit = () => {
+    const answer = read();
+    if (answer) onAnswer(answer);
+  };
   const inline = !!single && !!writeIn;
   const actions = (
-    <div className="flex flex-wrap gap-1 shrink-0 on-selected">
+    <div className={cn('flex flex-wrap gap-1 shrink-0 on-selected', inline && 'ms-auto')}>
       {(!single || single.multi_select || !!custom.get(single.id)) && (
         <Button
           size="sm"
           className={action}
           variant="primary"
-          disabled={disabled || row.questions.some((q) => !answered(q.id))}
+          disabled={disabled || !complete}
           onClick={() => submit()}
         >
           Answer
@@ -153,7 +166,7 @@ function QuestionForm({ request: row, disabled, onAnswer, writeIn }: RequestCard
       <Button
         size="sm"
         className={action}
-        variant="secondary"
+        variant={inline ? 'ghost' : 'secondary'}
         disabled={disabled}
         onClick={() => onAnswer({ option_id: null, text: null, answers: {} })}
       >
@@ -254,6 +267,11 @@ function QuestionForm({ request: row, disabled, onAnswer, writeIn }: RequestCard
           </div>
         ))}
       </div>
+      {!single && text && !missing.length && (
+        <Text variant="supporting" className="on-selected">
+          Clear the answer box or leave one question blank for it.
+        </Text>
+      )}
       {!single && actions}
     </>
   );
