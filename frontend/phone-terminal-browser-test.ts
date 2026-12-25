@@ -384,6 +384,13 @@ try {
         await redraw(original);
         await following();
         await fitPhone();
+        // The network can come back just after the user fits again.
+        const fitted = await grid(phone);
+        await phone.evaluate(() => window.dispatchEvent(new Event('online')));
+        await settled(phone);
+        await settled(desktop);
+        assert.deepEqual(await grid(desktop), fitted);
+        assert.deepEqual(await grid(phone), fitted);
         await reconnect();
         await redraw(original);
         assert.equal(claims.length, 3);

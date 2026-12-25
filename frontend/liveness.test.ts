@@ -146,3 +146,25 @@ test('a socket lost while hidden or just after showing counts as a resume', () =
   show('visible');
   expect(liveness.resuming()).toBe(false);
 });
+
+test('a throttled timer after showing is distinct from a new sleep', () => {
+  const reasons: string[] = [];
+  const stop = liveness.onWake((reason) => reasons.push(reason));
+  const doc = document as unknown as { visibilityState: string };
+  const suspendTimers = () => {
+    now += 10_000;
+    for (const timer of timers.values()) timer.at += 10_000;
+  };
+  doc.visibilityState = 'hidden';
+  document.dispatchEvent(new Event('visibilitychange'));
+  suspendTimers();
+  doc.visibilityState = 'visible';
+  document.dispatchEvent(new Event('visibilitychange'));
+  window.dispatchEvent(new Event('online'));
+  advance(1000);
+  expect(reasons).toEqual(['shown', 'online']);
+  suspendTimers();
+  advance(1000);
+  expect(reasons).toEqual(['shown', 'online', 'sleep']);
+  stop();
+});

@@ -147,10 +147,12 @@ PTY. Followers also report their available size, ready for a handoff.
   for the preview. With only desktops, parking preserves claim order.
 - A phone parks on leaving the terminal, blur, page hide or lock. It stays
   connected and receives output but can't own the size. With no eligible
-  viewer the PTY keeps its grid. A timer gap also releases a fit on wake.
-  Showing the phone again and reconnecting both join behind existing
-  viewers. A change of orientation preserves a fit even if the viewport
-  briefly matches a tablet. Dead sockets expire through the usual keepalive.
+  viewer the PTY keeps its grid. A timer gap while visible also releases a
+  fit. A late timer or network notification after unlock leaves a new fit
+  alone. Showing the phone again and reconnecting both join behind
+  existing viewers. A change of orientation preserves a fit even if the
+  viewport briefly matches a tablet. Dead sockets expire through the usual
+  keepalive.
 
 For a phone follower, `PaneTerminal.followOnPhone` gives the native outer
 scroller the whole grid width at the configured cell size. The grid itself

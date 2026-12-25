@@ -339,9 +339,9 @@ export function usePaneTerminal({
         });
       };
       // The network is back: retry now rather than after the backoff.
-      const offWake = onWake(() => {
+      const offWake = onWake((reason) => {
         // A timer gap can be the only indication of sleep.
-        if (media.matches && resuming() && viewer === 'phone') {
+        if (reason === 'sleep' && viewer === 'phone') {
           suspend();
           resume();
         }
