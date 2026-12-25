@@ -967,8 +967,10 @@ tool to Tools and return it on expansion. Page actions follow the store's
 New in place before moving the Tasks layout switch into the page, following
 the focused layout option when it moves.
 
-`SessionView` follows the server's name after a rename. The tab's remembered
-sessions (`oodi-last-session`, `oodi-prev-session`) keep their IDs (`-id`).
+`SessionView` follows the server's name after a rename. Older history entries
+keep the old name, so look up the session of an address with `sessionNamed`. The
+tab's remembered sessions (`oodi-last-session`, `oodi-prev-session`) keep their
+IDs (`-id`).
 `followRenames` in `lib/views.ts` updates the names before rendering each
 session list, so Sessions, `prefix + a`, and `last-session` follow a rename
 made elsewhere. `recordSessionMruVisit` keeps the browser order for Go to

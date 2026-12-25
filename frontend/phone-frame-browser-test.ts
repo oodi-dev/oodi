@@ -177,6 +177,21 @@ try {
       pane,
     );
     const taskWindow = await windowOf(pane);
+    const names = await page.evaluate(async (pane) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      for (const session of useStore.getState().allSessions)
+        for (const window of session.windows)
+          if (window.panes.some((item: { id: string }) => item.id === pane))
+            return {
+              session: { id: session.id as string, name: session.name as string },
+              window: { id: window.id as string, name: window.name as string },
+            };
+      throw new Error(`no window has ${pane}`);
+    }, pane);
+    const rename = async (session: string, window: string) => {
+      await post(`/sessions/${names.session.id}/rename`, { name: session });
+      await post(`/windows/${names.window.id}/rename`, { name: window });
+    };
     const plainWindow = await windowOf(homelab.pane_id);
 
     await step(`${name}: every place says where it is, uncut, at each size and in both schemes`, async () => {
@@ -398,6 +413,35 @@ try {
       await page.close();
     });
 
+    await step(`${name}: Back and Forward find a session renamed since`, async () => {
+      const page = await open(context, `/tasks/${running}`);
+      const renamed = taskWindow.replace(/^\/s\/[^/]+/, '/s/moved');
+      await bar(page).getByRole('button', { name: 'Message agent' }).tap();
+      await at(page, taskWindow);
+      await place(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
+      await at(page, `${taskWindow}?terminal`);
+      await rename('moved', names.window.name);
+      await at(page, `${renamed}?terminal`);
+      await page.goBack();
+      await at(page, renamed);
+      await chatShown(page);
+      await page.goBack();
+      await at(page, `/tasks/${running}`);
+      await rename(names.session.name, names.window.name);
+      await waitForAsync(
+        page,
+        async (name) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          return (useStore.getState().allSessions as Session[]).some((session) => session.name === name);
+        },
+        names.session.name,
+      );
+      await page.goForward();
+      await at(page, taskWindow);
+      await chatShown(page);
+      await page.close();
+    });
+
     await step(`${name}: Back while reconnecting shows its window and pane once connected`, async () => {
       const other = await open(context, '/');
       const page = await context.newPage();
@@ -426,21 +470,6 @@ try {
       await chatShown(page);
       await page.goBack();
       await at(page, `/tasks/${running}`);
-      const names = await other.evaluate(async (pane) => {
-        const { useStore } = await import('/src/state/store.tsx' as string);
-        for (const session of useStore.getState().allSessions)
-          for (const window of session.windows)
-            if (window.panes.some((item: { id: string }) => item.id === pane))
-              return {
-                session: { id: session.id as string, name: session.name as string },
-                window: { id: window.id as string, name: window.name as string },
-              };
-        throw new Error(`no window has ${pane}`);
-      }, pane);
-      const rename = async (session: string, window: string) => {
-        await post(`/sessions/${names.session.id}/rename`, { name: session });
-        await post(`/windows/${names.window.id}/rename`, { name: window });
-      };
       // The page may have heard that another client left the window, or lost its connection before. That client may
       // also have renamed what the address names.
       for (const [heard, renamed] of [

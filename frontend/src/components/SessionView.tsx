@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { PHONE_QUERY } from '../lib/touch';
 import { usePlaceEntry } from '../hooks/useLevel';
 import { placeNow } from '../lib/steps';
-import { sessionPath } from '../lib/views';
+import { sessionNamed, sessionPath } from '../lib/views';
 import { useMediaQuery } from '../ui/useMediaQuery';
 import { useStore } from '../state/store';
 import { ClientMessage } from '../protocol/messages';
@@ -40,18 +40,12 @@ export function SessionView({ send }: Props) {
   const allSessions = useStore((s) => s.allSessions);
 
   const decodedSessionName = sessionName ?? ''; // useParams already decodes the route segment
-  const named = allSessions.find((s) => s.name === decodedSessionName);
-  /** The session as the address named it last. */
-  const shown = useRef(named);
-  // Under its new name after a rename, until the address has it too.
-  const session =
-    named ?? allSessions.find((s) => s.id === shown.current?.id && shown.current.name === decodedSessionName);
+  const session = sessionNamed(allSessions, decodedSessionName);
 
   // A killed session leaves the route.
   useEffect(() => {
-    if (named) shown.current = named;
-    else if (!session && allSessions.length) correct('/');
-  }, [named, session, allSessions, correct]);
+    if (!session && allSessions.length) correct('/');
+  }, [session, allSessions, correct]);
 
   // While reconnecting, such as on a phone just unlocked, nothing can be sent.
   const connected = useStore((s) => s.controlConnectionState === 'connected');
@@ -106,7 +100,7 @@ export function SessionView({ send }: Props) {
     const waits = !!wait && wait.id !== active.id;
     // Until the server has switched, the address changes only if a rename left it without a window.
     const next = waits && wait.from === active.id && session.windows.find((win) => win.id === wait.id);
-    if (next && named && session.windows.some((win) => win.name === windowName)) return;
+    if (next && session.name === decodedSessionName && session.windows.some((win) => win.name === windowName)) return;
     if (!next && (waits || connected)) wanted.current = null;
     const shows = next || active;
     const target = sessionPath(session, shows);
