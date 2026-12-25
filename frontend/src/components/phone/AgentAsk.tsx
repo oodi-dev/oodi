@@ -8,8 +8,6 @@ import { RequestCard } from '../../ui/RequestCard';
 
 /** A request takes no presses at first, which were meant for what was in its place. */
 const SETTLE_MS = 500;
-/** An answer that got lost can be given again. */
-const RESEND_MS = 5000;
 
 function useSettled(key: string) {
   const [shown, setShown] = useState<string | null>(null);
@@ -37,12 +35,7 @@ export function AgentAsk({ pane, chat: { view, connected }, role, others = 0, on
   const row = pane.chat ? view?.pending[0] : undefined;
   const key = `${pane.id}/${row?.key ?? ''}`;
   const settled = useSettled(key);
-  const [sent, setSent] = useState<string | null>(null);
-  useEffect(() => {
-    if (sent === null) return;
-    const timer = window.setTimeout(() => setSent(null), RESEND_MS);
-    return () => window.clearTimeout(timer);
-  }, [sent]);
+  const connection = chatConnection(pane.id);
   const { agent, message } = pane.agent_status;
   const more = (view && pane.chat ? Math.max(0, view.pending.length - 1) : 0) + others;
   const from = [`${role}${agent ? `, ${cliLabel(agent)}` : ''}`, more && `${more} more after this`]
@@ -55,13 +48,9 @@ export function AgentAsk({ pane, chat: { view, connected }, role, others = 0, on
         key={key}
         from={from}
         request={row}
-        disabled={!connected || !view!.live || !settled || sent === key}
+        disabled={!connected || !view!.live || !settled || connection.isAnswering(row)}
         canExplainDenial={view!.agent === 'claude'}
-        onAnswer={(answer) => {
-          if (!chatConnection(pane.id).send({ type: 'answer', request_id: row.requestId, ...answer })) return;
-          setSent(key);
-          onAnswered();
-        }}
+        onAnswer={(answer) => connection.answer(row, answer) && onAnswered()}
       />
     );
   return (
