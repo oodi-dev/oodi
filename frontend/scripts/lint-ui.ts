@@ -141,6 +141,25 @@ export const EXCEPTIONS: { file: string; text: string; why: string }[] = [
     'max-height: 44px',
   ),
   ...allow(
+    'components/panes.css',
+    'Cap thumbnail gaps in pixels so even small splits leave room for terminal cells.',
+    'inset: min(3px, 5cqmin)',
+    'padding: min(4px, 10cqmin)',
+  ),
+  ...allow(
+    'components/panes.css',
+    'Dim inactive previews while keeping the text legible, and highlight a hovered pane without resizing it.',
+    'opacity: 0.6',
+    'transition: border-color 100ms ease, box-shadow 100ms ease, background 100ms ease, opacity 100ms ease',
+    'box-shadow: 0 0 0 var(--border-width) var(--thumbnail-edge), 0 0 18px var(--thumbnail-glow)',
+  ),
+  ...allow(
+    'components/panes.css',
+    'Scale pane numbers to the viewport and double the active border to fit two strokes.',
+    'font: var(--font-weight-bold) clamp(1.5rem, 8vmin, 6rem) / 1 var(--oodi-font)',
+    'border: calc(2 * var(--pane-line-width)) double currentColor',
+  ),
+  ...allow(
     'index.css',
     'The terminal and opaque surfaces share the inactive tint and animated focus line.',
     'opacity: 0.3',

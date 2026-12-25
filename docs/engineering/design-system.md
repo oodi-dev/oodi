@@ -38,6 +38,11 @@ For measured surfaces, terminal effects and brand colors, list the exact
 exception and reason in `EXCEPTIONS`. A color expression includes the entire
 string and its interpolations. Keep one-off values beside the component that
 uses them. An unused exception fails the check.
+
+The gallery also loads `ui/theme.css`. Keep app-specific selectors in checked
+stylesheets, such as `components/panes.css`, which `index.css` imports into
+the `components` layer. This scopes each exception to the file that needs it.
+
 `DEFINITIONS` lists the sources of tokens, fonts, color parsing and artwork.
 
 ## Component gallery

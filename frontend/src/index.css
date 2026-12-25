@@ -3,6 +3,7 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/preflight.css" layer(base);
 @import "./ui/theme.css";
+@import "./components/panes.css" layer(components);
 /* Exclude tests, scripts and the development gallery. */
 @import "tailwindcss/utilities.css" layer(utilities) source("./");
 @source not "./ui/gallery";
