@@ -23,6 +23,7 @@ import type { SessionSnapshot, WindowSnapshot } from '../../generated/protocol';
 import type { ClientMessage } from '../../protocol/messages';
 import { paneSurface, useStore } from '../../state/store';
 import { Button } from '../../ui/Button';
+import { cn } from '../../ui/cn';
 import { useKeyboardOpen } from '../../ui/keyboard';
 import { Menu, MenuGroup, MenuItem } from '../../ui/Menu';
 import { Place } from '../../ui/Screen';
@@ -48,9 +49,7 @@ export function PhoneWindowPlace({ session, window, send }: Props) {
       <div className="flex items-center justify-between gap-2">
         <Windows session={session} window={window} send={send} />
         {keyboard ? (
-          <Button variant="ghost" className="-me-3 min-h-11 min-w-11" onClick={hideKeyboard}>
-            Done
-          </Button>
+          <DoneButton className="-me-3" />
         ) : (
           (latex > 0 || latexOpen) && (
             <Button
@@ -218,6 +217,15 @@ export function usePhoneWindowBar(window: WindowSnapshot | undefined, send: (mes
     );
   else if (paneId) action = <TypeButton terminalId={paneId} />;
   return usePhoneBar(action);
+}
+
+/** Closes the keyboard, as an iPhone's has no key for it. */
+export function DoneButton({ className }: { className?: string }) {
+  return (
+    <Button variant="ghost" className={cn('min-h-11 min-w-11', className)} onClick={hideKeyboard}>
+      Done
+    </Button>
+  );
 }
 
 /** Opens the keyboard. iOS does so only for a focus within the tap that moves, so an old one goes first. */

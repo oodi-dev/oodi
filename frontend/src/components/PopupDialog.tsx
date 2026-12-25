@@ -11,7 +11,7 @@ import { PHONE_QUERY, TOUCH_QUERY } from '../lib/touch';
 import { useTerminalOptions } from './TerminalPane';
 import { MobileKeyBar } from './MobileKeyBar';
 import { PhoneKeys } from './phone/PhoneBar';
-import { TypeButton } from './phone/PhoneWindow';
+import { DoneButton, TypeButton } from './phone/PhoneWindow';
 import { PaneSearch } from './PaneSearch';
 import { PaneWidget } from './PaneWidget';
 import { useControlReconnect } from '../hooks/useControlReconnect';
@@ -124,6 +124,7 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
               {connectionError ?? CONNECTION_STATE_LABEL[connection]}
             </LoadingText>
           )}
+          {phone && keyboard && <DoneButton />}
           <IconButton
             label="Close popup"
             icon={<X />}
@@ -149,7 +150,7 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
         {/* The dialog is modal, so the app's key bar can't be reached under it. */}
         {touch && !phone && <MobileKeyBar sessionId={sessionId} send={send} />}
         {phone && (
-          <div className="shrink-0 pb-(--safe-bottom)">
+          <div className="shrink-0">
             <Divider />
             {keyboard ? (
               <PhoneKeys />

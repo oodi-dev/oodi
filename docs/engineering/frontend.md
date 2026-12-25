@@ -309,8 +309,9 @@ A covered terminal isn't `shown`, so it gives up the phone's size
 tap on the output. iOS allows that only for a focus within the tap that moves to
 a field already there, so `TypeButton` blurs and focuses wterm's textarea in its
 click handler. Don't defer it. A widget (`oodi pick`) takes the keyboard over
-if it is open already. A popup has a bar or keys of its own, as the ones
-behind it can't be reached.
+if it is open already. A popup has **Type**, **Done** and keys of its own, as the
+ones behind it can't be reached. Its `Dialog` keeps clear of the home indicator, so
+nothing in it adds `--safe-bottom`.
 
 `phone-frame-browser-test.ts` runs on touch WebKit and Chromium and emulates both
 kinds of keyboards. It can't show a real one, momentum, or a swipe from the edge:
