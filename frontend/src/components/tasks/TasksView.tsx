@@ -477,6 +477,10 @@ export function TasksView({
   }, [editingId, editing]);
   // The task a review stage is being added to.
   const [addingTo, setAddingTo] = useState<number | null>(null);
+  const adding = tasks.find((task) => task.id === addingTo && canChangeStages(task)) ?? null;
+  useEffect(() => {
+    if (addingTo !== null && !adding) setAddingTo(null);
+  }, [addingTo, adding]);
   // The detail's agent: Fit to this screen while offered, and what focuses its terminal or chat.
   const [agentClaim, setAgentClaim] = useState<{ fit: () => void } | null>(null);
   const agentInput = useRef<(() => void) | null>(null);
@@ -1591,7 +1595,7 @@ export function TasksView({
       />
       {dialogs}
       <AddReviewDialog
-        task={tasks.find((task) => task.id === addingTo && canChangeStages(task)) ?? null}
+        task={adding}
         onClose={() => setAddingTo(null)}
         add={(stage) =>
           addingTo === null

@@ -13,7 +13,8 @@ const api = async <T>(route: string, body?: object): Promise<T> => {
     body: body && JSON.stringify(body),
   });
   assert(response.ok, `${route}: ${response.status}`);
-  return (await response.json()) as T;
+  // An action has no answer.
+  return JSON.parse((await response.text()) || 'null') as T;
 };
 
 type Dialog = ReturnType<Page['getByRole']>;
@@ -28,6 +29,8 @@ const go = async (page: Page, pathname: string) => {
   await page.waitForURL(url + pathname);
   await settled(page);
 };
+
+const STAGE = { reviewer: null, fixer: 'reviewer' };
 
 /** What the test answers itself. */
 const HELD = ['add_stages', 'new_doc', 'open_doc', 'save_task_profile'] as const;
@@ -73,6 +76,13 @@ export async function lateAnswerChecks(chromium: Browser) {
     const task = { title, body: 'Do it.', repo: `/nonexistent/${title}`, implementer: { cli: 'claude' } };
     ids.push((await api<{ id: number }>('/tasks', task)).id);
   }
+  const { id: full } = await api<{ id: number }>('/tasks', {
+    title: 'Seven stages',
+    body: 'Do it.',
+    repo: '/nonexistent/seven',
+    implementer: { cli: 'claude' },
+    stages: Array(7).fill(STAGE),
+  });
   const { id: epic } = await api<{ id: number }>('/epics', { title: 'Docs' });
   for (const name of ['Earlier', 'Later'])
     await api('/task-profiles', {
@@ -82,7 +92,7 @@ export async function lateAnswerChecks(chromium: Browser) {
       outcome: { type: 'pull_request' },
     });
   // Their repositories are missing, so they wait for the user, where stages can still be added.
-  for (const id of ids)
+  for (const id of [...ids, full])
     await poll(async () => (await api<{ attention: object | null }>(`/tasks/${id}`)).attention, {
       timeout: 30_000,
       message: `T${id} never failed its setup`,
@@ -398,6 +408,47 @@ export async function lateAnswerChecks(chromium: Browser) {
         await phone.goBack();
         await review.waitFor({ state: 'hidden' });
       }
+    });
+
+    await step("a phone's Add review stays closed after the last stage a task can have", async () => {
+      const phone = await safari.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+      phone.on('pageerror', (error) => errors.push(error.message));
+      const control = await intercept(phone);
+      await signIn(phone, url);
+      await loaded(phone);
+      await go(phone, `/tasks/${full}`);
+      const actions = phone.locator('[data-phone-page]').getByRole('button', { name: 'More actions' });
+      const item = phone.getByRole('menuitem', { name: 'Add review' });
+      const review = phone.getByRole('dialog', { name: `Add a review stage to task T${full}` });
+      await actions.tap();
+      await item.tap();
+      await review.waitFor();
+      await settled(phone);
+      await review.getByRole('button', { name: 'Add stage' }).tap();
+      await control.sent('add_stages');
+      // The page hears of the stage before the answer.
+      await api(`/tasks/${full}/action`, { type: 'add_stages', stages: [STAGE] });
+      await review.waitFor({ state: 'hidden' });
+      await control.answer(null);
+      await poll(() => phone.evaluate(() => !history.state?.usr?.level), { message: 'Back would only close it' });
+
+      const { stages } = await api<{ stages: object[] }>(`/tasks/${full}`);
+      await api(`/tasks/${full}/action`, {
+        type: 'remove_stage',
+        index: stages.length - 1,
+        stage: stages.at(-1),
+        stages: stages.length,
+      });
+      // Offered again, once the page has heard of it.
+      await poll(async () => {
+        await actions.tap();
+        await phone.getByRole('menu').waitFor();
+        if (await item.isVisible()) return true;
+        await phone.goBack();
+        await phone.getByRole('menu').waitFor({ state: 'hidden' });
+        return false;
+      });
+      assert.equal(await review.count(), 0);
     });
     assert.deepEqual(errors, []);
   } finally {
