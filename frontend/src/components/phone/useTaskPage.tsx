@@ -74,7 +74,11 @@ export function useTaskPage(task: Task, request: ControlRequest) {
     shown: useShown(),
     onDone: ({ type }) => type === 'accept' && settle('Accepted.'),
   });
-  const { pending } = acts;
+  // The one that is being answered stays first, whoever asks meanwhile.
+  const [answering, setAnswering] = useState<string | null>(null);
+  const asked = acts.pending.find((pane) => pane.id === answering) ?? acts.pending[0];
+  if ((asked?.id ?? null) !== answering) setAnswering(asked?.id ?? null);
+  const pending = asked ? [asked, ...acts.pending.filter((pane) => pane !== asked)] : acts.pending;
   const epic = epics.find((item) => item.id === task.epic);
   const can = taskAbilities(task, workspace, epic?.state === 'closed');
   const paneExists = (paneId: string | null) => !!findPaneState(state, paneId);

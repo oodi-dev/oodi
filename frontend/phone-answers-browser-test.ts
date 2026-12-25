@@ -206,6 +206,24 @@ try {
       await question.waitFor({ state: 'hidden' });
     });
 
+    await step(`${name}: another agent's question waits while one is answered`, async () => {
+      const question = page.getByRole('region', { name: 'Question' });
+      await prompt(second, 'four choices');
+      await question.getByRole('button', { name: 'Answer in words' }).tap();
+      const text = question.getByRole('textbox');
+      await text.fill('Half a sent');
+      // The researcher's window comes first.
+      await prompt(first, 'question');
+      await question.getByText('1 more after this').waitFor();
+      assert.equal(await text.inputValue(), 'Half a sent');
+      await text.fill('Half a sentence');
+      await question.getByRole('button', { name: 'Send', exact: true }).tap();
+      await question.getByText('Which color?').waitFor();
+      await question.getByRole('button', { name: 'Blue' }).tap();
+      await question.waitFor({ state: 'hidden' });
+      await stop.getByText('You picked Half a sentence.').waitFor();
+    });
+
     await step(`${name}: a second tap doesn't answer the next request`, async () => {
       // Taps each request the moment it can be, as a finger on its way down.
       await page.evaluate(() => {
