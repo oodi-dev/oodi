@@ -191,7 +191,12 @@ export function NewEpicForm({ repo: initialRepo, onBusyChange, onCreated, ...ope
           </Banner>
         )}
         {framed && unfinished && (
-          <Button variant="ghost" className="min-h-11 self-start" onClick={() => onDiscard?.(discard)}>
+          <Button
+            variant="ghost"
+            disabled={submitting}
+            className="min-h-11 self-start"
+            onClick={() => onDiscard?.(discard)}
+          >
             Discard
           </Button>
         )}

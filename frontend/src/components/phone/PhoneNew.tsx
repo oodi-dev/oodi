@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useLevel } from '../../hooks/useLevel';
 import type { NewRequest } from '../../lib/newItem';
 import { epicPath, workspacePath } from '../../lib/views';
 import type { ControlRequest } from '../../protocol/messages';
@@ -14,7 +13,6 @@ export function PhoneNew({ phone, request }: { phone: boolean; request: ControlR
   const [creating, setCreating] = useState<NewRequest | null>(null);
   const [used, setUsed] = useState(false);
   const close = useCallback(() => setCreating(null), []);
-  useLevel('new', close, !!creating);
   const requested = useStore((s) => s.newRequested);
   useEffect(() => {
     if (!phone || !requested) return;

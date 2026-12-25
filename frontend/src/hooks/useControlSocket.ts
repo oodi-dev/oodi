@@ -347,10 +347,12 @@ export function useControlSocket() {
             else if (task && ['ready', 'accept'].includes(taskGroup(task))) taskToasts.set(task.id, 'ready');
             else if (taskId != null) taskToasts.delete(taskId);
           }
-        } else if (msg.type === 'focus_pane') {
+        } else if (msg.type === 'focus_pane' || (msg.type === 'open_native_editor' && !isPhone())) {
           useStore.getState().navigateToPane(msg.pane_id);
         } else if (isPhone() && (msg.type === 'open_file_browser' || msg.type === 'open_nvim')) {
           onComputer(msg.type === 'open_nvim' ? 'Neovim is' : BROWSER_MODES[msg.mode], msg.pane_id);
+        } else if (isPhone() && msg.type === 'open_native_editor') {
+          onComputer('The editor is', msg.pane_id);
         } else if (isPhone() && msg.type === 'open_vscode') {
           // Not if another page has the focus, as on a computer.
           if (vscodeRequestEditor(useStore.getState().config, msg.explicit, document.hasFocus()))

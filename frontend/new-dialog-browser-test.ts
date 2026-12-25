@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { checkContrast, command, focusName, hasFocus, launchBrowser, poll, pressKey, setColorScheme, settled, step, watchNotifications } from './browser-test-utils';
+import { checkContrast, command, focusName, hasFocus, launchBrowser, poll, pressKey, setColorScheme, settled, step, strayTaps, watchNotifications } from './browser-test-utils';
 import type { EpicView, TaskView, Workspace } from './src/generated/protocol';
 import type { NewKind, NewRequest } from './src/lib/newItem';
 
@@ -952,39 +952,13 @@ try {
       implementer: { cli: 'claude', model: null, effort: null },
       draft: true,
     });
-    /** What taps 2px inside the top and bottom of each control of the form reach instead. */
-    const strays = (kind: NewKind) =>
-      form(kind, small).evaluate((form) => {
-        const controls = form.querySelectorAll<HTMLElement>(
-          'a, button, label:has(input), [role="combobox"], input:not([type]), input[type="text"], textarea',
-        );
-        const missed: string[] = [];
-        for (const control of controls) {
-          // Base UI's inputs for forms are hidden.
-          if (!control.checkVisibility() || control.ariaHidden === 'true') continue;
-          control.scrollIntoView({ block: 'center' });
-          const box = control.getBoundingClientRect();
-          const { left, top, bottom } = box;
-          // The visible part of a link that is cut off.
-          const right = Math.min(box.right, control.closest('.truncate')?.getBoundingClientRect().right ?? Infinity);
-          const reached = [top + 2, bottom - 2].flatMap((y) =>
-            [0.1, 0.3, 0.5, 0.7, 0.9].map((x) => document.elementFromPoint(left + (right - left) * x, y)!),
-          );
-          // An input's box takes its presses too.
-          const other = reached.find(
-            (hit) => !control.contains(hit) && !(control.matches('input, textarea') && hit.contains(control)),
-          );
-          if (other) missed.push(`${control.ariaLabel ?? (control.textContent || control.tagName)}: ${other.outerHTML.slice(0, 200)}`);
-        }
-        return missed;
-      });
     await request({ kind: 'task' }, small);
     await form('task', small).getByRole('checkbox', { name: 'Plan first' }).check();
     await form('task', small).locator('[data-dependency-add] [role="combobox"]').click();
     await small.getByRole('option', { name: long }).click();
     await form('task', small).locator(`[data-task-dependency="${id}"]`).waitFor();
     await settled(small);
-    assert.deepEqual(await strays('task'), []);
+    assert.deepEqual(await strayTaps(form('task', small)), []);
     // A row's button is level with its field.
     const middle = async (target: Locator) => {
       const box = (await target.boundingBox())!;
@@ -1007,7 +981,7 @@ try {
     const starts = form('epic', small).getByRole('checkbox', { name: 'Planner may start tasks' });
     await planner.check();
     await settled(small);
-    assert.deepEqual(await strays('epic'), []);
+    assert.deepEqual(await strayTaps(form('epic', small)), []);
     const label = (await form('epic', small).locator('label').filter({ hasText: 'Start a planner' }).boundingBox())!;
     await small.touchscreen.tap(label.x + label.width / 2, label.y + label.height - 2);
     await poll(async () => !(await planner.isChecked()), { message: 'the tap missed its checkbox' });
@@ -1021,6 +995,13 @@ try {
     await field('epic', 'Primary repository', small).fill(repo);
     assert(!(await planner.isChecked()), 'nor later');
     await discard('epic', small);
+    await tab('Workspace', small).click();
+    for (const start of ['A branch by name', 'A ref, detached']) {
+      await choose(picker('workspace', 'Check out', small), start);
+      assert.deepEqual(await strayTaps(form('workspace', small)), [], start);
+    }
+    await discard('workspace', small);
+    assert.deepEqual(await strayTaps(form('workspace', small)), []);
     await phone.close();
   });
 

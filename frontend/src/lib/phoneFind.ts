@@ -17,7 +17,7 @@ export function findPlaces(ladder: Ladder, data: GoToData, words: string): Step[
     if (place.kind === 'session' && ladder.plainWindows(place.id).length) return [];
     return build(place) ?? [];
   });
-  const steps = rank(entries, text).map(({ entry }) => entry.step);
+  const steps = rank(entries, text, Infinity).map(({ entry }) => entry.step);
   // Its number, or a window's name, in full. Many titles can have it too.
   const named = [text, `e${text}`, `t${text}`, `w${text}`, `:${text}`].map((name) => name.toLowerCase());
   const exact = steps.filter(({ label }) => named.includes(label?.toLowerCase() ?? ''));

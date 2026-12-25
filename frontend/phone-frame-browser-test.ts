@@ -133,7 +133,7 @@ try {
     timeout: 60_000,
     message: 'the task never started',
   });
-  type Session = { id: string; name: string; windows: { name: string; panes: { id: string; chat: unknown }[] }[] };
+  type Session = { id: string; name: string; windows: { id: string; name: string; panes: { id: string; chat: unknown }[] }[] };
   const pane = (await get<{ implementer_pane: string }>(`/tasks/${running}`)).implementer_pane;
 
   for (const engine of engines) {
@@ -936,6 +936,29 @@ try {
         await at(page, plainWindow);
         await back(page).tap();
         await more('Back from the renamed window');
+      });
+
+      await step(`${name}: nor is a window's new name`, async () => {
+        const plain = await page.evaluate(async (pane) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const windows = (useStore.getState().allSessions as Session[]).flatMap((session) => session.windows);
+          const { id, name } = windows.find((window) => window.panes.some((item) => item.id === pane))!;
+          return { id, name };
+        }, homelab.pane_id);
+        await goToPane(page, homelab.pane_id);
+        await at(page, plainWindow);
+        await show(aboutOpen, about);
+        await settled(page);
+        await post(`/windows/${plain.id}/rename`, { name: 'renamed' });
+        await at(page, '/s/homelab/w/renamed');
+        assert(await about.isVisible());
+        await set(closed);
+        await about.waitFor({ state: 'hidden' });
+        await settled(page);
+        await at(page, '/s/homelab/w/renamed');
+        await back(page).tap();
+        await more('Back from the window with a new name');
+        await post(`/windows/${plain.id}/rename`, { name: plain.name });
       });
       await page.close();
     });

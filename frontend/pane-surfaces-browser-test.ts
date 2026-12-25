@@ -877,7 +877,21 @@ try {
     await tablet.setViewportSize({ width: 390, height: 844 });
     await bar('Type').waitFor();
     await tablet.getByText('Its editor is open on a computer.').waitFor();
-    assert.equal(await tablet.locator('[data-native-editor]:visible').count(), 0);
+    // The computer's stays open under it, at any turn of the phone.
+    for (const size of [
+      { width: 390, height: 844 },
+      { width: 844, height: 390 },
+      { width: 390, height: 844 },
+    ]) {
+      await tablet.setViewportSize(size);
+      await settled(tablet);
+      assert.equal(await tablet.locator('[data-native-editor]:visible').count(), 0);
+      const shown = await tablet
+        .locator(`[data-pane-id="${from}"] [data-pane-terminal]:visible`)
+        .evaluate((el) => ({ inert: !!el.closest("[inert]"), seen: el.checkVisibility({ opacityProperty: true }) }));
+      assert.deepEqual(shown, { inert: false, seen: true }, `the terminal at ${size.width}px`);
+      assert(await page.locator(`[data-editor-pane="${from}"]`).isVisible(), 'the computer still shows its editor');
+    }
     await context.close();
   });
   assert.deepEqual(errors, []);

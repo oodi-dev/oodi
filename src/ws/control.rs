@@ -1460,6 +1460,11 @@ pub enum ServerMessage {
         path: String,
         line: u32,
     },
+    /// Go to the pane, whose native editor `Pane::editor` shows. Phones have
+    /// no editors, and say so instead.
+    OpenNativeEditor {
+        pane_id: Uuid,
+    },
     /// Show the built-in Neovim over the pane's session.
     OpenNvim {
         pane_id: Uuid,

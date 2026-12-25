@@ -17,9 +17,11 @@ import {
   setColorScheme,
   settled,
   step,
+  strayTaps,
   touchMisses,
   waitForAsync,
 } from './browser-test-utils';
+import { expectStack } from './toast-stack-checks';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const shots = process.env.OODI_FIND_SCREENSHOTS;
@@ -41,18 +43,24 @@ const SIZES = [PORTRAIT, SMALL, SIDEWAYS];
 
 const temp = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-phone-find-')));
 const repo = path.join(temp, 'web');
-mkdirSync(repo);
-const git = (...args: string[]) =>
-  execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args]);
-git('init', '-q', '-b', 'main');
-writeFileSync(path.join(repo, 'README.md'), '# Web\n');
-git('add', '.');
-git('commit', '-qm', 'Initial');
+const makeRepo = (dir: string) => {
+  mkdirSync(dir);
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', dir, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args]);
+  git('init', '-q', '-b', 'main');
+  writeFileSync(path.join(dir, 'README.md'), '# Web\n');
+  git('add', '.');
+  git('commit', '-qm', 'Initial');
+};
+makeRepo(repo);
+// Each has a session of its name, for its task.
+const alone = ['alpha', 'alpine'].map((name) => path.join(temp, name));
+alone.forEach(makeRepo);
 
 const EPIC = 'Rebuild the settings on the new design system, page by page';
 const TASK = 'Move the notification settings to the new form fields';
 
-type Workspace = { id: number; phase: string; owner: unknown };
+type Workspace = { id: number; phase: string; window_id: string | null; agent: { pane_id: string | null } | null };
 const now = Math.floor(Date.now() / 60_000) * 60;
 const attr = (key: string, value: string | number) => ({
   key,
@@ -158,8 +166,9 @@ async function checkPage(page: Page, root: string, where: string) {
     return out;
   }, root);
   assert.deepEqual(problems, [], where);
-  const controls = page.locator(root).last().getByRole('button');
-  assert.deepEqual(await touchMisses(controls, { wide: true }), [], where);
+  const shown = page.locator(root).last();
+  for (const controls of [shown.getByRole('button'), shown.getByRole('switch')])
+    assert.deepEqual(await touchMisses(controls, { wide: true }), [], where);
 }
 
 async function look(page: Page, what: string, engine: string, root = '[data-phone-page]') {
@@ -196,17 +205,40 @@ try {
   const task = (title: string, more: object) =>
     post<{ id: number }>('/tasks', { title, body: 'What to do.', repo, implementer: agent, ...more });
   const { id: running } = await task(TASK, { epic });
+  for (const repo of alone) await task('Check the hinges', { repo });
   const drafts: number[] = [];
   for (let i = 1; i <= 25; i++) drafts.push((await task(`Draft ${i} of the pages after it`, { epic, draft: true })).id);
   await poll(async () => (await get<{ implementer_pane: string | null }>(`/tasks/${running}`)).implementer_pane, {
     timeout: 60_000,
     message: 'the task never started',
   });
+  // The shell that each came with is closed.
+  type PaneAt = { session_name: string; window_id: string };
+  for (const repo of alone) {
+    const plain = await poll(
+      async () => {
+        const windows = (await get<PaneAt[]>('/panes'))
+          .filter(({ session_name }) => session_name === path.basename(repo))
+          .map(({ window_id }) => window_id);
+        const owned = (await get<Workspace[]>('/workspaces')).map(({ window_id }) => window_id);
+        return windows.some((id) => owned.includes(id)) && windows.filter((id) => !owned.includes(id));
+      },
+      { timeout: 60_000, message: `no window of a task in ${repo}` },
+    );
+    for (const id of plain) await fetch(`${url}/api/windows/${id}`, { method: 'DELETE', headers });
+  }
 
   for (const engine of engines) {
     const name = engine.name();
     const { id: spike } = await post<Workspace>('/workspaces', { repo, title: 'Try the parser', interface: 'none' });
-    await poll(async () => (await get<Workspace[]>('/workspaces')).find((ws) => ws.id === spike)?.phase === 'active', {
+    const { id: agents } = await post<Workspace>('/workspaces', {
+      repo,
+      title: 'Try the agent',
+      interface: 'terminal',
+      agent: 'claude',
+    });
+    const workspace = async (id: number) => (await get<Workspace[]>('/workspaces')).find((ws) => ws.id === id)!;
+    await poll(async () => (await workspace(spike)).phase === 'active' && !!(await workspace(agents)).agent?.pane_id, {
       timeout: 30_000,
       message: 'the workspace never started',
     });
@@ -285,6 +317,36 @@ try {
       await field(page).fill('nothing like this');
       await results.getByRole('heading', { name: 'Nothing found for “nothing like this”' }).waitFor();
       await look(page, 'nothing', name);
+    });
+
+    await step(`${name}: sessions with windows of tasks only have their names`, async () => {
+      await waitForAsync(page, async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const { allSessions, workspaces } = useStore.getState();
+        return ['alpha', 'alpine'].every((name) =>
+          allSessions
+            .find((session: { name: string }) => session.name === name)
+            ?.windows.every(({ id }: { id: string }) =>
+              workspaces.some((ws: { window_id: string }) => ws.window_id === id),
+            ),
+        );
+      });
+      await field(page).fill('alp');
+      const rows = results.getByRole('listitem').filter({ hasText: 'Session' });
+      await poll(async () => (await rows.count()) === 2);
+      assert.deepEqual((await rows.allInnerTexts()).map((text) => text.split('\n')).sort(), [
+        ['Session alpha', '1 window'],
+        ['Session alpine', '1 window'],
+      ]);
+      await look(page, 'sessions', name);
+      // As a shared link may have it.
+      await go(page, '/find/?words=alpha', '/find?words=alpha');
+      assert.equal(await field(page).inputValue(), 'alpha');
+      await go(page, '/more/', '/more');
+      await titled(page, 'More');
+      await go(page, '/');
+      await bar(page).getByRole('button', { name: 'Find' }).tap();
+      await at(page, '/find');
     });
 
     await step(`${name}: a longer list, its words, and its place stay after Back`, async () => {
@@ -368,6 +430,37 @@ try {
       await at(page, '/more');
     });
 
+    await step(`${name}: a tap at the edge of a setting stays with it`, async () => {
+      await row(page, 'Settings').tap();
+      await titled(page, 'Settings');
+      const sections = dialog.getByRole('navigation', { name: 'Settings sections' }).getByRole('button');
+      const names = await sections.allInnerTexts();
+      assert(names.length > 3);
+      const strays: string[] = [];
+      for (const [i, section] of names.entries()) {
+        await sections.nth(i).tap();
+        await bar(page).getByRole('button', { name: 'Back to Settings' }).waitFor();
+        await settled(page);
+        // The file has no fields, and its copy button is over it.
+        if (section !== 'Config file') strays.push(...(await strayTaps(dialog.locator('[data-tab-panel]'))));
+        await bar(page).getByRole('button', { name: 'Back to Settings' }).tap();
+        await titled(page, 'Settings');
+      }
+      const search = dialog.getByRole('textbox', { name: 'Search settings' });
+      for (const words of ['chat', 'notif']) {
+        await search.fill(words);
+        const found = dialog.getByRole('region', { name: 'Search results' });
+        await found.waitFor();
+        await settled(page);
+        strays.push(...(await strayTaps(found)));
+      }
+      assert.deepEqual(strays, []);
+      await search.fill('');
+      await bar(page).getByRole('button', { name: 'Back to More' }).tap();
+      await dialog.waitFor({ state: 'detached' });
+      await at(page, '/more');
+    });
+
     await step(`${name}: About is a place too`, async () => {
       await row(page, 'About oodi').tap();
       await titled(page, 'About oodi');
@@ -377,7 +470,7 @@ try {
       await at(page, '/more');
     });
 
-    await step(`${name}: a new task keeps what was typed as the phone turns, then is on the overview`, async () => {
+    await step(`${name}: a new task keeps what was typed as the phone turns`, async () => {
       await row(page, 'New task').tap();
       await titled(page, 'New task');
       await look(page, 'new-task', name, 'dialog[open]');
@@ -392,6 +485,92 @@ try {
       await back(page).tap();
       await dialog.waitFor({ state: 'detached' });
       await at(page, '/more');
+    });
+
+    const kind = (what: string) => dialog.getByRole('tab', { name: what });
+    const form = (what: string) => dialog.locator(`[data-new-form="${what}"]`);
+    const typed = (what: string, label: RegExp) => form(what).getByRole('textbox', { name: label });
+    const makes = (what: string) => bar(page).getByRole('button', { name: `Create ${what}`, exact: true });
+    await step(`${name}: Back answers the question before it leaves the form`, async () => {
+      await row(page, 'New task').tap();
+      await titled(page, 'New task');
+      await kind('Epic').tap();
+      await typed('epic', /^Title/).fill(`Ship it with ${name}`);
+      await form('epic').getByRole('button', { name: 'Discard' }).tap();
+      const question = page.getByRole('alertdialog');
+      await question.waitFor();
+      await settled(page);
+      await page.goBack();
+      await question.waitFor({ state: 'hidden' });
+      await settled(page);
+      await titled(page, 'New epic');
+      assert.equal(await typed('epic', /^Title/).inputValue(), `Ship it with ${name}`);
+    });
+
+    await step(`${name}: Back waits for what is being created, which then opens`, async () => {
+      for (const what of ['epic', 'workspace']) {
+        let answer = () => {};
+        const held = new Promise<void>((resolve) => (answer = resolve));
+        let asked = false;
+        await page.route(`**/api/${what}s`, async (route) => {
+          if (route.request().method() !== 'POST') return route.continue();
+          asked = true;
+          await held;
+          await route.continue();
+        });
+        await makes(what).tap();
+        await poll(() => asked);
+        await page.goBack();
+        await settled(page);
+        await page.goBack();
+        await settled(page);
+        await titled(page, `New ${what}`);
+        assert(await form(what).getByRole('button', { name: 'Discard' }).isDisabled(), 'its input stays');
+        answer();
+        await dialog.waitFor({ state: 'detached' });
+        await poll(() => new RegExp(`/${what}s/\\d+$`).test(page.url()));
+        await titled(page, what === 'epic' ? `Ship it with ${name}` : `Look around with ${name}`);
+        await page.unroute(`**/api/${what}s`);
+        await settled(page);
+        await back(page).tap();
+        await at(page, '/more');
+        if (what === 'workspace') break;
+        await row(page, 'New task').tap();
+        await kind('Workspace').tap();
+        await form('workspace').getByRole('textbox', { name: /^Repository/ }).fill(repo);
+        await form('workspace').getByRole('combobox', { name: 'Start' }).tap();
+        await page.getByRole('option', { name: 'No agent' }).tap();
+        await typed('workspace', /^Title/).fill(`Look around with ${name}`);
+        await settled(page);
+      }
+    });
+
+    await step(`${name}: a new task is on the overview`, async () => {
+      await row(page, 'New task').tap();
+      await kind('Task').tap();
+      await typed('task', /^Title/).fill(`Say where the reports are, ${name}`);
+      await form('task').getByRole('textbox', { name: /^Repository/ }).fill(repo);
+      await settled(page);
+      await makes('task').tap();
+      await dialog.waitFor({ state: 'detached' });
+      await at(page, '/');
+      await row(page, new RegExp(`Say where the reports are, ${name}`)).waitFor();
+    });
+
+    await step(`${name}: a closed workspace of an agent opens again`, async () => {
+      const { window_id } = await workspace(agents);
+      const closed = await fetch(`${url}/api/windows/${window_id}`, { method: 'DELETE', headers });
+      assert(closed.ok, await closed.text());
+      await go(page, `/workspaces/${agents}`);
+      await poll(async () => (await page.locator('[data-phone-page]').getByText('Window', { exact: true }).count()) === 0);
+      // Twice: its agent's pane is gone for good.
+      for (const again of [false, true]) {
+        await bar(page).getByRole('button', { name: 'Open terminal' }).tap();
+        await poll(() => new URL(page.url()).pathname.startsWith('/s/'), { message: `opened${again ? ' again' : ''}` });
+        await settled(page);
+        await back(page).tap();
+        await at(page, `/workspaces/${agents}`);
+      }
     });
 
     await step(`${name}: a workspace that is no task's has a page`, async () => {
@@ -460,8 +639,29 @@ try {
           { timeout: 3000, message: () => `the stack is ${gap}px off` },
         );
       }
+      // The smallest on its side: beside the place, not over it.
+      for (const size of [...SIZES, { width: 568, height: 320 }]) {
+        await page.setViewportSize(size);
+        await expectStack(page, await page.locator('[data-toast-id]').count(), `toasts at ${size.width}px`);
+        const buttons = page.locator('[data-toast-id] button');
+        assert.deepEqual(await touchMisses(buttons, { wide: true }), [], `toasts at ${size.width}px`);
+      }
+      if (shots) await page.screenshot({ path: `${shots}toast-side-${name}.png` });
       await page.locator('[data-toast-id]').getByRole('button', { name: 'View pane' }).tap();
       await poll(() => new URL(page.url()).pathname.startsWith('/s/homelab'));
+    });
+
+    await step(`${name}: a command that opens the editor leaves the task that shows`, async () => {
+      await page.setViewportSize(PORTRAIT);
+      await go(page, `/tasks/${running}`);
+      await post(`/panes/${homelab.pane_id}/open-editor`, {
+        path: path.join(repo, 'README.md'),
+        line: 1,
+        editor: 'native',
+      });
+      await page.locator('[data-toast-id]').filter({ hasText: 'The editor is on a computer' }).waitFor();
+      await settled(page);
+      await at(page, `/tasks/${running}`);
     });
 
     assert.deepEqual(errors, []);

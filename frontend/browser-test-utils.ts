@@ -958,6 +958,36 @@ export const touchMisses = (controls: Locator, { wide = false } = {}) =>
     wide,
   );
 
+/** What taps 2px inside the top and bottom of each control in `root` reach instead. */
+export const strayTaps = (root: Locator) =>
+  root.evaluate((root) => {
+    const controls = root.querySelectorAll<HTMLElement>(
+      'a, button, label:has(input), [role="combobox"], input:not([type]), input[type="text"], textarea',
+    );
+    const missed: string[] = [];
+    for (const control of controls) {
+      // Base UI's inputs for forms are hidden.
+      if (!control.checkVisibility() || control.ariaHidden === 'true') continue;
+      // A link in a text that wraps has the text in its box.
+      if (control.getClientRects().length > 1) continue;
+      control.scrollIntoView({ block: 'center' });
+      const box = control.getBoundingClientRect();
+      const { left, top, bottom } = box;
+      // The visible part of a link that is cut off.
+      const right = Math.min(box.right, control.closest('.truncate')?.getBoundingClientRect().right ?? Infinity);
+      const reached = [top + 2, bottom - 2].flatMap((y) =>
+        [0.1, 0.3, 0.5, 0.7, 0.9].map((x) => document.elementFromPoint(left + (right - left) * x, y)!),
+      );
+      // An input's box takes its presses too.
+      const other = reached.find(
+        (hit) => !control.contains(hit) && !(control.matches('input, textarea') && hit.contains(control)),
+      );
+      if (other)
+        missed.push(`${control.ariaLabel ?? (control.textContent || control.tagName)}: ${other.outerHTML.slice(0, 200)}`);
+    }
+    return missed;
+  });
+
 /** Whether anything takes a key that ends a conversion in an input method. Safari says that only by its code. */
 export const takesConversion = (field: Locator, init: KeyboardEventInit = {}) =>
   field.evaluate(

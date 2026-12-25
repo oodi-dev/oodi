@@ -18,7 +18,10 @@ import { workspaceStatus } from './workspaces';
 export const MORE_PATH = '/more';
 export const FIND_PATH = '/find';
 /** Those that only phones have. */
-export const isPhonePlace = (pathname: string) => ['/', MORE_PATH, FIND_PATH].includes(pathname);
+export const isPhonePlace = (pathname: string) => ['/', MORE_PATH, FIND_PATH].includes(withoutSlash(pathname));
+
+/** The router ignores a slash at the end. Two at the start would be another site's. */
+const withoutSlash = (pathname: string) => pathname.replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1');
 
 /** Find, with words to start from. */
 export const findPath = (words = '') => FIND_PATH + (words && `?${new URLSearchParams({ words })}`);
@@ -29,6 +32,8 @@ export const findWords = (search: string) => new URLSearchParams(search).get('wo
  * filtered one becomes a search. Null if it stays.
  */
 export function phoneRoute(pathname: string, search: string): string | null {
+  const path = withoutSlash(pathname);
+  if (path !== pathname) return phoneRoute(path, search) ?? path + search;
   const route = parsePagePath(pathname);
   if (!route || route.page === 'live' || route.page === 'usage') return null;
   if (route.taskId !== null) return route.page === 'needs-you' ? taskPath(route.taskId) + search : null;
@@ -198,6 +203,13 @@ export function workspacePlace(id: number, state: LadderState): PlaceText {
   return { id: `W${id}`, context, title: workspace.title, state: workspaceState(workspace, state) };
 }
 
+/** Its agent's pane, or once that closed its shell. */
+export function workspacePane({ agent, shell_pane }: Workspace, sessions: SessionSnapshot[]): PaneState | undefined {
+  const panes = sessions.flatMap((session) => session.windows.flatMap((window) => window.panes));
+  const live = (id: string | null | undefined) => panes.find((pane) => pane.id === id);
+  return live(agent?.pane_id) ?? live(shell_pane);
+}
+
 /** Its agent's state, or what is wrong with it. */
 export function workspaceState(workspace: Workspace, state: LadderState): { shape: DotShape; label: string } {
   const { phase, missing, agent } = workspace;
@@ -205,12 +217,7 @@ export function workspaceState(workspace: Workspace, state: LadderState): { shap
   if (phase === 'setup') return { shape: 'working', label };
   if (phase === 'cleaned_up') return { shape: 'done', label };
   if (phase === 'error' || missing || agent?.error) return { shape: 'error', label };
-  const id = agent?.pane_id ?? workspace.shell_pane;
-  const panes = state.allSessions.flatMap((session) => session.windows.flatMap((window) => window.panes));
-  return paneState(
-    panes.find((pane) => pane.id === id),
-    state.agentPanes,
-  );
+  return paneState(workspacePane(workspace, state.allSessions), state.agentPanes);
 }
 
 /** Where a window is, by what it belongs to. */

@@ -113,7 +113,7 @@ Components read tokens through the utilities of `theme.css`:
 | Radius | `rounded-sm` inside a control (2px), `rounded-md` for controls (4px), `rounded-lg` for panels (6px) |
 | Elevation | `shadow-sm`, `shadow-md`, `shadow-lg` |
 | Focus | `focus-ring`; `focus-ring-inset` where the container clips it, as in rows; `focus-ring-field` on the box around an input |
-| Touch | `touch-target` on a `relative` control: 44px of height for a finger, without taking the space |
+| Touch | `touch-target` on a `relative` control: 44px of height for a finger, without taking the space. `touch-target-wide` adds 44px of width on phones |
 | Motion | `duration-fast`, `duration-medium`, `duration-layout`; `ease-standard`, `ease-exit`; `animate-turn` for a spinner, `animate-attention` for what needs the user now |
 
 `text-accent` is a readable text color and `bg-accent-bg` the fill. Don't use

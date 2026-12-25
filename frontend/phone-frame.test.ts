@@ -9,6 +9,7 @@ import {
   placeName,
   placesAbove,
   windowPlace,
+  workspacePane,
   workspacePlace,
   paneParts,
   terminalPath,
@@ -348,12 +349,23 @@ describe("a phone's places", () => {
       state: { shape: 'done', label: 'Shell' },
     });
     expect(workspacePlace(99, state)).toEqual({ id: 'W99', title: 'No such workspace' });
+    const workspace = { ...state.workspaces[1], agent: { pane_id: 'p1' } } as (typeof state.workspaces)[0];
+    const pane = (item: typeof workspace) => workspacePane(item, state.allSessions)?.id;
+    expect(pane(workspace)).toBe('p1');
+    expect(pane({ ...workspace, agent: { ...workspace.agent!, pane_id: 'closed' } })).toBe('p3');
+    expect(pane({ ...workspace, agent: null, shell_pane: 'closed' })).toBeUndefined();
   });
 
   test('take over from the lists', () => {
     for (const list of ['/tasks', '/epics', '/needs-you', '/workspaces']) expect(phoneRoute(list, '')).toBe('/');
     expect(phoneRoute('/needs-you', '?filter=E44')).toBe('/epics/44');
     expect(phoneRoute('/tasks', '?filter=two+words')).toBe(findPath('two words'));
+    expect(phoneRoute('/find/', '?words=alpha')).toBe('/find?words=alpha');
+    expect(phoneRoute('/more/', '')).toBe('/more');
+    // Else it would be another site's.
+    expect(phoneRoute('//example.com/', '')).toBe('/example.com');
+    expect(phoneRoute('/tasks/', '?filter=E44')).toBe('/epics/44');
+    expect(phoneRoute('/tasks/464/', '?report')).toBe('/tasks/464?report');
     expect(findWords(new URL(findPath('two words'), 'http://oodi').search)).toBe('two words');
     expect(phoneRoute('/needs-you/464', '?report')).toBe('/tasks/464?report');
     for (const stays of ['/', '/find', '/tasks/464', '/epics/44', '/workspaces/9', '/usage', '/live', '/s/oodi/w/ws-9'])
@@ -377,6 +389,18 @@ describe('Find', () => {
     expect(find('home lab')).toEqual(['window w-main']);
     expect(find(' ')).toEqual([]);
     expect(find('zzz')).toEqual([]);
+  });
+
+  test('finds an exact number among any number of better titles', () => {
+    const [task] = state.tasks;
+    const tasks = [
+      ...Array.from({ length: 64 }, (_, i) => ({ ...task, id: 100 + i, title: '5 further task' })),
+      { ...task, id: 5, title: 'anything' },
+    ];
+    const many = { ...state, tasks };
+    const found = findPlaces(createLadder(many), { ...many, sessions: many.allSessions, memberNames: new Map() }, '5');
+    expect(found[0].place).toEqual({ kind: 'task', id: 5 });
+    expect(found.filter(({ place }) => place.kind === 'task').length).toBe(65);
   });
 
   test("leaves out a task's window and workspace, whose page has them", () => {

@@ -14,12 +14,11 @@ import { useStore } from '../../state/store';
 import { Button } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
 import { TextInput } from '../../ui/Field';
-import { ListRow } from '../../ui/ListRow';
 import { ScreenBar } from '../../ui/Screen';
 import { useNow } from '../tasks/TasksView';
 import { PhoneBack } from './PhoneBar';
 import { PhonePage, PhoneSection } from './PhonePage';
-import { EpicRow, WindowRow, WorkspaceRow } from './PlaceRows';
+import { EpicRow, SessionRow, WindowRow, WorkspaceRow } from './PlaceRows';
 import { TaskRow } from './TaskRow';
 
 const RECENT = 10;
@@ -67,7 +66,7 @@ export function PhoneFind({ send }: { send: (message: ClientMessage) => void }) 
           return window && <WindowRow key={key} session={session} window={window} state={state} onClick={open} />;
         });
       default:
-        return <ListRow key={key} title={`Session ${step.title}`} description="Session" onClick={open} />;
+        return <SessionRow key={key} session={state.allSessions.find(({ id }) => id === place.id)!} onClick={open} />;
     }
   };
   return (

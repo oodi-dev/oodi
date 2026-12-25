@@ -349,8 +349,9 @@ the phone's, as links and notifications have those. The lists are gone: `/tasks`
 `/workspaces`, and `/needs-you` lead to the overview, with a filter to Find or its epic, and
 an item in a list to its page. A workspace that a task owns leads to the task, and another
 has a page of its own (`PhoneWorkspace`). `/live` says that it is on a computer and offers
-the overview. Commands that open files, Git, processes, or an editor show a toast with
-**View pane** (`useControlSocket`).
+the overview. A trailing slash leads to the address without it. Commands that open files,
+Git, processes, or an editor show a toast with **View pane** (`useControlSocket`). The native
+editor is every client's, so a phone shows and acknowledges the terminal under it.
 
 **Find.** `/find` searches tasks, epics, workspaces, and windows in one list, the best match
 first (`lib/phoneFind.ts`), and shows recent places before typing. Its words are kept with
@@ -495,7 +496,7 @@ completed merge.
 The stack is an overlay in the top right corner on every page and window,
 8px below the top of the content area (`data-toast-area`). That is under the
 location bar, or below the safe area where there is no bar. On an upright phone it is
-below the place, so where you are stays readable. It may cover
+below the place, and on its side beside it, so where you are stays readable. It may cover
 anything else, including menus, a dialog's Close and the buttons of a failed pane,
 since toasts are dismissed sooner or later. Don't move it out of the way of
 controls, and never reserve space for it. Showing, expiring or dismissing a
@@ -574,9 +575,9 @@ the focused child and its ancestors for removal or hiding. It returns focus
 to the viewer if it is still on the hidden child or fell to the document.
 Its mouse handler leaves presses inside a field to the field. Enter and Space
 activate a focused button. A key sent by a hint still runs the viewer command.
-Scope Enter submission to the prompt so Cancel and Close remain safe. On phones,
-`CodePreview` waits until the preview is visible before centering a search
-match. The file can load while the list still covers it.
+Scope Enter submission to the prompt so Cancel and Close remain safe. In a
+narrow window, `CodePreview` waits until the preview is visible before centering
+a search match. The file can load while the list still covers it.
 
 Read filter activation, query and selection from the file store on each
 keydown. A filter can open, change and receive Enter before the next
@@ -774,7 +775,7 @@ owners) in secondary text, and its state shape (`StateDot`: `taskState`,
 with their windows, or every pane; the input's end names the kind and level.
 The footer's **Filter by type** hint (Ctrl+/ or a tap) shows and hides the
 prefixes, listed from `KIND_PREFIXES`, above the hints. Focus, query and
-selection stay in place, and Escape still closes Go to. Over a phone's
+selection stay in place, and Escape still closes Go to. Over a tablet's
 keyboard the help scrolls to leave room for results, letters first, and in the
 shortest windows the whole footer does.
 Tab lists the selected result's `children`, Shift+Tab its parent's level with
@@ -1154,8 +1155,8 @@ Tasks and Needs you keep one full-width field above the list or timeline,
 with the same padding and spacing as Epics and Workspaces. On wide screens
 keep it above a Timeline detail too. The layout switch stays in the location
 bar when it fits and otherwise goes above the field. A List miss uses the
-free detail pane so the field keeps its width. A phone detail hides the
-field and its shortcuts. Escape returns with the query intact.
+free detail pane so the field keeps its width. In a narrow window a detail hides
+the field and its shortcuts. Escape returns with the query intact.
 
 Editing a linked Needs you query can restore the saved Timeline and
 replace the focused input. Restore focus and selection in the same

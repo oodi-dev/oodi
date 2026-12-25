@@ -24,13 +24,15 @@ export function useToastLayer(rows: readonly Notification[]) {
     const shown = (selector: string, root: Element | null = host.parentElement) =>
       [...(root?.querySelectorAll(selector) ?? [])].find((el) => el.checkVisibility());
     const layout = () => {
-      const { top: start, bottom, width } = area.getBoundingClientRect();
-      // Where a phone is and its Back stay in view. On its side, they are beside the content.
+      const { top: start, bottom, right } = area.getBoundingClientRect();
+      // Where a phone is and its Back stay in view: above and below the content, or on its side before it.
       const at = shown('[data-place]')?.getBoundingClientRect();
-      const top = at && at.width > width / 2 ? at.bottom : start;
-      const bar = shown('[data-screen-bar]') ?? shown('[data-screen-bar]', area);
+      const beside = !!at && at.right < right - 1;
+      const top = at && !beside ? at.bottom : start;
+      const bar = beside ? undefined : (shown('[data-screen-bar]') ?? shown('[data-screen-bar]', area));
       const height = (bar?.getBoundingClientRect().top ?? bottom) - top;
       host.style.top = top + 'px';
+      host.style.left = beside ? at.right + 'px' : '';
       // Budget the 16px outside the stack and at least one line of controls.
       const controls = host.querySelector<HTMLElement>('[data-toast-controls]');
       const available = height - 16 - Math.max(28, controls?.offsetHeight ?? 0);
@@ -39,7 +41,11 @@ export function useToastLayer(rows: readonly Notification[]) {
       setCapacity(capacity);
       // Each card adds 32px padding, two borders and an 8px gap.
       const count = Math.max(1, Math.min(capacity, host.querySelectorAll('[data-toast-id]').length));
-      const body = Math.max(22, Math.min(180, Math.floor(available / count) - 42));
+      // Those under a card's text take a line, 8px of it in the padding, after a 12px gap.
+      const under = [...host.querySelectorAll<HTMLElement>('[data-toast-buttons]')]
+        .filter((el) => el.offsetTop > (el.previousElementSibling as HTMLElement).offsetTop)
+        .map((el) => el.offsetHeight + 4);
+      const body = Math.max(22, Math.min(180, Math.floor(available / count) - 42 - Math.max(0, ...under)));
       host.style.setProperty('--toast-body', body + 'px');
     };
     let name: Element | undefined;

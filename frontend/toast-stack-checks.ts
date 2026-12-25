@@ -23,12 +23,14 @@ export async function expectStack(page: Page, cards: number, at: string) {
       const r = el.getBoundingClientRect();
       return !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     });
+    const beside = !!place && place.right < innerWidth - 1;
     return {
+      left: beside ? place.right : 0,
       width: innerWidth,
       height: innerHeight,
       area: area.toJSON() as DOMRect,
       bar: bar && bar.height > 0 ? bar.bottom : null,
-      top: place && place.width > innerWidth / 2 ? place.bottom : area.top,
+      top: place && !beside ? place.bottom : area.top,
       cards,
       buttons,
       inModal: [...document.querySelectorAll('dialog:modal')].length === 0 || !!host.closest('dialog:modal'),
@@ -49,11 +51,11 @@ export async function expectStack(page: Page, cards: number, at: string) {
   // Nothing but a banner comes between the bar and the content.
   if (stack.bar !== null) assert(Math.abs(stack.cards[0].top - stack.bar - 8) < 3, detail);
   for (const { left, right, top, bottom } of [...stack.cards, ...stack.buttons]) {
-    assert(left >= 0 && top >= 0 && right <= stack.width && bottom <= stack.area.bottom + 1, detail);
+    assert(left >= stack.left && top >= 0 && right <= stack.width && bottom <= stack.area.bottom + 1, detail);
   }
   for (const { right, width } of stack.cards) {
     assert(Math.abs(stack.width - right - 8) < 1, detail);
-    assert(Math.abs(width - Math.min(400, stack.width - 16)) < 1, detail);
+    assert(Math.abs(width - Math.min(400, stack.width - stack.left - 16)) < 1, detail);
   }
   assert.deepEqual(stack.missed, [], detail);
   assert(!stack.taken.some(Boolean), detail);

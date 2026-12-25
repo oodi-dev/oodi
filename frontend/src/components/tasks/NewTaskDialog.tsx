@@ -3,6 +3,7 @@ import { Plus, Trash2, X } from 'lucide-react';
 import { STAGE_ICONS } from './stageIcons';
 import { DependencyPicker } from './DependencyPicker';
 import { PresetConflict, SubmitHint, submitKey, useFailureNotice, useKeptForm, type NewFormProps } from './newForm';
+import { useLevel } from '../../hooks/useLevel';
 import type {
   Permissions,
   AgentCli,
@@ -612,6 +613,7 @@ export function NewTaskDialog(props: Props) {
   const close = () => {
     if (!busy) onClose();
   };
+  useLevel('task-form', close, isOpen);
   return (
     <Dialog
       open={isOpen}

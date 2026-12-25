@@ -97,6 +97,8 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   const filesShown = fileBrowserOpen && isActiveSession && !!fileBrowserPaneId;
   const chatOverFocused = !!focusedPane?.chat && !chatHidden.has(focusedPane.id);
   const focusedAgentState = focusedPane?.agent_status.state ?? null;
+  // A computer's editor doesn't show on a phone.
+  const editorCovers = !phone && !!focusedPane?.editor.shown;
   // Chats keep permission requests marked. A turn alert can outlive its waiting state.
   const acknowledge = chatOverFocused
     ? focusedPane?.unread?.neutral
@@ -156,7 +158,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     const browserOwnsActivePane = fileBrowserOpen && fileBrowserPaneId === focusId;
     // Editors and browsers cover the pane.
     const nvimOwnsActivePane =
-      nvimPaneId === focusId || vscodePaneId === focusId || browserPaneId === focusId || !!focusedPane?.editor.shown;
+      nvimPaneId === focusId || vscodePaneId === focusId || browserPaneId === focusId || editorCovers;
     if (
       settingsOpen ||
       overlay ||
@@ -193,7 +195,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     nvimPaneId,
     vscodePaneId,
     browserPaneId,
-    focusedPane?.editor.shown,
+    editorCovers,
     chatOverFocused,
     isActiveSession,
     settingsOpen,

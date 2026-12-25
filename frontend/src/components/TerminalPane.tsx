@@ -153,19 +153,19 @@ export function TerminalPane({
   const settingsOpen = useStore((s) => s.settingsOpen);
   // A popup over this pane's window owns the keyboard.
   const popupShown = useStore((s) => s.popupShown !== null);
-  // Whether an editor or browser surface covers this pane.
+  const phone = useMediaQuery(PHONE_QUERY);
+  // Whether an editor or browser surface covers this pane. A computer's editor doesn't on a phone.
   const nvimOpen = useStore(
     (s) =>
       (s.nvimOpen && s.nvimPaneId === paneId) ||
       (s.vscodeOpen && s.vscodePaneId === paneId) ||
       (s.browserOpen && s.browserPaneId === paneId) ||
-      editorShown(s, paneId),
+      (!phone && editorShown(s, paneId)),
   );
   const fileBrowserOpen = useStore((s) => s.fileBrowserOpen && s.fileBrowserPaneId === paneId);
   // The chat over this pane focuses its own input.
   const chatCovers = useStore((s) => chatOver(s, paneId));
   // A phone shows one thing at a time, so a dialog covers the terminal too, which then gives up its fit.
-  const phone = useMediaQuery(PHONE_QUERY);
   const dialogCovers = phone && (settingsOpen || !!overlay || popupShown);
   const termOptions = useTerminalOptions(config);
   // A pane under the built-in Neovim keeps its geometry but needn't render.

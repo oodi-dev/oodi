@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLevel } from '../../hooks/useLevel';
 import { FORM_LABELS, NEW_KINDS, NEW_LABELS, type NewKind, type NewRequest } from '../../lib/newItem';
 import type { ControlRequest } from '../../protocol/messages';
 import { ConfirmDialog, Dialog } from '../../ui/Dialog';
@@ -69,6 +70,7 @@ export function NewDialog({ opened, onClose, request, onTaskCreated, onEpicCreat
   const close = () => {
     if (busy.size === 0) onClose();
   };
+  useLevel('new', () => (confirming ? setDiscarding(null) : close()), isOpen);
   // Success closes the opening the form was submitted in, if it's still open.
   const created = useMemo(() => {
     const mine = session;

@@ -476,7 +476,7 @@ function renderEntries(entries: Entry[]): ReactNode[] {
     const nodes = run.map((entry) => <Fragment key={entry.id}>{entry.node}</Fragment>);
     if (run[0].kind === 'form')
       return (
-        <div className="flex flex-col gap-4" key={key}>
+        <div className="flex flex-col gap-4 phone:gap-6" key={key}>
           {nodes}
         </div>
       );
@@ -1663,14 +1663,19 @@ export function ConfigPage({ config, send, request }: Props) {
                   role="group"
                   data-tab-panel
                   aria-label={TAB_LABELS[tab]}
-                  className="flex flex-col gap-4"
+                  className="flex flex-col gap-4 phone:gap-6"
                 >
                   {scopedEntries(tab, entries[tab])}
                 </div>
               ) : results.length || fileFound ? (
                 <div ref={resultsRef} role="region" aria-label="Search results" className="flex flex-col gap-8">
                   {results.map(({ tab: value, found }) => (
-                    <div key={value} role="group" aria-label={TAB_LABELS[value]} className="flex flex-col gap-4">
+                    <div
+                      key={value}
+                      role="group"
+                      aria-label={TAB_LABELS[value]}
+                      className="flex flex-col gap-4 phone:gap-6"
+                    >
                       <Heading level={4}>{TAB_LABELS[value]}</Heading>
                       {scopedEntries(value, found)}
                     </div>

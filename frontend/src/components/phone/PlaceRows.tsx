@@ -63,6 +63,16 @@ export const WorkspaceRow = ({ workspace, state }: Props & { workspace: Workspac
   />
 );
 
+/** One with windows of tasks and workspaces only. Others are found by theirs. */
+export const SessionRow = ({ session, onClick }: { session: SessionSnapshot; onClick: () => void }) => (
+  <ListRow
+    align="start"
+    title={<span className="wrap-anywhere">{`Session ${session.name}`}</span>}
+    description={session.windows.length === 1 ? '1 window' : `${session.windows.length} windows`}
+    onClick={onClick}
+  />
+);
+
 export function WindowRow({
   session,
   window,

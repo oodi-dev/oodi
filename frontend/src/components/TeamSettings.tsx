@@ -205,7 +205,7 @@ export function MembersSettings({ me }: { me: TeamMe }) {
       {error && <Banner status="error" title={error} role="alert" />}
       {archiveError && <Banner status="warning" title={archiveError} />}
       {!me.sso && (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 phone:gap-6">
           <div className="flex items-center gap-1">
             <Heading level={3}>Invite</Heading>
             <InfoTip label="About invites">

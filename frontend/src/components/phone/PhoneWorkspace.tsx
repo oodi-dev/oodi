@@ -4,7 +4,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import type { CleanupReason, Workspace, WorkspaceAction } from '../../generated/protocol';
 import { useLadderState } from '../../hooks/useLadderState';
 import { formatSince } from '../../lib/agentGroups';
-import { paneState, workspacePlace } from '../../lib/phonePlaces';
+import { paneState, workspacePane, workspacePlace } from '../../lib/phonePlaces';
 import { epicPath, taskPath } from '../../lib/views';
 import {
   describeReason,
@@ -15,7 +15,7 @@ import {
   workspaceRef,
   workspaceStatus,
 } from '../../lib/workspaces';
-import { findPaneState, useStore } from '../../state/store';
+import { useStore } from '../../state/store';
 import { Button } from '../../ui/Button';
 import { Collapsible } from '../../ui/Collapsible';
 import { ListRow } from '../../ui/ListRow';
@@ -127,7 +127,7 @@ function WorkspacePage({ workspace }: { workspace: Workspace }) {
       : state.allSessions
           .flatMap((session) => session.windows.map((win) => ({ session, win })))
           .find(({ win }) => win.id === workspace.window_id);
-  const main = window && findPaneState(state, agent?.pane_id ?? workspace.shell_pane);
+  const main = window && workspacePane(workspace, state.allSessions);
   const open = (paneId: string) => useStore.getState().navigateToPane(paneId);
   // Its window may have been closed.
   const [opening, setOpening] = useState(false);
@@ -137,6 +137,12 @@ function WorkspacePage({ workspace }: { workspace: Workspace }) {
     setOpening(false);
     open(shell);
   }, [opening, shell]);
+  // It may close again before it shows here.
+  useEffect(() => {
+    if (!opening) return;
+    const timer = setTimeout(() => setOpening(false), 5000);
+    return () => clearTimeout(timer);
+  }, [opening]);
   const reopen = async () => {
     if (await act({ type: 'open' })) setOpening(true);
   };

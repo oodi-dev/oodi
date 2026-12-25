@@ -397,6 +397,15 @@
   }
 }
 
+/* With `touch-target`, on phones also in 44px of width. Leave room beside it. */
+@utility touch-target-wide {
+  @variant phone {
+    &::after {
+      inset-inline: min(0px, (100% - 44px) / 2);
+    }
+  }
+}
+
 /* What may move by itself: a spinner, and what needs the user now. Both stop with
    `animations = false`. With reduced motion a spinner slows down, as a still one
    looks stuck. */

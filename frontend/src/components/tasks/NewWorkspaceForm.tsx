@@ -164,7 +164,7 @@ export function NewWorkspaceForm({ repo: initialRepo, onBusyChange, onCreated, .
         <div data-first-field>
           <RepoField value={repo} onChange={(repo) => update({ repo })} />
         </div>
-        <div className="flex flex-wrap items-start gap-x-2 gap-y-3">
+        <div className="flex flex-wrap items-start gap-x-2 gap-y-3 phone:gap-y-6">
           <Selector
             label="Check out"
             className="w-55 max-md:w-full"
@@ -212,7 +212,7 @@ export function NewWorkspaceForm({ repo: initialRepo, onBusyChange, onCreated, .
             />
           )}
         </div>
-        <div className="flex flex-wrap items-start gap-x-2 gap-y-3">
+        <div className="flex flex-wrap items-start gap-x-2 gap-y-3 phone:gap-y-6">
           <Selector
             label="Start"
             tip="An agent starts in the workspace's window once it's set up, as a chat or in a terminal. The default is [workspaces] interface, else [tasks] interface."
@@ -254,7 +254,12 @@ export function NewWorkspaceForm({ repo: initialRepo, onBusyChange, onCreated, .
           </Banner>
         )}
         {framed && unfinished && (
-          <Button variant="ghost" className="min-h-11 self-start" onClick={() => onDiscard?.(discard)}>
+          <Button
+            variant="ghost"
+            disabled={submitting}
+            className="min-h-11 self-start"
+            onClick={() => onDiscard?.(discard)}
+          >
             Discard
           </Button>
         )}

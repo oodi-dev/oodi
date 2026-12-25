@@ -87,7 +87,7 @@ export function Toast({
       ref={card}
       data-toast={shape}
       className={cn(
-        'flex w-full items-start gap-3 rounded-lg border p-4 font-sans type-body wrap-anywhere shadow-lg ' +
+        'flex w-full items-start gap-3 rounded-lg phone:flex-wrap border p-4 font-sans type-body wrap-anywhere shadow-lg ' +
           'transition-[opacity,translate] duration-medium ease-standard motion-safe:starting:-translate-y-2 starting:opacity-0',
         error ? 'on-tint border-error bg-error-muted text-on-error-muted' : 'border-border bg-popover text-primary',
         offset !== null && 'transition-none',
@@ -103,7 +103,7 @@ export function Toast({
         data-btm-toast
         // Scrolls by keyboard.
         tabIndex={0}
-        className="focus-ring flex max-h-(--toast-body) min-w-0 flex-1 flex-col gap-1 overflow-auto overscroll-contain rounded-sm *:shrink-0"
+        className="focus-ring flex max-h-(--toast-body) min-w-0 flex-1 flex-col phone:min-w-36 gap-1 overflow-auto overscroll-contain rounded-sm *:shrink-0"
       >
         <div className="flex items-start gap-2">
           {/* In the middle of the first line. */}
@@ -114,10 +114,17 @@ export function Toast({
         </div>
         {children != null && <div>{children}</div>}
       </div>
-      {/* As high as the first line, so they don't add to it. */}
-      <div className="-my-1 flex shrink-0 items-center gap-2">
+      {/* As high as the first line, so they don't add to it. On phones, under the text if it has no room beside them. */}
+      <div data-toast-buttons className="-my-1 ml-auto flex shrink-0 items-center gap-2">
         {action}
-        <IconButton size="sm" icon={<X />} label="Dismiss notification" tooltip={false} onClick={onDismiss} />
+        <IconButton
+          size="sm"
+          icon={<X />}
+          label="Dismiss notification"
+          tooltip={false}
+          className="phone:-me-2 phone:min-w-11"
+          onClick={onDismiss}
+        />
       </div>
     </div>
   );
