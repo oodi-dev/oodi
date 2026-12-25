@@ -6,7 +6,6 @@ import { AGENT_SHAPE, agentGroup } from './agentGroups';
 import { cliLabel } from './agents';
 import { epicStatus, epicTasks, EPIC_SHAPE, EPIC_STATUS_LABELS } from './epics';
 import { ladderOf, type LadderState, type Step } from './ladder';
-import { needsYouItems } from './needsYou';
 import { ownsAgentPane, taskRef, taskState } from './tasks';
 import { PAGE_TITLES, epicPath, pagePath, parsePagePath, type PageRoute } from './views';
 
@@ -173,9 +172,14 @@ export function windowPlace(session: SessionSnapshot, window: WindowSnapshot, st
     return { id: `W${workspace.id}`, context: 'Workspace, not part of a task', title: workspace.title, state: agent };
   return {
     context: 'Not part of a task',
-    title: `Session ${session.name}, window ${window.name}`,
+    title: windowTitle(session, window),
     state: agent,
   };
+}
+
+export function windowTitle(session: SessionSnapshot, window: WindowSnapshot, index?: number) {
+  const pane = index != null && window.panes.length > 1 ? `, pane ${index}` : '';
+  return `Session ${session.name}, window ${window.name}${pane}`;
 }
 
 /** `oodi › task-464 › pane 1`, as the parts. */
@@ -183,12 +187,4 @@ export function paneParts(session: SessionSnapshot, window: WindowSnapshot): str
   const pane = shownPane(window);
   const number = pane ? paneIdsInOrder(window.layout).indexOf(pane.id) : 0;
   return [session.name, window.name, `pane ${number}`];
-}
-
-/** What needs the user, for the overview's state. */
-export function overviewState(state: LadderState): { shape: DotShape; label: string } {
-  const { count } = needsYouItems(state.tasks, state.allSessions);
-  return count
-    ? { shape: 'attention', label: `${count} ${count === 1 ? 'needs' : 'need'} you` }
-    : { shape: 'done', label: 'Nothing needs you' };
 }
