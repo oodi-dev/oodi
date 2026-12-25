@@ -425,6 +425,8 @@ try {
     await page.keyboard.press('Tab');
     assert(await hasFocus(save));
     await tooltip.filter({ hasText: 'Nothing changed yet' }).waitFor();
+    // Run's own, as Tab came last before it got the focus.
+    await background.waitFor({ state: 'detached' });
     await page.keyboard.press('Escape');
     await tooltip.waitFor({ state: 'detached' });
     // A press by keyboard opens and closes one with `onPress`.
