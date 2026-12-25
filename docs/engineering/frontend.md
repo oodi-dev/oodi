@@ -2,9 +2,8 @@
 
 ## UI and theme
 
-oodi's own [design system](design-system.md) in `src/ui/` draws the app. Only
-the phone's dock and pane map still use Astryx, which it replaces.
-`frontend/AGENTS.md` says which to use. `OodiTheme.tsx` derives the tokens
+oodi's own [design system](design-system.md) in `src/ui/` draws every screen.
+Astryx, which it replaces, still supplies the reset and its theme. `OodiTheme.tsx` derives the tokens
 for both from the resolved terminal palette and font family, including settings
 previews. Semantic colors, contrast, and scales belong in `ui/tokens.ts`, such as
 the radii: 4px controls and 6px panels.
@@ -169,18 +168,12 @@ Merging. A task's steps take the same shapes, as the `status` of their `Step`:
 filled under way, a ring when done, dashed when still to come.
 Amber is only for what needs the user (Needs you, a blocked agent, the Needs
 you count), and errors stay red. `StateDot` draws the shape alone when text
-beside it names the state, else its `label` does. In the phone's
-dock and map, each is still Astryx's `StatusDot` with `variant="neutral"` and an
-`icon` that cuts its plate into the shape with the dot's ink, the surface color
-(`shapeDot` in `lib/stateShapes.tsx`). `tokens.test.ts` checks the gray against it. The nav's Recent rows show no dot (no colored dots
+beside it names the state, else its `label` does. The nav's Recent rows show no dot (no colored dots
 there) and end their names with the state instead. Agent
 status tokens and chat surfaces' state tokens are gray, yellow while they
 need the user, with the shape as `meta`;
 Draft and Blocked badges take the dashed ring as their `icon`; epics show
-theirs beside their status. The phone minimap draws agents' shapes in its
-number's color, cut with its fill, by setting the two tokens on the dot's
-wrapper, and names the state in the pane button. Notification dots keep their
-levels.
+theirs beside their status. Notification dots keep their levels.
 
 Motion: only what needs the user now pulses: a blocked agent, a task in the
 Needs you group, an error alert. Ongoing work is a steady dot, without a
@@ -208,17 +201,18 @@ session/window names; prose, labels, and descriptions stay sans.
 Terminal geometry, live mirrors, and file previews retain specialized rendering.
 UI navigation must preserve terminal and socket lifetimes.
 
-Touch devices (`(pointer: coarse)`, `lib/touch.ts`, as wterm decides) get
-`MobileKeyBar` in the footer, above the status bar on narrow screens. On tablets it and the
-location bar are 44px high, as their scroll areas and the screen's edge cut off
-`touch-target`. Its keys go through
+Tablets (`(pointer: coarse)`, `lib/touch.ts`, as wterm decides, without phones) get
+`MobileKeyBar` in the footer. It and the location bar are 44px high, as their
+scroll areas and the screen's edge cut off `touch-target`. Phones have
+[a row of keys](#phones) instead. The keys of both go through
 `PaneTerminal.pressKey`, a synthetic keydown on wterm's textarea, so
 keybindings and wterm's encoding (kitty protocol, cursor modes) apply, or to
 Neovim's input when it has focus; taps
 prevent `mousedown`, not `pointerdown` (which cancels a tap's click in WebKit),
-to keep the keyboard open. Its keys go to a focused text field (pane search)
-instead, and it has a key to hide an editor covering the active pane, since
-VS Code ignores synthetic keys. Armed Ctrl, Alt, or prefix apply to the next single
+to keep the keyboard open. They go to a focused text field (pane search)
+instead (`lib/touchKeys.ts`). The bar also has a key to hide an editor covering
+the active pane, since VS Code ignores synthetic keys. Armed Ctrl, Alt, or prefix
+(`useArmedKeys`) apply to the next single
 character typed, including text sent without key events or committed by a
 composition; longer text (a suggestion) passes through and disarms them.
 On iOS, text inserted without key events stays in wterm's textarea and
@@ -237,34 +231,12 @@ in a row narrower than 42rem, a container query, as beside a planner), and
 these at 390 and 320px (`go-to-browser-test.ts`,
 `page-forms-browser-test.ts`, `epics-browser-test.ts`).
 
-Narrow screens and phones (`PHONE_QUERY`: a narrow or short touchscreen) get
-only the active pane in `SessionPane`, a local zoom, with `PaneMinimap` to
-select another. Without `PhoneDock` it floats in the pane's corner, except
-over a shown chat, whose composer row docks it (`placement="composer"`) so it
-covers no text or buttons. Phones replace the key bar and status bar with `PhoneDock` in
-the footer: large buttons (the key bar's keys in a panel, `layout="panel"`),
-and the minimap, below the panes so they cover no output. When the full dock
-would leave the panes less than half the height (the keyboard is up), it
-compacts to one scrolling row (`layout="row"`), Hide keyboard first.
-Menu shows the session and active window on separate lines, each with
-its own ellipsis. Include both full names in the button's accessible name.
-Fit rows at 44px per button plus 4px gaps before budgeting a second slot
-for Menu. Only trade the gaps for label space if that slot would add a row.
-Hide the Menu icon below 92px. On a single row the names can use up to
-200px of button width after allowing for the minimap.
-In the compact row, Menu follows Hide keyboard and Keys so it stays in
-view when the key panel opens.
-Measure the full dock after fitting the toolbar rows. Cache its height with
-one toolbar row for Keys open and closed at the current width and minimap
-visibility. Count actions even while compact, excluding the inline key
-panel. Add 48px per extra row so the minimap returns as soon as it fits.
-When both layouts need the compact row, keep it mounted so Keys retains
-focus and scroll. Rotation can shrink the shell before it widens the
-dock. The opposite order can pass
-through the tablet key bar, so `TouchControls` keeps Keys and armed modifiers
-across both layouts. `mobile-browser-test.ts` exercises both orders in WebKit.
-`useVisualViewport` sizes `#root` to the visual
-viewport, since iOS doesn't resize the layout for the keyboard. Swipes in
+Narrow screens and phones (`useOnePane`) get only the active pane in
+`SessionPane`, a local zoom. On narrow screens the status bar's Tools menu lists
+the others, on phones the window's menu does (`PaneItems`). `useVisualViewport`
+sizes `#root` to the visual viewport, since iOS doesn't resize the layout for the
+keyboard. `#root` and `AppShell` also stop at the page's own height: as a phone
+turns, the property is a layout late, and WebKit would clamp a chat to it. Swipes in
 alternate-screen or mouse-tracking programs become wheel events. Below 768px,
 the status bar's session button opens the side nav drawer (no location bar), its
 tools are one menu, and the file browser
@@ -274,6 +246,63 @@ preview or details. Footer key hints everywhere type their key when tapped
 Go to result opens it. The process viewer's hints and the file browser's
 desktop hints wrap. Below 768px wide or at most 500px tall (`SHORT_QUERY`)
 they scroll in one row. The process viewer also scrolls its hints on touch.
+
+### Phones
+
+On `PHONE_QUERY` (a narrow or short touchscreen, in either orientation) the app
+shows one place at a time, with no nav, status bar or location bar. Desktops and
+tablets, also narrow windows, have none of this.
+
+`Screen` in `src/ui/` is the frame: the place, its content, and a bar. The app
+draws it around a window (`App.tsx`), a page (`PagesView`), and the phone's own
+`/` and `/more` (`components/phone/`). It takes care of these:
+
+- **The place** (`Place`) wraps and is never cut off. `lib/phonePlaces.ts` words
+  it: a window belongs to its task or its epic's planner, and one of neither is
+  "Session homelab, window main". `phone-frame-browser-test.ts` measures every
+  word at 390 and 320px and on its side.
+- **The bar** has **Back**, named after where it goes, and at most one action.
+  Every control in the frame is 44px in both directions.
+- **On its side** (the `sideways` variant) the place and the bar are a column
+  beside the content. It stays a grid either way: changing `display` makes
+  WebKit forget the scroll positions inside. Don't use `orientation`, which beside
+  Android's keyboard is landscape in portrait too.
+- **The keyboard** (`ui/keyboard.ts`). `useVisualViewport` feeds `KeyboardMeter`,
+  as iOS shrinks only the visual viewport and Android the page too
+  (`resizes-content`). While it is open, `Place` keeps the number, title and
+  state, and the bar gives way: to `KeyRow` in a terminal, to nothing beside a text
+  field. A turn isn't a keyboard, though it changes the height as well.
+
+**Back.** The button, a swipe and Android's Back are the same step in the browser's
+history. `lib/trail.ts` keeps the paths of this tab's entries, as browsers don't
+tell, so Back can name the one before. A page opened from a link or in a new tab
+has nothing before it: `usePhoneTrail` puts the levels above it into the history
+once (`placesAbove`). It keeps the entry's router key, by which pages find what
+they kept. Browsers may skip entries made without a touch when swiping, and then
+leave the app. Where the trail knows nothing, Back goes up a level.
+
+Whatever opens a place goes through `openPlace` or `navigateToPane`, with a push.
+Choosing another window in the window's menu replaces the entry instead, so Back
+still leaves the window. A chat and its terminal are two addresses of one window
+(`?terminal`).
+
+**What Back restores.** `useKept` keeps a value per history entry, such as how far a
+list is expanded, and `useKeptScroll` the scroll position. It reads that on
+each event that can precede leaving, as a quick tap comes before the last `scroll`
+event. Lists keep their search in `PageReturns`.
+
+**Terminals.** Windows stay mounted and connected under the pages and the overview.
+A covered terminal isn't `shown`, so it gives up the phone's size
+([Terminal](terminal.md)). Opening one doesn't open the keyboard: **Type** does, or a
+tap on the output. iOS allows that only for a focus within the tap that moves to
+a field already there, so `TypeButton` blurs and focuses wterm's textarea in its
+click handler. Don't defer it. A widget (`oodi pick`) takes the keyboard over
+if it is open already. A popup has a bar or keys of its own, as the ones
+behind it can't be reached.
+
+`phone-frame-browser-test.ts` runs on touch WebKit and Chromium and emulates both
+kinds of keyboards. It can't show a real one, momentum, or a swipe from the edge:
+check those on a phone.
 
 On touch, Files and Git use 44px rows and a short action bar
 (`TouchActions`). Filter and file search stay in the header. More expands
@@ -562,7 +591,7 @@ into the Zustand store. `App.tsx` derives the active session/window route from
 pool keeps up to four recently visited sessions mounted, while hidden panes are
 suspended rather than torn down. `WindowView` wraps the pool and the surfaces
 over panes in a stage beside Recent windows (`prefix + w`,
-`RecentWindows.tsx`, toggled by that key and `PhoneDock`), a window's
+`RecentWindows.tsx`), a window's
 zoomed-out mode: tiles of recent windows with `mirror=1` pane
 sockets, mounted on first open and kept. Opening it shrinks the stage into
 the shown window's tile with a transform (`animateZoom` in
@@ -602,7 +631,7 @@ workspaces, sessions and their plain windows, and agent panes. A result shows
 its step's mono label (a session gets lucide `Terminal`), its title with
 fuzzy matches (smart case, per code point, substrings and word starts first) in bold, its path
 up the ladder and details (a window's branch and, in team mode, its panes'
-owners) in secondary text, and its state shape (`shapeDot`: `taskState`,
+owners) in secondary text, and its state shape (`StateDot`: `taskState`,
 `EPIC_SHAPE`, `AGENT_SHAPE`; amber for needs you). An empty query lists Recent (`lib/recent.ts`). `e`, `t`,
 `w`, `s`, or `p` and a space narrow to epics, tasks, workspaces, sessions
 with their windows, or every pane; the input's end names the kind and level.
@@ -650,7 +679,7 @@ link's description, which would repeat its name.
 
 When there are recent places, the rail's
 Recent button opens a `Menu` of links beside it. The expanded sidebar and
-touch drawer list the same links inline. If a focused place disappears from
+drawer list the same links inline. If a focused place disappears from
 the menu, focus moves to the row in its slot or the last remaining row.
 Every window selects Sessions, including a task or workspace window. Its
 link closes the drawer and keeps the current window. From a page, Sessions
@@ -696,12 +725,12 @@ the pages' New buttons and the `new-*` actions set `newRequested`
 mounted behind a `TabList`, also while it's closed, and a submitting form
 keeps the dialog on it and open. See [Unfinished New forms](#unfinished-new-forms).
 Only windows have the app footer
-(status bar on narrow screens, key bar on touch screens, `PhoneDock`); on narrow
+(status bar on narrow screens, key bar on tablets); on narrow
 screens a page's header has its title, actions, and a Menu button for the nav
 drawer, which hands the keyboard to the page picked in it. On wider screens, the
 location bar shows the title and actions. Pages have their own footer of the page's key hints
 (`data-page-hints`), which wrap, or scroll in one row wherever the nav is
-a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
+a drawer (`navDrawer`); pressing one focuses the view
 first, so its handler gets the key. After drawer dismissal, move focus from
 Menu to the page before sending the key. Preserve focus within an active
 page section for section shortcuts.
@@ -738,7 +767,7 @@ is its window's; selecting the pane is up to the caller.
 The location bar (`LocationBar.tsx`, `lib/location.ts`) sits on top of the
 main area on desktop (not `NARROW_QUERY` or `PHONE_QUERY`), on every page and
 window, in `App`'s `LayoutHeader`. It replaces the status bar there: narrow
-screens keep `StatusBar` and phones `PhoneDock`. Its `Location` landmark
+screens keep `StatusBar` and phones have [their own frame](#phones). Its `Location` landmark
 shows the page heading even on detail routes. Desktop lists stay beside
 details, and Timeline details have their own Timeline button. The sidebar
 uses `pageNavPath` to restore the last detail. Pages portal their header's actions (layout, New

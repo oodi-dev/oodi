@@ -184,6 +184,8 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `SectionNav` | Vertical navigation beside a section, or on its own |
 | `Tabs`, `TabList`, `Tab`, `TabPanel` | Views in one place |
 | `AppShell` | The app's window: the navigation beside the page |
+| `Screen`, `Place`, `ScreenBar`, `BackButton` | One place on a phone: where it is and its state, the content, and Back with at most one action |
+| `KeyRow` | The keys a phone's keyboard lacks, above it |
 | `SideNav`, `NavSection`, `NavItem` | The app's navigation, as a list, a rail of icons, or a drawer |
 | `Bar`, `TitleBar` | A bar over or under the page, and one over a pane |
 | `TabStrip`, `StripTab` | Places to go to in one row of a bar, such as a session's windows |
@@ -221,6 +223,12 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 roles. `label`, `large`, headings, and `weight` keep their own weight.
 `.btm-mono` is in the `components` layer, so utilities on the same element win.
 
+**Screens.** `Screen` and its parts are only for phones; see
+[Phones](frontend.md#phones) for how the app uses them. `useKeyboardOpen` says
+whether the on-screen keyboard is there. The `sideways` variant is a phone on its
+side. A `MenuItem` with `wraps` shows a long name in full, for a sheet that lists
+places.
+
 **Buttons.** `secondary` is the default for `Button`, `ghost` for `IconButton`.
 A toggle is a `ghost` with `aria-pressed`, which fills it, and `floating` is for
 buttons over content such as a terminal.
@@ -233,7 +241,7 @@ buttons over content such as a terminal.
   that becomes disabled doesn't drop the focus, and its `tooltip` can say why.
   Playwright's `isDisabled` knows both.
 - An `IconButton`'s tooltip is its `label`. Pass a shorter `tooltip` when the
-  label names its row (`Remove MacBook`), `false` for none (the phone controls),
+  label names its row (`Remove MacBook`), `false` for none (the key bar),
   and the key that does the same as `shortcut`. On a `Button`, `shortcut` alone
   shows just the key.
 - `iconOnly` hides a `Button`'s label while there is no room for it, and keeps the
@@ -658,7 +666,5 @@ triggers take ours through `render`.
 - Astryx also supplies the CSS reset, `data-theme` on the root (Tailwind's
   `dark:` uses it), its syntax colors, and its slow durations. oodi has no
   tokens for the last two: `CodeBlock` uses the hues' text colors.
-- `PhoneDock` and `PaneMinimap` still use Astryx. For them,
-  `lib/stateShapes.tsx` draws the state dots with the shapes of `src/ui/`.
 - `.btm-focus-ring` in `index.css` draws the outline without an offset, for
   the Timeline's rows.

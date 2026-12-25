@@ -642,8 +642,8 @@ The timeline shows one day at a time, in your local time, and opens on the
 latest day with tasks. The arrows beside the day's name, or Left and Right,
 go to the previous or next day that has tasks, and **Latest** (`.`) goes back. A task
 that ran through midnight shows on both days, with a mark where its bar goes
-on into the other. Drafts are listed with the latest day. On a phone, each
-task's name sits above its bar.
+on into the other. Drafts are listed with the latest day. In a narrow window, each
+task's name sits above its bar. Phones have only the list.
 
 ## Keys
 

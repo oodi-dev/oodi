@@ -35,7 +35,7 @@ have been folded into a checkpoint.
   if it is still attached.
 - In split layouts, a clipped pane shows a **Fit to this screen** button that
   takes over the size.
-- Phones and narrow windows take over the size of the pane they show after
+- Narrow windows take over the size of the pane they show after
   replay, after switching panes, and when the page becomes visible and focused
   again. Automatic claims require both page visibility and focus. A client
   that claims the size from an idle phone keeps it until the next claim.

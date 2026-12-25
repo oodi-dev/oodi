@@ -8,7 +8,7 @@ changes targeting `main`, a typical verification includes both browser files.
 ```sh
 just fmt
 just verify main
-just test-browser-files --jobs 1 phone-views-browser-test.ts mobile-browser-test.ts
+just test-browser-files --jobs 1 phone-frame-browser-test.ts mobile-browser-test.ts
 ```
 
 Run the affected isolated browser files together on **both** paths. The

@@ -214,7 +214,7 @@ stop until they are enabled again, and their home stays where it is.
 ### Your account
 
 Your avatar is in the top-left corner, atop the side nav, with your name
-beside it when the nav is expanded or opened on a phone. It shows your
+beside it when the nav is expanded. On a phone it is under **More**. It shows your
 photo from your [company account](sso.md#profile-photos), or your initials.
 Its menu has your name, email, and role, and opens **Account settings** or,
 for admins, **Members**, and signs you out.
