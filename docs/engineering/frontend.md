@@ -331,7 +331,15 @@ so Back closes them first. `close` may refuse, or go up a level inside, and then
 entry comes back. Going Back from elsewhere passes these entries, except Find's, which
 opens with its words again (`useLevels`). Use `usePlaceEntry`, not `useLocation().key`,
 for what belongs to a place, as a level has a key of its own. A new full-screen dialog
-on phones needs `useLevel`. Sheets and popovers close with their place instead.
+on phones needs `useLevel`. Sheets and popovers close with their place instead. With
+two over a place, the entry belongs to the upper one, and Back closes only that.
+
+A level closed otherwise goes back by itself, which the browser does a moment later. A
+place pushed in between would be the one it leaves. So the router's history is
+`lib/steps.ts`: while the browser is going back, whatever the router is asked to do
+waits. Use `steps.after` for code that reads `history` or the address before it navigates.
+Don't call `history.go`, `back`, or `pushState` past the router. Only `Trail.seed` does, before
+anything is left.
 
 **What Back restores.** `useKept` keeps a value per history entry, such as how far a
 list is expanded, and `useKeptScroll` the scroll position. It reads that on
