@@ -169,6 +169,11 @@ describe('the design system check', () => {
       @keyframes in { to { opacity: 1; translate: 0 -50% } }`;
     expect(found(fine)).toEqual([]);
   });
+
+  test('keeps quoted values distinct when matching stylesheet exceptions', () => {
+    const css = '.a { font-family: "Mono A"; } .b { font-family: "Sans B"; }';
+    expect(checkStyles(css, 'app').map(({ text }) => text)).toEqual(['font-family: "Mono A"', 'font-family: "Sans B"']);
+  });
 });
 
 describe('cn', () => {

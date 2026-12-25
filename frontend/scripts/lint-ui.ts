@@ -473,7 +473,10 @@ export function checkStyles(source: string, zone: Zone): Problem[] {
       }
     } else if (!text.startsWith('@')) {
       const [, property, value] = /^([\w-]+)\s*:([\s\S]*)$/.exec(text) ?? [];
-      if (property && isArbitrary(property, value.trim())) report(at, text.replace(/\s+/g, ' '), ARBITRARY);
+      if (property && isArbitrary(property, value.trim())) {
+        // Match exceptions against the declaration before masking strings and URLs.
+        report(at, source.slice(at, at + text.length).replace(/\s+/g, ' '), ARBITRARY);
+      }
     }
   }
   return problems;
