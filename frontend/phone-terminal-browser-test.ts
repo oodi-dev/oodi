@@ -54,7 +54,7 @@ draw()
 while True:
     c = os.read(0, 1)
     if c == b"M" or c == b"m":
-        print("\0337\033[2;1H" + report + "\0338", end="", flush=True)
+        print("\0337\033[2;1H\033[K" + report + "\0338", end="", flush=True)
     elif c == b"\033":
         report = ""
     else:
@@ -315,21 +315,48 @@ try {
         await phone.keyboard.type('%');
         await redraw(original);
         await openKeyboard();
-        await phone.evaluate(() => {
-          const view = window.terminal.element.parentElement!;
-          view.scrollLeft = 400;
-          view.scrollTop = 0;
-        });
+        const view = phone.locator('[data-pane-terminal]').locator('..');
+        await view.evaluate((el) => el.scrollTo(0, 0));
         await settled(phone);
-        const point = await phone.evaluate(() => {
-          const term = window.terminal;
-          const box = term.element.getBoundingClientRect();
-          const cell = term.measureCell()!;
-          return { x: box.left + cell.width * 65.5, y: box.top + cell.height * 3.5 };
+        if (engine === chromium) {
+          // A tap during momentum only stops the pan.
+          const pan = await view.evaluateHandle((el) => {
+            const state = { end: 0 };
+            el.addEventListener(
+              'scrollend',
+              () => {
+                state.end = el.scrollLeft;
+              },
+              { once: true },
+            );
+            return state;
+          });
+          await swipe(phone, true);
+          await poll(() => pan.evaluate(({ end }) => end > 125));
+        } else {
+          await view.evaluate((el) => {
+            el.scrollLeft = 400;
+          });
+        }
+        const point = await view.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const cell = window.terminal.measureCell()!;
+          const col = Math.floor((el.scrollLeft + box.width / 2) / cell.width);
+          return {
+            x: box.left + (col + 0.5) * cell.width - el.scrollLeft,
+            y: box.top + cell.height * 3.5,
+            column: col + 1,
+          };
         });
         assert(point.x > 0 && point.x < portrait.width);
         await phone.touchscreen.tap(point.x, point.y);
-        await waitForAsync(phone, () => window.terminal.readLines()[1].includes('[<0;66;4'));
+        const reported = (button: number) =>
+          waitForAsync(
+            phone,
+            (report) => window.terminal.readLines()[1] === report,
+            '[<' + button + ';' + point.column + ';4',
+          );
+        await reported(0);
         await phone.evaluate(({ x, y }) => {
           const t = window.terminal;
           const touch = (type: string, clientX: number, clientY: number) => {
@@ -344,7 +371,7 @@ try {
           touch('touchmove', x, y);
           touch('touchend', x, y);
         }, point);
-        await waitForAsync(phone, () => window.terminal.readLines()[1].includes('[<65;66;4'));
+        await reported(65);
         assert.deepEqual(await desktop.evaluate(() => window.sizes), []);
         assert.deepEqual(claims, []);
       });
