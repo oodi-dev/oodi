@@ -354,6 +354,38 @@ try {
       await page.close();
     });
 
+    await step(`${name}: Back to a linked chat shows it, though its task came after it`, async () => {
+      const other = await open(context, '/');
+      await goToPane(other, pane);
+      await chatShown(other);
+      await other.close();
+      const page = await context.newPage();
+      page.on('pageerror', (error) => errors.push(error.message));
+      // Its task's levels come under it only once the epics have.
+      let release = () => {};
+      const released = new Promise<void>((resolve) => (release = resolve));
+      await page.routeWebSocket(/\/ws\/control/, (socket) => {
+        const server = socket.connectToServer();
+        server.onMessage(async (message) => {
+          if (message.toString().startsWith('{"type":"epics"')) await released;
+          socket.send(message);
+        });
+      });
+      await page.goto(url + taskWindow);
+      await chatShown(page);
+      assert.equal(await page.evaluate(() => history.state?.idx ?? 0), 0);
+      release();
+      await poll(async () => (await page.evaluate(() => history.state.idx)) === 3);
+      await bar(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
+      await at(page, `${taskWindow}?terminal`);
+      await choosePane(page, 0);
+      assert.equal(await back(page).getAttribute('aria-label'), 'Back to Chat');
+      await back(page).tap();
+      await at(page, taskWindow);
+      await chatShown(page);
+      await page.close();
+    });
+
     await step(`${name}: Back closes what is over a place first`, async () => {
       const page = await open(context, '/more');
       const settings = page.getByRole('dialog', { name: 'Settings' });
@@ -511,6 +543,21 @@ try {
       await back(page).tap();
       await at(page, '/');
       assert((await ends(page.locator('[data-phone-page] [data-keep-scroll]'))) <= clear);
+
+      // A popup's dialog leaves the room itself, and only once.
+      await goToPane(page, homelab.pane_id);
+      await at(page, plainWindow);
+      await post(`/panes/${homelab.pane_id}/popup`, { command: { shell: 'cat' }, title: 'Over it' });
+      const popup = page.locator('[data-popup]');
+      const dialog = page.getByRole('dialog', { name: 'Over it' });
+      const row = popup.getByRole('button', { name: 'Type', exact: true }).locator('..');
+      await row.waitFor();
+      assert.equal(Math.round(await ends(row)), Math.round(await ends(dialog)));
+      assert((await ends(dialog)) <= clear);
+      await page.setViewportSize(PORTRAIT);
+      assert.equal(Math.round(await ends(row)), PORTRAIT.height - 21);
+      await popup.getByRole('button', { name: 'Close popup' }).tap();
+      await popup.waitFor({ state: 'detached' });
       await page.close();
     });
 
@@ -527,8 +574,22 @@ try {
       );
       await page.route('**/api/pair', (route) => route.fulfill({ json: { code: 'c0de', expires_in: 600 } }));
       let chat: object | null = null;
+      let late = false;
+      const missing = (missing: boolean) =>
+        page.evaluate(
+          async ([missing, id]) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            const kept = window as unknown as { sessions: Session[] };
+            if (missing) kept.sessions = useStore.getState().allSessions;
+            useStore.setState({
+              allSessions: missing ? kept.sessions.filter((session) => session.id !== id) : kept.sessions,
+            });
+          },
+          [missing, homelab.id] as const,
+        );
       await page.route('**/api/chats', async (route) => {
         chat = route.request().postDataJSON();
+        if (late) await missing(true);
         await route.fulfill({ json: { pane_id: homelab.pane_id } });
       });
       await set({
@@ -552,10 +613,34 @@ try {
         await page.touchscreen.tap(20, 20);
         await sheet.waitFor({ state: 'hidden' });
       }
-      await page.getByRole('button', { name: 'New chat' }).tap();
-      await page.getByRole('menuitem', { name: 'Claude Code' }).tap();
+      const newChat = async () => {
+        await page.getByRole('button', { name: 'New chat' }).tap();
+        const answered = page.waitForResponse('**/api/chats');
+        await page.getByRole('menuitem', { name: 'Claude Code' }).tap();
+        await (await answered).finished();
+        await settled(page);
+      };
+      await newChat();
       await at(page, plainWindow);
       assert.equal((chat as { agent?: string } | null)?.agent, 'claude');
+      // Its pane may come after the answer, but not once the user has left.
+      late = true;
+      await back(page).tap();
+      await at(page, '/more');
+      await newChat();
+      await at(page, '/more');
+      await missing(false);
+      await at(page, plainWindow);
+      await back(page).tap();
+      await at(page, '/more');
+      await newChat();
+      await page.getByRole('button', { name: /^Tasks/ }).tap();
+      await at(page, '/tasks');
+      await back(page).tap();
+      await at(page, '/more');
+      await missing(false);
+      await settled(page);
+      await at(page, '/more');
       await page.close();
     });
 
@@ -881,7 +966,15 @@ try {
       await popup.getByRole('button', { name: 'Type', exact: true }).tap();
       await keyboard(page, 'android', PORTRAIT, 280);
       await popup.getByRole('toolbar', { name: 'Terminal keys' }).waitFor();
+      const done = popup.getByRole('button', { name: 'Done' });
+      assert.deepEqual(await touchMisses(done, { wide: true }), []);
+      const types = () => page.evaluate(() => !!document.activeElement?.closest('[data-popup]'));
+      assert(await types());
+      await done.tap();
+      assert(!(await types()), 'Done closes the keyboard');
       await keyboard(page, 'android', PORTRAIT, 0);
+      await popup.getByRole('button', { name: 'Type', exact: true }).waitFor();
+      assert.equal(await done.count(), 0);
       const closePopup = popup.getByRole('button', { name: 'Close popup' });
       assert.deepEqual(await touchMisses(closePopup, { wide: true }), []);
       await closePopup.tap();
