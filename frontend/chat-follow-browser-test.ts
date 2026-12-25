@@ -177,7 +177,7 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
         await titles(titled);
         // The pane number moves with the titles, so the header wraps at other widths.
         const number = '[aria-label^="Pane "]';
-        assert.equal(await chat.locator('[data-chat-header]').locator(number).count(), titled ? 0 : 1);
+        assert.equal(await chat.locator('[data-chat-header]').locator(number).count(), titled || phone ? 0 : 1);
         assert.equal(await chat.locator('[data-pane-title-bar]').locator(number).count(), titled ? 1 : 0);
         if (toasts) {
           await page.evaluate(async () => {

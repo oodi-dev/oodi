@@ -847,11 +847,6 @@ dialog::backdrop {
   --focus-outline-offset: calc(-1 * var(--focus-outline-width));
 }
 
-/* A list clips its rows' sides, so their focus outline is drawn inside them. */
-.astryx-list-item {
-  outline-offset: calc(-1 * var(--focus-outline-width));
-}
-
 /* The theme's focus outline for plain buttons. */
 .btm-focus-ring:focus-visible {
   outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color);

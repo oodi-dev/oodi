@@ -48,7 +48,7 @@ export interface MenuProps extends Placement, OpenState {
   filter?: MenuFilter;
   /** `MenuItem`s, and their groups. */
   children: ReactNode;
-  /** Opens as a sheet at any size, as in the phone's navigation drawer. */
+  /** Opens as a sheet at any size, as from a phone's place. */
   sheet?: boolean;
   /** The panel's width, such as `w-80`. As wide as its items without. */
   className?: string;
