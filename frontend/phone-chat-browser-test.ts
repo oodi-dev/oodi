@@ -111,29 +111,6 @@ try {
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
       page.setDefaultTimeout(10000);
-      // Hold an answer until the test has typed again. Other messages flow normally.
-      const gate: { mode: 'hold' | 'refuse' | 'drop' | null; release?: () => void } = { mode: null };
-      const sent: string[] = [];
-      await page.routeWebSocket(`**/ws/chat/${codex}*`, (ws) => {
-        const server = ws.connectToServer();
-        ws.onMessage((data) => {
-          const { type } = JSON.parse(String(data));
-          if (type === 'answer' || type === 'prompt') sent.push(type);
-          if (type === 'answer' && gate.mode) {
-            const mode = gate.mode;
-            gate.mode = null;
-            if (mode === 'hold') gate.release = () => server.send(data);
-            if (mode === 'refuse')
-              ws.send(JSON.stringify({ type: 'error', message: 'Answer refused', request_id: null }));
-            if (mode === 'drop') {
-              // Stop forwarding replies into the closed client socket.
-              server.onMessage(() => {});
-              void server.close();
-              void ws.close();
-            }
-          } else server.send(data);
-        });
-      });
       await signIn(page, url + '/');
       const visit = async (id: string) => {
         const path = await waitForAsync(
@@ -164,6 +141,9 @@ try {
         await poll(() => input(page).isEditable(), { message: 'chat ready' });
         await settled(page);
       };
+      // The last streamed word can arrive before turn_ended.
+      const ready = () =>
+        chat(page).locator('[data-chat-header]').getByText('Ready', { exact: true }).waitFor({ state: 'attached' });
       const say = async (text: string) => {
         await input(page).fill(text);
         await input(page).press('Enter');
@@ -198,6 +178,32 @@ try {
         }
       });
       await visit(codex);
+      // Playwright instruments all sockets, including ones closed during the planner visit.
+      // Hold an answer until the test has typed again. Other messages flow normally.
+      const gate: { mode: 'hold' | 'refuse' | 'drop' | null; release?: () => void } = { mode: null };
+      const sent: string[] = [];
+      await page.routeWebSocket(`**/ws/chat/${codex}*`, (ws) => {
+        const server = ws.connectToServer();
+        ws.onMessage((data) => {
+          const { type } = JSON.parse(String(data));
+          if (type === 'answer' || type === 'prompt') sent.push(type);
+          if (type === 'answer' && gate.mode) {
+            const mode = gate.mode;
+            gate.mode = null;
+            if (mode === 'hold') gate.release = () => server.send(data);
+            if (mode === 'refuse')
+              ws.send(JSON.stringify({ type: 'error', message: 'Answer refused', request_id: null }));
+            if (mode === 'drop') {
+              void server.close();
+              void ws.close();
+            }
+          } else server.send(data);
+        });
+      });
+      await page.reload();
+      await page.locator(`[data-chat-pane="${codex}"]:visible`).waitFor();
+      await poll(() => input(page).isEditable(), { message: 'routed chat ready' });
+      await settled(page);
       await step(name + ' session, chat settings and Back', async () => {
         assert.match(await place(page).innerText(), /Session workshop for the new phone design, window/);
         await say('What is in the folder?');
@@ -231,6 +237,7 @@ try {
         await button(panel, 'Allow once').tap();
         await panel.waitFor({ state: 'hidden' });
         await chat(page).getByText('There is hello.txt').waitFor();
+        await ready();
       });
       await say('Ask a question');
       await button(panel, 'Red').waitFor();
@@ -309,6 +316,7 @@ try {
         await page.keyboard.type('Now write the tests');
         gate.release!();
         await chat(page).getByText('You picked Amber.').waitFor();
+        await ready();
         assert.deepEqual(sent.slice(before), ['answer']);
         assert.equal(await input(page).getAttribute('aria-placeholder'), 'Message codex');
         assert.equal(await input(page).inputValue(), 'Now write the tests');
@@ -327,6 +335,7 @@ try {
         await jump.waitFor();
         assert.deepEqual(await touchMisses(jump, { wide: true }), []);
         const { top } = await scroller.evaluate(scrollDetails);
+        await ready();
         await say('More text');
         await chat(page).getByText('You said: More text').waitFor({ state: 'attached' });
         await button(chat(page), 'New messages').waitFor();
@@ -335,6 +344,7 @@ try {
         await poll(async () => (await scroller.evaluate(scrollDetails)).gap < 1);
       });
       await step(name + ' requests keep their own drafts', async () => {
+        await ready();
         await input(page).fill('Still writing');
         await input(page).blur();
         await page.evaluate(async (id) => {
@@ -383,6 +393,7 @@ try {
         await chat(page).getByText('Please also update the docs', { exact: true }).waitFor();
         await button(panel, 'Skip').tap();
         await panel.waitFor({ state: 'hidden' });
+        await ready();
         await say('Another question');
         await button(panel, 'Blue').waitFor();
         await input(page).fill('Light');
@@ -411,6 +422,7 @@ try {
         assert.equal(await input(page).inputValue(), '');
       });
       await step(name + ' refused and disconnected answers restore the draft', async () => {
+        await ready();
         await say('Ask a question again');
         await button(panel, 'Red').waitFor();
         for (const mode of ['refuse', 'drop'] as const) {
@@ -447,12 +459,14 @@ try {
         await screenshot(page, 'multiple');
         await button(panel, 'Answer').tap();
         await chat(page).getByText('You picked Red, white, Green as well.').waitFor();
+        await ready();
         await say('multiple question');
         await red.waitFor();
         await input(page).fill('Just green');
         await input(page).blur();
         await button(panel, 'Answer').tap();
         await chat(page).getByText('You picked Just green.').waitFor();
+        await ready();
       });
       await step(name + ' a completed group cannot discard a separate write-in', async () => {
         await chat(page).evaluate(async (el) => {
