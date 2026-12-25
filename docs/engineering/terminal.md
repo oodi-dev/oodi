@@ -177,7 +177,11 @@ momentum, the keyboard and lock on a phone.
 `lib/paneTerminal.ts` (`PaneTerminal`) is the only module that touches wterm.
 `TerminalPane`, `MirrorPane`, search, LaTeX scanning, capture-pane, and the
 browser tests use its API. `open()` is async (core load and `init()`), so mount effects check for disposal
-after each await. It also undoes `init()`'s side effects: the focus it takes
+after each await. After the core load it waits for a task of its own: WebKit can
+settle a WebAssembly promise in the microtasks between two `ResizeObserver`
+callbacks. A terminal mounted there delays that paint, and its first
+observations wait for the next frame, which WebKit reports as "ResizeObserver
+loop completed with undelivered notifications". It also undoes `init()`'s side effects: the focus it takes
 (panes focus themselves once their replay is shown) and the element height it
 locks. Its input stays `visibility: visible`, so a pane can take focus while
 its replay is hidden; tests find it by wterm's default label, "Terminal". The

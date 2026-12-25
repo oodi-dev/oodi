@@ -833,6 +833,17 @@ its line or the one above: a sleep may only check that something doesn't
 happen (`// absence: …`) or inject a delay (`// delay: …`). Polling loops
 belong in `browser-test-utils.ts`, which is exempt.
 
+Don't ignore "ResizeObserver loop completed with undelivered notifications".
+It means that something changed size or was first observed while callbacks ran,
+and has to wait for the next frame because it is no deeper in the DOM than the
+shallowest element they were for. An observer near the root in the same pass
+can therefore hide the problem. What runs in the microtasks after a callback
+counts too. Playwright's `pageerror` reports it in WebKit only. In Chromium
+listen for the window's `error` event. `terminal-open-browser-test.ts`
+settles a terminal's WebAssembly load between two callbacks to check that
+nothing mounts there. A pending animation frame hides that order in WebKit,
+so leave `requestAnimationFrame` out of a probe for it.
+
 When a resize crosses 768px, wait for the lists and nav rail that leave or appear
 before measuring. Container queries apply at once and the media query's React
 changes follow, so boxes read in separate calls can come from different layouts.
