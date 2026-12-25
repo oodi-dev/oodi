@@ -6,20 +6,9 @@
 - Output fans out via a `tokio::sync::broadcast` channel, so multiple browser tabs can attach to the same pane. Replay uses `pty/replay.rs`: a bounded chunk journal (8 MiB per pane, 128 MiB
   shared history budget) plus a VT100 screen checkpoint at its head. Eviction
   advances the checkpoint. Resize events are journaled and broadcast in the same
-  stream; resizing never clears history. The first interactive viewer owns PTY
-  dimensions until it disconnects or another viewer claims them (the browser
-  claims on keydown, paste, or pointerdown, which covers swipes). Followers and
-  mirrors keep the ordered server sizes instead of fitting locally: a local
-  resize reflows and clears the prompt, which the shell never redraws. A
-  follower too small for the server's grid is clipped. In split layouts,
-  `TerminalPane` offers "Fit to this screen", which claims, as does a task's
-  terminal on a page whenever it doesn't own the size. In one-pane mode
-  (`SessionPane`'s `onePane`), the shown terminal claims (`autoClaim` in
-  `usePaneTerminal`) after its first replay, when shown, or when the document
-  becomes both visible and focused again (`useWindowAttended`), each once.
-  A reconnect or rebuild claims again only if it owned the size when its socket
-  closed, so an idle phone doesn't take it back. Popup sizing still follows
-  manual interaction.
+  stream; resizing never clears history. [Size ownership](#size-ownership) decides which viewer can
+  resize the PTY. Followers and mirrors apply the sizes in stream order. A
+  local resize would reflow and clear the prompt without a shell redraw.
   `portable-pty` only opens the PTY and spawns the shell: oodi keeps its own
   close-on-exec master fd, sizes it with `TIOCSWINSZ`, and reaps the shell with
   `waitpid`. Readers poll the master and a per-pane stop pipe.
@@ -133,6 +122,45 @@
   cmd's `PROMPT`, bash's `PROMPT_COMMAND`/`PS0` (passed into WSL by `WSLENV`).
   Git Bash and WSL programs aren't the shell's Windows children, so their
   foreground check uses the bash hook's OSC 133 marks instead of the process tree.
+
+## Size ownership
+
+`PtyHandle` keeps interactive viewers in claim order. The owner drives the
+PTY. Followers also report their available size, ready for a handoff.
+
+- Desktop and tablet viewers claim on keydown, paste and pointerdown.
+  In a split layout a clipped follower offers **Fit to this screen**, as
+  does a task terminal whenever it follows. In one-pane mode a non-phone
+  claims once after its first replay, on show and when attended again
+  (`autoClaim` in `usePaneTerminal`). A reconnect or rebuild repeats that
+  claim only for an owner. Popups claim on input.
+- On `PHONE_QUERY`, panes, task terminals and popups follow a shown
+  desktop or tablet. Neither input nor a focus change sends a claim.
+  **Fit to phone** claims explicitly. `TerminalViewport` measures the
+  space including the offer so removing it doesn't cause a second resize.
+- A phone can size a pane alone. A desktop joining or showing its parked
+  terminal again takes precedence over a phone. A desktop can also take
+  the size back by typing or clicking. A desktop that loses focus still
+  counts while it shows the pane. With only desktops, parking a pane
+  preserves the old claim order.
+- A phone parks on leaving the terminal, blur, page hide or lock. It stays
+  connected and receives output but can't own the size. With no eligible
+  viewer the PTY keeps its grid. A timer gap also releases a fit on wake.
+  Showing the phone again and reconnecting both join behind existing
+  viewers. Dead sockets expire through the usual keepalive.
+
+For a phone follower, `PaneTerminal.followOnPhone` gives the native outer
+scroller the whole grid width at the configured cell size. The grid itself
+moves, so wterm's row bounds still give the right mouse and touch coordinates.
+Vertical history stays on wterm. Without history wterm resets its own scroll
+position, so the outer scroller also holds any extra rows. Horizontal swipes
+stay native even in mouse mode. Vertical swipes still go to the program on
+the live screen. Typing follows the cursor through redraws until a gesture.
+
+`phone-terminal-browser-test.ts` exercises two viewers with a real PTY,
+including alternate-screen redraws on SIGWINCH. It uses Chromium's touch
+input for momentum. Playwright WebKit has no swipe input, so also check
+momentum, the keyboard and lock on a phone.
 
 ## Terminal emulator
 

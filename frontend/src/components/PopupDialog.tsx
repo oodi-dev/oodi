@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { PopupSummary } from '../generated/protocol';
 import type { ClientMessage } from '../protocol/messages';
+import { TerminalViewport } from './TerminalViewport';
 import { usePaneTerminal } from '../hooks/usePaneTerminal';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
@@ -51,12 +52,15 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
   const termOptions = useTerminalOptions(config);
   const containerRef = useRef<HTMLDivElement>(null);
   const visibleRef = useRef(true);
-  const { term, connection, connectionError, initialReplayRendered } = usePaneTerminal({
+  const recentWindowsCovered = useStore(recentWindowsCover);
+  const terminal = usePaneTerminal({
+    shown: !recentWindowsCovered,
     containerRef,
     paneId: popup.id,
     termOptions,
     visibleRef,
   });
+  const { term, connection, connectionError, initialReplayRendered } = terminal;
 
   // By value: every `popups` broadcast brings new objects, and rerunning
   // would close this popup's search.
@@ -93,7 +97,6 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
 
   const background = config?.theme?.background ?? STARTUP_THEME.background;
   // Modal, it would make the recent windows view inert; closed, its terminal stays.
-  const recentWindowsCovered = useStore(recentWindowsCover);
   return (
     <Dialog
       open={!recentWindowsCovered}
@@ -123,12 +126,7 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
         </div>
         <Divider />
         <div className="relative min-h-0 flex-1" style={{ background }}>
-          <div
-            ref={containerRef}
-            className="absolute inset-3"
-            // `visibility` keeps layout, so the grid is sized while the replay stays hidden.
-            style={{ visibility: initialReplayRendered ? 'visible' : 'hidden' }}
-          />
+          <TerminalViewport containerRef={containerRef} terminal={terminal} />
           {widget && term && initialReplayRendered && (
             <PaneWidget key={widget.id} id={widget.id} kind={widget.kind} term={term} shown send={send} />
           )}

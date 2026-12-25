@@ -772,6 +772,19 @@ dialog::backdrop {
   box-shadow: none;
   scrollbar-width: none;
 }
+/* Native panning leaves the emulator's own vertical history scroller intact. */
+.btm-phone-follow {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.btm-phone-follow > .wterm {
+  min-width: calc(var(--btm-cols) * var(--term-cell-width));
+}
+/* Without history wterm resets its scrollTop on every paint. */
+.btm-phone-follow > .wterm:not(.has-scrollback) {
+  min-height: calc(var(--btm-rows) * var(--term-row-height));
+}
 .wterm.btm-wterm-transparent,
 [data-pane-inactive] .wterm.btm-wterm {
   background: transparent;

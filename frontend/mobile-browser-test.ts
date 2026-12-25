@@ -177,17 +177,12 @@ try {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.stack || error.message));
   section("one owner of a pane's size");
-  // Model the server coalescing ownership updates when two viewers claim in succession.
-  let coalesceOwnership = false;
-  let coalescedOwner: boolean | undefined;
-  // Open pane sockets, to drop them, and replays finished.
-  const paneSockets: { close(): Promise<void> }[] = [];
-  let replays = 0;
+  let paneSockets = 0;
   // Resize frames the page sent, by pane.
   const resizes = new Map<string, string[]>();
   await page.routeWebSocket(/\/ws\/pane\//, (socket) => {
     const server = socket.connectToServer();
-    paneSockets.push(socket, server);
+    paneSockets++;
     const pane = new URL(socket.url()).pathname.split('/').pop()!;
     socket.onMessage((message) => {
       if (typeof message === 'string' && JSON.parse(message).type === 'resize') {
@@ -196,19 +191,8 @@ try {
       }
       server.send(message);
     });
-    server.onMessage((message) => {
-      if (typeof message === 'string' && JSON.parse(message).type === 'ready') replays++;
-      if (coalesceOwnership && typeof message === 'string') {
-        const frame = JSON.parse(message);
-        if (frame.type === 'owner') {
-          coalescedOwner = frame.owner;
-          return;
-        }
-      }
-      socket.send(message);
-    });
   });
-  // A wider viewer owns the pane's size; the phone takes it once shown, without input.
+  // A wider viewer owns the pane's size.
   const owner = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   await connect(owner);
   await waitForAsync(owner, async () => {
@@ -218,85 +202,9 @@ try {
   });
   const ownerSize = await termSize(owner);
   await connect(page);
-  await waitForOwner(page, owner, ownerSize, 'the phone took the size after its replay');
   const fitHere = page.getByRole('button', { name: 'Fit to this screen' });
-  // One-pane mode claims instead of offering to fit.
-  assert.equal(await fitHere.count(), 0);
-  // The viewer in use claims back; the idle phone leaves it, with no button.
-  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
-  await waitForSize(page, ownerSize, 'the owner claimed back');
-  // absence: the idle phone doesn't claim it back.
-  await page.waitForTimeout(500);
-  assert.deepEqual(await termSize(page), ownerSize, 'the idle phone took the size back');
-  assert.equal(await fitHere.count(), 0);
-  // Blur, then focus after a frame, so the page renders in between as it would.
-  const focusPhone = async () => {
-    await page.evaluate(async () => {
-      Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true });
-      window.dispatchEvent(new Event('blur'));
-      await new Promise(requestAnimationFrame);
-    });
-    await page.evaluate(() => {
-      delete (document as { hasFocus?: unknown }).hasFocus;
-      window.dispatchEvent(new Event('focus'));
-    });
-  };
-  // Regaining focus is a shown event, even if the phone never learned about a brief claim.
-  coalesceOwnership = true;
-  await focusPhone();
-  await waitForOwner(page, owner, ownerSize, 'the phone took the size on focus');
-  await until(() => coalescedOwner === true, 'the server did not report the phone claiming');
-  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
-  await waitForSize(page, ownerSize, 'the owner claimed back before the phone received its ownership update');
-  await until(() => coalescedOwner === false, 'the server did not report the desktop claiming back');
-  coalesceOwnership = false;
-  await focusPhone();
-  await waitForOwner(page, owner, ownerSize, 'the phone claimed on the next focus after coalesced ownership updates');
-  // A page that has lost focus doesn't claim.
-  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
-  await waitForSize(page, ownerSize, 'the owner claimed back');
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true });
-    window.dispatchEvent(new Event('focus'));
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
-  // absence: an unfocused phone doesn't claim.
-  await page.waitForTimeout(500);
-  assert.deepEqual(await termSize(page), ownerSize, 'an unfocused phone took the size');
-  // The visibility guard also applies when the document reports focus.
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
-    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-    delete (document as { hasFocus?: unknown }).hasFocus;
-    window.dispatchEvent(new Event('focus'));
-  });
-  // absence: a hidden phone doesn't claim.
-  await page.waitForTimeout(500);
-  assert.deepEqual(await termSize(page), ownerSize, 'a hidden phone took the size');
-  await page.evaluate(() => {
-    delete (document as { hidden?: unknown }).hidden;
-    delete (document as { visibilityState?: unknown }).visibilityState;
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
-  await waitForOwner(page, owner, ownerSize, 'the phone took the size when it became visible');
-  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
-  await waitForSize(page, ownerSize, 'the owner claimed back');
-  // A reconnect isn't a shown event: an idle follower stays one, an owner takes the size back.
-  const reconnect = async () => {
-    const before = replays;
-    await Promise.all(paneSockets.splice(0).map((socket) => socket.close()));
-    await until(() => replays > before, 'the phone did not reconnect');
-  };
-  await reconnect();
-  // absence: an idle follower doesn't claim on reconnect.
-  await page.waitForTimeout(500);
-  assert.deepEqual(await termSize(page), ownerSize, 'the idle phone took the size on reconnect');
-  await focusPhone();
-  await waitForOwner(page, owner, ownerSize, 'the phone took the size on focus');
-  await reconnect();
-  await waitForOwner(page, owner, ownerSize, 'the phone took the size back after a reconnect');
-  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
-  await waitForSize(page, ownerSize, 'the owner claimed back');
+  await page.getByRole('button', { name: 'Fit to phone' }).waitFor();
+  await waitForSize(page, ownerSize, 'the phone follows the desktop');
   const keys = (name: string) => page.getByRole('button', { name, exact: true });
   section('the key bar and the dock');
   // Phones have no key bar or status bar: the Keys button opens the keys, which stay open.
@@ -617,7 +525,7 @@ try {
       return state.getActivePaneId(state.allSessions[0].id);
     });
   const first = await activePane();
-  // Another viewer owns the hidden pane's size; showing it claims.
+  // Showing a parked pane leaves its desktop in charge.
   const hidden = await page.evaluate(async (first) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const session = useStore.getState().allSessions[0];
@@ -649,7 +557,9 @@ try {
     first,
   );
   assert.equal(await shown(), 1);
-  await until(() => owners.at(-1) === false, 'the pane shown by the minimap kept the other size');
+  await waitForSize(page, [200, 60], 'the pane shown by the minimap follows the other size');
+  await page.getByRole('button', { name: 'Fit to phone' }).waitFor();
+  assert.equal(owners.at(-1), true);
   viewer.close();
   // Agents show their state shapes on the map, in its buttons' names too, on the active fill and the other.
   const agentStatus = (pane: string, state: string) =>
@@ -706,7 +616,7 @@ try {
     return { box, map, terminal };
   };
   await resize(uprightSize);
-  const socketsBeforeRotation = paneSockets.length;
+  const socketsBeforeRotation = paneSockets;
   for (const open of [true, false]) {
     if (open) await keys('Ctrl').tap();
     else await keys('Keys').tap();
@@ -739,7 +649,7 @@ try {
     assert.deepEqual(await fullDock(open), upright);
     if (open) await keys('Ctrl').tap();
   }
-  assert.equal(paneSockets.length, socketsBeforeRotation, 'rotation kept the pane sockets');
+  assert.equal(paneSockets, socketsBeforeRotation, 'rotation kept the pane sockets');
   await keys('Keys').tap();
   await keys('Ctrl').waitFor();
   // Both full layouts have been measured at this width. Keep focus and scroll in the compact row.

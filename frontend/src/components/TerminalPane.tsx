@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PaneTerminal, PaneTerminalOptions } from '../lib/paneTerminal';
+import { TerminalViewport } from './TerminalViewport';
 import { usePaneTerminal } from '../hooks/usePaneTerminal';
 import { chatOver, editorShown, recentWindowsCover, useStore } from '../state/store';
 import { AgentStatus, LayoutRect, ClientConfig } from '../state/types';
@@ -64,10 +65,7 @@ interface Props {
   visible: boolean;
   /** True when this pane is the sole, fullscreen-zoomed pane of its window. */
   isZoomed?: boolean;
-  /**
-   * The window shows only one pane (narrow screens, phones): a shown pane
-   * takes the PTY size rather than offering to fit.
-   */
+  /** Only the active pane shows on narrow screens and phones. */
   onePane?: boolean;
   /** Draft config applied locally while the settings overlay is open. */
   previewConfig?: ClientConfig | null;
@@ -141,8 +139,6 @@ export function TerminalPane({
 }: Props) {
   const outerRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  // Layout changes animate the box; the terminal keeps its final size.
-  usePaneMotion(outerRef, rect, containerRef);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
 
@@ -172,16 +168,20 @@ export function TerminalPane({
   const attended = useWindowAttended();
   // Set below; the socket handler calls it after each write to rescan for LaTeX.
   const latexPokeRef = useRef<() => void>(() => {});
-  const { term, termRef, fitRef, claimRef, clipped, dims, connection, connectionError, initialReplayRendered } =
-    usePaneTerminal({
-      containerRef,
-      paneId,
-      termOptions,
-      visibleRef,
-      registry,
-      onWriteRef: latexPokeRef,
-      autoClaim: onePane && rendering && attended,
-    });
+  const terminalView = usePaneTerminal({
+    containerRef,
+    paneId,
+    termOptions,
+    visibleRef,
+    registry,
+    onWriteRef: latexPokeRef,
+    shown: rendering && !chatCovers && !recentWindowsCovered,
+    autoClaim: onePane && rendering && attended,
+  });
+
+  const { term, termRef, fitRef, claimRef, clipped, dims, connection, connectionError, initialReplayRendered, phone } =
+    terminalView;
+  usePaneMotion(outerRef, rect, terminalView.viewportRef);
 
   // LaTeX detection (lib/latexDetect.ts).
   const { matches: latexMatches, poke: latexPoke } = useLatexScan(term, rendering);
@@ -457,17 +457,12 @@ export function TerminalPane({
       {/* The terminal fills the space below the (optional) title bar. inset-style
           padding around it keeps a small gutter so glyphs don't touch the border. */}
       <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
-        <div
-          ref={containerRef}
-          // Constant, so badges coming and going don't resize the PTY.
-          className={cn('absolute inset-3', !showTitle && PANE_CORNER_INSET)}
-          style={{
-            // `visibility` preserves layout, so the ResizeObserver can
-            // establish the correct grid while replay remains off-screen.
-            visibility: initialReplayRendered ? 'visible' : 'hidden',
-          }}
+        <TerminalViewport
+          containerRef={containerRef}
+          terminal={terminalView}
+          className={showTitle ? undefined : PANE_CORNER_INSET}
         />
-        {clipped && rendering && initialReplayRendered && !onePane && (
+        {clipped && rendering && initialReplayRendered && !phone && !onePane && (
           // Another viewer sized the PTY larger than this pane, so it's clipped.
           // One-pane mode claims instead (`autoClaim`).
           // Touchscreens show it at the top, clear of the phone buttons and pane minimap.
