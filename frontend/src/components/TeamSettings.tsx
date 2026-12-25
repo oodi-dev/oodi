@@ -14,6 +14,7 @@ import type {
   TeamMe,
 } from '../generated/protocol';
 import { useActions } from '../hooks/useActions';
+import { useLateAnswer } from '../hooks/useLateAnswer';
 import { useTeamMe } from '../hooks/useTeamMe';
 import { cliLabel } from '../lib/agents';
 import { removalSummary, returnNote } from '../lib/memberRemoval';
@@ -124,6 +125,7 @@ export function MembersSettings({ me }: { me: TeamMe }) {
   const [removal, setRemoval] = useState<{ id: string; summary?: string; back?: string; error?: string } | null>(null);
   const [previews, setPreviews] = useState(0);
   const [archiveError, setArchiveError] = useState<string | null>(null);
+  const sending = useLateAnswer(true);
   useEffect(() => {
     if (confirm?.kind !== 'remove') return;
     const { id, disabled } = confirm.member;
@@ -155,9 +157,9 @@ export function MembersSettings({ me }: { me: TeamMe }) {
     // A link that was used or revoked meanwhile is no use to show.
     setCreated((shown) => (shown && invites.some((i) => i.id === shown.invite.id) ? shown : null));
   }, []);
-  const load = useCallback(() => run('load', fetchAll), [run, fetchAll]);
-  const act = <T,>(name: string, action: () => Promise<T>) =>
-    run(name, () => {
+  const load = useCallback(() => run('load', null, fetchAll), [run, fetchAll]);
+  const act = <T,>(name: string, what: string, action: () => Promise<T>) =>
+    run(name, what, () => {
       stamp.current++;
       return action();
     });
@@ -173,28 +175,30 @@ export function MembersSettings({ me }: { me: TeamMe }) {
   });
 
   const invite = () =>
-    act('invite', async () => {
+    act('invite', 'create an invite', async () => {
       const result = await call<CreatedInvite>('/api/team/invites', 'POST', { role });
       setCreated(result);
       setInvites((current) => [...current, result.invite]);
     });
   const revoke = (id: string) =>
-    act('revoke', async () => {
+    act('revoke', 'revoke the invite', async () => {
       await call(`/api/team/invites/${encodeURIComponent(id)}`, 'DELETE');
       setInvites((current) => current.filter((i) => i.id !== id));
       if (created?.invite.id === id) setCreated(null);
     });
   const change = (member: MemberView, body: { role?: Role; disabled?: boolean }) =>
-    act('change', async () => {
+    act('change', `change ${member.name}’s access`, async () => {
       const changed = await call<MemberView>(`/api/team/members/${member.id}`, 'POST', body);
       setMembers((current) => current.map((m) => (m.id === changed.id ? changed : m)));
       // Their invites may have ended with their role.
       void fetchAll().catch(() => {});
     });
   const remove = (member: MemberView) =>
-    act('remove', async () => {
-      const removed = await call<MemberRemoval>(`/api/team/members/${member.id}`, 'DELETE');
-      setArchiveError(removed.archive_error && `${member.name}’s home wasn’t archived: ${removed.archive_error}`);
+    act('remove', `remove ${member.name}`, async () => {
+      const late = sending(`archive ${member.name}’s home`);
+      const { archive_error } = await call<MemberRemoval>(`/api/team/members/${member.id}`, 'DELETE');
+      if (!late(archive_error))
+        setArchiveError(archive_error && `${member.name}’s home wasn’t archived: ${archive_error}`);
       setMembers((current) => current.filter((m) => m.id !== member.id));
       // Their invites may have ended with their role.
       void fetchAll().catch(() => {});
@@ -487,10 +491,12 @@ function HomeSection({ home }: { home: string }) {
   const { busy, error, run } = useActions();
   const [setup, setSetup] = useState<AgentSetup | null>(null);
   useEffect(() => {
-    void run('load', async () => setSetup(await call<AgentSetup>('/api/team/account/agents')));
+    void run('load', null, async () => setSetup(await call<AgentSetup>('/api/team/account/agents')));
   }, [run]);
   const rerun = () =>
-    run('setup', async () => setSetup(await call<AgentSetup>('/api/team/account/agents/setup', 'POST')));
+    run('setup', 'set up your agents', async () =>
+      setSetup(await call<AgentSetup>('/api/team/account/agents/setup', 'POST')),
+    );
   return (
     <div data-account-home className="flex flex-col gap-3">
       <div className="flex items-center gap-1">
@@ -542,7 +548,9 @@ function HomeSection({ home }: { home: string }) {
 
 /** Keep profile edits while another section or search result is showing. */
 export function useAccountForm() {
-  const actions = useActions();
+  // Whether the section shows, which can go while this stays.
+  const [shown, setShown] = useState(false);
+  const actions = useActions(shown);
   const [account, setAccount] = useState<Account | null>(null);
   type Field = 'name' | 'email';
   const [draft, setDraft] = useState<Partial<Record<Field, string>>>({});
@@ -558,7 +566,7 @@ export function useAccountForm() {
       [field]: actions.busy !== 'save' && value === (account?.[field] ?? '') ? undefined : value,
     }));
   const save = () =>
-    actions.run('save', async () => {
+    actions.run('save', 'save your profile', async () => {
       const saved = await call<Account>('/api/team/account', 'POST', {
         name: nameChanged ? name.trim() : undefined,
         email: emailChanged ? email.trim() : undefined,
@@ -569,24 +577,28 @@ export function useAccountForm() {
         email: current.email === draft.email ? undefined : current.email,
       }));
     });
-  return { ...actions, account, setAccount, name, email, edit, changed: nameChanged || emailChanged, save };
+  return { ...actions, setShown, account, setAccount, name, email, edit, changed: nameChanged || emailChanged, save };
 }
 
 /** Settings → Account (members): name, email, home, passkeys, access tokens, and signing out. */
 export function AccountSettings({ form, exit }: { form: ReturnType<typeof useAccountForm>; exit: SettingsExit }) {
-  const { busy, error, run, account, setAccount, name, email, edit, changed, save } = form;
+  const { busy, error, run, setShown, account, setAccount, name, email, edit, changed, save } = form;
   const me = useTeamMe();
   const [removing, setRemoving] = useState<AccountPasskey | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [linking, setLinking] = useState(false);
+  useEffect(() => {
+    setShown(true);
+    return () => setShown(false);
+  }, [setShown]);
 
   useEffect(() => {
-    void run('load', async () => setAccount(await call<Account>('/api/team/account')));
+    void run('load', null, async () => setAccount(await call<Account>('/api/team/account')));
   }, [run, setAccount, me?.name, me?.email]);
 
   if (!account) return error ? <Banner status="error" title={error} role="alert" /> : null;
   const add = () =>
-    run('add', async () => {
+    run('add', 'add a passkey', async () => {
       const started = await call<{ ceremony: string; options: { publicKey: Record<string, unknown> } }>(
         '/api/team/account/passkeys/start',
         'POST',
@@ -606,27 +618,27 @@ export function AccountSettings({ form, exit }: { form: ReturnType<typeof useAcc
       );
     });
   const rename = async (passkey: AccountPasskey, label: string) =>
-    (await run('rename', async () => {
+    (await run('rename', 'rename the passkey', async () => {
       setAccount(
         await call<Account>(`/api/team/account/passkeys/${encodeURIComponent(passkey.id)}`, 'POST', { label }),
       );
       return true;
     })) === true;
   const remove = (passkey: AccountPasskey) =>
-    run('remove', async () => {
+    run('remove', 'remove the passkey', async () => {
       await call(`/api/team/account/passkeys/${encodeURIComponent(passkey.id)}`, 'DELETE');
       // This browser's own passkey: its session ended.
       if (passkey.current) location.assign(signInPath());
       else setAccount(await call<Account>('/api/team/account'));
     });
   const link = () =>
-    run('link', async () => {
+    run('link', `link your ${account.sso} account`, async () => {
       const then = location.pathname + location.search + location.hash;
       const { url } = await call<{ url: string }>('/api/team/account/link', 'POST', { then });
       location.assign(url);
     });
   const signOutEverywhere = () =>
-    run('sign-out', async () => {
+    run('sign-out', 'sign out everywhere', async () => {
       await call('/api/team/account/sign-out-everywhere', 'POST');
       location.assign(signInPath());
     });

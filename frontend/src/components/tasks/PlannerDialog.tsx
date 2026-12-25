@@ -7,7 +7,7 @@ import { Dialog, DialogBody, DialogFooter, useFramed } from '../../ui/Dialog';
 import { InfoTip } from '../../ui/InfoTip';
 import { Text } from '../../ui/Text';
 import { useDefaultPlannerAgent, type EpicActions } from './epicActions';
-import { SubmitHint, submitKey } from './newForm';
+import { revealError, SubmitHint, submitKey } from './newForm';
 import { AgentFields, RepoField, useAgentModels } from './NewTaskDialog';
 
 export const PLANNER_TIP =
@@ -25,10 +25,6 @@ export function plannerStartLabels({ state, ws }: EpicActions['planner']) {
         ? `Sets up W${ws?.id} again, with a new planner.`
         : `Starts a new planner agent in W${ws?.id}.`;
   return { label, tip };
-}
-
-function revealPlannerError(banner: HTMLDivElement | null) {
-  banner?.scrollIntoView({ block: 'nearest' });
 }
 
 export function PlannerDialog({ epic, actions }: { epic: EpicView; actions: EpicActions }) {
@@ -99,7 +95,7 @@ export function PlannerDialog({ epic, actions }: { epic: EpicView; actions: Epic
         />
         <Checkbox label="Planner may start tasks" tip={PLANNER_STARTS_TIP} checked={starts} onChange={setStarts} />
         {error && (
-          <Banner ref={revealPlannerError} role="alert" status="error" title="Can't start the planner">
+          <Banner ref={revealError} role="alert" status="error" title="Can't start the planner">
             {error}
           </Banner>
         )}

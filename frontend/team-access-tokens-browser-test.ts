@@ -205,6 +205,51 @@ try {
     await ada.context().close();
   });
 
+  await step('what fails after its section of Settings closed is in a toast', async () => {
+    const failed = (what: string) => bob.locator('[data-toast-id]').filter({ hasText: what }).filter({ hasText: 'Nope' });
+    /** Holds the request until what asked is gone. */
+    const hold = async (route: string, method: string) => {
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await bob.route(route, async (request) => {
+        if (request.request().method() !== method) return request.continue();
+        await held;
+        await request.fulfill({ status: 500, contentType: 'text/plain', body: 'Nope' });
+      });
+      return async () => {
+        const answered = bob.waitForResponse((response) => response.status() === 500);
+        release();
+        await answered;
+      };
+    };
+    const section = await accountSettings(bob);
+    const settings = bob.getByRole('dialog', { name: 'Settings' });
+    const save = await hold('**/api/team/account', 'POST');
+    const email = settings.getByRole('textbox', { name: 'Email' });
+    const before = await email.inputValue();
+    await email.fill('bob@laptop.test');
+    await settings.getByRole('button', { name: 'Save', exact: true }).click();
+    await openSettingsSection(settings, 'Key binds');
+    await save();
+    await failed("Couldn't save your profile").waitFor();
+    await openSettingsSection(settings, 'Account');
+    // The edit is still there. Undone, Settings close without asking.
+    assert.equal(await email.inputValue(), 'bob@laptop.test');
+    await email.fill(before);
+
+    const revoke = await hold('**/api/team/account/tokens/*', 'DELETE');
+    await section.getByRole('button', { name: 'Revoke Laptop' }).click();
+    const confirm = bob.getByRole('alertdialog');
+    await confirm.getByRole('button', { name: 'Revoke token' }).click();
+    await bob.keyboard.press('Escape');
+    await confirm.waitFor({ state: 'hidden' });
+    await bob.keyboard.press('Escape');
+    await settings.waitFor({ state: 'hidden' });
+    await revoke();
+    await failed("Couldn't revoke the access token Laptop").waitFor();
+    await bob.unrouteAll({ behavior: 'wait' });
+  });
+
   await step('revoking it ends its streams and refuses it', async () => {
     events = start(token, 'events', '--json');
     children.push(events.child);

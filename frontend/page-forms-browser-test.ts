@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { Locator } from 'playwright';
 import { command, expectActionKeys, expectSegmentsFit, hasFocus, launchBrowser, pickIn, poll, pressKey, settled, step, tabToIn, waitForAsync } from './browser-test-utils';
 import type { EpicView, TaskView, Workspace } from './src/generated/protocol';
+import { lateAnswerChecks } from './late-answer-checks';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -901,6 +902,8 @@ try {
     assert.equal(task.stages[stages].reviewer?.cli, 'codex');
     assert.equal(task.stages[stages].fixer, 'reviewer');
   });
+
+  await lateAnswerChecks(browser);
 
   assert.deepEqual(errors, []);
 } finally {

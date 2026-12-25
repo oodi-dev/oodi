@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { TaskAction, TaskView as Task } from '../../generated/protocol';
 import { useChat } from '../../hooks/useChat';
 import { useKept } from '../../hooks/useKept';
@@ -102,7 +102,12 @@ export function useTaskPage(task: Task, request: ControlRequest) {
   const leave = useLeave(task.epic === null ? '/' : epicPath(task.epic));
 
   const [form, setForm] = useState<'edit' | 'review' | 'from-report' | null>(null);
-  useLevel('task-review', () => setForm(null), form === 'review');
+  const reviewing = form === 'review' && step.addReview;
+  useLevel('task-review', () => setForm(null), reviewing);
+  // Such as once the last stage it can have was added.
+  useEffect(() => {
+    if (form === 'review' && !reviewing) setForm(null);
+  }, [form, reviewing]);
 
   const act = async (action: TaskAction, done?: string | (() => void)) => {
     if (!(await acts.act(task.id, action))) return;
@@ -270,9 +275,14 @@ export function useTaskPage(task: Task, request: ControlRequest) {
         request={request}
       />
       <AddReviewDialog
-        task={form === 'review' && step.addReview ? task : null}
+        task={reviewing ? task : null}
         onClose={() => setForm(null)}
-        add={(stage) => request({ type: 'task_action', id: task.id, action: { type: 'add_stages', stages: [stage] } })}
+        add={(stage) =>
+          request(
+            { type: 'task_action', id: task.id, action: { type: 'add_stages', stages: [stage] } },
+            { inlineError: true },
+          )
+        }
       />
     </>
   );

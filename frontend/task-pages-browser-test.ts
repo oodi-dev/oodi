@@ -323,16 +323,61 @@ try {
       await labels.nth(1).waitFor();
       assert.equal(await lines.count(), 3, 'two models and their total');
       const model = page.getByRole('button', { name: 'gpt-5' }).last();
-      // Without a focused control, the keys bar may take another line, which moves the end of the page.
-      await page.locator('[data-agent-usage]').focus();
-      await settled(page);
-      await model.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      // At the end of the page, which moves if the keys bar changes its height as the focus leaves Output.
+      await page.locator('[data-agent-usage]').evaluate((el) => {
+        const scroller = el.closest('[data-tab-panel]')!.parentElement!;
+        scroller.scrollTop = scroller.scrollHeight;
+      });
       await settled(page);
       await press(model);
       await page.getByRole('button', { name: 'All models' }).waitFor();
       assert.equal(await lines.count(), 1);
       assert.equal(await labels.count(), 1);
     }));
+
+    if (device.name === 'phone')
+      await step(`${scheme} tablet: a press on the row above the keys bar, from the filter`, () => onTablet(async () => {
+        await show(page, '/tasks');
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const [task] = useStore.getState().tasks;
+          useStore.setState({
+            tasks: Array.from({ length: 40 }, (_, i) => ({ ...task, id: i + 1, title: `Task ${i + 1}` })),
+          });
+        });
+        await page.locator('[data-task-row]').nth(39).waitFor();
+        await page.locator('[data-page-filter] input').tap();
+        const bar = page.locator('[data-page-hints]');
+        await poll(async () => !(await bar.innerText()).includes('new task'), { message: 'the filter has keys of its own' });
+        await settled(page);
+        const before = (await bar.boundingBox())!;
+        // A row with its middle right above the bar, whose next line would cover it.
+        const wanted = before.y - 20;
+        const row = page.locator('[data-task-row="20"]');
+        await row.evaluate((el, wanted) => {
+          const { y, height } = el.getBoundingClientRect();
+          el.closest('[data-task-list]')!.scrollTop += y + height / 2 - wanted;
+        }, wanted);
+        await settled(page);
+        const { x, y, width, height } = (await row.boundingBox())!;
+        assert(Math.abs(y + height / 2 - wanted) < 2, `the row is at ${y}, not above the bar at ${before.y}`);
+        // Held, so what the filter's blur changes has time to show.
+        await page.mouse.move(x + width / 2, wanted);
+        await page.mouse.down();
+        await poll(async () => !(await hasFocus(page.locator('[data-page-filter] input'))), { message: 'the filter kept the focus' });
+        await settled(page);
+        await page.mouse.up();
+        await page.waitForURL(`${url}/tasks/20`);
+        await poll(async () => (await bar.boundingBox())!.height > before.height, { message: 'the bar never grew after it' });
+
+        // The right button clicks nothing, so its press holds nothing.
+        await page.mouse.down({ button: 'right' });
+        await page.locator('[data-page-filter] input').focus();
+        await poll(async () => !(await bar.innerText()).includes('new task'), { message: 'a right press held the keys' });
+        await page.mouse.up({ button: 'right' });
+        // Back on a phone, the task would stay the place.
+        await show(page, '/usage');
+      }));
 
     await step(`${scheme} ${device.name}: a task's list and links`, () => onTablet(async () => {
       await show(page, '/tasks');
