@@ -20,7 +20,7 @@
   }
   #root {
     /* useVisualViewport sets it on touch devices. */
-    height: var(--btm-viewport-height, 100dvh);
+    height: min(var(--btm-viewport-height, 100dvh), 100dvh);
   }
 }
 
@@ -83,6 +83,12 @@
     }
     [data-chat-dock] [data-chat-requests] {
       max-height: min(26rem, max(15.5rem, 45cqh));
+    }
+    /* A phone's larger buttons still leave the reason in view. */
+    @media (pointer: coarse) and (max-width: 767px) {
+      [data-chat-dock] [data-chat-requests] {
+        max-height: min(26rem, max(15.5rem, 48cqh));
+      }
     }
   }
 }

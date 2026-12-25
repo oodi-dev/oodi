@@ -41,7 +41,13 @@ import { AgentBroadcastDialog, type BroadcastTarget } from './AgentBroadcastDial
 import { NewDialog } from './tasks/NewDialog';
 import { NEW_LABELS, type NewKind, type NewRequest } from '../lib/newItem';
 import { cycleTabs, enterTabPanel, TABLIST } from '../lib/tabKeys';
-import { NARROW_QUERY, PHONE_QUERY } from '../lib/touch';
+import { PHONE_QUERY } from '../lib/touch';
+import { useOnePane } from '../hooks/useOnePane';
+import { useKeptScroll } from '../hooks/useKept';
+import { useLadderState } from '../hooks/useLadderState';
+import { pagePlace } from '../lib/phonePlaces';
+import { focusPane, taskWorkspace } from '../lib/tasks';
+import { findPaneState } from '../state/store';
 import { Button, IconButton } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Divider } from '../ui/Divider';
@@ -54,6 +60,8 @@ import { StateDot } from '../ui/StateDot';
 import { Heading, Text } from '../ui/Text';
 import { useMediaQuery } from '../ui/useMediaQuery';
 import { ReconnectingIndicator } from './ConnectionBanner';
+import { usePhoneBar } from './phone/PhoneBar';
+import { Place, Screen } from '../ui/Screen';
 import { ChatContext } from './ChatContext';
 import { LocationActions } from './LocationBar';
 import { FIT } from '../lib/location';
@@ -404,9 +412,11 @@ function MemberPages({ route, send, request }: Props) {
   const forges = useStore((s) => s.forges);
   const config = useStore((s) => s.config);
   const navigate = useNavigate();
-  const isNarrow = useMediaQuery(NARROW_QUERY);
+  const isNarrow = useOnePane();
+  // Its frame has the title, Back, and the page's action.
+  const phone = useMediaQuery(PHONE_QUERY);
   // The nav is a drawer here, and the view has no status bar to open it from.
-  const navDrawer = useMediaQuery(PHONE_QUERY) || isNarrow;
+  const navDrawer = isNarrow && !phone;
   const barCompact = useStore((s) => s.locationFit >= FIT.compact);
   const toolbarInPage = useStore((s) => s.locationFit >= FIT.toolbar);
   const now = useNow(open);
@@ -593,7 +603,7 @@ function MemberPages({ route, send, request }: Props) {
   const [taskQuery, setTaskQuery] = useState<TaskQuery>({ text: '', link: null });
   // A link's list (`/needs-you?filter=E3`) shows every match, whatever the timeline's day or the folds hide.
   const linkFolds = (view === 'needs-you' && taskQuery.link?.folds) || null;
-  const tasksLayout = linkFolds ? 'list' : storedLayout;
+  const tasksLayout = linkFolds || phone ? 'list' : storedLayout;
   const { key: locationKey, pathname, search, state } = useLocation();
   const returnKey = typeof state?.pageReturnKey === 'string' ? state.pageReturnKey : locationKey;
   const linkedFilter = open ? new URLSearchParams(search).get('filter') : null;
@@ -1110,15 +1120,19 @@ function MemberPages({ route, send, request }: Props) {
       },
       keep: (state) => {
         leaving.current.state = state;
-        const { entry, query } = leaving.current;
+        const { key, query } = leaving.current;
+        // Back restores a phone's lists, however they were left.
+        const entry = leaving.current.entry ?? (phone ? returns.get(key) : undefined);
         if (entry) {
           entry.state = state;
           if (isTasksPage(view)) entry.query = query;
+        } else if (phone) {
+          returns.set(key, { query, state, focus: { section: null, row: null, href: null } });
         }
       },
       restored: () => leaving.current.entry?.state,
     }),
-    [view, navigate, returns],
+    [view, navigate, returns, phone],
   );
 
   const liveKeys = usePageKeys(liveTable, liveCtx, {
@@ -1581,6 +1595,41 @@ function MemberPages({ route, send, request }: Props) {
   if (!inSurface) lastHints.current = hints;
   const footerHints = inSurface ? lastHints.current : hints;
 
+  useKeptScroll(dialogRef, open && phone);
+  const places = useLadderState();
+  const newKind: NewKind | null = isTasksPage(view)
+    ? 'task'
+    : view === 'epics'
+      ? 'epic'
+      : view === 'workspaces'
+        ? 'workspace'
+        : null;
+  // The window of what the page shows: its chat, or its terminal.
+  const shownTask = tasks.find((task) => task.id === taskId);
+  const shownWorkspace = workspaces.find((ws) => ws.id === workspaceId && ws.phase !== 'cleaned_up');
+  const windowPane = findPaneState(
+    { allSessions },
+    shownTask
+      ? focusPane(shownTask, taskWorkspace(shownTask, workspaces))
+      : epicId !== null
+        ? epics.find((epic) => epic.id === epicId)?.planner_pane
+        : (shownWorkspace?.agent?.pane_id ?? shownWorkspace?.shell_pane),
+  );
+  const inDetail = taskId !== null || epicId !== null || workspaceId !== null;
+  const phoneAction = inDetail
+    ? windowPane && (
+        <Button size="lg" className="min-h-11" onClick={() => goToPane(windowPane.id)}>
+          {windowPane.chat ? 'Open chat' : 'Open terminal'}
+        </Button>
+      )
+    : newKind && (
+        <Button size="lg" icon={<Plus />} className="min-h-11" onClick={() => create({ kind: newKind })}>
+          {NEW_LABELS[newKind]}
+        </Button>
+      );
+  const pageBar = usePhoneBar(phoneAction);
+  const phoneBar = phone && open ? pageBar : null;
+
   const pageActions = (
     <>
       {/* Compact headers leave the layout switch in the page. */}
@@ -1621,7 +1670,7 @@ function MemberPages({ route, send, request }: Props) {
       }}
     >
       {liveKeys.confirm}
-      {open && !navDrawer && <LocationActions>{pageActions}</LocationActions>}
+      {open && !navDrawer && !phone && <LocationActions>{pageActions}</LocationActions>}
       <PageKeysContext.Provider value={pageHost}>
         <AgentBroadcastDialog
           isOpen={open && broadcasting}
@@ -1649,135 +1698,144 @@ function MemberPages({ route, send, request }: Props) {
             <Divider />
           </>
         )}
-        <div className="flex min-h-0 flex-1">
-          {hasSidebar && !isNarrow && (
-            <>
+        <Screen
+          className="flex-1"
+          place={phone ? <Place {...pagePlace(route ?? lastRoute, places)} /> : null}
+          bar={phoneBar}
+          status={phone && <ReconnectingIndicator />}
+        >
+          <div className="flex h-full min-h-0">
+            {hasSidebar && !isNarrow && (
+              <>
+                <div
+                  ref={list.viewportRef}
+                  data-agent-list
+                  role="region"
+                  aria-label="Agent list"
+                  className="relative w-80 shrink-0 overflow-auto"
+                >
+                  {sidebar}
+                </div>
+                <Divider vertical />
+              </>
+            )}
+            <div className={clsx('relative min-w-0 flex-1 overflow-auto', view === 'usage' && 'p-4')}>
               <div
-                ref={list.viewportRef}
-                data-agent-list
+                id="page-live"
+                data-tab-panel
                 role="region"
-                aria-label="Agent list"
-                className="relative w-80 shrink-0 overflow-auto"
+                aria-label="Live agents"
+                className={view === 'live' ? 'flex h-full min-h-0 flex-col' : 'hidden'}
               >
-                {sidebar}
+                {allEntries.length === 0 ? (
+                  <EmptyState
+                    className="flex-1"
+                    icon={<Bot />}
+                    title="No agents detected"
+                    description={`Start ${AGENT_CLIS.map(({ label }, i) => (i === AGENT_CLIS.length - 1 ? `or ${label}` : label)).join(', ')} in a pane.`}
+                  />
+                ) : (
+                  <>
+                    {/* Narrow screens stack the list above the tiles; without tiles, it takes the height. */}
+                    {isNarrow && (
+                      <>
+                        <div
+                          ref={list.viewportRef}
+                          data-agent-list
+                          className={clsx(
+                            'relative overflow-auto',
+                            shown.length ? 'max-h-1/3 shrink-0' : 'min-h-0 flex-1',
+                          )}
+                        >
+                          {sidebar}
+                        </div>
+                        {shown.length > 0 && <Divider />}
+                      </>
+                    )}
+                    {(shown.length > 0 || !isNarrow) && tiles}
+                  </>
+                )}
               </div>
-              <Divider vertical />
-            </>
-          )}
-          <div className={clsx('relative min-w-0 flex-1 overflow-auto', view === 'usage' && 'p-4')}>
-            <div
-              id="page-live"
-              data-tab-panel
-              role="region"
-              aria-label="Live agents"
-              className={view === 'live' ? 'flex h-full min-h-0 flex-col' : 'hidden'}
-            >
-              {allEntries.length === 0 ? (
-                <EmptyState
-                  className="flex-1"
-                  icon={<Bot />}
-                  title="No agents detected"
-                  description={`Start ${AGENT_CLIS.map(({ label }, i) => (i === AGENT_CLIS.length - 1 ? `or ${label}` : label)).join(', ')} in a pane.`}
-                />
-              ) : (
-                <>
-                  {/* Narrow screens stack the list above the tiles; without tiles, it takes the height. */}
-                  {isNarrow && (
-                    <>
-                      <div
-                        ref={list.viewportRef}
-                        data-agent-list
-                        className={clsx(
-                          'relative overflow-auto',
-                          shown.length ? 'max-h-1/3 shrink-0' : 'min-h-0 flex-1',
-                        )}
-                      >
-                        {sidebar}
-                      </div>
-                      {shown.length > 0 && <Divider />}
-                    </>
-                  )}
-                  {(shown.length > 0 || !isNarrow) && tiles}
-                </>
+              {view === 'epics' && open && (
+                <div id="page-epics" data-tab-panel role="region" aria-label="Epics" className="h-full">
+                  <EpicsView
+                    key={visit.generation}
+                    send={send}
+                    request={request}
+                    onGoToPane={goToPane}
+                    selectedId={epicId}
+                    onSelect={selectEpic}
+                    onNew={create}
+                  />
+                </div>
+              )}
+              {isTasksPage(view) && open && (
+                <div id="page-tasks" data-tab-panel role="region" aria-label={PAGE_TITLES[view]} className="h-full">
+                  <TasksView
+                    key={visit.generation}
+                    send={send}
+                    request={request}
+                    onGoToPane={goToPane}
+                    selectedId={taskId}
+                    onSelect={selectTask}
+                    layout={tasksLayout}
+                    onLayoutChange={changeTasksLayout}
+                    onNew={create}
+                    filter={taskQuery.text}
+                    onFilterChange={setTaskFilter}
+                    linkFolds={linkFolds}
+                    onLinkFoldsChange={(folds) =>
+                      setTaskQuery((query) => ({ ...query, link: query.link && { ...query.link, folds } }))
+                    }
+                    needsYou={view === 'needs-you'}
+                  />
+                </div>
+              )}
+              {view === 'workspaces' && open && (
+                <div id="page-workspaces" data-tab-panel role="region" aria-label="Workspaces" className="h-full">
+                  <WorkspacesView
+                    key={visit.generation}
+                    send={send}
+                    request={request}
+                    onGoToPane={goToPane}
+                    selectedId={workspaceId}
+                    onSelect={selectWorkspace}
+                    onNew={create}
+                  />
+                </div>
+              )}
+              {view === 'usage' && open && (
+                <div id="page-usage" data-tab-panel role="region" aria-label="Usage" className="relative h-full">
+                  <AgentUsageView />
+                </div>
               )}
             </div>
-            {view === 'epics' && open && (
-              <div id="page-epics" data-tab-panel role="region" aria-label="Epics" className="h-full">
-                <EpicsView
-                  key={visit.generation}
-                  send={send}
-                  request={request}
-                  onGoToPane={goToPane}
-                  selectedId={epicId}
-                  onSelect={selectEpic}
-                  onNew={create}
-                />
-              </div>
-            )}
-            {isTasksPage(view) && open && (
-              <div id="page-tasks" data-tab-panel role="region" aria-label={PAGE_TITLES[view]} className="h-full">
-                <TasksView
-                  key={visit.generation}
-                  send={send}
-                  request={request}
-                  onGoToPane={goToPane}
-                  selectedId={taskId}
-                  onSelect={selectTask}
-                  layout={tasksLayout}
-                  onLayoutChange={changeTasksLayout}
-                  onNew={create}
-                  filter={taskQuery.text}
-                  onFilterChange={setTaskFilter}
-                  linkFolds={linkFolds}
-                  onLinkFoldsChange={(folds) =>
-                    setTaskQuery((query) => ({ ...query, link: query.link && { ...query.link, folds } }))
-                  }
-                  needsYou={view === 'needs-you'}
-                />
-              </div>
-            )}
-            {view === 'workspaces' && open && (
-              <div id="page-workspaces" data-tab-panel role="region" aria-label="Workspaces" className="h-full">
-                <WorkspacesView
-                  key={visit.generation}
-                  send={send}
-                  request={request}
-                  onGoToPane={goToPane}
-                  selectedId={workspaceId}
-                  onSelect={selectWorkspace}
-                  onNew={create}
-                />
-              </div>
-            )}
-            {view === 'usage' && open && (
-              <div id="page-usage" data-tab-panel role="region" aria-label="Usage" className="relative h-full">
-                <AgentUsageView />
-              </div>
-            )}
           </div>
-        </div>
-        <Divider />
+        </Screen>
+        {!phone && <Divider />}
         {/* Clear the home indicator; none above the keyboard. */}
-        <footer className="shrink-0 pb-(--safe-bottom)">
-          {/* Hints wrap in tight rows; with the nav a drawer (phones, narrow screens), one row scrolls, its scrollbar thin for mice. */}
-          <div
-            className={clsx(
-              'flex gap-x-4 p-2',
-              navDrawer ? 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]' : 'flex-wrap gap-y-1',
-              // A task's terminal or chat, or the page's editor, takes every key but the prefix: no page key
-              // works there. Hidden, not removed, so the footer keeps its height and the terminal its size.
-              inSurface && 'invisible',
-            )}
-            aria-hidden={inSurface || undefined}
-            inert={inSurface || undefined}
-            data-page-hints
-            data-page-hints-hidden={inSurface || undefined}
-          >
-            {footerHints.map((h) => (
-              <KeyHint key={h.action} keys={h.keys} label={h.label} onPress={pressHint} />
-            ))}
-          </div>
-        </footer>
+        {!phone && (
+          <footer className="shrink-0 pb-(--safe-bottom)">
+            {/* Hints wrap in tight rows; with the nav a drawer (phones, narrow screens), one row scrolls, its scrollbar thin for mice. */}
+            <div
+              className={clsx(
+                'flex gap-x-4 p-2',
+                navDrawer ? 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]' : 'flex-wrap gap-y-1',
+                // A task's terminal or chat, or the page's editor, takes every key but the prefix: no page key
+                // works there. Hidden, not removed, so the footer keeps its height and the terminal its size.
+                inSurface && 'invisible',
+              )}
+              aria-hidden={inSurface || undefined}
+              inert={inSurface || undefined}
+              data-page-hints
+              data-page-hints-hidden={inSurface || undefined}
+            >
+              {footerHints.map((h) => (
+                <KeyHint key={h.action} keys={h.keys} label={h.label} onPress={pressHint} />
+              ))}
+            </div>
+          </footer>
+        )}
       </PageKeysContext.Provider>
       {/* After the page, whose controls come first in the document. */}
       <NewDialog

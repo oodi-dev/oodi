@@ -54,8 +54,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const shortRail = useMediaQuery(SHORT_RAIL_QUERY);
   const compactNav = useMediaQuery(COMPACT_NAV_QUERY);
   const shortNav = useMediaQuery(SHORT_NAV_QUERY);
-  // Phones always use the drawer, as landscape is wider than its breakpoint.
-  const drawer = useMediaQuery(NARROW_QUERY) || phone;
+  const drawer = useMediaQuery(NARROW_QUERY);
   const setMobileNavOpen = useStore((state) => state.setMobileNavOpen);
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(() => {
@@ -171,102 +170,106 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   return (
     <AppShell
       nav={
-        <SideNav
-          collapsed={collapsed}
-          onCollapsedChange={(value) => {
-            setCollapsed(value);
-            try {
-              localStorage.setItem('oodi-nav-collapsed', String(value));
-            } catch {}
-          }}
-          // The status bar's session button or the phone dock's Menu opens it.
-          drawer={drawer ? { open: mobileNavOpen, onClose: () => setMobileNavOpen(false) } : null}
-          onPointerDownCapture={enableTooltips}
-          onPointerMoveCapture={enableTooltips}
-          onKeyDownCapture={enableTooltips}
-          data-compact-account={compact && account && !drawer ? 'true' : undefined}
-          header={accountPinned ? account : undefined}
-          footer={statusScrolls ? undefined : <FrameStatus tooltips={tooltips} compact={compact} />}
-          actions={
-            <>
-              <IconButton
-                size="sm"
-                label={appearanceLabel + scope}
-                tooltip={tooltip(appearanceLabel + displayHint)}
-                icon={<appearance.icon />}
-                onClick={() => updateDisplay({ appearance: nextAppearance.value }, send)}
-              />
-              <IconButton
-                size="sm"
-                label={(animations ? 'Pause animations' : 'Resume animations') + scope}
-                tooltip={tooltip((animations ? 'Pause animations (saves battery)' : 'Resume animations') + displayHint)}
-                icon={animations ? <Zap /> : <ZapOff />}
-                onClick={() => updateDisplay({ animations: !animations }, send)}
-              />
-              <TailscaleButton tooltips={tooltips} />
-              <IconButton
-                size="sm"
-                label="Settings"
-                tooltip={tooltip(config?.has_overrides ? 'Settings · Temporary server changes' : 'Settings')}
-                icon={<Settings2 />}
-                onClick={() => {
-                  closeSurfaces();
-                  setSettingsOpen(true);
-                }}
-              />
-              <IconButton
-                size="sm"
-                label="Key bindings"
-                tooltip={tooltip('Key bindings')}
-                icon={<Keyboard />}
-                onClick={() => {
-                  closeSurfaces();
-                  setOverlay({ mode: 'keys', title: 'Key bindings', view: pagesShown ? 'pages' : 'windows' });
-                }}
-              />
-              <span className="relative inline-flex">
+        !phone && (
+          <SideNav
+            collapsed={collapsed}
+            onCollapsedChange={(value) => {
+              setCollapsed(value);
+              try {
+                localStorage.setItem('oodi-nav-collapsed', String(value));
+              } catch {}
+            }}
+            // The status bar's session button or a page's Menu opens it.
+            drawer={drawer ? { open: mobileNavOpen, onClose: () => setMobileNavOpen(false) } : null}
+            onPointerDownCapture={enableTooltips}
+            onPointerMoveCapture={enableTooltips}
+            onKeyDownCapture={enableTooltips}
+            data-compact-account={compact && account && !drawer ? 'true' : undefined}
+            header={accountPinned ? account : undefined}
+            footer={statusScrolls ? undefined : <FrameStatus tooltips={tooltips} compact={compact} />}
+            actions={
+              <>
                 <IconButton
                   size="sm"
-                  label={updateLabel ? `About oodi (${updateLabel})` : 'About oodi'}
-                  tooltip={tooltip(updateLabel ? `About oodi: ${updateLabel}` : 'About oodi')}
-                  icon={<Info />}
+                  label={appearanceLabel + scope}
+                  tooltip={tooltip(appearanceLabel + displayHint)}
+                  icon={<appearance.icon />}
+                  onClick={() => updateDisplay({ appearance: nextAppearance.value }, send)}
+                />
+                <IconButton
+                  size="sm"
+                  label={(animations ? 'Pause animations' : 'Resume animations') + scope}
+                  tooltip={tooltip(
+                    (animations ? 'Pause animations (saves battery)' : 'Resume animations') + displayHint,
+                  )}
+                  icon={animations ? <Zap /> : <ZapOff />}
+                  onClick={() => updateDisplay({ animations: !animations }, send)}
+                />
+                <TailscaleButton tooltips={tooltips} />
+                <IconButton
+                  size="sm"
+                  label="Settings"
+                  tooltip={tooltip(config?.has_overrides ? 'Settings · Temporary server changes' : 'Settings')}
+                  icon={<Settings2 />}
                   onClick={() => {
                     closeSurfaces();
-                    setOverlay({ mode: 'info', title: 'About oodi' });
+                    setSettingsOpen(true);
                   }}
                 />
-                {updateLabel && (
-                  // The button's name says it.
-                  <span data-update-dot className="pointer-events-none absolute end-0.5 top-0.5 flex">
-                    <StateDot shape="info" />
-                  </span>
-                )}
-              </span>
-            </>
-          }
-        >
-          {account && !accountPinned && (
-            <div ref={setTopEl} className="flex shrink-0 justify-center pb-2">
-              {account}
+                <IconButton
+                  size="sm"
+                  label="Key bindings"
+                  tooltip={tooltip('Key bindings')}
+                  icon={<Keyboard />}
+                  onClick={() => {
+                    closeSurfaces();
+                    setOverlay({ mode: 'keys', title: 'Key bindings', view: pagesShown ? 'pages' : 'windows' });
+                  }}
+                />
+                <span className="relative inline-flex">
+                  <IconButton
+                    size="sm"
+                    label={updateLabel ? `About oodi (${updateLabel})` : 'About oodi'}
+                    tooltip={tooltip(updateLabel ? `About oodi: ${updateLabel}` : 'About oodi')}
+                    icon={<Info />}
+                    onClick={() => {
+                      closeSurfaces();
+                      setOverlay({ mode: 'info', title: 'About oodi' });
+                    }}
+                  />
+                  {updateLabel && (
+                    // The button's name says it.
+                    <span data-update-dot className="pointer-events-none absolute end-0.5 top-0.5 flex">
+                      <StateDot shape="info" />
+                    </span>
+                  )}
+                </span>
+              </>
+            }
+          >
+            {account && !accountPinned && (
+              <div ref={setTopEl} className="flex shrink-0 justify-center pb-2">
+                {account}
+              </div>
+            )}
+            <div ref={bodyRef} className="btm-nav-body contents">
+              <AppNav
+                route={shownPage}
+                compact={drawer ? shortNav : compact}
+                closeSurfaces={closeSurfaces}
+                onGoTo={() => {
+                  closeSurfaces();
+                  setGoToOpen(true);
+                }}
+                onCommands={() => {
+                  closeSurfaces();
+                  setOverlay({ mode: 'command', title: 'Commands', commands: config?.commands ?? [] });
+                }}
+              />
             </div>
-          )}
-          <div ref={bodyRef} className="btm-nav-body contents">
-            <AppNav
-              route={shownPage}
-              compact={drawer ? shortNav : compact}
-              closeSurfaces={closeSurfaces}
-              onGoTo={() => {
-                closeSurfaces();
-                setGoToOpen(true);
-              }}
-              onCommands={() => {
-                closeSurfaces();
-                setOverlay({ mode: 'command', title: 'Commands', commands: config?.commands ?? [] });
-              }}
-            />
-          </div>
-          {statusScrolls && <FrameStatus tooltips={tooltips} className="mt-auto" />}
-        </SideNav>
+            {statusScrolls && <FrameStatus tooltips={tooltips} className="mt-auto" />}
+          </SideNav>
+        )
       }
     >
       {children}

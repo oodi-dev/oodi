@@ -242,13 +242,15 @@ interface Content {
   description?: ReactNode;
   /** At the end: a `KeyCap` or an age. No controls. */
   meta?: ReactNode;
+  /** Shows a long name in full, for a sheet that lists places. */
+  wraps?: boolean;
 }
 
-const content = ({ icon, children, description, meta }: Content) => (
+const content = ({ icon, children, description, meta, wraps }: Content) => (
   <>
     {icon}
     <span className="flex min-w-0 flex-1 flex-col">
-      <span className="truncate">{children}</span>
+      <span className={wraps ? 'wrap-anywhere' : 'truncate'}>{children}</span>
       {description != null && <span className="type-supporting text-secondary">{description}</span>}
     </span>
     {meta != null && <span className="flex shrink-0 items-center gap-1 text-secondary">{meta}</span>}
@@ -263,8 +265,17 @@ export interface MenuItemProps extends ItemProps {
   to?: string;
 }
 
-export function MenuItem({ icon, children, description, meta, destructive = false, to, ...props }: MenuItemProps) {
-  const inner = content({ icon, children, description, meta });
+export function MenuItem({
+  icon,
+  children,
+  description,
+  meta,
+  wraps,
+  destructive = false,
+  to,
+  ...props
+}: MenuItemProps) {
+  const inner = content({ icon, children, description, meta, wraps });
   if (to !== undefined) {
     const { disabled: _, ...link } = props;
     return (
@@ -282,7 +293,7 @@ export function MenuItem({ icon, children, description, meta, destructive = fals
 
 const indicator = 'flex size-4 shrink-0 items-center';
 
-export interface MenuCheckboxItemProps extends Omit<ItemProps, 'onChange' | 'icon'> {
+export interface MenuCheckboxItemProps extends Omit<ItemProps, 'onChange' | 'icon' | 'wraps'> {
   checked: boolean;
   onChange: (checked: boolean) => void;
 }
@@ -343,7 +354,7 @@ export function MenuRadioItem({
   description,
   meta,
   ...props
-}: Omit<ItemProps, 'icon'> & { value: string }) {
+}: Omit<ItemProps, 'icon' | 'wraps'> & { value: string }) {
   return (
     <Base.RadioItem value={value} closeOnClick className={option} {...props}>
       <span className={indicator}>

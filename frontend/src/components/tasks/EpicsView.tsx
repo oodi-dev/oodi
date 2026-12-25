@@ -14,7 +14,8 @@ import { EmptyState } from '../../ui/EmptyState';
 import { TextInput } from '../../ui/Field';
 import { useMediaQuery } from '../../ui/useMediaQuery';
 import { ArrowLeft, Layers, Plus, Search } from 'lucide-react';
-import { NARROW_QUERY } from '../../lib/touch';
+import { PHONE_QUERY } from '../../lib/touch';
+import { useOnePane } from '../../hooks/useOnePane';
 import type { EpicView, Resolution, TaskView as Task } from '../../generated/protocol';
 import type { ClientMessage, ControlRequest } from '../../protocol/messages';
 import { useStore } from '../../state/store';
@@ -121,7 +122,9 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     setClosedCollapsed(!open);
     saveClosedCollapsed(!open);
   };
-  const narrow = useMediaQuery(NARROW_QUERY);
+  const narrow = useOnePane();
+  // Its frame has the title and Back.
+  const phone = useMediaQuery(PHONE_QUERY);
   const selectedEpic = epics.find((epic) => epic.id === selectedId);
   // A route naming no epic (deleted, or a stale link) says so rather than showing another.
   const missing = selectedId !== null && !selectedEpic && epicsLoaded;
@@ -1023,6 +1026,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
               : 'relative flex w-80 shrink-0 flex-col gap-3 overflow-auto p-4'
           }
           tabIndex={-1}
+          data-keep-scroll="list"
           data-page-section="list"
         >
           {list}
@@ -1065,7 +1069,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
               section={section}
               onGoToPane={onGoToPane}
               onPlannerClaim={setPlannerClaim}
-              back={narrow && back}
+              back={narrow && !phone && back}
             />
           ) : missing ? (
             <div data-epic-missing className="relative flex min-h-0 flex-1 flex-col overflow-auto">

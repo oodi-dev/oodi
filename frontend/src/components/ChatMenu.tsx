@@ -30,27 +30,15 @@ export function useChatMenuState(session: SessionState | undefined) {
   return { hasChat: !!pane?.chat, shown, agents: chatAgents(config, session, sandboxHealth) ?? [] };
 }
 
-/** The status bar or phone dock's chat button. */
-export function ChatMenu({
-  size = 'sm',
-  hasChat,
-  shown,
-  agents,
-  onToggle,
-  onNew,
-}: ChatMenuProps & { size?: 'sm' | 'lg' }) {
+/** The status bar's chat button. */
+export function ChatMenu({ hasChat, shown, agents, onToggle, onNew }: ChatMenuProps) {
   return (
     <Menu
       label="Chat"
       side="top"
       align="end"
       trigger={
-        <IconButton
-          label="Chat"
-          size={size}
-          icon={<MessagesSquare className={size === 'lg' ? 'size-5' : undefined} />}
-          aria-pressed={hasChat ? shown : undefined}
-        />
+        <IconButton label="Chat" size="sm" icon={<MessagesSquare />} aria-pressed={hasChat ? shown : undefined} />
       }
     >
       {hasChat && (

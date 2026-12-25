@@ -14,6 +14,7 @@ import { editorButton } from './EditorIcon';
 import { runAction } from '../hooks/useKeybindings';
 import { EditorMenu } from './EditorMenu';
 import { ChatMenu, useChatMenuState } from './ChatMenu';
+import { PaneItems } from './PaneItems';
 import { AGENTS } from './AgentIcon';
 import { cliLabel } from '../lib/agents';
 import { newChat } from '../lib/chat/agents';
@@ -193,6 +194,7 @@ export function WindowTools({
     return (
       // One menu, so the window tabs keep their room.
       <Menu label="Tools" side="top" align="end" trigger={<IconButton label="Tools" size="sm" icon={<Ellipsis />} />}>
+        {activeWindow && <PaneItems session={session} window={activeWindow} send={send} />}
         {shownEditor && (
           <MenuItem icon={editorButton(shownEditor).icon} onClick={hideEditor}>
             {hideLabel(shownEditor)}

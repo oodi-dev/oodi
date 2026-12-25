@@ -176,6 +176,9 @@ interface AppStore {
   terminals: Map<string, Terminal>;
   // Panes whose LaTeX overlay is open. Local UI state, never sent to the server.
   latexPanes: Set<string>;
+  // Formulas found in each pane's output, where a phone's place offers the overlay.
+  latexCounts: Map<string, number>;
+  setLatexCount: (paneId: string, count: number) => void;
   // Chat panes rendering `$…$` and `$$…$$` math. Local UI state.
   chatMath: Set<string>;
   setChatMath: (paneId: string, on: boolean) => void;
@@ -508,6 +511,15 @@ export const useStore = create<AppStore>((set, get) => ({
   controlOutage: null,
   terminals: new Map(),
   latexPanes: new Set(),
+  latexCounts: new Map(),
+  setLatexCount: (paneId, count) =>
+    set((s) => {
+      if ((s.latexCounts.get(paneId) ?? 0) === count) return s;
+      const next = new Map(s.latexCounts);
+      if (count) next.set(paneId, count);
+      else next.delete(paneId);
+      return { latexCounts: next };
+    }),
   chatMath: new Set(),
   setChatMath: (paneId, on) =>
     set((s) => {

@@ -7,18 +7,16 @@ const EDGES = { top: 'border-b', bottom: 'border-t' };
 
 export interface BarProps extends ComponentProps<'div'> {
   edge: keyof typeof EDGES;
-  /** Without a fill and line, around cards that have their own. */
-  bare?: boolean;
 }
 
 /** The app's bar over or under the page, see-through as `toolbar-opacity` says. */
-export function Bar({ edge, bare = false, className, ...props }: BarProps) {
+export function Bar({ edge, className, ...props }: BarProps) {
   return (
     <div
       className={cn(
-        'shrink-0',
+        'btm-toolbar-glass shrink-0 border-border',
+        EDGES[edge],
         edge === 'bottom' && 'pb-(--safe-bottom)',
-        !bare && ['btm-toolbar-glass border-border', EDGES[edge]],
         className,
       )}
       {...props}

@@ -1,6 +1,8 @@
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { useEffect, useRef } from 'react';
+import { PHONE_QUERY } from '../lib/touch';
 import { sessionPath } from '../lib/views';
+import { useMediaQuery } from '../ui/useMediaQuery';
 import { useStore } from '../state/store';
 import { ClientMessage } from '../protocol/messages';
 
@@ -54,6 +56,21 @@ export function SessionView({ send }: Props) {
       send({ type: 'switch_window', session_id: session.id, index: winIdx });
     }
   }, [session, windowName, send]);
+
+  // On a phone, Back between two windows of a session shows the other one.
+  const phone = useMediaQuery(PHONE_QUERY);
+  const traversed = useNavigationType() === 'POP';
+  const { key } = useLocation();
+  const entry = useRef(key);
+  useEffect(() => {
+    if (entry.current === key) return;
+    entry.current = key;
+    if (!phone || !traversed || !session) return;
+    const index = session.windows.findIndex((win) => win.name === windowName);
+    if (index >= 0 && index !== session.active_window) {
+      send({ type: 'switch_window', session_id: session.id, index });
+    }
+  }, [key, phone, traversed, session, windowName, send]);
 
   // Keep the URL in sync with the active window (rename, switch, etc.)
   const activeWindowName = session?.windows[session?.active_window]?.name ?? null;

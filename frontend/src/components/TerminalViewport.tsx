@@ -3,6 +3,7 @@ import type { usePaneTerminal } from '../hooks/usePaneTerminal';
 import { Button } from '../ui/Button';
 import { Text } from '../ui/Text';
 import { cn } from '../ui/cn';
+import { useKeyboardOpen } from '../ui/keyboard';
 
 interface Props {
   containerRef: RefObject<HTMLDivElement | null>;
@@ -14,9 +15,11 @@ interface Props {
 /** The offer uses space the terminal gets back when the phone owns the grid. */
 export function TerminalViewport({ containerRef, terminal, className, taskPane }: Props) {
   const { viewportRef, phoneFit, initialReplayRendered, claimRef } = terminal;
+  // Beside the keyboard the output needs the room.
+  const keyboard = useKeyboardOpen();
   return (
     <div ref={viewportRef} className={cn('absolute inset-3 flex flex-col', className)}>
-      {phoneFit && (
+      {phoneFit && !keyboard && (
         <div className="flex shrink-0 items-center justify-between gap-2">
           <Text variant="supporting">
             {phoneFit.cols} columns, sized by {phoneFit.otherPhone ? 'another phone' : 'your desktop'}

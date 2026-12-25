@@ -1,0 +1,247 @@
+import { describe, expect, test } from 'bun:test';
+import { KeyboardMeter } from './src/ui/keyboard';
+import { Trail, type TrailHistory } from './src/lib/trail';
+import {
+  pagePlace,
+  placeAbove,
+  placeName,
+  placesAbove,
+  windowPlace,
+  paneParts,
+  terminalPath,
+} from './src/lib/phonePlaces';
+import type { LadderState } from './src/lib/ladder';
+import { parsePagePath } from './src/lib/views';
+
+describe('the keyboard', () => {
+  const portrait = { width: 390, page: 800, visible: 800, field: false };
+
+  test('covers the page on iOS and shrinks it on Android', () => {
+    for (const page of [800, 500]) {
+      const meter = new KeyboardMeter();
+      expect(meter.measure(portrait)).toBe(false);
+      expect(meter.measure({ ...portrait, field: true })).toBe(false);
+      expect(meter.measure({ ...portrait, page, visible: 500, field: true })).toBe(true);
+      expect(meter.measure({ ...portrait, field: true })).toBe(false);
+    }
+  });
+
+  test("isn't a browser's own bars, or a smaller window without a field", () => {
+    const meter = new KeyboardMeter();
+    meter.measure(portrait);
+    expect(meter.measure({ ...portrait, page: 720, visible: 720, field: true })).toBe(false);
+    expect(meter.measure({ ...portrait, page: 400, visible: 400 })).toBe(false);
+  });
+
+  test('stays open through a turn', () => {
+    const meter = new KeyboardMeter();
+    meter.measure(portrait);
+    meter.measure({ ...portrait, page: 500, visible: 500, field: true });
+    const wide = { width: 800, page: 190, visible: 190, field: true };
+    expect(meter.measure(wide)).toBe(true);
+    expect(meter.measure({ ...wide, page: 390, visible: 390 })).toBe(false);
+  });
+
+  test("isn't the square that a turning phone is for a moment", () => {
+    const meter = new KeyboardMeter();
+    meter.measure({ ...portrait, field: true });
+    expect(meter.measure({ width: 800, page: 800, visible: 800, field: true })).toBe(false);
+    const wide = { width: 800, page: 390, visible: 390, field: true };
+    expect(meter.measure(wide)).toBe(false);
+    meter.settle(wide);
+    meter.measure(wide);
+    expect(meter.measure({ ...wide, visible: 190 })).toBe(true);
+  });
+
+  test('is measured from the new height once a split screen has settled', () => {
+    const meter = new KeyboardMeter();
+    meter.measure(portrait);
+    const split = { ...portrait, page: 400, visible: 400 };
+    meter.measure(split);
+    meter.settle(split);
+    expect(meter.measure({ ...split, field: true })).toBe(false);
+    expect(meter.measure({ ...split, visible: 250, field: true })).toBe(true);
+  });
+});
+
+/** A browser's history, as the router and `Trail` use it. */
+class FakeHistory implements TrailHistory {
+  entries: { state: unknown; url: string }[];
+  index = 0;
+  constructor(url: string) {
+    // The router gives the entry a tab opens with no key, and calls it `default`.
+    this.entries = [{ state: { idx: 0 }, url }];
+  }
+  get state() {
+    return this.entries[this.index].state;
+  }
+  replaceState(state: unknown, _: string, url: string) {
+    this.entries[this.index] = { state, url };
+  }
+  pushState(state: unknown, _: string, url: string) {
+    this.entries.length = ++this.index;
+    this.entries.push({ state, url });
+  }
+  push(url: string) {
+    this.pushState({ usr: null, key: url, idx: this.index + 1 }, '', url);
+  }
+}
+
+const memory = () => {
+  const items = new Map<string, string>();
+  return {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+  };
+};
+
+describe('the trail', () => {
+  test('knows where Back goes, also after a reload', () => {
+    const history = new FakeHistory('/');
+    const storage = memory();
+    const trail = new Trail(storage, history);
+    trail.record('/', false);
+    expect(trail.previous()).toBeNull();
+    history.push('/epics/44');
+    trail.record('/epics/44', true);
+    history.push('/tasks/464');
+    trail.record('/tasks/464', true);
+    expect(trail.previous()).toBe('/epics/44');
+    expect(new Trail(storage, history).previous()).toBe('/epics/44');
+    history.index = 0;
+    trail.record('/', false);
+    history.push('/more');
+    trail.record('/more', true);
+    expect(trail.previous()).toBe('/');
+    history.push('/usage');
+    // Not yet noted.
+    expect(trail.previous()).toBe('/more');
+  });
+
+  test('puts the levels above a deep link under it, once, keeping its entry', () => {
+    const history = new FakeHistory('/tasks/464');
+    const trail = new Trail(memory(), history);
+    trail.record('/tasks/464', false);
+    trail.seed(['/', '/epics/44'], '/tasks/464');
+    expect(history.entries.map(({ url }) => url)).toEqual(['/', '/epics/44', '/tasks/464']);
+    expect(history.entries.map(({ state }) => (state as { idx: number }).idx)).toEqual([0, 1, 2]);
+    expect((history.state as { key: string }).key).toBe('default');
+    expect(trail.previous()).toBe('/epics/44');
+    trail.seed(['/'], '/tasks/464');
+    expect(history.entries).toHaveLength(3);
+  });
+
+  test('survives a storage it cannot read', () => {
+    const history = new FakeHistory('/');
+    history.push('/more');
+    const broken = {
+      getItem: () => '{',
+      setItem: () => {
+        throw new Error('full');
+      },
+    };
+    const trail = new Trail(broken, history);
+    trail.record('/more', true);
+    expect(trail.previous()).toBeNull();
+  });
+});
+
+const pane = (id: string, chat = false) => ({
+  id,
+  title: null,
+  cwd: null,
+  chat: chat ? {} : null,
+  agent_status: { state: null, agent: null },
+});
+const win = (id: string, name: string, ...panes: ReturnType<typeof pane>[]) => ({
+  id,
+  name,
+  panes,
+  active_pane: 0,
+  zoomed_pane: null,
+  layout: { type: 'leaf', pane_id: panes[0].id },
+});
+const state = {
+  epics: [{ id: 44, title: 'Design system', state: 'open', closed_at: null }],
+  tasks: [
+    {
+      id: 464,
+      title: 'Phone frame',
+      epic: 44,
+      workspace: 1,
+      phase: 'running',
+      attention: null,
+      readiness: null,
+      steps: [],
+      check_rounds: [],
+    },
+    {
+      id: 7,
+      title: 'Loose',
+      epic: null,
+      workspace: null,
+      phase: 'draft',
+      attention: null,
+      readiness: null,
+      steps: [],
+      check_rounds: [],
+    },
+  ],
+  workspaces: [
+    {
+      id: 1,
+      title: 'Phone frame',
+      owner: { task: 464 },
+      session_id: 's',
+      window_id: 'w-task',
+      phase: 'active',
+      created_at: 1,
+    },
+  ],
+  allSessions: [
+    { id: 's', name: 'oodi', owner: null, active_window: 0, windows: [win('w-task', 'task-464', pane('p1', true))] },
+    { id: 'h', name: 'home lab', owner: null, active_window: 0, windows: [win('w-main', 'main', pane('p2'))] },
+  ],
+  agentPanes: new Set<string>(),
+} as unknown as LadderState;
+
+describe("a phone's places", () => {
+  test('go up from the terminal to the overview', () => {
+    const window = '/s/oodi/w/task-464';
+    expect(placesAbove(terminalPath(window), state)).toEqual(['/', '/epics/44', '/tasks/464', window]);
+    expect(placesAbove('/s/home%20lab/w/main', state)).toEqual(['/']);
+    expect(placesAbove('/tasks/7', state)).toEqual(['/']);
+    expect(placesAbove('/tasks/999', state)).toEqual(['/']);
+    expect(placesAbove('/s/gone/w/main', state)).toEqual(['/']);
+    expect(placesAbove('/workspaces/1', state)).toEqual(['/', '/workspaces']);
+    expect(placeAbove('/', state)).toBeNull();
+  });
+
+  test('have names for Back', () => {
+    const window = '/s/oodi/w/task-464';
+    expect(placeName('/', '/more', state)).toBe('Overview');
+    expect(placeName('/more', '/tasks', state)).toBe('More');
+    expect(placeName('/tasks', '/tasks/7', state)).toBe('Tasks');
+    expect(placeName('/epics/44', '/tasks/464', state)).toBe('E44');
+    expect(placeName('/tasks/464', window, state)).toBe('T464');
+    expect(placeName(window, terminalPath(window), state)).toBe('Chat');
+    expect(placeName(window, '/usage', state)).toBe('task-464');
+    expect(placeName('/s/home%20lab/w/main', '/usage', state)).toBe('main');
+  });
+
+  test('say what a window belongs to, or that it belongs to nothing', () => {
+    const [work, lab] = state.allSessions;
+    expect(windowPlace(work, work.windows[0], state)).toMatchObject({
+      id: 'T464',
+      context: 'in E44 Design system',
+      title: 'Phone frame',
+    });
+    expect(windowPlace(lab, lab.windows[0], state)).toEqual({
+      context: 'Not part of a task',
+      title: 'Session home lab, window main',
+      state: { shape: 'done', label: 'Shell' },
+    });
+    expect(paneParts(lab, lab.windows[0])).toEqual(['home lab', 'main', 'pane 0']);
+    expect(pagePlace(parsePagePath('/tasks/999')!, state)).toEqual({ id: 'T999', title: 'No such task' });
+  });
+});

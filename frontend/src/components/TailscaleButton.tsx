@@ -106,8 +106,8 @@ function Details({ status }: { status: TailscaleStatus }) {
   );
 }
 
-/** The tailnet address of a server started with `--tailscale`, in the side nav's footer, or `lg` in the phone dock. */
-export function TailscaleButton({ size = 'sm', tooltips = true }: { size?: 'sm' | 'lg'; tooltips?: boolean }) {
+/** The tailnet address of a server started with `--tailscale`, in the side nav's footer. */
+export function TailscaleButton({ tooltips = true }: { tooltips?: boolean }) {
   const status = useStore((state) => state.tailscale);
   if (!status) return null;
   const label =
@@ -123,13 +123,8 @@ export function TailscaleButton({ size = 'sm', tooltips = true }: { size?: 'sm' 
           <IconButton
             label={label}
             tooltip={tooltips ? label : false}
-            size={size}
-            icon={
-              <TailscaleGlyph
-                opacity={status.state === 'serving' ? 1 : 0.5}
-                className={size === 'lg' ? 'size-5' : undefined}
-              />
-            }
+            size="sm"
+            icon={<TailscaleGlyph opacity={status.state === 'serving' ? 1 : 0.5} />}
           />
         }
       >

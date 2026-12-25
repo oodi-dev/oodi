@@ -5,6 +5,7 @@ import { signOut } from '../lib/signIn';
 import { PHONE_QUERY } from '../lib/touch';
 import { useStore } from '../state/store';
 import { Button, IconButton } from '../ui/Button';
+import { cn } from '../ui/cn';
 import { Menu, MenuItem, MenuSeparator } from '../ui/Menu';
 import { ScrollArea } from '../ui/ScrollArea';
 import { useRail } from '../ui/SideNav';
@@ -67,7 +68,7 @@ export function AccountMenu({ me, closeSurfaces }: { me: TeamMe; closeSurfaces: 
             variant="ghost"
             aria-label={label}
             icon={avatar}
-            className="min-w-0 flex-1 justify-start px-1"
+            className={cn('min-w-0 flex-1 justify-start px-1', sheet && 'min-h-11')}
             data-account-menu
           >
             {me.name}
