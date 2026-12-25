@@ -347,7 +347,7 @@ two over a place, the entry belongs to the upper one, and Back closes only that.
 A level closed otherwise goes back by itself, which the browser does a moment later. A
 place pushed in between would be the one it leaves. So the router's history is
 `lib/steps.ts`: while the browser is going back, whatever the router is asked to do
-waits, however long that takes. A `replace` is for the place that asked, so it is dropped if
+waits, however long that takes. Entries that Back passes are passed before that. A `replace` is for the place that asked, so it is dropped if
 the browser left that. Use `steps.after` for code that reads `history` or the address before
 it navigates. A level that Back returns to, as Find, keeps its entry with what `useLevel`
 returns before it closes for a result. Don't call `history.go`, `back`, or `pushState` past
