@@ -329,6 +329,36 @@ try {
         );
         await page.setViewportSize(sizes[0]);
       });
+      const away = async (ms: number) => {
+        await page.evaluate(() => {
+          Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+          Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await page.clock.setSystemTime(new Date((await page.evaluate(() => Date.now())) + ms));
+        await page.evaluate(() => {
+          delete (document as { hidden?: unknown }).hidden;
+          delete (document as { visibilityState?: unknown }).visibilityState;
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await settled(page);
+      };
+      await step(`${name}: unread news on a first visit survives a day away`, async () => {
+        await page.evaluate(() => {
+          localStorage.removeItem('oodi-phone-look');
+          localStorage.removeItem('oodi-phone-first');
+        });
+        await page.reload();
+        await show(page, 'news', id);
+        await away(25 * 60 * 60 * 1000);
+        assert.equal(await page.evaluate(() => localStorage.getItem('oodi-phone-look')), null);
+        assert.equal(
+          await list(page, /Finished since/)
+            .getByRole('button')
+            .count(),
+          2,
+        );
+      });
       await step(`${name}: only a read overview advances the next visit, Back keeps this one`, async () => {
         await page.evaluate(() =>
           localStorage.setItem('oodi-phone-look', JSON.stringify({ at: Date.now() / 1000 - 3600, finished: [] })),
@@ -352,20 +382,6 @@ try {
         await page.goBack();
         await news.waitFor();
         assert.equal(await news.getByRole('button').count(), 2);
-        const away = async (ms: number) => {
-          await page.evaluate(() => {
-            Object.defineProperty(document, 'hidden', { configurable: true, value: true });
-            Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
-            document.dispatchEvent(new Event('visibilitychange'));
-          });
-          await page.clock.setSystemTime(new Date((await page.evaluate(() => Date.now())) + ms));
-          await page.evaluate(() => {
-            delete (document as { hidden?: unknown }).hidden;
-            delete (document as { visibilityState?: unknown }).visibilityState;
-            document.dispatchEvent(new Event('visibilitychange'));
-          });
-          await settled(page);
-        };
         await away(10000);
         assert.equal(await news.getByRole('button').count(), 2);
         await news.getByRole('button', { name: /Compare the two/ }).tap();

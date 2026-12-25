@@ -295,6 +295,8 @@ Hold the displayed snapshot through a press and momentum scroll. Check
 Start against the live task again on release.
 
 A phone starts with merges and accepted reports from the past 24 hours.
+Keep that initial cutoff in `oodi-phone-first` until the first recorded
+look so that leaving early cannot age unread news out of the list.
 `useOverview.ts` keeps the same cutoff through Back. It saves the time and
 delivered task IDs in local storage (`oodi-phone-look`) after five seconds
 on a connected, visible overview with no covering level and once at least

@@ -4,6 +4,7 @@ import type { Look } from '../../lib/phoneOverview';
 import { useStore } from '../../state/store';
 
 const STORAGE = 'oodi-phone-look';
+const FIRST = 'oodi-phone-first';
 const AWAY = 60_000;
 const READING = 5_000;
 const ROW_DWELL = 1_000;
@@ -18,6 +19,8 @@ function readLook(): Visit {
     const saved = JSON.parse(localStorage.getItem(STORAGE) ?? 'null');
     if (saved && Number.isFinite(saved.at) && saved.at <= now && Array.isArray(saved.finished))
       return { at: saved.at, finished: new Set(saved.finished), seen: new Set() };
+    const first = Number(localStorage.getItem(FIRST));
+    if (first > 0 && first <= now) return { at: first, seen: new Set() };
   } catch {
     // Storage can be unavailable.
   }
@@ -129,6 +132,7 @@ export function useRecordLook(root: RefObject<HTMLDivElement | null>, finished: 
   const save = useEffectEvent(() => {
     try {
       localStorage.setItem(STORAGE, JSON.stringify({ at: Date.now() / 1000, finished }));
+      localStorage.removeItem(FIRST);
     } catch {
       // The current visit still works.
     }
@@ -144,6 +148,14 @@ export function useRecordLook(root: RefObject<HTMLDivElement | null>, finished: 
     const begin = () => {
       stop();
       if (document.hidden || !root.current) return;
+      // Pin the first day's cutoff until a full look replaces it, even across reloads.
+      if (!look.finished) {
+        try {
+          if (!localStorage.getItem(STORAGE)) localStorage.setItem(FIRST, String(look.at));
+        } catch {
+          // Storage can be unavailable.
+        }
+      }
       let elapsed = false;
       let read = false;
       unwatch = watchNews(root.current, look, () => {
