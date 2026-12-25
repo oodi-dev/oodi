@@ -40,8 +40,8 @@ and closes the banner once it loads.
 
 Press `<prefix> + :` and choose `config: open settings` for live previews.
 The sections are listed beside the settings. On phones and in small windows,
-the list comes first. Open a section, then use the back arrow or Escape to
-return to the list. With a keyboard, use the arrow keys to move through the
+the list comes first. Open a section, then use Back or Escape to
+return to the list. Phones leave out what they have no use for, such as key binds. With a keyboard, use the arrow keys to move through the
 sections and Right to enter one.
 
 Settings keeps pending changes as you switch sections or search. Press

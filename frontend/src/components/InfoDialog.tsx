@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ServerInfo, UpdateStatus } from '../generated/protocol';
 import { useStore } from '../state/store';
 import { useDesktopVersion } from '../hooks/useDesktopVersion';
+import { PHONE_QUERY } from '../lib/touch';
 import { desktopVersionMismatch } from '../lib/desktopApp';
 import { cycleTabs, enterTabPanel } from '../lib/tabKeys';
 import { Banner } from '../ui/Banner';
@@ -13,6 +14,7 @@ import { MetadataItem, MetadataList } from '../ui/MetadataList';
 import { StateDot } from '../ui/StateDot';
 import { Tab, TabList, TabPanel, Tabs } from '../ui/Tabs';
 import { Text } from '../ui/Text';
+import { useMediaQuery } from '../ui/useMediaQuery';
 import { HealthPanel } from './HealthPanel';
 import { SystemInfoPanel } from './SystemInfoPanel';
 
@@ -48,7 +50,11 @@ type InfoTab = (typeof INFO_TABS)[number];
 const TAB_LABELS: Record<InfoTab, string> = { about: 'About', system: 'System', health: 'Health' };
 
 export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: InfoTab; onClose: () => void }) {
-  const [tab, setTab] = useState<InfoTab>(initialTab);
+  // The meters are on a computer.
+  const phone = useMediaQuery(PHONE_QUERY);
+  const tabs = INFO_TABS.filter((id) => !phone || id !== 'system');
+  const [chosen, setTab] = useState<InfoTab>(initialTab);
+  const tab = tabs.includes(chosen) ? chosen : 'about';
   const [info, setInfo] = useState<ServerInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -153,14 +159,15 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
       // One height, so switching tabs doesn't resize the dialog.
       fixed
       flush
-      title="oodi"
+      fullscreen={phone}
+      title={phone ? 'About oodi' : 'oodi'}
       onKeyDown={(e) => {
-        if (!cycleTabs(e, INFO_TABS, tab, setTab)) enterTabPanel(e);
+        if (!cycleTabs(e, tabs, tab, setTab)) enterTabPanel(e);
       }}
     >
       <Tabs value={tab} onChange={setTab} className="flex min-h-0 flex-1 flex-col">
         <TabList label="oodi" divided className="px-1">
-          {INFO_TABS.map((id) => (
+          {tabs.map((id) => (
             <Tab key={id} value={id}>
               {TAB_LABELS[id]}
             </Tab>

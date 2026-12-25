@@ -67,12 +67,13 @@ const connect = async (on: Page, to = '/tasks') => {
   on.on('pageerror', (error) => errors.push(error.message));
   await on.goto(`${url}${to}`);
   const access = on.getByLabel('Access token');
-  await access.or(on.locator('[data-pages-view]')).first().waitFor();
+  const shown = on.locator('[data-pages-view], [data-phone-page]').filter({ visible: true }).first();
+  await access.or(shown).first().waitFor();
   if (await access.isVisible()) {
     await access.fill(token);
     await on.getByRole('button', { name: 'Connect', exact: true }).click();
   }
-  await on.locator('[data-pages-view]').waitFor();
+  await shown.waitFor();
   await settled(on);
 };
 
@@ -992,14 +993,13 @@ try {
     const remove = form('task', small).getByRole('button', { name: 'Remove stage 1' });
     const apart = (await middle(remove)) - (await middle(picker('task', 'Fixes', small).first()));
     assert(Math.abs(apart) <= 1, `the remove button is ${apart}px off`);
-    // Lines and buttons end where the form does.
+    // Lines end where the form does.
     const end = async (target: Locator) => {
       const box = (await target.boundingBox())!;
       return Math.round(box.x + box.width);
     };
     const edge = await end(picker('task', 'Merging', small));
     assert.equal(await end(remove), edge, 'the stage fills its line');
-    assert.equal(await end(button('task', 'Create task', small)), edge, 'the buttons are at the end');
     await discard('task', small);
     await tab('Epic', small).click();
     await field('epic', 'Primary repository', small).fill(repo);
@@ -1017,7 +1017,7 @@ try {
     // Disabled without a repository, it changes nothing.
     assert(await planner.isDisabled());
     await planner.click({ force: true });
-    assert(await button('epic', 'Discard', small).isDisabled(), 'the form is still untouched');
+    assert.equal(await button('epic', 'Discard', small).count(), 0, 'the form is still untouched');
     await field('epic', 'Primary repository', small).fill(repo);
     assert(!(await planner.isChecked()), 'nor later');
     await discard('epic', small);
@@ -1055,7 +1055,7 @@ try {
         const what = `${kind} at ${width}px`;
         await request({ kind, ...first }, small);
         await field(kind, 'Title', small).fill('By touch');
-        await dialogOf(small).getByRole('button', { name: 'Close' }).tap();
+        await dialogOf(small).getByRole('button', { name: /^Back to / }).tap();
         await hidden(small);
         await request({ kind, ...second }, small);
         assert.equal(await field(kind, 'Title', small).inputValue(), 'By touch', what);
@@ -1073,7 +1073,7 @@ try {
         await alert.getByRole('button', { name: 'Discard' }).tap();
         await alert.waitFor({ state: 'hidden' });
         assert.equal(await field(kind, 'Title', small).inputValue(), '', what);
-        await dialogOf(small).getByRole('button', { name: 'Close' }).tap();
+        await dialogOf(small).getByRole('button', { name: /^Back to / }).tap();
         await hidden(small);
       }
     }

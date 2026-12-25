@@ -2,7 +2,7 @@
  * Run with `bun browser-test-stack.ts palettes-browser-test.ts`. `OODI_TEST_SCHEME` and `OODI_TEST_DEVICE` run a
  * part of it, and `OODI_PALETTE_SCREENSHOTS` saves the palettes at that path prefix.
  */
-// The command palette and Go to, in both color schemes, in Chromium on a desktop and WebKit on a phone.
+// The command palette and Go to, in both color schemes, in Chromium on a desktop and WebKit on a tablet. Phones have neither.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
@@ -46,7 +46,9 @@ for (const title of ['Unified navigation frame', 'Location bar', 'Navigation key
 }
 
 try {
-  for (const { name: device, phone, options: use } of testDevices) {
+  for (const { phone, options } of testDevices) {
+    const device = phone ? 'tablet' : 'desktop';
+    const use = phone ? { ...options, viewport: { width: 820, height: 1180 } } : options;
     const browser = await launchBrowser(phone ? webkit : undefined);
     try {
       for (const scheme of schemes) {

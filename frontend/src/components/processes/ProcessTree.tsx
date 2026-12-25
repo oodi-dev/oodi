@@ -127,7 +127,7 @@ export function ProcessTree({
       <ScrollArea
         ref={viewportRef}
         label="Process list"
-        // Wide screens scroll to long commands; phones truncate them.
+        // Wide screens scroll to long commands; narrow ones truncate them.
         axis={compact ? 'y' : 'both'}
         className={clsx('min-h-0', loaded && 'flex-1')}
       >

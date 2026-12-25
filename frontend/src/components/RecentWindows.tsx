@@ -128,7 +128,7 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
     return () => cancelAnimationFrame(id);
   }, [open, mirrorsReady]);
 
-  // Phones scroll two columns of fixed-height tiles.
+  // Narrow windows scroll two columns of fixed-height tiles.
   const narrow = useMediaQuery(NARROW_QUERY);
   const cols = narrow ? Math.min(2, entries.length) : Math.ceil(Math.sqrt(entries.length));
   const rows = Math.ceil(entries.length / cols);

@@ -228,7 +228,7 @@ roles. `label`, `large`, headings, and `weight` keep their own weight.
 **Screens.** `Screen` and its parts are only for phones; see
 [Phones](frontend.md#phones) for how the app uses them. `useKeyboardOpen` says
 whether the on-screen keyboard is there. The `sideways` variant is a phone on its
-side. A `MenuItem` with `wraps` shows a long name in full, for a sheet that lists
+side, and `phone` a phone either way up, for what differs from a tablet. A `MenuItem` with `wraps` shows a long name in full, for a sheet that lists
 places.
 
 **Buttons.** `secondary` is the default for `Button`, `ghost` for `IconButton`.
@@ -594,6 +594,20 @@ above it instead of scrolling.
 
 **Without a `label`**, `Spinner`, `StateDot`, and `StatusIcon` are hidden from
 screen readers, as the text beside them says it. Alone, they need one.
+
+### Dialogs on phones
+
+A `Dialog` that fills a phone's screen and has a `title` is a place there: its title at
+the top, and a bar with **Back** and one action (`useFramed`). Back names the place under
+it (`DialogOver`), or `backTo` for a level inside the dialog. It has no Close button, and a
+question (`role="alertdialog"`) has none either, only its Cancel or Back.
+
+- Put only the primary action in `DialogFooter`. The others, such as **Discard**, go to the
+  end of the form, and only when they apply.
+- `CenteredPage` with `place` does the same for a page without the app around it, such as
+  sign-in.
+- A label's tip takes presses 44px high there. The area reaches up from the label, not into
+  its field, so leave `gap-6` between the fields of a form, as a `FormSection` does.
 
 ### Popups and layers
 

@@ -505,9 +505,8 @@ try {
     await late.close();
   });
 
-  await step('touch search wraps and ignores a late partial result', async () => {
-    const touch = await browser.newPage({
-      hasTouch: true,
+  await step('search in a narrow window wraps and ignores a late partial result', async () => {
+    const narrow = await browser.newPage({
       viewport: { width: 390, height: 844 },
       colorScheme: 'light',
     });
@@ -515,7 +514,7 @@ try {
     let partial = false;
     let attempts = 0;
     const install = 'File search needs fd (`winget install sharkdp.fd`)';
-    await touch.routeWebSocket(/\/ws\/files$/, (socket) => {
+    await narrow.routeWebSocket(/\/ws\/files$/, (socket) => {
       const server = socket.connectToServer();
       let heldId: string | undefined;
       socket.onMessage((message) => {
@@ -539,26 +538,26 @@ try {
         } else socket.send(message);
       });
     });
-    touch.on('pageerror', (error) => errors.push(error.message));
-    await touch.goto(`${url}/s/${encodeURIComponent(session.name)}`);
-    await touch.getByLabel('Access token').fill(token);
-    const button = (name: string) => touch.getByRole('button', { name, exact: true });
-    await button('Connect').tap();
-    await touch.locator('[data-pane-terminal]').first().tap();
-    await settled(touch);
+    narrow.on('pageerror', (error) => errors.push(error.message));
+    await narrow.goto(`${url}/s/${encodeURIComponent(session.name)}`);
+    await narrow.getByLabel('Access token').fill(token);
+    const button = (name: string) => narrow.getByRole('button', { name, exact: true });
+    await button('Connect').click();
+    await narrow.locator('[data-pane-terminal]').first().click();
+    await settled(narrow);
     chmodSync(locked, 0);
-    await touch.keyboard.press('Control+a');
-    await touch.keyboard.press('f');
-    await touch.getByRole('group', { name: 'Files', exact: true }).getByText('zz-locked').tap();
-    const denied = touch.getByRole('alert').filter({ hasText: 'Permission denied' });
+    await narrow.keyboard.press('Control+a');
+    await narrow.keyboard.press('f');
+    await narrow.getByRole('group', { name: 'Files', exact: true }).getByText('zz-locked').click();
+    const denied = narrow.getByRole('alert').filter({ hasText: 'Permission denied' });
     await denied.waitFor();
     for (const [width, height] of [
       [320, 280],
       [844, 390],
       [390, 844],
     ]) {
-      await touch.setViewportSize({ width, height });
-      await settled(touch);
+      await narrow.setViewportSize({ width, height });
+      await settled(narrow);
       const size = await denied.evaluate((el) => {
         const paths = Array.from(el.querySelectorAll('bdi'));
         return {
@@ -584,25 +583,25 @@ try {
         hit: el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),
       };
     });
-    assert(retrySize.hit && retrySize.height >= 44, JSON.stringify(retrySize));
-    console.log('touch retry', retrySize);
+    assert(retrySize.hit, JSON.stringify(retrySize));
+    console.log('retry', retrySize);
     chmodSync(locked, 0o700);
-    await button('Retry').tap();
-    const files = touch.getByRole('group', { name: 'Files', exact: true });
+    await button('Retry').click();
+    const files = narrow.getByRole('group', { name: 'Files', exact: true });
     await files.getByText('unlocked.txt').waitFor();
-    await touch.keyboard.press('h');
+    await narrow.keyboard.press('h');
     await files.getByText('zz-locked').waitFor();
-    await button('Search').tap();
-    const input = touch.getByPlaceholder('Search files…');
+    await narrow.keyboard.press('f');
+    const input = narrow.getByPlaceholder('Search files…');
     await input.fill(longQuery);
-    const results = touch.getByRole('group', { name: 'Search results' });
+    const results = narrow.getByRole('group', { name: 'Search results' });
     await results.getByText(`No files match “${longQuery}”.`).waitFor();
     assert(await results.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
     await input.fill('missing-fd');
     await results.getByText(install).waitFor();
     await input.fill('');
     await input.press('Tab');
-    const search = touch.getByPlaceholder('Search content…');
+    const search = narrow.getByPlaceholder('Search content…');
     chmodSync(locked, 0);
     await search.fill('gamma body');
     const sendLate = await poll(() => release);
@@ -611,29 +610,29 @@ try {
     await results.getByText('beta body').waitFor();
     assert(partial);
     sendLate();
-    await settled(touch);
-    assert.equal(await touch.getByText(/Partial results/).count(), 0);
+    await settled(narrow);
+    assert.equal(await narrow.getByText(/Partial results/).count(), 0);
     assert.equal(await results.getByText('gamma body').count(), 0);
-    await results.getByText('beta body').tap();
-    await touch.locator('.file-preview-content').getByText('beta body').waitFor();
-    await button('Back to list').tap();
+    await results.getByText('beta body').click();
+    await narrow.locator('.file-preview-content').getByText('beta body').waitFor();
+    await button('Back to list').click();
 
     chmodSync(locked, 0);
     await search.fill('beta bod');
-    await touch.getByText(/Partial results/).waitFor();
-    await results.getByText('beta body').tap();
-    await touch.locator('.file-preview-content').getByText('beta body').waitFor();
-    await checkFilename(touch.locator('.file-preview-content'), 'beta.txt');
-    await button('Back to list').tap();
-    await touch.getByText(/Partial results/).waitFor();
+    await narrow.getByText(/Partial results/).waitFor();
+    await results.getByText('beta body').click();
+    await narrow.locator('.file-preview-content').getByText('beta body').waitFor();
+    await checkFilename(narrow.locator('.file-preview-content'), 'beta.txt');
+    await button('Back to list').click();
+    await narrow.getByText(/Partial results/).waitFor();
     await results.locator('[aria-current="true"]').filter({ hasText: 'beta body' }).waitFor();
     chmodSync(locked, 0o700);
 
     writeFileSync(join(dir, 'long.txt'), 'filler\n'.repeat(80) + 'deep match\n' + 'filler\n'.repeat(80));
     await search.fill('deep match');
-    const line = touch.locator('.file-preview-content [data-line="81"]');
+    const line = narrow.locator('.file-preview-content [data-line="81"]');
     await line.waitFor({ state: 'attached' });
-    await results.getByText('deep match').tap();
+    await results.getByText('deep match').click();
     await line.waitFor();
     await poll(
       () =>
@@ -644,19 +643,19 @@ try {
         }),
       { message: 'opening the hidden preview reveals the search result' },
     );
-    await button('Back to list').tap();
+    await button('Back to list').click();
 
     await search.fill('alpha body');
-    const disconnected = touch.getByRole('status').filter({ hasText: 'Connection lost.' });
+    const disconnected = narrow.getByRole('status').filter({ hasText: 'Connection lost.' });
     await disconnected.waitFor();
     assert.equal(await search.inputValue(), 'alpha body');
     assert.doesNotMatch(await results.innerText(), /Content search failed|beta body/);
     await results.getByText('alpha body').waitFor();
     assert.equal(attempts, 2);
     assert.equal(await disconnected.count(), 0);
-    await button('Exit search').tap();
+    await narrow.keyboard.press('Escape');
     await files.getByText('beta.txt').waitFor();
-    await touch.close();
+    await narrow.close();
   });
 
   await step('Ctrl+Enter inserts the focused match and Enter opens a matching file', async () => {

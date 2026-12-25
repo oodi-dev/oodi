@@ -7,6 +7,7 @@ import { leavePlace, noteStep } from '../../lib/steps';
 import { pressKey, takesKeys } from '../../lib/touchKeys';
 import { tabTrail } from '../../lib/trail';
 import { useStore } from '../../state/store';
+import { DialogOver } from '../../ui/Dialog';
 import { useKeyboardOpen } from '../../ui/keyboard';
 import { ChevronLeft } from 'lucide-react';
 import { IconButton } from '../../ui/Button';
@@ -54,6 +55,14 @@ export function PhoneBack({ compact }: { compact?: boolean }) {
   );
 }
 
+/** Names the place for the dialogs over it, whose Back goes to it. */
+export function PhoneDialogs({ children }: { children: ReactNode }) {
+  const { pathname, search } = useLocation();
+  const path = pathname + search;
+  const state = useLadderState();
+  return <DialogOver value={placeName(path, path, state)}>{children}</DialogOver>;
+}
+
 const subscribeFocus = (changed: () => void) => {
   document.addEventListener('focusin', changed);
   document.addEventListener('focusout', changed);
@@ -63,7 +72,7 @@ const subscribeFocus = (changed: () => void) => {
   };
 };
 /** Whether the element with the focus is one that `matches`. */
-export const useFocused = (matches: (focused: Element | null) => boolean) =>
+const useFocused = (matches: (focused: Element | null) => boolean) =>
   useSyncExternalStore(subscribeFocus, () => matches(document.activeElement));
 
 /** Into the window's terminal, or an editor over it. A popup has its own keys. */

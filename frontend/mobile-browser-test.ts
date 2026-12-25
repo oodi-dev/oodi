@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { devices, webkit, type Page, type WebSocketRoute } from 'playwright';
-import { launchBrowser, openSettingsSection, poll, section, settled, showAgentWorkspace, waitForAsync } from './browser-test-utils';
+import { launchBrowser, openSettingsSection, poll, section, settingsSection, settled, showAgentEpic, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -740,294 +740,27 @@ try {
   await choosePane(0);
   assert.equal(await activePane(), second);
 
-  // Let WebKit and useVisualViewport finish rotating before opening fullscreen Files.
-  const fileViewport = { width: 390, height: 844 };
-  await page.setViewportSize(fileViewport);
-  await page.waitForFunction(
-    ({ width, height }) =>
-      innerWidth === width &&
-      innerHeight === height &&
-      document.documentElement.style.getPropertyValue('--btm-viewport-height') === `${height}px`,
-    fileViewport,
-  );
-  const fileDialog = page
-    .locator('dialog[open]')
-    .filter({ has: page.getByRole('button', { name: 'Close file browser' }) });
-  const fileButton = (name: string) => fileDialog.getByRole('button', { name, exact: true });
-  async function tapAction(name: string) {
-    const button = fileButton(name);
-    await button.waitFor();
-    await settled(page);
-    const box = await button.evaluate((el) => {
-      const { x, y, width, height } = el.getBoundingClientRect();
-      const target = document.elementFromPoint(x + width / 2, y + height / 2);
-      return {
-        x,
-        y,
-        width,
-        height,
-        innerWidth,
-        innerHeight,
-        fits: x >= 0 && y >= 0 && x + width <= innerWidth && y + height <= innerHeight,
-        hit: el.contains(target),
-        target: target?.tagName,
-      };
-    });
-    assert(box.fits && box.height >= 40 && box.hit, `${name} is a visible tap target: ${JSON.stringify(box)}`);
-    await button.tap();
-  }
-  const dir = mkdtempSync(path.join(tmpdir(), 'oodi-mobile-'));
-  mkdirSync(path.join(dir, 'a-dir'));
-  writeFileSync(path.join(dir, 'b.txt'), 'b\n');
-  writeFileSync(path.join(dir, '.hidden'), '');
-  await page.evaluate(async (dir) => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    const state = useStore.getState();
-    state.setFileBrowserOpen(true, dir, state.getActivePaneId(state.allSessions[0].id), 'files');
-  }, dir);
-  const row = (name: string) => page.locator('[data-index]', { hasText: name });
-  await row('b.txt').waitFor();
-  assert((await row('b.txt').boundingBox())!.height >= 40);
-  assert.equal(await fileDialog.locator('[data-file-hints]').count(), 0);
-  await tapAction('More');
-  await tapAction('Show dotfiles');
-  await row('.hidden').waitFor();
-  section('Files and Git');
-  // Narrow screens fill the screen, keep the path on one line, and show the
-  // list or, after a tap, the preview.
-  const layout = await page.evaluate(() => {
-    const items = [...document.querySelectorAll('nav[aria-label="Current directory"] li')];
-    return {
-      dialog: document.querySelector('dialog[open]')!.getBoundingClientRect().height,
-      viewport: window.visualViewport!.height,
-      // Items differ in size, so compare their spread to their height.
-      crumbSpread:
-        Math.max(...items.map((item) => item.getBoundingClientRect().top)) -
-        Math.min(...items.map((item) => item.getBoundingClientRect().top)),
-      crumbHeight: Math.min(...items.map((item) => item.getBoundingClientRect().height)),
-    };
-  });
-  assert.equal(Math.round(layout.dialog), Math.round(layout.viewport));
-  assert(layout.crumbSpread < layout.crumbHeight / 2, 'the path wraps');
-  await row('b.txt').tap();
-  const back = page.getByRole('button', { name: 'Back to list' });
-  await back.waitFor();
-  assert(!(await row('b.txt').isVisible()));
-  await tapAction('Rename');
-  const renameInput = page.getByRole('textbox', { name: 'Rename' });
-  await renameInput.waitFor();
-  assert(await renameInput.evaluate((el) => el === document.activeElement));
-  await tapAction('Cancel');
-  await page.keyboard.press('j');
-  await back.tap();
-  await row('a-dir').and(page.locator('[aria-current="true"]')).waitFor();
-  assert(!(await back.isVisible()));
-  await tapAction('Filter');
-  await page.keyboard.type('b.txt');
-  await row('a-dir').waitFor({ state: 'detached' });
-  await tapAction('Close filter');
-  await tapAction('Trash');
-  await fileDialog.getByText('Move to trash b.txt?', { exact: true }).waitFor();
-  await tapAction('Cancel');
-  await page.keyboard.press('j');
-  await row('a-dir').and(page.locator('[aria-current="true"]')).waitFor();
-  await row('b.txt').tap();
-  await back.tap();
-  await row('b.txt').waitFor();
-  // A button that opens a text field focuses it during the tap, so the keyboard
-  // opens; search results open their preview when tapped.
-  const focusedInTap = await fileButton('Search').evaluate((button) => {
-    (button as HTMLElement).click();
-    return document.activeElement?.tagName;
-  });
-  assert.equal(focusedInTap, 'INPUT');
-  const search = page.getByRole('textbox', { name: 'Search files' });
-  // Smart case: the keyboard mustn't capitalize queries.
-  assert.equal(await search.getAttribute('autocapitalize'), 'off');
-  await page.keyboard.type('b.t');
-  const result = page.getByLabel('Search results').locator('[data-index]', { hasText: 'b.txt' });
-  await result.waitFor();
-  assert((await result.boundingBox())!.height >= 40);
-  await result.tap();
-  await back.waitFor();
-  await back.tap();
-  await result.waitFor();
-  await tapAction('Exit search');
-  await search.waitFor({ state: 'detached' });
-  await tapAction('Close file browser');
-  await page.getByRole('button', { name: 'Close file browser' }).waitFor({ state: 'hidden' });
-
-  // Tapping a Git section header folds it.
-  execFileSync('git', ['init', '-q'], { cwd: dir });
-  execFileSync(
-    'git',
-    ['-c', 'user.name=oodi', '-c', 'user.email=oodi@example.invalid', 'commit', '--allow-empty', '-m', 'Initial'],
-    { cwd: dir },
-  );
-  await page.evaluate(async (dir) => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    const state = useStore.getState();
-    state.setFileBrowserOpen(true, dir, state.getActivePaneId(state.allSessions[0].id), 'git');
-  }, dir);
-  const untracked = page.locator('[data-git-index]', { hasText: 'b.txt' });
-  await untracked.waitFor();
-  await page.getByText('UNTRACKED FILES', { exact: true }).tap();
-  await untracked.waitFor({ state: 'detached' });
-  await page.getByText('UNTRACKED FILES', { exact: true }).tap();
-  await untracked.waitFor();
-  // Filters take text through an input, focused by the tap so the keyboard opens.
-  await tapAction('Filter');
-  const filter = page.getByRole('textbox', { name: 'Filter' });
-  assert(await filter.evaluate((input) => input === document.activeElement));
-  await page.keyboard.type('zz');
-  await untracked.waitFor({ state: 'detached' });
-  assert.equal(await filter.inputValue(), 'zz');
-  await page.keyboard.press('Backspace');
-  await page.keyboard.press('Backspace');
-  await untracked.waitFor();
-  await tapAction('Close filter');
-  await filter.waitFor({ state: 'detached' });
-  assert(await page.evaluate(() => document.activeElement?.closest('dialog') !== null));
-  // Untracked files require explicit permanent deletion.
-  assert((await untracked.boundingBox())!.height >= 40);
-  await untracked.tap();
-  await tapAction('Delete');
-  await fileDialog.getByText('Permanently delete untracked file b.txt?', { exact: true }).waitFor();
-  await tapAction('Cancel');
-  await page.keyboard.press('k');
-  await back.tap();
-  await page.locator('[data-git-index][aria-current="true"]').filter({ hasText: '.hidden' }).waitFor();
-  await untracked.tap();
-  await tapAction('Stage');
-  await fileButton('Unstage').waitFor();
-  await fileButton('Commit').waitFor();
-  assert.equal(await fileButton('Delete').count(), 0);
-  await back.tap();
-  await fileDialog.getByText('STAGED CHANGES', { exact: true }).waitFor();
-  await untracked.and(page.locator('[aria-current="true"]')).waitFor();
-  await tapAction('Unstage');
-  await fileButton('Stage').waitFor();
-  await untracked.and(page.locator('[aria-current="true"]')).waitFor();
-  await page.getByRole('button', { name: 'Close file browser' }).tap();
-  await page.getByRole('button', { name: 'Close file browser' }).waitFor({ state: 'hidden' });
-  rmSync(dir, { recursive: true, force: true });
-
-  await page.setViewportSize(portrait);
-  section('the process viewer');
-  // The process viewer: hints type their keys, the list or a row's details fill
-  // the screen, and the filter takes text through an input.
-  const openProcesses = () =>
-    page.evaluate(async () => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      const state = useStore.getState();
-      state.setFileBrowserOpen(true, null, state.getActivePaneId(state.allSessions[0].id), 'process');
-    });
-  await openProcesses();
-  const processRow = page.locator('[data-process-pid]').first();
-  await processRow.waitFor();
-  const expectTouchHints = async () => {
-    const footer = page.locator('[data-process-hints]');
-    assert(
-      await footer.evaluate((el) => {
-        const style = getComputedStyle(el);
-        return style.flexWrap === 'nowrap' && style.overflowX === 'auto' && el.scrollWidth > el.clientWidth;
-      }),
-      'touch hints scroll sideways in one row',
-    );
-  };
-  await expectTouchHints();
-  // Moving up from the bottom keeps the selection clear of the sticky header.
-  assert(
-    await page.locator('[aria-label="Process list"]').evaluate((list) => list.scrollHeight > list.clientHeight),
-    'too few processes to scroll the list',
-  );
-  await page.keyboard.press('G');
-  const visibleRows = await page.evaluate(() => {
-    const list = document.querySelector('[aria-label="Process list"]')!;
-    const row = document.querySelector('[data-process-pid]')!;
-    return Math.ceil(list.clientHeight / row.getBoundingClientRect().height);
-  });
-  for (let i = 0; i < visibleRows + 2; i++) {
-    await page.keyboard.press('k');
-    const overlap = await page.evaluate(() => {
-      const header = document.querySelector('[aria-label="Process list"] .sticky')!.getBoundingClientRect();
-      const row = document.querySelector('[data-process-pid][aria-selected="true"]')!.getBoundingClientRect();
-      return header.bottom - row.top;
-    });
-    assert(overlap <= 0.5, `the header covers the selected row by ${overlap}px`);
-  }
-  assert.equal(await page.getByRole('button', { name: 'USER', exact: true }).count(), 0);
-  // Keys of a multi-key hint are padded to a usable size.
-  const keyBox = (await page.getByRole('button', { name: 'j: navigate', exact: true }).boundingBox())!;
-  assert(keyBox.width >= 32 && keyBox.height >= 32, `small hint key: ${JSON.stringify(keyBox)}`);
-  // Pane usage takes the screen in place of the list.
-  await page.getByRole('button', { name: 'tab: panes', exact: true }).tap();
-  await page.getByRole('treegrid', { name: 'Pane usage', exact: true }).waitFor();
-  assert(!(await processRow.isVisible()));
-  await expectTouchHints();
-  await page.getByRole('button', { name: 'tab: processes', exact: true }).tap();
-  await processRow.waitFor();
-  // The list's scope stays readable, as usage is hidden, and can be cleared.
-  const scopeLabel = page.getByText(/^session: /);
-  const scopeBox = await scopeLabel.evaluate((label) => {
-    const token = label.parentElement!.getBoundingClientRect();
-    const remove = label.parentElement!.querySelector('button')!.getBoundingClientRect();
-    return {
-      shown: label.getBoundingClientRect().width,
-      text: label.scrollWidth,
-      clipped: remove.right > token.right || remove.width === 0 || token.right > window.innerWidth,
-    };
-  });
-  assert(scopeBox.shown > 0 && scopeBox.shown >= scopeBox.text, `scope label cut: ${JSON.stringify(scopeBox)}`);
-  assert(!scopeBox.clipped, `scope token clipped: ${JSON.stringify(scopeBox)}`);
-  await page.getByRole('button', { name: /^Remove session: / }).tap();
-  await scopeLabel.waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: 'V: tree', exact: true }).tap();
-  await page.getByRole('tree', { name: 'Processes', exact: true }).waitFor();
-  // At the PID: WebKit moves taps near the fold button onto it.
-  await processRow.tap({ position: { x: 16, y: 8 } });
-  const processBack = page.getByRole('button', { name: 'Back to list' });
-  await processBack.waitFor();
-  assert(!(await processRow.isVisible()));
-  // Filtering from pane usage shows the list, not the details left behind it.
-  await page.getByRole('button', { name: 'tab: panes', exact: true }).tap();
-  await page.getByRole('button', { name: '/: filter processes', exact: true }).tap();
-  await page.getByRole('textbox', { name: 'Filter' }).waitFor();
-  await processRow.waitFor();
-  assert(!(await processBack.isVisible()));
-  await page.getByRole('button', { name: 'esc: close filter', exact: true }).tap();
-  await processRow.tap({ position: { x: 16, y: 8 } });
-  await processBack.waitFor();
-  await page.getByRole('button', { name: 'esc: close', exact: true }).tap();
-  await processRow.waitFor();
-  await page.getByRole('button', { name: '/: filter', exact: true }).tap();
-  const processFilter = page.getByRole('textbox', { name: 'Filter' });
-  assert(await processFilter.evaluate((input) => input === document.activeElement));
-  await page.keyboard.type('zzzzzz');
-  await processRow.waitFor({ state: 'detached' });
-  assert.equal(await processFilter.inputValue(), 'zzzzzz');
-  await page.getByRole('button', { name: 'esc: close filter', exact: true }).tap();
-  await processFilter.waitFor({ state: 'detached' });
-  await processRow.waitFor();
-  assert(await page.evaluate(() => document.activeElement?.closest('dialog') !== null));
-  // Escape from pane usage closes the viewer, whatever details are behind it.
-  await processRow.tap({ position: { x: 16, y: 8 } });
-  await processBack.waitFor();
-  await page.getByRole('button', { name: 'tab: panes', exact: true }).tap();
-  await page.getByRole('button', { name: 'esc: close', exact: true }).tap();
-  await page.getByRole('button', { name: 'Close process viewer' }).waitFor({ state: 'hidden' });
-  // Even a touch viewport large enough for the desktop layout scrolls its hints.
+  section('the process viewer on a tablet');
   await page.setViewportSize(tablet);
-  await openProcesses();
+  await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const state = useStore.getState();
+    state.setFileBrowserOpen(true, null, state.getActivePaneId(state.allSessions[0].id), 'process');
+  });
   await page.getByRole('separator', { name: 'Resize process list' }).waitFor();
-  await expectTouchHints();
+  assert(
+    await page.locator('[data-process-hints]').evaluate((el) => {
+      const style = getComputedStyle(el);
+      return style.flexWrap === 'nowrap' && style.overflowX === 'auto' && el.scrollWidth > el.clientWidth;
+    }),
+    'touch hints scroll sideways in one row',
+  );
   await page.getByRole('button', { name: 'Close process viewer' }).tap();
   await page.getByRole('button', { name: 'Close process viewer' }).waitFor({ state: 'hidden' });
   await page.setViewportSize(portrait);
   await settled(page);
 
-  section('Go to and pane search');
-  // Go to's hints type their keys, and tapping a window switches to it.
+  section('pane search');
   const [firstSession] = await (await api('/api/sessions')).json();
   assert(
     (
@@ -1037,20 +770,13 @@ try {
       })
     ).ok,
   );
-  // Phones open it from the overview.
-  await page.getByRole('button', { name: 'Back to Overview' }).tap();
-  await page.getByRole('heading', { name: 'Overview' }).waitFor();
-  await keys('Find').tap();
-  const goTo = page.getByRole('dialog', { name: 'Go to', exact: true });
-  await goTo.waitFor();
-  const goToInput = goTo.getByRole('combobox', { name: 'Go to' });
-  await goToInput.fill('s tapme');
-  // Tab's hint lists the window's panes, Shift+Tab's goes back up to it.
-  await page.getByRole('button', { name: 'tab: children', exact: true }).tap();
-  await goTo.locator('[data-go-to-row^="pane:"]').first().waitFor();
-  await page.getByRole('button', { name: 'shift+tab: parent', exact: true }).tap();
-  await goTo.locator('[data-go-to-title]', { hasText: /:tapme$/ }).tap();
-  await goTo.waitFor({ state: 'hidden' });
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const { allSessions, navigateToPane } = useStore.getState();
+    const added = allSessions[0].windows.find((window: { name: string }) => window.name === 'tapme');
+    if (added) navigateToPane(added.panes[0].id);
+    return !!added;
+  });
   await page.waitForURL(/\/w\/tapme$/);
 
   // Pane search opened before the replay keeps focus when the pane shows it.
@@ -1058,9 +784,10 @@ try {
   await waitForAsync(page, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const state = useStore.getState();
-    const paneId = state.allSessions[0] && state.getActivePaneId(state.allSessions[0].id);
-    if (!paneId) return false;
-    state.setSearchPaneId(paneId);
+    const [session] = state.allSessions;
+    // The reload can come before the server switched windows.
+    if (session?.windows[session.active_window].name !== 'tapme') return false;
+    state.setSearchPaneId(state.getActivePaneId(session.id));
     return true;
   });
   const paneSearch = page.getByRole('textbox', { name: 'Search scrollback' });
@@ -1081,7 +808,7 @@ try {
   await paneSearch.waitFor({ state: 'detached' });
 
   section('Settings');
-  // Settings fill the screen, and a binding takes a key typed into an input.
+  // Settings fill the screen. On a tablet, a binding takes a key typed into an input.
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.getState().setSettingsOpen(true);
@@ -1099,6 +826,11 @@ try {
   await logTip.waitFor();
   await logHelp.tap();
   await logTip.waitFor({ state: 'hidden' });
+  await settings.getByRole('button', { name: 'Back to Settings' }).tap();
+  await settingsSection(settings, 'Terminal').waitFor();
+  assert.equal(await settingsSection(settings, 'Key binds').count(), 0);
+  await page.setViewportSize(tablet);
+  await settled(page);
   await openSettingsSection(settings, 'Key binds');
   const bindButton = settings.getByRole('button', { name: 'Change key for Command palette', exact: true });
   await bindButton.tap();
@@ -1109,19 +841,10 @@ try {
   await settings.getByRole('button', { name: 'Close', exact: true }).last().tap();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).tap();
   await settings.waitFor({ state: 'hidden' });
+  await page.setViewportSize(portrait);
+  await typeButton.waitFor();
 
-  // Pages fill the screen, without the navigation or key hints.
   const windowUrl = new URL(page.url()).pathname;
-  await page.evaluate(async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().navigateFn('/tasks');
-  });
-  await page.waitForURL(/\/tasks$/);
-  const pagesView = page.locator('[data-pages-view]');
-  const viewBox = (await pagesView.boundingBox())!;
-  const screen = page.viewportSize()!;
-  assert(viewBox.width >= screen.width - 16 && viewBox.height >= screen.height - 16, JSON.stringify(viewBox));
-  assert.equal(await page.locator('.btm-side-nav, [data-page-hints]').count(), 0);
 
   section('the task timeline in a narrow window');
   // Phones have no timeline or navigation drawer. Narrow windows on a computer do.
@@ -1280,7 +1003,8 @@ try {
   await narrow.getByRole('button', { name: 'Timeline', exact: true }).click();
   await narrow.getByRole('radio', { name: 'List', exact: true }).click();
 
-  section("a workspace's agent on a phone");
+  section("an epic's agent on a small tablet");
+  await page.setViewportSize({ width: 780, height: portrait.height });
   // Stacked among the details, a task's agent fills the detail area once scrolled to, chat or terminal.
   const shownWindow = await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -1304,7 +1028,7 @@ try {
     page.evaluate((pane) => {
       const box = document.querySelector<HTMLElement>(`[data-task-agent="${pane}"]`)!;
       const panel = box.closest<HTMLElement>('[data-task-agent-panel]')!;
-      const detail = box.closest<HTMLElement>('[data-workspace-detail]')!;
+      const detail = box.closest<HTMLElement>('[data-epic-page]')!;
       detail.scrollTop += panel.getBoundingClientRect().top - detail.getBoundingClientRect().top;
       const area = detail.parentElement!.getBoundingClientRect();
       // In a short area, as much of the role row as fits.
@@ -1325,7 +1049,7 @@ try {
     assert(box.height >= area.height * 0.8, `${what}: the agent is ${box.height}px tall in a ${area.height}px area`);
     assert(box.top >= area.top && box.bottom <= area.bottom + 1, `${what}: the agent spans ${box.top}-${box.bottom}px, outside the area's ${area.top}-${area.bottom}px`);
   };
-  await showAgentWorkspace(page, 1, chatAgent);
+  await showAgentEpic(page, 1, chatAgent);
   await page.locator(`[data-task-agent="${chatAgent}"]`).getByRole('combobox', { name: 'Message' }).waitFor();
   const chatGeometry = await agentGeometry(chatAgent);
   checkFills(chatGeometry, 'chat');
@@ -1358,7 +1082,7 @@ try {
           document.elementFromPoint(inputRect.left + inputRect.width / 2, inputRect.top + inputRect.height / 2),
         );
       return {
-        area: rect(box.closest('[data-workspace-detail]'))!,
+        area: rect(box.closest('[data-epic-page]'))!,
         box: rect(box)!,
         input: rect(input),
         hit,
@@ -1386,7 +1110,7 @@ try {
   await keyboardSteps([null]);
   await composer.evaluate((input) => input.blur());
 
-  await showAgentWorkspace(page, 2, terminalAgent);
+  await showAgentEpic(page, 2, terminalAgent);
   await page.locator(`[data-task-agent="${terminalAgent}"] [data-pane-terminal]`).waitFor();
   await waitForAsync(page, (pane) => !!document.querySelector(`[data-task-agent="${pane}"] [data-task-terminal]`)?.checkVisibility(), terminalAgent);
   await settled(page);
@@ -1453,7 +1177,7 @@ try {
   }, terminalAgent);
   await write(page, '\x1b[?1049h');
   const swipeDetails = () => page.evaluate((pane) => {
-    const detail = document.querySelector<HTMLElement>('[data-workspace-detail]')!;
+    const detail = document.querySelector<HTMLElement>('[data-epic-page]')!;
     detail.scrollTop = detail.scrollHeight;
     const before = detail.scrollTop;
     const element = document.querySelector(`[data-task-agent="${pane}"] [data-pane-terminal]`)!;
@@ -1478,7 +1202,9 @@ try {
   const taskViewer = new WebSocket(`${url.replace(/^http/, 'ws')}/ws/pane/${terminalAgent}?cols=142&rows=34`, {
     headers: { Authorization: `Bearer ${token}` },
   } as any);
-  await page.getByRole('button', { name: 'Fit to phone' }).waitFor();
+  await new Promise((resolve) => taskViewer.addEventListener('open', resolve, { once: true }));
+  taskViewer.send(JSON.stringify({ type: 'claim' }));
+  await fitHere.waitFor();
   await settled(page);
   const followingSwipe = await swipeDetails();
   assert(followingSwipe >= 90, `the follower scrolled the details by ${followingSwipe}px`);
@@ -1490,10 +1216,11 @@ try {
   assert((await api(`/api/windows/${shownWindow}/select`, { method: 'POST' })).ok);
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.setState({ workspaces: [] });
+    useStore.setState({ epics: [], workspaces: [] });
     useStore.getState().navigateFn('/tasks');
   });
   await page.waitForURL(/\/tasks$/);
+  await page.setViewportSize(portrait);
   section('pages from the drawer in a narrow window');
   await narrow.goto(`${url}/tasks`);
   const drawer = narrow.locator('dialog.btm-side-nav');
@@ -1575,7 +1302,7 @@ try {
     useStore.getState().navigateFn(path);
   }, windowUrl);
   await page.waitForURL((u) => u.pathname === windowUrl);
-  await pagesView.waitFor({ state: 'detached' });
+  await page.locator('[data-phone-page]').waitFor({ state: 'hidden' });
 
   // `oodi pick` fits the screen and takes taps and the row's keys.
   const pickPane = await page.evaluate(async () => {
@@ -2035,15 +1762,14 @@ try {
   await connectionDialog.waitFor({ state: 'detached' });
   await resumeContext.close();
 
-  // A retired page link (/agents, no aliases) starts over at the overview; an unknown path under a page's
-  // opens a page.
+  // A retired page link (/agents, no aliases) starts over at the overview, as does a list's or an unknown path under it.
   const retired = await context.newPage();
   await retired.goto(`${url}/agents/tasks/1`);
   await retired.waitForURL((u) => u.pathname === '/');
   await retired.getByRole('heading', { name: 'Overview' }).waitFor();
   await retired.goto(`${url}/tasks/x`);
-  await retired.waitForURL((u) => /^\/(needs-you|epics|tasks|workspaces|live|usage)$/.test(u.pathname));
-  await retired.getByRole('button', { name: 'Back to Overview' }).waitFor();
+  await retired.waitForURL((u) => u.pathname === '/');
+  await retired.getByRole('heading', { name: 'Overview' }).waitFor();
   await retired.close();
 
   assert.deepEqual(errors, []);

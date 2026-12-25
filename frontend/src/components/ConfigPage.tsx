@@ -57,7 +57,7 @@ import { ConnectSettings, ConnectSetup } from './ConnectSettings';
 import { AccountSettings, MembersSettings, useAccountForm } from './TeamSettings';
 import { useTeamMe } from '../hooks/useTeamMe';
 import { cycleTabs, enterTabPanel, firstControl, TABLIST } from '../lib/tabKeys';
-import { NARROW_QUERY, SHORT_QUERY } from '../lib/touch';
+import { NARROW_QUERY, PHONE_QUERY, SHORT_QUERY } from '../lib/touch';
 import { actionLabel } from '../lib/actionLabel';
 import { keyRows, takenNote } from '../lib/keyEditor';
 import { keyText } from '../lib/viewKeys';
@@ -66,6 +66,7 @@ import { IS_MAC } from '../lib/nvimKeys';
 import { Banner } from '../ui/Banner';
 import { Button, IconButton } from '../ui/Button';
 import { CopyButton } from '../ui/CopyButton';
+import { cn } from '../ui/cn';
 import { Dialog, ConfirmDialog, DialogBody, DialogFooter } from '../ui/Dialog';
 import { TextInput, TextArea } from '../ui/Field';
 import { List } from '../ui/ListRow';
@@ -349,6 +350,30 @@ const VIEWS: SettingsView[] = [...SETTINGS_TABS, 'file'];
 const isConfigView = (view: SettingsView) => view !== 'account' && view !== 'members' && view !== 'connect';
 const VIEW_LABELS: Record<SettingsView, string> = { ...TAB_LABELS, file: 'Config file' };
 const FILE_TERMS = 'config file config.toml home manager nix reset temporary shared settings overrides';
+/** About what phones don't have, so left out there. */
+const COMPUTER_SETTINGS = new Set([
+  'prefix',
+  'vscodeKeys',
+  'showPaneTitles',
+  'startView',
+  'sessionSort',
+  'windowSort',
+  'editor',
+  'vimMode',
+  'virtualText',
+  'softWrap',
+  'windowGridCount',
+  'desktopBackgroundOpacity',
+  'macosEditKeys',
+  'smoothScrollDuration',
+  'cursorAnimationDuration',
+  'cellBackgroundOpacity',
+  'wallpaperFollowsMouse',
+  'popupOpacity',
+  'popupBlur',
+  'paneSwitchBorderStyle',
+  'paneSwitchBorderSpeed',
+]);
 /** Too narrow or short for the section list beside a section. */
 const COMPACT_QUERY = `${NARROW_QUERY}, ${SHORT_QUERY}`;
 /** Room for every section at 32px a row, team ones included. */
@@ -536,6 +561,7 @@ export function ConfigPage({ config, send, request }: Props) {
   const compact = useMediaQuery(COMPACT_QUERY);
   const short = useMediaQuery(SHORT_QUERY);
   const roomy = useMediaQuery(ROOMY_QUERY);
+  const phone = useMediaQuery(PHONE_QUERY);
   const [tab, setTab] = useState<SettingsView>(() => useStore.getState().settingsTab ?? 'general');
   // Compact layouts show the section list or one section.
   const [browsing, setBrowsing] = useState(() => !useStore.getState().settingsTab);
@@ -897,7 +923,7 @@ export function ConfigPage({ config, send, request }: Props) {
   const paneBorderOff = !draft.paneSwitchBorderStyle || draft.paneSwitchBorderStyle === 'none';
 
   // Every tab's settings, which the search filters across tabs.
-  const entries: Record<SettingsTab, Entry[]> = {
+  const allEntries: Record<SettingsTab, Entry[]> = {
     general: [
       choose(
         'appearance',
@@ -1322,6 +1348,15 @@ export function ConfigPage({ config, send, request }: Props) {
     ],
   };
 
+  const entries = !phone
+    ? allEntries
+    : (Object.fromEntries(
+        SETTINGS_TABS.map((value) => [
+          value,
+          value === 'keybinds' ? [] : allEntries[value].filter(({ id }) => !COMPUTER_SETTINGS.has(id)),
+        ]),
+      ) as typeof allEntries);
+
   const scopedEntries = (value: SettingsTab, items: Entry[]) => {
     if (!team || !isConfigView(value)) return renderEntries(items);
     const local = items.filter(browserEntry);
@@ -1404,12 +1439,39 @@ export function ConfigPage({ config, send, request }: Props) {
   const serverNote = config.has_overrides
     ? `Temporary settings affect ${scope} until restart or config reload.${showSave ? ' Save writes all overrides to config.toml.' : ''}`
     : `Apply changes server settings for ${scope} until restart or config reload. Save writes to config.toml.`;
+  // A phone's bar has room for Back and one action.
+  const noteInside = short || phone;
   const actionsNote = (
     <Text variant="supporting">
       {team && (!hasShared || hasPersonal) && 'Display choices stay in this browser. '}
       {(!hasPersonal || hasShared || config.has_overrides) && serverNote}
     </Text>
   );
+  const resetButton = showFile && (
+    <Button onClick={() => setConfirm('reset')} disabled={saving || !config.has_overrides}>
+      {resetLabel}
+    </Button>
+  );
+  const applyButton = dirty.size > 0 && (
+    <Button
+      variant={showSave ? 'secondary' : 'primary'}
+      onClick={() => void submit('apply')}
+      disabled={invalid || (saving && submitting !== 'apply')}
+      loading={submitting === 'apply'}
+    >
+      {applyLabel}
+    </Button>
+  );
+  const saveButton = showSave ? (
+    <Button
+      variant="primary"
+      onClick={() => void submit('save')}
+      disabled={invalid || (saving && submitting !== 'save')}
+      loading={submitting === 'save'}
+    >
+      {phone ? 'Save' : hasPersonal ? 'Save to browser and config.toml' : 'Save to config.toml'}
+    </Button>
+  ) : undefined;
   const filePanel = (
     <div
       id="settings-file"
@@ -1462,7 +1524,7 @@ export function ConfigPage({ config, send, request }: Props) {
     <SectionNav
       ref={navRef}
       label="Settings sections"
-      value={tab}
+      value={phone && compact ? null : tab}
       onChange={openSection}
       standalone={compact}
       searching={searching}
@@ -1518,6 +1580,7 @@ export function ConfigPage({ config, send, request }: Props) {
       }
       onClose={dismiss}
       onCloseButton={goBack}
+      backTo={inSection || searching ? 'Settings' : undefined}
       onKeyDown={(e) => {
         if (e.defaultPrevented) return;
         if (
@@ -1544,7 +1607,7 @@ export function ConfigPage({ config, send, request }: Props) {
       }}
     >
       {!inSection && (
-        <div className="shrink-0 px-4 pb-3">
+        <div className={cn('shrink-0 px-4 pb-3', phone && 'pt-3')}>
           <TextInput
             ref={searchRef}
             autoCapitalize="off"
@@ -1577,7 +1640,16 @@ export function ConfigPage({ config, send, request }: Props) {
         </div>
       )}
       <div className="flex min-h-0 flex-1">
-        {(place === 'wide' || place === 'list') && nav}
+        {place === 'list' && phone ? (
+          <div className="flex min-w-0 flex-1 flex-col overflow-y-auto *:shrink-0">
+            {nav}
+            <Text variant="supporting" as="p" className="px-4 pb-4">
+              Key binds and the settings of editors and panes are on a computer.
+            </Text>
+          </div>
+        ) : (
+          (place === 'wide' || place === 'list') && nav
+        )}
         {place !== 'list' && (
           // The settings scroll above the actions. Without room for both, all of it scrolls.
           <div className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">
@@ -1613,45 +1685,33 @@ export function ConfigPage({ config, send, request }: Props) {
               ) : (
                 <Text color="secondary">No settings match “{query.trim()}”.</Text>
               )}
-              {configActions && short && <div className="pt-4">{actionsNote}</div>}
+              {configActions && noteInside && (
+                <div className="flex flex-col items-start gap-3 pt-4">
+                  {actionsNote}
+                  {phone && resetButton}
+                  {phone && showSave && applyButton}
+                </div>
+              )}
             </DialogBody>
             {configActions && (
               <DialogFooter className="block">
-                <div className="flex flex-col gap-2">
-                  {!short && actionsNote}
-                  <div className="flex items-center justify-end flex-wrap gap-x-2 gap-y-3">
-                    {showFile && (
-                      <Button onClick={() => setConfirm('reset')} disabled={saving || !config.has_overrides}>
-                        {resetLabel}
-                      </Button>
-                    )}
-                    {!compact && (
-                      <Button onClick={goBack} disabled={saving}>
-                        Close
-                      </Button>
-                    )}
-                    {dirty.size > 0 && (
-                      <Button
-                        variant={showSave ? 'secondary' : 'primary'}
-                        onClick={() => void submit('apply')}
-                        disabled={invalid || (saving && submitting !== 'apply')}
-                        loading={submitting === 'apply'}
-                      >
-                        {applyLabel}
-                      </Button>
-                    )}
-                    {showSave && (
-                      <Button
-                        variant="primary"
-                        onClick={() => void submit('save')}
-                        disabled={invalid || (saving && submitting !== 'save')}
-                        loading={submitting === 'save'}
-                      >
-                        {hasPersonal ? 'Save to browser and config.toml' : 'Save to config.toml'}
-                      </Button>
-                    )}
+                {phone ? (
+                  (saveButton ?? applyButton)
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {!noteInside && actionsNote}
+                    <div className="flex items-center justify-end flex-wrap gap-x-2 gap-y-3">
+                      {resetButton}
+                      {!compact && (
+                        <Button onClick={goBack} disabled={saving}>
+                          Close
+                        </Button>
+                      )}
+                      {applyButton}
+                      {saveButton}
+                    </div>
                   </div>
-                </div>
+                )}
               </DialogFooter>
             )}
           </div>

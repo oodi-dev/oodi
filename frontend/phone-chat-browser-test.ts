@@ -499,18 +499,15 @@ try {
         await button(panel, 'Blue').tap();
         await panel.waitFor({ state: 'hidden' });
       });
-      await step(name + ' one way back from a file or its uncovered terminal', async () => {
+      await step(name + ' one way back from its uncovered terminal', async () => {
         await ready();
         await say('Edit hello.txt');
         await chat(page).getByText('Edited hello.txt.').waitFor();
-        await chat(page).getByRole('link', { name: /hello.txt/ }).first().tap();
-        const show = button(page, 'Show chat');
-        await show.waitFor();
+        // Phones have no file browser, so its name is text.
+        await chat(page).getByText(/hello\.txt/).first().waitFor();
+        assert.equal(await chat(page).getByRole('link', { name: /hello\.txt/ }).count(), 0);
         const header = place(page);
-        assert.equal(await button(header, 'Chat').count(), 0);
-        await show.tap();
-        await button(header, 'Terminal').waitFor();
-        // A file link hides the chat locally, even if the file never opens.
+        // As it may be from the time the screen was wider.
         await page.evaluate(async (id) => {
           const { useStore } = await import('/src/state/store.tsx' as string);
           useStore.getState().toggleChat(id, false);

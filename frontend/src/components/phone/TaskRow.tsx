@@ -16,11 +16,13 @@ interface Props {
   asks?: boolean;
   /** Instead of what it does, such as what it waits for. */
   status?: string;
+  /** Names its epic, where that isn't clear. */
+  inEpic?: boolean;
   start?: { busy: boolean; run: () => void };
 }
 
 /** A task in a list of a page. */
-export function TaskRow({ task, now, asks = false, status, start }: Props) {
+export function TaskRow({ task, now, asks = false, status, inEpic = false, start }: Props) {
   const navigate = useNavigate();
   const { shape } = taskState(task);
   const since = taskSince(task, null);
@@ -36,6 +38,12 @@ export function TaskRow({ task, now, asks = false, status, start }: Props) {
             {taskRef(task.id)}
           </Text>
           {` · ${status ?? (asks ? 'Waiting for an answer' : taskStatus(task))}`}
+          {inEpic && task.epic !== null && (
+            <>
+              {' '}
+              · <Text variant="inherit" mono>{`E${task.epic}`}</Text>
+            </>
+          )}
         </span>
       }
       meta={

@@ -130,17 +130,22 @@ type TestHook = {
   request(msg: { type: string; [key: string]: unknown }): Promise<string | null>;
 };
 
-/** Show a workspace whose agent is an existing pane: the page where phones have an agent beside its details. */
-export async function showAgentWorkspace(page: Page, id: number, pane: string) {
+/** Show an epic whose planner is an existing pane: where a tablet has an agent among a page's details. */
+export async function showAgentEpic(page: Page, id: number, pane: string) {
   await page.evaluate(
     async ({ id, pane }) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       const now = Date.now() / 1000;
+      const epic = {
+        id, title: `An agent on a tablet ${id}`, state: 'open', dir: null, head: null, docs: [], tokens: 0,
+        planner_pane: pane, repo: '/r', planner_starts: false, planner_agent: null, planner: null, by_reference: [],
+        created_at: now - 120, closed_at: null, compaction: null, compactions: 0, owner: null,
+      };
       const workspace = {
-        id, title: `An agent on a phone ${id}`, repo: '/r', repo_root: '/r', repo_name: 'r', base: 'main',
+        id, title: `Planner ${id}`, repo: '/r', repo_root: '/r', repo_name: 'r', base: 'main',
         base_commit: 'abc', branch: `ws-${id}`, requested_branch: null, detached: false, own_branch: true,
-        worktree: `/r-ws-${id}`, session_id: null, created_session: false, window_id: null, shell_pane: null, owner: null,
-        phase: 'active', error: null, created_at: now - 120, cleaned_up_at: null, quiet_since: null,
+        worktree: `/r-ws-${id}`, session_id: null, created_session: false, window_id: null, shell_pane: null,
+        owner: { epic: id }, phase: 'active', error: null, created_at: now - 120, cleaned_up_at: null, quiet_since: null,
         agent: {
           interface: 'terminal', cli: 'claude', model: null, effort: null, prompt: 'Its prompt.', pane_id: pane,
           chat_id: null, error: null, launched_at: now - 60,
@@ -148,12 +153,18 @@ export async function showAgentWorkspace(page: Page, id: number, pane: string) {
         git: null, missing: false,
       };
       const state = useStore.getState();
-      useStore.setState({ workspaces: [...state.workspaces.filter((ws: { id: number }) => ws.id !== id), workspace] });
-      state.navigateFn(`/workspaces/${id}`);
+      const others = <T extends { id: number }>(items: T[]) => items.filter((item) => item.id !== id);
+      useStore.setState({
+        epics: [...others(state.epics), epic],
+        workspaces: [...others(state.workspaces), workspace],
+        epicsLoaded: true,
+        workspacesLoaded: true,
+      });
+      state.navigateFn(`/epics/${id}`);
     },
     { id, pane },
   );
-  await page.waitForURL(new RegExp(`/workspaces/${id}$`));
+  await page.waitForURL(new RegExp(`/epics/${id}$`));
   await page.locator(`[data-task-agent="${pane}"]`).waitFor();
   await settled(page);
 }
@@ -784,7 +795,7 @@ export const settingsSection = (settings: Locator | Page, name: string, current 
 
 /** Shows a section of Settings, from the section list in compact layouts. */
 export async function openSettingsSection(settings: Locator | Page, name: string) {
-  const back = settings.getByRole('button', { name: 'All settings', exact: true });
+  const back = settings.getByRole('button', { name: /^(All settings|Back to Settings)$/ });
   if (await back.isVisible()) await back.click();
   await settingsSection(settings, name).click();
   await settings.getByRole('group', { name, exact: true }).waitFor();
@@ -934,8 +945,10 @@ export const touchMisses = (controls: Locator, { wide = false } = {}) =>
       const area = el.matches('input:not([type="checkbox"]), textarea') ? el.parentElement! : el;
       const center = (left + right) / 2;
       const reach = wide ? Math.max(21, (right - left) / 2 - 2) : (right - left) / 2 - 2;
+      // At a label, it is above the field's own.
+      const height = el.matches('[data-info-tip="field"]') && wide ? [bottom - 43, bottom - 1] : [middle - 21, middle + 21];
       return [center - reach, center, center + reach].flatMap((x) =>
-        [middle - 21, middle + 21].flatMap((y) => {
+        height.flatMap((y) => {
           const hit = document.elementFromPoint(x, y);
           if (hit && (area.contains(hit) || hit.closest('label')?.control === el)) return [];
           return [`${el.ariaLabel ?? el.textContent}: ${hit?.closest('button, a')?.ariaLabel ?? hit?.tagName}`];

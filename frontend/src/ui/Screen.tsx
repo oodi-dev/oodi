@@ -159,6 +159,19 @@ export function BackButton({ to, onClick }: BackButtonProps) {
   );
 }
 
+/** Closes the keyboard, as an iPhone's has no key for it. */
+export function DoneButton({ className }: { className?: string }) {
+  return (
+    <Button
+      variant="ghost"
+      className={cn('min-h-11 min-w-11', className)}
+      onClick={() => (document.activeElement as HTMLElement | null)?.blur()}
+    >
+      Done
+    </Button>
+  );
+}
+
 const ARROWS = [
   ['ArrowLeft', 'Left', ArrowLeft],
   ['ArrowUp', 'Up', ArrowUp],

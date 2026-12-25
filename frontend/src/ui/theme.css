@@ -365,6 +365,13 @@
 /* A phone on its side. Not by `orientation`: beside its keyboard, Android's page in portrait is wide too. */
 @custom-variant sideways (@media (max-height: 500px) and (min-width: 560px));
 
+/* A phone, either way up: `PHONE_QUERY` in `lib/touch.ts`. */
+@custom-variant phone {
+  @media (pointer: coarse) and (max-width: 767px), (pointer: coarse) and (max-height: 500px) and (max-width: 1535px) {
+    @slot;
+  }
+}
+
 /* Around a text field, as the ring of the box it is in. Its other controls have their own. */
 @custom-variant field-focus (&:has(:is(input, textarea):focus-visible));
 @utility focus-ring-field {

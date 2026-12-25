@@ -1,4 +1,4 @@
-/** Usage, the process viewer, and Git mode fit phones: labels keep their size and headers cut nothing. */
+/** Usage, the process viewer, and Git mode fit narrow windows: labels keep their size and headers cut nothing. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,13 +18,13 @@ const post = async (api: string, data: unknown) => {
   return text;
 };
 
-const PHONES = [
+const NARROW = [
   { width: 390, height: 844 },
   { width: 320, height: 568 },
 ];
 const DESKTOP = { width: 1440, height: 900 };
 
-const temp = mkdtempSync(path.join(tmpdir(), 'oodi-phone-views-'));
+const temp = mkdtempSync(path.join(tmpdir(), 'oodi-narrow-views-'));
 const DIRECTORY = 'oodi-task-259';
 const repo = path.join(temp, DIRECTORY);
 mkdirSync(repo);
@@ -39,7 +39,7 @@ git('add', 'README');
 git('commit', '-m', 'Initial');
 writeFileSync(path.join(repo, 'README'), 'two\n');
 
-const pane = JSON.parse(await post('/api/sessions', { name: 'phone-views' })).pane_id as string;
+const pane = JSON.parse(await post('/api/sessions', { name: 'narrow-views' })).pane_id as string;
 const now = Math.floor(Date.now() / 60_000) * 60;
 const attr = (key: string, value: string | number) => ({
   key,
@@ -227,7 +227,7 @@ async function usagePress(page: Page, touch: boolean, reply: () => Promise<void>
 
 const browser = await launchBrowser();
 try {
-  const context = await browser.newContext({ viewport: PHONES[0] });
+  const context = await browser.newContext({ viewport: NARROW[0] });
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -255,7 +255,7 @@ try {
     for (const resolve of waiting.splice(0)) resolve();
   };
 
-  await page.goto(`${url}/s/phone-views`);
+  await page.goto(`${url}/s/narrow-views`);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await waitForAsync(
@@ -280,9 +280,9 @@ try {
     await header.waitFor({ state: 'detached' });
   };
 
-  for (const phone of PHONES) {
-    const at = `at ${phone.width}px`;
-    await page.setViewportSize(phone);
+  for (const size of NARROW) {
+    const at = `at ${size.width}px`;
+    await page.setViewportSize(size);
 
     await step(`the process viewer's header cuts nothing ${at}`, async () => {
       held = true;
@@ -301,7 +301,7 @@ try {
       await uncut('processes');
       const title = (await header.getByText('Processes', { exact: true }).boundingBox())!;
       assert((await summary.boundingBox())!.y >= title.y + title.height, 'the summary has its own line');
-      if (phone.width === 390) assert.deepEqual(await header.boundingBox(), connecting, 'the header keeps its height');
+      if (size.width === 390) assert.deepEqual(await header.boundingBox(), connecting, 'the header keeps its height');
       await page.keyboard.press('/');
       await page.keyboard.type('oodi');
       await header.getByText('Filter: oodi', { exact: true }).waitFor();
@@ -371,11 +371,11 @@ try {
     });
   }
 
-  async function firstVisit(phone: typeof DESKTOP, touch: boolean, populated: boolean) {
-    const at = `on a first visit at ${phone.width}px, ${touch ? 'touch' : 'mouse'}, ${populated ? 'populated' : 'empty'}`;
+  async function firstVisit(size: typeof DESKTOP, touch: boolean, populated: boolean) {
+    const at = `on a first visit at ${size.width}px, ${touch ? 'touch' : 'mouse'}, ${populated ? 'populated' : 'empty'}`;
     await step(`Usage stays usable while plan limits load ${at}`, async () => {
       const fresh = await browser.newPage({
-        viewport: phone,
+        viewport: size,
         storageState: await context.storageState(),
         hasTouch: touch,
         colorScheme: touch ? 'dark' : 'light',
@@ -406,19 +406,19 @@ try {
       await settled(fresh);
       const pending = await usageLayout(fresh);
       assert(pending.limitsLoading, 'plan limits are still loading');
-      if (phone !== DESKTOP) expectUsageLayout(pending, `${at}, limits loading`);
+      if (size !== DESKTOP) expectUsageLayout(pending, `${at}, limits loading`);
       await usagePress(fresh, touch, async () => {
         reply.resolve();
         await loading.waitFor({ state: 'detached' });
         await settled(fresh);
         const loaded = await usageLayout(fresh);
         assert(!loaded.limitsLoading, 'plan limits have loaded');
-        if (phone !== DESKTOP) expectUsageLayout(loaded, `${at}, loaded`);
+        if (size !== DESKTOP) expectUsageLayout(loaded, `${at}, loaded`);
         if (populated) assert.match(await fresh.locator('[data-agent-limit="Weekly"]').innerText(), /20% used/);
         else assert.equal(await fresh.locator('[data-agent-limits]').count(), 0);
       });
 
-      if (!touch && !populated && phone !== DESKTOP) {
+      if (!touch && !populated && size !== DESKTOP) {
         const description = fresh.getByText(/^Running total over/);
         const rejects = async (style: string, message: RegExp) => {
           await description.evaluate((element, style) => element.setAttribute('style', style), style);
@@ -436,8 +436,9 @@ try {
     });
   }
 
-  for (const viewport of [...PHONES, DESKTOP]) {
-    for (const touch of [false, true]) {
+  for (const viewport of [...NARROW, DESKTOP]) {
+    // A phone's Usage is `PhoneUsage`.
+    for (const touch of viewport === DESKTOP ? [false, true] : [false]) {
       await firstVisit(viewport, touch, false);
       await firstVisit(viewport, touch, true);
     }
@@ -490,7 +491,7 @@ try {
       await settled(page);
       await expectChartLabels(`after resizing to ${width}px`);
     }
-    await page.setViewportSize(PHONES[1]);
+    await page.setViewportSize(NARROW[1]);
     const cost = page.locator('[data-agent-chart="Reported cost"]');
     for (const [added, total] of [
       [0.0123, '$0.0123'],
@@ -541,10 +542,10 @@ try {
     const session = JSON.parse(await post('/api/sessions', { name: 'many' }));
     for (let i = 1; i < 7; i++) await command(page, { type: 'create_window', session_id: session.id });
     await post('/api/tasks', {
-      title: 'Phone draft', body: '', repo, implementer: { cli: 'claude', model: null, effort: null }, draft: true,
+      title: 'Narrow draft', body: '', repo, implementer: { cli: 'claude', model: null, effort: null }, draft: true,
     });
     const narrow = await browser.newPage({
-      viewport: PHONES[0], storageState: await context.storageState(), colorScheme: 'dark',
+      viewport: NARROW[0], storageState: await context.storageState(), colorScheme: 'dark',
     });
     await narrow.goto(url + '/usage');
     await narrow.locator('[data-pages-view]').waitFor();
@@ -685,7 +686,7 @@ try {
     await rows.last().focus();
     await settled(narrow);
     assert(await hit(rows.last()), 'focused Recent link');
-    for (const size of [PHONES[0], { width: 700, height: 280 }, { width: 599, height: 390 }, short]) {
+    for (const size of [NARROW[0], { width: 700, height: 280 }, { width: 599, height: 390 }, short]) {
       await narrow.setViewportSize(size);
       await settled(narrow);
       assert(await rows.last().evaluate((el) => el === document.activeElement));
@@ -725,39 +726,6 @@ try {
     await tablet.close();
   });
 
-  await step('lists on a phone create, filter and go back', async () => {
-    const phone = await browser.newPage({
-      hasTouch: true, viewport: PHONES[0], storageState: await context.storageState(), colorScheme: 'dark',
-    });
-    const hit = (target: Locator) => target.evaluate((el) => {
-      const { left, top, width, height } = el.getBoundingClientRect();
-      return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
-    });
-    const create = (kind: string) => phone.getByRole('button', { name: `New ${kind}`, exact: true }).first();
-    await phone.goto(url + '/tasks');
-    const task = phone.locator('[data-task-row]').first();
-    await task.waitFor();
-    await settled(phone);
-    assert(await hit(create('task')));
-    const filter = phone.locator('[data-page-filter] input');
-    const clear = phone.getByRole('button', { name: 'Clear filter', exact: true });
-    await filter.fill('absent');
-    await clear.waitFor();
-    await settled(phone);
-    assert(await hit(clear));
-    await clear.tap();
-    await task.tap();
-    await phone.getByRole('button', { name: 'Back to Tasks', exact: true }).tap();
-    await task.waitFor();
-    for (const kind of ['epic', 'workspace']) {
-      await phone.goto(`${url}/${kind}s`);
-      await phone.getByRole('heading', { name: `No ${kind}s yet` }).waitFor();
-      await settled(phone);
-      assert(await hit(create(kind)));
-    }
-    await phone.close();
-  });
-
   await step('a narrow window names its session and window in the status bar', async () => {
     const { id: session_id } = JSON.parse(await post('/api/sessions', { name: 'acme-api' }));
     await command(page, { type: 'rename_window', session_id, name: 'dev' });
@@ -770,7 +738,7 @@ try {
   });
 
   assert.deepEqual(errors, []);
-  console.log('PASS Usage, the process viewer, and Git mode fit phones');
+  console.log('PASS Usage, the process viewer, and Git mode fit narrow windows');
 } finally {
   await browser.close();
   rmSync(temp, { recursive: true, force: true });

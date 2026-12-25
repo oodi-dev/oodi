@@ -21,10 +21,14 @@ export function useToastLayer(rows: readonly Notification[]) {
 
   useLayoutEffect(() => {
     const area = document.querySelector<HTMLElement>('[data-toast-area]')!;
+    const shown = (selector: string, root: Element | null = host.parentElement) =>
+      [...(root?.querySelectorAll(selector) ?? [])].find((el) => el.checkVisibility());
     const layout = () => {
-      const { top, bottom } = area.getBoundingClientRect();
-      // A phone's Back stays in reach.
-      const bar = [...area.querySelectorAll('[data-screen-bar]')].find((el) => el.checkVisibility());
+      const { top: start, bottom, width } = area.getBoundingClientRect();
+      // Where a phone is and its Back stay in view. On its side, they are beside the content.
+      const at = shown('[data-place]')?.getBoundingClientRect();
+      const top = at && at.width > width / 2 ? at.bottom : start;
+      const bar = shown('[data-screen-bar]') ?? shown('[data-screen-bar]', area);
       const height = (bar?.getBoundingClientRect().top ?? bottom) - top;
       host.style.top = top + 'px';
       // Budget the 16px outside the stack and at least one line of controls.
@@ -38,27 +42,40 @@ export function useToastLayer(rows: readonly Notification[]) {
       const body = Math.max(22, Math.min(180, Math.floor(available / count) - 42));
       host.style.setProperty('--toast-body', body + 'px');
     };
+    let name: Element | undefined;
     const sync = () => {
       const modals = openModals();
       const parent = modals[modals.length - 1] ?? area;
       // Moving a popover closes it. Showing it again puts it above the new modal.
       const moved = host.parentElement !== parent;
       if (moved) parent.appendChild(host);
-      const shown = host.childElementCount > 0;
-      if (host.matches(':popover-open') !== shown) host.togglePopover(shown);
+      const open = host.childElementCount > 0;
+      if (host.matches(':popover-open') !== open) host.togglePopover(open);
+      const next = open ? shown('[data-place]') : undefined;
+      if (next !== name) {
+        placeResize.disconnect();
+        if (next) placeResize.observe(next, { box: 'border-box' });
+        name = next;
+      }
       // A dialog removed with focus in a card sends it no blur, which would hold its timer for good.
       if (moved && !host.contains(document.activeElement)) {
         for (const card of host.querySelectorAll('[data-toast-id]'))
           card.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
       }
     };
+    const resize = new ResizeObserver(layout);
+    let frame = 0;
+    // The stack is no deeper than the place, so resizing it now would come too late for this frame.
+    const placeResize = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(layout);
+    });
     place.current = () => {
       sync();
       layout();
     };
     place.current();
 
-    const resize = new ResizeObserver(layout);
     resize.observe(area);
     resize.observe(host);
     const observer = new MutationObserver(sync);
@@ -66,6 +83,8 @@ export function useToastLayer(rows: readonly Notification[]) {
     return () => {
       place.current = null;
       resize.disconnect();
+      placeResize.disconnect();
+      cancelAnimationFrame(frame);
       observer.disconnect();
       host.remove();
     };

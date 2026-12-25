@@ -253,9 +253,14 @@ On `PHONE_QUERY` (a narrow or short touchscreen, in either orientation) the app
 shows one place at a time, with no nav, status bar or location bar. Desktops and
 tablets, also narrow windows, have none of this.
 
+Each screen has to pass two tests: you can tell at a glance where you are and in what
+state, and every button earns its place. What needs a keyboard, a mouse, or width isn't on
+phones: editors, the browser, files and Git, processes, splits, Live agents, the timeline,
+Recent windows, the palettes, key bindings, and settings about them (`COMPUTER_SETTINGS`).
+
 `Screen` in `src/ui/` is the frame: the place, its content, and a bar. The app
-draws it around a window (`App.tsx`), a page (`PagesView`), and the phone's own
-`/` and `/more` (`components/phone/`). It takes care of these:
+draws it around a window (`App.tsx`) and the phone's own pages
+(`components/phone/`), which `PhonePlace` chooses. It takes care of these:
 
 - **The place** (`Place`) wraps and is never cut off. `lib/phonePlaces.ts` words
   it: a window belongs to its task or its epic's planner, and one of neither is
@@ -310,7 +315,7 @@ saved look, even from a task or chat. A shorter absence keeps the current one.
 See `phone-overview-browser-test.ts`.
 
 **Epics and tasks.** `PhoneEpic` and `PhoneTask` replace the wide pages of one epic
-or task on phones. The lists still come from `PagesView`. What an epic or a task opens
+or task on phones. What an epic or a task opens
 is an address of its own (`subpagePath`): `?docs` and `?doc=<path>`, `?changes`, and
 `?report`, or `?report=<step>` for an earlier one.
 
@@ -339,7 +344,27 @@ is an address of its own (`subpagePath`): `?docs` and `?doc=<path>`, `?changes`,
 - A reply can come after the user left. `useShown` and `useLeave` compare the place, and a
   refusal then shows as a toast.
 
-Tests: `phone-pages.test.ts`, `phone-pages-browser-test.ts` for a round through the pages,
+**Addresses.** `phoneRoute` in `lib/phonePlaces.ts` maps an address of the wide pages to
+the phone's, as links and notifications have those. The lists are gone: `/tasks`, `/epics`,
+`/workspaces`, and `/needs-you` lead to the overview, with a filter to Find or its epic, and
+an item in a list to its page. A workspace that a task owns leads to the task, and another
+has a page of its own (`PhoneWorkspace`). `/live` says that it is on a computer and offers
+the overview. Commands that open files, Git, processes, or an editor show a toast with
+**View pane** (`useControlSocket`).
+
+**Find.** `/find` searches tasks, epics, workspaces, and windows in one list, the best match
+first (`lib/phoneFind.ts`), and shows recent places before typing. Its words are kept with
+the history entry, and a link can bring some (`?words=`). It doesn't open the keyboard by
+itself, as the recent places would go under it.
+
+**More.** `PhoneMore` has what belongs to no task: New task, New chat, Usage and limits,
+Settings, About, and the account, and says what is only on a computer. `PhoneUsage` is a
+short page beside the wide `AgentUsageView`, with the plan limits first. `PhoneNew` holds
+the New dialog's forms, which stay as the phone turns. After **Create task** it leaves More
+for the overview, which lists the task.
+
+Tests: `phone-find-more-browser-test.ts` for Find, More, what they open, and the old addresses,
+`phone-pages.test.ts`, `phone-pages-browser-test.ts` for a round through the pages,
 and `phone-answers-browser-test.ts` for what changes under the finger. Tablets and narrow
 windows keep the wide pages.
 
@@ -375,11 +400,12 @@ address gets the new name first, and the switch follows.
 shows (`placeNow`). After a swipe back the page renders a moment later, and would
 put the window's address over the place below.
 
-What covers a place is a step as well. `useLevel(name, close)` gives Settings, Find,
-dialogs, the file browser and the New dialog a history entry with the place's address,
+What covers a place is a step as well. `useLevel(name, close)` gives Settings,
+dialogs and the New dialog a history entry with the place's address,
 so Back closes them first. `close` may refuse, or go up a level inside, and then the
-entry comes back. Going Back from elsewhere passes these entries, except Find's, which
-opens with its words again (`useLevels`). Use `usePlaceEntry`, not `useLocation().key`,
+entry comes back. Going Back from elsewhere passes these entries. When the place under one
+gets another address, such as a renamed window's, `correctAddress` changes the level's
+entry, and the place's own once it shows again. Use `usePlaceEntry`, not `useLocation().key`,
 for what belongs to a place, as a level has a key of its own. A new full-screen dialog
 on phones needs `useLevel`. Sheets and popovers close with their place instead. With
 two over a place, the entry belongs to the upper one, and Back closes only that.
@@ -389,14 +415,13 @@ place pushed in between would be the one it leaves. So the router's history is
 `lib/steps.ts`: while the browser is going back, whatever the router is asked to do
 waits, however long that takes. Entries that Back passes are passed before that. A `replace` is for the place that asked, so it is dropped if
 the browser left that. Use `steps.after` for code that reads `history` or the address before
-it navigates. A level that Back returns to, as Find, keeps its entry with what `useLevel`
-returns before it closes for a result. Don't call `history.go`, `back`, or `pushState` past
+it navigates. Don't call `history.go`, `back`, or `pushState` past
 the router. Only `Trail.seed` does, before anything is left.
 
 **What Back restores.** `useKept` keeps a value per history entry, such as how far a
-list is expanded, and `useKeptScroll` the scroll position. It reads that on
+list is expanded or Find's words, and `useKeptScroll` the scroll position. It reads that on
 each event that can precede leaving, as a quick tap comes before the last `scroll`
-event. Lists keep their search in `PageReturns`.
+event.
 
 **Terminals.** Windows stay mounted and connected under the pages and the overview.
 A covered terminal isn't `shown`, so it gives up the phone's size
@@ -406,13 +431,13 @@ a field already there, so `TypeButton` blurs and focuses wterm's textarea in its
 click handler. Don't defer it. A widget (`oodi pick`) takes the keyboard over
 if it is open already. A popup has **Type**, **Done** and keys of its own, as the
 ones behind it can't be reached. Its `Dialog` keeps clear of the home indicator, so
-nothing in it adds `--safe-bottom`. A page has **Done** for its agent (`PageDone`).
+nothing in it adds `--safe-bottom`.
 
 `phone-frame-browser-test.ts` runs on touch WebKit and Chromium and emulates both
 kinds of keyboards. It can't show a real one, momentum, or a swipe from the edge:
 check those on a phone.
 
-On touch, Files and Git use 44px rows and a short action bar
+On tablets, Files and Git use 44px rows and a short action bar
 (`TouchActions`). Filter and file search stay in the header. More expands
 vertically. Keep actions synchronized with the focused entry, Git section
 and selection. Use `usePressHint` to run the same keyboard commands during
@@ -420,13 +445,13 @@ the tap so text fields can open the iOS keyboard. Enter and Space activate
 focused buttons. Inline prompts restore focus to the overlay when they close.
 Closing the browser clears queries and selections but retains copied or cut
 paths. On touch the counts sit below the path. Destructive actions name the target
-and require confirmation. A successful removal or discard returns a phone
+and require confirmation. A successful removal or discard returns a narrow
 preview to the list. Browse clears the file filter and enters a directory
 in Files. Enter on a directory changes the shell's working directory.
 See `file-hints-browser-test.ts` for Chromium
-in both orientations and `mobile-browser-test.ts` for WebKit on iPhone.
+in both orientations and `mobile-browser-test.ts` for WebKit.
 
-Headers on narrow screens cut nothing down to 320px (`phone-views-browser-test.ts`
+Headers on narrow screens cut nothing down to 320px (`narrow-views-browser-test.ts`
 measures them). The process viewer's leaves out the sort, which the column
 headers show, wraps, and has a line for the summary or, in its place, the
 connection's state. In Git mode the path scrolls to its end whenever its width
@@ -469,8 +494,9 @@ completed merge.
 
 The stack is an overlay in the top right corner on every page and window,
 8px below the top of the content area (`data-toast-area`). That is under the
-location bar, or below the safe area where there is no bar. It may cover
-anything, including menus, a dialog's Close and the buttons of a failed pane,
+location bar, or below the safe area where there is no bar. On an upright phone it is
+below the place, so where you are stays readable. It may cover
+anything else, including menus, a dialog's Close and the buttons of a failed pane,
 since toasts are dismissed sooner or later. Don't move it out of the way of
 controls, and never reserve space for it. Showing, expiring or dismissing a
 toast must not change the layout, scroll position or terminal grid of what is

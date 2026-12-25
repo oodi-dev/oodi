@@ -17,7 +17,6 @@ import {
   setColorScheme,
   settingsSection,
   settled,
-  showAgentWorkspace,
   signIn,
   step,
   touchMisses,
@@ -89,7 +88,8 @@ async function checkFrame(page: Page, where: string) {
       const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) {
         const node = walker.currentNode;
-        if (!node.textContent?.trim()) continue;
+        // A label for screen readers.
+        if (!node.textContent?.trim() || node.parentElement!.closest('.sr-only')) continue;
         const range = document.createRange();
         range.selectNodeContents(node);
         const text = range.getBoundingClientRect();
@@ -200,7 +200,9 @@ try {
         for (const [route, what] of [
           ['/', 'overview'],
           ['/more', 'more'],
-          ['/tasks', 'tasks'],
+          ['/find', 'find'],
+          ['/usage', 'usage'],
+          ['/live', 'live'],
           [`/epics/${epic}`, 'epic'],
           [`/epics/${epic}?docs`, 'docs'],
           [`/epics/${epic}?doc=index.md`, 'doc'],
@@ -595,9 +597,9 @@ try {
       await settled(page);
       await page.goBack();
       await more();
-      // Closed with its button, it leaves no step behind.
+      // Left with its button, it leaves no step behind.
       await openSettings();
-      await settings.getByRole('button', { name: 'Close', exact: true }).tap();
+      await settings.getByRole('button', { name: 'Back to More' }).tap();
       await more();
 
       // Opened again before the browser has gone back.
@@ -653,7 +655,7 @@ try {
       await page.goBack();
       await more();
 
-      const about = page.getByRole('dialog', { name: 'oodi', exact: true });
+      const about = page.getByRole('dialog', { name: 'About oodi' });
       await page.getByRole('button', { name: /^About oodi/ }).tap();
       await about.waitFor();
       await settled(page);
@@ -666,8 +668,6 @@ try {
       await settled(page);
       await page.goBack();
       await task.waitFor({ state: 'hidden' });
-      await at(page, '/tasks');
-      await back(page).tap();
       await at(page, '/more');
       await back(page).tap();
       await at(page, '/');
@@ -704,14 +704,13 @@ try {
           useStore.setState(state);
         }, state);
       const index = () => page.evaluate(() => history.state.idx as number);
-      const closed = { overlay: null, settingsOpen: false, goToOpen: false };
+      const closed = { overlay: null, settingsOpen: false };
       const aboutOpen = { overlay: { mode: 'info' } };
-      const about = page.getByRole('dialog', { name: 'oodi', exact: true });
+      const about = page.getByRole('dialog', { name: 'About oodi' });
       const settings = page.getByRole('dialog', { name: 'Settings' });
-      const find = page.getByRole('dialog', { name: 'Go to' });
-      const field = find.getByRole('combobox');
-      const tasks = page.locator('[data-phone-page]').getByRole('button', { name: /^Tasks/ });
-      await tasks.waitFor();
+      const creating = page.getByRole('dialog', { name: 'New task' });
+      const usage = page.locator('[data-phone-page]').getByRole('button', { name: 'Usage and limits' });
+      await usage.waitFor();
       await poll(async () => (await index()) === 1);
       /** Closes what shows, and returns while the browser still has to go back. */
       const close = async (what: Locator, how: () => Promise<void> = () => set(closed)) => {
@@ -731,19 +730,19 @@ try {
       /** At More, with nothing left over it. */
       const more = async (why: string) => {
         await at(page, '/more');
-        for (const dialog of [about, settings, find]) assert.equal(await dialog.count(), 0, why);
+        for (const dialog of [about, settings, creating]) assert.equal(await dialog.count(), 0, why);
         assert.equal(await index(), 1, why);
       };
 
       await step(`${name}: another place`, async () => {
         await show(aboutOpen, about);
         await close(about);
-        await tasks.tap();
+        await usage.tap();
         await release();
-        await at(page, '/tasks');
+        await at(page, '/usage');
         assert.equal(await back(page).getAttribute('aria-label'), 'Back to More');
         await back(page).tap();
-        await more('Back from Tasks');
+        await more('Back from Usage');
       });
 
       await step(`${name}: another dialog`, async () => {
@@ -771,32 +770,38 @@ try {
       });
 
       await step(`${name}: two dialogs, closed at once and one by one`, async () => {
-        await show({ goToOpen: true }, find);
+        await show({ newRequested: { kind: 'task' } }, creating);
         await show(aboutOpen, about);
-        await close(about);
-        await tasks.tap();
+        await close(about, () =>
+          page.evaluate(async () => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            useStore.setState({ overlay: null });
+            document.querySelector<HTMLElement>('[data-new-dialog] [aria-label="Back to More"]')!.click();
+          }),
+        );
+        await usage.tap();
         await release();
-        await at(page, '/tasks');
+        await at(page, '/usage');
         await page.goBack();
-        await more('Back from Tasks');
+        await more('Back from Usage');
         // Only the upper one.
-        await show({ goToOpen: true }, find);
+        await show({ newRequested: { kind: 'task' } }, creating);
         await show(aboutOpen, about);
         await settled(page);
         await page.goBack();
         await about.waitFor({ state: 'hidden' });
         await settled(page);
-        assert(await find.isVisible());
+        assert(await creating.isVisible());
         await show(aboutOpen, about);
         await settled(page);
         await set({ overlay: null });
         await about.waitFor({ state: 'hidden' });
         await settled(page);
-        assert(await find.isVisible());
+        assert(await creating.isVisible());
         assert.equal(await index(), 2);
         await page.goBack();
-        await find.waitFor({ state: 'hidden' });
-        await more('Back from Find');
+        await creating.waitFor({ state: 'hidden' });
+        await more('Back from New task');
       });
 
       await step(`${name}: View task in a notification`, async () => {
@@ -817,18 +822,18 @@ try {
       });
 
       await step(`${name}: Back`, async () => {
-        await tasks.tap();
-        await at(page, '/tasks');
+        await usage.tap();
+        await at(page, '/usage');
         await show(aboutOpen, about);
         await close(about);
         await back(page).tap();
         await release();
-        await more('Back from Tasks');
+        await more('Back from Usage');
       });
 
       await step(`${name}: Back at once`, async () => {
-        await tasks.tap();
-        await at(page, '/tasks');
+        await usage.tap();
+        await at(page, '/usage');
         await show(aboutOpen, about);
         await settled(page);
         await page.evaluate(async () => {
@@ -837,34 +842,34 @@ try {
           const buttons = [...document.querySelectorAll<HTMLElement>('[data-screen-bar] [aria-label^="Back to "]')];
           buttons.find((button) => button.checkVisibility())!.click();
         });
-        await more('Back from Tasks');
+        await more('Back from Usage');
       });
 
       await step(`${name}: Back twice, past a dialog that closed for another place`, async () => {
-        await tasks.tap();
-        await at(page, '/tasks');
+        await usage.tap();
+        await at(page, '/usage');
         await show(aboutOpen, about);
         await settled(page);
         await page.evaluate(async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);
           useStore.setState({ overlay: null });
-          useStore.getState().navigateFn('/usage');
+          useStore.getState().navigateFn('/find');
         });
-        await at(page, '/usage');
+        await at(page, '/find');
         assert.equal(await index(), 4);
         await leave(() => back(page).tap());
         await back(page).tap();
         await release();
-        await more('Back from Usage and Tasks');
+        await more('Back from Find and Usage');
       });
 
       await step(`${name}: a dialog opened after other steps`, async () => {
-        await tasks.tap();
-        await at(page, '/tasks');
+        await usage.tap();
+        await at(page, '/usage');
         await leave(() => back(page).tap());
         await page.evaluate(async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);
-          useStore.getState().navigateFn('/usage');
+          useStore.getState().navigateFn('/find');
         });
         await back(page).tap();
         await show(aboutOpen, about);
@@ -915,56 +920,22 @@ try {
         await more('Back from the changed window');
       });
 
-      await step(`${name}: a result in Find opened again`, async () => {
-        // After another dialog, as its entry has no words.
+      await step(`${name}: a window's new address under a dialog is no step of its own`, async () => {
+        await goToPane(page, homelab.pane_id);
+        await at(page, plainWindow);
         await show(aboutOpen, about);
-        await close(about);
-        await show({ goToOpen: true }, find);
-        await field.fill('Draft 12');
-        await find.getByRole('option', { name: /Draft 12/ }).tap();
-        await find.waitFor({ state: 'hidden' });
-        await release();
-        await poll(() => /\/tasks\/\d+$/.test(page.url()));
         await settled(page);
-        assert.equal(await index(), 3);
-        assert.equal(await back(page).getAttribute('aria-label'), 'Back to Find');
+        await post(`/sessions/${homelab.id}/rename`, { name: 'moved' });
+        await poll(() => new URL(page.url()).pathname.startsWith('/s/moved/'));
+        await settled(page);
+        assert(await about.isVisible());
+        await page.goBack();
+        await about.waitFor({ state: 'hidden' });
+        await at(page, plainWindow.replace('/s/homelab', '/s/moved'));
+        await post(`/sessions/${homelab.id}/rename`, { name: 'homelab' });
+        await at(page, plainWindow);
         await back(page).tap();
-        await find.getByRole('option', { name: /Draft 12/ }).waitFor();
-        assert.equal(await field.inputValue(), 'Draft 12');
-        await settled(page);
-        await page.goBack();
-        await find.waitFor({ state: 'hidden' });
-        await more('Back from Find');
-      });
-
-      await step(`${name}: Find opened again starts anew`, async () => {
-        await show({ goToOpen: true }, find);
-        await field.fill('Draft 3');
-        await find.getByRole('option', { name: /Draft 3/ }).waitFor();
-        await close(find, () => page.keyboard.press('Escape'));
-        await show({ goToOpen: true }, find);
-        assert.equal(await field.inputValue(), '');
-        await field.fill('Draft 12');
-        await release();
-        await poll(async () => (await index()) === 2);
-        await settled(page);
-        assert.equal(await field.inputValue(), 'Draft 12');
-        // They belong to the step it has now.
-        await find.getByRole('option', { name: /Draft 12/ }).tap();
-        await poll(() => /\/tasks\/\d+$/.test(page.url()));
-        await find.waitFor({ state: 'hidden' });
-        await back(page).tap();
-        await find.waitFor();
-        assert.equal(await field.inputValue(), 'Draft 12');
-        await settled(page);
-        await page.goBack();
-        await find.waitFor({ state: 'hidden' });
-        await more('Back from Find');
-        await show({ goToOpen: true }, find);
-        assert.equal(await field.inputValue(), '');
-        await settled(page);
-        await page.goBack();
-        await find.waitFor({ state: 'hidden' });
+        await more('Back from the renamed window');
       });
       await page.close();
     });
@@ -1042,65 +1013,6 @@ try {
       await page.close();
     });
 
-    await step(`${name}: Back returns to Find with its words`, async () => {
-      const page = await open(context, '/');
-      const find = page.getByRole('dialog', { name: 'Go to' });
-      const field = find.getByRole('combobox');
-      await bar(page).getByRole('button', { name: 'Find' }).tap();
-      await field.fill('Draft 12');
-      const result = find.getByRole('option', { name: /Draft 12/ });
-      for (const go of [() => back(page).tap(), () => page.goBack()]) {
-        await result.tap();
-        await poll(() => /\/tasks\/\d+$/.test(page.url()));
-        await find.waitFor({ state: 'hidden' });
-        assert.equal(await back(page).getAttribute('aria-label'), 'Back to Find');
-        await go();
-        await result.waitFor();
-        assert.equal(await field.inputValue(), 'Draft 12');
-        await at(page, '/');
-      }
-      await page.goBack();
-      await find.waitFor({ state: 'hidden' });
-      await at(page, '/');
-      await bar(page).getByRole('button', { name: 'Find' }).tap();
-      assert.equal(await field.inputValue(), '', 'opened anew');
-      await page.close();
-    });
-
-    await step(`${name}: Back returns to Find before what closed it is done`, async () => {
-      const page = await context.newPage();
-      // As where the result's page takes long to render.
-      await page.addInitScript(() => {
-        const later = window.setTimeout;
-        window.setTimeout = ((run: TimerHandler, delay?: number, ...args: unknown[]) =>
-          later(run, delay || 100, ...args)) as typeof window.setTimeout;
-      });
-      page.setDefaultTimeout(10_000);
-      page.on('pageerror', (error) => errors.push(error.message));
-      await page.goto(url);
-      const find = page.getByRole('dialog', { name: 'Go to' });
-      await bar(page).getByRole('button', { name: 'Find' }).tap();
-      await find.getByRole('combobox').fill('Draft 12');
-      await poll(() => page.evaluate(() => history.state.usr?.level?.name === 'find'));
-      await page.evaluate(() => {
-        const push = history.pushState;
-        history.pushState = function (...args) {
-          push.apply(this, args);
-          history.pushState = push;
-          setTimeout(() => history.back(), 20);
-        };
-      });
-      const index = await page.evaluate(() => history.state.idx as number);
-      await find.getByRole('option', { name: /Draft 12/ }).tap();
-      await poll(() => page.evaluate(() => history.pushState === History.prototype.pushState));
-      // Past the late timers.
-      await page.waitForTimeout(400);
-      await find.waitFor();
-      assert.equal(await find.getByRole('combobox').inputValue(), 'Draft 12');
-      assert.equal(await page.evaluate(() => history.state.idx), index);
-      await page.close();
-    });
-
     await step(`${name}: the content stays clear of the home indicator`, async () => {
       const page = await open(context, plainWindow);
       await page.addStyleTag({
@@ -1147,7 +1059,7 @@ try {
       await page.close();
     });
 
-    await step(`${name}: More has what the old buttons opened`, async () => {
+    await step(`${name}: More starts a chat, and has nothing for a computer`, async () => {
       const page = await open(context, '/more');
       const set = (change: object) =>
         page.evaluate(async (change) => {
@@ -1155,10 +1067,6 @@ try {
           const { config } = useStore.getState();
           useStore.setState({ ...change, config: { ...config, multipass: true, chat_agents: ['claude'] } });
         }, change);
-      await page.route('**/api/multipass', (route) =>
-        route.fulfill({ json: { instance: 'oodi-sandbox', state: 'Running', panes: 0 } }),
-      );
-      await page.route('**/api/pair', (route) => route.fulfill({ json: { code: 'c0de', expires_in: 600 } }));
       let chat: object | null = null;
       let late = false;
       const missing = (missing: boolean) =>
@@ -1182,23 +1090,9 @@ try {
         sandboxHealth: { instance: 'oodi-sandbox', level: 'ok', summary: 'running', chat_agents: {} },
         tailscale: { state: 'serving', url: 'https://engine.example.ts.net' },
       });
-      const rows = page.locator('[data-phone-page]').getByRole('button', { name: /^(New chat|Multipass|Tailnet)/ });
-      await poll(async () => (await rows.count()) === 3);
-      assert.deepEqual(await touchMisses(rows, { wide: true }), []);
-      if (shots) await page.screenshot({ path: `${shots}more-all-${name}-390.png` });
-      for (const [button, dialog] of [
-        ['Multipass sandbox: running', 'Multipass sandbox'],
-        ['Tailnet', 'Tailnet'],
-      ]) {
-        await page.getByRole('button', { name: button, exact: true }).tap();
-        const sheet = page.getByRole('dialog', { name: dialog });
-        await sheet.waitFor();
-        await settled(page);
-        if (shots) await page.screenshot({ path: `${shots}more-${dialog.split(' ')[0]}-${name}-390.png` });
-        // A press beside it closes it.
-        await page.touchscreen.tap(20, 20);
-        await sheet.waitFor({ state: 'hidden' });
-      }
+      const rows = page.locator('[data-phone-page]').getByRole('button');
+      await rows.filter({ hasText: 'New chat' }).waitFor();
+      assert.equal(await rows.filter({ hasText: /Multipass|Tailnet/ }).count(), 0);
       const newChat = async () => {
         await page.getByRole('button', { name: 'New chat' }).tap();
         const answered = page.waitForResponse('**/api/chats');
@@ -1220,8 +1114,8 @@ try {
       await back(page).tap();
       await at(page, '/more');
       await newChat();
-      await page.getByRole('button', { name: /^Tasks/ }).tap();
-      await at(page, '/tasks');
+      await page.getByRole('button', { name: 'Usage and limits' }).tap();
+      await at(page, '/usage');
       await back(page).tap();
       await at(page, '/more');
       await missing(false);
@@ -1272,39 +1166,19 @@ try {
       await page.close();
     });
 
-    await step(`${name}: Back restores a list's search and scroll`, async () => {
-      const page = await open(context, '/more');
-      await page.getByRole('button', { name: /^Tasks/ }).tap();
-      await at(page, '/tasks');
-      const filter = page.locator('[data-page-filter] input');
-      await filter.fill('Draft 1');
-      await page.locator('[data-task-row]', { hasText: 'Draft 12' }).tap();
-      await poll(() => /\/tasks\/\d+$/.test(page.url()));
-      await settled(page);
-      await back(page).tap();
-      await at(page, '/tasks');
-      assert.equal(await filter.inputValue(), 'Draft 1');
-      // Also from another kind of place, and other lists.
-      const go = (route: string) =>
-        page.evaluate(async (route) => {
+    await step(`${name}: Back restores Find's words from any kind of place`, async () => {
+      const page = await open(context, '/find');
+      const field = bar(page).getByRole('textbox');
+      await field.fill('Draft 1');
+      for (const place of [plainWindow, '/usage', '/', `/epics/${epic}`]) {
+        await page.evaluate(async (route) => {
           const { useStore } = await import('/src/state/store.tsx' as string);
           useStore.getState().navigateFn(route);
-        }, route);
-      for (const [list, text] of [
-        ['/tasks', 'Draft 1'],
-        ['/epics', 'settings'],
-        ['/workspaces', 'move'],
-      ] as const) {
-        await go(list);
-        await at(page, list);
-        await filter.fill(text);
-        for (const place of [plainWindow, '/usage', '/']) {
-          await go(place);
-          await at(page, place);
-          await page.goBack();
-          await at(page, list);
-          assert.equal(await filter.inputValue(), text, `${list} after ${place}`);
-        }
+        }, place);
+        await at(page, place);
+        await page.goBack();
+        await at(page, '/find');
+        assert.equal(await field.inputValue(), 'Draft 1', place);
       }
       await page.close();
     });
@@ -1439,47 +1313,18 @@ try {
       await keyboard(page, 'ios', PORTRAIT, 0);
       await type(page).waitFor();
       assert(!(await typing(page)));
-      // A search needs the room: neither Back nor keys.
+      // Find's field is just above it, without keys.
       await page.evaluate(async () => {
         const { useStore } = await import('/src/state/store.tsx' as string);
-        useStore.getState().navigateFn('/tasks');
+        useStore.getState().navigateFn('/find');
       });
-      await page.locator('[data-page-filter] input').tap();
-      await keyboard(page, 'ios', PORTRAIT, 280);
-      await bar(page).waitFor({ state: 'hidden' });
-      assert.equal(await title(page).innerText(), 'Tasks');
-      await page.close();
-    });
-
-    await step(`${name}: Done closes the keyboard of an agent on a page`, async () => {
-      const page = await open(context, '/workspaces');
-      await showAgentWorkspace(page, 1, pane);
-      const agent = page.locator('[data-task-agent]');
-      const done = place(page).getByRole('button', { name: 'Done', exact: true });
-      const typesIn = () => page.evaluate(() => !!document.activeElement?.closest('[data-task-agent]'));
-      for (const what of ['chat', 'terminal']) {
-        await page.evaluate(
-          async ([pane, chat]) => {
-            const { useStore } = await import('/src/state/store.tsx' as string);
-            useStore.getState().toggleChat(pane, chat);
-          },
-          [pane, what === 'chat'] as const,
-        );
-        const target = agent.locator(what === 'chat' ? '[data-chat-composer-row] textarea' : '[data-pane-terminal]');
-        await target.scrollIntoViewIfNeeded();
-        await settled(page);
-        await target.tap();
-        assert(await typesIn(), what);
-        assert.equal(await done.count(), 0);
-        await keyboard(page, 'android', PORTRAIT, 280);
-        assert.deepEqual(await touchMisses(done, { wide: true }), []);
-        await done.tap();
-        assert(!(await typesIn()), what);
-        await keyboard(page, 'android', PORTRAIT, 0);
-        await bar(page)
-          .getByRole('button', { name: /^Open / })
-          .waitFor();
-      }
+      const field = bar(page).getByRole('textbox');
+      await field.tap();
+      const visible = await keyboard(page, 'ios', PORTRAIT, 280);
+      const box = (await field.boundingBox())!;
+      assert(box.y + box.height <= visible, 'the keyboard covers the field');
+      assert.equal(await keys(page).count(), 0);
+      assert.equal(await title(page).innerText(), 'Find');
       await page.close();
     });
 
@@ -1548,15 +1393,15 @@ try {
         useStore.getState().terminals.get(pane).element.dataset.kept = 'yes';
       }, window.pane_id);
       const own = () => sockets.filter((socket) => socket.includes(window.pane_id)).length;
-      assert.equal(own(), 1);
+      await poll(() => own() === 1);
       for (const [place, leave] of [
         ['/', () => back(page).tap()],
         [
-          '/tasks',
+          '/usage',
           () =>
             page.evaluate(async () => {
               const { useStore } = await import('/src/state/store.tsx' as string);
-              useStore.getState().navigateFn('/tasks');
+              useStore.getState().navigateFn('/usage');
             }),
         ],
       ] as const) {

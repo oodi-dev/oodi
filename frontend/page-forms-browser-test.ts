@@ -467,10 +467,12 @@ try {
     await small.goto(`${url}/tasks`);
     await small.getByLabel('Access token').fill(token);
     await small.getByRole('button', { name: 'Connect', exact: true }).click();
-    await small.locator('[data-pages-view]').waitFor();
+    await small.locator('[data-phone-page]').waitFor();
     await settled(small);
-    await pressKey(small, 'Control+a');
-    await pressKey(small, 'T');
+    await small.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().setNewRequested({ kind: 'task' });
+    });
     const form = small.locator('[data-new-form="task"]');
     await form.waitFor();
     const review = form.locator('[data-task-form-stage="review"]');

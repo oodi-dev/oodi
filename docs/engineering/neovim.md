@@ -110,8 +110,8 @@ requests from iframes still open get 503 rather than restarting it.
 every toggle, the key bar and the prefix key read it. Toggles say **Hide …**
 with `aria-pressed`. A built-in editor's menu button keeps the editor's name,
 since it opens a menu. `hideSurface` hides without shutting anything down.
-Phones have one button for whichever editor or browser covers the pane, so
-showing one never changes the dock's height. Use `getShownPaneId`, not
+Phones have no editors or browser. A tablet folded to a phone keeps the one it shows
+until **Show terminal** in the bar (`usePhoneWindowBar`) hides it. Use `getShownPaneId`, not
 `getActivePaneId`, for the pane that has the keyboard: the zoomed pane needn't
 be the active one.
 

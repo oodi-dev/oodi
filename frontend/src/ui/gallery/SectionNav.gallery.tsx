@@ -32,6 +32,7 @@ export default function SectionNavs() {
         ]}
       />
       <SectionNav {...props} label="Standalone" standalone />
+      <SectionNav {...props} label="A phone’s list" standalone value={null} />
     </>
   );
 }

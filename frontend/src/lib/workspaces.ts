@@ -97,6 +97,36 @@ export function workspaceStatus(ws: Workspace): string {
   return parts.length ? parts.join(' · ') : 'No changes';
 }
 
+/** What the selected workspace allows, as its buttons show it. */
+export interface WorkspaceAbilities {
+  open: boolean;
+  promote: boolean;
+  retry: boolean;
+  cleanUp: boolean;
+  keepBranch: boolean;
+  delete: boolean;
+}
+
+export function workspaceAbilities(ws: Workspace | undefined, epicState: string | undefined): WorkspaceAbilities {
+  if (!ws) return { open: false, promote: false, retry: false, cleanUp: false, keepBranch: false, delete: false };
+  const cleanedUp = ws.phase === 'cleaned_up';
+  const standalone = ws.owner == null;
+  // A planner's goes with its epic: retried while it's open, cleaned up once it closed.
+  const planner = ownerEpic(ws) != null;
+  const released = planner && epicState !== 'open';
+  const usable = ws.phase === 'active' && !ws.missing;
+  const cleanUp = (standalone || released) && !cleanedUp && ws.phase !== 'setup';
+  return {
+    open: usable,
+    promote: standalone && usable,
+    retry:
+      (standalone || (planner && !released)) && (ws.phase === 'error' || (ws.phase === 'active' && !!ws.agent?.error)),
+    cleanUp,
+    keepBranch: cleanUp && ws.own_branch && !!ws.branch && !ws.missing,
+    delete: (standalone || planner) && cleanedUp,
+  };
+}
+
 export function matchesWorkspaceFilter(ws: Workspace, filter: string): boolean {
   const query = filter.trim().toLowerCase();
   if (!query) return true;

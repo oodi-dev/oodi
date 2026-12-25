@@ -4,7 +4,7 @@ import { cn } from './cn';
 import { HueIcon, type Hue } from './HueIcon';
 import { InfoTip } from './InfoTip';
 
-const rail = cva('flex flex-col gap-3 border-l-2 pl-4 pointer-coarse:pl-3', {
+const rail = cva('flex flex-col gap-3 phone:gap-6 border-l-2 pl-4 pointer-coarse:pl-3', {
   variants: {
     hue: {
       blue: 'border-blue-ring',
@@ -29,7 +29,12 @@ export interface FormSectionProps extends Omit<ComponentProps<'div'>, 'title'>, 
 /** One part of a longer form, its fields along a rail in its color. */
 export function FormSection({ hue, icon, title, tip, actions, className, children, ...props }: FormSectionProps) {
   return (
-    <div role="group" aria-label={title} className={cn('flex min-w-0 flex-col gap-2', className)} {...props}>
+    <div
+      role="group"
+      aria-label={title}
+      className={cn('flex min-w-0 flex-col gap-2 phone:gap-6', className)}
+      {...props}
+    >
       <div className="flex min-h-control-sm items-center gap-2 pointer-coarse:min-h-11">
         <HueIcon hue={hue}>{icon}</HueIcon>
         <span className="flex min-w-0 flex-1 items-center gap-1">

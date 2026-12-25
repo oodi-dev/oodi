@@ -459,7 +459,6 @@ try {
     await phone.getByRole('dialog', { name: 'Settings', exact: true }).waitFor();
     await phone.setViewportSize({ width: 390, height: 664 });
     const form = phone.getByRole('dialog', { name: 'Settings', exact: true });
-    // It covers the form's title and Close until dismissed.
     const unavailable = form.locator('[data-toast-id]').filter({ hasText: 'Browser storage unavailable' });
     await unavailable.first().waitFor();
     await dismissNotifications(phone);
@@ -477,11 +476,12 @@ try {
     await unavailable.first().waitFor();
     await dismissNotifications(phone);
     await form.getByRole('switch', { name: 'Animations' }).tap();
-    await form.getByRole('switch', { name: 'VS Code keys' }).tap();
+    await form.getByRole('switch', { name: 'Chat prompt suggestions' }).tap();
     await form.getByText('2 pending changes').waitFor();
     await settled(phone);
-    for (const name of ['Apply to browser and team', 'Save to browser and config.toml']) {
+    for (const name of ['Apply to browser and team', 'Save']) {
       const action = form.getByRole('button', { name, exact: true });
+      await action.scrollIntoViewIfNeeded();
       const bounds = await action.boundingBox();
       assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.y + bounds.height <= 664);
       assert(await action.evaluate((button) => {
@@ -502,11 +502,8 @@ try {
       return Array.from(range.getClientRects(), r => r.y);
     });
     assert.equal(new Set(lines).size, 1);
-    const close = form.getByRole('button', { name: 'Close', exact: true });
-    const bounds = (await close.boundingBox())!;
-    assert(bounds.x >= 0 && bounds.x + bounds.width <= 320);
-    console.log('320px Account title and Close', await title.boundingBox(), bounds);
-    await close.tap();
+    await form.getByRole('button', { name: 'Back to Settings', exact: true }).tap();
+    await form.getByRole('button', { name: /^Back to (?!Settings)/ }).tap();
     await phone.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).tap();
     await form.waitFor({ state: 'hidden' });
     assert.equal((await state(phone)).configPreview, null);

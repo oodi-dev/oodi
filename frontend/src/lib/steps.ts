@@ -3,11 +3,10 @@
  * pushed in between would be the one it leaves, so whatever comes in that time waits for it, however long.
  */
 import { UNSAFE_createBrowserHistory as createBrowserHistory, type NavigateFunction } from 'react-router-dom';
-import { FIND } from './phonePlaces';
 import { tabTrail } from './trail';
 
 /**
- * What a phone shows over a place, such as Settings or Find, is an entry of its own in the browser's
+ * What a phone shows over a place, such as Settings or a dialog, is an entry of its own in the browser's
  * history, with the place's address. So Back, a swipe, and Android's Back close it first.
  */
 export interface Level {
@@ -108,10 +107,34 @@ export class Steps {
 }
 
 /** Notes the entry shown. */
-export const noteStep = (path: string, pushed: boolean) =>
-  tabTrail().record(levelNow()?.name === 'find' ? path + FIND : path, pushed);
+export const noteStep = (path: string, pushed: boolean) => tabTrail().record(path, pushed);
 
 export const steps = new Steps();
+
+/** New addresses of places that a level was over, by router key. */
+const corrections = new Map<string, string>();
+
+/**
+ * Gives the place `key` another address, such as a renamed window's, unless the browser has left it. A
+ * level over it keeps its entry, and `correctPlace` corrects the place's own once it shows again.
+ */
+export function correctAddress(navigate: NavigateFunction, key: string, to: string) {
+  if (placeNow() !== key) return;
+  if (!levelNow()) return void navigate(to, { replace: true });
+  corrections.set(key, to);
+  steps.after(() => {
+    if (levelNow()?.place === key) navigate(to, { replace: true, state: entryNow()!.usr });
+  });
+}
+
+/** Call it as an entry shows. */
+export function correctPlace(navigate: NavigateFunction) {
+  const key = placeNow();
+  const to = corrections.get(key);
+  if (to === undefined || levelNow()) return;
+  corrections.delete(key);
+  if (to !== window.location.pathname + window.location.search) navigate(to, { replace: true });
+}
 
 /** Goes back from the place, or up to `up` where this tab knows of none before it. */
 export function leavePlace(navigate: NavigateFunction, up: string) {

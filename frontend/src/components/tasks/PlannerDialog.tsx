@@ -3,7 +3,7 @@ import type { EpicView } from '../../generated/protocol';
 import { Banner } from '../../ui/Banner';
 import { Button } from '../../ui/Button';
 import { Checkbox } from '../../ui/Checkbox';
-import { Dialog, DialogBody, DialogFooter } from '../../ui/Dialog';
+import { Dialog, DialogBody, DialogFooter, useFramed } from '../../ui/Dialog';
 import { InfoTip } from '../../ui/InfoTip';
 import { Text } from '../../ui/Text';
 import { useDefaultPlannerAgent, type EpicActions } from './epicActions';
@@ -74,7 +74,7 @@ export function PlannerDialog({ epic, actions }: { epic: EpicView; actions: Epic
       onClose={close}
       onKeyDownCapture={submitKey(submit)}
     >
-      <DialogBody ref={fields} className="grid grid-cols-1 content-start gap-3 pt-2.5">
+      <DialogBody ref={fields} className="grid grid-cols-1 content-start gap-3 pt-2.5 phone:gap-6">
         {tip && (
           <div className="flex items-center gap-1 pointer-coarse:min-h-11">
             <Text variant="label">Workspace W{actions.planner.ws?.id}</Text>
@@ -105,10 +105,7 @@ export function PlannerDialog({ epic, actions }: { epic: EpicView; actions: Epic
         )}
       </DialogBody>
       <DialogFooter data-form-footer>
-        <SubmitHint label={label.toLowerCase()} />
-        <Button className="ml-auto" onClick={close}>
-          Cancel
-        </Button>
+        <PlannerCancel label={label} onClick={close} />
         <Button
           variant="primary"
           disabled={missing || actions.isBusy('close')}
@@ -119,5 +116,18 @@ export function PlannerDialog({ epic, actions }: { epic: EpicView; actions: Epic
         </Button>
       </DialogFooter>
     </Dialog>
+  );
+}
+
+/** A phone's bar has Back. */
+function PlannerCancel({ label, onClick }: { label: string; onClick: () => void }) {
+  if (useFramed()) return null;
+  return (
+    <>
+      <SubmitHint label={label.toLowerCase()} />
+      <Button className="ml-auto" onClick={onClick}>
+        Cancel
+      </Button>
+    </>
   );
 }

@@ -50,7 +50,7 @@ import { resizeRatio, type ResizeDirection } from '../lib/resizePane';
 import { openFileBrowserFiles } from '../lib/openFileBrowserFiles';
 import { pasteImage } from '../lib/pasteImage';
 import { inPaneTerminal, macEditKey } from '../lib/macEditKeys';
-import { isTouchPrimary } from '../lib/touch';
+import { isPhone, isTouchPrimary } from '../lib/touch';
 import { IS_MAC } from '../lib/nvimKeys';
 import { sendToNvim } from '../components/NvimSurface';
 import { sendPrefixToBrowser } from '../components/BrowserSurface';
@@ -375,6 +375,8 @@ export function useKeybindings(
       if (forwarding) return;
       // A menu, selector, or popover takes every key, also over a window.
       const inPopup = popupHasFocus(e.target);
+      // Phones have no prefix or bindings.
+      const phone = isPhone();
       const isFKey = e.key.startsWith('F') && e.key.length >= 2 && e.key.length <= 3 && !isNaN(Number(e.key.slice(1)));
       // The built-in Neovim and the browser decide themselves which of these to keep.
       const dataset = (e.target as HTMLElement | null)?.dataset;
@@ -383,13 +385,14 @@ export function useKeybindings(
       // The prefix, and a binding after it, outrank these keys; prefixes never take Cmd.
       // On pages, an armed prefix takes any key: a miss must not run a chord that leaves for a window.
       const prefixKey =
-        matchesPrefix(e, prefixRef.current) ||
-        (prefixActiveRef.current &&
-          !e.metaKey &&
-          (isPagePath(window.location.pathname) || bindFor(e, viewBinds(e.target)) !== undefined));
+        !phone &&
+        (matchesPrefix(e, prefixRef.current) ||
+          (prefixActiveRef.current &&
+            !e.metaKey &&
+            (isPagePath(window.location.pathname) || bindFor(e, viewBinds(e.target)) !== undefined)));
       // Like VS Code's keys, but they yield while a modal or overlay owns input,
       // and an armed prefix takes the next key, as in tmux.
-      const root = prefixKey || prefixActiveRef.current ? undefined : rootBindFor(e, rootBindsRef.current);
+      const root = phone || prefixKey || prefixActiveRef.current ? undefined : rootBindFor(e, rootBindsRef.current);
       if (
         root &&
         !(
@@ -417,7 +420,7 @@ export function useKeybindings(
         );
         return;
       }
-      const chord = prefixKey ? undefined : workbenchChord(e);
+      const chord = phone || prefixKey ? undefined : workbenchChord(e);
       if (chord) {
         e.preventDefault();
         e.stopPropagation();
@@ -472,7 +475,7 @@ export function useKeybindings(
         return;
       }
 
-      if (overlayRef.current) return;
+      if (phone || overlayRef.current) return;
       if (settingsOpenRef.current) return;
       if (inPageDialog(e)) return;
       // The search bar owns the keyboard while open.

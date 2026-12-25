@@ -1,8 +1,12 @@
 import { X } from 'lucide-react';
 import {
+  createContext,
+  useContext,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
+  useState,
   type ComponentProps,
   type CSSProperties,
   type KeyboardEvent,
@@ -14,9 +18,25 @@ import { DIALOG_HEIGHTS, DIALOG_MAX_HEIGHT, DIALOG_WIDTHS, type DialogSize } fro
 import { PHONE_QUERY } from '../lib/touch';
 import { Button, IconButton } from './Button';
 import { cn } from './cn';
+import { useKeyboardOpen } from './keyboard';
+import { BackButton, DoneButton } from './Screen';
 import { addLayer, hasEscape, hasForeignPopup, isForeignEscape, rememberFocus, takeEscape } from './layers';
 import { Text } from './Text';
 import { useMediaQuery } from './useMediaQuery';
+
+/** On phones, what the place under a dialog is called, which its Back goes to. */
+export const DialogOver = createContext('oodi');
+
+interface Frame {
+  back: string;
+  onBack: (() => void) | null;
+  /** A footer of the dialog's content, which then has its Back. */
+  addFooter: () => () => void;
+}
+const FrameContext = createContext<Frame | null>(null);
+
+/** Whether the dialog around is a phone's place, whose bar has room for Back and one action. */
+export const useFramed = () => useContext(FrameContext) !== null;
 
 export interface DialogProps extends Omit<ComponentProps<'dialog'>, 'title' | 'open' | 'onClose' | 'ref' | 'style'> {
   open: boolean;
@@ -31,12 +51,14 @@ export interface DialogProps extends Omit<ComponentProps<'dialog'>, 'title' | 'o
   size?: DialogSize;
   /** One height, however much it shows, for tabs and lists that change. XL always has one. */
   fixed?: boolean;
-  /** Fills the screen below 768px. By default L and XL do. */
+  /** Fills the screen below 768px. By default L and XL do. With a title, it is a place of its own on phones. */
   fullscreen?: boolean | 'always';
   /** Keep a live preview visible behind the dialog. */
   clearBackdrop?: boolean;
   /** Close directly when Escape and Back go up a level. */
   onCloseButton?: () => void;
+  /** On phones, what Back goes up to in the dialog. */
+  backTo?: string;
   /** Names it, in a header with a Close button. Without one, pass `aria-label`. */
   title?: ReactNode;
   subtitle?: ReactNode;
@@ -66,6 +88,7 @@ export function Dialog({
   fixed = false,
   clearBackdrop,
   onCloseButton,
+  backTo,
   fullscreen = size === 'L' || size === 'XL',
   title,
   subtitle,
@@ -84,6 +107,12 @@ export function Dialog({
   ...props
 }: DialogProps) {
   const phone = useMediaQuery(PHONE_QUERY);
+  const framed = phone && !!fullscreen && title != null;
+  const keyboard = useKeyboardOpen() && framed;
+  const under = useContext(DialogOver);
+  const back = backTo ?? under;
+  const closes = closedBy === 'any' || (closedBy === 'closerequest' && props.role !== 'alertdialog');
+  const [footers, setFooters] = useState(0);
   const own = useRef<HTMLDialogElement>(null);
   const dialog = ref ?? own;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -140,6 +169,21 @@ export function Dialog({
     return clientX < left || clientX > right || clientY < top || clientY > bottom;
   };
 
+  const frame = useMemo<Frame | null>(
+    () =>
+      framed
+        ? {
+            back,
+            onBack: closes ? () => latest.current.onClose() : null,
+            addFooter: () => {
+              setFooters((count) => count + 1);
+              return () => setFooters((count) => count - 1);
+            },
+          }
+        : null,
+    [framed, back, closes],
+  );
+
   if (!open && !keepMounted) return null;
   const isFixed = fixed || size === 'XL';
   return (
@@ -175,19 +219,34 @@ export function Dialog({
         'flex-col overflow-hidden rounded-lg bg-surface font-sans type-body text-start text-primary shadow-lg open:flex',
         'outline-none backdrop:bg-overlay forced-colors:border transition-opacity duration-medium ease-standard starting:open:opacity-0',
         clearBackdrop && 'btm-clear-backdrop',
-        fullscreen === 'always'
+        fullscreen === 'always' || framed
           ? 'inset-x-0 top-0 m-0 h-[var(--btm-viewport-height,100dvh)] max-h-none w-full rounded-none pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)'
           : fullscreen &&
               'max-md:inset-x-0 max-md:top-0 max-md:m-0 max-md:h-[var(--btm-viewport-height,100dvh)] max-md:max-h-none max-md:w-full ' +
                 'max-md:rounded-none max-md:pt-(--safe-top) max-md:pr-(--safe-right) max-md:pb-(--safe-bottom) max-md:pl-(--safe-left)',
+        framed && 'sideways:flex-row',
         className,
       )}
     >
       {title != null && (
-        <header className="flex shrink-0 items-start gap-2 px-4 py-3">
-          {start}
+        <header
+          data-place={framed || undefined}
+          className={cn(
+            'flex shrink-0 items-start gap-2 px-4',
+            framed
+              ? 'border-b border-border bg-body py-2.5 sideways:w-80 sideways:border-e sideways:border-b-0'
+              : 'py-3',
+          )}
+        >
+          {!framed && start}
           <div className="flex min-w-0 flex-1 flex-col">
-            <h2 ref={heading} id={titleId} tabIndex={-1} className="type-heading-3 wrap-anywhere outline-none">
+            <h2
+              ref={heading}
+              id={titleId}
+              tabIndex={-1}
+              data-place-title={framed || undefined}
+              className={cn('wrap-anywhere outline-none', framed ? 'type-heading-4' : 'type-heading-3')}
+            >
               {title}
             </h2>
             {subtitle != null && (
@@ -198,7 +257,9 @@ export function Dialog({
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {actions}
-            {(closedBy === 'any' || (closedBy === 'closerequest' && props.role !== 'alertdialog')) && (
+            {keyboard && <DoneButton className="-my-2 -me-3" />}
+            {/* A phone's question has its button to go back alone. */}
+            {closes && !framed && !(phone && props.role === 'alertdialog') && (
               <IconButton
                 className={phone ? 'min-w-11' : undefined}
                 size="sm"
@@ -211,9 +272,16 @@ export function Dialog({
           </div>
         </header>
       )}
-      {/* Leave room inside the scroller for a first field's info button and focus ring. */}
-      {flush ? children : <DialogBody className={title == null ? undefined : 'pt-2.5'}>{children}</DialogBody>}
-      {footer != null && <DialogFooter>{footer}</DialogFooter>}
+      <FrameContext value={frame}>
+        <DialogOver value={typeof title === 'string' ? title : under}>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {/* Leave room inside the scroller for a first field's info button and focus ring. */}
+            {flush ? children : <DialogBody className={title == null ? undefined : 'pt-2.5'}>{children}</DialogBody>}
+            {footer != null && <DialogFooter>{footer}</DialogFooter>}
+            {framed && footers === 0 && <DialogFooter own />}
+          </div>
+        </DialogOver>
+      </FrameContext>
     </dialog>
   );
 }
@@ -232,8 +300,36 @@ export function DialogBody({ className, ...props }: ComponentProps<'div'>) {
   );
 }
 
-/** The same dialog's buttons, at the end. */
-export function DialogFooter({ className, ...props }: ComponentProps<'footer'>) {
+/** The same dialog's buttons, at the end. On phones, after Back, and hidden beside the keyboard. */
+export function DialogFooter({
+  className,
+  own = false,
+  children,
+  ...props
+}: ComponentProps<'footer'> & {
+  /** The dialog's, as its content has none. */
+  own?: boolean;
+}) {
+  const frame = useContext(FrameContext);
+  const keyboard = useKeyboardOpen();
+  const add = own ? undefined : frame?.addFooter;
+  useLayoutEffect(() => add?.(), [add]);
+  if (frame)
+    return (
+      <footer
+        data-screen-bar
+        className={cn(
+          'flex shrink-0 items-end justify-between gap-2 border-t border-border bg-surface px-3 py-2',
+          // Under the place, as a page's. The footer can be anywhere in the content.
+          'sideways:fixed sideways:start-(--safe-left) sideways:bottom-(--safe-bottom) sideways:w-80 sideways:border-e',
+          keyboard && 'hidden',
+        )}
+        {...props}
+      >
+        {frame.onBack && <BackButton to={frame.back} onClick={frame.onBack} />}
+        <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2 *:min-h-11">{children}</div>
+      </footer>
+    );
   return (
     <footer
       className={cn(
@@ -241,7 +337,9 @@ export function DialogFooter({ className, ...props }: ComponentProps<'footer'>) 
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+    </footer>
   );
 }
 

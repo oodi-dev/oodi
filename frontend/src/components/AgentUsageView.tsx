@@ -9,11 +9,8 @@ import { Table, TableBody, TableCell, TableHeader, TableHead, TableRow } from '.
 import { Heading, Text } from '../ui/Text';
 import type { AgentTelemetry, AgentUsage, UsageBucket } from '../generated/protocol';
 import {
-  cumulativeUsage,
   formatCost,
   formatTokens,
-  groupByModel,
-  MODEL_COLORS,
   modelSlots,
   paneModelNames,
   USAGE_HISTORY_SECONDS,
@@ -25,6 +22,7 @@ import { usePageKeys, usePageKeysHost } from '../hooks/usePageKeys';
 import { controlStep, focusSection, sectionStep, tabbables, type PageKeyTable } from '../lib/pageKeys';
 import { useStore } from '../state/store';
 import { AgentLimitsPanel } from './AgentLimitsPanel';
+import { modelStroke, tokensOf, usageByModel, usageLines } from './usageModels';
 
 const timeLabel = (seconds: number) =>
   new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -36,8 +34,6 @@ const RANGES = [
   { value: '480', label: '8 hours', step: 5 },
   { value: '1440', label: '24 hours', step: 5 },
 ];
-
-const tokensOf = (usage: AgentUsage) => usage.input_tokens + usage.output_tokens;
 
 const TOKEN_TYPES: { value: string; label: string; metric: (usage: AgentUsage) => number }[] = [
   { value: 'total', label: 'Total', metric: tokensOf },
@@ -227,39 +223,13 @@ export function AgentUsageView() {
   // From all usage, so filtering or changing the range doesn't repaint a model.
   const slots = modelSlots(Object.values(telemetry));
   // The agent filter's models in the range, which the model filter picks from.
-  const models = groupByModel(shown)
-    .map((group) => {
-      const running = cumulativeUsage(timeline(group.series));
-      return { ...group, running, usage: running[running.length - 1].usage };
-    })
-    .filter(({ usage }) => tokensOf(usage) + usage.requests + usage.tool_calls + (usage.cost_usd ?? 0) > 0)
-    .sort((a, b) => tokensOf(b.usage) - tokensOf(a.usage));
+  const models = usageByModel(shown, now, Number(range.value), range.step);
   // A model the agent filter or range no longer has filters nothing.
   const selectedModel = models.find((group) => group.key === model);
   const shownModels = selectedModel ? [selectedModel] : models;
   const total = selectedModel ? selectedModel.usage : agentTotal;
   const timestamps = timeline([]).map((bucket) => bucket.timestamp);
-  const linesFor = (metric: (usage: AgentUsage) => number): ChartLine[] => {
-    const lines: ChartLine[] = [];
-    const sum = (into: number[] | null, values: number[]) =>
-      into ? into.map((value, i) => value + values[i]) : values;
-    let other: number[] | null = null;
-    let unattributed: number[] | null = null;
-    for (const model of shownModels) {
-      const values = model.running.map((bucket) => metric(bucket.usage));
-      if (values[values.length - 1] === 0) continue;
-      const slot = slots.get(model.key);
-      if (model.model === null) unattributed = sum(unattributed, values);
-      else if (slot === undefined) other = sum(other, values);
-      else lines.push({ label: model.model, stroke: MODEL_COLORS[slot], values });
-    }
-    if (other) lines.push({ label: 'Other', stroke: 'dashed', values: other });
-    if (unattributed) lines.push({ label: 'Unattributed', stroke: 'dotted', values: unattributed });
-    if (lines.length < 2) return lines;
-    const all = lines.reduce<number[] | null>((into, line) => sum(into, line.values), null);
-    // Drawn first, so a model holding most of the usage stays visible above it.
-    return [{ label: 'Total', stroke: 'total', values: all ?? [] }, ...lines];
-  };
+  const linesFor = (metric: (usage: AgentUsage) => number) => usageLines(shownModels, slots, metric);
   const tokenMetric = TOKEN_TYPES.find((type) => type.value === tokenType) ?? TOKEN_TYPES[0];
 
   // The page's panel, which holds its one section.
@@ -505,18 +475,13 @@ export function AgentUsageView() {
               </TableHeader>
               <TableBody>
                 {models.map((model) => {
-                  const slot = slots.get(model.key);
                   const tokens = tokensOf(model.usage);
                   const allTokens = tokensOf(agentTotal);
                   return (
                     <TableRow key={model.key} data-usage-model={model.model ?? 'unattributed'}>
                       <TableCell>
                         <div className="flex gap-2 items-center">
-                          <LineKey
-                            stroke={
-                              model.model === null ? 'dotted' : slot === undefined ? 'dashed' : MODEL_COLORS[slot]
-                            }
-                          />
+                          <LineKey stroke={modelStroke(model, slots)} />
                           <div className="flex flex-col gap-1 items-start min-w-0">
                             <Button
                               variant="ghost"

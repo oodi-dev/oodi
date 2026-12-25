@@ -29,7 +29,6 @@ import { PHONE_QUERY } from '../lib/touch';
 import { DIVIDER_TOUCH_TARGET } from '../hooks/useSidebarResize';
 import { useDividerDrag } from '../hooks/useDividerDrag';
 import { useLayoutMotion } from '../hooks/useLayoutMotion';
-import { useLevel } from '../hooks/useLevel';
 import { filledBy, useOnePane } from '../hooks/useOnePane';
 import { useMediaQuery } from '@/ui/useMediaQuery';
 
@@ -96,7 +95,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     : undefined;
   const popupOpen = shownPopup !== undefined;
   const filesShown = fileBrowserOpen && isActiveSession && !!fileBrowserPaneId;
-  useLevel('files', () => useStore.getState().setFileBrowserOpen(false), filesShown);
   const chatOverFocused = !!focusedPane?.chat && !chatHidden.has(focusedPane.id);
   const focusedAgentState = focusedPane?.agent_status.state ?? null;
   // Chats keep permission requests marked. A turn alert can outlive its waiting state.
@@ -341,8 +339,9 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                   onActivate={() => send({ type: 'select_pane', session_id: sessionId, pane_id: pane.id })}
                 />
               );
-            // An epic's page showing it holds the tab's one editor of the pane.
-            const editor = (pane.editor.shown || pane.editor.files.length > 0) && pane.id !== pageEditorPaneId && (
+            // An epic's page showing it holds the tab's one editor of the pane. Phones have none.
+            const edits = !phone && (pane.editor.shown || pane.editor.files.length > 0);
+            const editor = edits && pane.id !== pageEditorPaneId && (
               <NativeEditor
                 key={`editor-${pane.id}`}
                 paneId={pane.id}

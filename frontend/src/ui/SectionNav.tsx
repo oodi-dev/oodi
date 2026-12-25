@@ -17,7 +17,8 @@ const row = cva(
 interface SectionNavProps<T extends string> {
   label: string;
   sections: { value: T; label: string; meta?: ReactNode; 'aria-label'?: string }[];
-  value: T;
+  /** Null on a phone's list, where nothing is open. */
+  value: T | null;
   onChange: (value: T) => void;
   /** Shown instead of the section. Arrows move focus without opening it. */
   standalone?: boolean;

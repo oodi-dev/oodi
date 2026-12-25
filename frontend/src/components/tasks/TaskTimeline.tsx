@@ -12,7 +12,6 @@ import {
 import clsx from 'clsx';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { TaskView as Task } from '../../generated/protocol';
-import { PHONE_QUERY } from '../../lib/touch';
 import {
   taskRef,
   taskRefs,
@@ -89,7 +88,7 @@ export function useTimeMode(place: 'all' | 'task', fallback: TimeMode) {
 function useWidth() {
   const [el, ref] = useState<HTMLElement | null>(null);
   const [width, setWidth] = useState(DEFAULT_WIDTH);
-  // Before paint, so a phone never shows the default width's ticks and breaks.
+  // Before paint, so a narrow window never shows the default width's ticks and breaks.
   useLayoutEffect(() => {
     if (!el) return;
     const measure = () => {
@@ -400,7 +399,7 @@ export function TaskTimelineRow({
   );
 }
 
-/** Phones and narrow windows stack each row: its title above a full-width track. */
+/** Narrow windows stack each row: its title above a full-width track. */
 const NARROW_TIMELINE_QUERY = '(max-width: 639px)';
 
 /** Pages the timeline by day from the keyboard. */
@@ -444,9 +443,7 @@ export function TaskTimeline({
   const now = useLiveNow(tasks.some(isLive), baseNow);
   // The day asked for; null follows the latest.
   const [wanted, setWanted] = useState<number | null>(null);
-  const phone = useMediaQuery(PHONE_QUERY);
-  const narrow = useMediaQuery(NARROW_TIMELINE_QUERY);
-  const stacked = phone || narrow;
+  const stacked = useMediaQuery(NARROW_TIMELINE_QUERY);
   const [axisRef, width] = useWidth();
   const sorted = useMemo(() => [...tasks].sort((a, b) => b.created_at - a.created_at || b.id - a.id), [tasks]);
   // Which days each task is on, once per change of the tasks: running segments are kept by where they start.

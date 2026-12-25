@@ -32,7 +32,6 @@ export function AgentSplit({ agent, scrollsToAgent, details, children, className
   return (
     <div
       data-agent-split={scrollsToAgent ? '' : undefined}
-      data-keep-scroll="detail"
       {...rest}
       className={clsx(
         // `relative` here and below, else hidden text in it makes the page scroll.

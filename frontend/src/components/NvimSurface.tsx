@@ -659,7 +659,7 @@ export function NvimSurface({
           surface="neovim"
           loading="Starting Neovim…"
           failure={failure}
-          // While it starts, the input keeps focus, and a phone its keyboard.
+          // While it starts, the input keeps focus, and a tablet its keyboard.
           focused={failed && focused && visible && !modalOpen}
           paneActive={focused}
           onActivate={onActivate}

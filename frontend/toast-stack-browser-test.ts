@@ -174,7 +174,8 @@ try {
       await page.locator('[data-pane-terminal]:visible').first().waitFor();
       await check(page, `a terminal window on ${size}`);
       await go(page, '/tasks');
-      await page.locator('[data-pages-view="tasks"]').waitFor();
+      // A phone has its overview instead.
+      await page.locator(phone ? '[data-phone-page]:visible' : '[data-pages-view="tasks"]').waitFor();
       await check(page, `Tasks on ${size}`);
     });
     await step(`an epic and its planner stay put on ${size}`, async () => {

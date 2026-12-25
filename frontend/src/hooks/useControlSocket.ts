@@ -7,6 +7,7 @@ import type { PaneAlert, PaneSnapshot, SessionSnapshot, TaskView as Task } from 
 import { windowAttended } from '../lib/windowAttention';
 import { needsPasskey } from '../components/AuthGate';
 import { openInEditor } from '../lib/openInEditor';
+import { isPhone } from '../lib/touch';
 import { revealInEditor } from '../lib/nativeEditor/reveal';
 import { vscodeRequestEditor } from '../lib/vscodeFallback';
 import { plainNotification } from '../lib/notificationText';
@@ -15,6 +16,11 @@ import { DISPLAY_PREFIX } from '../state/displayPreferences';
 import { SYSTEM_LIGHT_QUERY, systemColorMode } from '../state/startupTheme';
 import { onWake, PING, resuming, watchSocket } from '../lib/liveness';
 import { outageLost, type ControlOutage, UNANSWERED } from '../lib/connectionState';
+
+const BROWSER_MODES = { files: 'Files are', git: 'Git is', process: 'Processes are' };
+/** Instead of what phones don't have. The toast offers its pane. */
+const onComputer = (what: string, paneId: string) =>
+  useStore.getState().showToast(`${what} on a computer`, 'info', { id: `computer:${paneId}`, paneId });
 
 let nextRequestId = 0;
 // Callers awaiting a command's result, by request id.
@@ -343,6 +349,12 @@ export function useControlSocket() {
           }
         } else if (msg.type === 'focus_pane') {
           useStore.getState().navigateToPane(msg.pane_id);
+        } else if (isPhone() && (msg.type === 'open_file_browser' || msg.type === 'open_nvim')) {
+          onComputer(msg.type === 'open_nvim' ? 'Neovim is' : BROWSER_MODES[msg.mode], msg.pane_id);
+        } else if (isPhone() && msg.type === 'open_vscode') {
+          // Not if another page has the focus, as on a computer.
+          if (vscodeRequestEditor(useStore.getState().config, msg.explicit, document.hasFocus()))
+            onComputer('The editor is', msg.pane_id);
         } else if (msg.type === 'open_file_browser') {
           useStore.getState().navigateToPane(msg.pane_id);
           useStore.getState().setFileBrowserOpen(true, msg.path, msg.pane_id, msg.mode, msg.focus_file);

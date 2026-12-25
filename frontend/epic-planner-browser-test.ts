@@ -412,25 +412,25 @@ try {
     const status = `/api/panes/${shell}/agent-status`;
     const question = `Which runner should handle ${'x'.repeat(120)}?`;
     assert.equal((await rest('POST', status, { state: 'blocked', message: question })).status, 204);
-    const phone = await browser.newPage({
-      viewport: { width: 375, height: 720 }, hasTouch: true, colorScheme: 'light',
+    const tablet = await browser.newPage({
+      viewport: { width: 780, height: 720 }, hasTouch: true, colorScheme: 'light',
       storageState: await context.storageState(),
     });
-    await phone.goto(`${url}/needs-you`);
-    const row = phone.locator(`[data-blocked-agent="${shell}"]`);
+    await tablet.goto(`${url}/needs-you`);
+    const row = tablet.locator(`[data-blocked-agent="${shell}"]`);
     await row.getByText(question).waitFor();
     assert.match(await row.innerText(), new RegExp(`W${id} Research`));
-    const filter = phone.getByRole('searchbox', { name: 'Filter tasks and agents' });
+    const filter = tablet.getByRole('searchbox', { name: 'Filter tasks and agents' });
     await filter.fill('absent');
-    await phone.getByRole('heading', { name: 'No tasks or agents match the filter.' }).waitFor();
+    await tablet.getByRole('heading', { name: 'No tasks or agents match the filter.' }).waitFor();
     await filter.fill(`W${id} runner`);
     await row.waitFor();
     const rect = await box(row);
-    assert(rect.x >= 0 && rect.x + rect.width <= 375 && rect.height >= 44, JSON.stringify(rect));
-    assert(await phone.locator('[data-task-list]').evaluate((el) => el.scrollWidth <= el.clientWidth));
+    assert(rect.x >= 0 && rect.x + rect.width <= 780 && rect.height >= 44, JSON.stringify(rect));
+    assert(await tablet.locator('[data-task-list]').evaluate((el) => el.scrollWidth <= el.clientWidth));
     await row.tap();
-    await phone.waitForURL(/\/s\//);
-    await phone.close();
+    await tablet.waitForURL(/\/s\//);
+    await tablet.close();
     assert.equal((await rest('DELETE', status)).status, 204);
 
     // Typed, never sent: the planner mustn't run it.

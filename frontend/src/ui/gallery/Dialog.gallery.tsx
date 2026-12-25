@@ -16,7 +16,9 @@ export default function Dialogs() {
   const [size, setSize] = useState<DialogSize | null>(null);
   return (
     <>
-      <Text as="p">Sizes come from `lib/dialogSize.ts`. L and XL fill a phone&apos;s screen.</Text>
+      <Text as="p">
+        Sizes come from `lib/dialogSize.ts`. L and XL are a phone&apos;s place, with Back at the bottom.
+      </Text>
       <div className="flex flex-wrap gap-2">
         {SIZES.map((value) => (
           <Button key={value} onClick={() => setSize(value)}>

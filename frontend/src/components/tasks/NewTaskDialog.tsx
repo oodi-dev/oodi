@@ -34,7 +34,7 @@ import { useStore } from '../../state/store';
 import { Banner } from '../../ui/Banner';
 import { Button, IconButton } from '../../ui/Button';
 import { Checkbox } from '../../ui/Checkbox';
-import { Dialog, DialogBody, DialogFooter } from '../../ui/Dialog';
+import { Dialog, DialogBody, DialogFooter, useFramed } from '../../ui/Dialog';
 import { TextArea, TextInput } from '../../ui/Field';
 import { FormSection, type FormSectionProps } from '../../ui/FormSection';
 import { isComposing } from '../../ui/keys';
@@ -328,7 +328,7 @@ export function AgentFields({
     ...(agent.model && !list.some((m) => m.id === agent.model) ? [{ value: agent.model, label: agent.model }] : []),
   ];
   return (
-    <div className="flex flex-wrap items-start gap-x-2 gap-y-3 max-md:grow">
+    <div className="flex flex-wrap items-start gap-x-2 gap-y-3 phone:gap-y-6 max-md:grow">
       <Selector
         autoFocus={autoFocus}
         label={`${label} agent`}
@@ -417,7 +417,7 @@ export function StageFields({
   onRemove?: () => void;
 }) {
   return (
-    <div className="flex flex-wrap items-start gap-x-2 gap-y-3">
+    <div className="flex flex-wrap items-start gap-x-2 gap-y-3 phone:gap-y-6">
       {onRemove && (
         <Text variant="supporting" tabular className="max-md:hidden">
           {index + 1}.
@@ -461,7 +461,7 @@ export function StageFields({
           <IconButton
             label={`Remove stage ${index + 1}`}
             icon={<X />}
-            className="pointer-coarse:min-h-11"
+            className="pointer-coarse:min-h-11 phone:min-w-11"
             onClick={onRemove}
           />
         )}
@@ -499,7 +499,7 @@ export function RepoField({
     return [...roots].sort();
   }, [allSessions]);
   return (
-    <div className="flex flex-wrap items-end gap-x-2 gap-y-3">
+    <div className="flex flex-wrap items-end gap-x-2 gap-y-3 phone:gap-y-6">
       <TextInput
         autoFocus={autoFocus}
         label={label}
@@ -972,6 +972,46 @@ export function NewTaskForm({
   // What Mod+Enter does: the primary button's, else, in a closed epic, saving the draft.
   const keyMode = parkedIn != null ? 'draft' : 'start';
   const keyLabel = keyMode === 'draft' ? 'save draft' : draft ? 'start' : promote ? 'make task' : 'create task';
+  const framed = useFramed();
+  const saveProfile = (
+    <SaveProfileButton
+      spec={spec}
+      initialName={profileName}
+      request={request}
+      onSaved={(profileName) => set({ profileName })}
+    />
+  );
+  const deleteButton = draft && onDelete && (
+    <Button variant="ghost" disabled={!!submitting} onClick={onDelete}>
+      Delete
+    </Button>
+  );
+  const discardButton = onDiscard && (
+    <Button variant="ghost" disabled={!!submitting || !unfinished} onClick={() => onDiscard(discard)}>
+      Discard
+    </Button>
+  );
+  const saveDraft = (
+    <Button
+      tooltip={draft ? undefined : 'Saves the task without starting it, for you to review and start later.'}
+      disabled={!canSubmit}
+      loading={submitting === 'draft'}
+      onClick={() => void submit('draft')}
+    >
+      {draft ? 'Save draft' : 'Save as draft'}
+    </Button>
+  );
+  const start = (
+    <Button
+      variant="primary"
+      tooltip={parkedIn != null ? `E${parkedIn} is closed: reopen it first` : undefined}
+      disabled={!canSubmit || parkedIn != null}
+      loading={submitting === 'start'}
+      onClick={() => void submit('start')}
+    >
+      {draft ? 'Start' : promote ? 'Make task' : 'Create task'}
+    </Button>
+  );
 
   return (
     <div
@@ -979,7 +1019,7 @@ export function NewTaskForm({
       className="flex h-full min-h-0 flex-1 flex-col"
       onKeyDownCapture={submitKey(() => submit(keyMode))}
     >
-      <DialogBody className="flex flex-col gap-4">
+      <DialogBody className="flex flex-col gap-4 phone:gap-6">
         {pending !== null && (
           <TaskConflict values={values} wanted={pending} last={source?.fromReport?.id} onChoose={choose} />
         )}
@@ -1070,7 +1110,7 @@ export function NewTaskForm({
         ) : (
           <RepoField value={spec.repo} onChange={(repo) => update({ repo })} />
         )}
-        <div className="flex flex-wrap items-start gap-x-2 gap-y-3">
+        <div className="flex flex-wrap items-start gap-x-2 gap-y-3 phone:gap-y-6">
           {(!promote || promote.detached) && (
             <TextInput
               label="Base branch"
@@ -1149,7 +1189,7 @@ export function NewTaskForm({
         >
           {spec.plan && (
             <>
-              <div className="flex flex-wrap items-start gap-x-2 gap-y-3">
+              <div className="flex flex-wrap items-start gap-x-2 gap-y-3 phone:gap-y-6">
                 <AgentFields
                   label="Planner"
                   agent={spec.plan.planner}
@@ -1166,7 +1206,7 @@ export function NewTaskForm({
               </div>
               <Checkbox label="Review the plan" checked={!!spec.plan.review} onChange={togglePlanReview} />
               {spec.plan.review && (
-                <div className="flex flex-wrap items-start gap-x-2 gap-y-3">
+                <div className="flex flex-wrap items-start gap-x-2 gap-y-3 phone:gap-y-6">
                   <AgentFields
                     label="Plan reviewer"
                     agent={spec.plan.review.reviewer}
@@ -1199,7 +1239,7 @@ export function NewTaskForm({
               : "The implementer writes and commits the change in the task's worktree and names its branch. Its summary becomes the pull request's description. With a plan, it follows the plan; choose Planner to have the planner implement it in its own session."
           }
         >
-          <div className="flex flex-wrap items-start gap-x-2 gap-y-3">
+          <div className="flex flex-wrap items-start gap-x-2 gap-y-3 phone:gap-y-6">
             <AgentFields
               label={report ? 'Researcher' : 'Implementer'}
               agent={implementer}
@@ -1333,55 +1373,38 @@ export function NewTaskForm({
             {error.description}
           </Banner>
         )}
+        {/* A phone's bar has room for Back and one action. */}
+        {framed && (
+          <div className="flex flex-wrap items-center gap-2 *:min-h-11">
+            {!promote && saveDraft}
+            {unfinished && discardButton}
+            {deleteButton}
+            {saveProfile}
+          </div>
+        )}
       </DialogBody>
-      <DialogFooter className="justify-between">
-        {/* The button's text in line with the form. */}
-        <div className="-ms-3 flex items-center gap-4">
-          <SaveProfileButton
-            spec={spec}
-            initialName={profileName}
-            request={request}
-            onSaved={(profileName) => set({ profileName })}
-          />
-          <SubmitHint label={keyLabel} />
-        </div>
-        <div className="ml-auto flex flex-wrap justify-end gap-2">
-          {draft && onDelete && (
-            <Button variant="ghost" disabled={!!submitting} onClick={onDelete}>
-              Delete
-            </Button>
-          )}
-          {onClose && (
-            <Button disabled={!!submitting} onClick={onClose}>
-              Cancel
-            </Button>
-          )}
-          {onDiscard && (
-            <Button variant="ghost" disabled={!!submitting || !unfinished} onClick={() => onDiscard(discard)}>
-              Discard
-            </Button>
-          )}
-          {!promote && (
-            <Button
-              tooltip={draft ? undefined : 'Saves the task without starting it, for you to review and start later.'}
-              disabled={!canSubmit}
-              loading={submitting === 'draft'}
-              onClick={() => void submit('draft')}
-            >
-              {draft ? 'Save draft' : 'Save as draft'}
-            </Button>
-          )}
-          <Button
-            variant="primary"
-            tooltip={parkedIn != null ? `E${parkedIn} is closed: reopen it first` : undefined}
-            disabled={!canSubmit || parkedIn != null}
-            loading={submitting === 'start'}
-            onClick={() => void submit('start')}
-          >
-            {draft ? 'Start' : promote ? 'Make task' : 'Create task'}
-          </Button>
-        </div>
-      </DialogFooter>
+      {framed ? (
+        <DialogFooter>{start}</DialogFooter>
+      ) : (
+        <DialogFooter className="justify-between">
+          {/* The button's text in line with the form. */}
+          <div className="-ms-3 flex items-center gap-4">
+            {saveProfile}
+            <SubmitHint label={keyLabel} />
+          </div>
+          <div className="ml-auto flex flex-wrap justify-end gap-2">
+            {deleteButton}
+            {onClose && (
+              <Button disabled={!!submitting} onClick={onClose}>
+                Cancel
+              </Button>
+            )}
+            {discardButton}
+            {!promote && saveDraft}
+            {start}
+          </div>
+        </DialogFooter>
+      )}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { repoRules } from '../../lib/keptForm';
 import { defaultAgent } from '../../lib/tasks';
 import { Banner } from '../../ui/Banner';
 import { Button } from '../../ui/Button';
-import { DialogBody, DialogFooter } from '../../ui/Dialog';
+import { DialogBody, DialogFooter, useFramed } from '../../ui/Dialog';
 import { TextArea, TextInput } from '../../ui/Field';
 import { Selector } from '../../ui/Selector';
 import { AgentFields, RepoField, useAgentModels } from './NewTaskDialog';
@@ -105,6 +105,8 @@ export function NewWorkspaceForm({ repo: initialRepo, onBusyChange, onCreated, .
   useEffect(() => onBusyChange?.(submitting), [submitting, onBusyChange]);
 
   const missing = !repo.trim() || (start === 'branch' && !branch.trim()) || (start === 'ref' && !ref.trim());
+  // A phone's bar has room for Back and one action.
+  const framed = useFramed();
   const canSubmit = !submitting && pending === null && !missing;
 
   const submit = async () => {
@@ -157,7 +159,7 @@ export function NewWorkspaceForm({ repo: initialRepo, onBusyChange, onCreated, .
 
   return (
     <div ref={rootRef} className="flex h-full min-h-0 flex-col" onKeyDownCapture={submitKey(submit)}>
-      <DialogBody className="flex flex-col gap-4">
+      <DialogBody className="flex flex-col gap-4 phone:gap-6">
         {pending !== null && <RepoConflict kind="workspace" current={repo} wanted={pending} onChoose={choose} />}
         <div data-first-field>
           <RepoField value={repo} onChange={(repo) => update({ repo })} />
@@ -251,17 +253,26 @@ export function NewWorkspaceForm({ repo: initialRepo, onBusyChange, onCreated, .
             {error}
           </Banner>
         )}
+        {framed && unfinished && (
+          <Button variant="ghost" className="min-h-11 self-start" onClick={() => onDiscard?.(discard)}>
+            Discard
+          </Button>
+        )}
       </DialogBody>
       <DialogFooter data-form-footer>
-        <SubmitHint label="create workspace" />
-        <Button
-          variant="ghost"
-          disabled={submitting || !unfinished}
-          className="ml-auto"
-          onClick={() => onDiscard?.(discard)}
-        >
-          Discard
-        </Button>
+        {!framed && (
+          <>
+            <SubmitHint label="create workspace" />
+            <Button
+              variant="ghost"
+              disabled={submitting || !unfinished}
+              className="ml-auto"
+              onClick={() => onDiscard?.(discard)}
+            >
+              Discard
+            </Button>
+          </>
+        )}
         <Button variant="primary" disabled={!canSubmit} loading={submitting} onClick={() => void submit()}>
           Create workspace
         </Button>

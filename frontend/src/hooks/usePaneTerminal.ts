@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { PaneTerminal, type PaneTerminalOptions } from '../lib/paneTerminal';
-import { recentWindowsCover, useStore } from '../state/store';
+import { useStore } from '../state/store';
 import { announceWallpaperKeyboardCursor } from '../lib/wallpaperInteraction';
 import { clipboardImage, pasteImage } from '../lib/pasteImage';
 import { paneMessageHandler } from '../lib/paneSocket';
@@ -51,13 +51,10 @@ export function usePaneTerminal({
   registry,
   onWriteRef,
   autoClaim = false,
-  shown: visible = true,
+  shown = true,
   fitDelay = 0,
 }: Options) {
   const phone = useMediaQuery(PHONE_QUERY);
-  // Recent windows keeps the desktop's grid for its live preview.
-  const covered = useStore((s) => phone && recentWindowsCover(s));
-  const shown = visible && !covered;
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const shownRef = useRef(shown);
   const updateViewerRef = useRef<(() => void) | null>(null);

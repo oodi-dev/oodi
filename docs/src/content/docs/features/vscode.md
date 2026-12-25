@@ -6,8 +6,8 @@ sidebar:
 
 Set `editor = "vscode"` to open VS Code
 [over the active pane](editors.md#over-a-pane) with `<prefix> + e`. VS Code
-opens at the pane's worktree root or, outside Git, its directory. On touch
-screens, use the key bar to hide it.
+opens at the pane's worktree root or, outside Git, its directory. On
+tablets, use the key bar to hide it.
 
 Requires macOS or Linux, and either VS Code or `openvscode-server` on the server
 (see [Server](#server)). Webviews such as the Markdown preview need internet

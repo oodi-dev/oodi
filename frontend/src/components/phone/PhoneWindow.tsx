@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { ChevronDown, Sigma } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useLadderState } from '../../hooks/useLadderState';
@@ -16,22 +16,20 @@ import {
   windowPlace,
 } from '../../lib/phonePlaces';
 import { unfinished } from '../../lib/tasks';
-import { hideKeyboard, takesKeys } from '../../lib/touchKeys';
 import { tabTrail } from '../../lib/trail';
 import { sessionPath } from '../../lib/views';
 import type { SessionSnapshot, WindowSnapshot } from '../../generated/protocol';
 import type { ClientMessage } from '../../protocol/messages';
 import { paneSurface, useStore } from '../../state/store';
 import { Button } from '../../ui/Button';
-import { cn } from '../../ui/cn';
 import { useKeyboardOpen } from '../../ui/keyboard';
 import { Menu, MenuGroup, MenuItem } from '../../ui/Menu';
-import { Place } from '../../ui/Screen';
+import { DoneButton, Place } from '../../ui/Screen';
 import { StateDot } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
 import { PhoneChatSettings } from '../ChatSurface';
 import { PaneItems } from '../PaneItems';
-import { useFocused, usePhoneBar } from './PhoneBar';
+import { usePhoneBar } from './PhoneBar';
 
 interface Props {
   session: SessionSnapshot;
@@ -59,13 +57,7 @@ export function PhoneWindowPlace({ session, window, send }: Props) {
         <Windows session={session} window={window} send={send} agent={chat?.agent} />
         {chat && pane ? (
           <div className="flex shrink-0 items-center gap-1 -me-3">
-            <Button
-              className="min-h-11 min-w-11"
-              onClick={() => {
-                if (pane.editor.shown) hideSurface('native', pane.id, send);
-                navigate(terminalPath(pathname));
-              }}
-            >
+            <Button className="min-h-11 min-w-11" onClick={() => navigate(terminalPath(pathname))}>
               Terminal
             </Button>
             {keyboard ? <DoneButton /> : <PhoneChatSettings key={pane.id} paneId={pane.id} />}
@@ -102,6 +94,7 @@ export function PhoneWindowPlace({ session, window, send }: Props) {
           </div>
         )}
       </div>
+      {pane?.editor.shown && !keyboard && <Text variant="supporting">Its editor is open on a computer.</Text>}
     </Place>
   );
 }
@@ -237,7 +230,7 @@ export function usePhonePane(session: SessionSnapshot | null | undefined, send: 
   }, [key, type, here, session?.id, window?.id, paneId, connected, send]);
 }
 
-/** A window's bar: Type, or the way out of what covers its terminal. */
+/** A window's bar: Type, or none over a chat, whose message has its own. */
 export function usePhoneWindowBar(window: WindowSnapshot | undefined, send: (message: ClientMessage) => void) {
   const { pathname, search } = useLocation();
   const pane = window && shownPane(window);
@@ -249,41 +242,18 @@ export function usePhoneWindowBar(window: WindowSnapshot | undefined, send: (mes
   useLayoutEffect(() => {
     if (paneId && chat) useStore.getState().toggleChat(paneId, !terminal);
   }, [paneId, chat, terminal, pathname]);
-  let action: ReactNode = null;
-  if (paneId && surface && surface !== 'chat')
-    action = (
-      <Button
-        size="lg"
-        className="min-h-11"
-        onClick={() => {
-          hideSurface(surface, paneId, send);
-          if (chat && !terminal) useStore.getState().toggleChat(paneId, true);
-        }}
-      >
-        {chat && !terminal ? 'Show chat' : 'Show terminal'}
-      </Button>
-    );
-  else if (paneId) action = <TypeButton terminalId={paneId} />;
-  const bar = usePhoneBar(action);
-  return surface === 'chat' ? null : bar;
-}
-
-/** Closes the keyboard, as an iPhone's has no key for it. */
-export function DoneButton({ className }: { className?: string }) {
-  return (
-    <Button variant="ghost" className={cn('min-h-11 min-w-11', className)} onClick={hideKeyboard}>
-      Done
-    </Button>
+  const bar = usePhoneBar(
+    paneId &&
+      (surface && surface !== 'chat' ? (
+        // From before a tablet was folded.
+        <Button size="lg" className="min-h-11" onClick={() => hideSurface(surface, paneId, send)}>
+          Show terminal
+        </Button>
+      ) : (
+        <TypeButton terminalId={paneId} />
+      )),
   );
-}
-
-const typesToAgent = (focused: Element | null) => takesKeys(focused) || !!focused?.closest('[data-task-agent]');
-
-/** Done for a terminal or chat on a page. */
-export function PageDone() {
-  const keyboard = useKeyboardOpen();
-  const typing = useFocused(typesToAgent);
-  return keyboard && typing ? <DoneButton className="-me-3 self-end" /> : null;
+  return surface === 'chat' ? null : bar;
 }
 
 /** Opens the keyboard. iOS does so only for a focus within the tap that moves, so an old one goes first. */

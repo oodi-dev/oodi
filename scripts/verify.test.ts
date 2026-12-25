@@ -17,7 +17,7 @@ import { classify, recipes, scope } from './verify';
 
 const root = join(import.meta.dir, '..');
 const ui = 'frontend/src/components/AppFrame.tsx';
-const browser = 'frontend/phone-views-browser-test.ts';
+const browser = 'frontend/narrow-views-browser-test.ts';
 const rust = 'src/server.rs';
 const guide = 'docs/src/content/docs/features/remote-access.mdx';
 const rustInputs = [

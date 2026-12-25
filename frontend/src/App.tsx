@@ -73,14 +73,12 @@ import { useDesktopVersion } from './hooks/useDesktopVersion';
 import { useVisualViewport } from './hooks/useVisualViewport';
 import { passesEntry, useLevels, usePlaceEntry } from './hooks/useLevel';
 import { MobileKeyBar } from './components/MobileKeyBar';
-import { usePhoneTrail } from './components/phone/PhoneBar';
-import { PhoneEpic } from './components/phone/PhoneEpic';
-import { PhoneMore } from './components/phone/PhoneMore';
+import { PhoneDialogs, usePhoneTrail } from './components/phone/PhoneBar';
 import { usePhoneVisit } from './components/phone/useOverview';
-import { PhoneOverview } from './components/phone/PhoneOverview';
-import { PhoneTask } from './components/phone/PhoneTask';
+import { PhoneNew } from './components/phone/PhoneNew';
+import { PhonePlace } from './components/phone/PhonePlace';
 import { PhoneWindowPlace, usePhonePane, usePhoneWindowBar } from './components/phone/PhoneWindow';
-import { MORE_PATH } from './lib/phonePlaces';
+import { FIND_PATH, isPhonePlace, MORE_PATH, phoneRoute } from './lib/phonePlaces';
 import { levelNow, placeNow, steps, tabHistory } from './lib/steps';
 import { NARROW_QUERY, PHONE_QUERY, TOUCH_QUERY } from './lib/touch';
 import { Bar } from './ui/Bar';
@@ -154,13 +152,13 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
 
   usePhoneTrail(phone);
   const visit = usePhoneVisit(phone);
-  useLevels({ find: () => useStore.getState().setGoToOpen(true) });
+  useLevels();
   const { key: placeKey } = usePlaceEntry();
 
   // Turning a phone can match a tablet for a moment, which mustn't leave the phone's own places.
   const wasPhone = useRef(phone);
   if (phone) wasPhone.current = true;
-  const phoneOnly = location.pathname === '/' || location.pathname === MORE_PATH;
+  const phoneOnly = isPhonePlace(location.pathname);
   // Elsewhere / has no view of its own: open `start-view`, by default this tab's last session, else the most recently used one.
   const startView = config?.start_view ?? 'window';
   const hasSessions = allSessions.length > 0;
@@ -178,6 +176,12 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
     return () => window.clearTimeout(timer);
   }, [hasSessions, phoneOnly, navigate, startView, phone]);
 
+  // The overview and Find do the work of the lists there.
+  const phonePath = phone ? phoneRoute(location.pathname, location.search) : null;
+  useEffect(() => {
+    if (phonePath !== null) navigate(phonePath, { replace: true });
+  }, [phonePath, navigate]);
+
   // Unknown page paths open the page shown last.
   const shownPage = parsePagePath(location.pathname);
   const pagePathUnknown = isPagePath(location.pathname) && !shownPage;
@@ -190,10 +194,8 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
     rememberPageRoute(location.pathname, route);
   }, [location.pathname]);
   useRecordVisits(location.pathname);
-  // Phones have their own pages for one task or epic.
-  const phoneTask = phone ? (shownPage?.taskId ?? null) : null;
-  const phoneEpic = phone ? (shownPage?.epicId ?? null) : null;
-  const widePage = phoneTask === null && phoneEpic === null ? shownPage : null;
+  // Phones have their own pages.
+  const widePage = phone ? null : shownPage;
   // Mounted on first show and kept, hidden, like the session pool.
   const [pagesMounted, setPagesMounted] = useState(widePage !== null);
   if (widePage && !pagesMounted) setPagesMounted(true);
@@ -400,15 +402,14 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
             )}
           </WindowView>
         </Screen>
-        {phone && visit && location.pathname === '/' && (
-          <PhoneOverview key={placeKey} visit={visit} send={send} request={request} />
+        {phone && phonePath === null && (
+          <PhonePlace key={placeKey} route={shownPage} visit={visit} send={send} request={request} />
         )}
-        {phone && location.pathname === MORE_PATH && <PhoneMore key={placeKey} />}
-        {phoneTask !== null && <PhoneTask key={placeKey} id={phoneTask} request={request} />}
-        {phoneEpic !== null && <PhoneEpic key={placeKey} id={phoneEpic} request={request} />}
+        <PhoneNew phone={phone} request={request} />
         {pagesMounted && <PagesView route={widePage} send={send} request={request} />}
         <Routes>
           <Route path="/" element={null} />
+          <Route path={FIND_PATH} element={null} />
           <Route path={MORE_PATH} element={null} />
           <Route path="/sessions" element={<Navigate to={lastWindowPath(allSessions)} replace />} />
           <Route path="/s/:sessionName" element={<SessionView send={send} />} />
@@ -424,7 +425,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
         {/* Single Overlay. While / redirects, activeSessionId is null, so
             anchor to the last-visited session. */}
         {!settingsOpen && <Overlay sessionId={activeSessionId ?? keySessionId} send={send} config={config} />}
-        {/* Go to (prefix + s), also above the pane region. */}
+        {/* Go to (prefix + s), also above the pane region. Phones have Find instead. */}
         {!settingsOpen && <GoTo send={send} />}
       </div>
       {footerSessionId && !phone && (!desktop || touch) && (
@@ -500,7 +501,9 @@ export function App() {
       <ConnectionBanner retry={retry} />
       <NotificationToasts />
       <KeyOverlay />
-      <AppInner send={send} request={request} />
+      <PhoneDialogs>
+        <AppInner send={send} request={request} />
+      </PhoneDialogs>
     </HistoryRouter>
   );
 }
