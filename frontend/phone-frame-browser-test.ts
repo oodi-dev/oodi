@@ -223,6 +223,17 @@ try {
       }
     });
 
+    await step(`${name}: a phone unfolded to a tablet opens a window, though sessions change`, async () => {
+      const page = await open(context, '/');
+      await page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        setInterval(() => useStore.setState({ allSessions: [...useStore.getState().allSessions] }), 200);
+      });
+      await page.setViewportSize({ width: 900, height: 1100 });
+      await poll(() => new URL(page.url()).pathname.startsWith('/s/'), { timeout: 5000 });
+      await page.close();
+    });
+
     await step(`${name}: Back goes where a swipe goes, one level at a time`, async () => {
       const page = await open(context, '/');
       await page.getByRole('button', { name: EPIC }).tap();
@@ -352,6 +363,55 @@ try {
         await poll(async () => (await switcher(page).innerText()).includes('pane 0'));
       }
       await page.close();
+    });
+
+    await step(`${name}: Back while reconnecting shows its window and pane once connected`, async () => {
+      const other = await open(context, '/');
+      const page = await context.newPage();
+      page.on('pageerror', (error) => errors.push(error.message));
+      let online = true;
+      let sockets: WebSocketRoute[] = [];
+      await page.routeWebSocket(/\/ws\/control/, (socket) => {
+        sockets.push(socket);
+        if (online) socket.connectToServer();
+      });
+      const connect = async (on: boolean) => {
+        online = on;
+        for (const socket of sockets.splice(0)) await socket.close();
+        await waitForAsync(
+          page,
+          async (on) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            return (useStore.getState().controlConnectionState === 'connected') === on;
+          },
+          on,
+        );
+      };
+      await page.goto(`${url}/tasks/${running}`);
+      await bar(page).getByRole('button', { name: 'Open chat' }).tap();
+      await at(page, taskWindow);
+      await chatShown(page);
+      await page.goBack();
+      await at(page, `/tasks/${running}`);
+      await leaveTaskWindow(other);
+      await connect(false);
+      await page.goForward();
+      await poll(() => new URL(page.url()).pathname === taskWindow);
+      await connect(true);
+      await poll(async () => (await title(page).innerText()) === TASK);
+      await chatShown(page);
+
+      await bar(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
+      await at(page, `${taskWindow}?terminal`);
+      await choosePane(page, 0);
+      await connect(false);
+      await page.goBack();
+      await poll(() => page.url() === url + taskWindow);
+      await connect(true);
+      await poll(async () => (await switcher(page).innerText()).includes('pane 1'));
+      await chatShown(page);
+      await page.close();
+      await other.close();
     });
 
     await step(`${name}: Back to a linked chat shows it, though its task came after it`, async () => {
@@ -862,6 +922,37 @@ try {
       await keyboard(page, 'ios', PORTRAIT, 280);
       await bar(page).waitFor({ state: 'hidden' });
       assert.equal(await title(page).innerText(), 'Tasks');
+      await page.close();
+    });
+
+    await step(`${name}: Done closes the keyboard of an agent on a page`, async () => {
+      const page = await open(context, `/tasks/${running}`);
+      const agent = page.locator('[data-task-agent]');
+      const done = place(page).getByRole('button', { name: 'Done', exact: true });
+      const typesIn = () => page.evaluate(() => !!document.activeElement?.closest('[data-task-agent]'));
+      for (const what of ['chat', 'terminal']) {
+        await page.evaluate(
+          async ([pane, chat]) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            useStore.getState().toggleChat(pane, chat);
+          },
+          [pane, what === 'chat'] as const,
+        );
+        const target = agent.locator(what === 'chat' ? '[data-chat-composer-row] textarea' : '[data-pane-terminal]');
+        await target.scrollIntoViewIfNeeded();
+        await settled(page);
+        await target.tap();
+        assert(await typesIn(), what);
+        assert.equal(await done.count(), 0);
+        await keyboard(page, 'android', PORTRAIT, 280);
+        assert.deepEqual(await touchMisses(done, { wide: true }), []);
+        await done.tap();
+        assert(!(await typesIn()), what);
+        await keyboard(page, 'android', PORTRAIT, 0);
+        await bar(page)
+          .getByRole('button', { name: /^Open / })
+          .waitFor();
+      }
       await page.close();
     });
 

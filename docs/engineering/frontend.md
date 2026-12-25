@@ -264,8 +264,8 @@ draws it around a window (`App.tsx`), a page (`PagesView`), and the phone's own
 - **The bar** has **Back**, named after where it goes, and at most one action.
   Every control in the frame is 44px in both directions.
 - **On its side** (the `sideways` variant) the place and the bar are a column
-  beside the content. The content then ends above the home indicator too. It stays a grid either way: changing `display` makes
-  WebKit forget the scroll positions inside. Don't use `orientation`, which beside
+  beside the content. The content then ends above the home indicator too. It stays
+  a grid either way: changing `display` makes WebKit forget the scroll positions inside. Don't use `orientation`, which beside
   Android's keyboard is landscape in portrait too.
 - **The keyboard** (`ui/keyboard.ts`). `useVisualViewport` feeds `KeyboardMeter`,
   as iOS shrinks only the visual viewport and Android the page too
@@ -288,7 +288,8 @@ Choosing another window in the window's menu replaces the entry instead, so Back
 still leaves the window. A chat and its terminal are two addresses of one window
 (`?terminal`). An address doesn't name the pane, so the trail keeps it per entry
 (`usePhonePane`), and Back selects it again. `SessionView` leaves the address alone
-until the server has switched to its window.
+until the server has switched to its window. While reconnecting, as after unlocking a
+phone, both wait and ask once connected.
 
 What covers a place is a step as well. `useLevel(name, close)` gives Settings, Find,
 dialogs, the file browser and the New dialog a history entry with the place's address,
@@ -311,7 +312,7 @@ a field already there, so `TypeButton` blurs and focuses wterm's textarea in its
 click handler. Don't defer it. A widget (`oodi pick`) takes the keyboard over
 if it is open already. A popup has **Type**, **Done** and keys of its own, as the
 ones behind it can't be reached. Its `Dialog` keeps clear of the home indicator, so
-nothing in it adds `--safe-bottom`.
+nothing in it adds `--safe-bottom`. A page has **Done** for its agent (`PageDone`).
 
 `phone-frame-browser-test.ts` runs on touch WebKit and Chromium and emulates both
 kinds of keyboards. It can't show a real one, momentum, or a swipe from the edge:
