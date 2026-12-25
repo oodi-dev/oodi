@@ -3,7 +3,7 @@
  * part of it, and `OODI_SURFACE_SCREENSHOTS` saves each view at that path prefix.
  */
 // The controls of what covers a pane (the editors, the browser, VS Code, search), in both color schemes, in
-// Chromium on a desktop and WebKit on a phone: names, contrast, touch areas, keys and focus.
+// Chromium on a desktop and WebKit on a tablet, as phones have none of them: names, contrast, touch areas, keys and focus.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -67,8 +67,10 @@ const frame = async (locator: Locator) => {
   return Buffer.concat([header, Buffer.from(data, 'base64')]);
 };
 
-for (const { name: device, phone, options } of testDevices) {
-  const browser = await launchBrowser(phone ? webkit : undefined);
+const TABLET = { hasTouch: true, viewport: { width: 780, height: 1024 } };
+for (const { phone: touch, options } of testDevices) {
+  const device = touch ? 'tablet' : 'desktop';
+  const browser = await launchBrowser(touch ? webkit : undefined);
   try {
     for (const scheme of schemes) {
       const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-surfaces-')));
@@ -84,11 +86,11 @@ for (const { name: device, phone, options } of testDevices) {
         name: `surfaces-${device}-${scheme}`,
         cwd: dir,
       });
-      const page = await browser.newPage({ ...options, colorScheme: scheme });
+      const page = await browser.newPage({ ...(touch ? TABLET : options), colorScheme: scheme });
       page.setDefaultTimeout(10_000);
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      const press = (target: Locator) => (phone ? target.tap() : target.click());
+      const press = (target: Locator) => (touch ? target.tap() : target.click());
       const on = (name: string) => `${name}, ${scheme}, on a ${device}`;
       /** `controls` is false where they don't take touches, such as a program's own. */
       const capture = async (name: string, target: Locator, controls = true) => {
@@ -105,7 +107,7 @@ for (const { name: device, phone, options } of testDevices) {
           await checkContrast(part, on(name));
           // Nor links in a sentence, nor a language server's dot, whose state wider panes write out.
           const pressed = part.locator('button:not([data-info-tip], [data-lsp-state]), input');
-          if (phone && controls) assert.deepEqual(await touchMisses(pressed), [], on(name));
+          if (touch && controls) assert.deepEqual(await touchMisses(pressed), [], on(name));
         }
       };
       // The browser's Chromium.
@@ -151,7 +153,7 @@ for (const { name: device, phone, options } of testDevices) {
       const menu = page.getByRole('menu').filter({ visible: true });
       const dialog = page.getByRole('dialog').filter({ visible: true });
       const openTabMenu = async (target: Locator) => {
-        if (!phone) return target.click({ button: 'right' });
+        if (!touch) return target.click({ button: 'right' });
         // Playwright has no long press.
         await target.evaluate((el) => {
           const { x, y } = el.getBoundingClientRect();
@@ -272,7 +274,7 @@ for (const { name: device, phone, options } of testDevices) {
           const top = async (target: Locator) => (await target.boundingBox())!.y;
           const older = bar.getByRole('button', { name: 'Older match' });
           assert((await top(older)) > (await top(field)));
-          if (phone) assert.deepEqual(await touchMisses(bar.locator('button, input')), [], on('narrow search'));
+          if (touch) assert.deepEqual(await touchMisses(bar.locator('button, input')), [], on('narrow search'));
           await bar.evaluate((el) => (el.style.width = ''));
         }
         if (!before) {
@@ -352,7 +354,7 @@ for (const { name: device, phone, options } of testDevices) {
       });
       await step(on("an editor's menu"), async () => {
         await show('menu');
-        if (before && phone) {
+        if (before && touch) {
           await press(surface.getByRole('button', { name: 'Neovim' }));
           await capture('menu', dialog);
           return show(null);
