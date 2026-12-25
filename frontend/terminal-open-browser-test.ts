@@ -65,6 +65,33 @@ for (const type of engines)
     });
 
 for (const type of engines)
+  await step(`${type.name()}: Recent windows survives a failed terminal WASM load`, async () => {
+    const browser = await launchBrowser(type);
+    try {
+      const page = await browser.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      const wasm = '**/ghostty-vt.wasm*';
+      await page.route(wasm, (route) => route.abort());
+      await signIn(page, `${url}/s/0`);
+      // Let the main pane report its failure so the mirror needs a fresh request.
+      await page.getByRole('status').filter({ hasText: /TypeError/ }).waitFor();
+      await Promise.all([
+        page.waitForEvent('requestfailed', (request) => request.url().includes('ghostty-vt.wasm')),
+        page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().setRecentWindowsOpen(true);
+        }),
+      ]);
+      await page.getByRole('region', { name: 'Recent windows' }).waitFor();
+      await settled(page);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  });
+
+for (const type of engines)
   await step(`${type.name()}: a terminal opens with a fallback when its font download fails`, async () => {
     const browser = await launchBrowser(type);
     try {

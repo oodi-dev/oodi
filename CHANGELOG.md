@@ -103,6 +103,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- If the native editor fails to load, **Try again** replaces the opening
+  spinner. If Vim keybindings fail to load, a message explains how to retry
+  ([#685](https://github.com/oodi-dev/oodi/pull/685)).
 - The first tap or click on Tasks, Usage and the other pages is no longer lost when
   the key hints at the bottom need more or fewer lines. The bar now keeps its height
   until you let go

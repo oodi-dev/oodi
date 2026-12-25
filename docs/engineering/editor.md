@@ -11,6 +11,13 @@ broadcasts `editor_reveal`. Cursor and scroll stay per tab. `SessionPane`
 renders one per pane with files or shown; this tab's Neovim, VS Code, or
 browser over the pane hides it locally (`nativeEditorOver`).
 
+Let the browser cache the editor and Vim modules. Keeping a rejected import
+promise would prevent a retry. If the editor fails to load, **Try again** or
+showing the editor again starts a new import, even with open files. If Vim
+fails to load, keep the plain keymap and explain how to retry by toggling
+Vim mode. A failed language download leaves code in language server messages
+without highlighting.
+
 The find panel (`searchPanel.ts`) runs CodeMirror’s query cursor once from
 the start of the text for each query or document change. The first selection,
 the count and every step use that pass, so they always agree on the same

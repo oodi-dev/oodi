@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { webkit, type Locator, type WebSocketRoute } from 'playwright';
 import {
-  checkContrast, command, hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, takesConversion,
+  checkContrast, command, dismissNotifications, hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, takesConversion,
   testDevices, touchMisses, waitForAsync, writeConfig,
 } from './browser-test-utils';
 import type { SurfaceName } from './test-fixtures/surfaces';
@@ -162,8 +162,36 @@ for (const { phone: touch, options } of testDevices) {
         });
       };
 
-      await step(on('editor'), async () => {
+      await step(on('retry failed editor and Vim downloads'), async () => {
+        await page.route('**/nativeEditor/paneEditor.ts*', (route) => route.abort(), { times: 1 });
         await openFile(notes);
+        await editor.getByRole('heading', { name: "Couldn't load the editor" }).waitFor();
+        assert.equal(await editor.getByText('Opening…').count(), 0);
+        if (scheme === 'light') {
+          await press(editor.getByRole('button', { name: 'Try again' }));
+        } else {
+          // Files keep the editor mounted even while it is hidden.
+          await command(page, { type: 'editor_view', pane_id: pane, op: { kind: 'hide' } });
+          await editor.waitFor({ state: 'hidden' });
+          await command(page, { type: 'editor_view', pane_id: pane, op: { kind: 'show' } });
+        }
+        await text.getByText('A thing to do.').waitFor();
+        await page.route('**/nativeEditor/vim.ts*', (route) => route.abort(), { times: 1 });
+        const vim = async (vim_mode: boolean) => {
+          await command(page, { type: 'update_config', update: { vim_mode } });
+          await settled(page);
+        };
+        await vim(true);
+        await page.locator('[data-btm-toast]').filter({ hasText: "Couldn't load Vim keybindings" }).waitFor();
+        await dismissNotifications(page);
+        await vim(false);
+        await vim(true);
+        await editor.getByLabel('Vim mode').getByText('NORMAL').waitFor();
+        await vim(false);
+        await editor.getByLabel('Vim mode').waitFor({ state: 'detached' });
+        assert.deepEqual(errors, []);
+      });
+      await step(on('editor'), async () => {
         await openFile(main);
         await text.getByText('let bad = 1;').waitFor();
         await editor.locator('[data-lsp-state="ready"]').waitFor();

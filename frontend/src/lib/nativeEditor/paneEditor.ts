@@ -58,8 +58,6 @@ import { IS_MAC } from '../nvimKeys';
 import { optionChordKey } from '../macOption';
 
 type Vim = typeof import('./vim');
-// Loaded once vim is turned on.
-let vimLoader: Promise<Vim> | null = null;
 
 /** The keymap scope of chords run ahead of vim (`keydown`). */
 const EARLY_SCOPE = 'oodi-early';
@@ -668,14 +666,20 @@ export class PaneEditor {
     if (on === this.vim) return;
     this.vim = on;
     if (!on || this.vimLib) return this.applyVim();
-    void (vimLoader ??= import('./vim')).then((lib) => {
-      if (!this.vimLib) {
+    void import('./vim').then(
+      (lib) => {
+        if (this.destroyed || !this.vim || this.vimLib) return;
         this.vimLib = lib;
         lib.setVimHost(this.view, this.vimHost);
         lib.setInsertMappings(this.insertMaps);
-      }
-      this.applyVim();
-    });
+        this.applyVim();
+      },
+      () => {
+        if (this.destroyed || !this.vim) return;
+        this.vim = false;
+        this.events.error("Couldn't load Vim keybindings. Turn Vim off and on to try again.");
+      },
+    );
   }
 
   private vimExtension(): Extension {

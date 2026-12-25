@@ -777,7 +777,9 @@ suspended rather than torn down. `WindowView` wraps the pool and the surfaces
 over panes in a stage beside Recent windows (`prefix + w`,
 `RecentWindows.tsx`), a window's
 zoomed-out mode: tiles of recent windows with `mirror=1` pane
-sockets, mounted on first open and kept. Opening it shrinks the stage into
+sockets, mounted on first open and kept. If the terminal's WebAssembly load
+fails, the mirror stays blank and the terminal itself reports the error.
+Opening Recent windows shrinks the stage into
 the shown window's tile with a transform (`animateZoom` in
 `lib/paneMotion.ts`), then hides it (`inert`, transparent), never
 unmounting it; closing grows the stage out of the picked window's tile once
