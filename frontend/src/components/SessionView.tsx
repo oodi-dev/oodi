@@ -40,17 +40,18 @@ export function SessionView({ send }: Props) {
   const allSessions = useStore((s) => s.allSessions);
 
   const decodedSessionName = sessionName ?? ''; // useParams already decodes the route segment
-  const session = allSessions.find((s) => s.name === decodedSessionName);
+  const named = allSessions.find((s) => s.name === decodedSessionName);
+  /** The session as the address named it last. */
+  const shown = useRef(named);
+  // Under its new name after a rename, until the address has it too.
+  const session =
+    named ?? allSessions.find((s) => s.id === shown.current?.id && shown.current.name === decodedSessionName);
 
-  // Follow the server's name on rename. A killed session leaves the route.
-  const shown = useRef(session);
+  // A killed session leaves the route.
   useEffect(() => {
-    if (session) shown.current = session;
-    else if (allSessions.length) {
-      const renamed = shown.current?.name === decodedSessionName && allSessions.find((s) => s.id === shown.current?.id);
-      correct(renamed ? sessionPath(renamed) : '/');
-    }
-  }, [session, decodedSessionName, allSessions, correct]);
+    if (named) shown.current = named;
+    else if (!session && allSessions.length) correct('/');
+  }, [named, session, allSessions, correct]);
 
   // While reconnecting, such as on a phone just unlocked, nothing can be sent.
   const connected = useStore((s) => s.controlConnectionState === 'connected');
@@ -103,12 +104,15 @@ export function SessionView({ send }: Props) {
     if (!session || !active) return;
     const wait = wanted.current;
     const waits = !!wait && wait.id !== active.id;
-    if (waits && wait.from === active.id && session.windows.some((win) => win.id === wait.id)) return;
-    if (waits || connected) wanted.current = null;
-    const target = sessionPath(session);
+    // Until the server has switched, the address changes only if a rename left it without a window.
+    const next = waits && wait.from === active.id && session.windows.find((win) => win.id === wait.id);
+    if (next && named && session.windows.some((win) => win.name === windowName)) return;
+    if (!next && (waits || connected)) wanted.current = null;
+    const shows = next || active;
+    const target = sessionPath(session, shows);
     // A renamed window keeps what else its address says.
-    const search = !windowName || lastWindow.current === active.id ? window.location.search : '';
-    lastWindow.current = active.id;
+    const search = !windowName || next || lastWindow.current === active.id ? window.location.search : '';
+    lastWindow.current = shows.id;
     if (window.location.pathname !== target) correct(target + search);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active?.id, active?.name, windowIds, session?.name, correct]);

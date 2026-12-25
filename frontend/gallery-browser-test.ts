@@ -410,6 +410,9 @@ try {
     await page.keyboard.press('Shift+Tab');
     await focused(run);
     await background.waitFor();
+    // As when the user is about to press a shortcut.
+    await page.keyboard.press('Shift');
+    await page.keyboard.press('Control');
     for (let i = 0; i < 3; i++) {
       await page.mouse.move(0, i);
       await run.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));

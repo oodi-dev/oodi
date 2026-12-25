@@ -49,10 +49,12 @@ export function Tooltip({
   const wasOpen = useRef(false);
   /** Whether a tap opens it, until it closes or a real mouse comes. */
   const touched = useRef(false);
+  /** Whether the keyboard moved the focus here, until it leaves or the tooltip closes. */
+  const byKeyboard = useRef(false);
   const popup = usePopup<HTMLElement>({
     inactive: empty,
     onOpenChange: (open) => {
-      if (!open) touched.current = false;
+      if (!open) touched.current = byKeyboard.current = false;
       onOpenChange?.(open);
     },
   });
@@ -70,8 +72,7 @@ export function Tooltip({
         if (!open && touched.current && details.reason === 'trigger-hover') return details.cancel();
         // One that the keyboard opened stays while its element has the focus. The mouse can leave without
         // moving, as the page under it does.
-        if (!open && details.reason === 'trigger-hover' && movesFocus() && popup.trigger.current?.matches(':focus'))
-          return details.cancel();
+        if (!open && byKeyboard.current && details.reason === 'trigger-hover') return details.cancel();
         // A pending hover can finish during the close, or restart on a small movement.
         if (onPress && open && details.reason === 'trigger-hover' && ignoreHover.current) return details.cancel();
         // Not when a closing menu or dialog gives focus back: Escape would then close this first.
@@ -86,6 +87,12 @@ export function Tooltip({
         delay={TOOLTIP_DELAY}
         closeOnClick={!onPress}
         render={children}
+        onFocus={() => {
+          byKeyboard.current = movesFocus();
+        }}
+        onBlur={() => {
+          byKeyboard.current = false;
+        }}
         {...(onPress && {
           onPointerEnter: (event) => {
             if (event.pointerType !== 'touch') touched.current = false;

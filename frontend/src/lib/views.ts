@@ -89,8 +89,8 @@ export function lastPagePath(): string {
   return pagePath('tasks');
 }
 
-export function sessionPath(session: SessionState): string {
-  const win = session.windows[session.active_window];
+/** The address of the session's active window, or of `win`. */
+export function sessionPath(session: SessionState, win = session.windows[session.active_window]): string {
   const base = `/s/${encodeURIComponent(session.name)}`;
   return win ? `${base}/w/${encodeURIComponent(win.name)}` : base;
 }

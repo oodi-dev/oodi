@@ -426,8 +426,28 @@ try {
       await chatShown(page);
       await page.goBack();
       await at(page, `/tasks/${running}`);
-      // The page may have heard that another client left the window, or lost its connection before.
-      for (const heard of [true, false]) {
+      const names = await other.evaluate(async (pane) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        for (const session of useStore.getState().allSessions)
+          for (const window of session.windows)
+            if (window.panes.some((item: { id: string }) => item.id === pane))
+              return {
+                session: { id: session.id as string, name: session.name as string },
+                window: { id: window.id as string, name: window.name as string },
+              };
+        throw new Error(`no window has ${pane}`);
+      }, pane);
+      const rename = async (session: string, window: string) => {
+        await post(`/sessions/${names.session.id}/rename`, { name: session });
+        await post(`/windows/${names.window.id}/rename`, { name: window });
+      };
+      // The page may have heard that another client left the window, or lost its connection before. That client may
+      // also have renamed what the address names.
+      for (const [heard, renamed] of [
+        [true, false],
+        [false, false],
+        [false, true],
+      ]) {
         if (heard) {
           await leaveTaskWindow(other);
           await heardOfLeaving(page);
@@ -435,16 +455,21 @@ try {
         await connect(false);
         if (!heard) {
           await leaveTaskWindow(other);
+          if (renamed) await rename('moved', 'renamed');
           assert.equal(await activePane(page), pane);
         }
         await page.goForward();
         await poll(() => new URL(page.url()).pathname === taskWindow);
         await connect(true);
         await poll(async () => (await title(page).innerText()) === TASK, {
-          message: `the task's window, heard: ${heard}`,
+          message: `the task's window, heard: ${heard}, renamed: ${renamed}`,
         });
         await chatShown(page);
-        await at(page, taskWindow);
+        await at(page, renamed ? '/s/moved/w/renamed' : taskWindow);
+        if (renamed) {
+          await rename(names.session.name, names.window.name);
+          await at(page, taskWindow);
+        }
         await page.goBack();
         await at(page, `/tasks/${running}`);
       }
@@ -452,23 +477,33 @@ try {
       await at(page, taskWindow);
 
       // The same for a pane.
-      for (const heard of [true, false]) {
+      for (const [heard, renamed] of [
+        [true, false],
+        [false, false],
+        [false, true],
+      ]) {
         await place(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
         await at(page, `${taskWindow}?terminal`);
         if (heard) await choosePane(page, 0);
         await connect(false);
         if (!heard) {
           await selectShell(other);
+          if (renamed) await rename(names.session.name, 'renamed');
           assert.equal(await activePane(page), pane);
         }
         await page.goBack();
         await poll(() => page.url() === url + taskWindow);
         await connect(true);
         await poll(async () => (await switcher(page).innerText()).includes('pane 1'), {
-          message: `the chat's pane, heard: ${heard}`,
+          message: `the chat's pane, heard: ${heard}, renamed: ${renamed}`,
         });
         await chatShown(page);
         await settled(page);
+        if (renamed) {
+          await at(page, taskWindow.replace(/[^/]+$/, 'renamed'));
+          await rename(names.session.name, names.window.name);
+          await at(page, taskWindow);
+        }
       }
       await page.close();
       await other.close();

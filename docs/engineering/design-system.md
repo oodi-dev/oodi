@@ -567,8 +567,8 @@ whole. `Spinner` with a `label` is for places without room for them.
 does nothing else when pressed. A click, tap, Enter or Space toggles that tooltip.
 After a press, hover can only open it again once the pointer leaves and returns.
 Another press or returning keyboard focus can still open it.
-One that the keyboard opened stays while its element has the focus, also when the
-mouse leaves.
+One stays while its element has the focus from the keyboard, also when the mouse
+leaves or another key is pressed. Escape and a press still close it.
 Use an `InfoTip`, or text in the page, for what users need on touchscreens.
 `Text` with `lines`, button labels, and a `ListRow`'s
 strings show in full on hover when they are cut off (`CutOff.tsx`). Among small
