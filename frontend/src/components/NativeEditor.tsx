@@ -440,7 +440,7 @@ export function NativeEditor({
                 title="Couldn't load the editor"
                 description="Reload the page if this keeps happening."
                 actions={<Button onClick={() => setLoadFailed(false)}>Try again</Button>}
-                className="btm-sans absolute inset-0"
+                className="btm-sans absolute inset-0 justify-center-safe overflow-auto"
               />
             ) : (
               (!editor || (active && status && !status.ready && !status.error)) && (

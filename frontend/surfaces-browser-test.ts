@@ -165,10 +165,19 @@ for (const { phone: touch, options } of testDevices) {
       await step(on('retry failed editor and Vim downloads'), async () => {
         await page.route('**/nativeEditor/paneEditor.ts*', (route) => route.abort(), { times: 1 });
         await openFile(notes);
-        await editor.getByRole('heading', { name: "Couldn't load the editor" }).waitFor();
+        const failure = editor.getByRole('heading', { name: "Couldn't load the editor" });
+        await failure.waitFor();
         assert.equal(await editor.getByText('Opening…').count(), 0);
         if (scheme === 'light') {
+          // In a short pane the heading must start in view and the button must scroll into reach.
+          const size = page.viewportSize()!;
+          if (!touch) {
+            await page.setViewportSize({ ...size, height: 150 });
+            await settled(page);
+            assert((await failure.boundingBox())!.y >= (await editor.getByRole('tabpanel').boundingBox())!.y);
+          }
           await press(editor.getByRole('button', { name: 'Try again' }));
+          if (!touch) await page.setViewportSize(size);
         } else {
           // Files keep the editor mounted even while it is hidden.
           await command(page, { type: 'editor_view', pane_id: pane, op: { kind: 'hide' } });
