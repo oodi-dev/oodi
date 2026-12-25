@@ -327,6 +327,20 @@ scroller when the first field has a tip. Its button and focus ring extend
 above the label. Keep `DialogBody` positioned so absolute screen-reader labels
 scroll with its contents and cannot push the footer off screen.
 
+**Forms that can close while saving.** Use `useLateAnswer(opening)` from
+`src/hooks/`. Pass the item's ID while open and `undefined` when closed.
+Call the returned function when sending a request, with words that complete
+“Couldn't …”. It returns a callback for that request. Pass the callback the
+failure or `null` for success. If it returns true, the opening has ended.
+It already showed any failure in a toast. Leave the current form alone, even
+on success. See `AddReviewDialog` for tracking a request per task.
+
+For a form using `useActions(shown)`, `run(name, what, action)` handles late
+failures. Use `null` for `what` on loads. When the form shows a control
+request's error inline, pass `{ inlineError: true }` to the request to avoid a
+duplicate toast. Clear the error on submit and give the error banner
+`ref={revealError}` from `tasks/newForm.tsx` so it scrolls into view.
+
 **Palettes.** Mount a `Palette` to open it. The parent filters: `items` are what
 `query` finds, best first, and `row` draws each. One result is always
 highlighted: the first, or `start`, for each new `list` (the query, unless the
@@ -676,6 +690,11 @@ Choose a semantic element and lay it out with flex or grid. Use
 `flex items-center gap-2` for a row and `flex flex-col gap-3` for a column.
 Give shrinking text `min-w-0` and a scrolling child `min-h-0`. Use
 `items-*` across the main axis and `justify-*` along it.
+
+A focus change during a press can resize a bar and move the intended target
+out from under the pointer before the click. Use `useHeldInPress` from
+`src/hooks/` to hold the content that determines the height until the click,
+as `FooterHints` in `PagesView` does with the keyboard hints.
 
 ### Adding one
 
