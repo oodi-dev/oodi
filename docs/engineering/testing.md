@@ -817,10 +817,11 @@ happen (`// absence: …`) or inject a delay (`// delay: …`). Polling loops
 belong in `browser-test-utils.ts`, which is exempt.
 
 Don't ignore "ResizeObserver loop completed with undelivered notifications".
-It means that something observed at the same depth as the callbacks that just
-ran, or above, changed size or was first observed during them, and has to wait
-for the next frame. That includes what runs in the microtasks after a
-callback. Playwright's `pageerror` reports it in WebKit only. In Chromium
+It means that something changed size or was first observed while callbacks ran,
+and has to wait for the next frame because it is no deeper in the DOM than the
+shallowest element they were for. An observer near the root in the same pass
+can therefore hide the problem. What runs in the microtasks after a callback
+counts too. Playwright's `pageerror` reports it in WebKit only. In Chromium
 listen for the window's `error` event. `terminal-open-browser-test.ts`
 settles a terminal's WebAssembly load between two callbacks to check that
 nothing mounts there. A pending animation frame hides that order in WebKit,
