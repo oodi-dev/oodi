@@ -1003,6 +1003,40 @@ try {
       await page.close();
     });
 
+    await step(`${name}: Back returns to Find before what closed it is done`, async () => {
+      const page = await context.newPage();
+      // As where the result's page takes long to render.
+      await page.addInitScript(() => {
+        const later = window.setTimeout;
+        window.setTimeout = ((run: TimerHandler, delay?: number, ...args: unknown[]) =>
+          later(run, delay || 100, ...args)) as typeof window.setTimeout;
+      });
+      page.setDefaultTimeout(10_000);
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.goto(url);
+      const find = page.getByRole('dialog', { name: 'Go to' });
+      await bar(page).getByRole('button', { name: 'Find' }).tap();
+      await find.getByRole('combobox').fill('Draft 12');
+      await poll(() => page.evaluate(() => history.state.usr?.level?.name === 'find'));
+      await page.evaluate(() => {
+        const push = history.pushState;
+        history.pushState = function (...args) {
+          push.apply(this, args);
+          history.pushState = push;
+          setTimeout(() => history.back(), 20);
+        };
+      });
+      const index = await page.evaluate(() => history.state.idx as number);
+      await find.getByRole('option', { name: /Draft 12/ }).tap();
+      await poll(() => page.evaluate(() => history.pushState === History.prototype.pushState));
+      // Past the late timers.
+      await page.waitForTimeout(400);
+      await find.waitFor();
+      assert.equal(await find.getByRole('combobox').inputValue(), 'Draft 12');
+      assert.equal(await page.evaluate(() => history.state.idx), index);
+      await page.close();
+    });
+
     await step(`${name}: the content stays clear of the home indicator`, async () => {
       const page = await open(context, plainWindow);
       await page.addStyleTag({

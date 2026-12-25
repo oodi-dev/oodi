@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigate, useNavigationType, type NavigationType } from 'react-router-dom';
 import { entryNow, levelNow, placeNow, steps, type Entry } from '../lib/steps';
 import { PHONE_QUERY } from '../lib/touch';
@@ -44,6 +44,15 @@ export function useLevel(name: string, close: () => void, active = true) {
     });
   }, [name, take]);
 
+  /** Where the browser was as it closed. Back may come to the level's entry before the rest is done. */
+  const closedAt = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!active) return;
+    return () => {
+      closedAt.current = entryNow()?.key;
+    };
+  }, [active]);
+
   useEffect(() => {
     // Not by a hook, as turning a phone can match a tablet for a moment.
     if (!active || !window.matchMedia(PHONE_QUERY).matches) return;
@@ -51,12 +60,13 @@ export function useLevel(name: string, close: () => void, active = true) {
     enter();
     return () => {
       shown.delete(name);
+      const at = closedAt.current;
       // What closed it may go elsewhere right after.
       window.setTimeout(() =>
         steps.after(() => {
           const next = top();
           if (next) shown.get(next)!();
-          else if (levelNow()?.name === name) latest.current.navigate(-1);
+          else if (levelNow()?.name === name && entryNow()?.key === at) latest.current.navigate(-1);
         }),
       );
     };

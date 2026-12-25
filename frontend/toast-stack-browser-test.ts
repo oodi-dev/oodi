@@ -14,7 +14,7 @@ assert(token, 'OODI_AUTH_TOKEN is required');
 
 const LONG = 'A long diagnostic that wraps onto several lines and scrolls within its card. '.repeat(12);
 
-/** Everything on the page but the notifications and the side nav, whose meters update on their own: its box, scroll position and extent, and every terminal's grid. */
+/** Everything rendered on the page but the notifications and the side nav, whose meters update on their own: its box, scroll position and extent, and every terminal's grid. */
 const contents = (page: Page) =>
   page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -25,6 +25,8 @@ const contents = (page: Page) =>
       return width <= 1 && height <= 1 && getComputedStyle(region).overflow === 'hidden';
     });
     const boxes = [...document.querySelectorAll('body *')]
+      // A hidden terminal gets a label once it is slow to connect.
+      .filter((el) => el.checkVisibility())
       .filter((el) => !el.closest('.btm-toasts, .btm-side-nav, script, style, svg *'))
       .filter((el) => !announcements.some((region) => region.contains(el)))
       .map((el) => {
