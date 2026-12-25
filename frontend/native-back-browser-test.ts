@@ -71,7 +71,7 @@ function instrument() {
       });
     }
   };
-  // Hidden from Astryx, Escape reaches the browser's close watcher, as Android's Back does.
+  // Hidden from page scripts, Escape reaches the browser's close watcher, as Android's Back does.
   window.addEventListener('keydown', (e) => w.native && e.key === 'Escape' && e.stopImmediatePropagation(), true);
 
   const name = (el: Element | null | undefined) =>

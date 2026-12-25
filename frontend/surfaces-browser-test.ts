@@ -331,7 +331,20 @@ for (const { phone: touch, options } of testDevices) {
           await show(name);
           await surface.locator('*').first().waitFor();
           await capture(`nvim-${name}`, surface, name === 'messages');
+          if (name === 'completion' || name === 'signature') {
+            const paragraph = surface.locator('p').first();
+            const sizes = await paragraph.evaluate((el) => [
+              getComputedStyle(el).fontSize,
+              getComputedStyle(document.querySelector('#root')!).fontSize,
+            ]);
+            assert.equal(sizes[0], sizes[1], on('documentation keeps body type'));
+          }
           if (name === 'completion') {
+            const [line, expected] = await surface.locator('pre code').first().evaluate((el) => {
+              const css = getComputedStyle(el);
+              return [parseFloat(css.lineHeight), parseFloat(css.fontSize) * Number(css.getPropertyValue('--text-code-leading'))];
+            });
+            assert(Math.abs(line - expected) < 0.01, on('code keeps its line height'));
             // A signature gives way to the word.
             for (const name of ['open_pane', 'open_panes']) {
               const word = surface.getByRole('list').getByText(name, { exact: true });

@@ -37,7 +37,7 @@ import { PageKeysContext, usePageKeys, type PageKeysHost, type ShownPageKeys } f
 import clsx from 'clsx';
 import { focusSection, sectionOf, type PageHint, type PageKeyTable } from '../lib/pageKeys';
 import { findFocusTarget, PageReturns, type PageReturn, type TaskQuery } from '../lib/pageReturn';
-import { layerTakesEscape } from '../lib/layerEscape';
+import { layerTakesEscape } from '../ui/layers';
 import { AgentBroadcastDialog, type BroadcastTarget } from './AgentBroadcastDialog';
 import { NewDialog } from './tasks/NewDialog';
 import { NEW_LABELS, type NewKind, type NewRequest } from '../lib/newItem';
@@ -1128,7 +1128,7 @@ function MemberPages({ route, send, request }: Props) {
   });
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
-    if (layerTakesEscape(e)) return;
+    if (layerTakesEscape(e.nativeEvent)) return;
     // Keys from dialogs over the view are theirs, as are a task's terminal's and chat's, and an epic's editor's.
     const target = e.target as Element;
     // The page's actions sit in the location bar on wider screens, portaled from here.

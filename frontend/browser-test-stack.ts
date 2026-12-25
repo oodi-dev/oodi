@@ -273,6 +273,7 @@ async function withStack(
   surfaceStubs: boolean,
   missingHome: boolean,
   epicTrash: string | undefined,
+  assets: string | undefined,
   preferredPort: number,
 ) {
   const ports: number[] = [];
@@ -294,6 +295,7 @@ async function withStack(
       surfaceStubs,
       missingHome,
       epicTrash,
+      assets,
     );
   } finally {
     for (const port of ports) claimed.delete(port);
@@ -313,6 +315,7 @@ async function withPorts(
   surfaceStubs: boolean,
   missingHome: boolean,
   epicTrash: string | undefined,
+  assets: string | undefined,
 ) {
   const token = randomBytes(18).toString('base64url');
   const sso = team?.startsWith('sso');
@@ -444,6 +447,7 @@ async function withPorts(
         cwd: dir,
         env: {
           ...backendEnv,
+          OODI_TEST_ASSETS: assets,
           ...xdg,
           ...(team || missingHome ? { HOME: accountHome } : {}),
           PATH: serverPath,
@@ -684,6 +688,7 @@ async function runFile(index: number, entry: Run, retry = false): Promise<void> 
       /^\/\/ browser-test-stack: surface-stubs$/m.test(source),
       /^\/\/ browser-test-stack: missing-home$/m.test(source),
       epicTrash,
+      assets,
       retry ? 0 : Number(process.env.OODI_TEST_VITE_PORT ?? 0),
     );
   } catch (caught) {

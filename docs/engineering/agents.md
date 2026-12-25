@@ -201,7 +201,7 @@ earlier, more severe alert.
 A window tab's dot pulses for errors, attention alerts that aren't neutral, and
 blocked agents, which also take precedence over informational and success
 alerts. Other alerts and agents' state shapes (filled while working, a dashed
-ring while waiting, a ring when done) stay still. See Motion in the [frontend guide](frontend.md#ui-and-theme).
+ring while waiting, a ring when done) stay still. See Motion in the [frontend guide](frontend.md#navigation-and-status).
 
 `SessionManager` holds a Stop with background work for up to 2 seconds.
 The reaper uses the shown status from the terminal or chat host to title

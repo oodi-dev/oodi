@@ -20,7 +20,7 @@ import { Button, IconButton } from './Button';
 import { cn } from './cn';
 import { useKeyboardOpen } from './keyboard';
 import { BackButton, DoneButton } from './Screen';
-import { addLayer, hasEscape, hasForeignPopup, isForeignEscape, rememberFocus, takeEscape } from './layers';
+import { addLayer, hasEscape, rememberFocus, takeEscape } from './layers';
 import { Text } from './Text';
 import { useMediaQuery } from './useMediaQuery';
 
@@ -148,8 +148,6 @@ export function Dialog({
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDialogElement>) => {
     if (event.key === 'Escape') {
-      // It goes on to Astryx's listener.
-      if (isForeignEscape(event.nativeEvent)) return;
       // A popup over the dialog takes it before the dialog's own handler.
       if (!hasEscape(event.nativeEvent, dialog.current)) {
         takeEscape(event.nativeEvent);
@@ -195,8 +193,7 @@ export function Dialog({
       onKeyDown={handleKeyDown}
       onPointerDown={(event) => {
         onPointerDown?.(event);
-        // Astryx's popup closes itself, and just that.
-        outside.current = isOutside(event) && !hasForeignPopup(event.currentTarget);
+        outside.current = isOutside(event);
       }}
       onClick={(event) => {
         onClick?.(event);

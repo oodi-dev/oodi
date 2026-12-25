@@ -278,6 +278,12 @@ for (const [device, options] of Object.entries(DEVICES)) {
               [...tile.querySelectorAll('.term-row')].some((row) => row.textContent?.trim());
             return tiles.length > 1 && tiles.every(shown);
           });
+          // The split window keeps both previews visible and dims only the inactive one.
+          const split = recent.locator('[data-recent-window]:has([data-dimmed])');
+          const opacities = await split.locator('[data-thumbnail-pane]').evaluateAll((panes) =>
+            panes.map((pane) => getComputedStyle(pane).opacity).sort(),
+          );
+          assert.deepEqual(opacities, ['0.6', '1'], on('split preview'));
           await shot('recent-windows');
           // Not the thumbnails, whose inactive panes are dimmed.
           for (const title of await recent.locator('*:has(+ [data-recent-window])').all())

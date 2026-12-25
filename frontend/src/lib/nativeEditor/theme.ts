@@ -168,7 +168,7 @@ export function editorTheme(a: EditorAppearance): Extension {
         // floats (`POPUP_GLASS`).
         '.cm-tooltip, .cm-panels': {
           ...POPUP_GLASS,
-          color: theme.foreground,
+          color: 'var(--color-text-primary)',
           border: '1px solid var(--color-border)',
           borderRadius: '6px',
         },

@@ -16,9 +16,3 @@ export const SHORT_QUERY = '(max-height: 500px)';
 export const PHONE_QUERY = `${TOUCH_QUERY} and (max-width: 767px), ${TOUCH_QUERY} and (max-height: 500px) and (max-width: 1535px)`;
 
 export const isPhone = () => window.matchMedia?.(PHONE_QUERY).matches ?? false;
-
-/** Stop iOS capitalizing and autocorrecting an input; TextInput doesn't forward these. */
-export function plainTextInput(input: HTMLInputElement | null) {
-  input?.setAttribute('autocapitalize', 'off');
-  input?.setAttribute('autocorrect', 'off');
-}

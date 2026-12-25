@@ -163,11 +163,11 @@
   --ease-out: var(--ease-standard);
 }
 
-/* In a layer, so that a utility on the same element, such as a role's weight, wins. */
-/* What a phone's notch, rounded corners, and home indicator cover. The on-screen
-   keyboard covers the last (`useVisualViewport`). */
 @layer base {
   :root {
+    --pane-line-width: 2px;
+
+    /* The on-screen keyboard covers the home indicator (useVisualViewport). */
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
     --safe-bottom: var(--btm-safe-bottom, env(safe-area-inset-bottom, 0px));
@@ -204,7 +204,7 @@
   }
 
   /* Code-like chrome (paths, keys, stats, Neovim) stays on the terminal font and
-     weight; the remaps reach Astryx components that set body font or weight. */
+     weight, including components that set body font or weight. */
   .btm-mono {
     --font-family-body: var(--font-family-code);
     --font-weight-normal: var(--oodi-font-weight);
@@ -303,7 +303,7 @@
   background-image: linear-gradient(var(--color-error-overlay-pressed) 0 0);
 }
 
-/* The keyboard's focus outline, as Astryx draws it. */
+/* The keyboard focus outline. */
 @utility focus-ring {
   @variant focus-visible {
     outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color);

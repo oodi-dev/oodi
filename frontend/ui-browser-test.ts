@@ -1,4 +1,5 @@
 /** Run with `just test-browser`, or against a running stack with OODI_TEST_URL and OODI_AUTH_TOKEN. */
+// browser-test-stack: built-ui
 import assert from 'node:assert/strict';
 import { launchBrowser, openSettingsSection, poll, settingsSection, settled, waitForAsync } from './browser-test-utils';
 import { execFileSync } from 'node:child_process';
@@ -29,7 +30,7 @@ const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application
 const response = await fetch(`${url}/api/sessions`, {
   method: 'POST',
   headers,
-  body: JSON.stringify({ name: `astryx-${Date.now()}` }),
+  body: JSON.stringify({ name: `ui-${Date.now()}` }),
 });
 assert(response.ok);
 const session = await response.json();
@@ -37,7 +38,24 @@ const snapshot = await (await fetch(`${url}/api/sessions/${session.id}`, { heade
 const pane = snapshot.windows[0].panes[0].id;
 const browser = await launchBrowser();
 try {
-  const startup = await browser.newContext();
+  // The production stylesheet loads before the app can install the palette.
+  // A standalone Vite server only serves the CSS through JavaScript.
+  const backend = process.env.OODI_TEST_BACKEND_URL;
+  if (backend) {
+    const initial = await browser.newPage({
+      colorScheme: 'dark',
+      javaScriptEnabled: false,
+      httpCredentials: { username: 'oodi', password: token, origin: backend },
+    });
+    const response = await initial.goto(backend);
+    assert.equal(response?.status(), 200);
+    assert.equal(await initial.locator('#root:empty').count(), 1);
+    assert.equal(await initial.locator('html').getAttribute('data-theme'), null);
+    assert.equal(await initial.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'light dark');
+    await initial.close();
+  }
+
+  const startup = await browser.newContext({ colorScheme: 'light' });
   await startup.addInitScript(
     (theme) => {
       localStorage.setItem('oodi-appearance', 'dark');
@@ -53,6 +71,7 @@ try {
   const loadingPage = await startup.newPage();
   await loadingPage.goto(url);
   await loadingPage.getByRole('status').getByText('Connecting to oodi').waitFor();
+  assert.equal(await loadingPage.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark');
   assert.equal(
     await loadingPage.locator('.bg-body').evaluate((element) => getComputedStyle(element).backgroundColor),
     'rgb(39, 53, 73)',
@@ -134,7 +153,7 @@ try {
       const { useStore } = await import('/src/state/store.tsx' as string);
       const term = useStore.getState().terminals.get(id);
       if (!term || !useStore.getState().config) return false;
-      (window as any).astryxTestTerminal = term;
+      (window as any).uiTestTerminal = term;
       return true;
     },
     pane,
@@ -1195,7 +1214,7 @@ try {
   assert(
     await page.evaluate(async (id) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      return useStore.getState().terminals.get(id) === (window as any).astryxTestTerminal;
+      return useStore.getState().terminals.get(id) === (window as any).uiTestTerminal;
     }, pane),
     'opening settings must preserve the terminal',
   );
@@ -1499,21 +1518,21 @@ try {
         { id: 'two', label: 'Second font' },
       ],
       onSelect: (id: string) => {
-        (window as any).astryxPicked = id;
+        (window as any).uiPicked = id;
       },
     });
   });
   await page.getByRole('heading', { name: 'Test font picker' }).waitFor();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Space');
-  assert.equal(await page.evaluate(() => (window as any).astryxPicked), 'two');
+  assert.equal(await page.evaluate(() => (window as any).uiPicked), 'two');
   assert.equal(await page.locator('dialog[open]').count(), 1);
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
-  assert.equal(await page.evaluate(() => (window as any).astryxPicked), 'one');
+  assert.equal(await page.evaluate(() => (window as any).uiPicked), 'one');
   await page.locator('dialog[open]').waitFor({ state: 'hidden' });
 
-  console.log('PASS Astryx forms, command confirmation, and picker');
+  console.log('PASS UI forms, command confirmation, and picker');
 
   // Enter in the new-session prompt must not reach the pane it refocuses.
   await page.evaluate(() => ((window as any).paneTestInput = ''));
@@ -1603,9 +1622,10 @@ try {
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const state = useStore.getState();
-    (window as any).astryxOriginalConfig = state.config;
+    (window as any).uiOriginalConfig = state.config;
     state.setConfig({
       ...state.config,
+      animations: !state.config.animations,
       theme: { ...state.config.theme, background: '#f4f4f4', foreground: '#202020' },
       terminal: { ...state.config.terminal, fontFamily: 'Fira Code' },
     });
@@ -1613,12 +1633,13 @@ try {
   await page.waitForFunction(
     () =>
       document.documentElement.dataset.theme === 'light' &&
+      document.documentElement.hasAttribute('data-no-animations') === (window as any).uiOriginalConfig.animations &&
       getComputedStyle(document.querySelector('.btm-mono')!).fontFamily.includes('Fira Code') &&
       getComputedStyle(document.body).fontFamily.includes('Geist Variable'),
   );
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().setConfig((window as any).astryxOriginalConfig);
+    useStore.getState().setConfig((window as any).uiOriginalConfig);
   });
   await page.setViewportSize({ width: 390, height: 844 });
   assert(
@@ -1633,7 +1654,7 @@ try {
   await page.keyboard.press('Escape');
   assert.deepEqual(errors, []);
   console.log(
-    'PASS Astryx colors, typography, modal focus, command confirmation, picker, recent windows, and compact layout',
+    'PASS UI colors, typography, modal focus, command confirmation, picker, recent windows, and compact layout',
   );
 } finally {
   await browser.close();

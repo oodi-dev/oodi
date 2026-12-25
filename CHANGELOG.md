@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- The interface now loads a smaller stylesheet and JavaScript bundle using
+  oodi’s own design system
+  ([#684](https://github.com/oodi-dev/oodi/pull/684)).
 - Phones have a new UI. It shows one place at a time, from an overview down to an
   epic, a task, and its agent's chat or terminal. The top says where you are and in
   what state. The bottom has **Back**, named after where it goes, and the one thing

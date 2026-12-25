@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
 import { command, launchBrowser, openSettingsSection, poll, setColorScheme, settled, step } from './browser-test-utils';
 
-/** How many of oodi's tokens (`src/ui/tokens.ts`) apply, and those with another value inside Astryx's theme. */
+/** Check the computed values against the active token rules. */
 const compareTokens = (page: Page) =>
   page.evaluate(() => {
     const probe = document.createElement('div');
-    document.querySelector('#root [data-astryx-theme]')!.append(probe);
+    document.querySelector('#root')!.append(probe);
     const tokens = new Map<string, string>();
     const collect = (rules: CSSRuleList) => {
       for (const rule of rules) {
@@ -18,7 +18,6 @@ const compareTokens = (page: Page) =>
       }
     };
     collect(document.querySelector<HTMLStyleElement>('style[data-oodi-tokens]')!.sheet!.cssRules);
-    // Astryx writes font sizes as calculations.
     const resolve = (name: string, value: string) => {
       const property = /^--(font-size-|text-.*-size$)/.test(name) ? 'font-size' : '--probe';
       probe.style.setProperty(property, value);
@@ -26,8 +25,15 @@ const compareTokens = (page: Page) =>
     };
     const different = [...tokens].filter(([name, value]) => resolve(name, value) !== resolve(name, `var(${name})`));
     const [body, code] = ['--text-body-size', '--font-family-code'].map((name) => resolve(name, `var(${name})`));
+    probe.style.removeProperty('font-size');
+    const inherited = getComputedStyle(probe).fontSize;
     probe.remove();
-    return { count: tokens.size, different, body, code };
+    const root = document.documentElement;
+    return {
+      count: tokens.size, different, body, code, inherited,
+      mode: root.dataset.theme,
+      scheme: getComputedStyle(root).colorScheme,
+    };
   });
 
 const browser = await launchBrowser();
@@ -204,13 +210,16 @@ try {
     await dialog.waitFor({ state: 'hidden' });
   });
 
-  await step('design tokens follow the preview, and Astryx has the same', async () => {
+  await step('design tokens follow the preview and touch typography', async () => {
     const check = async (font: string, body: string, target = page) => {
       const tokens = await compareTokens(target);
       assert(tokens.count > 150, `${tokens.count} tokens`);
       assert.deepEqual(tokens.different, []);
       assert(tokens.code.startsWith(`"${font}"`), tokens.code);
       assert.equal(tokens.body, body);
+      assert.equal(tokens.inherited, body);
+      assert.equal(tokens.mode, tokens.scheme);
+      assert.match(tokens.scheme, /^(dark|light)$/);
     };
     await check('Geist Mono', '14px');
     await settings.click();
@@ -228,11 +237,32 @@ try {
 
     const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
     const phone = await context.newPage();
+    // Supply WebKit's system font measurements in Chromium.
+    await phone.addInitScript(() => {
+      CSS.supports = new Proxy(CSS.supports, {
+        apply: (supports, css, args) =>
+          (args[0] === 'font' && args[1] === '-apple-system-body') || Reflect.apply(supports, css, args),
+      });
+    });
     await phone.goto(`${process.env.OODI_TEST_URL}/s/0`);
     await phone.getByLabel('Access token').fill(process.env.OODI_AUTH_TOKEN!);
     await phone.getByRole('button', { name: 'Connect', exact: true }).click();
     await phone.locator('[data-pane-terminal]').first().waitFor();
+    const scale = await phone.addStyleTag({ content: '[data-text-scale] { font-size: 13px !important }' });
+    await poll(async () => (await compareTokens(phone)).body === '16px');
     await check('Geist Mono', '16px', phone);
+    const geometry = () => phone.evaluate(async () => {
+      const { terminalTypeScale } = await import('/src/ui/tokens.ts' as string);
+      const styles = getComputedStyle(document.documentElement);
+      return [styles.fontSize, styles.getPropertyValue('--spacing-4'), terminalTypeScale(14)['--font-size-base']];
+    });
+    const original = await geometry();
+    await scale.evaluate((el) => {
+      el.textContent = '[data-text-scale] { font-size: 44px !important } [data-text-scale=body] { font-size: 34px !important }';
+    });
+    await poll(async () => (await compareTokens(phone)).body === '32px');
+    await check('Geist Mono', '32px', phone);
+    assert.deepEqual(await geometry(), original);
     await context.close();
   });
 

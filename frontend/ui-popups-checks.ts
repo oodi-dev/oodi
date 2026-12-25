@@ -1,4 +1,4 @@
-// The popups and dialogs of `src/ui/` in each other and in Astryx's, in Chromium
+// The popups and dialogs of `src/ui/` inside each other, in Chromium
 // and WebKit. `test-fixtures/ui-popups.tsx` mounts them over a real window.
 import assert from 'node:assert/strict';
 import { chromium, type BrowserContextOptions, type BrowserType, type Locator, type Page } from 'playwright';
@@ -103,54 +103,32 @@ const POPUPS: Record<string, Popup> = {
     picks: 'Area',
     right: true,
   },
-  'Astryx menu': {
-    trigger: (scope) => button(scope, 'Astryx menu'),
-    popup: (scope) => scope.getByRole('menu').filter({ hasText: 'Astryx rename' }),
-    use: (popup) => popup.getByRole('menuitem', { name: 'Astryx rename' }).click(),
-    picks: 'Astryx rename',
-  },
-  'Astryx selector': {
-    trigger: (scope) => scope.getByRole('combobox', { name: 'Astryx letter' }),
-    popup: (scope) => scope.getByRole('listbox').and(scope.locator(':not([data-ui-popup] *)')),
-    use: (popup) => popup.getByRole('option', { name: 'Beta' }).click(),
-    picks: 'Astryx Beta',
-  },
-  'Astryx popover': {
-    trigger: (scope) => button(scope, 'Astryx details'),
-    popup: (scope) => scope.getByRole('dialog', { name: 'Astryx details' }),
-  },
-  'Astryx info tip': {
-    trigger: (scope) => button(scope, 'About Astryx'),
-    popup: (scope) => scope.getByRole('tooltip').filter({ hasText: 'Astryx explains.' }),
-  },
 };
 
 const press = (popup: Popup, scope: Scope) => popup.trigger(scope).click(popup.right ? { button: 'right' } : {});
 
 /** Opens dialogs from each other, by their buttons, and returns the last. */
-async function openPath(page: Page, path: string[]) {
-  let scope: Scope = page.locator('#popups-fixture');
-  for (const [i, lib] of path.entries()) {
-    await button(scope, `${lib} dialog`).click();
-    scope = dialog(page, `${lib} ${i + 1}`);
+async function openPath(page: Page, path: string[], tap = false) {
+  let scope = page.locator('#popups-fixture');
+  for (const name of path) {
+    const trigger = button(scope, 'oodi dialog');
+    if (tap) await trigger.tap();
+    else await trigger.click();
+    scope = dialog(page, name);
     await scope.waitFor();
     await settled(page);
   }
-  await page.mouse.move(0, 0);
-  return scope as Locator;
+  if (!tap) await page.mouse.move(0, 0);
+  return scope;
 }
 
-const PATHS = [['oodi'], ['Astryx'], ['oodi', 'oodi'], ['oodi', 'Astryx'], ['Astryx', 'oodi']];
-
-/** Safari doesn't focus a pressed button, and Astryx's popups then have nothing to give focus back to. */
-const returnsFocus = (page: Page, name: string) => !(isWebKit(page) && name.startsWith('Astryx'));
+const PATHS = [['oodi 1'], ['oodi 1', 'oodi 2']];
 
 async function everywhere(page: Page) {
   for (const path of PATHS) {
     await step(`popups in ${path.join(', then ')}`, async () => {
       const inner = await openPath(page, path);
-      const names = path.map((lib, i) => `${lib} ${i + 1}`);
-      const stay = async (what: string) => assert.deepEqual(await modals(page), names, what);
+      const stay = async (what: string) => assert.deepEqual(await modals(page), path, what);
       for (const [name, popup] of Object.entries(POPUPS)) {
         const what = `${name} in ${path.join(', ')}`;
         const shown = popup.popup(inner);
@@ -160,7 +138,7 @@ async function everywhere(page: Page) {
           await popup.use(shown);
           await closed(shown);
           await poll(async () => (await picked(inner).textContent()) === popup.picks, { message: `${what} picks` });
-          if (returnsFocus(page, name)) await focused(popup.trigger(inner), `after picking, ${what}`);
+          await focused(popup.trigger(inner), `after picking, ${what}`);
         }
         await press(popup, inner);
         await onTop(shown, what);
@@ -168,7 +146,7 @@ async function everywhere(page: Page) {
         await page.keyboard.press('Escape');
         await closed(shown);
         await stay(`Escape in ${what}`);
-        if (returnsFocus(page, name)) await focused(popup.trigger(inner), `after Escape, ${what}`);
+        await focused(popup.trigger(inner), `after Escape, ${what}`);
         // A press outside the dialog closes only the popup, too.
         await press(popup, inner);
         await shown.waitFor();
@@ -180,10 +158,9 @@ async function everywhere(page: Page) {
       // Then Escape closes each dialog in turn, and gives focus back to its button.
       for (let i = path.length - 1; i >= 0; i--) {
         await page.keyboard.press('Escape');
-        await closed(dialog(page, names[i]));
-        const opener = i ? dialog(page, names[i - 1]) : page.locator('#popups-fixture');
-        if (path[i] === 'oodi' || !isWebKit(page))
-          await focused(button(opener, `${path[i]} dialog`), `after closing ${names[i]}`);
+        await closed(dialog(page, path[i]));
+        const opener = i ? dialog(page, path[i - 1]) : page.locator('#popups-fixture');
+        await focused(button(opener, 'oodi dialog'), `after closing ${path[i]}`);
       }
     });
   }
@@ -241,7 +218,6 @@ async function onPage(page: Page, chromium: boolean) {
 
   await step('popups over a window, and focus back on their buttons', async () => {
     for (const [name, popup] of Object.entries(POPUPS)) {
-      if (name.startsWith('Astryx')) continue;
       const shown = popup.popup(page);
       await press(popup, fixture);
       await onTop(shown, name);
@@ -253,7 +229,7 @@ async function onPage(page: Page, chromium: boolean) {
   });
 
   await step('Escape closes a tooltip before what is under it, whichever has the focus', async () => {
-    const inner = await openPath(page, ['oodi']);
+    const inner = await openPath(page, PATHS[0]);
     const tooltip = inner.getByRole('tooltip').filter({ hasText: 'Esc' });
     for (const name of ['menu', 'selector', 'searchable selector', 'popover']) {
       const shown = POPUPS[name].popup(inner);
@@ -279,7 +255,7 @@ async function onPage(page: Page, chromium: boolean) {
     await focused(own.getByRole('textbox', { name: 'Title' }), 'the title');
     for (const [name, tip] of [
       ['Close', own.getByRole('tooltip').filter({ hasText: 'Esc' })],
-      ['About keys', own.getByRole('tooltip').filter({ hasText: 'Astryx explains.' })],
+      ['About keys', own.getByRole('tooltip').filter({ hasText: 'Key help.' })],
     ] as const) {
       await button(own, name).hover();
       await tip.waitFor();
@@ -289,18 +265,18 @@ async function onPage(page: Page, chromium: boolean) {
       assert.deepEqual(await modals(page), ['Own keys'], name);
       await page.mouse.move(0, 0);
     }
-    // Astryx's over our menu.
+    // A tip over a menu.
     await button(own, 'Short').click();
     const menu = own.getByRole('menu', { name: 'Short' });
     await menu.waitFor();
     await settled(page);
-    const astryx = own.getByRole('tooltip').filter({ hasText: 'Astryx explains.' });
+    const tip = own.getByRole('tooltip').filter({ hasText: 'Key help.' });
     await button(own, 'About keys').hover();
-    await astryx.waitFor();
+    await tip.waitFor();
     await page.keyboard.press('Escape');
-    await closed(astryx);
+    await closed(tip);
     await settled(page);
-    assert(await menu.isVisible(), 'the menu stays under Astryx’s tip');
+    assert(await menu.isVisible(), 'the menu stays under the tip');
     await page.mouse.move(0, 0);
     await page.keyboard.press('Escape');
     await closed(menu);
@@ -378,11 +354,11 @@ async function onPage(page: Page, chromium: boolean) {
 
   await step('a selector in a popover leaves it open', () => inPopover(page));
 
-  await step('one library closes the other’s popup by a press outside', async () => {
+  await step('a press on another trigger closes the first popup', async () => {
     for (const [first, second] of [
-      ['menu', 'Astryx menu'],
-      ['Astryx selector', 'selector'],
-      ['Astryx menu', 'popover'],
+      ['menu', 'selector'],
+      ['selector', 'menu'],
+      ['menu', 'popover'],
     ]) {
       await press(POPUPS[first], fixture);
       const shown = POPUPS[first].popup(page);
@@ -401,7 +377,6 @@ async function onPage(page: Page, chromium: boolean) {
       ['Menu', 'Open oodi dialog', 'oodi 1'],
       ['Menu', 'Confirm', 'Sure?'],
       ['Area', 'Open oodi dialog', 'oodi 1'],
-      ['Astryx menu', 'Open oodi dialog', 'oodi 1'],
     ]) {
       const trigger = button(fixture, menu);
       // With the keyboard, and in WebKit with a press, which doesn't focus a button there.
@@ -424,7 +399,7 @@ async function onPage(page: Page, chromium: boolean) {
         await page.mouse.move(0, 0);
         await page.keyboard.press('Escape');
         await closed(shown);
-        if (keyboard || !menu.startsWith('Astryx')) await focused(trigger, `${title} from ${menu}`);
+        await focused(trigger, `${title} from ${menu}`);
       }
     }
   });
@@ -442,13 +417,13 @@ async function onPage(page: Page, chromium: boolean) {
     await closed(confirm);
     assert.equal(await picked(fixture).textContent(), 'confirmed');
     // Other dialogs close.
-    const plain = await openPath(page, ['oodi']);
+    const plain = await openPath(page, PATHS[0]);
     await page.mouse.click(5, 5);
     await closed(plain);
   });
 
   await step('tooltips: hover and Tab open them, a returning focus doesn’t, and Escape closes only them', async () => {
-    const inner = await openPath(page, ['oodi']);
+    const inner = await openPath(page, PATHS[0]);
     const menu = button(inner, 'Menu');
     const tooltip = inner.getByRole('tooltip').filter({ hasText: 'Opens a menu' });
     await menu.hover();
@@ -547,8 +522,8 @@ async function onPage(page: Page, chromium: boolean) {
       await page.evaluate(() => void ((window as any).native = false));
       await settled(page);
     };
-    const names = ['menu', 'selector', 'searchable selector', 'popover', 'info tip', 'Astryx menu', 'Astryx selector'];
-    for (const path of [['Astryx'], ['oodi', 'Astryx'], ['oodi', 'oodi']]) {
+    const names = ['menu', 'selector', 'searchable selector', 'popover', 'info tip'];
+    for (const path of PATHS) {
       const inner = await openPath(page, path);
       const open = await modals(page);
       for (const name of names) {
@@ -560,9 +535,9 @@ async function onPage(page: Page, chromium: boolean) {
         await back();
         await closed(shown);
         assert.deepEqual(await modals(page), open, `Back with the ${name}`);
-        if (returnsFocus(page, name)) await focused(POPUPS[name].trigger(inner), `after Back, ${name}`);
+        await focused(POPUPS[name].trigger(inner), `after Back, ${name}`);
       }
-      if (path.join() === 'oodi,oodi') break;
+      if (path.length === 2) break;
       await back(path.length);
       assert.deepEqual(await modals(page), [], `Back in ${path}`);
     }
@@ -629,14 +604,8 @@ async function onPhone(page: Page) {
   const touch = (popup: Popup, scope: Scope) => (popup.right ? press(popup, scope) : popup.trigger(scope).tap());
 
   await step('menus and selectors open as sheets, clear of the safe area and keyboard', async () => {
-    for (const path of [[], ['oodi'], ['Astryx'], ['oodi', 'oodi']]) {
-      let scope: Scope = fixture;
-      for (const [i, lib] of path.entries()) {
-        await button(scope, `${lib} dialog`).tap();
-        scope = dialog(page, `${lib} ${i + 1}`);
-        await scope.waitFor();
-        await settled(page);
-      }
+    for (const path of [[], ...PATHS]) {
+      const scope = await openPath(page, path, true);
       for (const name of ['menu', 'context menu', 'selector', 'searchable selector']) {
         const what = `${name} in ${path.join(', ') || 'the page'}`;
         await css('--btm-safe-bottom', `${SAFE}px`);

@@ -247,8 +247,10 @@ dependencies too.
   `frontend/dist`. A
   test that loads the UI from a backend rather than Vite needs a
   `// browser-test-stack: built-ui` line. The harness then runs `vite build`
-  for this worktree, and the test passes `OODI_TEST_ASSETS` to the server it
-  starts. Only `browser-test` builds read that variable.
+  for this worktree and sets `OODI_TEST_ASSETS` for the stack's server and
+  test process. Forward it to any server the test starts itself. Only
+  `browser-test` builds read that variable. `ui-browser-test.ts` loads the
+  production page with scripts disabled to check its initial color scheme.
 - **Binary.** Tests run the CLI with `testBinary()` (`browser-test-utils.ts`),
   never `target/debug/oodi`, which may be missing or stale. Each run copies the
   entry to its own directory and checks size and SHA-256, so evicting or

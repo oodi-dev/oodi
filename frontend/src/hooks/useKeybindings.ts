@@ -11,8 +11,7 @@ import {
   useStore,
 } from '../state/store';
 import { dispatchKey } from '../lib/paneTerminal';
-import { layerTakesEscape } from '../lib/layerEscape';
-import { popupHasFocus } from '../ui/layers';
+import { layerTakesEscape, popupHasFocus } from '../ui/layers';
 import { dismissAllNotifications } from '../lib/notifications';
 import { signOut } from '../lib/signIn';
 import {
@@ -198,7 +197,6 @@ interface RootBind {
  * terminal on a page, whose pane isn't in the session they act on.
  */
 function takesRootKeys(target: EventTarget | null): boolean {
-  // Astryx keeps closed menus mounted.
   if ([...document.querySelectorAll('[role="menu"]')].some((menu) => menu.checkVisibility())) return false;
   if (document.activeElement?.matches('iframe')) return false;
   if (!(target instanceof Element) || target === document.body || target === document.documentElement) return true;

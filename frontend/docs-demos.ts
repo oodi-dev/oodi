@@ -207,7 +207,7 @@ await page.evaluate(
       animation.addEventListener('cancel', () => emitted && record.addCustomEvent('animate-cancel', { key }));
       return animation;
     };
-    // rrweb never opens popovers (Astryx menus, tooltips, toasts, the key
+    // rrweb never opens popovers (menus, tooltips, toasts, the key
     // overlay), so each toggle becomes a `popover` event, which the players
     // apply, with the invoker (`source`) that nests an auto popover in
     // another. Toggles report the state when they fire, as a removal since
