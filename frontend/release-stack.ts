@@ -1,8 +1,10 @@
+import type { ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { baseEnv, claimed, claimPort, makeXdg } from './browser-stack-env';
+import { startGroup, stopGroup } from './browser-stack-process';
 import { poll } from './browser-test-utils';
 
 export interface ReleaseStack {
@@ -22,23 +24,17 @@ export async function withReleaseStack<T>(
   if (!existsSync(binary)) throw new Error('Missing release binary. Run just build first.');
   const ports: number[] = [];
   let dir: string | undefined;
-  let server: Bun.Subprocess | undefined;
-  // Playwright can call process.exit before async cleanup finishes.
-  const cleanup = () => {
-    if (server && server.exitCode === null && !server.signalCode) server.kill('SIGKILL');
-    if (dir) rmSync(dir, { recursive: true, force: true });
-  };
+  let server: ChildProcess | undefined;
   // Let Playwright close Chromium, but bound the wait for a stuck callback.
   let interrupted: number | undefined;
   const stop = (code: number) => () => {
     interrupted = code;
-    server?.kill();
+    if (server) stopGroup(server);
     setTimeout(() => process.exit(code), 5000).unref();
   };
   const interrupt = stop(130);
   const terminate = stop(143);
   const hangup = stop(129);
-  process.on('exit', cleanup);
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', terminate);
   process.on('SIGHUP', hangup);
@@ -65,9 +61,10 @@ export async function withReleaseStack<T>(
     const output = openSync(log, 'a');
     const start = performance.now();
     try {
-      server = Bun.spawn(
-        [binary, '--no-browser', '--host', '127.0.0.1', '--port', String(port), '--shell', '/bin/sh'],
-        { cwd: dir, env, stdout: output, stderr: output },
+      server = startGroup(
+        binary,
+        ['--no-browser', '--host', '127.0.0.1', '--port', String(port), '--shell', '/bin/sh'],
+        { cwd: dir, env, stdout: output, stderr: output, removeDir: dir },
       );
     } finally {
       closeSync(output);
@@ -105,18 +102,16 @@ export async function withReleaseStack<T>(
       throw error;
     }
   } finally {
-    if (server) {
-      server.kill();
-      const timer = setTimeout(() => server?.kill('SIGKILL'), 5000);
-      await server.exited;
-      clearTimeout(timer);
-    }
+    if (server) await stopGroup(server);
     for (const port of ports) claimed.delete(port);
-    cleanup();
-    process.off('exit', cleanup);
     process.off('SIGINT', interrupt);
     process.off('SIGTERM', terminate);
     process.off('SIGHUP', hangup);
+    if (server) {
+      // Release the watcher's second pipe once we're done with the log.
+      server.stdio[3]!.destroy();
+      await poll(() => !existsSync(dir!), { interval: 5, message: 'release directory cleanup' });
+    } else if (dir) rmSync(dir, { recursive: true, force: true });
     if (interrupted) process.exit(interrupted);
   }
 }

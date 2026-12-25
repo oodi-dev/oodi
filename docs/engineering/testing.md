@@ -99,6 +99,23 @@ check results. Early exits report the process, exit code or signal, and
 the end of its log. A port collision during startup gets one retry on fresh
 ports before any test runs.
 
+On macOS and Linux, start long-running stack commands with `startGroup`
+in `frontend/browser-stack-process.ts`. It runs a shell watcher in the
+command's own process group. Closing the runner's pipe stops the group,
+including when the runner dies from SIGHUP or SIGKILL. The watcher sends
+SIGTERM, gives the leader about five seconds and sends SIGKILL to
+any remaining group members. Its membership keeps the group ID from
+being reused. Never stop a group from a saved PID.
+
+This covers the backend, Vite, the test file, the shared backend build
+and release benchmark servers. Successful browser runs remove the whole
+temporary directory. Failed or interrupted runs keep logs and any traces
+already written, and remove the run's private backend copy. A release
+server writes state during shutdown. Its watcher removes the temporary
+directory after the server exits and the benchmark releases its log. Run
+`cd frontend && bun test ./browser-test-stack.test.ts` for interruption
+checks with lightweight servers.
+
 `just test-browser-port` holds the first Vite candidate on `::1` and checks
 that Bun and Chromium reach Vite on a different port. It requires IPv6 loopback.
 
@@ -539,7 +556,7 @@ bun frontend/window-switch-bench.ts 5
 ```
 
 The check exercises a thrown error, interrupts children with Chromium open
-(SIGINT, SIGTERM and SIGHUP), and verifies server, port and directory cleanup.
+(SIGINT, SIGTERM, SIGHUP and SIGKILL), and verifies server, port and directory cleanup.
 It also checks diagnostics for a missing binary, early exit and readiness
 timeout. Startup errors include the server log tail with the token redacted.
 For another benchmark, import `withReleaseStack` from
