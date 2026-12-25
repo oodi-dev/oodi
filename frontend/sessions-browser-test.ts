@@ -119,26 +119,26 @@ try {
       await page.waitForURL(url + latest);
     });
   }
-  await step('phone drawer order, return from a page, and dismiss from the same window', async () => {
-    const phone = await browser.newPage({ hasTouch: true, viewport: { width: 390, height: 520 }, storageState: await context.storageState() });
-    await phone.goto(url + latest);
-    const menu = phone.locator('[data-phone-dock]').getByRole('button', { name: /^Menu, session / });
-    const drawer = phone.locator('dialog.btm-side-nav');
-    await menu.tap();
-    await groups(phone, drawer, false);
-    await drawer.locator('[data-nav-page="usage"]').tap();
-    await phone.waitForURL('**/usage');
-    await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
+  await step('narrow drawer order, return from a page, and dismiss from the same window', async () => {
+    const narrow = await browser.newPage({ viewport: { width: 390, height: 520 }, storageState: await context.storageState() });
+    await narrow.goto(url + latest);
+    const menu = narrow.getByRole('toolbar', { name: 'Terminal controls' }).getByRole('button', { name: 'alpha', exact: true });
+    const drawer = narrow.locator('dialog.btm-side-nav');
+    await menu.click();
+    await groups(narrow, drawer, false);
+    await drawer.locator('[data-nav-page="usage"]').click();
+    await narrow.waitForURL('**/usage');
+    await narrow.getByRole('button', { name: 'Menu', exact: true }).click();
     const link = sessionLink(drawer);
-    await link.tap();
-    await phone.waitForURL(url + latest);
+    await link.click();
+    await narrow.waitForURL(url + latest);
     await drawer.waitFor({ state: 'hidden' });
-    await menu.tap();
+    await menu.click();
     assert.equal(await link.getAttribute('aria-current'), 'page');
-    await link.tap();
+    await link.click();
     await drawer.waitFor({ state: 'hidden' });
-    assert.equal(new URL(phone.url()).pathname, latest);
-    await phone.context().close();
+    assert.equal(new URL(narrow.url()).pathname, latest);
+    await narrow.context().close();
   });
   await step('a configured page-sessions key follows a rename and falls back after a kill', async () => {
     await go('/usage');

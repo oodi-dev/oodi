@@ -1,6 +1,9 @@
 import { useNavigate, useParams } from 'react-router-dom';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import { PHONE_QUERY } from '../lib/touch';
+import { usePlaceEntry } from '../hooks/useLevel';
 import { sessionPath } from '../lib/views';
+import { useMediaQuery } from '../ui/useMediaQuery';
 import { useStore } from '../state/store';
 import { ClientMessage } from '../protocol/messages';
 
@@ -40,6 +43,26 @@ export function SessionView({ send }: Props) {
     }
   }, [session, decodedSessionName, allSessions, navigate]);
 
+  // While reconnecting, such as on a phone just unlocked, nothing can be sent.
+  const connected = useStore((s) => s.controlConnectionState === 'connected');
+  // The window the address asked for, and the one shown until the server has switched.
+  const wanted = useRef<{ id: string; from: string } | null>(null);
+  const show = useCallback(
+    (name: string) => {
+      const index = session?.windows.findIndex((win) => win.name === name) ?? -1;
+      if (!session || index < 0 || index === session.active_window) return;
+      wanted.current = { id: session.windows[index].id, from: session.windows[session.active_window]?.id };
+      if (connected) send({ type: 'switch_window', session_id: session.id, index });
+    },
+    [session, send, connected],
+  );
+  useEffect(() => {
+    const name = connected && session?.windows.find((win) => win.id === wanted.current?.id)?.name;
+    if (name) show(name);
+    // Once it is connected, not on each change until the server has switched.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connected]);
+
   // On first mount with a windowName param, switch to that window if it isn't active.
   const initialWindowSwitchDone = useRef(false);
   useEffect(() => {
@@ -48,22 +71,35 @@ export function SessionView({ send }: Props) {
       return;
     }
     initialWindowSwitchDone.current = true;
-    const decoded = windowName;
-    const winIdx = session.windows.findIndex((w) => w.name === decoded);
-    if (winIdx >= 0 && winIdx !== session.active_window) {
-      send({ type: 'switch_window', session_id: session.id, index: winIdx });
-    }
-  }, [session, windowName, send]);
+    show(windowName);
+  }, [session, windowName, show]);
+
+  // On a phone, Back between two windows of a session shows the other one.
+  const phone = useMediaQuery(PHONE_QUERY);
+  const { key, type } = usePlaceEntry();
+  const entry = useRef(key);
+  useEffect(() => {
+    if (entry.current === key) return;
+    entry.current = key;
+    if (phone && type === 'POP' && windowName) show(windowName);
+  }, [key, phone, type, windowName, show]);
 
   // Keep the URL in sync with the active window (rename, switch, etc.)
-  const activeWindowName = session?.windows[session?.active_window]?.name ?? null;
+  const active = session?.windows[session.active_window];
+  const windowIds = session?.windows.map((win) => win.id).join();
+  const lastWindow = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!session || !activeWindowName) return;
-    const target = `/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(activeWindowName)}`;
-    if (window.location.pathname !== target) {
-      navigate(target, { replace: true });
-    }
-  }, [session?.active_window, activeWindowName, session?.name, navigate]);
+    if (!session || !active) return;
+    const wait = wanted.current;
+    if (wait?.from === active.id && session.windows.some((win) => win.id === wait.id)) return;
+    wanted.current = null;
+    const target = sessionPath(session);
+    // A renamed window keeps what else its address says.
+    const search = !windowName || lastWindow.current === active.id ? window.location.search : '';
+    lastWindow.current = active.id;
+    if (window.location.pathname !== target) navigate(target + search, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.id, active?.name, windowIds, session?.name, navigate]);
 
   // Renders nothing: the terminal grid (SessionPool), StatusBar and Overlay are
   // owned by AppInner so they persist across session switches. SessionView is an

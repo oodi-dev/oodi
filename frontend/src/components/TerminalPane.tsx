@@ -20,8 +20,11 @@ import { PaneSearch } from './PaneSearch';
 import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
 import { Button } from '../ui/Button';
 import { cn } from '../ui/cn';
+import { isKeyboardOpen } from '../ui/keyboard';
 import { LoadingText } from '../ui/LoadingText';
 import { sessionMenuOpen } from '../lib/location';
+import { PHONE_QUERY } from '../lib/touch';
+import { useMediaQuery } from '../ui/useMediaQuery';
 import { useWindowAttended } from '../lib/windowAttention';
 import { desktopTransparency } from '../lib/desktopTransparency';
 import { hasShaderWallpaper } from '../lib/wallpaperCatalog';
@@ -161,6 +164,9 @@ export function TerminalPane({
   const fileBrowserOpen = useStore((s) => s.fileBrowserOpen && s.fileBrowserPaneId === paneId);
   // The chat over this pane focuses its own input.
   const chatCovers = useStore((s) => chatOver(s, paneId));
+  // A phone shows one thing at a time, so a dialog covers the terminal too, which then gives up its fit.
+  const phone = useMediaQuery(PHONE_QUERY);
+  const dialogCovers = phone && (settingsOpen || goToOpen || fileBrowserOpen || !!overlay || popupShown);
   const termOptions = useTerminalOptions(config);
   // A pane under the built-in Neovim keeps its geometry but needn't render.
   const rendering = visible && !nvimOpen;
@@ -175,11 +181,11 @@ export function TerminalPane({
     visibleRef,
     registry,
     onWriteRef: latexPokeRef,
-    shown: rendering && !chatCovers,
+    shown: rendering && !chatCovers && !dialogCovers,
     autoClaim: onePane && rendering && attended,
   });
 
-  const { term, termRef, fitRef, claimRef, clipped, dims, connection, connectionError, initialReplayRendered, phone } =
+  const { term, termRef, fitRef, claimRef, clipped, dims, connection, connectionError, initialReplayRendered } =
     terminalView;
   usePaneMotion(outerRef, rect, terminalView.viewportRef);
 
@@ -187,6 +193,12 @@ export function TerminalPane({
   const { matches: latexMatches, poke: latexPoke } = useLatexScan(term, rendering);
   latexPokeRef.current = latexPoke;
   const latexOpen = useStore((s) => s.latexPanes.has(paneId));
+  // A phone's place offers them.
+  const latexCount = latexMatches.length;
+  useEffect(() => {
+    useStore.getState().setLatexCount(paneId, latexCount);
+    return () => useStore.getState().setLatexCount(paneId, 0);
+  }, [paneId, latexCount]);
   const forge = useStore((s) => (forgeKey ? s.forges.get(forgeKey) : undefined));
   const ownerName = useStore((s) => (owner ? s.memberNames.get(owner) : undefined));
   const searchOpen = useStore((s) => s.searchPaneId === paneId);
@@ -311,6 +323,8 @@ export function TerminalPane({
       (!nvimOpen && hadNvimOpen) ||
       (!chatCovers && hadChat) ||
       (!searchOpen && hadSearchOpen);
+    // A phone's keyboard opens only for Type or a tap, and stays after a widget.
+    if (phone && !widgetId && !(widgetChanged && isKeyboardOpen())) return;
     if ((becameActive || replayFinished || overlayClosed || widgetChanged) && !sessionMenuOpen()) {
       termRef.current?.focus();
     }
@@ -342,7 +356,7 @@ export function TerminalPane({
   // Near-white leading edge for the `sweep` style.
   const borderEdgeColor = mix(borderColor, '#ffffff', 0.7);
   const animations = getAnimations(config);
-  const showTitle = getShowPaneTitles(config);
+  const showTitle = getShowPaneTitles(config) && !phone;
   const termFont = getTerminalFontSize(config);
   const notification = useStore(
     (s) =>
@@ -417,7 +431,7 @@ export function TerminalPane({
           onShowChat={onShowChat}
         />
       )}
-      {!showTitle && (
+      {!showTitle && !phone && (
         <PaneCorner
           index={paneIndex ?? 0}
           status={agentStatus}
@@ -431,7 +445,7 @@ export function TerminalPane({
       )}
       {/* Focus line, along the top edge — only rendered on the active/zoomed pane so mounting it
           replays its bloom on every focus change without needing a key trick. */}
-      {(isActive || isZoomed) && (
+      {(isActive || isZoomed) && !phone && (
         <div
           data-pane-line
           className={cn(
@@ -445,7 +459,7 @@ export function TerminalPane({
       {/* One-shot pane-switch draw. Keyed on the nonce so React remounts
           it (restarting its CSS animation) on each activation. It draws the
           focus line itself, which stays hidden until the draw unmounts. */}
-      {borderPlaying && (isActive || isZoomed) && (
+      {borderPlaying && (isActive || isZoomed) && !phone && (
         <PaneBorderDraw
           key={borderTraceNonce}
           className={paneSwitchBorderStyle.className}
@@ -460,12 +474,12 @@ export function TerminalPane({
         <TerminalViewport
           containerRef={containerRef}
           terminal={terminalView}
-          className={showTitle ? undefined : PANE_CORNER_INSET}
+          className={phone ? 'inset-x-2 inset-y-1' : showTitle ? undefined : PANE_CORNER_INSET}
         />
         {clipped && rendering && initialReplayRendered && !phone && !onePane && (
           // Another viewer sized the PTY larger than this pane, so it's clipped.
           // One-pane mode claims instead (`autoClaim`).
-          // Touchscreens show it at the top, clear of the phone buttons and pane minimap.
+          // Touchscreens show it at the top, clear of the key bar.
           <div className="absolute bottom-3 left-1/2 z-25 -translate-x-1/2 pointer-coarse:top-3 pointer-coarse:bottom-auto">
             <Button
               variant="floating"
@@ -494,7 +508,7 @@ export function TerminalPane({
         )}
         {searchOpen && term && (
           <PaneSearch
-            belowCorner={!showTitle}
+            belowCorner={!showTitle && !phone}
             term={term}
             theme={config?.theme ?? null}
             onClose={() => useStore.getState().setSearchPaneId(null)}

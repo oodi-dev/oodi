@@ -22,6 +22,7 @@ import { CHAT_AGENTS } from '../lib/agents';
 import type { ShaderLayer } from '../generated/protocol';
 import { hasShaderWallpaper } from '../lib/wallpaperCatalog';
 import { useConfigPreview } from '../hooks/useConfigPreview';
+import { useLevel } from '../hooks/useLevel';
 import { KeyBindField } from './FormFields';
 import { ShaderLayerStack } from './ShaderLayerStack';
 import { useWallpaperCheck, type WallpaperStatus } from '../hooks/useWallpaperCheck';
@@ -806,6 +807,7 @@ export function ConfigPage({ config, send, request }: Props) {
     else if (inSection) setBrowsing(true);
     else goBack();
   };
+  useLevel('settings', () => (confirm ? setConfirm(null) : dismiss()));
   const exit: SettingsExit = {
     requestClose,
     warning: hasPending ? ' Pending changes in Settings will be lost.' : '',

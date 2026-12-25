@@ -92,6 +92,8 @@ export const MIGRATED: string[] = [
   'components/WhichKey.tsx',
   'components/WindowControls.tsx',
   'components/files/',
+  'components/PaneItems.tsx',
+  'components/phone/',
   'components/processes/',
   'components/tasks/',
   'hooks/useOnePane.ts',

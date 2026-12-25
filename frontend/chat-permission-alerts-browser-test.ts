@@ -39,7 +39,7 @@ async function checkAlerts(type: BrowserType, { name, phone, options }: (typeof 
     const open = async (session: 'new' | 'authenticated') => {
       const page = await context.newPage();
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.goto(url);
+      await page.goto(`${url}/s/0`);
       if (session === 'new') {
         await page.getByLabel('Access token').fill(token);
         await page.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -105,6 +105,7 @@ async function checkAlerts(type: BrowserType, { name, phone, options }: (typeof 
       const settings = surface(codex).getByRole('button', { name: 'Chat settings', expanded: false });
       if (phone) await settings.click();
       await surface(codex).getByRole('button', { name: 'Auto', exact: true }).waitFor();
+      if (phone) await surface(codex).getByRole('button', { name: 'Chat settings', expanded: true }).click();
       await prompt(codex, 'hello codex');
       await surface(codex).getByText('You said: hello codex').waitFor({ timeout: 20_000 });
       await hook(codex);
@@ -122,7 +123,7 @@ async function checkAlerts(type: BrowserType, { name, phone, options }: (typeof 
       await waitState(codex, 'blocked');
       const actions = ['Allow once', 'Allow for this session', 'Deny', 'Deny and stop'];
       // A phone has no splits.
-      if (phone) await checkChatLayout(surface(codex), actions);
+      if (phone) await checkChatLayout(surface(codex), actions, 110);
       else await checkChatSizes(surface(codex), actions);
       await surface(codex).getByRole('button', { name: 'Inspect request' }).click();
       const dialog = page.getByRole('dialog', { name: 'Permission' });

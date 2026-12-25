@@ -1,4 +1,4 @@
-/** Touch-device regressions (key bar, swipes, narrow layout) in WebKit with iPhone emulation. */
+/** Touch-device regressions (keys, swipes, one pane) in WebKit with iPhone emulation. phone-frame-browser-test.ts has the frame. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -55,7 +55,8 @@ async function waitForOwner(smaller: Page, other: Page, otherSize: number[], mes
 }
 
 async function connect(page: Page) {
-  await page.goto(url);
+  // A phone starts at the overview, without terminals.
+  await page.goto(`${url}/s/0`);
   await page.getByLabel('Access token').fill(token!);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await waitForAsync(page, async () => {
@@ -251,10 +252,7 @@ try {
   await paired.getByRole('heading', { name: 'Sign in to oodi' }).waitFor();
   assert(await paired.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await paired.getByRole('button', { name: 'Sign in' }).click();
-  await waitForAsync(paired, async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    return useStore.getState().terminals.size > 0;
-  });
+  await paired.getByRole('heading', { name: 'Overview' }).waitFor();
   assert.equal((await paired.goto(link))!.status(), 401);
   await paired.getByRole('alert').waitFor();
   await paired.getByText(/Open Tailnet in oodi/).waitFor();
@@ -316,14 +314,16 @@ try {
   await page.getByRole('button', { name: 'Fit to phone' }).waitFor();
   await waitForSize(page, ownerSize, 'the phone follows the desktop');
   const keys = (name: string) => page.getByRole('button', { name, exact: true });
-  section('the key bar and the dock');
-  // Phones have no key bar or status bar: the Keys button opens the keys, which stay open.
-  await keys('Keys').tap();
-  await keys('Esc').waitFor();
+  section('keys on tablets');
+  // Phones have no key bar or status bar.
+  const typeButton = keys('Type');
+  await typeButton.waitFor();
+  assert.equal(await keys('Esc').count(), 0);
   assert.equal(await page.getByRole('toolbar', { name: 'Terminal controls' }).count(), 0);
   // Split layouts on touchscreens (tablets) still offer to fit.
   const portrait = page.viewportSize()!;
-  await page.setViewportSize({ width: 1000, height: 800 });
+  const tablet = { width: 1000, height: 800 };
+  await page.setViewportSize(tablet);
   // Opaque, so the terminal's text doesn't show through it.
   const alpha = await fitHere.evaluate((button) => {
     const probe = document.createElement('canvas').getContext('2d')!;
@@ -335,54 +335,83 @@ try {
   await fitHere.tap();
   await fitHere.waitFor({ state: 'detached' });
   await waitForOwner(page, owner, ownerSize, 'the tablet took the size on request');
-  await page.setViewportSize(portrait);
   await owner.close();
-  await keys('Keys').waitFor();
-  if (!(await keys('Esc').isVisible())) await keys('Keys').tap();
-  await keys('Esc').waitFor();
+  // Taps keep the terminal focused, so the keyboard stays open. Alt applies to the next key only.
+  await recordInput(page);
+  const focusedInput = () => page.evaluate(() => document.activeElement?.closest('[data-pane-terminal]') !== null);
+  await page.getByLabel('Terminal', { exact: true }).first().tap();
+  await poll(focusedInput);
+  await keys('Enter').tap();
+  await keys('Alt').tap();
+  await keys('Left').tap();
+  await page.keyboard.type('x');
+  assert(await focusedInput());
+  assert.equal(await takeInput(page), '\r\x1b[1;3Dx');
+  // The prefix button arms oodi's prefix for the next typed key.
+  const windows = async () => (await sessionWindows()).length;
+  const before = await windows();
+  await page.getByRole('button', { name: /^Prefix/ }).tap();
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().prefixActive;
+  });
+  await page.keyboard.type('c');
+  await poll(async () => (await windows()) !== before);
+  assert.equal(await windows(), before + 1);
+  // Also when the key arrives as text after an unidentified key (Android).
+  // The new window's pane takes focus once its replay is shown.
+  await page.waitForFunction(() => document.activeElement?.closest('[data-pane-terminal]') != null);
+  await page.getByRole('button', { name: /^Prefix/ }).tap();
+  // Armed only once the key bar has rendered it.
+  await page.getByRole('button', { name: /^Prefix/, pressed: true }).waitFor();
+  await page.evaluate(() =>
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Unidentified', keyCode: 229, bubbles: true, cancelable: true }),
+    ),
+  );
+  await page.keyboard.insertText('c');
+  await poll(async () => (await windows()) !== before + 1);
+  assert.equal(await windows(), before + 2);
+  // Tapping it again disarms it rather than sending the prefix.
+  await page.evaluate(() => {
+    const record = window as unknown as { sent: string[] };
+    const send = WebSocket.prototype.send;
+    record.sent = [];
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === 'string') record.sent.push(data);
+      return send.call(this, data);
+    };
+  });
+  await page.getByRole('button', { name: /^Prefix/, pressed: false }).tap();
+  await page.getByRole('button', { name: /^Prefix/, pressed: true }).tap();
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return !useStore.getState().prefixActive;
+  });
+  const sent = await page.evaluate(() => (window as unknown as { sent: string[] }).sent);
+  assert(!sent.some((message) => message.includes('write_pane_input')), 'the prefix was sent');
+  await page.setViewportSize(portrait);
+  await typeButton.waitFor();
 
+  section('keys on phones');
   // The app fits the visual viewport.
   const fit = await page.evaluate(() => ({
     root: document.getElementById('root')!.getBoundingClientRect().height,
     viewport: window.visualViewport!.height,
   }));
   assert.equal(Math.round(fit.root), Math.round(fit.viewport));
-  // The buttons stay above the keyboard, which shrinks the visual viewport.
-  const setViewportHeight = (height: string) =>
-    page.evaluate((height) => document.documentElement.style.setProperty('--btm-viewport-height', height), height);
-  // A dock menu's sheet keeps its own row size: the dock's button sizing (44px, 40px when compact)
-  // stops at the sheet, and each label stays level with its icon.
-  const checkChatSheet = async (size: number) => {
-    const chatButton = page.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Chat' });
-    const chatBox = (await chatButton.boundingBox())!;
-    assert.deepEqual([chatBox.width, chatBox.height], [size, size], `dock buttons are ${size}px`);
-    await chatButton.tap();
-    const chatSheet = page.getByRole('dialog', { name: 'Chat', exact: true });
-    await chatSheet.getByRole('menuitem', { name: 'Claude Code' }).waitFor();
-    await settled(page);
-    const rows = await chatSheet.getByRole('menuitem').evaluateAll((items) =>
-      items.map((button) => {
-        const icon = button.querySelector('svg')!.getBoundingClientRect();
-        const label = button.querySelector('span')!.getBoundingClientRect();
-        return {
-          name: button.textContent!.trim(),
-          height: button.getBoundingClientRect().height,
-          offIcon: Math.abs(label.top + label.height / 2 - (icon.top + icon.height / 2)),
-        };
-      }),
-    );
-    assert(rows.length > 0, 'the sheet has rows');
-    for (const row of rows) {
-      assert(row.height >= 44, `${row.name}: the row is ${row.height}px tall`);
-      assert(row.offIcon <= 2, `${row.name}: the label is ${row.offIcon}px off the icon's center`);
-    }
-    await page.keyboard.press('Escape');
-    await chatSheet.waitFor({ state: 'detached' });
+  // iOS's keyboard shrinks only the visual viewport. Null closes it.
+  const setVisibleHeight = (height: number | null) =>
+    page.evaluate((height) => {
+      const viewport = window.visualViewport! as { height?: number } & VisualViewport;
+      if (height === null) delete viewport.height;
+      else Object.defineProperty(viewport, 'height', { value: height, configurable: true });
+      viewport.dispatchEvent(new Event('resize'));
+    }, height);
+  const openKeys = async () => {
+    await setVisibleHeight(400);
+    await keys('Esc').waitFor();
   };
-  // An armed Ctrl stays armed as the dock compacts.
-  await keys('Ctrl').tap();
-  await setViewportHeight('300px');
-  // The dock compacts to one row, so the terminal keeps usable rows.
   const terminalHeight = () =>
     page.evaluate(() =>
       Math.max(
@@ -391,46 +420,36 @@ try {
           .map((element) => element.getBoundingClientRect().height),
       ),
     );
-  await page
-    .waitForFunction(
-      () =>
-        Math.max(
-          ...[...document.querySelectorAll('[data-pane-terminal]')]
-            .filter((element) => element.checkVisibility())
-            .map((element) => element.getBoundingClientRect().height),
-        ) >= 150,
-    )
-    .catch(async () => assert.fail(`the terminal is ${await terminalHeight()}px tall at 300px`));
-  const hide = (await keys('Hide keyboard').boundingBox())!;
-  assert(hide.y + hide.height <= 300, `buttons end at ${hide.y + hide.height}px`);
+  await typeButton.tap();
+  assert(await focusedInput());
+  await openKeys();
+  // An armed Ctrl stays armed as the keyboard grows. The terminal keeps usable rows.
+  await keys('Ctrl').tap();
+  await setVisibleHeight(300);
+  await settled(page);
+  assert((await terminalHeight()) >= 150, `the terminal is ${await terminalHeight()}px tall at 300px`);
+  const ctrlBox = (await keys('Ctrl').boundingBox())!;
+  assert(ctrlBox.y + ctrlBox.height <= 300, `the keys end at ${ctrlBox.y + ctrlBox.height}px`);
   assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'true');
   await keys('Ctrl').tap();
-  await checkChatSheet(40);
-  await setViewportHeight(`${fit.viewport}px`);
+  await setVisibleHeight(400);
 
-  // Taps keep the terminal focused, so the keyboard stays open.
   await recordInput(page);
-  await page.getByLabel('Terminal').first().tap();
-  const focusedInput = () => page.evaluate(() => document.activeElement?.closest('[data-pane-terminal]') !== null);
-  assert(await focusedInput());
   // First, on an empty line: after Up, it would run the shell's last command.
-  await keys('Enter').tap();
+  await page.keyboard.press('Enter');
   await keys('Esc').tap();
   await keys('Tab').tap();
   await keys('Up').tap();
   assert(await focusedInput());
-  // Escape then Tab would leave the terminal; the key bar's Tab reaches it.
+  // Escape then Tab would leave the terminal; the row's Tab reaches it.
   assert.equal(await takeInput(page), '\r\x1b\t\x1b[A');
 
   section('modifiers, dictation and deletion');
-  // Ctrl and Alt apply once, to a key-bar key or the next typed key.
+  // Ctrl applies once, to the row's keys or the next typed key.
   await keys('Ctrl').tap();
   assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'true');
-  await page.keyboard.type('c');
-  await keys('Alt').tap();
-  await keys('Left').tap();
-  await page.keyboard.type('x');
-  assert.equal(await takeInput(page), '\x03\x1b[1;3Dx');
+  await page.keyboard.type('cx');
+  assert.equal(await takeInput(page), '\x03x');
   assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'false');
   // Also to text that keyboards send without key events (Android) or compose.
   await keys('Ctrl').tap();
@@ -515,16 +534,18 @@ try {
   await takeInput(page);
   // The shell refuses what was typed; its output and prompt would draw over the next step.
   await page.waitForFunction(() =>
-    /not found[^]*[$#]/.test(document.querySelector('[data-pane-terminal]')?.textContent ?? ''),
+    [...document.querySelectorAll('[data-pane-terminal]')].some(
+      (el) => el.checkVisibility() && /not found[^]*[$#]/.test(el.textContent ?? ''),
+    ),
   );
 
-  section('swipes and the prefix button');
+  section('swipes');
   // Swipes scroll full-screen applications like the wheel, even after a redraw
   // detaches the touched node, which then alone receives the touch's events.
   await write(page, '\x1b[?1049h\x1b[H\x1b[31mred\x1b[m');
   const lines = await page.evaluate(async () => {
     const term = (window as unknown as { term: { measureCell(): { height: number }; write(data: string): void } }).term;
-    const element = document.querySelector('[data-pane-terminal]')!;
+    const element = [...document.querySelectorAll('[data-pane-terminal]')].find((el) => el.checkVisibility())!;
     const red = () => [...element.querySelectorAll('.term-row span')].find((span) => span.textContent === 'red');
     let target = red();
     for (let frame = 0; !target && frame < 600; frame++) {
@@ -558,59 +579,28 @@ try {
   assert.equal(await takeInput(page), '\x1b[B'.repeat(lines));
   await write(page, '\x1b[?1049l');
 
-  // The prefix button arms oodi's prefix for the next typed key.
-  const windows = async () => (await sessionWindows()).length;
-  const before = await windows();
-  await page.getByRole('button', { name: /^Prefix/ }).tap();
-  await waitForAsync(page, async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    return useStore.getState().prefixActive;
-  });
-  await page.keyboard.type('c');
-  await poll(async () => (await windows()) !== before);
-  assert.equal(await windows(), before + 1);
-  // Also when the key arrives as text after an unidentified key (Android).
-  // The new window's pane takes focus once its replay is shown.
-  await page.waitForFunction(() => document.activeElement?.closest('[data-pane-terminal]') != null);
-  await page.getByRole('button', { name: /^Prefix/ }).tap();
-  // Armed only once the key bar has rendered it.
-  await page.getByRole('button', { name: /^Prefix/, pressed: true }).waitFor();
-  await page.evaluate(() =>
-    document.activeElement!.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Unidentified', keyCode: 229, bubbles: true, cancelable: true }),
-    ),
-  );
-  await page.keyboard.insertText('c');
-  await poll(async () => (await windows()) !== before + 1);
-  assert.equal(await windows(), before + 2);
-  // Tapping it again disarms it rather than sending the prefix.
-  await page.evaluate(() => {
-    const record = window as unknown as { sent: string[] };
-    const send = WebSocket.prototype.send;
-    record.sent = [];
-    WebSocket.prototype.send = function (data) {
-      if (typeof data === 'string') record.sent.push(data);
-      return send.call(this, data);
-    };
-  });
-  await page.getByRole('button', { name: /^Prefix/, pressed: false }).tap();
-  await page.getByRole('button', { name: /^Prefix/, pressed: true }).tap();
-  await waitForAsync(page, async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    return !useStore.getState().prefixActive;
-  });
-  const sent = await page.evaluate(() => (window as unknown as { sent: string[] }).sent);
-  assert(!sent.some((message) => message.includes('write_pane_input')), 'the prefix was sent');
-
-  section('one pane and the minimap');
-  // Narrow screens show only the active pane; the minimap selects another.
+  section('one pane');
+  // Phones show only the active pane; the window's name selects another.
+  await keys('Done').tap();
+  await setVisibleHeight(null);
+  await typeButton.waitFor();
   const panes = await (await api('/api/panes')).json();
   const paneId = panes.find(
     (pane: { window_active: boolean; pane_active: boolean }) => pane.window_active && pane.pane_active,
   ).pane_id;
   assert((await api(`/api/panes/${paneId}/split`, { method: 'POST', body: '{"direction":"right"}' })).ok);
-  const minimap = page.getByRole('navigation', { name: 'Panes' });
-  await minimap.waitFor();
+  const windowName = page.locator('[data-phone-windows]');
+  const paneItem = (number: number) =>
+    page
+      .getByRole('menu', { name: 'Go to another window' })
+      .getByRole('menuitem')
+      .filter({ hasText: `Pane ${number}` });
+  const choosePane = async (number: number) => {
+    await windowName.tap();
+    await paneItem(number).tap();
+    await windowName.getByText(`pane ${number}`).waitFor();
+  };
+  await windowName.getByText('pane 1').waitFor();
   const shown = () =>
     page.evaluate(
       () =>
@@ -656,7 +646,7 @@ try {
   });
   viewer.send(JSON.stringify({ type: 'claim' }));
   await until(() => owners.at(-1) === true, 'the other viewer never owned the hidden pane');
-  await minimap.locator('button:not([aria-current])').tap();
+  await choosePane(0);
   await waitForAsync(
     page,
     async (first) => {
@@ -667,35 +657,30 @@ try {
     first,
   );
   assert.equal(await shown(), 1);
-  await waitForSize(page, [200, 60], 'the pane shown by the minimap follows the other size');
+  await waitForSize(page, [200, 60], 'the pane chosen follows the other size');
   await page.getByRole('button', { name: 'Fit to phone' }).waitFor();
   assert.equal(owners.at(-1), true);
   viewer.close();
-  // Agents show their state shapes on the map, in its buttons' names too, on the active fill and the other.
+  // The list says what each pane's agent does.
   const agentStatus = (pane: string, state: string) =>
     api(`/api/panes/${pane}/agent-status`, { method: 'POST', body: JSON.stringify({ state, agent: 'claude' }) });
   const second = await activePane();
-  for (const [pane, state, shape] of [
-    [first, 'working', 'working'],
-    [second, 'waiting', 'pending'],
-  ]) {
+  for (const [pane, state, shape, number] of [
+    [first, 'working', 'working', 1],
+    [second, 'waiting', 'pending', 0],
+  ] as const) {
     assert((await agentStatus(pane, state)).ok);
-    const button = minimap.getByRole('button', { name: new RegExp(`, agent ${state}$`) });
-    await button.locator(`[data-state-shape="${shape}"]`).waitFor();
-    assert.equal(await button.getAttribute('aria-current'), pane === second ? 'true' : null);
-    // The shape is the number's color on the button's fill.
-    const [dot, number] = await button.evaluate((el) => [
-      getComputedStyle(el.querySelector('[data-state-shape]')!).backgroundColor,
-      getComputedStyle(el.querySelector('span')!).color,
-    ]);
-    assert.equal(dot, number);
+    await windowName.tap();
+    await paneItem(number).filter({ hasText: state }).locator(`[data-state-shape="${shape}"]`).waitFor();
+    await page.keyboard.press('Escape');
+    await paneItem(number).waitFor({ state: 'detached' });
   }
   for (const pane of [first, second])
     assert((await api(`/api/panes/${pane}/agent-status`, { method: 'DELETE' })).ok);
   const zoomed = (await sessionWindows()).some((window) => window.zoomed_pane);
   assert(!zoomed, 'the narrow layout must not zoom on the server');
+  section('rotation');
   // WebKit can deliver either dimension first. Let the intermediate layout commit.
-  const dock = page.locator('[data-phone-dock]');
   const uprightSize = { width: 393, height: 852 };
   const landscape = { width: 852, height: 393 };
   const resize = async (size: typeof portrait) => {
@@ -706,139 +691,53 @@ try {
     }, size);
     await settled(page);
   };
-  const fullDock = async (open: boolean) => {
-    await minimap.waitFor();
+  const onePane = async () => {
+    await typeButton.waitFor();
     await settled(page);
     assert.equal(await shown(), 1);
     assert.equal(await activePane(), second);
-    assert.equal(await keys('Keys').getAttribute('aria-pressed'), String(open));
-    assert.equal(await keys('Ctrl').isVisible(), open);
-    if (open) assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'true');
-    const box = (await dock.boundingBox())!;
-    const map = (await minimap.boundingBox())!;
-    const button = (await keys('Keys').boundingBox())!;
-    const terminal = (await page.locator(`[data-pane-id="${second}"] [data-pane-terminal]`).boundingBox())!;
-    assert.deepEqual([button.width, button.height], [44, 44]);
-    assert(box.height <= page.viewportSize()!.height / 2);
-    assert(map.y >= box.y && map.y + map.height <= box.y + box.height);
-    assert(terminal.height >= page.viewportSize()!.height / 2);
-    assert(terminal.y + terminal.height <= box.y, 'dock clears terminal output');
-    return { box, map, terminal };
+    return page.locator(`[data-pane-id="${second}"] [data-pane-terminal]`).boundingBox();
   };
   await resize(uprightSize);
   const socketsBeforeRotation = paneSockets;
-  for (const open of [true, false]) {
-    if (open) await keys('Ctrl').tap();
-    else await keys('Keys').tap();
-    const upright = await fullDock(open);
-    const square = async (side: number) => {
+  const upright = await onePane();
+  await resize(landscape);
+  const sideways = await onePane();
+  // As wide as an iPhone 15 on its side, past the side nav's breakpoint, but without one.
+  assert.equal(await page.locator('.btm-side-nav').count(), 0, 'landscape phones show a side nav');
+  await resize(uprightSize);
+  for (const side of [uprightSize.width, uprightSize.height]) {
+    for (const [size, box] of [
+      [landscape, sideways],
+      [uprightSize, upright],
+    ] as const) {
       await resize({ width: side, height: side });
       if (side === uprightSize.height) {
-        await dock.waitFor({ state: 'detached' });
+        await typeButton.waitFor({ state: 'detached' });
         assert.equal(await shown(), 2);
-      } else if (open) {
-        await minimap.waitFor({ state: 'detached' });
-        assert.equal((await dock.boundingBox())!.height, 54);
-        assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'true');
-      } else {
-        await minimap.waitFor();
-      }
-    };
-    await square(uprightSize.width);
-    await resize(landscape);
-    const sideways = await fullDock(open);
-    await square(uprightSize.width);
-    await resize(uprightSize);
-    assert.deepEqual(await fullDock(open), upright);
-
-    await square(uprightSize.height);
-    await resize(landscape);
-    assert.deepEqual(await fullDock(open), sideways);
-    await square(uprightSize.height);
-    await resize(uprightSize);
-    assert.deepEqual(await fullDock(open), upright);
-    if (open) await keys('Ctrl').tap();
+        // A tablet's terminal takes the focus. A phone is one only for a moment.
+        await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      } else await onePane();
+      await resize(size);
+      assert.deepEqual(await onePane(), box);
+    }
   }
   assert.equal(paneSockets, socketsBeforeRotation, 'rotation kept the pane sockets');
-  await keys('Keys').tap();
-  await keys('Ctrl').waitFor();
-  // Both full layouts have been measured at this width. Keep focus and scroll in the compact row.
-  await setViewportHeight('300px');
-  await minimap.waitFor({ state: 'detached' });
-  const compactKeys = await keys('Keys').elementHandle();
-  await compactKeys.focus();
-  const compactRow = dock.getByRole('toolbar', { name: 'Quick actions' });
-  await compactRow.evaluate((row) => (row.scrollLeft = 30));
-  for (const open of [false, true, false, true]) {
-    await page.keyboard.press('Enter');
-    await settled(page);
-    assert(
-      await compactKeys.evaluate((button) => button.isConnected && document.activeElement === button),
-      'toggling Keys keeps the compact button mounted and focused',
-    );
-    assert.equal(await compactKeys.getAttribute('aria-pressed'), String(open));
-    assert.equal(await compactRow.evaluate((row) => row.scrollLeft), 30);
-  }
-  await setViewportHeight(`${uprightSize.height}px`);
-  await minimap.waitFor();
-  section('landscape');
-  // Landscape phones also show one pane, with the minimap.
-  // As wide as an iPhone 15 in landscape, past the side nav's breakpoint.
-  await page.setViewportSize(landscape);
-  await minimap.waitFor();
-  assert.equal(await shown(), 1);
-  // The drawer, not an inline side nav, holds the sessions there too.
-  const dockMenu = dock.getByRole('button', { name: /^Menu, session / });
-  await dockMenu.waitFor();
-  assert(
-    await page.evaluate(() =>
-      [...document.querySelectorAll('.btm-side-nav')].every(
-        (nav) => nav.closest('dialog') || !nav.checkVisibility() || nav.getBoundingClientRect().width === 0,
-      ),
-    ),
-    'landscape phones show an inline side nav',
-  );
-  // With the keyboard up in landscape, the terminal keeps three rows and the keyboard can be hidden.
-  // First let the resize reach useVisualViewport, which would overwrite the height set here.
-  await page.waitForFunction(
-    () => document.documentElement.style.getPropertyValue('--btm-viewport-height') === `${visualViewport!.height}px`,
-  );
+  // Beside the keyboard on its side, the terminal keeps three rows, and Done can hide the keyboard.
+  await resize(landscape);
+  await typeButton.tap();
+  await setVisibleHeight(150);
+  await keys('Esc').waitFor();
   await settled(page);
-  const landscapeDock = (await dock.boundingBox())!;
-  await keys('Ctrl').tap();
-  await setViewportHeight('150px');
-  await minimap.waitFor({ state: 'detached' });
-  await page
-    .waitForFunction(
-      () =>
-        Math.max(
-          ...[...document.querySelectorAll('[data-pane-terminal]')]
-            .filter((element) => element.checkVisibility())
-            .map((element) => element.getBoundingClientRect().height),
-        ) >=
-        3 * 17,
-    )
-    .catch(async () => assert.fail(`the terminal is ${await terminalHeight()}px tall at 150px`));
-  const hideLandscape = (await keys('Hide keyboard').boundingBox())!;
-  assert(hideLandscape.y + hideLandscape.height <= 150, `buttons end at ${hideLandscape.y + hideLandscape.height}px`);
-  assert.deepEqual([hideLandscape.width, hideLandscape.height], [40, 40]);
-  // The full dock can take exactly half the shell.
-  await setViewportHeight(`${landscapeDock.height * 2 - 1}px`);
-  await settled(page);
-  assert.equal(await minimap.count(), 0);
-  await setViewportHeight(`${landscapeDock.height * 2}px`);
-  await minimap.waitFor();
-  await setViewportHeight(`${landscape.height}px`);
-  await settled(page);
-  await minimap.waitFor();
-  assert.deepEqual(await dock.boundingBox(), landscapeDock);
-  assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'true');
-  await keys('Ctrl').tap();
-  await minimap.locator('button:not([aria-current])').tap();
-  await settled(page);
+  assert((await terminalHeight()) >= 3 * 17, `the terminal is ${await terminalHeight()}px tall at 150px`);
+  const done = (await keys('Done').boundingBox())!;
+  assert(done.y + done.height <= 150, `Done ends at ${done.y + done.height}px`);
+  await keys('Done').tap();
+  await setVisibleHeight(null);
+  await typeButton.waitFor();
+  await choosePane(1);
   assert.equal(await activePane(), first);
-  await minimap.locator('button:not([aria-current])').tap();
-  await settled(page);
+  await choosePane(0);
   assert.equal(await activePane(), second);
 
   // Let WebKit and useVisualViewport finish rotating before opening fullscreen Files.
@@ -1017,7 +916,13 @@ try {
   section('the process viewer');
   // The process viewer: hints type their keys, the list or a row's details fill
   // the screen, and the filter takes text through an input.
-  await keys('Process viewer').tap();
+  const openProcesses = () =>
+    page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const state = useStore.getState();
+      state.setFileBrowserOpen(true, null, state.getActivePaneId(state.allSessions[0].id), 'process');
+    });
+  await openProcesses();
   const processRow = page.locator('[data-process-pid]').first();
   await processRow.waitFor();
   const expectTouchHints = async () => {
@@ -1112,12 +1017,8 @@ try {
   await page.getByRole('button', { name: 'esc: close', exact: true }).tap();
   await page.getByRole('button', { name: 'Close process viewer' }).waitFor({ state: 'hidden' });
   // Even a touch viewport large enough for the desktop layout scrolls its hints.
-  await page.setViewportSize({ width: 1000, height: 800 });
-  await page.evaluate(async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    const state = useStore.getState();
-    state.setFileBrowserOpen(true, null, state.getActivePaneId(state.allSessions[0].id), 'process');
-  });
+  await page.setViewportSize(tablet);
+  await openProcesses();
   await page.getByRole('separator', { name: 'Resize process list' }).waitFor();
   await expectTouchHints();
   await page.getByRole('button', { name: 'Close process viewer' }).tap();
@@ -1136,17 +1037,10 @@ try {
       })
     ).ok,
   );
-  // The dock's Recent windows button opens the recent windows view and closes it again.
-  const recentWindowsButton = page.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Recent windows' });
-  await recentWindowsButton.tap();
-  await page.locator('[data-recent-windows]').waitFor();
-  assert.equal(await recentWindowsButton.getAttribute('aria-pressed'), 'true');
-  await recentWindowsButton.tap();
-  await page.locator('[data-recent-windows]').waitFor({ state: 'detached' });
-  assert.equal(await recentWindowsButton.getAttribute('aria-pressed'), 'false');
-  await checkChatSheet(44);
-  // Phones open it from the quick actions, opposite the minimap.
-  await page.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Go to' }).tap();
+  // Phones open it from the overview.
+  await page.getByRole('button', { name: 'Back to Overview' }).tap();
+  await page.getByRole('heading', { name: 'Overview' }).waitFor();
+  await keys('Find').tap();
   const goTo = page.getByRole('dialog', { name: 'Go to', exact: true });
   await goTo.waitFor();
   const goToInput = goTo.getByRole('combobox', { name: 'Go to' });
@@ -1159,8 +1053,7 @@ try {
   await goTo.waitFor({ state: 'hidden' });
   await page.waitForURL(/\/w\/tapme$/);
 
-  // Pane search opened before the replay keeps focus when the pane shows it,
-  // and the key bar's Esc reaches it, not the shell.
+  // Pane search opened before the replay keeps focus when the pane shows it.
   await page.reload();
   await waitForAsync(page, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -1184,10 +1077,10 @@ try {
   await page.getByRole('button', { name: 'Older match' }).tap();
   await page.getByRole('button', { name: 'Newer match' }).tap();
   assert(await paneSearch.evaluate((input) => input === document.activeElement), 'a match button took focus');
-  await keys('Esc').tap();
+  await page.keyboard.press('Escape');
   await paneSearch.waitFor({ state: 'detached' });
 
-  section('Settings and the drawer');
+  section('Settings');
   // Settings fill the screen, and a binding takes a key typed into an input.
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -1217,49 +1110,31 @@ try {
   await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).tap();
   await settings.waitFor({ state: 'hidden' });
 
-  // The navigation drawer fills the screen.
-  // No top bar: the Menu button opens it.
-  assert.equal(await page.getByRole('button', { name: 'Open navigation' }).count(), 0);
-  await dockMenu.tap();
-  const drawer = page.locator('dialog.btm-side-nav');
-  await waitForAsync(page, async () => {
-    const box = document.querySelector('dialog.btm-side-nav')!.getBoundingClientRect();
-    return box.left === 0 && box.width === innerWidth;
-  });
-  assert.equal(await page.locator('[data-account-menu]').count(), 0, 'no account outside team mode');
-  await drawer.getByRole('button', { name: 'Close navigation' }).tap();
-  await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
-
-  // The dock and the drawer switch views; pages are fullscreen, with no dock.
+  // Pages fill the screen, without the navigation or key hints.
   const windowUrl = new URL(page.url()).pathname;
-  const quick = page.getByRole('toolbar', { name: 'Quick actions' });
-  await quick.getByRole('button', { name: /^Last page/ }).tap();
-  await page.waitForURL(/\/tasks$/);
-  const pagesView = page.locator('[data-pages-view]');
-  const viewBox = (await pagesView.boundingBox())!;
-  assert(viewBox.width >= (await page.evaluate(() => innerWidth)) - 16, 'the pages take the width');
-  assert.equal(await quick.count(), 0, 'no dock on pages');
-  assert(viewBox.y + viewBox.height >= (await page.evaluate(() => innerHeight)) - 16, 'the pages take the height');
-  // Its key hints are one row at the bottom that scrolls sideways; a tap presses the key on the page.
-  const hints = pagesView.locator('[data-page-hints]');
-  const hintsLayout = await hints.evaluate((el) => {
-    const style = getComputedStyle(el);
-    const tops = new Set([...el.children].map((child) => Math.round(child.getBoundingClientRect().top)));
-    return { wrap: style.flexWrap, overflow: style.overflowX, rows: tops.size };
-  });
-  assert.deepEqual(hintsLayout, { wrap: 'nowrap', overflow: 'auto', rows: 1 }, JSON.stringify(hintsLayout));
-  const hintsBox = (await hints.boundingBox())!;
-  assert(hintsBox.y + hintsBox.height > viewBox.y + viewBox.height - 60, 'the hints are at the bottom');
-  await hints.getByRole('button', { name: 'tab: next page' }).tap();
-  await page.waitForURL(/\/workspaces$/);
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.getState().navigateFn('/tasks');
   });
   await page.waitForURL(/\/tasks$/);
-  section('the task timeline');
+  const pagesView = page.locator('[data-pages-view]');
+  const viewBox = (await pagesView.boundingBox())!;
+  const screen = page.viewportSize()!;
+  assert(viewBox.width >= screen.width - 16 && viewBox.height >= screen.height - 16, JSON.stringify(viewBox));
+  assert.equal(await page.locator('.btm-side-nav, [data-page-hints]').count(), 0);
+
+  section('the task timeline in a narrow window');
+  // Phones have no timeline or navigation drawer. Narrow windows on a computer do.
+  const narrowSize = { width: 393, height: 750 };
+  const narrow = await browser.newPage({ viewport: narrowSize, storageState: await context.storageState() });
+  narrow.on('pageerror', (error) => errors.push(error.stack || error.message));
+  await narrow.goto(`${url}/tasks`);
+  await waitForAsync(narrow, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().allSessions.length > 0 && useStore.getState().tasksLoaded;
+  });
   // The task timeline stacks each title over a full-width track, with no sideways scrolling; a tap on a row opens its task.
-  await page.evaluate(async () => {
+  await narrow.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const agent = { cli: 'claude', model: null, effort: null };
     const step = (kind: string, start: number, end: number) => ({
@@ -1299,11 +1174,11 @@ try {
     tasks.push(long);
     useStore.setState({ tasks });
   });
-  await page.getByRole('radio', { name: 'Timeline', exact: true }).tap();
-  const timelineLabel = page.locator('[data-timeline-row="1"]').getByRole('button', { name: /^T1 / });
+  await narrow.getByRole('radio', { name: 'Timeline', exact: true }).click();
+  const timelineLabel = narrow.locator('[data-timeline-row="1"]').getByRole('button', { name: /^T1 / });
   await timelineLabel.waitFor();
   const checkTimeline = async (what: string) => {
-    const problems = await page.evaluate(() => {
+    const problems = await narrow.evaluate(() => {
       const out: string[] = [];
       const scroller = document.querySelector('[data-task-timeline-all] [data-timeline-scroller]')!;
       if (scroller.scrollWidth > scroller.clientWidth) out.push(`scrolls sideways: ${scroller.scrollWidth} > ${scroller.clientWidth}`);
@@ -1350,60 +1225,60 @@ try {
     assert.deepEqual(problems, [], what);
   };
   // One calendar day at a time, the latest with tasks first: yesterday's four, and the long one ending then.
-  const timelineAll = page.locator('[data-task-timeline-all]');
+  const timelineAll = narrow.locator('[data-task-timeline-all]');
   const dayLabel = timelineAll.locator('[data-timeline-day-label]');
   const rowIds = () =>
     timelineAll.locator('[data-timeline-row]').evaluateAll((rows) => rows.map((r) => Number(r.getAttribute('data-timeline-row'))));
   assert.equal(await dayLabel.textContent(), 'Yesterday');
   assert.deepEqual(await rowIds(), [1, 2, 3, 4, 17]);
   assert(await timelineAll.getByRole('button', { name: 'Next day', exact: true }).isDisabled());
-  assert.equal(await page.locator('[data-timeline-track="17"] [data-timeline-continues]').getAttribute('data-timeline-continues'), 'before');
+  assert.equal(await narrow.locator('[data-timeline-track="17"] [data-timeline-continues]').getAttribute('data-timeline-continues'), 'before');
   await checkTimeline('the latest day');
   // A day the long task ran through: marked as going on at both edges.
-  await timelineAll.getByRole('button', { name: 'Previous day', exact: true }).tap();
-  await page.locator('[data-timeline-row="5"]').waitFor();
+  await timelineAll.getByRole('button', { name: 'Previous day', exact: true }).click();
+  await narrow.locator('[data-timeline-row="5"]').waitFor();
   assert.deepEqual(await rowIds(), [5, 6, 7, 8, 17]);
-  assert.equal(await page.locator('[data-timeline-track="17"] [data-timeline-continues]').count(), 2);
+  assert.equal(await narrow.locator('[data-timeline-track="17"] [data-timeline-continues]').count(), 2);
   await checkTimeline('a day before');
   // Left and Right page too; at the first day, Previous is disabled.
-  await page.keyboard.press('ArrowLeft');
-  await page.locator('[data-timeline-row="9"]').waitFor();
-  await page.keyboard.press('ArrowLeft');
-  await page.locator('[data-timeline-row="13"]').waitFor();
+  await narrow.keyboard.press('ArrowLeft');
+  await narrow.locator('[data-timeline-row="9"]').waitFor();
+  await narrow.keyboard.press('ArrowLeft');
+  await narrow.locator('[data-timeline-row="13"]').waitFor();
   assert.deepEqual(await rowIds(), [13, 14, 15, 16]);
   assert(await timelineAll.getByRole('button', { name: 'Previous day', exact: true }).isDisabled());
-  await page.keyboard.press('ArrowRight');
-  await page.locator('[data-timeline-row="9"]').waitFor();
-  await timelineAll.getByRole('button', { name: 'Latest', exact: true }).tap();
-  await page.locator('[data-timeline-row="1"]').waitFor();
+  await narrow.keyboard.press('ArrowRight');
+  await narrow.locator('[data-timeline-row="9"]').waitFor();
+  await timelineAll.getByRole('button', { name: 'Latest', exact: true }).click();
+  await narrow.locator('[data-timeline-row="1"]').waitFor();
   assert.equal(await dayLabel.textContent(), 'Yesterday');
   assert.equal(await timelineAll.getByRole('button', { name: 'Latest', exact: true }).count(), 0);
   // Focus stays in the timeline when paging removes the focused row or Latest, so the keys go on paging.
-  const focusedIn = () => page.evaluate(() => !!document.activeElement?.closest('[data-task-timeline-all]'));
-  await page.locator('[data-timeline-row="1"]').getByRole('button', { name: /^T1 / }).focus();
-  await page.keyboard.press('ArrowLeft');
-  await page.locator('[data-timeline-row="5"]').waitFor();
+  const focusedIn = () => narrow.evaluate(() => !!document.activeElement?.closest('[data-task-timeline-all]'));
+  await narrow.locator('[data-timeline-row="1"]').getByRole('button', { name: /^T1 / }).focus();
+  await narrow.keyboard.press('ArrowLeft');
+  await narrow.locator('[data-timeline-row="5"]').waitFor();
   assert(await focusedIn(), 'focus after paging from a row');
-  await page.keyboard.press('ArrowLeft');
-  await page.locator('[data-timeline-row="9"]').waitFor();
+  await narrow.keyboard.press('ArrowLeft');
+  await narrow.locator('[data-timeline-row="9"]').waitFor();
   await timelineAll.getByRole('button', { name: 'Latest', exact: true }).focus();
-  await page.keyboard.press('Enter');
-  await page.locator('[data-timeline-row="1"]').waitFor();
+  await narrow.keyboard.press('Enter');
+  await narrow.locator('[data-timeline-row="1"]').waitFor();
   assert(await focusedIn(), 'focus after Latest');
-  await page.keyboard.press('ArrowLeft');
-  await page.locator('[data-timeline-row="5"]').waitFor();
-  const breakCount = await page.locator('[data-task-timeline-all] [data-timeline-break]').count();
+  await narrow.keyboard.press('ArrowLeft');
+  await narrow.locator('[data-timeline-row="5"]').waitFor();
+  const breakCount = await narrow.locator('[data-task-timeline-all] [data-timeline-break]').count();
   assert(breakCount > 0 && breakCount <= 8, `${breakCount} breaks`);
-  assert.equal(await page.locator('[data-timeline-track="17"] [data-timeline-break]').count(), breakCount, 'only the long task spans breaks');
-  await page.getByRole('radio', { name: 'Wall clock', exact: true }).tap();
+  assert.equal(await narrow.locator('[data-timeline-track="17"] [data-timeline-break]').count(), breakCount, 'only the long task spans breaks');
+  await narrow.getByRole('radio', { name: 'Wall clock', exact: true }).click();
   await checkTimeline('wall clock');
-  await page.getByRole('radio', { name: 'Active time', exact: true }).tap();
-  await timelineAll.getByRole('button', { name: 'Next day', exact: true }).tap();
-  await timelineLabel.tap();
-  await page.waitForURL(/\/tasks\/1$/);
-  await page.locator('[data-task-timeline="1"] [data-timeline-track="1"]').waitFor();
-  await page.getByRole('button', { name: 'Timeline', exact: true }).tap();
-  await page.getByRole('radio', { name: 'List', exact: true }).tap();
+  await narrow.getByRole('radio', { name: 'Active time', exact: true }).click();
+  await timelineAll.getByRole('button', { name: 'Next day', exact: true }).click();
+  await timelineLabel.click();
+  await narrow.waitForURL(/\/tasks\/1$/);
+  await narrow.locator('[data-task-timeline="1"] [data-timeline-track="1"]').waitFor();
+  await narrow.getByRole('button', { name: 'Timeline', exact: true }).click();
+  await narrow.getByRole('radio', { name: 'List', exact: true }).click();
 
   section("a task's agent on a phone");
   // Stacked among the details, a task's agent fills the detail area once scrolled to, chat or terminal.
@@ -1456,11 +1331,14 @@ try {
   checkFills(chatGeometry, 'chat');
   const { messages, box: chatBox } = chatGeometry;
   assert(messages! >= chatBox.height / 2, `the chat's messages get ${messages}px of ${chatBox.height}px`);
-  // The iOS keyboard shrinks the visual viewport in steps, and the agent with it.
-  const keyboardSteps = (heights: number[]) =>
+  // The iOS keyboard shrinks the visual viewport in steps, and the agent with it. Null closes it.
+  const keyboardSteps = (heights: (number | null)[]) =>
     page.evaluate(async (heights) => {
+      const viewport = window.visualViewport! as { height?: number } & VisualViewport;
       for (const height of heights) {
-        document.documentElement.style.setProperty('--btm-viewport-height', `${height}px`);
+        if (height === null) delete viewport.height;
+        else Object.defineProperty(viewport, 'height', { value: height, configurable: true });
+        viewport.dispatchEvent(new Event('resize'));
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       }
     }, heights);
@@ -1505,7 +1383,7 @@ try {
   await keyboardSteps([400, 350]);
   await settled(page);
   await checkComposer('a short screen with the keyboard up');
-  await keyboardSteps([fit.viewport]);
+  await keyboardSteps([null]);
   await composer.evaluate((input) => input.blur());
 
   await showAgentTask(page, 2, terminalAgent);
@@ -1557,7 +1435,7 @@ try {
   assert.equal(resizes.get(terminalAgent)!.slice(reportedBefore).length, 1, `resizes: ${resizes.get(terminalAgent)}`);
   const terminalShown = await agentShown(terminalAgent);
   assert(terminalShown.box.bottom <= terminalShown.area.bottom + 1, `the terminal's bottom is cut off: ${JSON.stringify(terminalShown)}`);
-  await keyboardSteps([fit.viewport]);
+  await keyboardSteps([null]);
   await waitForAsync(page, async ({ pane, rows }) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     return useStore.getState().terminals.get(pane).rows === rows;
@@ -1616,18 +1494,21 @@ try {
     useStore.getState().navigateFn('/tasks');
   });
   await page.waitForURL(/\/tasks$/);
-  section('pages from the drawer');
+  section('pages from the drawer in a narrow window');
+  await narrow.goto(`${url}/tasks`);
+  const drawer = narrow.locator('dialog.btm-side-nav');
+  const narrowMenu = narrow.getByRole('button', { name: 'Menu', exact: true });
   // A page picked in the drawer by keyboard takes the keyboard once the drawer closes.
-  await keys('Menu').tap();
+  await narrowMenu.click();
   await drawer.locator('a[data-nav-page="epics"]').focus();
-  await page.keyboard.press('Enter');
-  await page.waitForURL(/\/epics$/);
-  await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
-  await waitForAsync(page, () => document.activeElement?.matches('[data-pages-view]') ?? false);
-  await page.keyboard.press('Tab');
-  await page.waitForURL(/\/tasks$/);
-  // Its header's Menu opens the drawer, as the dock's does in a window; Go to there opens it.
-  await keys('Menu').tap();
+  await narrow.keyboard.press('Enter');
+  await narrow.waitForURL(/\/epics$/);
+  await narrow.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
+  await waitForAsync(narrow, () => document.activeElement?.matches('[data-pages-view]') ?? false);
+  await narrow.keyboard.press('Tab');
+  await narrow.waitForURL(/\/tasks$/);
+  // Its header's Menu opens the drawer; Go to there opens it.
+  await narrowMenu.click();
   // The drawer is expanded even with the rail saved collapsed: the count sits at the row's end.
   const sessionsItem = drawer.locator('a[data-nav-page="sessions"]');
   assert.equal((await sessionsItem.innerText()).split('\n')[0].trim(), 'Sessions', 'the drawer shows the plain label');
@@ -1637,11 +1518,11 @@ try {
     return count.left > label.right;
   });
   assert(countInRow, 'the drawer puts the count after the label, not on the icon');
-  await drawer.getByRole('button', { name: 'Go to', exact: true }).tap();
-  await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
-  await page.getByRole('dialog', { name: 'Go to', exact: true }).waitFor();
-  await page.keyboard.press('Escape');
-  await page.getByRole('dialog', { name: 'Go to', exact: true }).waitFor({ state: 'hidden' });
+  await drawer.getByRole('button', { name: 'Go to', exact: true }).click();
+  await narrow.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
+  await narrow.getByRole('dialog', { name: 'Go to', exact: true }).waitFor();
+  await narrow.keyboard.press('Escape');
+  await narrow.getByRole('dialog', { name: 'Go to', exact: true }).waitFor({ state: 'hidden' });
   // A hook makes the shown pane an agent, for Live agents below.
   const agentPane = await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -1665,30 +1546,30 @@ try {
         })
       ).ok,
     );
-  // In landscape the nav is still a drawer, so Live panes' many hints stay one row that scrolls to its last.
-  await page.setViewportSize({ width: 844, height: portrait.width });
-  await page.evaluate(async () => {
+  // With a drawer, so Live panes' many hints stay one row that scrolls to its last.
+  await narrow.setViewportSize({ width: 700, height: 390 });
+  await narrow.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.getState().navigateFn('/live');
   });
-  await page.waitForURL(/\/live$/);
-  const liveHints = pagesView.locator('[data-page-hints]');
+  await narrow.waitForURL(/\/live$/);
+  const liveHints = narrow.locator('[data-page-hints]');
   const kill = liveHints.getByRole('button', { name: 'x: kill agent session' });
   await kill.waitFor();
-  await keys('Menu').waitFor();
+  await narrowMenu.waitFor();
   const liveLayout = await liveHints.evaluate((el) => ({
     rows: new Set([...el.children].map((child) => Math.round(child.getBoundingClientRect().top))).size,
     overflows: el.scrollWidth > el.clientWidth,
   }));
   assert.deepEqual(liveLayout, { rows: 1, overflows: true }, JSON.stringify(liveLayout));
   await kill.scrollIntoViewIfNeeded();
-  await kill.tap();
-  const killDialog = page.getByRole('alertdialog', { name: 'Kill agent session?' });
+  await kill.click();
+  const killDialog = narrow.getByRole('alertdialog', { name: 'Kill agent session?' });
   await killDialog.waitFor();
-  await killDialog.getByRole('button', { name: 'Back' }).tap();
+  await killDialog.getByRole('button', { name: 'Back' }).click();
   await killDialog.waitFor({ state: 'hidden' });
   assert((await type('', ['C-c'])).ok);
-  await page.setViewportSize(portrait);
+  await narrow.close();
   await page.evaluate(async (path) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.getState().navigateFn(path);
@@ -1696,7 +1577,7 @@ try {
   await page.waitForURL((u) => u.pathname === windowUrl);
   await pagesView.waitFor({ state: 'detached' });
 
-  // `oodi pick` fits the screen and takes taps and the key bar's keys.
+  // `oodi pick` fits the screen and takes taps and the row's keys.
   const pickPane = await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const state = useStore.getState();
@@ -1734,7 +1615,8 @@ try {
     assert(await row.evaluate((el) => el.scrollWidth <= el.clientWidth), `${label} is not truncated`);
   }
 
-  // The key bar moves the selection and keeps focus in the filter.
+  // The row moves the selection and keeps focus in the filter.
+  await openKeys();
   await keys('Tab').tap();
   assert((await selectedChoice()).includes('choice-2'));
   await keys('Up').tap();
@@ -1746,12 +1628,12 @@ try {
   assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'false', 'Ctrl applies once');
   assert(await pickFilter.evaluate((input) => input === document.activeElement), 'the filter keeps focus');
 
-  // Esc on the key bar cancels.
+  // Its Esc cancels.
   await keys('Esc').tap();
   await picker.waitFor({ state: 'detached' });
   await pickOutput(/rc=130/);
 
-  // A tap chooses, and returns focus to the terminal.
+  // A tap chooses, and with the keyboard open returns focus to the terminal.
   await pick();
   await picker.getByText('choice-3', { exact: true }).tap();
   await picker.waitFor({ state: 'detached' });
@@ -1761,31 +1643,34 @@ try {
     await page.evaluate(() => document.activeElement?.closest('[data-pane-terminal]') !== null),
     'the terminal has focus again',
   );
+  await keys('Done').tap();
+  await setVisibleHeight(null);
 
-  // With the keyboard hidden, Enter answers at once and leaves it hidden.
+  // Type brings the keyboard back to the menu, not to the terminal under it.
   await pick();
-  await keys('Hide keyboard').tap();
-  await keys('Down').tap();
-  assert((await selectedChoice()).includes('choice-2'));
-  assert(await pickFilter.evaluate((input) => input !== document.activeElement), 'the keyboard stays hidden');
-  await keys('Enter').tap();
+  await pickFilter.evaluate((input) => input.blur());
+  await typeButton.tap();
+  assert(await pickFilter.evaluate((input) => input === document.activeElement), 'Type focuses the filter');
+  await picker.getByText('choice-2', { exact: true }).tap();
   await picker.waitFor({ state: 'detached' });
+  assert(!(await focusedInput()), 'a closed keyboard stays closed');
   await pickOutput(/^choice-2$/m);
 
   // Tapping the terminal doesn't take typing from the menu.
   await pick();
-  await page.getByLabel('Terminal').first().tap({ force: true });
+  await page.getByLabel('Terminal', { exact: true }).first().tap({ force: true });
   await page.keyboard.type('choice-4');
   await waitForAsync(
     page,
     () => document.querySelector('[data-pane-widget] input')?.getAttribute('value') === 'choice-4',
   );
   assert((await picker.innerText()).includes('1/4'));
+  await openKeys();
   await keys('Esc').tap();
   await picker.waitFor({ state: 'detached' });
   await pickOutput(/rc=130/);
 
-  // `oodi confirm` and `input` fit too, and take taps and the key bar's keys.
+  // `oodi confirm` and `input` fit too, and take taps and the row's keys.
   const ask = async (command: string) => {
     await api(`/api/panes/${pickPane}/input`, {
       method: 'POST',
@@ -1797,26 +1682,27 @@ try {
     const box = (await picker.boundingBox())!;
     assert(box.x >= 0 && box.x + box.width <= page.viewportSize()!.width, `it fits: ${JSON.stringify(box)}`);
   };
+  await setVisibleHeight(null);
   await ask(`confirm 'Sure?'`);
   await fits();
   await picker.getByRole('button', { name: 'Yes' }).tap();
   await picker.waitFor({ state: 'detached' });
   await pickOutput(/rc=0/);
   await ask(`confirm 'Sure?'`);
-  await keys('Left').tap();
-  await waitForAsync(page, () => document.activeElement?.textContent === 'Yes');
-  await keys('Esc').tap();
+  await picker.getByRole('button', { name: 'No' }).tap();
   await picker.waitFor({ state: 'detached' });
-  await pickOutput(/rc=130/);
+  await pickOutput(/rc=1$/m);
   await ask(`input --default typed`);
   await fits();
   assert.equal(await picker.locator('input').inputValue(), 'typed');
+  await openKeys();
   await keys('Esc').tap();
   await picker.waitFor({ state: 'detached' });
   await pickOutput(/rc=130/);
 
   section('popups');
-  // A popup fills the screen and brings its own key bar, whose keys reach the program.
+  // A popup fills the screen and brings its own Type and keys, which reach the program.
+  await setVisibleHeight(null);
   await api(`/api/panes/${pickPane}/input`, {
     method: 'POST',
     body: JSON.stringify({
@@ -1826,7 +1712,6 @@ try {
   });
   const popup = page.locator('[data-popup]');
   await popup.locator('[data-pane-terminal]').getByText('popup-ready').waitFor();
-  await page.waitForFunction(() => document.activeElement?.closest('[data-popup] [data-pane-terminal]'));
   const popupBox = (await page.locator('dialog[open]').boundingBox())!;
   assert.equal(Math.round(popupBox.width), page.viewportSize()!.width, 'the popup fills the screen');
   const popupKeys = (name: string) => popup.getByRole('button', { name, exact: true });
@@ -1837,23 +1722,24 @@ try {
       .getAnimations({ subtree: true })
       .every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Infinity),
   );
-  // The keys fit without scrolling.
-  const overflow = await popupKeys('Esc').evaluate((button) => {
-    const bar = button.parentElement!;
-    return bar.scrollWidth - bar.clientWidth;
-  });
-  assert(overflow <= 0, `the keys overflow the bar by ${overflow}px`);
+  await popupKeys('Type').tap();
+  assert(await page.evaluate(() => !!document.activeElement?.closest('[data-popup] [data-pane-terminal]')));
+  await setVisibleHeight(400);
+  await popupKeys('Esc').waitFor();
+  assert.equal(await keys('Esc').count(), 1, 'the window behind shows no keys');
   await popupKeys('Esc').tap();
   for (let eof = 0; eof < 2; eof++) {
     await popupKeys('Ctrl').tap();
     await page.keyboard.type('d');
   }
   await popup.getByText('033').waitFor();
-  await popupKeys('Enter').tap();
+  await page.keyboard.press('Enter');
   await popup.waitFor({ state: 'detached' });
   await pickOutput(/rc=0/);
 
-  section('editor tabs and dialogs');
+  section('editor tabs and dialogs on a tablet');
+  await setVisibleHeight(null);
+  await page.setViewportSize(tablet);
   // Touch screens show inactive tabs' close icons, but not over a hidden editor.
   const editorDir = mkdtempSync(path.join(tmpdir(), 'oodi-mobile-editor-'));
   const editorFiles = ['one.txt', 'two.txt'].map((name) => path.join(editorDir, name));
@@ -1913,6 +1799,7 @@ try {
   for (const file of editorFiles) await editorView({ kind: 'close', path: file });
   await page.locator('[data-editor-pane]').waitFor({ state: 'detached' });
   rmSync(editorDir, { recursive: true, force: true });
+  await page.setViewportSize(portrait);
 
   section('the manifest');
   // Installable: the manifest loads with the session cookie.
@@ -2148,20 +2035,20 @@ try {
   await connectionDialog.waitFor({ state: 'detached' });
   await resumeContext.close();
 
-  // A retired page link (/agents, no aliases) starts over at /, which opens a window with its dock;
-  // an unknown path under a page's opens a page, whose Menu still reaches the nav.
+  // A retired page link (/agents, no aliases) starts over at the overview; an unknown path under a page's
+  // opens a page.
   const retired = await context.newPage();
   await retired.goto(`${url}/agents/tasks/1`);
-  await retired.waitForURL((u) => u.pathname.startsWith('/s/'));
-  await retired.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Menu' }).waitFor();
+  await retired.waitForURL((u) => u.pathname === '/');
+  await retired.getByRole('heading', { name: 'Overview' }).waitFor();
   await retired.goto(`${url}/tasks/x`);
   await retired.waitForURL((u) => /^\/(needs-you|epics|tasks|workspaces|live|usage)$/.test(u.pathname));
-  await retired.locator('[data-pages-view]').getByRole('button', { name: 'Menu' }).waitFor();
+  await retired.getByRole('button', { name: 'Back to Overview' }).waitFor();
   await retired.close();
 
   assert.deepEqual(errors, []);
   console.log(
-    'PASS mobile key bar, sticky modifiers, kitty encoding, swipes, prefix, narrow layout, viewport, process viewer, Go to, pane search, settings, nav drawer, task agents, pane widgets, popups, pairing, manifest, and quiet reconnects after a resume',
+    'PASS phone and tablet keys, sticky modifiers, kitty encoding, swipes, prefix, one pane, rotation, viewport, process viewer, Go to, pane search, settings, nav drawer, task agents, pane widgets, popups, pairing, manifest, and quiet reconnects after a resume',
   );
   section();
 } finally {

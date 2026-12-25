@@ -20,7 +20,7 @@
   }
   #root {
     /* useVisualViewport sets it on touch devices. */
-    height: var(--btm-viewport-height, 100dvh);
+    height: min(var(--btm-viewport-height, 100dvh), 100dvh);
   }
 }
 
@@ -83,6 +83,12 @@
     }
     [data-chat-dock] [data-chat-requests] {
       max-height: min(26rem, max(15.5rem, 45cqh));
+    }
+    /* A phone's larger buttons still leave the reason in view. */
+    @media (pointer: coarse) and (max-width: 767px) {
+      [data-chat-dock] [data-chat-requests] {
+        max-height: min(26rem, max(15.5rem, 48cqh));
+      }
     }
   }
 }
@@ -839,11 +845,6 @@ dialog::backdrop {
 
 [data-location-bar='window'] {
   --focus-outline-offset: calc(-1 * var(--focus-outline-width));
-}
-
-/* A list clips its rows' sides, so their focus outline is drawn inside them. */
-.astryx-list-item {
-  outline-offset: calc(-1 * var(--focus-outline-width));
 }
 
 /* The theme's focus outline for plain buttons. */

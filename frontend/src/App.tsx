@@ -1,5 +1,5 @@
 import { AppFrame } from './components/AppFrame';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import { useStore } from './state/store';
 import { useControlSocket } from './hooks/useControlSocket';
@@ -31,7 +31,7 @@ import {
 } from './lib/views';
 import { useRecordVisits } from './hooks/useRecordVisits';
 import { GoTo } from './components/GoTo';
-import { ConnectionBanner } from './components/ConnectionBanner';
+import { ConnectionBanner, ReconnectingIndicator } from './components/ConnectionBanner';
 import { ShaderWallpaper, WallpaperImage } from './components/ShaderWallpaper';
 import { ConfigPage } from './components/ConfigPage';
 import { NotificationToasts } from './components/NotificationToasts';
@@ -63,16 +63,23 @@ import { dismissNotification } from './lib/notifications';
 import { filledBy, useOnePane } from './hooks/useOnePane';
 import { useDesktopVersion } from './hooks/useDesktopVersion';
 import { useVisualViewport } from './hooks/useVisualViewport';
-import { TouchControls } from './components/PhoneDock';
+import { levelNow, useLevels, usePlaceEntry } from './hooks/useLevel';
+import { MobileKeyBar } from './components/MobileKeyBar';
+import { usePhoneTrail } from './components/phone/PhoneBar';
+import { PhoneMore } from './components/phone/PhoneMore';
+import { PhoneOverview } from './components/phone/PhoneOverview';
+import { PhoneWindowPlace, usePhonePane, usePhoneWindowBar } from './components/phone/PhoneWindow';
+import { MORE_PATH } from './lib/phonePlaces';
 import { NARROW_QUERY, PHONE_QUERY, TOUCH_QUERY } from './lib/touch';
 import { Bar } from './ui/Bar';
 import { CenteredPage } from './ui/CenteredPage';
 import { LoadingText } from './ui/LoadingText';
+import { Screen } from './ui/Screen';
 import { useMediaQuery } from './ui/useMediaQuery';
 
 function AppInner({ send, request }: { send: (msg: ClientMessage) => void; request: ControlRequest }) {
   const touch = useMediaQuery(TOUCH_QUERY);
-  // Phones use PhoneDock instead of the key bar and status bar.
+  // Phones show one place at a time, in a `Screen`, without the bars and the nav.
   const phone = useMediaQuery(PHONE_QUERY);
   // Wider screens have the location bar on top instead of the status bar.
   const desktop = !useMediaQuery(NARROW_QUERY) && !phone;
@@ -115,7 +122,12 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   const setNavigateFn = useStore((s) => s.setNavigateFn);
   const setControlSendFn = useStore((s) => s.setControlSendFn);
   useEffect(() => {
-    setNavigateFn((path) => navigate(path));
+    setNavigateFn((path) => {
+      const { pathname, search } = window.location;
+      const here = path === pathname + search;
+      // Closing the level over it is enough.
+      if (!here || !levelNow()) navigate(path, { replace: here });
+    });
     setControlSendFn(send);
     return () => {
       setNavigateFn(null);
@@ -123,13 +135,30 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
     };
   }, [navigate, send, setNavigateFn, setControlSendFn]);
 
-  // / has no view of its own: open `start-view`, by default this tab's last session, else the most recently used one.
+  usePhoneTrail(phone);
+  useLevels({ find: () => useStore.getState().setGoToOpen(true) });
+  const { key: placeKey } = usePlaceEntry();
+
+  // Turning a phone can match a tablet for a moment, which mustn't leave the phone's own places.
+  const wasPhone = useRef(phone);
+  if (phone) wasPhone.current = true;
+  const phoneOnly = location.pathname === '/' || location.pathname === MORE_PATH;
+  // Elsewhere / has no view of its own: open `start-view`, by default this tab's last session, else the most recently used one.
   const startView = config?.start_view ?? 'window';
+  const hasSessions = allSessions.length > 0;
   useEffect(() => {
-    if (location.pathname !== '/' || allSessions.length === 0) return;
-    if (startView === 'page') navigate(lastPagePath(), { replace: true });
-    else navigate(lastWindowPath(allSessions), { replace: true });
-  }, [allSessions, location.pathname, navigate, startView]);
+    if (phone || !phoneOnly || !hasSessions) return;
+    const open = () => {
+      const { allSessions } = useStore.getState();
+      navigate(startView === 'page' ? lastPagePath() : lastWindowPath(allSessions), { replace: true });
+    };
+    if (!wasPhone.current) {
+      open();
+      return;
+    }
+    const timer = window.setTimeout(open, 1000);
+    return () => window.clearTimeout(timer);
+  }, [hasSessions, phoneOnly, navigate, startView, phone]);
 
   // Unknown page paths open the page shown last.
   const shownPage = parsePagePath(location.pathname);
@@ -231,7 +260,10 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
     recordSessionMruVisit(activeSessionId);
   }, [activeSessionId]);
 
-  // Only windows have a footer (status bar, key bar, or dock); pages have none.
+  usePhonePane(phone ? activeSession : null, send);
+  const phoneBar = usePhoneWindowBar(phone ? activeWindow : undefined, send);
+
+  // Only windows have a footer (status bar or key bar); pages have none.
   const footerSessionId = shownPage ? null : activeSessionId;
 
   const effectiveConfig = settingsOpen ? (configPreview ?? config) : config;
@@ -288,57 +320,72 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
         <AutomationPausedBanner pause={config.automation_pause} team={config.team_url !== null} />
       )}
       <div data-toast-area className="relative min-h-0 flex-1 overflow-hidden">
-        {/* The window view, with its recent windows view (prefix + w). */}
-        <WindowView shown={!shownPage} shownWindowId={activeWindow?.id ?? null} send={send}>
-          <SessionPool send={send} request={request} />
-          {(nvimOpen || nvimMounted) && (
-            <NvimSurface
-              config={effectiveConfig}
-              open={nvimOpen}
-              paneId={nvimPaneId}
-              rect={nvimOpen ? nvimShownRect : null}
-              focused={nvimOpen && nvimShownRect !== null && focusPaneId === nvimPaneId}
-              zoomed={!!nvimShownRect?.zoomed}
-              onActivate={() => {
-                if (activeSessionId && nvimPaneId)
-                  send({ type: 'select_pane', session_id: activeSessionId, pane_id: nvimPaneId });
-              }}
-              activeSessionId={activeSessionId}
-              cwd={nvimPane?.cwd ?? null}
-            />
-          )}
-          {(vscodeOpen || vscodeMounted) && (
-            <VscodeSurface
-              key={vscodeEpoch}
-              config={effectiveConfig}
-              open={vscodeOpen}
-              paneId={vscodePaneId}
-              rect={vscodeOpen ? vscodeShownRect : null}
-              focused={vscodeOpen && vscodeShownRect !== null && focusPaneId === vscodePaneId}
-              zoomed={!!vscodeShownRect?.zoomed}
-              onActivate={() => {
-                if (activeSessionId && vscodePaneId)
-                  send({ type: 'select_pane', session_id: activeSessionId, pane_id: vscodePaneId });
-              }}
-            />
-          )}
-          {(browserOpen || browserMounted) && (
-            <BrowserSurface
-              config={effectiveConfig}
-              open={browserOpen}
-              rect={browserOpen ? browserShownRect : null}
-              focused={browserOpen && browserShownRect !== null && focusPaneId === browserPaneId}
-              zoomed={!!browserShownRect?.zoomed}
-              onActivate={() => {
-                if (activeSessionId && browserPaneId)
-                  send({ type: 'select_pane', session_id: activeSessionId, pane_id: browserPaneId });
-              }}
-            />
-          )}
-        </WindowView>
+        {/* A phone's window has its place and bar around it. Elsewhere, and under a page, this is only a box, so the
+            terminals stay mounted as either changes. */}
+        <Screen
+          place={
+            phone && activeSession && activeWindow ? (
+              <PhoneWindowPlace session={activeSession} window={activeWindow} send={send} />
+            ) : null
+          }
+          bar={phoneBar}
+          status={phone && <ReconnectingIndicator />}
+        >
+          {/* The window view, with its recent windows view (prefix + w). */}
+          <WindowView shown={!shownPage} shownWindowId={activeWindow?.id ?? null} send={send}>
+            <SessionPool send={send} request={request} />
+            {(nvimOpen || nvimMounted) && (
+              <NvimSurface
+                config={effectiveConfig}
+                open={nvimOpen}
+                paneId={nvimPaneId}
+                rect={nvimOpen ? nvimShownRect : null}
+                focused={nvimOpen && nvimShownRect !== null && focusPaneId === nvimPaneId}
+                zoomed={!!nvimShownRect?.zoomed}
+                onActivate={() => {
+                  if (activeSessionId && nvimPaneId)
+                    send({ type: 'select_pane', session_id: activeSessionId, pane_id: nvimPaneId });
+                }}
+                activeSessionId={activeSessionId}
+                cwd={nvimPane?.cwd ?? null}
+              />
+            )}
+            {(vscodeOpen || vscodeMounted) && (
+              <VscodeSurface
+                key={vscodeEpoch}
+                config={effectiveConfig}
+                open={vscodeOpen}
+                paneId={vscodePaneId}
+                rect={vscodeOpen ? vscodeShownRect : null}
+                focused={vscodeOpen && vscodeShownRect !== null && focusPaneId === vscodePaneId}
+                zoomed={!!vscodeShownRect?.zoomed}
+                onActivate={() => {
+                  if (activeSessionId && vscodePaneId)
+                    send({ type: 'select_pane', session_id: activeSessionId, pane_id: vscodePaneId });
+                }}
+              />
+            )}
+            {(browserOpen || browserMounted) && (
+              <BrowserSurface
+                config={effectiveConfig}
+                open={browserOpen}
+                rect={browserOpen ? browserShownRect : null}
+                focused={browserOpen && browserShownRect !== null && focusPaneId === browserPaneId}
+                zoomed={!!browserShownRect?.zoomed}
+                onActivate={() => {
+                  if (activeSessionId && browserPaneId)
+                    send({ type: 'select_pane', session_id: activeSessionId, pane_id: browserPaneId });
+                }}
+              />
+            )}
+          </WindowView>
+        </Screen>
+        {phone && location.pathname === '/' && <PhoneOverview key={placeKey} send={send} />}
+        {phone && location.pathname === MORE_PATH && <PhoneMore key={placeKey} />}
         {pagesMounted && <PagesView route={shownPage} send={send} request={request} />}
         <Routes>
           <Route path="/" element={null} />
+          <Route path={MORE_PATH} element={null} />
           <Route path="/sessions" element={<Navigate to={lastWindowPath(allSessions)} replace />} />
           <Route path="/s/:sessionName" element={<SessionView send={send} />} />
           <Route path="/s/:sessionName/w/:windowName" element={<SessionView send={send} />} />
@@ -356,11 +403,10 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
         {/* Go to (prefix + s), also above the pane region. */}
         {!settingsOpen && <GoTo send={send} />}
       </div>
-      {footerSessionId && (!desktop || touch) && (
-        // Phones' dock is cards over the wallpaper. One element for both, as rotation can pass through a tablet's size.
-        <Bar edge="bottom" bare={phone} data-status-bar={phone ? undefined : ''}>
-          {touch && <TouchControls phone={phone} sessionId={footerSessionId} send={send} />}
-          {!phone && !desktop && <StatusBar sessionId={footerSessionId} send={send} />}
+      {footerSessionId && !phone && (!desktop || touch) && (
+        <Bar edge="bottom" data-status-bar="">
+          {touch && <MobileKeyBar sessionId={footerSessionId} send={send} />}
+          {!desktop && <StatusBar sessionId={footerSessionId} send={send} />}
         </Bar>
       )}
     </AppFrame>

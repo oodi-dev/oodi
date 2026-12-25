@@ -1197,10 +1197,11 @@ try {
   const phoneInput = phone.getByRole('textbox', { name: 'Neovim input', exact: true });
   await phoneInput.waitFor({ state: 'attached' });
   const phoneKey = (name: string) => phone.getByRole('button', { name, exact: true });
-  // Phones show the key bar's keys behind the dock's Keys button.
-  await phoneKey('Keys').tap();
-  await phoneKey('Esc').waitFor();
   await phone.waitForFunction(() => document.activeElement?.hasAttribute('data-nvim-input'));
+  // Android's keyboard shrinks the page.
+  const size = phone.viewportSize()!;
+  await phone.setViewportSize({ ...size, height: size.height - 300 });
+  await phoneKey('Esc').waitFor();
   // The phone's UI attached.
   await poll(async () => (await uis()) > uisBefore);
   await phone.keyboard.type('iab cd');
@@ -1210,11 +1211,11 @@ try {
   await phoneKey('Esc').tap();
   await poll(async () => (await rpc!('nvim_get_mode', [])).mode === 'n', {
     timeout: 5000,
-    message: 'the key bar Esc reaches Neovim',
+    message: 'Esc reaches Neovim',
   });
   assert.equal(await rpc('nvim_get_current_line', []), 'ab ', 'Ctrl applies to text typed into Neovim');
   await phoneContext.close();
-  console.log('PASS the key bar types into Neovim');
+  console.log('PASS a phone types into Neovim');
 
   // Neovim doesn't resend unchanged window cells to a UI attaching later.
   await rpc('nvim_command', ['only']);

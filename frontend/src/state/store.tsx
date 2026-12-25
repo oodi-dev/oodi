@@ -176,6 +176,9 @@ interface AppStore {
   terminals: Map<string, Terminal>;
   // Panes whose LaTeX overlay is open. Local UI state, never sent to the server.
   latexPanes: Set<string>;
+  // Formulas found in each pane's output, where a phone's place offers the overlay.
+  latexCounts: Map<string, number>;
+  setLatexCount: (paneId: string, count: number) => void;
   // Chat panes rendering `$…$` and `$$…$$` math. Local UI state.
   chatMath: Set<string>;
   setChatMath: (paneId: string, on: boolean) => void;
@@ -256,6 +259,8 @@ interface AppStore {
   setControlSendFn: (fn: ((message: ClientMessage) => void) | null) => void;
   // Navigate to the window containing a pane, if it can be located.
   navigateToPane: (paneId: string) => void;
+  /** As the user chose, such as in a notification: also closes what covers it. */
+  showPane: (paneId: string, onNavigate?: () => void) => void;
   /** Shows a task on its page, closing what would cover it. */
   navigateToTask: (taskId: number, onNavigate?: () => void) => void;
   // Derive a session snapshot by id from allSessions
@@ -400,6 +405,26 @@ function displayState(serverConfig: ClientConfig, previous: DisplayPreferences) 
   return { serverConfig, displayPreferences, config };
 }
 
+/** Closes what covers the place shown, and goes on. Settings may keep its changes instead. */
+function leaveSurfaces(proceed: () => void) {
+  const { settingsOpen, requestSettingsClose } = useStore.getState();
+  const leave = () => {
+    useStore.setState({
+      overlay: null,
+      settingsOpen: false,
+      settingsTab: null,
+      goToOpen: false,
+      mobileNavOpen: false,
+      fileBrowserOpen: false,
+      fileBrowserPaneId: null,
+      prefixActive: false,
+    });
+    proceed();
+  };
+  if (settingsOpen && requestSettingsClose) requestSettingsClose(leave);
+  else leave();
+}
+
 export const useStore = create<AppStore>((set, get) => ({
   sessions: [],
   allSessions: [],
@@ -508,6 +533,15 @@ export const useStore = create<AppStore>((set, get) => ({
   controlOutage: null,
   terminals: new Map(),
   latexPanes: new Set(),
+  latexCounts: new Map(),
+  setLatexCount: (paneId, count) =>
+    set((s) => {
+      if ((s.latexCounts.get(paneId) ?? 0) === count) return s;
+      const next = new Map(s.latexCounts);
+      if (count) next.set(paneId, count);
+      else next.delete(paneId);
+      return { latexCounts: next };
+    }),
   chatMath: new Set(),
   setChatMath: (paneId, on) =>
     set((s) => {
@@ -686,28 +720,19 @@ export const useStore = create<AppStore>((set, get) => ({
       }
     }
   },
-  navigateToTask: (taskId, onNavigate) => {
-    const { settingsOpen, requestSettingsClose } = get();
-    const proceed = () => {
+  showPane: (paneId, onNavigate) =>
+    leaveSurfaces(() => {
+      onNavigate?.();
+      get().navigateToPane(paneId);
+    }),
+  navigateToTask: (taskId, onNavigate) =>
+    leaveSurfaces(() => {
       const { navigateFn } = get();
       if (!navigateFn) return;
       onNavigate?.();
-      set({
-        overlay: null,
-        settingsOpen: false,
-        settingsTab: null,
-        recentWindowsOpen: false,
-        goToOpen: false,
-        mobileNavOpen: false,
-        fileBrowserOpen: false,
-        fileBrowserPaneId: null,
-        prefixActive: false,
-      });
+      set({ recentWindowsOpen: false });
       navigateFn(taskPath(taskId));
-    };
-    if (settingsOpen && requestSettingsClose) requestSettingsClose(proceed);
-    else proceed();
-  },
+    }),
   getSession: (sessionId) => {
     return get().allSessions.find((s) => s.id === sessionId) ?? null;
   },

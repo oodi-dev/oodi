@@ -42,11 +42,6 @@ const DEVICES = {
   phone: { viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true },
 } satisfies Record<string, BrowserContextOptions>;
 
-const setState = (page: Page, change: object) =>
-  page.evaluate(async (change) => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.setState(change);
-  }, change);
 const sessions = (page: Page) =>
   page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -56,7 +51,7 @@ const sessions = (page: Page) =>
 let made = false;
 for (const [device, options] of Object.entries(DEVICES)) {
   const touch = device === 'tablet' || device === 'phone';
-  const drawer = device === 'narrow' || device === 'phone';
+  const drawer = device === 'narrow';
   if (!testDevices.some(({ phone }) => phone === touch)) continue;
   const browser = await launchBrowser(touch ? webkit : undefined);
   try {
@@ -86,7 +81,7 @@ for (const [device, options] of Object.entries(DEVICES)) {
       await signIn(page, url);
       await waitForAsync(page, async () => {
         const { useStore } = await import('/src/state/store.tsx' as string);
-        return useStore.getState().terminals.size > 0 && useStore.getState().config?.window_sort === 'created';
+        return useStore.getState().allSessions.length > 0 && useStore.getState().config?.window_sort === 'created';
       });
       await setColorScheme(page, scheme);
       if (!made) {
@@ -206,25 +201,27 @@ for (const [device, options] of Object.entries(DEVICES)) {
           await press(page.getByRole('button', { name: 'Collapse sidebar' }));
           await settled(page);
           const after = (await sockets()).slice(before.length);
-          assert.deepEqual(after.filter((entry) => existing.includes(entry.split(' ')[1])), [], 'sockets kept');
+          assert.deepEqual(
+            after.filter((entry) => existing.includes(entry.split(' ')[1])),
+            [],
+            'sockets kept',
+          );
           assert(count > 0);
           assert.equal(await page.locator('[data-pane-terminal][data-before]').count(), count);
         });
-      await step(on('navigation'), async () => {
-        if (drawer) {
-          const opener = page
-            .getByRole('toolbar', { name: 'Terminal controls' })
-            .getByRole('button', { name: 'acme-api' });
-          if (device === 'narrow') await opener.click();
-          else await setState(page, { mobileNavOpen: true });
-          await shot('nav');
-          const dialog = page.getByRole('dialog', { name: 'Navigation' });
-          await checkContrast(dialog, on('drawer'));
-          if (touch)
-            assert.deepEqual(await touchMisses(dialog.locator('.btm-nav-body :is(a, button)')), [], on('drawer'));
-          await page.keyboard.press('Escape');
-          await dialog.waitFor({ state: 'hidden' });
-          if (device === 'narrow') {
+      // Phones have neither. phone-frame-browser-test.ts has their places.
+      if (device !== 'phone')
+        await step(on('navigation'), async () => {
+          if (drawer) {
+            const opener = page
+              .getByRole('toolbar', { name: 'Terminal controls' })
+              .getByRole('button', { name: 'acme-api' });
+            await opener.click();
+            await shot('nav');
+            const dialog = page.getByRole('dialog', { name: 'Navigation' });
+            await checkContrast(dialog, on('drawer'));
+            await page.keyboard.press('Escape');
+            await dialog.waitFor({ state: 'hidden' });
             await poll(() => hasFocus(opener));
             await opener.click();
             await dialog.waitFor();
@@ -234,60 +231,61 @@ for (const [device, options] of Object.entries(DEVICES)) {
             await opener.waitFor();
             await settled(page);
             assert.equal(await dialog.count(), 0, 'a wide window closes the drawer');
+            return;
           }
-          return;
-        }
-        await checkContrast(rail, on('rail'));
-        if (touch) assert.deepEqual(await touchMisses(rail.locator('a, button')), [], on('rail'));
-        await press(page.getByRole('button', { name: 'Expand sidebar' }));
-        await page.getByRole('button', { name: 'Collapse sidebar' }).waitFor();
-        await shot('nav');
-        await checkContrast(rail, on('sidebar'));
-        if (touch) {
-          assert.deepEqual(await touchMisses(rail.locator('a, button')), [], on('sidebar'));
-          await page.setViewportSize({ width: 1024, height: 700 });
-          await settled(page);
-          assert.deepEqual(await touchMisses(rail.locator('a, button')), [], on('short sidebar'));
-          await page.setViewportSize(options.viewport);
-        }
-        await press(page.locator('[data-account-menu]'));
-        await page.getByRole('menuitem', { name: 'Members' }).waitFor();
-        await shot('account');
-        await checkContrast(menu, on('account'));
-        await close();
-        await press(page.getByRole('button', { name: 'Collapse sidebar' }));
-        await press(page.locator('[data-nav-recent]'));
-        await menu.waitFor();
-        await shot('recent-menu');
-        await checkContrast(menu, on('recent menu'));
-        await close();
-        await press(page.locator('[data-session-menu]'));
-        await menu.waitFor();
-        await poll(() => hasFocus(page.getByRole('textbox', { name: 'Filter sessions' })));
-        await shot('session-menu');
-        await checkContrast(menu, on('session menu'));
-        await close();
-      });
-      await step(on('recent windows'), async () => {
-        await page.evaluate(async () => {
-          const { useStore } = await import('/src/state/store.tsx' as string);
-          useStore.getState().setRecentWindowsOpen(true);
+          await checkContrast(rail, on('rail'));
+          if (touch) assert.deepEqual(await touchMisses(rail.locator('a, button')), [], on('rail'));
+          await press(page.getByRole('button', { name: 'Expand sidebar' }));
+          await page.getByRole('button', { name: 'Collapse sidebar' }).waitFor();
+          await shot('nav');
+          await checkContrast(rail, on('sidebar'));
+          if (touch) {
+            assert.deepEqual(await touchMisses(rail.locator('a, button')), [], on('sidebar'));
+            await page.setViewportSize({ width: 1024, height: 700 });
+            await settled(page);
+            assert.deepEqual(await touchMisses(rail.locator('a, button')), [], on('short sidebar'));
+            await page.setViewportSize(options.viewport);
+          }
+          await press(page.locator('[data-account-menu]'));
+          await page.getByRole('menuitem', { name: 'Members' }).waitFor();
+          await shot('account');
+          await checkContrast(menu, on('account'));
+          await close();
+          await press(page.getByRole('button', { name: 'Collapse sidebar' }));
+          await press(page.locator('[data-nav-recent]'));
+          await menu.waitFor();
+          await shot('recent-menu');
+          await checkContrast(menu, on('recent menu'));
+          await close();
+          await press(page.locator('[data-session-menu]'));
+          await menu.waitFor();
+          await poll(() => hasFocus(page.getByRole('textbox', { name: 'Filter sessions' })));
+          await shot('session-menu');
+          await checkContrast(menu, on('session menu'));
+          await close();
         });
-        const recent = page.locator('[data-recent-windows]');
-        // Each window's terminals, once they show their prompts.
-        await waitForAsync(page, () => {
-          const tiles = [...document.querySelectorAll('[data-recent-windows] [data-recent-window]')];
-          const shown = (tile: Element) => [...tile.querySelectorAll('.term-row')].some((row) => row.textContent?.trim());
-          return tiles.length > 1 && tiles.every(shown);
+      if (device !== 'phone')
+        await step(on('recent windows'), async () => {
+          await page.evaluate(async () => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            useStore.getState().setRecentWindowsOpen(true);
+          });
+          const recent = page.locator('[data-recent-windows]');
+          // Each window's terminals, once they show their prompts.
+          await waitForAsync(page, () => {
+            const tiles = [...document.querySelectorAll('[data-recent-windows] [data-recent-window]')];
+            const shown = (tile: Element) =>
+              [...tile.querySelectorAll('.term-row')].some((row) => row.textContent?.trim());
+            return tiles.length > 1 && tiles.every(shown);
+          });
+          await shot('recent-windows');
+          // Not the thumbnails, whose inactive panes are dimmed.
+          for (const title of await recent.locator('*:has(+ [data-recent-window])').all())
+            await checkContrast(title, on('recent window'));
+          await checkContrast(recent.locator('footer'), on('recent windows'));
+          await page.keyboard.press('Escape');
+          await recent.waitFor({ state: 'detached' });
         });
-        await shot('recent-windows');
-        // Not the thumbnails, whose inactive panes are dimmed.
-        for (const title of await recent.locator('*:has(+ [data-recent-window])').all())
-          await checkContrast(title, on('recent window'));
-        await checkContrast(recent.locator('footer'), on('recent windows'));
-        await page.keyboard.press('Escape');
-        await recent.waitFor({ state: 'detached' });
-      });
       await step(on('notifications'), async () => {
         await page.evaluate(async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);

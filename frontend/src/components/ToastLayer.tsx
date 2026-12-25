@@ -22,7 +22,10 @@ export function useToastLayer(rows: readonly Notification[]) {
   useLayoutEffect(() => {
     const area = document.querySelector<HTMLElement>('[data-toast-area]')!;
     const layout = () => {
-      const { top, height } = area.getBoundingClientRect();
+      const { top, bottom } = area.getBoundingClientRect();
+      // A phone's Back stays in reach.
+      const bar = [...area.querySelectorAll('[data-screen-bar]')].find((el) => el.checkVisibility());
+      const height = (bar?.getBoundingClientRect().top ?? bottom) - top;
       host.style.top = top + 'px';
       // Budget the 16px outside the stack and at least one line of controls.
       const controls = host.querySelector<HTMLElement>('[data-toast-controls]');

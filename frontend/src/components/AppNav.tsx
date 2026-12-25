@@ -29,7 +29,7 @@ import { Text } from '../ui/Text';
 import { Tooltip } from '../ui/Tooltip';
 import { RecentWindowLabel } from './RecentWindowLabel';
 
-const PAGE_ICONS: Record<PageName, LucideIcon> = {
+export const PAGE_ICONS: Record<PageName, LucideIcon> = {
   'needs-you': CircleAlert,
   epics: Layers,
   tasks: ListTodo,
@@ -39,7 +39,7 @@ const PAGE_ICONS: Record<PageName, LucideIcon> = {
 };
 
 /** Each page's count: what it lists that is still open; Usage has none. */
-function usePageCounts(): Partial<Record<PageName, number>> {
+export function usePageCounts(): Partial<Record<PageName, number>> {
   const needsYou = useStore((s) => needsYouItems(s.tasks, s.allSessions).count);
   const epics = useStore((s) => s.epics.filter((epic) => epic.state !== 'closed').length);
   const workspaces = useStore((s) => s.workspaces.filter((ws) => ws.phase === 'active').length);

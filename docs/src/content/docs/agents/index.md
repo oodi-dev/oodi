@@ -177,9 +177,10 @@ address, `/s/<session>/w/<window>`. Use `<prefix> + a` to switch between
 your last page and window. Terminals keep running while a page is shown.
 
 A page takes the whole height, but for the location bar on top and a bar at
-its bottom listing the page's keys; clicking or tapping one presses it. On a
-phone or narrow screen, the **Menu** button at the top left of a page opens
-the nav, and the keys bar is one row you can scroll sideways. Collapsed, the
+its bottom listing the page's keys; clicking or tapping one presses it. In a
+narrow window, the **Menu** button at the top left of a page opens
+the nav, and the keys bar is one row you can scroll sideways. Phones have
+[Back instead](../features/remote-access.mdx#on-a-phone-or-tablet). Collapsed, the
 nav shows the same items as icons. **Needs you** keeps its amber badge.
 Hover over an icon to see its name and count. Open **Recent** below **Sessions**
 to see the same list of places. Use the arrow keys and Enter to go to a
@@ -239,10 +240,9 @@ then its epic if it has one, then the list. A standalone workspace window
 opens its workspace page. At a page root or in a plain window you stay
 where you are.
 
-Narrow screens keep window tabs and tools in the status bar below the
-panes. On a phone, the
-dock shows the session above the active window. Tap either name to open
-the navigation drawer.
+Narrow windows keep window tabs and tools in the status bar below the
+panes, and show one pane at a time. **Tools** lists the others. On a phone, the
+top of the screen says where you are.
 
 ### Creating tasks, epics, and workspaces
 
@@ -379,8 +379,8 @@ On a page or when the bar is hidden, the shortcut shows “No session menu
 here”. Use **Go to** there to switch sessions.
 
 **New session** opens the same prompt as `<prefix> + C`. **Rename** and
-**Kill** apply to the session named in the bar. On a phone, open
-**Commands** in the side nav to manage sessions.
+**Kill** apply to the session named in the bar. Phones can't
+manage sessions.
 
 Killing a session closes all its windows and panes and stops their programs.
 oodi asks first.

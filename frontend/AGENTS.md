@@ -7,15 +7,13 @@ and socket connections when changing navigation.
 ## Components and copy
 
 - oodi's own [design system](../docs/engineering/design-system.md) in `src/ui/`
-  is replacing Astryx, area by area. In an area that has moved (`MIGRATED` in
-  `scripts/lint-ui.ts`), use only `src/ui/`. Add a component it lacks there,
-  not in the screen. Elsewhere, keep using Astryx, so no screen mixes both,
-  until its migration moves all of it. Nothing in `src/ui/` uses Astryx, and
-  only `src/ui/` imports Base UI.
-- Astryx still has the phone's dock and pane map. From
-  `frontend/`, run `bunx astryx component <Name>` to check props and examples.
-  Astryx is already configured. Skip the CLI's `init` prompt because it
-  reinstalls generic instructions in this file.
+  has replaced Astryx in every screen. Use only `src/ui/`, and add a component
+  it lacks there, not in the screen. List a new component file in `MIGRATED` in
+  `scripts/lint-ui.ts`. Only `src/ui/` imports Base UI. Astryx's theme and
+  reset are still there until their removal.
+- Phones have [their own frame](../docs/engineering/frontend.md#phones): one
+  place at a time, Back and at most one action. Check a change to a page or a
+  window there too.
 - Keep essential text visible, including confirmations and empty states.
   Put detailed explanations in a field's `labelTooltip` (`tip` in `src/ui/`) or
   an `InfoTip` beside other labels.

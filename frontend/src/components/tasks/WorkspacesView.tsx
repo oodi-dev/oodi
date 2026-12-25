@@ -3,7 +3,8 @@ import { taskRef, taskStatus } from '../../lib/tasks';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { FilterMiss } from './FilterMiss';
 import { ArrowLeft, FolderGit2, Plus, Search } from 'lucide-react';
-import { NARROW_QUERY } from '../../lib/touch';
+import { PHONE_QUERY } from '../../lib/touch';
+import { useOnePane } from '../../hooks/useOnePane';
 import type { CleanupReason, Workspace, WorkspaceAction } from '../../generated/protocol';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
@@ -204,7 +205,9 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     () => groups.flatMap(([group, members]) => (group === 'stale' && !staleShown ? [] : members)),
     [groups, staleShown],
   );
-  const narrow = useMediaQuery(NARROW_QUERY);
+  const narrow = useOnePane();
+  // Its frame has the title and Back.
+  const phone = useMediaQuery(PHONE_QUERY);
   const selected = workspaces.find((ws) => ws.id === selectedId) ?? (narrow ? undefined : ordered[0]);
   const workspacesLoaded = useStore((s) => s.workspacesLoaded);
   const id = useId();
@@ -900,6 +903,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
         <div
           className={`relative flex flex-col gap-3 overflow-auto p-4 ${narrow ? 'min-w-0 flex-1' : 'w-80 shrink-0'}`}
           tabIndex={-1}
+          data-keep-scroll="list"
           data-page-section="list"
         >
           {list}
@@ -933,7 +937,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
               onGoToPane={onGoToPane}
               send={send}
               back={
-                narrow && (
+                narrow &&
+                !phone && (
                   <Button
                     icon={<ArrowLeft />}
                     variant="ghost"
@@ -1059,6 +1064,7 @@ function WorkspaceDetail({
   back,
 }: DetailProps) {
   const remember = useRemember();
+  const phone = useMediaQuery(PHONE_QUERY);
   const cleanUpBy = busy('clean_up');
   const cleanedUp = ws.phase === 'cleaned_up';
   const standalone = ws.owner == null;
@@ -1157,9 +1163,11 @@ function WorkspaceDetail({
       {back}
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <Text variant="large" tabular className="min-w-0 wrap-anywhere">
-            W{ws.id} {ws.title}
-          </Text>
+          {!phone && (
+            <Text variant="large" tabular className="min-w-0 wrap-anywhere">
+              W{ws.id} {ws.title}
+            </Text>
+          )}
           {stale && <Badge>Stale</Badge>}
         </div>
         {activity}

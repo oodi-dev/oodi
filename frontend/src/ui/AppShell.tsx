@@ -9,7 +9,7 @@ export function AppShell({ nav, children }: { nav: ReactNode; children: ReactNod
   return (
     <div
       data-app-shell
-      className="isolate flex h-[var(--btm-viewport-height,100dvh)] pt-(--safe-top) pr-(--safe-right) pl-(--safe-left) font-sans type-body text-primary"
+      className="isolate flex h-[min(var(--btm-viewport-height,100dvh),100dvh)] pt-(--safe-top) pr-(--safe-right) pl-(--safe-left) font-sans type-body text-primary"
     >
       <button
         type="button"

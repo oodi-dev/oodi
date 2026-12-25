@@ -1,0 +1,1104 @@
+/**
+ * The phone's frame: one place at a time, with its name at the top and Back below.
+ * `OODI_FRAME_SCREENSHOTS` saves each place at that path prefix.
+ */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Locator, type Page, type WebSocketRoute } from 'playwright';
+import {
+  checkContrast,
+  engines,
+  launchBrowser,
+  poll,
+  schemes,
+  setColorScheme,
+  settingsSection,
+  settled,
+  signIn,
+  step,
+  touchMisses,
+  waitForAsync,
+} from './browser-test-utils';
+
+const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+const shots = process.env.OODI_FRAME_SCREENSHOTS;
+const headers = { Authorization: `Bearer ${process.env.OODI_AUTH_TOKEN}`, 'Content-Type': 'application/json' };
+const post = async <T>(route: string, body: object): Promise<T> => {
+  const response = await fetch(`${url}/api${route}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const text = await response.text();
+  assert(response.ok, `${route}: ${text}`);
+  return (text ? JSON.parse(text) : null) as T;
+};
+const get = async <T>(route: string) => (await (await fetch(`${url}/api${route}`, { headers })).json()) as T;
+
+const PORTRAIT = { width: 390, height: 844 };
+const SMALL = { width: 320, height: 568 };
+const SIDEWAYS = { width: 844, height: 390 };
+const SIZES = [PORTRAIT, SMALL, SIDEWAYS];
+
+const temp = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-phone-frame-')));
+const repo = path.join(temp, 'web');
+mkdirSync(repo);
+const git = (...args: string[]) =>
+  execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args]);
+git('init', '-q', '-b', 'main');
+writeFileSync(path.join(repo, 'README.md'), '# Web\n');
+git('add', '.');
+git('commit', '-qm', 'Initial');
+
+const EPIC = 'Rebuild the settings on the new design system, page by page';
+const TASK = 'Move the notification settings to the new form fields without losing what people typed';
+
+const bar = (page: Page) => page.locator('[data-screen-bar]:visible');
+const place = (page: Page) => page.locator('[data-place]:visible');
+const title = (page: Page) => page.locator('[data-place-title]:visible');
+const back = (page: Page) => bar(page).getByRole('button', { name: /^Back to / });
+const type = (page: Page) => bar(page).getByRole('button', { name: 'Type', exact: true });
+const keys = (page: Page) => page.getByRole('toolbar', { name: 'Terminal keys' });
+const at = async (page: Page, pathname: string) => {
+  await poll(() => new URL(page.url()).pathname + new URL(page.url()).search === pathname, {
+    message: () => `at ${page.url()}, not ${pathname}`,
+  });
+  await settled(page);
+};
+const typing = (page: Page) => page.evaluate(() => !!document.activeElement?.closest('[data-pane-terminal]'));
+
+/** As a notification's press does. */
+const goToPane = (page: Page, pane: string) =>
+  page.evaluate(async (pane) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.getState().navigateToPane(pane);
+  }, pane);
+
+/** Every word of the place and the bar shows, and every control takes a press 44px wide and high. */
+async function checkFrame(page: Page, where: string) {
+  await settled(page);
+  const problems = await page.evaluate(() => {
+    const out: string[] = [];
+    const boxes = [...document.querySelectorAll('[data-place], [data-screen-bar]')].filter((el) =>
+      el.checkVisibility(),
+    );
+    if (boxes.length !== 2) out.push(`${boxes.length} parts`);
+    for (const box of boxes) {
+      const edge = box.getBoundingClientRect();
+      if (edge.left < 0 || edge.right > innerWidth || edge.bottom > innerHeight + 0.5) out.push('off the screen');
+      const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (!node.textContent?.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const text = range.getBoundingClientRect();
+        if (!text.width) continue;
+        for (let el = node.parentElement; el && el !== box.parentElement; el = el.parentElement) {
+          const { left, right, top, bottom } = el.getBoundingClientRect();
+          const { overflowX, overflowY } = getComputedStyle(el);
+          if (overflowX !== 'visible' && (text.left < left - 1 || text.right > right + 1))
+            out.push(`cut off: ${node.textContent}`);
+          if (overflowY === 'hidden' && (text.top < top - 1 || text.bottom > bottom + 1))
+            out.push(`cut off below: ${node.textContent}`);
+        }
+      }
+    }
+    if (document.documentElement.scrollWidth > innerWidth) out.push('scrolls sideways');
+    return out;
+  });
+  assert.deepEqual(problems, [], where);
+  for (const controls of [place(page), bar(page)])
+    assert.deepEqual(await touchMisses(controls.getByRole('button'), { wide: true }), [], where);
+  for (const box of await bar(page)
+    .getByRole('button')
+    .evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON())))
+    assert(box.width >= 44 && box.height >= 44, `${where}: ${box.width}×${box.height}`);
+}
+
+const browsers: Browser[] = [];
+try {
+  mkdirSync(process.env.OODI_TEST_AGENTS!, { recursive: true });
+  writeFileSync(path.join(process.env.OODI_TEST_AGENTS!, 'hold-implementer'), '');
+  const homelab = await post<{ id: string; pane_id: string }>('/sessions', { name: 'homelab' });
+  await post(`/panes/${homelab.pane_id}/split`, { direction: 'right' });
+  await post(`/sessions/${homelab.id}/windows`, { name: 'logs', select: false });
+  const { id: epic } = await post<{ id: number }>('/epics', { title: EPIC, repo });
+  const agent = { cli: 'claude', model: null, effort: null };
+  const task = (title: string, more: object) =>
+    post<{ id: number }>('/tasks', { title, body: 'What to do.', repo, implementer: agent, ...more });
+  const { id: running } = await task(TASK, { epic });
+  for (let i = 1; i <= 14; i++) await task(`Draft ${i} of the pages after it`, { epic, draft: true });
+  await poll(async () => (await get<{ implementer_pane: string | null }>(`/tasks/${running}`)).implementer_pane, {
+    timeout: 60_000,
+    message: 'the task never started',
+  });
+  type Session = { id: string; name: string; windows: { name: string; panes: { id: string; chat: unknown }[] }[] };
+  const pane = (await get<{ implementer_pane: string }>(`/tasks/${running}`)).implementer_pane;
+
+  for (const engine of engines) {
+    const name = engine.name();
+    const browser = await launchBrowser(engine);
+    browsers.push(browser);
+    const open = async (context: BrowserContext, route: string) => {
+      const page = await context.newPage();
+      page.setDefaultTimeout(10_000);
+      page.on('pageerror', (error) => errors.push(error.message));
+      if ((await context.cookies()).length) await page.goto(url + route);
+      else await signIn(page, url + route);
+      await waitForAsync(page, async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const { allSessions, tasksLoaded, epicsLoaded } = useStore.getState();
+        return allSessions.length > 0 && tasksLoaded && epicsLoaded;
+      });
+      await settled(page);
+      return page;
+    };
+    const errors: string[] = [];
+    const context = await browser.newContext({ viewport: PORTRAIT, hasTouch: true, isMobile: true });
+    const page = await open(context, '/');
+    const windowOf = (pane: string) =>
+      page.evaluate(async (pane) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        for (const session of useStore.getState().allSessions as Session[])
+          for (const window of session.windows)
+            if (window.panes.some((item) => item.id === pane))
+              return `/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(window.name)}`;
+        throw new Error(`no window has ${pane}`);
+      }, pane);
+    await waitForAsync(
+      page,
+      async (pane) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return (useStore.getState().allSessions as Session[]).some((session) =>
+          session.windows.some((window) => window.panes.some((item) => item.id === pane && item.chat)),
+        );
+      },
+      pane,
+    );
+    const taskWindow = await windowOf(pane);
+    const plainWindow = await windowOf(homelab.pane_id);
+
+    await step(`${name}: every place says where it is, uncut, at each size and in both schemes`, async () => {
+      for (const scheme of schemes) {
+        await setColorScheme(page, scheme);
+        for (const [route, what] of [
+          ['/', 'overview'],
+          ['/more', 'more'],
+          ['/tasks', 'tasks'],
+          [`/epics/${epic}`, 'epic'],
+          [`/tasks/${running}`, 'task'],
+          [taskWindow, 'terminal'],
+          [plainWindow, 'session'],
+        ] as const) {
+          await page.evaluate(async (route) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            useStore.getState().navigateFn(route);
+          }, route);
+          await page.waitForURL(url + route);
+          for (const size of SIZES) {
+            await page.setViewportSize(size);
+            await checkFrame(page, `${what} at ${size.width}px, ${scheme}`);
+            await checkContrast(place(page), `${what}, ${scheme}`);
+            await checkContrast(bar(page), `${what}, ${scheme}`);
+            if (shots && ['terminal', 'session'].includes(what))
+              await page.locator('[data-pane-terminal]:visible').getByText('$').first().waitFor();
+            if (shots) await page.screenshot({ path: `${shots}${what}-${name}-${size.width}-${scheme}.png` });
+          }
+          await page.setViewportSize(PORTRAIT);
+        }
+      }
+    });
+    await page.close();
+    assert.deepEqual(errors, []);
+
+    await step(`${name}: turning the phone stays where it is`, async () => {
+      for (const path of ['/', '/more']) {
+        const page = await open(context, path);
+        // A turn can pass a tablet's size.
+        for (const size of [{ width: 844, height: 844 }, SIDEWAYS, { width: 844, height: 844 }, PORTRAIT])
+          await page.setViewportSize(size);
+        await at(page, path);
+        await title(page).waitFor();
+        await page.close();
+      }
+    });
+
+    await step(`${name}: a phone unfolded to a tablet opens a window, though sessions change`, async () => {
+      const page = await open(context, '/');
+      await page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        setInterval(() => useStore.setState({ allSessions: [...useStore.getState().allSessions] }), 200);
+      });
+      await page.setViewportSize({ width: 900, height: 1100 });
+      await poll(() => new URL(page.url()).pathname.startsWith('/s/'), { timeout: 5000 });
+      await page.close();
+    });
+
+    await step(`${name}: Back goes where a swipe goes, one level at a time`, async () => {
+      const page = await open(context, '/');
+      await page.getByRole('button', { name: EPIC }).tap();
+      await at(page, `/epics/${epic}`);
+      assert.equal(await back(page).getAttribute('aria-label'), 'Back to Overview');
+      const row = page.locator('[data-task-row]').first();
+      await row.tap();
+      await at(page, `/tasks/${running}`);
+      assert.equal(await back(page).getAttribute('aria-label'), `Back to E${epic}`);
+      await bar(page).getByRole('button', { name: 'Open chat' }).tap();
+      await at(page, taskWindow);
+      assert.equal(await back(page).getAttribute('aria-label'), `Back to T${running}`);
+      assert.equal(await title(page).innerText(), TASK);
+      await bar(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
+      await at(page, `${taskWindow}?terminal`);
+      assert.equal(await back(page).getAttribute('aria-label'), 'Back to Chat');
+      await type(page).waitFor();
+      // The same steps with the button as with the browser's own Back.
+      const way = [taskWindow, `/tasks/${running}`, `/epics/${epic}`, '/'];
+      for (const place of way) {
+        await back(page).tap();
+        await at(page, place);
+      }
+      for (let i = 0; i < way.length; i++) await page.goForward();
+      await at(page, `${taskWindow}?terminal`);
+      for (const place of way) {
+        await page.goBack();
+        await at(page, place);
+      }
+      await page.close();
+    });
+
+    await step(`${name}: a link opens its own level, with Back going up`, async () => {
+      const page = await open(context, `${taskWindow}?terminal`);
+      await page.reload();
+      for (const place of [taskWindow, `/tasks/${running}`, `/epics/${epic}`, '/']) {
+        await back(page).tap();
+        await at(page, place);
+      }
+      assert.equal(await back(page).count(), 0);
+      await page.close();
+      const swiped = await open(context, plainWindow);
+      assert.equal(await back(swiped).getAttribute('aria-label'), 'Back to Overview');
+      await swiped.goBack();
+      await at(swiped, '/');
+      // A notification pressed while the app is open.
+      await goToPane(swiped, pane);
+      await at(swiped, taskWindow);
+      await back(swiped).tap();
+      await at(swiped, '/');
+      await swiped.close();
+    });
+
+    /** Shows the other window of the task's session, with the chat as the task window's pane. */
+    const leaveTaskWindow = async (page: Page) => {
+      await goToPane(page, pane);
+      await at(page, taskWindow);
+      await page.evaluate(async (pane) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const { allSessions, controlSendFn } = useStore.getState();
+        const session = (allSessions as Session[]).find((item) =>
+          item.windows.some((window) => window.panes.some((item) => item.id === pane)),
+        )!;
+        const index = session.windows.findIndex((window) => !window.panes.some((item) => item.id === pane));
+        controlSendFn({ type: 'switch_window', session_id: session.id, index });
+      }, pane);
+      await poll(() => !page.url().includes(taskWindow));
+    };
+    const switcher = (page: Page) => place(page).getByRole('button', { name: /Go to another window$/ });
+    const choosePane = async (page: Page, number: number) => {
+      await switcher(page).tap();
+      await page
+        .getByRole('menu', { name: 'Go to another window' })
+        .getByRole('menuitem')
+        .filter({ hasText: `Pane ${number}` })
+        .tap();
+      await poll(async () => (await switcher(page).innerText()).includes(`pane ${number}`));
+      await settled(page);
+    };
+    const chatShown = (page: Page) => bar(page).getByRole('button', { name: 'Terminal', exact: true }).waitFor();
+
+    await step(`${name}: a link and Back show their window, though another is active`, async () => {
+      const other = await open(context, '/');
+      await leaveTaskWindow(other);
+      const page = await open(context, `${taskWindow}?terminal`);
+      const check = async () => {
+        await at(page, `${taskWindow}?terminal`);
+        await poll(async () => (await title(page).innerText()) === TASK);
+        await type(page).waitFor();
+        assert.equal(await back(page).getAttribute('aria-label'), 'Back to Chat');
+      };
+      await check();
+      const up = [taskWindow, `/tasks/${running}`, `/epics/${epic}`, '/'];
+      for (const place of up) {
+        await back(page).tap();
+        await at(page, place);
+        if (place === taskWindow) await chatShown(page);
+      }
+      await leaveTaskWindow(other);
+      await page.evaluate(() => history.go(4));
+      await check();
+      await leaveTaskWindow(other);
+      await page.evaluate(() => history.go(-2));
+      await at(page, `/tasks/${running}`);
+      await page.goForward();
+      await at(page, taskWindow);
+      await chatShown(page);
+      await page.close();
+      await other.close();
+    });
+
+    await step(`${name}: Back to a chat shows it, after another pane of its window`, async () => {
+      const page = await open(context, `/tasks/${running}`);
+      await bar(page).getByRole('button', { name: 'Open chat' }).tap();
+      await at(page, taskWindow);
+      await bar(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
+      await at(page, `${taskWindow}?terminal`);
+      await choosePane(page, 0);
+      for (const go of [() => back(page).tap(), () => page.goBack()]) {
+        assert.equal(await back(page).getAttribute('aria-label'), 'Back to Chat');
+        await go();
+        await at(page, taskWindow);
+        await chatShown(page);
+        assert((await switcher(page).innerText()).includes('pane 1'));
+        await page.goForward();
+        await at(page, `${taskWindow}?terminal`);
+        await poll(async () => (await switcher(page).innerText()).includes('pane 0'));
+      }
+      await page.close();
+    });
+
+    await step(`${name}: Back while reconnecting shows its window and pane once connected`, async () => {
+      const other = await open(context, '/');
+      const page = await context.newPage();
+      page.on('pageerror', (error) => errors.push(error.message));
+      let online = true;
+      let sockets: WebSocketRoute[] = [];
+      await page.routeWebSocket(/\/ws\/control/, (socket) => {
+        sockets.push(socket);
+        if (online) socket.connectToServer();
+      });
+      const connect = async (on: boolean) => {
+        online = on;
+        for (const socket of sockets.splice(0)) await socket.close();
+        await waitForAsync(
+          page,
+          async (on) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            return (useStore.getState().controlConnectionState === 'connected') === on;
+          },
+          on,
+        );
+      };
+      await page.goto(`${url}/tasks/${running}`);
+      await bar(page).getByRole('button', { name: 'Open chat' }).tap();
+      await at(page, taskWindow);
+      await chatShown(page);
+      await page.goBack();
+      await at(page, `/tasks/${running}`);
+      await leaveTaskWindow(other);
+      await connect(false);
+      await page.goForward();
+      await poll(() => new URL(page.url()).pathname === taskWindow);
+      await connect(true);
+      await poll(async () => (await title(page).innerText()) === TASK);
+      await chatShown(page);
+
+      await bar(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
+      await at(page, `${taskWindow}?terminal`);
+      await choosePane(page, 0);
+      await connect(false);
+      await page.goBack();
+      await poll(() => page.url() === url + taskWindow);
+      await connect(true);
+      await poll(async () => (await switcher(page).innerText()).includes('pane 1'));
+      await chatShown(page);
+      await page.close();
+      await other.close();
+    });
+
+    await step(`${name}: Back to a linked chat shows it, though its task came after it`, async () => {
+      const other = await open(context, '/');
+      await goToPane(other, pane);
+      await chatShown(other);
+      await other.close();
+      const page = await context.newPage();
+      page.on('pageerror', (error) => errors.push(error.message));
+      // Its task's levels come under it only once the epics have.
+      let release = () => {};
+      const released = new Promise<void>((resolve) => (release = resolve));
+      await page.routeWebSocket(/\/ws\/control/, (socket) => {
+        const server = socket.connectToServer();
+        server.onMessage(async (message) => {
+          if (message.toString().startsWith('{"type":"epics"')) await released;
+          socket.send(message);
+        });
+      });
+      await page.goto(url + taskWindow);
+      await chatShown(page);
+      assert.equal(await page.evaluate(() => history.state?.idx ?? 0), 0);
+      release();
+      await poll(async () => (await page.evaluate(() => history.state.idx)) === 3);
+      await bar(page).getByRole('button', { name: 'Terminal', exact: true }).tap();
+      await at(page, `${taskWindow}?terminal`);
+      await choosePane(page, 0);
+      assert.equal(await back(page).getAttribute('aria-label'), 'Back to Chat');
+      await back(page).tap();
+      await at(page, taskWindow);
+      await chatShown(page);
+      await page.close();
+    });
+
+    await step(`${name}: Back closes what is over a place first`, async () => {
+      const page = await open(context, '/more');
+      const settings = page.getByRole('dialog', { name: 'Settings' });
+      const openSettings = async () => {
+        await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+        await settings.waitFor();
+        await settled(page);
+      };
+      const more = async () => {
+        await settings.waitFor({ state: 'hidden' });
+        await at(page, '/more');
+      };
+      await openSettings();
+      await page.goBack();
+      await more();
+      // A section is a level too.
+      await openSettings();
+      const list = settingsSection(settings, 'Terminal');
+      await list.tap();
+      await list.waitFor({ state: 'hidden' });
+      await page.goBack();
+      await list.waitFor();
+      await settled(page);
+      await page.goBack();
+      await more();
+      // Closed with its button, it leaves no step behind.
+      await openSettings();
+      await settings.getByRole('button', { name: 'Close', exact: true }).tap();
+      await more();
+
+      // Opened again before the browser has gone back.
+      await page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setSettingsOpen(true);
+      });
+      await settings.waitFor();
+      await settled(page);
+      for (const open of [false, true]) {
+        await page.evaluate(async (open) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().setSettingsOpen(open);
+          await new Promise((resolve) => setTimeout(resolve));
+        }, open);
+      }
+      await settled(page);
+      assert(await settings.isVisible());
+      await page.goBack();
+      await more();
+
+      // A notification's button leaves it, and asks for its changes.
+      const notify = () =>
+        page.evaluate(async (paneId) => {
+          const { showNotification } = await import('/src/lib/notifications.ts' as string);
+          showNotification({ message: 'Look here', level: 'info', persistent: true, paneId });
+        }, homelab.pane_id);
+      const view = page.getByRole('button', { name: 'View pane' });
+      await openSettings();
+      await notify();
+      await view.tap();
+      await at(page, plainWindow);
+      await settings.waitFor({ state: 'hidden' });
+      assert.equal(await back(page).getAttribute('aria-label'), 'Back to More');
+      await back(page).tap();
+      await more();
+      await openSettings();
+      await list.tap();
+      await settings.getByRole('switch').first().tap();
+      await notify();
+      await view.tap();
+      const confirm = page.getByRole('alertdialog');
+      await confirm.waitFor();
+      await page.goBack();
+      await confirm.waitFor({ state: 'hidden' });
+      await settled(page);
+      assert(await settings.isVisible(), 'its changes are kept');
+      assert.equal(new URL(page.url()).pathname, '/more');
+      await view.tap();
+      await confirm.getByRole('button', { name: 'Discard changes' }).tap();
+      await at(page, plainWindow);
+      await settings.waitFor({ state: 'hidden' });
+      await page.goBack();
+      await more();
+
+      const about = page.getByRole('dialog', { name: 'oodi', exact: true });
+      await page.getByRole('button', { name: /^About oodi/ }).tap();
+      await about.waitFor();
+      await settled(page);
+      await page.goBack();
+      await about.waitFor({ state: 'hidden' });
+      await at(page, '/more');
+      await page.getByRole('button', { name: 'New task' }).tap();
+      const task = page.getByRole('dialog', { name: 'New task' });
+      await task.waitFor();
+      await settled(page);
+      await page.goBack();
+      await task.waitFor({ state: 'hidden' });
+      await at(page, '/tasks');
+      await back(page).tap();
+      await at(page, '/more');
+      await back(page).tap();
+      await at(page, '/');
+      await page.close();
+    });
+
+    await step(`${name}: Back returns to Find with its words`, async () => {
+      const page = await open(context, '/');
+      const find = page.getByRole('dialog', { name: 'Go to' });
+      const field = find.getByRole('combobox');
+      await bar(page).getByRole('button', { name: 'Find' }).tap();
+      await field.fill('Draft 12');
+      const result = find.getByRole('option', { name: /Draft 12/ });
+      for (const go of [() => back(page).tap(), () => page.goBack()]) {
+        await result.tap();
+        await poll(() => /\/tasks\/\d+$/.test(page.url()));
+        await find.waitFor({ state: 'hidden' });
+        assert.equal(await back(page).getAttribute('aria-label'), 'Back to Find');
+        await go();
+        await result.waitFor();
+        assert.equal(await field.inputValue(), 'Draft 12');
+        await at(page, '/');
+      }
+      await page.goBack();
+      await find.waitFor({ state: 'hidden' });
+      await at(page, '/');
+      await bar(page).getByRole('button', { name: 'Find' }).tap();
+      assert.equal(await field.inputValue(), '', 'opened anew');
+      await page.close();
+    });
+
+    await step(`${name}: the content stays clear of the home indicator`, async () => {
+      const page = await open(context, plainWindow);
+      await page.addStyleTag({
+        content: `:root { --safe-bottom: var(--btm-safe-bottom, 21px) !important;
+          --safe-left: 47px !important; --safe-right: 47px !important; }`,
+      });
+      const ends = async (what: Locator) => {
+        await settled(page);
+        const box = (await what.filter({ visible: true }).first().boundingBox())!;
+        return box.y + box.height;
+      };
+      await page.setViewportSize(SIDEWAYS);
+      const clear = SIDEWAYS.height - 21;
+      assert((await ends(page.locator('[data-pane-terminal]'))) <= clear);
+      await type(page).tap();
+      await page.setViewportSize({ width: 844, height: 190 });
+      await keys(page).waitFor();
+      assert((await ends(page.locator('[data-pane-terminal]'))) > 190 - 21, 'the keyboard covers it');
+      await place(page).getByRole('button', { name: 'Done' }).tap();
+      await page.setViewportSize(SIDEWAYS);
+      await goToPane(page, pane);
+      await at(page, taskWindow);
+      assert((await ends(page.locator('[data-chat-composer-row]'))) <= clear);
+      await back(page).tap();
+      await at(page, plainWindow);
+      await back(page).tap();
+      await at(page, '/');
+      assert((await ends(page.locator('[data-phone-page] [data-keep-scroll]'))) <= clear);
+
+      // A popup's dialog leaves the room itself, and only once.
+      await goToPane(page, homelab.pane_id);
+      await at(page, plainWindow);
+      await post(`/panes/${homelab.pane_id}/popup`, { command: { shell: 'cat' }, title: 'Over it' });
+      const popup = page.locator('[data-popup]');
+      const dialog = page.getByRole('dialog', { name: 'Over it' });
+      const row = popup.getByRole('button', { name: 'Type', exact: true }).locator('..');
+      await row.waitFor();
+      assert.equal(Math.round(await ends(row)), Math.round(await ends(dialog)));
+      assert((await ends(dialog)) <= clear);
+      await page.setViewportSize(PORTRAIT);
+      assert.equal(Math.round(await ends(row)), PORTRAIT.height - 21);
+      await popup.getByRole('button', { name: 'Close popup' }).tap();
+      await popup.waitFor({ state: 'detached' });
+      await page.close();
+    });
+
+    await step(`${name}: More has what the old buttons opened`, async () => {
+      const page = await open(context, '/more');
+      const set = (change: object) =>
+        page.evaluate(async (change) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const { config } = useStore.getState();
+          useStore.setState({ ...change, config: { ...config, multipass: true, chat_agents: ['claude'] } });
+        }, change);
+      await page.route('**/api/multipass', (route) =>
+        route.fulfill({ json: { instance: 'oodi-sandbox', state: 'Running', panes: 0 } }),
+      );
+      await page.route('**/api/pair', (route) => route.fulfill({ json: { code: 'c0de', expires_in: 600 } }));
+      let chat: object | null = null;
+      let late = false;
+      const missing = (missing: boolean) =>
+        page.evaluate(
+          async ([missing, id]) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            const kept = window as unknown as { sessions: Session[] };
+            if (missing) kept.sessions = useStore.getState().allSessions;
+            useStore.setState({
+              allSessions: missing ? kept.sessions.filter((session) => session.id !== id) : kept.sessions,
+            });
+          },
+          [missing, homelab.id] as const,
+        );
+      await page.route('**/api/chats', async (route) => {
+        chat = route.request().postDataJSON();
+        if (late) await missing(true);
+        await route.fulfill({ json: { pane_id: homelab.pane_id } });
+      });
+      await set({
+        sandboxHealth: { instance: 'oodi-sandbox', level: 'ok', summary: 'running', chat_agents: {} },
+        tailscale: { state: 'serving', url: 'https://engine.example.ts.net' },
+      });
+      const rows = page.locator('[data-phone-page]').getByRole('button', { name: /^(New chat|Multipass|Tailnet)/ });
+      await poll(async () => (await rows.count()) === 3);
+      assert.deepEqual(await touchMisses(rows, { wide: true }), []);
+      if (shots) await page.screenshot({ path: `${shots}more-all-${name}-390.png` });
+      for (const [button, dialog] of [
+        ['Multipass sandbox: running', 'Multipass sandbox'],
+        ['Tailnet', 'Tailnet'],
+      ]) {
+        await page.getByRole('button', { name: button, exact: true }).tap();
+        const sheet = page.getByRole('dialog', { name: dialog });
+        await sheet.waitFor();
+        await settled(page);
+        if (shots) await page.screenshot({ path: `${shots}more-${dialog.split(' ')[0]}-${name}-390.png` });
+        // A press beside it closes it.
+        await page.touchscreen.tap(20, 20);
+        await sheet.waitFor({ state: 'hidden' });
+      }
+      const newChat = async () => {
+        await page.getByRole('button', { name: 'New chat' }).tap();
+        const answered = page.waitForResponse('**/api/chats');
+        await page.getByRole('menuitem', { name: 'Claude Code' }).tap();
+        await (await answered).finished();
+        await settled(page);
+      };
+      await newChat();
+      await at(page, plainWindow);
+      assert.equal((chat as { agent?: string } | null)?.agent, 'claude');
+      // Its pane may come after the answer, but not once the user has left.
+      late = true;
+      await back(page).tap();
+      await at(page, '/more');
+      await newChat();
+      await at(page, '/more');
+      await missing(false);
+      await at(page, plainWindow);
+      await back(page).tap();
+      await at(page, '/more');
+      await newChat();
+      await page.getByRole('button', { name: /^Tasks/ }).tap();
+      await at(page, '/tasks');
+      await back(page).tap();
+      await at(page, '/more');
+      await missing(false);
+      await settled(page);
+      await at(page, '/more');
+      await page.close();
+    });
+
+    await step(`${name}: Back restores the scroll, also after a tap right after it, and an expanded list`, async () => {
+      const page = await open(context, '/');
+      await page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const { tasks } = useStore.getState();
+        const draft = tasks.find((task: { phase: string }) => task.phase === 'draft');
+        const finished = Array.from({ length: 30 }, (_, i) => ({
+          ...draft,
+          id: 100 + i,
+          title: `Finished ${i}`,
+          phase: 'done',
+          finished_at: Date.now() / 1000 - i,
+          epic: null,
+        }));
+        useStore.setState({ tasks: [...tasks, ...finished] });
+      });
+      const more = page.getByRole('button', { name: /^Show \d+ more$/ });
+      await more.tap();
+      const row = page.getByRole('button', { name: /Finished 17/ });
+      await row.waitFor();
+      const list = page.locator('[data-phone-page] [data-keep-scroll]');
+      // In one task, before the scroll event.
+      const top = await list.evaluate((el) => {
+        el.scrollTop = 1234;
+        [...el.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.startsWith('Finished 9'))!.click();
+        return 1234;
+      });
+      await at(page, '/tasks/109');
+      await back(page).tap();
+      await at(page, '/');
+      assert(await row.isVisible());
+      assert.equal(await list.evaluate((el) => el.scrollTop), top);
+      // A place opened anew starts at its top.
+      await bar(page).getByRole('button', { name: 'More' }).tap();
+      await at(page, '/more');
+      assert.equal(await list.evaluate((el) => el.scrollTop), 0);
+      await page.goBack();
+      await at(page, '/');
+      assert.equal(await list.evaluate((el) => el.scrollTop), top);
+      await page.close();
+    });
+
+    await step(`${name}: Back restores a list's search and scroll`, async () => {
+      const page = await open(context, '/more');
+      await page.getByRole('button', { name: /^Tasks/ }).tap();
+      await at(page, '/tasks');
+      const filter = page.locator('[data-page-filter] input');
+      await filter.fill('Draft 1');
+      await page.locator('[data-task-row]', { hasText: 'Draft 12' }).tap();
+      await poll(() => /\/tasks\/\d+$/.test(page.url()));
+      await settled(page);
+      await back(page).tap();
+      await at(page, '/tasks');
+      assert.equal(await filter.inputValue(), 'Draft 1');
+      // Also from another kind of place, and other lists.
+      const go = (route: string) =>
+        page.evaluate(async (route) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().navigateFn(route);
+        }, route);
+      for (const [list, text] of [
+        ['/tasks', 'Draft 1'],
+        ['/epics', 'settings'],
+        ['/workspaces', 'move'],
+      ] as const) {
+        await go(list);
+        await at(page, list);
+        await filter.fill(text);
+        for (const place of [plainWindow, '/usage', '/']) {
+          await go(place);
+          await at(page, place);
+          await page.goBack();
+          await at(page, list);
+          assert.equal(await filter.inputValue(), text, `${list} after ${place}`);
+        }
+      }
+      await page.close();
+    });
+
+    /** Android's keyboard shrinks the page. iOS's only covers it. */
+    const keyboard = async (page: Page, os: 'android' | 'ios', size: typeof PORTRAIT, height: number) => {
+      const wide = size.width > size.height;
+      const left = size.height - (height && (wide ? 200 : height));
+      if (os === 'android') await page.setViewportSize({ ...size, height: left });
+      else {
+        await page.setViewportSize(size);
+        await page.evaluate(
+          (visible) => {
+            const viewport = window.visualViewport!;
+            if (visible === null) delete (viewport as { height?: number }).height;
+            else Object.defineProperty(viewport, 'height', { value: visible, configurable: true });
+            viewport.dispatchEvent(new Event('resize'));
+          },
+          height ? left : null,
+        );
+      }
+      await settled(page);
+      return left;
+    };
+
+    await step(`${name}: Type opens the keyboard within the tap, and typing leaves one row of keys`, async () => {
+      await post(`/sessions/${homelab.id}/windows`, { name: `keys-${name}`, select: false });
+      const page = await open(context, `/s/homelab/w/keys-${name}`);
+      await waitForAsync(page, () => !!document.querySelector('[data-pane-terminal] textarea'));
+      assert(!(await typing(page)), 'nothing has the keyboard before Type');
+      // iOS opens it only for a focus made while the tap is handled.
+      await page.evaluate(() => {
+        const seen = { mounted: document.querySelectorAll('textarea').length, within: false };
+        window.addEventListener('click', () => {
+          seen.within = !!document.activeElement?.closest('[data-pane-terminal]');
+        });
+        Object.assign(window, { seen });
+      });
+      await type(page).tap();
+      const seen = await page.evaluate(
+        () => (window as unknown as { seen: { mounted: number; within: boolean } }).seen,
+      );
+      assert(seen.within && seen.mounted > 0, JSON.stringify(seen));
+      // Each key as the terminal gets it.
+      await page.keyboard.type('stty raw -echo; echo ready; cat -vt');
+      await page.keyboard.press('Enter');
+      const text = () =>
+        page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const { terminals } = useStore.getState();
+          const shown = [...terminals.values()].find((term) => term.element.checkVisibility());
+          return (shown.readLines().join('') as string).replace(/\s/g, '');
+        });
+      await poll(async () => (await text()).includes('ready'));
+      for (const os of ['android', 'ios'] as const) {
+        for (const size of SIZES) {
+          await keyboard(page, os, size, 0);
+          assert(await typing(page));
+          const visible = await keyboard(page, os, size, 280);
+          await keys(page).waitFor();
+          const where = `${os} at ${size.width}px`;
+          assert.equal(await back(page).count(), 0, where);
+          assert.equal(await title(page).innerText(), `Session homelab, window keys-${name}`, where);
+          await place(page).locator('[data-place-state]').waitFor();
+          const row = (await keys(page).boundingBox())!;
+          assert(
+            Math.abs(row.y + row.height - visible) < 1,
+            `${where}: keys end at ${row.y + row.height} of ${visible}`,
+          );
+          const boxes = await keys(page)
+            .getByRole('button')
+            .evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON()));
+          assert.equal(boxes.length, 7, where);
+          assert(
+            boxes.every((b) => b.width >= 44 && b.height >= 44 && b.top === boxes[0].top),
+            `${where}: ${JSON.stringify(boxes)}`,
+          );
+          const cursor = await page.evaluate(async () => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            const shown = [...useStore.getState().terminals.values()].find((term) => term.element.checkVisibility());
+            return shown.cursorRect().bottom as number;
+          });
+          assert(cursor <= (size === SIDEWAYS ? visible : row.y) + 1, `${where}: the cursor at ${cursor}`);
+          for (const scheme of schemes) {
+            await setColorScheme(page, scheme);
+            await checkContrast(keys(page), where);
+            if (shots && os === 'ios')
+              await page.screenshot({
+                path: `${shots}typing-${name}-${size.width}-${scheme}.png`,
+                clip: { x: 0, y: 0, width: size.width, height: visible },
+              });
+          }
+        }
+      }
+      await keyboard(page, 'ios', PORTRAIT, 280);
+      const press = async (key: string, sent: string) => {
+        const before = await text();
+        await keys(page).getByRole('button', { name: key, exact: true }).tap();
+        await poll(async () => (await text()) === before + sent, {
+          message: `${key} sent ${JSON.stringify((await text()).slice(before.length))}`,
+        });
+        assert(await typing(page), `${key} keeps the keyboard`);
+      };
+      await press('Esc', '^[');
+      await press('Tab', '^I');
+      await press('Left', '^[[D');
+      await press('Up', '^[[A');
+      await press('Down', '^[[B');
+      await press('Right', '^[[C');
+      const ctrl = keys(page).getByRole('button', { name: 'Ctrl', exact: true });
+      for (const [label, sent] of [
+        ['Ctrl+D, end', '^D'],
+        ['Ctrl+R, find', '^R'],
+        ['Ctrl+C, stop', '^C'],
+      ]) {
+        await ctrl.tap();
+        assert.deepEqual(await keys(page).getByRole('button').allInnerTexts(), ['Ctrl', 'C stop', 'D end', 'R find']);
+        if (shots && sent === '^D') await page.screenshot({ path: `${shots}ctrl-${name}-390.png` });
+        await press(label, sent);
+        assert.equal(await ctrl.getAttribute('aria-pressed'), 'false');
+      }
+      // Ctrl also takes the keyboard's next letter, and a second press drops it.
+      await ctrl.tap();
+      const before = await text();
+      await page.keyboard.type('gx');
+      await poll(async () => (await text()) === before + '^Gx');
+      await ctrl.tap();
+      await ctrl.tap();
+      await page.keyboard.type('y');
+      await poll(async () => (await text()) === before + '^Gxy');
+      await place(page).getByRole('button', { name: 'Done' }).tap();
+      await keyboard(page, 'ios', PORTRAIT, 0);
+      await type(page).waitFor();
+      assert(!(await typing(page)));
+      // A search needs the room: neither Back nor keys.
+      await page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().navigateFn('/tasks');
+      });
+      await page.locator('[data-page-filter] input').tap();
+      await keyboard(page, 'ios', PORTRAIT, 280);
+      await bar(page).waitFor({ state: 'hidden' });
+      assert.equal(await title(page).innerText(), 'Tasks');
+      await page.close();
+    });
+
+    await step(`${name}: Done closes the keyboard of an agent on a page`, async () => {
+      const page = await open(context, `/tasks/${running}`);
+      const agent = page.locator('[data-task-agent]');
+      const done = place(page).getByRole('button', { name: 'Done', exact: true });
+      const typesIn = () => page.evaluate(() => !!document.activeElement?.closest('[data-task-agent]'));
+      for (const what of ['chat', 'terminal']) {
+        await page.evaluate(
+          async ([pane, chat]) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            useStore.getState().toggleChat(pane, chat);
+          },
+          [pane, what === 'chat'] as const,
+        );
+        const target = agent.locator(what === 'chat' ? '[data-chat-composer-row] textarea' : '[data-pane-terminal]');
+        await target.scrollIntoViewIfNeeded();
+        await settled(page);
+        await target.tap();
+        assert(await typesIn(), what);
+        assert.equal(await done.count(), 0);
+        await keyboard(page, 'android', PORTRAIT, 280);
+        assert.deepEqual(await touchMisses(done, { wide: true }), []);
+        await done.tap();
+        assert(!(await typesIn()), what);
+        await keyboard(page, 'android', PORTRAIT, 0);
+        await bar(page)
+          .getByRole('button', { name: /^Open / })
+          .waitFor();
+      }
+      await page.close();
+    });
+
+    await step(`${name}: a turn with the keyboard open, and Type right after one`, async () => {
+      const page = await open(context, plainWindow);
+      const resize = async (width: number, height: number) => {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(
+          () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        );
+      };
+      await type(page).tap();
+      await resize(390, 500);
+      await keys(page).waitFor();
+      await resize(844, 844);
+      await resize(844, 190);
+      await keys(page).waitFor();
+      await resize(844, 390);
+      assert(await typing(page), 'the focus stays');
+      await type(page).waitFor();
+      assert.equal(await keys(page).count(), 0);
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await page.setViewportSize(SMALL);
+      await type(page).tap();
+      await page.setViewportSize({ width: 320, height: 288 });
+      await keys(page).waitFor();
+      await place(page).getByRole('button', { name: 'Done' }).waitFor();
+      await page.close();
+    });
+
+    await step(`${name}: terminals stay connected under the pages, and give up the phone's fit`, async () => {
+      const desktop = await browser.newPage({ viewport: { width: 1400, height: 850 } });
+      desktop.on('pageerror', (error) => errors.push(error.message));
+      const window = await post<{ pane_id: string }>(`/sessions/${homelab.id}/windows`, {
+        name: `fit-${name}`,
+        select: false,
+      });
+      const route = `/s/homelab/w/fit-${name}`;
+      await signIn(desktop, url + route);
+      const cols = (page: Page) =>
+        page.evaluate(async (pane) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          return (useStore.getState().terminals.get(pane)?.cols ?? 0) as number;
+        }, window.pane_id);
+      await poll(async () => (await cols(desktop)) > 80);
+      const full = await cols(desktop);
+      const phones = await browser.newContext({ viewport: PORTRAIT, hasTouch: true, isMobile: true });
+      const sockets: string[] = [];
+      let closed = 0;
+      await phones.routeWebSocket(/\/ws\/pane\//, (socket: WebSocketRoute) => {
+        sockets.push(socket.url());
+        const server = socket.connectToServer();
+        socket.onClose(() => (closed++, server.close()));
+        server.onClose(() => (closed++, socket.close()));
+      });
+      const page = await open(phones, route);
+      const fit = page.getByRole('button', { name: 'Fit to phone' });
+      const mark = () =>
+        page.evaluate(async (pane) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const { element } = useStore.getState().terminals.get(pane);
+          return [element.dataset.kept, element.isConnected].join();
+        }, window.pane_id);
+      await page.evaluate(async (pane) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().terminals.get(pane).element.dataset.kept = 'yes';
+      }, window.pane_id);
+      const own = () => sockets.filter((socket) => socket.includes(window.pane_id)).length;
+      assert.equal(own(), 1);
+      for (const [place, leave] of [
+        ['/', () => back(page).tap()],
+        [
+          '/tasks',
+          () =>
+            page.evaluate(async () => {
+              const { useStore } = await import('/src/state/store.tsx' as string);
+              useStore.getState().navigateFn('/tasks');
+            }),
+        ],
+      ] as const) {
+        await fit.tap();
+        await poll(async () => (await cols(desktop)) < 60, { message: 'the phone never fitted it' });
+        await leave();
+        await at(page, place);
+        await poll(async () => (await cols(desktop)) === full, { message: `${place} keeps the phone's fit` });
+        if (place === '/') await page.getByRole('button', { name: `Session homelab, window fit-${name}` }).tap();
+        else await back(page).tap();
+        await at(page, route);
+        await fit.waitFor();
+        assert.equal(await mark(), 'yes,true');
+        assert.equal(own(), 1);
+        assert.equal(closed, 0);
+      }
+
+      // A popup covers it too, and has a viewer and keys of its own.
+      await fit.tap();
+      await poll(async () => (await cols(desktop)) < 60, { message: 'the phone never fitted it' });
+      await post(`/panes/${window.pane_id}/popup`, { command: { shell: 'cat' }, title: 'Over it' });
+      const popup = page.locator('[data-popup]');
+      await popup.waitFor();
+      await poll(async () => (await cols(desktop)) === full, { message: "a popup keeps the phone's fit" });
+      await popup.getByRole('button', { name: 'Type', exact: true }).tap();
+      await keyboard(page, 'android', PORTRAIT, 280);
+      await popup.getByRole('toolbar', { name: 'Terminal keys' }).waitFor();
+      const done = popup.getByRole('button', { name: 'Done' });
+      assert.deepEqual(await touchMisses(done, { wide: true }), []);
+      const types = () => page.evaluate(() => !!document.activeElement?.closest('[data-popup]'));
+      assert(await types());
+      await done.tap();
+      assert(!(await types()), 'Done closes the keyboard');
+      await keyboard(page, 'android', PORTRAIT, 0);
+      await popup.getByRole('button', { name: 'Type', exact: true }).waitFor();
+      assert.equal(await done.count(), 0);
+      const closePopup = popup.getByRole('button', { name: 'Close popup' });
+      assert.deepEqual(await touchMisses(closePopup, { wide: true }), []);
+      await closePopup.tap();
+      await popup.waitFor({ state: 'detached' });
+      await fit.waitFor();
+      assert.equal(await mark(), 'yes,true');
+      assert.equal(own(), 1);
+
+      // The window's name lists the others. One takes this one's place, so Back still leaves.
+      await switcher(page).tap();
+      const sheet = page.getByRole('menu', { name: 'Go to another window' });
+      await sheet.waitFor();
+      await settled(page);
+      assert.deepEqual(await touchMisses(sheet.getByRole('menuitem'), { wide: true }), []);
+      const closeSheet = page.getByRole('button', { name: 'Close', exact: true });
+      assert.deepEqual(await touchMisses(closeSheet, { wide: true }), []);
+      if (shots) await page.screenshot({ path: `${shots}windows-${name}-390.png` });
+      await sheet.getByRole('menuitem', { name: new RegExp(TASK) }).tap();
+      await poll(() => page.url().includes(taskWindow));
+      await settled(page);
+      assert.equal(await back(page).getAttribute('aria-label'), 'Back to Overview');
+      // Its panes too.
+      await goToPane(page, homelab.pane_id);
+      await at(page, plainWindow);
+      for (const number of [0, 1]) await choosePane(page, number);
+      await phones.close();
+      await desktop.close();
+    });
+
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+} finally {
+  await Promise.all(browsers.map((browser) => browser.close()));
+  rmSync(temp, { recursive: true, force: true });
+}

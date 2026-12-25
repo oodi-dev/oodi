@@ -7,16 +7,20 @@ import { usePaneTerminal } from '../hooks/usePaneTerminal';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
-import { TOUCH_QUERY } from '../lib/touch';
+import { PHONE_QUERY, TOUCH_QUERY } from '../lib/touch';
 import { useTerminalOptions } from './TerminalPane';
 import { MobileKeyBar } from './MobileKeyBar';
+import { PhoneKeys } from './phone/PhoneBar';
+import { DoneButton, TypeButton } from './phone/PhoneWindow';
 import { PaneSearch } from './PaneSearch';
 import { PaneWidget } from './PaneWidget';
 import { useControlReconnect } from '../hooks/useControlReconnect';
 import { IconButton } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Divider } from '../ui/Divider';
+import { isKeyboardOpen, useKeyboardOpen } from '../ui/keyboard';
 import { LoadingText } from '../ui/LoadingText';
+import { ScreenBar } from '../ui/Screen';
 import { Text } from '../ui/Text';
 import { useMediaQuery } from '../ui/useMediaQuery';
 
@@ -48,6 +52,8 @@ export function PopupDialog(props: Props) {
 
 function OpenPopupDialog({ popup, sessionId, send }: Props) {
   const touch = useMediaQuery(TOUCH_QUERY);
+  const phone = useMediaQuery(PHONE_QUERY);
+  const keyboard = useKeyboardOpen();
   const config = useStore((s) => s.config);
   const termOptions = useTerminalOptions(config);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -91,8 +97,10 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
   const widget = useStore((s) => s.widgets.find((widget) => widget.pane_id === popup.id));
   const widgetId = widget?.id ?? null;
   useEffect(() => {
+    // A phone's keyboard opens only for Type or a tap. An open one follows.
+    if (phone && !widgetId && !isKeyboardOpen()) return;
     if (term && initialReplayRendered && !coveredByAnother && !searchOpen) term.focus();
-  }, [term, initialReplayRendered, coveredByAnother, searchOpen, widgetId]);
+  }, [term, initialReplayRendered, coveredByAnother, searchOpen, widgetId, phone]);
 
   const background = config?.theme?.background ?? STARTUP_THEME.background;
   // Modal, it would make the recent windows view inert; closed, its terminal stays.
@@ -116,10 +124,12 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
               {connectionError ?? CONNECTION_STATE_LABEL[connection]}
             </LoadingText>
           )}
+          {phone && keyboard && <DoneButton />}
           <IconButton
             label="Close popup"
             icon={<X />}
             size="sm"
+            className={phone ? 'min-h-11 min-w-11' : undefined}
             onClick={() => send({ type: 'close_popup', id: popup.id })}
           />
         </div>
@@ -138,7 +148,19 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
           )}
         </div>
         {/* The dialog is modal, so the app's key bar can't be reached under it. */}
-        {touch && <MobileKeyBar sessionId={sessionId} send={send} />}
+        {touch && !phone && <MobileKeyBar sessionId={sessionId} send={send} />}
+        {phone && (
+          <div className="shrink-0">
+            <Divider />
+            {keyboard ? (
+              <PhoneKeys />
+            ) : (
+              <ScreenBar>
+                <TypeButton terminalId={popup.id} />
+              </ScreenBar>
+            )}
+          </div>
+        )}
       </div>
     </Dialog>
   );

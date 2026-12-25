@@ -537,18 +537,18 @@ try {
     }
   });
 
-  await step('touch drawer and scrolling page hints in both orientations', async () => {
+  await step('the drawer and scrolling page hints of narrow windows', async () => {
     const session = JSON.parse(await post('/api/sessions', { name: 'many' }));
     for (let i = 1; i < 7; i++) await command(page, { type: 'create_window', session_id: session.id });
     await post('/api/tasks', {
       title: 'Phone draft', body: '', repo, implementer: { cli: 'claude', model: null, effort: null }, draft: true,
     });
-    const phone = await browser.newPage({
-      hasTouch: true, viewport: PHONES[0], storageState: await context.storageState(), colorScheme: 'dark',
+    const narrow = await browser.newPage({
+      viewport: PHONES[0], storageState: await context.storageState(), colorScheme: 'dark',
     });
-    await phone.goto(url + '/usage');
-    await phone.locator('[data-pages-view]').waitFor();
-    await phone.evaluate(async (id) => {
+    await narrow.goto(url + '/usage');
+    await narrow.locator('[data-pages-view]').waitFor();
+    await narrow.evaluate(async (id) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       const session = useStore.getState().allSessions.find((s: { id: string }) => s.id === id);
       const places = session.windows.map(({ id }: { id: string }) => ({ kind: 'window', id }));
@@ -557,7 +557,7 @@ try {
     }, session.id);
     await step('opening the drawer under the mouse keeps footer tooltips closed', async () => {
       const mouse = await browser.newPage({
-        viewport: { width: 700, height: 800 }, storageState: await phone.context().storageState(),
+        viewport: { width: 700, height: 800 }, storageState: await narrow.context().storageState(),
       });
       await mouse.goto(url + '/s/many');
       const sessionButton = mouse.getByRole('toolbar', { name: 'Terminal controls' })
@@ -599,14 +599,14 @@ try {
       await mouse.getByRole('tooltip').filter({ hasText: /^CPU:/ }).waitFor();
       await mouse.close();
     });
-    const menu = phone.locator('[data-pages-view]').getByRole('button', { name: 'Menu', exact: true });
-    const drawer = phone.locator('dialog.btm-side-nav');
-    const landscape = { width: 844, height: 390 };
-    const hints = phone.locator('[data-page-hints]');
+    const menu = narrow.locator('[data-pages-view]').getByRole('button', { name: 'Menu', exact: true });
+    const drawer = narrow.locator('dialog.btm-side-nav');
+    const short = { width: 700, height: 390 };
+    const hints = narrow.locator('[data-page-hints]');
     const lastHint = async (key: string, confirmation: RegExp) => {
       const last = hints.locator('button').last();
       await hints.getByRole('button', { name: key, exact: true }).waitFor();
-      await settled(phone);
+      await settled(narrow);
       assert.equal(await last.getAttribute('aria-label'), key);
       const width = await hints.evaluate((el) => {
         el.scrollLeft = el.scrollWidth;
@@ -615,102 +615,123 @@ try {
       assert(width > 0, key);
       assert.deepEqual(await cutText(hints.locator(':scope > :last-child')), []);
       assert(await hit(last), key);
-      await last.tap();
-      const prompt = phone.getByRole('alertdialog', { name: confirmation });
-      await prompt.getByRole('button', { name: 'Back', exact: true }).tap();
+      await last.click();
+      const prompt = narrow.getByRole('alertdialog', { name: confirmation });
+      await prompt.getByRole('button', { name: 'Back', exact: true }).click();
       await prompt.waitFor({ state: 'hidden' });
     };
     const hit = (target: Locator) => target.evaluate((el) => {
       const { left, top, width, height } = el.getBoundingClientRect();
       return [1, height / 2, height - 1].every((y) => el.contains(document.elementFromPoint(left + width / 2, top + y)));
     });
-    await menu.tap();
+    await menu.click();
     await drawer.waitFor();
-    await settled(phone);
+    await settled(narrow);
     assert(await drawer.evaluate((el) => el.contains(document.activeElement)));
     const appearance = drawer.getByRole('button', { name: /^Appearance:/ });
-    const tooltip = phone.getByRole('tooltip').filter({ hasText: 'Appearance' });
+    const tooltip = narrow.getByRole('tooltip').filter({ hasText: 'Appearance' });
     assert.equal(await tooltip.count(), 0);
-    // A tap with no prior pointer movement must still reveal the reading.
-    const cpu = drawer.getByRole('img', { name: /^CPU:/ });
-    const reading = phone.getByRole('tooltip').filter({ hasText: /^CPU:/ });
-    await cpu.tap();
-    await reading.waitFor();
-    // The mouse that browsers emulate can leave the row. Only a press closes it.
-    await phone.mouse.move(195, 300);
-    await settled(phone);
-    assert.equal(await reading.count(), 1);
-    await drawer.getByText('Recent', { exact: true }).tap();
-    await reading.waitFor({ state: 'hidden' });
-    await cpu.tap();
-    await reading.waitFor();
-    await cpu.tap();
-    await reading.waitFor({ state: 'hidden' });
-    // A real mouse opens and closes it as before the taps.
-    await cpu.hover();
-    await reading.waitFor();
-    await phone.mouse.move(195, 300);
-    await reading.waitFor({ state: 'hidden' });
     const box = (await appearance.boundingBox())!;
-    await drawer.getByRole('button', { name: 'Close navigation' }).tap();
+    await drawer.getByRole('button', { name: 'Close navigation' }).click();
     await drawer.waitFor({ state: 'hidden' });
     // A stationary mouse gets a synthetic enter when the drawer opens under it.
-    await phone.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await narrow.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await menu.press('Enter');
     await appearance.waitFor();
-    await settled(phone);
-    await phone.waitForTimeout(400); // absence: past the tooltip's 200ms hover delay
+    await settled(narrow);
+    await narrow.waitForTimeout(400); // absence: past the tooltip's 200ms hover delay
     assert.equal(await tooltip.count(), 0);
     await drawer.locator('[data-recent-item]').last().focus();
-    await phone.keyboard.press('Tab');
+    await narrow.keyboard.press('Tab');
     await tooltip.waitFor();
     assert.match(await tooltip.innerText(), /Until restart or config reload/);
     assert(await appearance.evaluate((el) => el === document.activeElement));
-    await phone.keyboard.press('Escape');
+    await narrow.keyboard.press('Escape');
     await tooltip.waitFor({ state: 'hidden' });
-    await phone.keyboard.press('Escape');
+    await narrow.keyboard.press('Escape');
     await drawer.waitFor({ state: 'hidden' });
-    await waitForAsync(phone, () => document.activeElement?.getAttribute('aria-label') === 'Menu');
-    await phone.setViewportSize(landscape);
-    await menu.tap();
+    await waitForAsync(narrow, () => document.activeElement?.getAttribute('aria-label') === 'Menu');
+    await narrow.setViewportSize(short);
+    await menu.click();
     const rows = drawer.locator('[data-recent-item]');
     await rows.nth(6).waitFor();
-    await settled(phone);
+    await settled(narrow);
     assert(await hit(rows.first()), 'first Recent link on opening');
-    // Seven 44px rows don't fit on their side.
+    // Seven 44px rows don't fit a short window.
     await rows.last().scrollIntoViewIfNeeded();
     assert(await hit(rows.last()), 'seventh Recent link');
     await rows.first().scrollIntoViewIfNeeded();
     const first = await rows.first().boundingBox();
-    await phone.evaluate(async () => {
+    await narrow.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       for (const message of ['First', 'Second']) useStore.getState().showToast(message, 'error');
     });
     const dismiss = drawer.locator('[data-btm-dismiss-all]');
     await dismiss.waitFor();
-    await settled(phone);
+    await settled(narrow);
     // They may cover links, but leave them where they are.
     assert.deepEqual(await rows.first().boundingBox(), first);
-    await dismiss.tap();
+    await dismiss.click();
     await dismiss.waitFor({ state: 'hidden' });
     assert(await hit(rows.first()), 'first Recent link after the notifications');
-    await phone.setViewportSize({ width: 844, height: 280 });
-    await settled(phone);
+    await narrow.setViewportSize({ width: 700, height: 280 });
+    await settled(narrow);
     await rows.last().focus();
-    await settled(phone);
+    await settled(narrow);
     assert(await hit(rows.last()), 'focused Recent link');
-    for (const size of [PHONES[0], { width: 844, height: 280 }, { width: 599, height: 390 }, landscape]) {
-      await phone.setViewportSize(size);
-      await settled(phone);
+    for (const size of [PHONES[0], { width: 700, height: 280 }, { width: 599, height: 390 }, short]) {
+      await narrow.setViewportSize(size);
+      await settled(narrow);
       assert(await rows.last().evaluate((el) => el === document.activeElement));
       assert(await hit(rows.last()), `focused Recent link at ${size.width}×${size.height}`);
     }
-    await drawer.locator('[data-nav-page="tasks"]').tap();
-    await phone.waitForURL(/\/tasks$/);
+    await drawer.locator('[data-nav-page="tasks"]').click();
+    await narrow.waitForURL(/\/tasks$/);
+    await narrow.keyboard.press('ArrowDown');
     await lastHint('d: delete', /Delete draft/);
-    await phone.setViewportSize(PHONES[0]);
-    await settled(phone);
+    await narrow.close();
+  });
+
+  await step('a tap shows a reading on a tablet', async () => {
+    const tablet = await browser.newPage({
+      hasTouch: true, viewport: { width: 820, height: 1180 }, storageState: await context.storageState(),
+    });
+    await tablet.goto(url + '/usage');
+    // A tap with no prior pointer movement must still reveal the reading.
+    const cpu = tablet.locator('nav').getByRole('img', { name: /^CPU:/ });
+    const reading = tablet.getByRole('tooltip').filter({ hasText: /^CPU:/ });
+    await cpu.waitFor();
+    await settled(tablet);
+    await cpu.tap();
+    await reading.waitFor();
+    // The mouse that browsers emulate can leave it. Only a press closes it.
+    await tablet.mouse.move(500, 300);
+    await settled(tablet);
+    assert.equal(await reading.count(), 1);
+    await cpu.tap();
+    await reading.waitFor({ state: 'hidden' });
+    // A real mouse opens and closes it as before the taps.
+    await tablet.mouse.move(500, 300);
+    await cpu.hover();
+    await reading.waitFor();
+    await tablet.mouse.move(500, 300);
+    await reading.waitFor({ state: 'hidden' });
+    await tablet.close();
+  });
+
+  await step('lists on a phone create, filter and go back', async () => {
+    const phone = await browser.newPage({
+      hasTouch: true, viewport: PHONES[0], storageState: await context.storageState(), colorScheme: 'dark',
+    });
+    const hit = (target: Locator) => target.evaluate((el) => {
+      const { left, top, width, height } = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    });
     const create = (kind: string) => phone.getByRole('button', { name: `New ${kind}`, exact: true }).first();
+    await phone.goto(url + '/tasks');
+    const task = phone.locator('[data-task-row]').first();
+    await task.waitFor();
+    await settled(phone);
     assert(await hit(create('task')));
     const filter = phone.locator('[data-page-filter] input');
     const clear = phone.getByRole('button', { name: 'Clear filter', exact: true });
@@ -719,20 +740,11 @@ try {
     await settled(phone);
     assert(await hit(clear));
     await clear.tap();
-    const task = phone.locator('[data-task-row]').first();
     await task.tap();
-    const back = phone.locator('[data-page-action="tasks-back"]');
-    await back.getByText('All tasks').tap();
+    await phone.getByRole('button', { name: 'Back to Tasks', exact: true }).tap();
     await task.waitFor();
-    await phone.getByRole('radio', { name: 'Timeline' }).tap();
-    const bar = phone.locator('[data-timeline-row-button]').first();
-    await bar.tap();
-    await back.getByText('Timeline').tap();
-    await bar.waitFor();
-    await phone.getByRole('radio', { name: 'List', exact: true }).tap();
     for (const kind of ['epic', 'workspace']) {
-      await menu.tap();
-      await drawer.locator(`[data-nav-page="${kind}s"]`).tap();
+      await phone.goto(`${url}/${kind}s`);
       await phone.getByRole('heading', { name: `No ${kind}s yet` }).waitFor();
       await settled(phone);
       assert(await hit(create(kind)));
@@ -740,141 +752,15 @@ try {
     await phone.close();
   });
 
-  await step('Menu shows the live session and window above the keyboard and after rotation', async () => {
-    const { id: session_id, pane_id } = JSON.parse(await post('/api/sessions', { name: 'acme-api' }));
+  await step('a narrow window names its session and window in the status bar', async () => {
+    const { id: session_id } = JSON.parse(await post('/api/sessions', { name: 'acme-api' }));
     await command(page, { type: 'rename_window', session_id, name: 'dev' });
     await page.setViewportSize({ width: 767, height: 900 });
     await page.goto(url + '/s/acme-api');
     const status = page.getByRole('toolbar', { name: 'Terminal controls' });
     await status.getByRole('button', { name: 'acme-api', exact: true }).waitFor();
     assert.equal(await status.getByRole('group', { name: 'Windows' }).locator('[aria-current="true"]').innerText(), '0 · dev');
-    assert.equal(await page.locator('[data-phone-dock]').count(), 0);
-    const phone = await browser.newPage({
-      hasTouch: true, viewport: PHONES[0], storageState: await context.storageState(), colorScheme: 'dark',
-    });
-    await phone.goto(url + '/s/acme-api');
-    const dock = phone.locator('[data-phone-dock]');
-    const menu = dock.getByRole('button', { name: /^Menu, session / });
-    const map = dock.getByRole('navigation', { name: 'Panes' });
-    const location = async (session: string, window: string, long = false) => {
-      await dock.getByRole('button', { name: `Menu, session ${session}, window ${window}`, exact: true }).waitFor();
-      await settled(phone);
-      for (const name of [session, window]) {
-        const label = menu.getByText(name, { exact: true });
-        assert(await label.evaluate((el) => {
-          const r = el.getBoundingClientRect();
-          return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth &&
-            el.closest('button')!.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-        }), name);
-      }
-      assert.equal((await cutText(menu)).length, long ? 2 : 0);
-    };
-    const toolbar = dock.getByRole('toolbar', { name: 'Quick actions' });
-    await menu.waitFor();
-    const setActions = async (count: number) => {
-      await phone.evaluate(async (count) => {
-        const { useStore } = await import('/src/state/store.tsx' as string);
-        useStore.setState({
-          config: { ...useStore.getState().config, chat_agents: count >= 12 ? ['claude'] : [], multipass: count >= 13 },
-          tailscale: count === 14 ? { state: 'serving', url: location.origin } : null,
-        });
-      }, count);
-    };
-    for (const split of [false, true]) {
-      if (split) {
-        await post(`/api/panes/${pane_id}/split`, { direction: 'right' });
-        await map.waitFor();
-      }
-      const checkDock = async (count: number, width: number, height: number) => {
-        await setActions(count);
-        const size = { width, height: width === 844 ? 390 : 844 };
-        await phone.setViewportSize(size);
-        await phone.waitForFunction(({ width, height }) => {
-          const shell = document.querySelector('[data-app-shell]');
-          return shell?.clientWidth === width && shell.clientHeight === height;
-        }, size);
-        await location('acme-api', 'dev');
-        const at = `${count} buttons at ${width}px, split=${split}`;
-        const buttons = await toolbar.getByRole('button').evaluateAll((buttons) =>
-          buttons.map((button) => button.getBoundingClientRect().toJSON()),
-        );
-        assert.equal(buttons.length, count, at);
-        assert(buttons.every((b) => b.width >= 44 && b.height === 44 && b.left >= 0 && b.right <= width), at);
-        assert.equal(await map.isVisible(), split, at);
-        assert.equal((await dock.boundingBox())!.height, height, at);
-        if (width === 844) {
-          for (let i = 1; i < count; i++) assert.equal(buttons[i].left - buttons[i - 1].right, 4, at);
-          if (split && count <= 13) assert.equal((await map.boundingBox())!.width, 160, at);
-        }
-      };
-      await checkDock(12, 320, split ? 170 : 122);
-      await checkDock(14, 375, split ? 170 : 122);
-      await checkDock(12, 390, 122);
-      await checkDock(13, 390, split ? 170 : 122);
-      for (const count of [11, 12, 14, 13]) await checkDock(count, 844, 74);
-      if (!split) {
-        await command(phone, { type: 'rename_session', session_id, name: 'customer-dashboard' });
-        await command(phone, { type: 'rename_window', session_id, name: 'storybook-visual' });
-        await location('customer-dashboard', 'storybook-visual');
-        await command(phone, { type: 'rename_window', session_id, name: 'dev' });
-        await command(phone, { type: 'rename_session', session_id, name: 'acme-api' });
-      }
-    }
-    await menu.getByText('dev').tap();
-    const drawer = phone.locator('dialog.btm-side-nav');
-    await drawer.getByRole('button', { name: 'Close navigation' }).tap();
-    await drawer.waitFor({ state: 'hidden' });
-    await phone.emulateMedia({ colorScheme: 'light' });
-    // At this keyboard height 12 actions fit in two rows. A thirteenth needs three.
-    await phone.setViewportSize({ width: 390, height: 300 });
-    await map.waitFor({ state: 'detached' });
-    await setActions(12);
-    await map.waitFor();
-    await location('acme-api', 'dev');
-    assert.equal((await dock.boundingBox())!.height, 122);
-    // A Tailnet update changes the count without reloading config and refocusing the terminal.
-    const tailnet = async (available: boolean) => {
-      await phone.evaluate(async (available) => {
-        const { useStore } = await import('/src/state/store.tsx' as string);
-        useStore.getState().setTailscale(available ? { state: 'serving', url: location.origin } : null);
-      }, available);
-    };
-    await tailnet(true);
-    await map.waitFor({ state: 'detached' });
-    const keys = dock.getByRole('button', { name: 'Keys', exact: true });
-    await keys.tap();
-    await location('acme-api', 'dev');
-    const compactKeys = await keys.elementHandle();
-    await compactKeys.focus();
-    await tailnet(false);
-    await location('acme-api', 'dev');
-    assert(await compactKeys.evaluate((button) => button.isConnected && document.activeElement === button));
-    await phone.setViewportSize({ width: 390, height: 464 });
-    await map.waitFor();
-    await location('acme-api', 'dev');
-    assert.equal((await dock.boundingBox())!.height, 232);
-    await phone.setViewportSize({ width: 390, height: 300 });
-    await map.waitFor({ state: 'detached' });
-    await location('acme-api', 'dev');
-    assert.equal((await dock.boundingBox())!.height, 54);
-    const session = 'customer-onboarding-dashboard-experiments';
-    const window = 'storybook-and-visual-regression';
-    await command(phone, { type: 'create_window', session_id });
-    await command(phone, { type: 'rename_window', session_id, name: window });
-    await command(phone, { type: 'rename_session', session_id, name: session });
-    await location(session, window, true);
-    await command(phone, { type: 'switch_window', session_id, index: 0 });
-    await command(phone, { type: 'rename_session', session_id, name: 'work' });
-    await location('work', 'dev');
-    const other = JSON.parse(await post('/api/sessions', { name: 'docs' }));
-    await command(phone, { type: 'rename_window', session_id: other.id, name: 'site' });
-    await phone.evaluate(async () => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      useStore.getState().navigateFn('/s/docs');
-    });
-    await menu.getByText('site', { exact: true }).waitFor();
-    await location('docs', 'site');
-    await phone.close();
+    assert.equal(await page.locator('[data-place]').count(), 0);
   });
 
   assert.deepEqual(errors, []);

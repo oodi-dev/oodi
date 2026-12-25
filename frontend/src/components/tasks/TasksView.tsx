@@ -15,7 +15,8 @@ import { useNavigate } from 'react-router-dom';
 import { FilterMiss } from './FilterMiss';
 import { ArrowLeft, ChevronDown, ChevronUp, CircleAlert, ListTodo, Plus, Search, X } from 'lucide-react';
 import clsx from 'clsx';
-import { NARROW_QUERY } from '../../lib/touch';
+import { PHONE_QUERY } from '../../lib/touch';
+import { useOnePane } from '../../hooks/useOnePane';
 import { getAnimations } from '../../state/configDefaults';
 import type {
   CleanupReason,
@@ -495,8 +496,10 @@ export function TasksView({
   const chatHidden = useStore((s) => s.chatHidden);
   // The detail's timeline row's scale.
   const [rowTimeMode, setRowTimeMode] = useTimeMode('task', 'wall');
-  // Narrow screens show the list or one task, full width.
-  const narrow = useMediaQuery(NARROW_QUERY);
+  // Narrow screens and phones show the list or one task, full width.
+  const narrow = useOnePane();
+  // A phone's frame has the title and Back.
+  const phone = useMediaQuery(PHONE_QUERY);
   const toolbarInPage = useStore((s) => s.locationFit >= FIT.toolbar);
   // The timeline shows a task only once one is chosen; the list on wide screens, the first shown.
   const fallback = narrow || timeline ? undefined : visible[0];
@@ -1563,7 +1566,7 @@ export function TasksView({
   );
   const toolbar = (
     <div className="flex shrink-0 flex-col gap-2">
-      {(narrow || toolbarInPage) && (
+      {(narrow || toolbarInPage) && !phone && (
         <TasksLayoutSwitch
           layout={layout}
           onChange={(next) => {
@@ -1713,6 +1716,7 @@ export function TasksView({
           )}
           tabIndex={-1}
           data-task-list
+          data-keep-scroll="list"
           onMouseDown={(e) => {
             // Blurring an emptied filter would remove the pressed control before its click.
             if (
@@ -1802,7 +1806,8 @@ export function TasksView({
               onGoToPane={onGoToPane}
               send={send}
               back={
-                (narrow || timeline) && (
+                (narrow || timeline) &&
+                !phone && (
                   <Button
                     icon={<ArrowLeft />}
                     variant="ghost"
@@ -2021,6 +2026,7 @@ function TaskDetail({
   back,
 }: DetailProps) {
   const animate = useAnimate(task);
+  const phone = useMediaQuery(PHONE_QUERY);
   const animations = useStore((s) => getAnimations(s.config));
   const isDraft = task.phase === 'draft';
   const workspace = useTaskWorkspace(task);
@@ -2228,9 +2234,11 @@ function TaskDetail({
       {back}
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <Text variant="large" tabular className="min-w-0 wrap-anywhere">
-            {taskRef(task.id)} {task.title}
-          </Text>
+          {!phone && (
+            <Text variant="large" tabular className="min-w-0 wrap-anywhere">
+              {taskRef(task.id)} {task.title}
+            </Text>
+          )}
           {task.outcome.type === 'report' && <Badge>Report</Badge>}
           {isDraft && <PendingBadge label="Draft" />}
           {task.phase === 'blocked' && <PendingBadge label="Blocked" />}

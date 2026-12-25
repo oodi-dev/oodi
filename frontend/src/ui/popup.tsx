@@ -223,7 +223,14 @@ export function usePopup<T extends HTMLElement = HTMLButtonElement>({
             className="flex shrink-0 items-center gap-2 border-b border-border py-1 ps-4 pe-2"
           >
             <span className="min-w-0 flex-1 truncate type-label">{label}</span>
-            <IconButton icon={<X />} label="Close" tooltip={false} size="lg" onClick={() => change(false)} />
+            <IconButton
+              icon={<X />}
+              label="Close"
+              tooltip={false}
+              size="lg"
+              className="pointer-coarse:min-w-11"
+              onClick={() => change(false)}
+            />
           </div>
         </dialog>
       ) : undefined,

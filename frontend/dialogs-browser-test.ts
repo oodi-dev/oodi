@@ -90,7 +90,7 @@ for (const { name: device, phone, options } of testDevices) {
 
       await step(on('sign-in'), async () => {
         // A cold Vite takes a while.
-        await page.goto(url, { timeout: 30_000 });
+        await page.goto(`${url}/s/0`, { timeout: 30_000 });
         const field = page.getByLabel('Access token');
         await field.fill('wrong');
         await press(page.getByRole('button', { name: 'Connect', exact: true }));
@@ -99,7 +99,7 @@ for (const { name: device, phone, options } of testDevices) {
         if (shots) await page.screenshot({ path: `${shots}-${device}-${scheme}-sign-in.png` });
         await checkContrast(page.locator('#access-token'), on('sign-in'));
       });
-      await signIn(page, url);
+      await signIn(page, `${url}/s/0`);
       await waitForAsync(page, async () => {
         const { useStore } = await import('/src/state/store.tsx' as string);
         return useStore.getState().terminals.size > 0 && !!useStore.getState().config;
@@ -349,6 +349,13 @@ for (const { name: device, phone, options } of testDevices) {
         await closed();
       });
       await step(on('Multipass and Tailnet'), async () => {
+        const go = (route: string) =>
+          page.evaluate(async (route) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            useStore.getState().navigateFn(route);
+          }, route);
+        const { pathname } = new URL(page.url());
+        if (phone) await go('/more');
         await page.evaluate(async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);
           useStore.setState({
@@ -385,6 +392,7 @@ for (const { name: device, phone, options } of testDevices) {
         await page.keyboard.press('Escape');
         await tailnet.waitFor({ state: 'hidden' });
         await setState(page, { sandboxHealth: null, tailscale: null });
+        if (phone) await go(pathname);
       });
       await step(on('cards'), async () => {
         await page.evaluate(() => window.dialogs.show('cards'));

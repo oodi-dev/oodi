@@ -23,7 +23,9 @@ import type { GitCommitDiffResult, GitLogCommit, GitLogResult } from '../../prot
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import { formatSince } from '../../lib/agentGroups';
+import { PHONE_QUERY } from '../../lib/touch';
 import { parsePagePath, workspacePath } from '../../lib/views';
+import { useMediaQuery } from '../../ui/useMediaQuery';
 import { NativeEditor } from '../NativeEditor';
 import { workspaceAgentLabel } from '../../lib/workspaces';
 import { AgentStatusBadge } from '../PaneTitleBar';
@@ -153,6 +155,8 @@ function EpicPageContent({
   onPlannerClaim,
 }: Props) {
   const { mine, status, closed, planner } = epicActions;
+  // Its frame has the title.
+  const phone = useMediaQuery(PHONE_QUERY);
   const { groups, tab } = page;
   const progress = epicProgress(mine);
   const compaction = epic.compaction;
@@ -312,9 +316,11 @@ function EpicPageContent({
       {back}
       <div className="flex flex-col gap-1">
         <div className="flex gap-2 items-center flex-wrap">
-          <Text variant="large" tabular className="min-w-0 wrap-anywhere">
-            E{epic.id} {epic.title}
-          </Text>
+          {!phone && (
+            <Text variant="large" tabular className="min-w-0 wrap-anywhere">
+              E{epic.id} {epic.title}
+            </Text>
+          )}
           <EpicTokens tokens={epic.tokens} />
           {compaction && (
             <div className="flex gap-1 items-center">

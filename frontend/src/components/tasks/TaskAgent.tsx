@@ -9,6 +9,8 @@ import { Text } from '../../ui/Text';
 import type { LayoutRect, PaneState, SessionState } from '../../state/types';
 import { TerminalViewport } from '../TerminalViewport';
 import { usePaneTerminal } from '../../hooks/usePaneTerminal';
+import { PHONE_QUERY } from '../../lib/touch';
+import { useMediaQuery } from '../../ui/useMediaQuery';
 import { CONNECTION_STATE_LABEL } from '../../lib/connectionState';
 import { workspaceFolder } from '../../lib/vscodeFolder';
 import { terminalTransparency, useTerminalOptions } from '../TerminalPane';
@@ -70,6 +72,7 @@ export function TaskAgent({
   focusRef,
   onDoubleEscape,
 }: Props) {
+  const phone = useMediaQuery(PHONE_QUERY);
   const sessions = useStore((s) => s.allSessions);
   const place = panePlace(sessions, paneId);
   const chatHidden = useStore((s) => s.chatHidden.has(paneId));
@@ -160,9 +163,12 @@ export function TaskAgent({
               Fit to this screen
             </Button>
           )}
-          <Button size="sm" data-page-action={openAction} onClick={() => onGoToPane(paneId)}>
-            Open window
-          </Button>
+          {/* A phone's bar has it. */}
+          {!phone && (
+            <Button size="sm" data-page-action={openAction} onClick={() => onGoToPane(paneId)}>
+              Open window
+            </Button>
+          )}
         </div>
       </div>
       <div

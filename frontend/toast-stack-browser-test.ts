@@ -150,7 +150,7 @@ const open = async (phone: boolean) => {
   );
   const page = await context.newPage();
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(url);
+  await page.goto(`${url}/s/0`);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await waitForAsync(page, async () => {
@@ -245,6 +245,7 @@ try {
       await terminal.click();
       await page.keyboard.type('"$OODI_BIN" popup sh');
       await page.keyboard.press('Enter');
+      if (phone) await page.locator('[data-popup]').getByRole('button', { name: 'Type', exact: true }).tap({ timeout: 15_000 });
       await page.locator('[data-popup] textarea:focus').waitFor({ timeout: 15_000 });
       await check(page, `a popup on ${size}`, { modal: true, expire: true });
       await page.getByRole('button', { name: 'Close popup' }).click();

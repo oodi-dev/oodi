@@ -1,5 +1,6 @@
 // Adapted from shadcn/ui's item; see third-party/shadcn-ui/NOTICE.
 import type { ComponentProps, MouseEvent, ReactNode } from 'react';
+import { Button, type ButtonProps } from './Button';
 import { cn } from './cn';
 import { CutOff } from './CutOff';
 
@@ -200,3 +201,12 @@ export function ListRow({
     </li>
   );
 }
+
+/** Opens a menu or popover from among the `ListRow`s, in an `li` of its own, and looks like them. */
+export const RowTrigger = ({ className, ...props }: Omit<ButtonProps, 'variant' | 'size'>) => (
+  <Button
+    {...props}
+    variant="ghost"
+    className={cn('w-full justify-start px-2 type-body *:gap-2 pointer-coarse:min-h-11', className)}
+  />
+);

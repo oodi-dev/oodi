@@ -7,7 +7,6 @@ import { ChatSurface } from './ChatSurface';
 import { workspaceFolder } from '../lib/vscodeFolder';
 import { FileBrowserOverlay } from './FileBrowserOverlay';
 import { PopupDialog } from './PopupDialog';
-import { PaneMinimap } from './PaneMinimap';
 import { ProcessOverlay } from './ProcessOverlay';
 import { ClientConfig, LayoutRect } from '../state/types';
 import {
@@ -30,6 +29,7 @@ import { PHONE_QUERY } from '../lib/touch';
 import { DIVIDER_TOUCH_TARGET } from '../hooks/useSidebarResize';
 import { useDividerDrag } from '../hooks/useDividerDrag';
 import { useLayoutMotion } from '../hooks/useLayoutMotion';
+import { useLevel } from '../hooks/useLevel';
 import { filledBy, useOnePane } from '../hooks/useOnePane';
 import { useMediaQuery } from '@/ui/useMediaQuery';
 
@@ -83,9 +83,8 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   const windows = session?.windows ?? [];
   const activeWindow = session ? windows[session.active_window] : undefined;
   const activePaneId = activeWindow?.panes[activeWindow.active_pane]?.id ?? null;
-  // Phones get PhoneDock in place of the key bar and status bar.
   const phone = useMediaQuery(PHONE_QUERY);
-  // Narrow screens and phones show only the active pane, as if zoomed (locally), with a minimap to switch.
+  // Narrow screens and phones show only the active pane, as if zoomed (locally). A menu switches.
   const onePane = useOnePane();
   const zoomedPaneId = filledBy(activeWindow, onePane);
   const focusedPane = activeWindow?.panes.find((pane) => pane.id === (zoomedPaneId ?? activePaneId));
@@ -96,6 +95,8 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
       [...popups].reverse().find((popup) => activeWindow?.panes.some((pane) => pane.id === popup.pane_id)))
     : undefined;
   const popupOpen = shownPopup !== undefined;
+  const filesShown = fileBrowserOpen && isActiveSession && !!fileBrowserPaneId;
+  useLevel('files', () => useStore.getState().setFileBrowserOpen(false), filesShown);
   const chatOverFocused = !!focusedPane?.chat && !chatHidden.has(focusedPane.id);
   const focusedAgentState = focusedPane?.agent_status.state ?? null;
   // Chats keep permission requests marked. A turn alert can outlive its waiting state.
@@ -176,7 +177,8 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
       send({ type: 'acknowledge_pane', pane_id: focusId });
     }
     // A visible chat acknowledges the pane but keeps keyboard focus.
-    if (chatOverFocused || sessionMenuOpen()) return;
+    // On a phone, Type or a tap focuses the terminal.
+    if (phone || chatOverFocused || sessionMenuOpen()) return;
     registryRef.current.get(focusId)?.focus();
     if (dialogClosed) {
       const id = window.setTimeout(() => registryRef.current.get(focusId)?.focus(), 0);
@@ -204,6 +206,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     send,
     config,
     popupOpen,
+    phone,
   ]);
 
   // Lay out only the active window. Panes of other windows are kept mounted but
@@ -244,26 +247,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   const opaque = !terminalTransparency(config);
   const unzooming = rects.some((rect) => rect.zoomed && rect.paneId !== zoomedPaneId);
   const othersShown = opaque ? !zoomedPaneId || settling : !zoomedPaneId && !unzooming;
-
-  // Phones show it in PhoneDock, below the panes.
-  const minimap =
-    isActiveSession && onePane && !phone && activeWindow && activeWindow.panes.length > 1
-      ? {
-          rects: layoutRects.rects,
-          panes: activeWindow.panes,
-          activePaneId: zoomedPaneId ?? activePaneId,
-          numbers: paneNumberById,
-          theme: config?.theme ?? STARTUP_THEME,
-          onSelect: (paneId: string) => send({ type: 'select_pane', session_id: sessionId, pane_id: paneId }),
-        }
-      : null;
-  // A chat shown over the pane docks it beside its composer, which it would cover.
-  const minimapInChat =
-    chatOverFocused &&
-    !!focusedPane &&
-    focusedPane.id !== nvimPaneId &&
-    focusedPane.id !== vscodePaneId &&
-    focusedPane.id !== browserPaneId;
 
   // Place the Neovim and VS Code surfaces over their panes while this session is shown.
   const pinnedRect = (paneId: string | null): LayoutRect | null =>
@@ -356,11 +339,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                   config={config}
                   send={send}
                   onActivate={() => send({ type: 'select_pane', session_id: sessionId, pane_id: pane.id })}
-                  minimap={
-                    minimap && minimapInChat && pane.id === focusedPane?.id ? (
-                      <PaneMinimap {...minimap} placement="composer" />
-                    ) : undefined
-                  }
                 />
               );
             // An epic's page showing it holds the tab's one editor of the pane.
@@ -455,7 +433,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
             }
           />
         ))}
-      {fileBrowserOpen && isActiveSession && fileBrowserPaneId && (
+      {filesShown && (
         <Dialog
           key="file-browser"
           open
@@ -482,7 +460,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
           )}
         </Dialog>
       )}
-      {minimap && !minimapInChat && <PaneMinimap {...minimap} />}
       {shownPopup && <PopupDialog key={shownPopup.id} popup={shownPopup} sessionId={sessionId} send={send} />}
       {showPaneNumbers &&
         numberRects.map((rect) => {

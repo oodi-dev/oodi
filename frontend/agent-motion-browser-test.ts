@@ -85,7 +85,7 @@ try {
     }
   });
 
-  await step('a blocked agent pulses on its window tab, on Live agents, and in the phone dock', async () => {
+  await step('a blocked agent pulses on its window tab, on Live agents, and in a phone\'s place', async () => {
     await setState('blocked');
     const blocked = tabDot('Agent blocked');
     await blocked.waitFor();
@@ -98,16 +98,9 @@ try {
     const phone = await phoneContext.newPage();
     phone.on('pageerror', (error) => errors.push(error.message));
     await phone.goto(`${url}/s/0`);
-    const dockDot = (state: string) =>
-      phone.getByRole('button', { name: `Last page, an agent is ${state}` }).locator('.astryx-status-dot');
-    await dockDot('blocked').waitFor();
-    await expectPulse(phone, dockDot('blocked'), 'the dock');
-    // On the icon's corner.
-    const [dot, icon] = await Promise.all(
-      [dockDot('blocked'), dockDot('blocked').locator('xpath=..')].map(async (el) => (await el.boundingBox())!),
-    );
-    assert.equal(Math.round(dot.x + dot.width - icon.x - icon.width), 2);
-    assert.equal(Math.round(icon.y - dot.y), 2);
+    const placeDot = phone.locator('[data-place-state="attention"] [data-state-shape]');
+    await placeDot.waitFor();
+    await expectPulse(phone, placeDot, "the phone's place");
 
     const go = (to: string) =>
       page.evaluate(async (to) => {
@@ -126,8 +119,9 @@ try {
     assert(!(await pulses(header('working'))), 'the working group is still');
 
     await setState('done');
-    await dockDot('done').waitFor();
-    assert(!(await pulses(dockDot('done'))), 'a finished agent is still in the dock');
+    const finished = phone.locator('[data-place-state="done"] [data-state-shape]');
+    await finished.waitFor();
+    assert(!(await pulses(finished)), "a finished agent is still in the phone's place");
     await phoneContext.close();
     await go('/s/0');
     await request('DELETE', 'agent-status');

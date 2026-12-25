@@ -367,7 +367,9 @@ try {
       await show(page, '/tasks/1');
       await hideChat(page);
       const panel = page.locator('[data-task-agent-panel]');
-      const buttons = ['Show the chat', touch ? 'Fit to phone' : 'Fit to this screen', 'Open window'].map((name) => panel.getByRole('button', { name }));
+      // A phone's bar opens the window.
+      const names = touch ? ['Show the chat', 'Fit to phone'] : ['Show the chat', 'Fit to this screen', 'Open window'];
+      const buttons = names.map((name) => panel.getByRole('button', { name }));
       for (const button of buttons) await button.waitFor();
       await settled(page);
       const bounds = (await panel.boundingBox())!;
@@ -403,6 +405,8 @@ try {
     });
 
     await step(`${scheme} ${device.name}: a press on the timeline opens its own task`, async () => {
+      // Phones have no timeline.
+      if (touch) await page.setViewportSize({ width: 820, height: 1180 });
       await show(page, '/tasks');
       await press(page.getByRole('radio', { name: 'Timeline', exact: true }));
       const [above, below] = [2, 1].map((id) => page.locator(`[data-timeline-row="${id}"]`));
@@ -411,16 +415,14 @@ try {
       assert.deepEqual(await strays(page, '[data-timeline-scroller]'), []);
       if (touch) assert.deepEqual(await touchMisses(page.locator('[data-timeline-scroller] [data-task-epic-badge]')), []);
       const segment = above.locator('[data-timeline-segment]').last();
-      const badge = (await below.locator('[data-task-epic-badge]').boundingBox())!;
       const box = (await segment.boundingBox())!;
-      // Below the segment's end is the next task's badge.
-      const at = touch ? badge.x + badge.width / 2 : box.x + box.width / 2;
-      assert(at > box.x && at < box.x + box.width, JSON.stringify({ badge, box }));
+      const at = box.x + box.width / 2;
       const bottom = box.y + box.height - 1;
       await (touch ? page.touchscreen.tap(at, bottom) : page.mouse.click(at, bottom));
       await page.waitForURL(/\/tasks\/2$/);
       await show(page, '/tasks');
       await press(page.getByRole('radio', { name: 'List', exact: true }));
+      if (touch) await page.setViewportSize({ width, height });
     });
 
     await step(`${scheme} ${device.name}: Live agents' session and tile menus`, async () => {

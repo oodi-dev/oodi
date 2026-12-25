@@ -228,7 +228,7 @@ try {
 
     const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
     const phone = await context.newPage();
-    await phone.goto(process.env.OODI_TEST_URL!);
+    await phone.goto(`${process.env.OODI_TEST_URL}/s/0`);
     await phone.getByLabel('Access token').fill(process.env.OODI_AUTH_TOKEN!);
     await phone.getByRole('button', { name: 'Connect', exact: true }).click();
     await phone.locator('[data-pane-terminal]').first().waitFor();

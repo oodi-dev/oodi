@@ -10,6 +10,16 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Phones have a new UI that shows one place at a time, from an overview of epics
+  and tasks to a task and its chat or terminal. The top says where you are and in
+  what state, **Back** names where it goes and does the same as a swipe, and lists
+  come back as you left them. In a terminal, **Type** opens the keyboard with one
+  row of keys. It replaces the buttons, pane map, and navigation drawer.
+  Editors, the file browser, Recent windows, and the command palette are no longer on phones
+  ([T464](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A464-phone-frame)).
+- In narrow windows, the Tools menu in the status bar lists the window's panes
+  instead of a map over the terminal
+  ([T464](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A464-phone-frame)).
 - Chat menus, pinned questions and permissions, and draft image previews now
   match the rest of oodi. On touchscreens the chat's header buttons, request
   controls and image removal buttons have 44px targets
@@ -68,6 +78,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- **View pane** in a notification closes what covers the pane, such as Settings,
+  as **View task** does
+  ([T464](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A464-phone-frame)).
 - Opening, scrolling or typing in a terminal on a phone keeps the desktop's
   grid. Swipe sideways to read it or choose **Fit to phone** to resize it
   for everyone ([#673](https://github.com/oodi-dev/oodi/pull/673)).

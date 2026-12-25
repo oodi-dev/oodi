@@ -1,0 +1,260 @@
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { ChevronDown, Sigma } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useLadderState } from '../../hooks/useLadderState';
+import { usePlaceEntry } from '../../hooks/useLevel';
+import { hideSurface } from '../../lib/hideSurface';
+import { ladderOf } from '../../lib/ladder';
+import { openPlace } from '../../lib/openPlace';
+import {
+  paneParts,
+  paneState,
+  shownPane,
+  showsTerminal,
+  taskPlace,
+  terminalPath,
+  windowPlace,
+} from '../../lib/phonePlaces';
+import { unfinished } from '../../lib/tasks';
+import { hideKeyboard, takesKeys } from '../../lib/touchKeys';
+import { tabTrail } from '../../lib/trail';
+import { sessionPath } from '../../lib/views';
+import type { SessionSnapshot, WindowSnapshot } from '../../generated/protocol';
+import type { ClientMessage } from '../../protocol/messages';
+import { paneSurface, useStore } from '../../state/store';
+import { Button } from '../../ui/Button';
+import { cn } from '../../ui/cn';
+import { useKeyboardOpen } from '../../ui/keyboard';
+import { Menu, MenuGroup, MenuItem } from '../../ui/Menu';
+import { Place } from '../../ui/Screen';
+import { StateDot } from '../../ui/StateDot';
+import { Text } from '../../ui/Text';
+import { PaneItems } from '../PaneItems';
+import { useFocused, usePhoneBar } from './PhoneBar';
+
+interface Props {
+  session: SessionSnapshot;
+  window: WindowSnapshot;
+  send: (message: ClientMessage) => void;
+}
+
+export function PhoneWindowPlace({ session, window, send }: Props) {
+  const state = useLadderState();
+  const keyboard = useKeyboardOpen();
+  const paneId = shownPane(window)?.id;
+  const latex = useStore((s) => (paneId ? (s.latexCounts.get(paneId) ?? 0) : 0));
+  const latexOpen = useStore((s) => !!paneId && s.latexPanes.has(paneId));
+  return (
+    <Place {...windowPlace(session, window, state)}>
+      <div className="flex items-center justify-between gap-2">
+        <Windows session={session} window={window} send={send} />
+        {keyboard ? (
+          <DoneButton className="-me-3" />
+        ) : (
+          (latex > 0 || latexOpen) && (
+            <Button
+              variant="ghost"
+              className="-me-3 min-h-11 min-w-11"
+              icon={<Sigma />}
+              aria-label="Formulas in the output"
+              aria-pressed={latexOpen}
+              onClick={() => useStore.getState().toggleLatex(paneId!)}
+            >
+              {String(latex)}
+            </Button>
+          )
+        )}
+      </div>
+    </Place>
+  );
+}
+
+/** The window's name, which opens the others. One takes this one's place, so Back still leaves. */
+function Windows({ session, window, send }: Props) {
+  const state = useLadderState();
+  const navigate = useNavigate();
+  const parts = paneParts(session, window);
+  const ladder = ladderOf(state);
+  const replace = (path: string) => navigate(path, { replace: true });
+  const here = <Text variant="supporting">Here</Text>;
+  const windows = state.allSessions.flatMap((item) => item.windows.map((win) => ({ session: item, win })));
+  const taskWindows = state.tasks
+    .filter(unfinished)
+    .sort((a, b) => b.id - a.id)
+    .flatMap((task) => {
+      const workspace = state.workspaces.find((item) => item.id === task.workspace && item.phase !== 'cleaned_up');
+      const at = workspace && windows.find(({ win }) => win.id === workspace.window_id);
+      return at ? [{ task, ...at }] : [];
+    });
+  const others = windows.filter(({ win }) => !taskWindows.some((item) => item.win.id === win.id));
+  const open = (win: WindowSnapshot) => {
+    const step = ladder.step({ kind: 'window', id: win.id });
+    if (step) openPlace(ladder, step, send, replace);
+  };
+  return (
+    <Menu
+      sheet
+      label="Go to another window"
+      trigger={
+        <Button
+          variant="ghost"
+          className="-ms-3 min-h-11 max-w-full shrink justify-start"
+          aria-label={`${parts.join(', ')}. Go to another window`}
+          data-phone-windows
+        >
+          {/* Laid out by itself, as a button's own label is cut off. */}
+          <span className="flex items-center gap-1.5">
+            <Text variant="compact" color="secondary" mono className="text-start wrap-anywhere whitespace-normal">
+              {parts.join(' › ')}
+            </Text>
+            <ChevronDown aria-hidden />
+          </span>
+        </Button>
+      }
+    >
+      <PaneItems session={session} window={window} send={send} />
+      {taskWindows.length > 0 && (
+        <MenuGroup label="Tasks">
+          {taskWindows.map(({ task, session: at, win }) => {
+            const place = taskPlace(task, state);
+            return (
+              <MenuItem
+                key={task.id}
+                wraps
+                icon={<StateDot shape={place.state!.shape} label={place.state!.label} />}
+                description={`${at.name} › ${win.name}`}
+                meta={win.id === window.id && here}
+                onClick={() => open(win)}
+              >
+                {`${place.id} ${task.title}`}
+              </MenuItem>
+            );
+          })}
+        </MenuGroup>
+      )}
+      {others.length > 0 && (
+        <MenuGroup label="Not part of a running task">
+          {others.map(({ session: at, win }) => {
+            const { shape, label } = paneState(shownPane(win), state.agentPanes);
+            return (
+              <MenuItem
+                key={win.id}
+                wraps
+                icon={<StateDot shape={shape} />}
+                description={label}
+                meta={win.id === window.id && here}
+                onClick={() => open(win)}
+              >
+                {`Session ${at.name}, window ${win.name}`}
+              </MenuItem>
+            );
+          })}
+        </MenuGroup>
+      )}
+    </Menu>
+  );
+}
+
+/** An address doesn't name the pane, so each entry keeps its own, which Back shows again. */
+export function usePhonePane(session: SessionSnapshot | null | undefined, send: (message: ClientMessage) => void) {
+  const { pathname } = useLocation();
+  const { key, type } = usePlaceEntry();
+  const window = session?.windows[session.active_window];
+  const paneId = window && shownPane(window)?.id;
+  // The address comes first as the window changes.
+  const here = !!session && pathname === sessionPath(session);
+  const seen = useRef(key);
+  const wanted = useRef<string | undefined>(undefined);
+  const connected = useStore((s) => s.controlConnectionState === 'connected');
+  useEffect(() => {
+    if (seen.current !== key) {
+      seen.current = key;
+      wanted.current = type === 'POP' ? tabTrail().pane : undefined;
+    }
+    if (!here || !paneId) return;
+    const pane = wanted.current;
+    const other = pane && pane !== paneId && window.panes.some((item) => item.id === pane);
+    if (other && !connected) return;
+    wanted.current = undefined;
+    if (other) {
+      send({ type: 'select_pane', session_id: session.id, pane_id: pane });
+      return;
+    }
+    tabTrail().pane = paneId;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, type, here, session?.id, window?.id, paneId, connected, send]);
+}
+
+/** A window's bar: Type, or the way out of what covers its terminal. */
+export function usePhoneWindowBar(window: WindowSnapshot | undefined, send: (message: ClientMessage) => void) {
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const pane = window && shownPane(window);
+  const paneId = pane?.id;
+  const surface = useStore((s) => paneSurface(s, paneId));
+  const chat = !!pane?.chat;
+  const terminal = showsTerminal(search);
+  // The address says which of the two shows, so Back returns to the chat.
+  useLayoutEffect(() => {
+    if (paneId && chat) useStore.getState().toggleChat(paneId, !terminal);
+  }, [paneId, chat, terminal, pathname]);
+  let action: ReactNode = null;
+  if (paneId && surface === 'chat')
+    action = (
+      <Button size="lg" className="min-h-11" onClick={() => navigate(terminalPath(pathname))}>
+        Terminal
+      </Button>
+    );
+  else if (paneId && surface)
+    action = (
+      <Button
+        size="lg"
+        className="min-h-11"
+        onClick={() => {
+          hideSurface(surface, paneId, send);
+          if (chat && !terminal) useStore.getState().toggleChat(paneId, true);
+        }}
+      >
+        {chat && !terminal ? 'Show chat' : 'Show terminal'}
+      </Button>
+    );
+  else if (paneId) action = <TypeButton terminalId={paneId} />;
+  return usePhoneBar(action);
+}
+
+/** Closes the keyboard, as an iPhone's has no key for it. */
+export function DoneButton({ className }: { className?: string }) {
+  return (
+    <Button variant="ghost" className={cn('min-h-11 min-w-11', className)} onClick={hideKeyboard}>
+      Done
+    </Button>
+  );
+}
+
+const typesToAgent = (focused: Element | null) => takesKeys(focused) || !!focused?.closest('[data-task-agent]');
+
+/** Done for a terminal or chat on a page. */
+export function PageDone() {
+  const keyboard = useKeyboardOpen();
+  const typing = useFocused(typesToAgent);
+  return keyboard && typing ? <DoneButton className="-me-3 self-end" /> : null;
+}
+
+/** Opens the keyboard. iOS does so only for a focus within the tap that moves, so an old one goes first. */
+export function TypeButton({ terminalId }: { terminalId: string }) {
+  return (
+    <Button
+      size="lg"
+      className="min-h-11 min-w-32"
+      // Else the press itself moves the focus after the click's.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => {
+        const terminal = useStore.getState().terminals.get(terminalId);
+        terminal?.blur();
+        terminal?.focus();
+      }}
+    >
+      Type
+    </Button>
+  );
+}

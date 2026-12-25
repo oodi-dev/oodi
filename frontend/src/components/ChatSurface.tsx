@@ -107,7 +107,6 @@ export function ChatSurface({
   onActivate,
   onReady,
   onOpenFile,
-  minimap,
 }: {
   paneIndex?: number;
   titleBar?: ReactNode;
@@ -130,8 +129,6 @@ export function ChatSurface({
   onReady?: (focus: () => void) => void;
   /** After a file link opened its file in the pane's editor, which the chat no longer covers. */
   onOpenFile?: () => void;
-  /** The window's pane map, docked beside the composer rather than over it. */
-  minimap?: ReactNode;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -152,6 +149,9 @@ export function ChatSurface({
   useMathLoad(paneId, math);
 
   const active = visible && focused && !modalOpen;
+  // A phone's window has its own way to the terminal, and its keyboard opens only for a tap.
+  const phoneWindow = phone && inactive !== undefined;
+  const takesFocus = active && !phoneWindow;
   const panel = useRef<RevealRequest>(null);
   useLayoutEffect(() => {
     if (!loaded || !onReady) return;
@@ -162,14 +162,14 @@ export function ChatSurface({
     });
   }, [loaded, onReady, view]);
   useEffect(() => {
-    if (!active) return;
+    if (!takesFocus) return;
     const id = window.setTimeout(() => {
       // A click in another pane can activate it and reveal a request in the same turn.
       if (rootRef.current?.querySelector('[data-chat-requests] :focus, [data-chat-marker]:focus')) return;
       inputRef.current?.focus();
     }, 0);
     return () => window.clearTimeout(id);
-  }, [active, view?.live]);
+  }, [takesFocus, view?.live]);
 
   // Removing a focused request can drop focus to the body without a React blur.
   const focusedRequest = useRef<Element | null>(null);
@@ -315,13 +315,15 @@ export function ChatSurface({
               aria-pressed={math}
               onClick={() => useStore.getState().setChatMath(paneId, !math)}
             />
-            <IconButton
-              label="Show the terminal"
-              size="sm"
-              className={TOUCH_BUTTON}
-              icon={<SquareTerminal />}
-              onClick={() => useStore.getState().toggleChat(paneId, false)}
-            />
+            {!phoneWindow && (
+              <IconButton
+                label="Show the terminal"
+                size="sm"
+                className={TOUCH_BUTTON}
+                icon={<SquareTerminal />}
+                onClick={() => useStore.getState().toggleChat(paneId, false)}
+              />
+            )}
             <Menu
               label="Chat actions"
               align="end"
@@ -340,7 +342,9 @@ export function ChatSurface({
                 End the chat and close the pane
               </MenuItem>
             </Menu>
-            {!titleBar && paneIndex !== undefined && <PaneNumber index={paneIndex} isActive={!inactive} />}
+            {!phoneWindow && !titleBar && paneIndex !== undefined && (
+              <PaneNumber index={paneIndex} isActive={!inactive} />
+            )}
           </div>
         </div>
         {view?.plan && <PlanCard entries={view.plan} scroll={scroll} />}
@@ -430,26 +434,22 @@ export function ChatSurface({
           math={math}
           openPath={openPath}
           composer={
-            // The same tree with or without the map, so the composer keeps its state and focus.
-            <div className="flex gap-2 items-end" data-chat-composer-row>
-              <div className="min-w-0 flex-1">
-                <ChatComposer
-                  key={chat.id}
-                  chatId={chat.id}
-                  view={view}
-                  connected={connected}
-                  visible={active}
-                  phone={phone}
-                  root={root}
-                  inputRef={inputRef}
-                  suggestion={config?.chat_prompt_suggestions === false ? null : (view?.suggestion ?? null)}
-                  onSend={(text, images, delivery) => connection.send({ type: 'prompt', text, images, delivery })}
-                  onStop={() => connection.send({ type: 'interrupt' })}
-                  taskAgent={taskAgent}
-                  onClose={(onError) => connection.closePane(onError)}
-                />
-              </div>
-              {minimap}
+            <div data-chat-composer-row>
+              <ChatComposer
+                key={chat.id}
+                chatId={chat.id}
+                view={view}
+                connected={connected}
+                visible={active}
+                phone={phone}
+                root={root}
+                inputRef={inputRef}
+                suggestion={config?.chat_prompt_suggestions === false ? null : (view?.suggestion ?? null)}
+                onSend={(text, images, delivery) => connection.send({ type: 'prompt', text, images, delivery })}
+                onStop={() => connection.send({ type: 'interrupt' })}
+                taskAgent={taskAgent}
+                onClose={(onError) => connection.closePane(onError)}
+              />
             </div>
           }
         />

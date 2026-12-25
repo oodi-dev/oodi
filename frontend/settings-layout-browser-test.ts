@@ -339,7 +339,7 @@ try {
   phone.setDefaultTimeout(10_000);
   const load = async () => {
     await phone.goto(url, { timeout: 30_000 });
-    await phone.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 30_000 });
+    await phone.locator('[data-app-shell]').waitFor({ timeout: 30_000 });
     await memberKnown(phone);
     await settled(phone);
   };
