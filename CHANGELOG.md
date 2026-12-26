@@ -19,7 +19,7 @@ actions, saved state, and API types can change in any release.
   you most likely want next. A swipe back does the same as **Back**, and pages come
   back as you left them
   ([#674](https://github.com/oodi-dev/oodi/pull/674),
-  [T470](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A470-phone-find-more-cleanup)).
+  [#682](https://github.com/oodi-dev/oodi/pull/682)).
   - The overview shows what needs you, what is running, and what was merged or
     accepted since your last look on this device. When nothing is running, you can
     start drafts there ([#675](https://github.com/oodi-dev/oodi/pull/675)).
@@ -44,7 +44,7 @@ actions, saved state, and API types can change in any release.
     them says so and offers the closest page.
 - In narrow windows, the Tools menu in the status bar lists the window's panes
   instead of a map over the terminal
-  ([T464](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A464-phone-frame)).
+  ([#674](https://github.com/oodi-dev/oodi/pull/674)).
 - Chat menus, pinned questions and permissions, and draft image previews now
   match the rest of oodi. On touchscreens the chat's header buttons, request
   controls and image removal buttons have 44px targets
@@ -58,18 +58,17 @@ actions, saved state, and API types can change in any release.
   It no longer plays sounds or capitalizes, and it says why it couldn't start
   ([#669](https://github.com/oodi-dev/oodi/pull/669)).
 - The navigation, account menu, location bar, status bar, pane title bars, and
-  notifications match the rest. On tablets and phones the navigation's rows are
-  44px tall, and so are the bars at a tablet's top and bottom
+  notifications match the rest. On tablets the navigation's rows and the bars
+  at the top and bottom are 44px tall
   ([#670](https://github.com/oodi-dev/oodi/pull/670)).
 - Chat messages and task reports use oodi’s Markdown and code styles.
   Pending tool calls show a still clock, and file links in a call open the
   editor directly from the keyboard
   ([#668](https://github.com/oodi-dev/oodi/pull/668)).
 - The editor's tabs, search, and menus, Neovim's popups, the browser, VS Code's
-  prompts, and scrollback search match the rest. On phones their menus open as
-  sheets and tabs and fields are 44px tall. In the editor's tabs, arrows move the
-  focus and Enter opens the file. Long signatures no longer push the word out of
-  Neovim's completion menu
+  prompts, and scrollback search match the rest. On touchscreens tabs and fields
+  are 44px tall. In the editor's tabs, arrows move the focus and Enter opens the
+  file. Long signatures no longer push the word out of Neovim's completion menu
   ([#666](https://github.com/oodi-dev/oodi/pull/666)).
 - The command palette and Go to match the rest. On tablets their results are at
   least 44px tall
@@ -88,7 +87,7 @@ actions, saved state, and API types can change in any release.
   ([#660](https://github.com/oodi-dev/oodi/pull/660)).
 - Needs you, Tasks, Workspaces, and Live agents match the New dialog. A task's
   steps use the gray state shapes of the lists, with amber only for the step that
-  needs you, and **Merging** and **Acceptance** open as sheets on phones
+  needs you
   ([#658](https://github.com/oodi-dev/oodi/pull/658)).
 - Settings, including Account, Members, and Connect, now matches the New
   dialog. Touch fields are 44px tall and selectors open as sheets on phones
@@ -96,10 +95,9 @@ actions, saved state, and API types can change in any release.
 - **Start planner** now matches **New epic**, including a checkbox for
   **Planner may start tasks**. The choice takes effect when you start the planner
   ([#649](https://github.com/oodi-dev/oodi/pull/649)).
-- The New dialog, drafts, and **Add review** have a new look, the first screens
-  on oodi's own components. On phones a draft fills the screen, and menus open
-  as sheets at the bottom
-  ([T433](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A433-new-dialog-design-system)).
+- The New dialog, drafts, and **Add review** have a new look. On phones a draft
+  fills the screen, and menus open as sheets at the bottom
+  ([#647](https://github.com/oodi-dev/oodi/pull/647)).
 
 ### Fixed
 
@@ -109,14 +107,14 @@ actions, saved state, and API types can change in any release.
 - The first tap or click on Tasks, Usage and the other pages is no longer lost when
   the key hints at the bottom need more or fewer lines. The bar now keeps its height
   until you let go
-  ([T476](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A476-first-tap-and-late-refusals)).
+  ([#683](https://github.com/oodi-dev/oodi/pull/683)).
 - If you close **Add review**, **New doc**, **Save as profile**, or a section of Settings
   while its request is running, a toast says if it failed or the connection was
   lost. A late answer no longer opens an editor or affects the form you use by then
-  ([T476](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A476-first-tap-and-late-refusals)).
+  ([#683](https://github.com/oodi-dev/oodi/pull/683)).
 - **View pane** in a notification closes what covers the pane, such as Settings,
   as **View task** does
-  ([T464](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A464-phone-frame)).
+  ([#674](https://github.com/oodi-dev/oodi/pull/674)).
 - Opening, scrolling or typing in a terminal on a phone keeps the desktop's
   grid. Swipe sideways to read it or choose **Fit to phone** to resize it
   for everyone ([#673](https://github.com/oodi-dev/oodi/pull/673)).
@@ -161,17 +159,17 @@ actions, saved state, and API types can change in any release.
   ([#667](https://github.com/oodi-dev/oodi/pull/667)).
 - In Safari, turning the wheel up one step or pressing Page Up while a chat reply
   streams in stops following it. The chat could scroll straight back down
-  ([T442](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A442-chat-scroller)).
+  ([#657](https://github.com/oodi-dev/oodi/pull/657)).
 - A chat reply that arrives as the chat changes its height scrolls in smoothly
   instead of jumping
-  ([T442](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A442-chat-scroller)).
+  ([#657](https://github.com/oodi-dev/oodi/pull/657)).
 - An empty chat says **Send a message to start** once its agent runs
-  ([T442](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A442-chat-scroller)).
+  ([#657](https://github.com/oodi-dev/oodi/pull/657)).
 - Tasks, Needs you, and Workspaces no longer flash or announce an empty list
   while loading ([#656](https://github.com/oodi-dev/oodi/pull/656)).
 - A chat agent can report a follow-up step immediately without getting stuck
   waiting for approval of its own report
-  ([T449](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A449-browser-races)).
+  ([#646](https://github.com/oodi-dev/oodi/pull/646)).
 
 ## [0.0.264] - 2026-12-24
 
