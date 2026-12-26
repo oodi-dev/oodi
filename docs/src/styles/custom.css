@@ -100,3 +100,16 @@ oodi-demo .demo-seek {
   border: 1px solid var(--sl-color-gray-5);
   border-radius: 0.5rem;
 }
+
+/* Phone screenshots, at a phone's size: side by side where there is room. */
+.phone-shots p {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1.5rem;
+}
+.sl-markdown-content .phone-shots img {
+  width: 19rem;
+  max-width: 100%;
+  margin: 0;
+}

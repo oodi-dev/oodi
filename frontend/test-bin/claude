@@ -14,6 +14,7 @@
 # news of finished tasks in planner-news.
 # Status comes from hooks, as for real agents, and each turn reports its model
 # in telemetry: the one asked for, or the default, with Claude's as resolved.
+# An implementer runs implementer.sh, if there, instead of its own work.
 # With $OODI_FAKE_AGENTS/no-models, it lists no models. A researcher reports research.md, if there.
 # Headless, as chats run it, it is lib/fake-chat.ts.
 # While $OODI_FAKE_AGENTS/version-<name> exists, --version prints it instead,
@@ -290,6 +291,11 @@ turn() {
     report done "Reviewed my own work."
     ;;
   *"You are the implementer"*)
+    if [ -f "$dir/implementer.sh" ]; then
+      . "$dir/implementer.sh"
+      hook Stop
+      return
+    fi
     if [[ "$1" == *"Use the handoff"* ]]; then
       source_id=$(printf '%s\n' "$1" | sed -n 's/.*oodi task show T\([0-9]*\) --report.*/\1/p')
       printf '%s' "$1" >"$dir/handoff-$task"

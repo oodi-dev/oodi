@@ -1,7 +1,7 @@
 /**
- * Takes the docs' screenshots from a fresh stack with demo sessions, each in
- * dark and light (`<name>-dark.png`, `<name>-light.png`; docs CSS shows the
- * one matching the site's theme). Run with `just docs-screenshots`; writes
+ * Takes the docs' screenshots from a fresh stack with demo sessions and tasks,
+ * each in dark and light (`<name>-dark.png`, `<name>-light.png`; docs CSS shows
+ * the one matching the site's theme). Run with `just docs-screenshots`; writes
  * docs/src/assets/screenshots.
  */
 // Recorded as users see it: with motion.
@@ -9,11 +9,12 @@
 import assert from 'node:assert/strict';
 import { chromium, type Page } from 'playwright';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import path from 'node:path';
-import { waitForAsync } from './browser-test-utils';
-import { createPlayground, stackCli } from './demo-playground';
+import type { TaskView } from './src/generated/protocol';
+import { poll, settled, waitForAsync } from './browser-test-utils';
+import { addOrigin, createPlayground, stackCli } from './demo-playground';
 
 const url = process.env.OODI_TEST_URL!;
 const token = process.env.OODI_AUTH_TOKEN!;
@@ -25,7 +26,7 @@ mkdirSync(out, { recursive: true });
 // DOCS_SHOTS=latex,git-mode retakes only those.
 const only = (process.env.DOCS_SHOTS ?? '').split(',').filter(Boolean);
 
-const { repo, router, site } = createPlayground();
+const { home, repo, router, site } = createPlayground();
 const oodi = stackCli(configHome, token);
 
 // rust-analyzer needs the standard library's sources, which a toolchain
@@ -144,6 +145,142 @@ const overlay = (mode: string, focus?: string) =>
     body: JSON.stringify({ path: repo, mode, focus_file: focus }),
   }).then((response) => assert(response.ok, `open ${mode}: ${response.status}`));
 
+/**
+ * Two epics for the phone's overview, on real tasks of the fake agents
+ * (test-bin): one pull request merged and one to merge, a report accepted, two
+ * at work and one that asks. Returns their IDs.
+ */
+async function phoneTasks() {
+  const agentDir = process.env.OODI_TEST_AGENTS!;
+  const pr = path.join(process.env.OODI_TEST_GH!, 'pr');
+  // Only what the epics are about, and the sessions of the other shots.
+  for (const { name } of agents) oodi('kill-session', '-t', name);
+  writeFileSync(path.join(configHome, 'shrc'), "PS1='$ '\n");
+  addOrigin(repo, home);
+  mkdirSync(agentDir, { recursive: true });
+  writeFileSync(
+    path.join(agentDir, 'research.md'),
+    'Use the platform API in browsers and one small library on the server.',
+  );
+  writeFileSync(
+    path.join(agentDir, 'implementer.sh'),
+    `while [ -e "$dir/hold-implementer" ]; do sleep 0.1; done
+git branch -m "$task-orders"
+cat >src/routes/page.ts <<'TS'
+/** A page of orders after the \`cursor\` order's ID. */
+export function page<T extends { id: number }>(orders: T[], cursor = 0, limit = 20) {
+  const rest = orders.filter((order) => order.id > cursor);
+  const items = rest.slice(0, Math.min(limit, 100));
+  return { items, next_cursor: rest.length > items.length ? items.at(-1)!.id : null };
+}
+TS
+cat >tests/page.test.ts <<'TS'
+import { expect, test } from 'bun:test';
+import { page } from '../src/routes/page';
+
+const orders = Array.from({ length: 45 }, (_, i) => ({ id: i + 1 }));
+test('first page', () => expect(page(orders).next_cursor).toBe(20));
+test('middle page', () => expect(page(orders, 20).items[0].id).toBe(21));
+test('last page', () => expect(page(orders, 40).next_cursor).toBeNull());
+TS
+git add -A
+git commit -qm "Page through orders"
+report done "GET /orders returns one page at a time: 20 orders, or up to 100 with ?limit=. Pass next_cursor as ?cursor= to get the next page.
+
+Tests cover the first, a middle, and the last page." >/dev/null
+echo "GET /orders now returns pages. All 3 tests pass, and it's ready for your review."
+`,
+  );
+
+  type Task = TaskView & { workspace: number | null };
+  const api = async <T>(route: string, body?: object): Promise<T> => {
+    const response = await fetch(`${url}/api${route}`, {
+      method: body ? 'POST' : 'GET',
+      headers,
+      body: body && JSON.stringify(body),
+    });
+    const text = await response.text();
+    assert(response.ok, `${route}: ${text}`);
+    return (text ? JSON.parse(text) : null) as T;
+  };
+  const create = async (epic: number, title: string, more: object = {}) => {
+    const { id } = await api<{ id: number }>('/tasks', {
+      title,
+      body: 'What to do.',
+      repo,
+      epic,
+      implementer: { cli: 'claude', model: null, effort: null },
+      stages: [],
+      outcome: { type: 'pull_request', merge: 'manual' },
+      ...more,
+    });
+    return id;
+  };
+  const reach = (id: number, what: string, check: (task: Task) => unknown) =>
+    poll(async () => check(await api<Task>(`/tasks/${id}`)), { timeout: 60_000, message: `T${id} isn't ${what}` });
+  // The fake `gh` serves one pull request at a time.
+  const pullRequest = (number: number) => {
+    rmSync(pr, { recursive: true, force: true });
+    mkdirSync(pr, { recursive: true });
+    writeFileSync(path.join(pr, 'url'), `https://github.com/acme/acme-api/pull/${number}\n`);
+    writeFileSync(path.join(pr, 'pass'), '');
+  };
+  const report = { outcome: { type: 'report', accept: 'manual' } };
+
+  const { id: orders } = await api<{ id: number }>('/epics', { title: 'Orders API', repo });
+  const { id: passkeys } = await api<{ id: number }>('/epics', { title: 'Sign in with passkeys', repo });
+  pullRequest(41);
+  const merged = await create(orders, 'Index orders by date');
+  await reach(merged, 'ready to merge', (task) => task.readiness === 'mergeable');
+  await api(`/tasks/${merged}/action`, { type: 'merge' });
+  await reach(merged, 'merged', (task) => task.phase === 'done');
+  pullRequest(42);
+  const ready = await create(orders, 'Page through GET /orders');
+  await reach(ready, 'ready to merge', (task) => task.readiness === 'mergeable');
+  const accepted = await create(passkeys, 'Compare passkey libraries', report);
+  await reach(accepted, 'reported', (task) => task.readiness === 'report');
+  await api(`/tasks/${accepted}/action`, { type: 'accept', force: true });
+  await reach(accepted, 'accepted', (task) => task.accepted);
+  writeFileSync(path.join(agentDir, 'hold-implementer'), '');
+  const asking = await create(orders, 'Export orders as CSV', { body: 'Ask before working.' });
+  const receipts = await create(orders, 'Send order receipts by email');
+  const store = await create(passkeys, 'Store passkeys for users');
+  for (const id of [asking, receipts, store]) await reach(id, 'running', (task) => task.steps[0]?.pane_id);
+  await create(orders, 'Cancel unpaid orders', { draft: true });
+  await create(passkeys, 'Add a passkey in Settings', { draft: true });
+  // The task's shell, which watches its tests.
+  const { shell_pane } = (await api<{ id: number; shell_pane: string | null }[]>('/workspaces')).find(
+    (workspace) => workspace.id === ready,
+  )!;
+  run(shell_pane!, 'bun test --watch tests/page.test.ts');
+  return { merged, ready, accepted, asking, receipts, store };
+}
+
+const signIn = async (page: Page, place: string) => {
+  await page.goto(`${url}/${place}`);
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return !!useStore.getState().config;
+  });
+  // Off the rows of what opens later, which it would highlight.
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(2500);
+};
+
+/** Whether the process viewer's footer cuts a row of the details. */
+const cutsDetails = (page: Page) =>
+  page.locator('dl', { hasText: 'Binary' }).evaluate((list) => {
+    let pane = list.parentElement!;
+    while (getComputedStyle(pane).overflowY === 'visible') pane = pane.parentElement!;
+    const edge = pane.getBoundingClientRect().bottom;
+    return [...list.querySelectorAll('dt, dd')].some((cell) => {
+      const { top, bottom } = cell.getBoundingClientRect();
+      return top < edge && bottom > edge;
+    });
+  });
+
 const browser = await chromium.launch({ headless: true, channel: process.env.OODI_TEST_BROWSER });
 try {
   // `appearance = "auto"` follows the browser's color scheme.
@@ -175,17 +312,7 @@ try {
     };
     const escape = () => page.keyboard.press('Escape');
 
-    const signIn = async (page: Page, session: string) => {
-      await page.goto(`${url}/s/${session}`);
-      await page.getByLabel('Access token').fill(token);
-      await page.getByRole('button', { name: 'Connect', exact: true }).click();
-      await waitForAsync(page, async () => {
-        const { useStore } = await import('/src/state/store.tsx' as string);
-        return !!useStore.getState().config;
-      });
-      await page.waitForTimeout(2500);
-    };
-    await signIn(page, 'acme-api');
+    await signIn(page, 's/acme-api');
 
     await shot(
       'panes',
@@ -198,6 +325,8 @@ try {
         await page.getByLabel('Terminal').first().focus();
         await page.keyboard.press('Control+a');
         await page.keyboard.press(':');
+        // Few enough to fit.
+        await page.getByPlaceholder('Search…').fill('layout');
       },
       escape,
     );
@@ -233,7 +362,7 @@ try {
       1800,
     );
     // The process viewer lists the host's processes, so the shot shows only
-    // the demo session's, with the user's name and home masked.
+    // the demo session's, with the user's name and home and the host's size masked.
     await shot(
       'process-viewer',
       async () => {
@@ -243,6 +372,12 @@ try {
         await page.keyboard.press('Tab');
         await page.waitForTimeout(600);
         await page.keyboard.press('l');
+        // Lower the window until the details end between two rows.
+        for (let height = 850; await cutsDetails(page); height -= 4) {
+          if (height < 750) throw new Error('the details never end between two rows');
+          await page.setViewportSize({ width: 1360, height });
+          await page.waitForTimeout(100);
+        }
         await page.waitForTimeout(1500);
         await page.evaluate(
           ({ user, home }) => {
@@ -251,11 +386,25 @@ try {
               if (node.nodeValue!.includes(user))
                 node.nodeValue = node.nodeValue!.replaceAll(home, '/home/ada').replaceAll(user, 'ada');
             for (const element of document.querySelectorAll('[title]')) element.setAttribute('title', '');
+            // The host's cores, memory and load.
+            const host = [
+              [/^\d+ cores ·$/, '8 cores ·'],
+              [/^\d+% \/ [\d.]+\w ·$/, '41% / 16.0G ·'],
+              [/^load [\d.]+$/, 'load 1.20'],
+            ] as const;
+            for (const [pattern, text] of host) {
+              const span = [...document.querySelectorAll('span')].find((el) => pattern.test(el.textContent!.trim()));
+              if (!span) throw new Error(`no ${text} to mask`);
+              span.textContent = text;
+            }
           },
           { user: userInfo().username, home: homedir() },
         );
       },
-      escape,
+      async () => {
+        await escape();
+        await page.setViewportSize({ width: 1360, height: 850 });
+      },
       300,
     );
     await shot(
@@ -295,7 +444,7 @@ try {
       });
       const page = await small.newPage();
       try {
-        await signIn(page, session);
+        await signIn(page, `s/${session}`);
         await take(page, async (name) => {
           await page.waitForTimeout(1200);
           await page.screenshot({ path: path.join(out, `${name}-${scheme}.png`) });
@@ -466,6 +615,93 @@ try {
       await page.waitForTimeout(2500);
       await save('latex');
     });
+  }
+
+  // Last, as its epics and tasks would show in the others.
+  if (!only.length || only.some((name) => name.startsWith('phone-'))) {
+    const ids = await phoneTasks();
+    // A time zone where it is between 11 and 12, so the times shown don't tell when or where these were taken.
+    const offset = 11 - new Date().getUTCHours();
+    const timezoneId = `Etc/GMT${offset > 0 ? '-' : '+'}${Math.abs(offset)}`;
+    for (const scheme of ['dark', 'light'] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 2,
+        isMobile: true,
+        hasTouch: true,
+        colorScheme: scheme,
+        timezoneId,
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(10_000);
+      await signIn(page, '');
+      // The last look at the overview was at 9.
+      await page.evaluate(() => {
+        const at = new Date().setHours(9, 0, 0, 0) / 1000;
+        localStorage.setItem('oodi-phone-look', JSON.stringify({ at, finished: [] }));
+      });
+      // The fake agents take seconds and name fake models: show times and a model as real ones would have.
+      const believable = () =>
+        page.evaluate(async (ids) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const now = Math.floor(Date.now() / 1000);
+          const ago = (minutes: number) => now - minutes * 60;
+          // Started and ended, in minutes ago.
+          const times = new Map<number, [number, number | null]>([
+            [ids.merged, [95, 74]],
+            [ids.ready, [52, 21]],
+            [ids.accepted, [66, 48]],
+            [ids.asking, [15, null]],
+            [ids.receipts, [34, null]],
+            [ids.store, [9, null]],
+          ]);
+          useStore.setState({
+            tasks: useStore.getState().tasks.map((task: TaskView) => {
+              const time = times.get(task.id);
+              if (!time) return task;
+              const [start, end] = time;
+              return {
+                ...task,
+                created_at: ago(start),
+                attention: task.attention && { ...task.attention, since: ago(6) },
+                merge_requested_at: task.merge_requested_at && ago(end! - 4),
+                merge_duration: task.merge_duration && 12,
+                finished_at: task.finished_at && ago(end! - 5),
+                steps: task.steps.map((step) => ({
+                  ...step,
+                  started_at: ago(start),
+                  ended_at: end && ago(end) + 14,
+                  models: ['claude-opus-5-6'],
+                })),
+                check_rounds: task.check_rounds.map((round) => ({
+                  ...round,
+                  started_at: ago(end!),
+                  ended_at: ago(end! - 3) - 20,
+                })),
+              };
+            }),
+          });
+        }, ids);
+      for (const [name, place, text] of [
+        ['phone-overview', '/', /^Finished since 09:00/],
+        ['phone-task', `/tasks/${ids.ready}`, /^Ran 3 tests/],
+      ] as const) {
+        if (only.length && !only.includes(name)) continue;
+        await page.goto(url + place);
+        await waitForAsync(page, async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const state = useStore.getState();
+          return state.tasksLoaded && state.epicsLoaded && state.allSessions.length && state.workspacesLoaded;
+        });
+        await page.locator('[data-phone-page]').getByText(text).waitFor();
+        await page.waitForTimeout(1200);
+        await believable();
+        await settled(page);
+        await page.screenshot({ path: path.join(out, `${name}-${scheme}.png`) });
+        console.log(`shot ${name}-${scheme}`);
+      }
+      await context.close();
+    }
   }
 } finally {
   await browser.close();
