@@ -12,7 +12,12 @@ use std::process::Stdio;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
+use axum::{
+    extract::{Query, State},
+    http::StatusCode,
+    routing::get,
+    Json, Router,
+};
 use serde::Serialize;
 use serde_json::{json, Value};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
@@ -26,6 +31,7 @@ use crate::agents::AgentCli;
 use crate::team::RunAs;
 use crate::AppState;
 
+const SIDEBAR_CACHE_FOR: Duration = Duration::from_secs(290);
 const CACHE_FOR: Duration = Duration::from_secs(50);
 /// A failed read keeps the last limits this long, so a network blip doesn't hide them.
 const KEEP_AFTER_FAILURE: Duration = Duration::from_secs(600);
@@ -70,6 +76,25 @@ const GROK_ARGS: &[&str] = &["usage", "--json"];
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
+pub enum LimitType {
+    Session,
+    Weekly,
+    Model,
+    Other,
+}
+
+fn window_type(minutes: Option<u64>) -> LimitType {
+    match minutes {
+        Some(300) => LimitType::Session,
+        Some(10080) => LimitType::Weekly,
+        _ => LimitType::Other,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(utoipa::ToSchema))]
 pub enum LimitSeverity {
     Normal,
     Warning,
@@ -80,6 +105,7 @@ pub enum LimitSeverity {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
 pub struct AgentLimit {
+    pub r#type: LimitType,
     pub label: String,
     pub percent: f64,
     /// Unix seconds.
@@ -117,9 +143,9 @@ struct Slot {
 }
 
 impl Slot {
-    fn due(&self, now: Instant) -> bool {
+    fn due(&self, now: Instant, cache: Duration) -> bool {
         self.fetched_at
-            .is_none_or(|at| now.duration_since(at) >= CACHE_FOR)
+            .is_none_or(|at| now.duration_since(at) >= cache)
     }
 
     fn update(&mut self, read: Read, now: Instant) {
@@ -194,9 +220,9 @@ impl Reader {
     }
 
     /// Concurrent requests share one read: those behind it find it done.
-    async fn refresh(&self, read: impl std::future::Future<Output = Read>) {
+    async fn refresh(&self, cache: Duration, read: impl std::future::Future<Output = Read>) {
         let _reading = self.reading.lock().await;
-        if !self.slot().due(Instant::now()) {
+        if !self.slot().due(Instant::now(), cache) {
             return;
         }
         let read = read.await;
@@ -244,6 +270,12 @@ fn existing_readers(key: Option<Uuid>) -> Option<&'static Readers> {
     readers.get(&key).copied()
 }
 
+#[derive(Default, serde::Deserialize)]
+pub(crate) struct LimitsQuery {
+    #[serde(default)]
+    sidebar: bool,
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new().route("/api/agent-limits", get(limits))
 }
@@ -255,6 +287,7 @@ pub fn routes() -> Router<AppState> {
     operation_id = "agent-limits",
     summary = "Subscription limits",
     description = "How much of each subscription limit Claude Code, Codex, Antigravity, Grok Build, and GitHub Copilot accounts on the server have used, and when each resets. Agents using an API key, or not logged in, aren't listed. In team mode, a member gets the limits of their own logins, as the CLIs run in their home.",
+    params(("sidebar" = Option<bool>, Query, description = "Reuse reads for about five minutes.")),
     responses(
         (status = 200, description = "Each logged-in agent's limits", body = Vec<AgentLimits>),
         (status = 500, description = "The member's home can't be made", body = String),
@@ -262,24 +295,30 @@ pub fn routes() -> Router<AppState> {
 ))]
 pub(crate) async fn limits(
     State(state): State<AppState>,
+    Query(query): Query<LimitsQuery>,
 ) -> Result<Json<Vec<AgentLimits>>, (StatusCode, String)> {
+    let cache = if query.sidebar {
+        SIDEBAR_CACHE_FOR
+    } else {
+        CACHE_FOR
+    };
     let run_as = RunAs::actor()
         .await
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
     let readers = readers(run_as.key());
     if readers
         .iter()
-        .any(|reader| reader.slot().due(Instant::now()))
+        .any(|reader| reader.slot().due(Instant::now(), cache))
     {
         let shell = state.read().await.shell().to_owned();
         let finding = run_as.clone();
         let paths = async move { agent_paths(&shell, &finding).await };
-        refresh_due(readers, REFRESH_WAIT, paths, move |i, paths| {
+        refresh_due(readers, cache, REFRESH_WAIT, paths, move |i, paths| {
             LIMIT_AGENTS[i].read_limits(paths[i].clone(), run_as.clone())
         })
         .await;
     }
-    Ok(Json(reply(readers, Instant::now())))
+    Ok(Json(reply(readers, Instant::now(), cache)))
 }
 
 /// When the agent's exhausted subscription limit resets (the latest, if
@@ -293,11 +332,11 @@ pub(crate) async fn exhausted_reset(
 ) -> Option<u64> {
     let i = limit_index(agent)?;
     let reader = &readers(run_as.key())[i];
-    if reader.slot().due(Instant::now()) {
+    if reader.slot().due(Instant::now(), CACHE_FOR) {
         let shell = state.read().await.shell().to_owned();
         let paths = agent_paths(&shell, &run_as).await;
         reader
-            .refresh(agent.read_limits(paths[i].clone(), run_as))
+            .refresh(CACHE_FOR, agent.read_limits(paths[i].clone(), run_as))
             .await;
     }
     exhausted(reader.slot().limits.as_ref()?, now_seconds())
@@ -333,13 +372,13 @@ fn exhausted(limits: &AgentLimits, now: f64) -> Option<u64> {
 }
 
 /// The limits each reader has, marked `refreshing` while a read is due or under way.
-fn reply(readers: &[Reader], now: Instant) -> Vec<AgentLimits> {
+fn reply(readers: &[Reader], now: Instant, cache: Duration) -> Vec<AgentLimits> {
     readers
         .iter()
         .filter_map(|reader| {
             let slot = reader.slot();
             let mut limits = slot.limits.clone()?;
-            limits.refreshing = slot.due(now);
+            limits.refreshing = slot.due(now, cache);
             Some(limits)
         })
         .collect()
@@ -350,6 +389,7 @@ fn reply(readers: &[Reader], now: Instant) -> Vec<AgentLimits> {
 /// on behind the last limits.
 async fn refresh_due<P, F, Fut>(
     readers: &'static [Reader],
+    cache: Duration,
     wait: Duration,
     paths: impl std::future::Future<Output = P> + Send + 'static,
     read: F,
@@ -364,7 +404,7 @@ async fn refresh_due<P, F, Fut>(
     let mut first = Vec::new();
     for (i, reader) in readers.iter().enumerate() {
         let slot = reader.slot();
-        if slot.due(now) {
+        if slot.due(now, cache) {
             due.push(i);
             if slot.fetched_at.is_none() {
                 first.push(i);
@@ -379,7 +419,7 @@ async fn refresh_due<P, F, Fut>(
         let paths = paths.await;
         let refreshes: Vec<_> = due
             .into_iter()
-            .map(|i| (i, tokio::spawn(readers[i].refresh(read(i, &paths)))))
+            .map(|i| (i, tokio::spawn(readers[i].refresh(cache, read(i, &paths)))))
             .collect();
         let _ = send.send(refreshes);
     });
@@ -765,6 +805,7 @@ fn parse_grok(reply: &Value, now: f64) -> Read {
         plan: reply["plan"].as_str().map(str::to_owned),
         updated_at: now,
         limits: vec![AgentLimit {
+            r#type: LimitType::Other,
             allows_overage: false,
             label,
             percent,
@@ -898,6 +939,7 @@ fn parse_copilot(result: &Value, now: f64) -> Read {
         updated_at: now,
         refreshing: false,
         limits: vec![AgentLimit {
+            r#type: LimitType::Other,
             label: "Monthly".into(),
             percent,
             resets_at,
@@ -1051,12 +1093,19 @@ fn claude_limit(row: &Value) -> Option<AgentLimit> {
     let scope = scope["model"]["display_name"]
         .as_str()
         .or_else(|| scope["surface"]["display_name"].as_str());
-    let base = match row["kind"].as_str()? {
+    let kind = row["kind"].as_str()?;
+    let base = match kind {
         "session" => "Current session".to_string(),
         "weekly_all" | "weekly_scoped" => "Current week".to_string(),
         kind => capitalized(&kind.replace('_', " ")),
     };
     Some(AgentLimit {
+        r#type: match kind {
+            _ if row["scope"]["model"].is_object() => LimitType::Model,
+            "session" => LimitType::Session,
+            "weekly_all" | "weekly_scoped" => LimitType::Weekly,
+            _ => LimitType::Other,
+        },
         allows_overage: false,
         label: match scope {
             Some(scope) => format!("{base} ({scope})"),
@@ -1140,6 +1189,11 @@ fn codex_limit(snapshot: &Value, window: &Value) -> Option<AgentLimit> {
             .filter(|id| *id != CODEX_DEFAULT_LIMIT)
     });
     Some(AgentLimit {
+        r#type: if name.is_some() {
+            LimitType::Model
+        } else {
+            window_type(window["windowDurationMins"].as_u64())
+        },
         allows_overage: false,
         label: match name {
             Some(name) => format!("{base} ({name})"),
@@ -1194,11 +1248,13 @@ fn agy_limit(group: Option<&str>, bucket: &Value) -> Option<AgentLimit> {
         fraction => fraction.as_f64()?,
     };
     let percent = ((1.0 - remaining) * 100.0).clamp(0.0, 100.0);
-    let base = match window.and_then(agy_window_minutes) {
+    let minutes = window.and_then(agy_window_minutes);
+    let base = match minutes {
         Some(minutes) => window_label(minutes),
         None => bucket["name"].as_str().or(window)?.to_string(),
     };
     Some(AgentLimit {
+        r#type: window_type(minutes),
         allows_overage: false,
         label: match group {
             Some(group) => format!("{base} ({group})"),
@@ -1263,24 +1319,28 @@ mod tests {
         assert_eq!(
             exhausted(
                 &limits(vec![
-                    limit("Session", 100.0, Some(2000.5)),
-                    limit("Weekly", 100.0, Some(5000.0)),
-                    limit("Opus", 40.0, Some(9000.0)),
+                    limit(LimitType::Other, "Session", 100.0, Some(2000.5)),
+                    limit(LimitType::Weekly, "Weekly", 100.0, Some(5000.0)),
+                    limit(LimitType::Other, "Opus", 40.0, Some(9000.0)),
                     // Reset already.
-                    limit("Other", 100.0, Some(900.0)),
+                    limit(LimitType::Other, "Other", 100.0, Some(900.0)),
                 ]),
                 now
             ),
             Some(5000)
         );
         assert_eq!(
-            exhausted(&limits(vec![limit("Session", 99.0, Some(2000.0))]), now),
+            exhausted(
+                &limits(vec![limit(LimitType::Other, "Session", 99.0, Some(2000.0))]),
+                now
+            ),
             None
         );
     }
 
-    fn limit(label: &str, percent: f64, resets_at: Option<f64>) -> AgentLimit {
+    fn limit(r#type: LimitType, label: &str, percent: f64, resets_at: Option<f64>) -> AgentLimit {
         AgentLimit {
+            r#type,
             allows_overage: false,
             label: label.into(),
             percent,
@@ -1318,17 +1378,27 @@ mod tests {
         assert_eq!(
             parsed.limits,
             [
-                limit("Current session", 20.0, Some(1_793_788_200.0)),
+                limit(
+                    LimitType::Session,
+                    "Current session",
+                    20.0,
+                    Some(1_793_788_200.0)
+                ),
                 AgentLimit {
                     severity: LimitSeverity::Warning,
-                    ..limit("Current week", 85.5, Some(1_794_232_800.0))
+                    ..limit(
+                        LimitType::Weekly,
+                        "Current week",
+                        85.5,
+                        Some(1_794_232_800.0)
+                    )
                 },
                 AgentLimit {
                     severity: LimitSeverity::Critical,
-                    ..limit("Current week (Fable)", 100.0, None)
+                    ..limit(LimitType::Model, "Current week (Fable)", 100.0, None)
                 },
-                limit("Current week (Cowork)", 0.0, None),
-                limit("Monthly all", 1.0, None),
+                limit(LimitType::Weekly, "Current week (Cowork)", 0.0, None),
+                limit(LimitType::Other, "Monthly all", 1.0, None),
             ]
         );
     }
@@ -1362,7 +1432,15 @@ mod tests {
         let parsed = parse_codex(&reply, NOW).unwrap().unwrap();
         assert_eq!(parsed.agent, "Codex");
         assert_eq!(parsed.plan.as_deref(), Some("prolite"));
-        assert_eq!(parsed.limits, [limit("Weekly", 8.0, Some(1_793_820_155.0))]);
+        assert_eq!(
+            parsed.limits,
+            [limit(
+                LimitType::Weekly,
+                "Weekly",
+                8.0,
+                Some(1_793_820_155.0)
+            )]
+        );
     }
 
     #[test]
@@ -1397,15 +1475,15 @@ mod tests {
             [
                 AgentLimit {
                     severity: LimitSeverity::Warning,
-                    ..limit("5-hour", 80.0, None)
+                    ..limit(LimitType::Session, "5-hour", 80.0, None)
                 },
-                limit("Weekly", 79.5, None),
+                limit(LimitType::Weekly, "Weekly", 79.5, None),
                 AgentLimit {
                     severity: LimitSeverity::Critical,
-                    ..limit("1-day (another)", 100.0, None)
+                    ..limit(LimitType::Model, "1-day (another)", 100.0, None)
                 },
-                limit("Limit (Spark)", 2.0, None),
-                limit("45-minute (Spark)", 2.0, None),
+                limit(LimitType::Model, "Limit (Spark)", 2.0, None),
+                limit(LimitType::Model, "45-minute (Spark)", 2.0, None),
             ]
         );
     }
@@ -1446,18 +1524,28 @@ mod tests {
         assert_eq!(
             parsed.limits,
             [
-                limit("Weekly (Gemini Models)", 25.0, Some(1_794_232_800.0)),
+                limit(
+                    LimitType::Weekly,
+                    "Weekly (Gemini Models)",
+                    25.0,
+                    Some(1_794_232_800.0)
+                ),
                 AgentLimit {
                     severity: LimitSeverity::Warning,
-                    ..limit("5-hour (Gemini Models)", 87.5, None)
+                    ..limit(LimitType::Session, "5-hour (Gemini Models)", 87.5, None)
                 },
                 AgentLimit {
                     severity: LimitSeverity::Critical,
-                    ..limit("Argon Monthly Limit (Gemini 4 Argon)", 100.0, None)
+                    ..limit(
+                        LimitType::Other,
+                        "Argon Monthly Limit (Gemini 4 Argon)",
+                        100.0,
+                        None
+                    )
                 },
                 AgentLimit {
                     severity: LimitSeverity::Critical,
-                    ..limit("Weekly (Gemini 4 Argon)", 100.0, None)
+                    ..limit(LimitType::Weekly, "Weekly (Gemini 4 Argon)", 100.0, None)
                 },
             ]
         );
@@ -1503,7 +1591,10 @@ mod tests {
         let parsed = parse_grok(&reply, NOW).unwrap().unwrap();
         assert_eq!(parsed.agent, "Grok");
         assert_eq!(parsed.plan.as_deref(), Some("Free"));
-        assert_eq!(parsed.limits, [limit("Plan", 2.0, Some(1_798_281_613.0))]);
+        assert_eq!(
+            parsed.limits,
+            [limit(LimitType::Other, "Plan", 2.0, Some(1_798_281_613.0))]
+        );
         let weekly = json!({ "status": "ok", "period": "weekly", "usedPercent": 91.5 });
         let parsed = parse_grok(&weekly, NOW).unwrap().unwrap();
         assert_eq!(parsed.limits[0].label, "Weekly");
@@ -1513,37 +1604,47 @@ mod tests {
     }
 
     #[test]
+    fn sidebar_tabs_reuse_reads_longer_than_usage() {
+        let now = Instant::now();
+        let mut slot = Slot::default();
+        slot.update(Ok(None), now);
+        assert!(slot.due(now + Duration::from_secs(60), CACHE_FOR));
+        assert!(!slot.due(now + Duration::from_secs(280), SIDEBAR_CACHE_FOR));
+        assert!(slot.due(now + Duration::from_secs(300), SIDEBAR_CACHE_FOR));
+    }
+
+    #[test]
     fn failures_keep_recent_limits_until_they_expire() {
         let start = Instant::now();
         let limits = AgentLimits {
             agent: "Codex".into(),
             plan: None,
             updated_at: NOW,
-            limits: vec![limit("Weekly", 1.0, None)],
+            limits: vec![limit(LimitType::Weekly, "Weekly", 1.0, None)],
             refreshing: false,
         };
         let readers = [Reader::default()];
         let update = |read, at| readers[0].slot().update(read, at);
         update(Err("offline".into()), start);
-        assert!(reply(&readers, start).is_empty());
+        assert!(reply(&readers, start, CACHE_FOR).is_empty());
         update(Ok(Some(limits.clone())), start);
         // A stale reading keeps its original sample time, even after a failed refresh.
         let stale = start + KEEP_AFTER_FAILURE - Duration::from_secs(1);
         let mut expected = json!([{
             "agent": "Codex", "plan": null, "updated_at": NOW, "refreshing": true,
-            "limits": [{"label": "Weekly", "percent": 1.0, "resets_at": null, "severity": "normal"}]
+            "limits": [{"type":"weekly","label": "Weekly", "percent": 1.0, "resets_at": null, "severity": "normal"}]
         }]);
-        assert_eq!(json!(reply(&readers, stale)), expected);
+        assert_eq!(json!(reply(&readers, stale, CACHE_FOR)), expected);
         update(Err("offline".into()), stale);
         expected[0]["refreshing"] = json!(false);
-        assert_eq!(json!(reply(&readers, stale)), expected);
+        assert_eq!(json!(reply(&readers, stale, CACHE_FOR)), expected);
         let expired = start + KEEP_AFTER_FAILURE;
         update(Err("offline".into()), expired);
-        assert!(reply(&readers, expired).is_empty());
+        assert!(reply(&readers, expired, CACHE_FOR).is_empty());
         // A logout takes effect at once.
         update(Ok(Some(limits)), start);
         update(Ok(None), start);
-        assert!(reply(&readers, start).is_empty());
+        assert!(reply(&readers, start, CACHE_FOR).is_empty());
         assert_eq!(readers[0].slot().error, None);
     }
 
@@ -1600,17 +1701,23 @@ mod tests {
             ) -> tokio::task::JoinHandle<()> {
                 let (gates, made, ran) = (self.gates.clone(), self.made.clone(), self.ran.clone());
                 let gated = gated.to_vec();
-                tokio::spawn(refresh_due(self.readers, wait, paths, move |i, _: &()| {
-                    made[i].fetch_add(1, Ordering::SeqCst);
-                    let (gates, ran, gated) = (gates.clone(), ran.clone(), gated.contains(&i));
-                    async move {
-                        ran[i].fetch_add(1, Ordering::SeqCst);
-                        if gated {
-                            gates[i].notified().await;
+                tokio::spawn(refresh_due(
+                    self.readers,
+                    CACHE_FOR,
+                    wait,
+                    paths,
+                    move |i, _: &()| {
+                        made[i].fetch_add(1, Ordering::SeqCst);
+                        let (gates, ran, gated) = (gates.clone(), ran.clone(), gated.contains(&i));
+                        async move {
+                            ran[i].fetch_add(1, Ordering::SeqCst);
+                            if gated {
+                                gates[i].notified().await;
+                            }
+                            Ok(Some(named("new")))
                         }
-                        Ok(Some(named("new")))
-                    }
-                }))
+                    },
+                ))
             }
 
             fn agent(&self, i: usize) -> Option<String> {
@@ -1644,7 +1751,7 @@ mod tests {
                     [fake.agent(0), fake.agent(1), fake.agent(2)],
                     [Some("new".into()), Some("new".into()), Some("old".into())]
                 );
-                let shown = reply(fake.readers, Instant::now());
+                let shown = reply(fake.readers, Instant::now(), CACHE_FOR);
                 assert_eq!(
                     shown.iter().map(|l| l.refreshing).collect::<Vec<_>>(),
                     [false, false, true]
@@ -1659,7 +1766,7 @@ mod tests {
                 assert!(finishes(&mut again, WAIT * 10).await);
                 assert_eq!(fake.agent(2), Some("new".into()));
                 assert_eq!(Fake::counts(&fake.ran), [1, 1, 1]);
-                assert!(reply(fake.readers, Instant::now())
+                assert!(reply(fake.readers, Instant::now(), CACHE_FOR)
                     .iter()
                     .all(|l| !l.refreshing));
             })

@@ -116,6 +116,19 @@ export function SideNav({
   );
 }
 
+/** A status reading that opens its page. */
+export function NavStatusLink({ className, ...props }: ComponentProps<typeof RouterLink>) {
+  return (
+    <RouterLink
+      className={cn(
+        'focus-ring-inset flex shrink-0 items-center rounded-sm text-primary hover:veil-hover active:veil-pressed pointer-coarse:min-h-11',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 export interface NavSectionProps {
   /** Its name, for screen readers unless it is `shown`. */
   title: string;

@@ -171,10 +171,15 @@ const LIMITS_RETRY_MS = [4_000, 12_000];
  * which reads are under way (`refreshing`), so no clocks are compared; retries are bounded,
  * since a slow CLI may outlast them.
  */
-export function nextLimitsPoll(reply: AgentLimits[], retries: number): { delay: number; retries: number } {
-  if (!reply.some((agent) => agent.refreshing)) return { delay: LIMITS_POLL_MS, retries: 0 };
+export function nextLimitsPoll(
+  reply: AgentLimits[],
+  retries: number,
+  sidebar = false,
+): { delay: number; retries: number } {
+  const interval = sidebar ? 5 * LIMITS_POLL_MS : LIMITS_POLL_MS;
+  if (!reply.some((agent) => agent.refreshing)) return { delay: interval, retries: 0 };
   const delay = LIMITS_RETRY_MS[retries];
-  return delay === undefined ? { delay: LIMITS_POLL_MS, retries } : { delay, retries: retries + 1 };
+  return delay === undefined ? { delay: interval, retries } : { delay, retries: retries + 1 };
 }
 
 export const formatLimitPercent = (value: number) => `${Math.round(value)}% used`;

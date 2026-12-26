@@ -68,7 +68,10 @@ models: Array<ModelTelemetry>, };
 export type LimitSeverity = "normal" | "warning" | "critical";
 
 // prettier-ignore
-export type AgentLimit = { label: string, percent: number,
+export type LimitType = "session" | "weekly" | "model" | "other";
+
+// prettier-ignore
+export type AgentLimit = { type: LimitType, label: string, percent: number,
 /**
  * Unix seconds.
  */

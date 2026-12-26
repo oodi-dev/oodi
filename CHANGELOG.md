@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- See how close agents are to their plan limits above the sidebar’s system
+  stats. Select an agent to open Usage
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A486-sidebar-plan-limits)).
+
 - The sidebar warns when the server is under memory pressure. Hover or tap
   the memory meter to see pressure and swap usage. Memory sizes now match
   the process viewer ([#698](https://github.com/oodi-dev/oodi/pull/698)).
