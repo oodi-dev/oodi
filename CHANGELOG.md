@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- The sidebar warns when the server is under memory pressure. Hover or tap
+  the memory meter to see pressure and swap usage. Memory sizes now match
+  the process viewer ([T482](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A482-memory-pressure)).
+
 ### Changed
 
 - The interface now loads a smaller stylesheet and JavaScript bundle using

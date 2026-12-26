@@ -1,6 +1,6 @@
-import { CircleAlert } from 'lucide-react';
+import { CircleAlert, MemoryStick, TriangleAlert, OctagonAlert } from 'lucide-react';
 import { MemoryRouter } from 'react-router-dom';
-import { Badge, BadgeLink, CornerCount } from '../Badge';
+import { Badge, BadgeLink, CornerCount, CornerSign } from '../Badge';
 import { IconButton } from '../Button';
 import { StateDot } from '../StateDot';
 import { Text } from '../Text';
@@ -48,6 +48,19 @@ export default function Badges() {
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Text>On an icon</Text>
+        {(
+          [
+            ['warning', TriangleAlert],
+            ['error', OctagonAlert],
+          ] as const
+        ).map(([color, Sign]) => (
+          <Text key={color} color={color} className="relative flex">
+            <MemoryStick className="size-3.5" />
+            <CornerSign>
+              <Sign className="size-2.5" />
+            </CornerSign>
+          </Text>
+        ))}
         {[0, 1, 12].map((count) => (
           <IconButton
             key={count}

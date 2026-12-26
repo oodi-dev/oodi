@@ -59,6 +59,15 @@ derived from each browser tab's URL, so session navigation is per-tab.
 
 4. **`/ws/sysstat`** (`src/ws/sysstat.rs`) — emits one JSON frame per second with per-core CPU, memory, the home volume's space (from one shared blocking sampler, `statvfs`/`GetDiskFreeSpaceExW` on the home path, every 5 s; `null` when unknown or over 15 s old), and aggregate network rates for the side nav (`SysStatBar`). The frontend reconnects this auxiliary socket independently.
 
+   Memory includes `swap_used` in bytes and, when known, `pressure` (normal,
+   warning or critical). macOS reports 1, 2 or 4 respectively through
+   `kern.memorystatus_vm_pressure_level`. Linux uses the percentage of time
+   at least one task stalled on memory (`some avg10` in `/proc/pressure/memory`),
+   with warning at 5% and critical at 20%. Windows uses committed pages
+   against the commit limit from `GetPerformanceInfo`, at 85% and 95%.
+   Each socket reports rises and unknowns immediately and holds a raised
+   level until readings have stayed below it for five seconds.
+
 5. **`/ws/nvim`** (`src/ws/nvim.rs`) — a byte proxy between the browser and a new connection to the shared built-in Neovim's RPC socket. The browser speaks msgpack-RPC itself; see [Built-in Neovim](neovim.md).
 
 6. **`/ws/editor`** (`src/ws/editor.rs`) — the native editor's buffers (open, collab pushes and updates, save, revert) and its language servers' JSON-RPC. See [Native editor](editor.md).

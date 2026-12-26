@@ -1,3 +1,5 @@
+mod pressure;
+
 use axum::{
     extract::{
         ws::{Message, WebSocket},
@@ -23,6 +25,9 @@ pub struct SysStatFrame {
     mem_used: u64,
     /// Total memory in bytes.
     mem_total: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pressure: Option<pressure::Level>,
+    swap_used: u64,
     /// Network received bytes/s (sum across interfaces).
     net_rx: u64,
     /// Network transmitted bytes/s (sum across interfaces).
@@ -153,6 +158,7 @@ async fn handle_socket(mut socket: WebSocket) {
         return;
     };
     let disk = DiskViewer::new();
+    let mut pressure = pressure::Monitor::default();
     let mut tick = interval(Duration::from_secs(1));
 
     // Prime CPU readings (first call always returns 0 without a prior refresh).
@@ -177,6 +183,8 @@ async fn handle_socket(mut socket: WebSocket) {
             cpu,
             mem_used,
             mem_total,
+            pressure: pressure.sample(),
+            swap_used: sys.used_swap(),
             net_rx,
             net_tx,
             disk: disk.latest(),

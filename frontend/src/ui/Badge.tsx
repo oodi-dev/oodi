@@ -93,3 +93,15 @@ export function CornerCount({ count, children, className, ...props }: CornerCoun
     </span>
   );
 }
+
+/** A sign on the corner of a sidebar icon. The meter describes it. */
+export function CornerSign({ children }: { children: ReactNode }) {
+  return (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute -top-1.5 -end-1.5 rounded-full bg-[var(--btm-frame,var(--color-background-surface))] ring-1 ring-[var(--btm-frame,var(--color-background-surface))]"
+    >
+      {children}
+    </span>
+  );
+}
