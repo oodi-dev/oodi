@@ -6,7 +6,7 @@ import { lastWords } from './src/lib/chat/lastWords';
 import type { ChatView, Row } from './src/lib/chat/model';
 import type { LadderState } from './src/lib/ladder';
 import { nextNeed } from './src/lib/phoneNext';
-import { placeAbove, placeName, placesAbove, subpage, subpagePath } from './src/lib/phonePlaces';
+import { agentState, placeAbove, placeName, placesAbove, subpage, subpagePath } from './src/lib/phonePlaces';
 import { promptState } from './src/lib/chat/prompt';
 import { plain } from './src/lib/plain';
 import { reportStep, reportText, taskOutcome } from './src/lib/tasks';
@@ -46,6 +46,14 @@ const abilities = (item: Task) => ({
 });
 const barOf = (item: Task, { asks = false, agent = true } = {}) =>
   taskBar(item, abilities(item).can, { asks, agent });
+
+test('task agents and planners distinguish waiting on work from waiting on the user', () => {
+  expect(agentState('blocked')).toEqual({ shape: 'attention', label: 'Waiting for an answer' });
+  expect(agentState('working')).toEqual({ shape: 'working', label: 'Working' });
+  expect(agentState('waiting')).toEqual({ shape: 'pending', label: 'Waiting' });
+  for (const state of ['done', 'idle', 'unknown'] as const)
+    expect(agentState(state)).toEqual({ shape: 'done', label: 'Idle' });
+});
 
 describe('the bar', () => {
   test('has the one action that fits the state', () => {

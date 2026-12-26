@@ -385,11 +385,21 @@ try {
       await page.evaluate(async () => {
         const { useStore } = await import('/src/state/store.tsx' as string);
         const { tasks } = useStore.getState();
-        useStore.setState({ tasks: tasks.map((task: { id: number }) => ({
-          ...task, attention: { reason: task.id === 1 ? 'question' : 'error', since: Date.now() / 1000 },
-        })) });
+        const draft = {
+          ...tasks[0], id: 3, phase: 'ready', readiness: 'draft',
+          pr: { forge: 'github', number: 3, status: 'draft', checks: 'success', failed: [] },
+        };
+        useStore.setState({ tasks: [
+          ...tasks.map((task: { id: number }) => ({
+            ...task, attention: { reason: task.id === 1 ? 'question' : 'error', since: Date.now() / 1000 },
+          })),
+          draft,
+        ] });
       });
       const group = page.locator('[data-task-group="attention"]');
+      const draft = group.getByRole('button', { name: /Pull request is a draft/ });
+      await draft.locator('[data-state-shape="attention"]').waitFor();
+      assert.equal(await draft.locator('svg').count(), 1, 'the state replaces the stage icon');
       for (const [id, text, shape] of [[2, 'Error', 'error'], [1, 'Waiting for an answer', 'attention']] as const) {
         const row = group.locator(`[data-task-row="${id}"]`);
         await row.getByRole('button', { name: new RegExp(text) }).waitFor();

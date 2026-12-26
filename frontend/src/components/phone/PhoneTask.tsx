@@ -22,6 +22,7 @@ import {
   stepAgent,
   stepLabel,
   stepShape,
+  taskFailed,
   taskOutcome,
   taskRef,
   taskRows,
@@ -82,7 +83,6 @@ export function Gone({ id, title }: { id: string; title: string }) {
   );
 }
 
-const PROBLEMS = ['error', 'agent_error', 'checks_failed', 'conflicts', 'agent_exited', 'pane_closed', 'missing'];
 /** How many of a long task's steps show at first: the last ones. */
 const STEPS_SHOWN = 5;
 
@@ -144,7 +144,7 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
           key={`${stop}-${told === 'arrived'}`}
           title={task.attention ? attentionTitle(task) : taskStatus(task)}
           disabled={told !== null && prompt.settling}
-          failed={!!task.attention && PROBLEMS.includes(task.attention.reason)}
+          failed={taskFailed(task)}
           choices={fixes.map((fix, i) => {
             const variant = i ? 'secondary' : 'primary';
             if (fix === 'pull_request')

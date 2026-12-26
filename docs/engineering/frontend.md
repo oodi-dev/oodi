@@ -160,7 +160,7 @@ its list says "Loading processes" and the header has no count. That spinner sits
 below the list's scroll area: inside it, WebKit stopped taking taps in the viewer
 later on (`mobile-browser-test.ts`).
 Other loading indicators use `Spinner` with a `label`.
-`animate-dots` and `animate-attention` stop for reduced motion and for
+Spinner's `animate-dots` and the text caret's `animate-caret` stop for reduced motion and for
 `data-no-animations` on the root, set by `OodiTheme` when animations are off.
 Spinner draws one frame per dot around the ring with the meter's paths,
 then steps one grid at a time inside a clipped SVG. An intersection observer
@@ -256,6 +256,11 @@ Notification marks keep their levels.
 
 Keep `taskGroup` for sorting and counting. `taskState` gives an individual
 failure a red cross and its own label while the group stays Needs you.
+Use `taskFailed` for both the mark and the phone problem card. Failures are
+`error`, `agent_error`, `checks_failed`, `conflicts`, `agent_exited`,
+`pane_closed` and `missing`, plus `merge_failed` readiness when there is no
+attention reason. Other Needs you rows show the exclamation mark. Omit
+the stage icon throughout this group, including for draft pull requests.
 A merged task has a ring during cleanup unless it needs attention.
 On phones, `taskRowState` prioritizes a live agent request. The finished
 entry in Overview still shows delivery. Both step lists use `stepShape`

@@ -420,13 +420,13 @@
     }
   }
 }
-@keyframes oodi-attention {
+@keyframes oodi-caret {
   50% {
     opacity: 0.5;
   }
 }
-@utility animate-attention {
-  animation: oodi-attention 2s ease-in-out infinite;
+@utility animate-caret {
+  animation: oodi-caret 2s ease-in-out infinite;
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }

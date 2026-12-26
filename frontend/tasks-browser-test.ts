@@ -1486,12 +1486,6 @@ try {
   assert.equal(await animation(planStatus), 'none');
   assert.equal(await animation(planRing), 'none');
   assert.equal(await animation(page.locator('[data-task-row="3"] svg').first()), 'none');
-  await page.emulateMedia({ forcedColors: 'active' });
-  assert.equal(await animation(planStatus), 'none', 'forced colors keep a solid status label');
-  assert.notEqual(await planStatus.evaluate((el) => getComputedStyle(el).webkitTextFillColor), 'rgba(0, 0, 0, 0)');
-  await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'reduce' });
-  assert.equal(await animation(planStatus), 'none');
-  await page.emulateMedia({ forcedColors: null, reducedMotion: null });
   await setAnimations(false);
   rmSync(holdPlan);
   await waitForAsync(

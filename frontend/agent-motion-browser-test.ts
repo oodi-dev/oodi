@@ -141,7 +141,7 @@ try {
     const blocked = tabDot('Agent blocked');
     await blocked.waitFor();
     assert.equal(await blocked.getAttribute('data-state-shape'), 'attention');
-    assert(!(await moves(blocked)), 'a blocked agent takes precedence over an informational alert');
+    assert(!(await moves(blocked)), 'a blocked mark stays still');
     await request('DELETE', 'agent-status');
   });
 
@@ -154,7 +154,7 @@ try {
     assert(!(await moves(finished)), 'a finished turn is still');
     await setState('blocked');
     await tabDot('Agent blocked').waitFor();
-    assert(!(await moves(tabDot('Agent blocked'))), 'a blocked agent takes precedence over a finished turn');
+    assert(!(await moves(tabDot('Agent blocked'))), 'a blocked mark stays still');
     await request('DELETE', 'agent-status');
   });
 

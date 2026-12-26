@@ -140,7 +140,7 @@ Components read tokens through the utilities of `theme.css`:
 | Elevation | `shadow-sm`, `shadow-md`, `shadow-lg` |
 | Focus | `focus-ring`; `focus-ring-inset` where the container clips it, as in rows; `focus-ring-field` on the box around an input |
 | Touch | `touch-target` on a `relative` control: 44px of height for a finger, without taking the space. `touch-target-wide` adds 44px of width on phones |
-| Motion | `duration-fast`, `duration-medium`, `duration-layout`; `ease-standard`, `ease-exit`; `animate-dots` for Spinner, `animate-attention` for what needs the user now |
+| Motion | `duration-fast`, `duration-medium`, `duration-layout`; `ease-standard`, `ease-exit`; `animate-dots` for Spinner, `animate-caret` for the text caret. State marks stay still |
 
 `text-accent` is a readable text color and `bg-accent-bg` the fill. Don't use
 `bg-accent`: a Tailwind color applies to every property, so it is the text color
@@ -424,9 +424,10 @@ or `open` and `onOpenChange` when the page also controls it. If focus is
 inside a panel when it closes, it returns to the trigger.
 
 `StateDot` keeps six silhouettes at 8px, including on selected rows and in
-forced colors. A dashed ring waits, a filled disc works, a half-filled disc
-is ready and a ring is done or idle. An amber exclamation mark needs the
-user. A red cross means failure. Keep the shape and label still.
+forced colors. Use a dashed ring for waiting, a filled disc for work in
+progress, a half-filled disc for ready and a ring for done or idle.
+An amber exclamation mark signals a request for input. A red cross
+signals a failure. Keep the shape and label still.
 
 `Stepper` is an ordered list with a label. Each `Step` takes a `status`
 (`pending`, `working`, `ready`, `done`, `attention`, or `error`) and shows

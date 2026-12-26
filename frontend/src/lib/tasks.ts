@@ -69,15 +69,25 @@ export const GROUP_SHAPE: Record<TaskGroup, StateShape> = {
   finished: 'done',
 };
 
+const FAILURES = new Set<AttentionReason>([
+  'error',
+  'agent_error',
+  'checks_failed',
+  'conflicts',
+  'agent_exited',
+  'pane_closed',
+  'missing',
+]);
+
+/** Whether a task in Needs you stopped on a failure. */
+export function taskFailed(task: Task): boolean {
+  return task.attention ? FAILURES.has(task.attention.reason) : task.readiness === 'merge_failed';
+}
+
 /** A task's state shape and what it's called, for one task rather than a group. */
 export function taskState(task: Task): { shape: StateShape; label: string } {
   const group = taskGroup(task);
-  if (group === 'attention') {
-    const failed = task.attention
-      ? ['error', 'agent_error', 'checks_failed', 'conflicts'].includes(task.attention.reason)
-      : task.readiness === 'merge_failed';
-    if (failed) return { shape: 'error', label: taskStatus(task) };
-  }
+  if (group === 'attention' && taskFailed(task)) return { shape: 'error', label: taskStatus(task) };
   // Merged is done, though oodi still cleans up after it.
   if (group === 'merging' && (task.phase === 'merged' || task.readiness === 'merged'))
     return { shape: 'done', label: 'Merged' };

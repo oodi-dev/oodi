@@ -1817,7 +1817,7 @@ export function TaskListRow({
             {task.phase === 'draft' && group !== 'draft' && <PendingBadge label="Draft" />}
             {task.phase === 'blocked' && group !== 'blocked' && <PendingBadge label="Blocked" />}
             {group === 'attention' && <StateDot shape={taskState(task).shape} />}
-            {stage && !task.attention && (
+            {stage && group !== 'attention' && (
               <HueIcon hue={STAGE_COLORS[stage]} size="sm" label={STAGE_LABELS[stage]}>
                 <StageIcon />
               </HueIcon>

@@ -2,8 +2,9 @@
 import { expect, test } from 'bun:test';
 import { additionalRequests, attentionDescription, confirmAccept, confirmCleanUp, confirmRestart, showsAttention, taskAbilities } from './src/components/tasks/taskActions';
 import { cliLabel, CHAT_AGENTS, TASK_AGENTS } from './src/lib/agents';
-import { AGENT_CLIS, type Readiness, type SessionSnapshot, type TaskView as Task, type Workspace } from './src/generated/protocol';
+import { AGENT_CLIS, type AttentionReason, type Readiness, type SessionSnapshot, type TaskView as Task, type Workspace } from './src/generated/protocol';
 import {
+  ATTENTION_LABELS,
   agentLabel,
   applyProfile,
   cancelEffects,
@@ -36,6 +37,7 @@ import {
   stepTime,
   stagesStarted,
   taskAgentPane,
+  taskFailed,
   taskGroup,
   taskIsActive,
   taskCounts,
@@ -1008,6 +1010,23 @@ test("a task's state: merged is a ring, merging still works, and needs you comes
   expect(taskState(task(2, { phase: 'ready', readiness: 'merged' }))).toEqual({ shape: 'done', label: 'Merged' });
   expect(taskState(task(3, { phase: 'ready', readiness: 'merging' }))).toEqual({ shape: 'working', label: 'Merging' });
   expect(taskState(task(4, { phase: 'merged', attention }))).toEqual({ shape: 'attention', label: 'Needs you' });
+});
+
+test('every reason in Needs you has the same severity on the task, active step and problem card', () => {
+  const shapes = {
+    question: 'attention', agent_error: 'error', blocked: 'attention', agent_exited: 'error',
+    pane_closed: 'error', error: 'error', checks_blocked: 'attention', checks_failed: 'error',
+    conflicts: 'error', forge_unreachable: 'attention', pr_closed: 'attention', missing: 'error',
+    usage_limit: 'attention',
+  } satisfies Record<AttentionReason, 'attention' | 'error'>;
+  for (const reason of Object.keys(ATTENTION_LABELS) as AttentionReason[]) {
+    const item = task(1, { attention: { ...attention, reason } });
+    const shape = shapes[reason];
+    expect(taskGroup(item)).toBe('attention');
+    expect(taskFailed(item)).toBe(shape === 'error');
+    expect(taskState(item)).toEqual({ shape, label: shape === 'error' ? ATTENTION_LABELS[reason] : 'Needs you' });
+    expect(stepShape(item, { type: 'step', step: step('implement', false) }, 'active')).toBe(shape);
+  }
 });
 
 test('questions and failures share a group but keep their own task and step marks', () => {
