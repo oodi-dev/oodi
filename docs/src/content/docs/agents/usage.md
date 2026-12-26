@@ -66,6 +66,10 @@ The page takes these keys without the prefix, as the footer lists them:
 
 ## Plan limits
 
+The sidebar shows plan limits above the system stats. Hover over an agent
+to see when each limit resets, or select it to open **Usage**. Limits that
+round to 0% appear only in the tooltip and on **Usage**.
+
 OpenCode uses your providers. `opencode stats` reports past usage and
 costs. The CLI has no command to read remaining provider quotas, so
 OpenCode has no plan meter.
@@ -86,9 +90,9 @@ may share a Copilot login even with separate homes.
 
 oodi reads limits through the CLI without sending a prompt or reading
 credentials. For Antigravity it first checks the CLI's version and reads only
-from 1.1.11, the first to answer `/usage` without a model turn. After the first
-read, each agent's limits refresh on their own about once a minute, so a slow
-CLI doesn't hold up the others. Reopening Usage after a while shows the last
+from 1.1.11, the first to answer `/usage` without a model turn. In a visible tab,
+the sidebar refreshes about every five minutes. While **Usage** is open,
+both refresh about once a minute. Reopening Usage after a while shows the last
 limits at once, with when they were read if that was a while ago, and the
 fresh ones a few seconds later. [Check the same readings from a script](orchestrating.md#checking-plan-limits)
 with `oodi agent-limits`, the `agent_limits` MCP tool, or `GET /api/agent-limits`.

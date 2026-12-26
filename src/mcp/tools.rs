@@ -725,7 +725,12 @@ impl OodiMcpServer {
         annotations(read_only_hint = true)
     )]
     async fn agent_limits(&self) -> Result<CallToolResult, ErrorData> {
-        match crate::agent_limits::limits(axum::extract::State(self.state.clone())).await {
+        match crate::agent_limits::limits(
+            axum::extract::State(self.state.clone()),
+            axum::extract::Query(Default::default()),
+        )
+        .await
+        {
             Ok(axum::Json(limits)) => ok_json(limits),
             Err((_, message)) => tool_error(message),
         }

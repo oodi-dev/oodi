@@ -67,20 +67,24 @@ let limitsReply: LimitsFixture[] = [
     plan: 'max',
     age: 0,
     limits: [
-      { label: 'Current session', percent: 20, resets_at: limitsNow + 3600, severity: 'normal' },
-      { label: 'Current week', percent: 85, resets_at: limitsNow + 5 * 86400, severity: 'warning' },
-      { label: 'Current week (Fable)', percent: 100, resets_at: null, severity: 'critical' },
+      { type: 'session', label: 'Current session', percent: 20, resets_at: limitsNow + 3600, severity: 'normal' },
+      { type: 'weekly', label: 'Current week', percent: 85, resets_at: limitsNow + 5 * 86400, severity: 'warning' },
+      { type: 'model', label: 'Current week (Fable)', percent: 100, resets_at: null, severity: 'critical' },
     ],
   },
   {
     agent: 'Codex',
     plan: 'prolite',
     age: 0,
-    limits: [{ label: 'Weekly', percent: 8, resets_at: limitsNow + 1800, severity: 'normal' }],
+    limits: [{ type: 'weekly', label: 'Weekly', percent: 8, resets_at: limitsNow + 1800, severity: 'normal' }],
   },
 ];
 const browser = await launchBrowser();
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+await context.route('**/api/agent-limits?sidebar=true', async (route) => {
+  await limitsHeld;
+  return route.fulfill({ json: [] });
+});
 await context.route('**/api/agent-limits', async (route) => {
   limitReads += 1;
   // Replies hold the limits of when they were asked for, as the server's do.
@@ -209,7 +213,7 @@ try {
     assert(box && box.y + box.height <= viewport.height, `empty state clipped at ${viewport.width}x${viewport.height}`);
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
-  // Without a subscription there is nothing to show, and only an open Usage page polls.
+  // Without a subscription there is nothing to show.
   const saved = limitsReply;
   limitsReply = [];
   await page.locator('a[data-nav-page="live"]').click();
@@ -217,6 +221,7 @@ try {
   await page.getByRole('heading', { name: 'No usage received yet' }).waitFor();
   await waitForAsync(page, () => document.querySelector('[data-agent-limits]') === null);
   assert.equal(limitReads, 2);
+  assert.equal(await page.getByRole('group', { name: 'Plan limits', exact: true }).count(), 0);
   limitsReply = saved;
   await page.locator('a[data-nav-page="live"]').click();
   await page.locator('a[data-nav-page="usage"]').click();
@@ -237,7 +242,10 @@ try {
   const staleReads = limitReads;
   limitsReply = [
     limitsReply[0],
-    { ...codexLimits, limits: [{ label: 'Weekly', percent: 9, resets_at: limitsNow + 1800, severity: 'normal' }] },
+    {
+      ...codexLimits,
+      limits: [{ type: 'weekly', label: 'Weekly', percent: 9, resets_at: limitsNow + 1800, severity: 'normal' }],
+    },
   ];
   await page.locator('[data-agent-limit="Weekly"]', { hasText: '9% used' }).waitFor({ timeout: 30_000 });
   assert.equal(await page.locator('[data-agent-limit-stale]').count(), 0);
@@ -245,7 +253,10 @@ try {
   // A reply from before the tab was hidden doesn't replace a newer one that came first.
   const weekly = (percent: number) => [
     limitsReply[0],
-    { ...codexLimits, limits: [{ label: 'Weekly', percent, resets_at: limitsNow + 1800, severity: 'normal' }] },
+    {
+      ...codexLimits,
+      limits: [{ type: 'weekly', label: 'Weekly', percent, resets_at: limitsNow + 1800, severity: 'normal' }],
+    },
   ];
   const setHidden = (hidden: boolean) =>
     page.evaluate((hidden) => {
@@ -267,6 +278,7 @@ try {
   await earlier;
   await settled(page);
   assert.match(await page.locator('[data-agent-limit="Weekly"]').innerText(), /10% used/);
+  await page.getByRole('link', { name: /Codex, Weekly 10% used/ }).waitFor();
   await page.evaluate(() => delete (document as { hidden?: boolean }).hidden);
   // A failed first read stops showing it is pending.
   const failing = await context.newPage();

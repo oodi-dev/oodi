@@ -5167,6 +5167,7 @@ mod tests {
                 plan: None,
                 updated_at: 0.0,
                 limits: vec![crate::agent_limits::AgentLimit {
+                    r#type: crate::agent_limits::LimitType::Other,
                     label: "Session".into(),
                     percent: 100.0,
                     allows_overage: false,

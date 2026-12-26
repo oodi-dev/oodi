@@ -23,6 +23,7 @@ fn generated_protocol_is_current() {
         crate::telemetry::ModelTelemetry::decl(&config),
         crate::telemetry::AgentTelemetry::decl(&config),
         crate::agent_limits::LimitSeverity::decl(&config),
+        crate::agent_limits::LimitType::decl(&config),
         crate::agent_limits::AgentLimit::decl(&config),
         crate::agent_limits::AgentLimits::decl(&config),
         crate::agent_models::AgentModel::decl(&config),

@@ -8,6 +8,7 @@ import { useSyncTeamMe, useTeamMe } from '../hooks/useTeamMe';
 import { isPagePath, parsePagePath } from '../lib/views';
 import { AccountMenu } from './AccountMenu';
 import { AppNav } from './AppNav';
+import { SidebarLimits } from './SidebarLimits';
 import { SysStatBar } from './SysStatBar';
 import { TailscaleButton } from './TailscaleButton';
 import { ReconnectingIndicator } from './ConnectionBanner';
@@ -186,7 +187,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
             onKeyDownCapture={enableTooltips}
             data-compact-account={compact && account && !drawer ? 'true' : undefined}
             header={accountPinned ? account : undefined}
-            footer={statusScrolls ? undefined : <FrameStatus tooltips={tooltips} compact={compact} />}
+            footer={statusScrolls ? undefined : <FrameStatus tooltips={tooltips} drawer={drawer} compact={compact} />}
             actions={
               <>
                 <IconButton
@@ -267,7 +268,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
                 }}
               />
             </div>
-            {statusScrolls && <FrameStatus tooltips={tooltips} className="mt-auto" />}
+            {statusScrolls && <FrameStatus tooltips={tooltips} scrolls />}
           </SideNav>
         )
       }
@@ -278,11 +279,31 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
 }
 
 /** Global status above the footer icons: a reconnect in progress and the server's stats. */
-function FrameStatus({ className, compact, tooltips }: { className?: string; compact?: boolean; tooltips: boolean }) {
+function FrameStatus({
+  scrolls,
+  compact,
+  tooltips,
+  drawer,
+}: {
+  drawer?: boolean;
+  scrolls?: boolean;
+  compact?: boolean;
+  tooltips: boolean;
+}) {
   const rail = useRail();
   return (
-    <div className={cn('flex flex-col gap-2 py-1', rail && 'items-center', className)} data-frame-status>
+    <div
+      className={cn('flex shrink-0 flex-col gap-2 py-1', rail && 'items-center', scrolls && 'mt-auto')}
+      data-frame-status
+    >
       <ReconnectingIndicator compact={rail} />
+      <SidebarLimits
+        rail={rail}
+        compact={!!compact && !drawer}
+        pinned={!drawer && !scrolls}
+        tooltips={tooltips}
+        onOpen={closeSurfaces}
+      />
       <SysStatBar tooltips={tooltips} collapsed={rail} compact={compact} />
     </div>
   );

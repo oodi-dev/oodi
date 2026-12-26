@@ -56,7 +56,7 @@ const STALE = CONNECTION_STATE_LABEL.reconnecting;
 const NO_VALUE = '–';
 
 /** A plot on the dot grid, a level dimmer once its values are stale. */
-function DotPlot({
+export function DotPlot({
   dots,
   cols,
   rows,
@@ -95,7 +95,7 @@ function DotPlot({
 
 type Alert = 'warning' | 'error';
 
-function Sign({ alert, corner }: { alert: Alert; corner?: boolean }) {
+export function Sign({ alert, corner }: { alert: Alert; corner?: boolean }) {
   const Icon = alert === 'warning' ? TriangleAlert : OctagonAlert;
   return corner ? (
     <CornerSign>
