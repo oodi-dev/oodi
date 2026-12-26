@@ -261,6 +261,13 @@ try {
           await page.mouse.move(0, 0);
           await main.getByText('body, hovered', { exact: false }).first().waitFor();
         }
+        if (name === 'MeterRow') {
+          assert.equal(await main.getByRole('meter').count(), 15);
+          assert.equal(await main.getByRole('meter', { name: 'Expanded · Error' }).getAttribute('aria-valuenow'), '100');
+          assert.equal(await main.getByRole('meter', { name: 'Compact · Stale' }).getAttribute('aria-valuetext'), 'Stale');
+          await main.getByRole('img', { name: /^CPU load/ }).waitFor();
+          await main.getByRole('img', { name: /^Network upload/ }).waitFor();
+        }
         if (name === 'QrCode') {
           const code = main.getByRole('img', { name: 'QR code' });
           assert.equal(await code.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)');

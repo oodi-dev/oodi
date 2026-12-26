@@ -1,19 +1,14 @@
+import { COLS, dotPath, meterDots, railDots, ROWS, type Dot } from './src/ui/dots';
 import { describe, expect, test } from 'bun:test';
 import { formatBytes } from './src/lib/processFormat';
 import {
   addSample,
-  COLS,
   cpuBars,
   cpuDots,
   cpuLayout,
-  dotPath,
   fmtRate,
-  meterDots,
   networkDots,
   networkLevel,
-  railDots,
-  ROWS,
-  type Dot,
   type NetworkSample,
 } from './src/lib/sysStats';
 

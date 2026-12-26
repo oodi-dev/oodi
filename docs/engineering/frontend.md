@@ -177,7 +177,7 @@ stay pinned, stacked limits use the available height, reserving at least
 120px for navigation. Overflow fades at the edges like the navigation list.
 The rail hides the scrollbar.
 
-`SysStatBar` draws the server's stats as dots on a 3px grid (`lib/sysStats.ts`)
+`SysStatBar` draws the server's stats as dots on a 3px grid (`ui/MeterRow.tsx` and `ui/dots.ts`, with CPU and network layouts in `lib/sysStats.ts`)
 in the text color alone, at three levels: lit, half lit, and unlit. Load never
 changes the color. Only memory pressure colors the memory icon and percentage.
 Warning adds a triangle and critical an octagon, before the percentage or on

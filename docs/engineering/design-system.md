@@ -206,6 +206,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `NumberInput` | A number you can type or step through |
 | `Collapsible` | A button that shows or hides a section |
 | `Stepper`, `Step` | The steps in a process, with details, times, and actions |
+| `MeterRow`, `MeterPlot`, `DotPlot` | An icon and reading with a dot-matrix level or custom plot. Put the accessible name and value on the enclosing meter, image or link |
 | `ProgressBar` | A percentage of work completed or capacity used |
 | `EpicProgress` | An epic's finished, running and waiting-for-you tasks as shares of its total |
 | `SegmentedControl` | One of two to four options with short labels, all in view |
