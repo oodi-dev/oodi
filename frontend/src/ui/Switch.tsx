@@ -62,8 +62,14 @@ export function Switch({
           !inactive && 'cursor-pointer hover:veil-hover active:veil-pressed',
         )}
       >
-        <Base.Thumb className="pointer-events-none flex size-3.5 rounded-full bg-current forced-colors:forced-color-adjust-none">
-          {loading && <Spinner size="sm" color="inherit" className="bg-surface rounded-full text-secondary" />}
+        <Base.Thumb className="pointer-events-none flex size-3.5 rounded-full bg-current forced-colors:bg-[ButtonText]">
+          {loading && (
+            <Spinner
+              size="sm"
+              color="inherit"
+              className="rounded-full bg-surface text-secondary forced-colors:bg-[ButtonFace] forced-colors:text-[ButtonText]"
+            />
+          )}
         </Base.Thumb>
       </Base.Root>
     </div>

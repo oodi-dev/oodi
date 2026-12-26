@@ -394,6 +394,8 @@ A `Switch` takes `checked`, `onChange`, and `tip` like a `Checkbox`. Use it for 
 immediate change such as including a document. While `loading` or `disabled` it
 keeps focus and ignores presses. Use a checkbox when a button applies the
 change, including **Planner may start tasks** in both forms.
+Keep the recess solid. In forced colors, both thumb positions use
+`ButtonText`. While loading, Orbit uses `ButtonText` on `ButtonFace`.
 
 For search, give `TextInput` a `type="search"`, an `icon`, and `clearable`.
 For typeahead on a list of choices use `Selector` with `search`, and to search
@@ -405,7 +407,10 @@ and label with the text. The **TextInput** gallery entry shows both uses.
 Page Down by ten, and Home and End go to the bounds. `formatValue` supplies
 the visible and spoken value. Keep `bg-thumb` against `bg-track` on both sides.
 The tokens check 3:1 contrast on every bundled scheme and the gallery test
-checks the rendered colors. With touch and pen, a tap on the track applies
+checks the rendered colors. Keep the track continuous. In forced colors,
+fill only the enabled thumb's interior with `CanvasText`. The disabled thumb
+stays hollow and the browser controls the focus outline on both components.
+With touch and pen, a tap on the track applies
 on release and a horizontal drag updates live. Leave vertical swipes and
 pinch zoom to the browser. Keep Base UI on pointer events here, as its native touch listener
 keeps changing the value after the browser cancels a pointer to scroll.
