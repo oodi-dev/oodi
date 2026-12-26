@@ -369,7 +369,10 @@ on the PR head. For unmerged and canceled tasks, `keep_branch` still applies.
 If Git reports a nonempty directory, removal retries three times at 100 ms
 intervals. Each retry checks Git’s registration. Once Git drops it, only the
 original directory can be removed, identified by an open handle retained in
-`Workspaces::removals` for later attempts in this server. After a restart,
+`Workspaces::removals` for later attempts in this server. A remaining
+`.git` must be the original regular file pointing to a missing admin directory.
+Report acceptance still checks programs and commits on the recorded branch
+when the original checkout is unregistered. After a restart,
 an unregistered directory is left alone.
 
 Only a confirmed `CleanUp` forces, which closes those panes in

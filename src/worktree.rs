@@ -595,6 +595,36 @@ pub async fn remove_at(
     remove_target(state, Arc::new(target), force, running, None, false).await
 }
 
+/// A checkout Git already unregistered during an earlier removal.
+pub(crate) async fn pending_removal(
+    workspaces: &Workspaces,
+    id: WorkspaceId,
+    dir: &Path,
+) -> Result<Option<Arc<Target>>, Error> {
+    let pending = workspaces.removals.lock().unwrap().get(&id).cloned();
+    let Some(target) = pending else {
+        return Ok(None);
+    };
+    let path = dir.to_path_buf();
+    let (registered, original) = as_actor(move || {
+        let path = crate::pane_git::real_path(&path);
+        let registered = target.registered(&path)?;
+        let original = target.root == path && target.check_directory().is_ok();
+        if original && !registered {
+            target.check_leftover()?;
+        }
+        Ok::<_, String>((registered, original.then_some(target)))
+    })
+    .await??;
+    if original.is_none() {
+        if registered {
+            return Err(Error::Conflict("The registered worktree changed".into()));
+        }
+        workspaces.removals.lock().unwrap().remove(&id);
+    }
+    Ok(original.filter(|_| !registered))
+}
+
 /// Resume only a removal we started for this workspace.
 pub(crate) async fn remove_workspace(
     state: &AppState,
@@ -605,12 +635,11 @@ pub(crate) async fn remove_workspace(
     running: Running<'_>,
 ) -> Result<Option<String>, Error> {
     let workspaces = state.read().await.workspaces.clone();
-    let pending = workspaces.removals.lock().unwrap().get(&id).cloned();
-    if let Some(target) = &pending {
-        target.check_directory()?;
-    }
-    let registered = crate::workspaces::git::is_worktree(repo, dir).await;
-    let target = if registered {
+    let pending = pending_removal(&workspaces, id, dir).await?;
+    let resuming = pending.is_some();
+    let target = if let Some(target) = pending {
+        target
+    } else if crate::workspaces::git::is_worktree(repo, dir).await {
         let path = dir.to_path_buf();
         let target = as_actor(move || removable(&path, force)).await??;
         if target.root != crate::pane_git::real_path(dir)
@@ -620,11 +649,6 @@ pub(crate) async fn remove_workspace(
             return Err(Error::Conflict("The worktree changed".into()));
         }
         Arc::new(target)
-    } else if let Some(target) = pending {
-        if target.root != crate::pane_git::real_path(dir) {
-            return Err(Error::Conflict("The worktree moved".into()));
-        }
-        target
     } else {
         return Ok(None);
     };
@@ -634,7 +658,7 @@ pub(crate) async fn remove_workspace(
         force,
         running,
         Some((workspaces, id)),
-        !registered,
+        resuming,
     )
     .await?;
     Ok(removed.branch)
@@ -808,13 +832,38 @@ fn worktree_path(template: &str, main: &Path, repo: &str, branch: &str) -> PathB
 
 pub(crate) struct Target {
     directory: same_file::Handle,
+    git_dir: PathBuf,
+    git_file: Vec<u8>,
     root: PathBuf,
     /// Where git runs: a process in `root` blocks its removal on Windows.
     common_dir: PathBuf,
-    branch: Option<String>,
+    pub(crate) branch: Option<String>,
 }
 
 impl Target {
+    fn registered(&self, path: &Path) -> Result<bool, String> {
+        Ok(records(&self.common_dir)?
+            .iter()
+            .any(|r| Path::new(&listed_path(&r.path)) == path))
+    }
+
+    fn check_leftover(&self) -> Result<(), String> {
+        // Git may stop before unlinking the original .git file.
+        let file = self.root.join(".git");
+        match file.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Ok(meta)
+                if meta.is_file()
+                    && meta.len() == self.git_file.len() as u64
+                    && std::fs::read(file).is_ok_and(|bytes| bytes == self.git_file)
+                    && matches!(self.git_dir.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                Ok(())
+            }
+            _ => Err("Cannot verify that the checkout is gone".into()),
+        }
+    }
+
     fn check_directory(&self) -> Result<(), String> {
         let path = &self.root;
         if path.is_symlink()
@@ -836,10 +885,7 @@ impl Target {
     ) -> Result<(), String> {
         let mut retries = 3;
         loop {
-            let registered = !retry
-                || records(&self.common_dir)?
-                    .iter()
-                    .any(|r| Path::new(&listed_path(&r.path)) == self.root);
+            let registered = !retry || self.registered(&self.root)?;
             if !registered && !self.root.try_exists().map_err(|e| e.to_string())? {
                 return Ok(());
             }
@@ -856,11 +902,7 @@ impl Target {
                 remember();
                 error
             } else {
-                // Git can drop the registration even though rmdir failed.
-                if !matches!(self.root.join(".git").symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
-                {
-                    return Err("Cannot verify that the checkout is gone".into());
-                }
+                self.check_leftover()?;
                 let Err(error) = std::fs::remove_dir_all(&self.root) else {
                     return Ok(());
                 };
@@ -900,33 +942,30 @@ fn removable(dir: &Path, force: bool) -> Result<Target, Error> {
         &root,
         &[&"rev-parse", &"--path-format=absolute", &"--git-common-dir"],
     )?);
-    if force {
-        return Ok(Target {
-            directory,
-            root,
-            common_dir,
-            branch: git_info.branch,
-        });
-    }
-    // Explicit, as `status.showUntrackedFiles=no` would hide untracked files
-    // that removal deletes.
-    let status = git(
-        &root,
-        &[&"status", &"--porcelain", &"--untracked-files=normal"],
-    )?;
-    if !status.is_empty() {
-        return Err(Error::Conflict(format!(
-            "{} has uncommitted changes",
-            root.display()
-        )));
-    }
-    if has_submodules(&root, &git_dir)? {
-        return Err(Error::Conflict(format!(
-            "{} contains submodules",
-            root.display()
-        )));
+    let git_file = std::fs::read(root.join(".git")).map_err(|e| Error::Failed(e.to_string()))?;
+    if !force {
+        // Explicit, as `status.showUntrackedFiles=no` would hide untracked files
+        // that removal deletes.
+        let status = git(
+            &root,
+            &[&"status", &"--porcelain", &"--untracked-files=normal"],
+        )?;
+        if !status.is_empty() {
+            return Err(Error::Conflict(format!(
+                "{} has uncommitted changes",
+                root.display()
+            )));
+        }
+        if has_submodules(&root, &git_dir)? {
+            return Err(Error::Conflict(format!(
+                "{} contains submodules",
+                root.display()
+            )));
+        }
     }
     Ok(Target {
+        git_file,
+        git_dir,
         directory,
         root,
         common_dir,
@@ -971,6 +1010,14 @@ fn git(dir: &Path, args: &[&dyn AsRef<OsStr>]) -> Result<String, String> {
     } else {
         message
     })
+}
+
+/// Simulate Git losing its registration before deleting the worktree files.
+#[cfg(test)]
+pub(crate) fn interrupt_removal(workspaces: &Workspaces, id: WorkspaceId, dir: &Path) {
+    let target = Arc::new(removable(dir, false).unwrap());
+    std::fs::remove_dir_all(&target.git_dir).unwrap();
+    workspaces.removals.lock().unwrap().insert(id, target);
 }
 
 #[cfg(test)]
@@ -1186,10 +1233,8 @@ mod tests {
             let result = target.remove(
                 false,
                 || {
-                    // Git dropped both links but left the directory behind.
-                    let (_, admin) = crate::pane_git::worktree_of(&path).unwrap();
-                    std::fs::remove_dir_all(admin).unwrap();
-                    std::fs::remove_file(path.join(".git")).unwrap();
+                    // Git stopped before reaching .git.
+                    std::fs::remove_dir_all(&target.git_dir).unwrap();
                     if replace {
                         std::fs::rename(&path, repo.dir.join("old")).unwrap();
                     }
@@ -1200,6 +1245,44 @@ mod tests {
             );
             assert_eq!(result.is_err(), replace);
             assert_eq!(path.exists(), replace);
+        }
+    }
+
+    #[test]
+    fn only_the_original_git_file_can_remain() {
+        let repo = Repo::new();
+        let (path, _) = add(&repo.main, "feat", None, DEFAULT_PATH).unwrap();
+        let target = removable(&path, false).unwrap();
+        let file = path.join(".git");
+        assert!(target.check_leftover().is_err()); // Still registered.
+        std::fs::remove_dir_all(&target.git_dir).unwrap();
+        target.check_leftover().unwrap();
+        std::fs::write(&file, "gitdir: ../foreign").unwrap();
+        assert!(target.remove(true, || panic!(), || panic!()).is_err());
+        assert!(file.is_file());
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(target.check_leftover().is_err());
+    }
+
+    #[tokio::test]
+    async fn refuses_a_registered_replacement_on_every_attempt() {
+        let repo = Repo::new();
+        let (path, _) = add(&repo.main, "feat", None, DEFAULT_PATH).unwrap();
+        let (state, _) = panes(&[]).await;
+        interrupt_removal(&state.read().await.workspaces, 1, &path);
+        std::fs::rename(&path, repo.dir.join("old")).unwrap();
+        run(
+            &repo.main,
+            &["worktree", "add", "-b", "other", path.to_str().unwrap()],
+        );
+        for _ in 0..2 {
+            assert!(
+                remove_workspace(&state, 1, &repo.main, &path, true, Running::Stop)
+                    .await
+                    .is_err()
+            );
+            assert!(path.join(".git").is_file());
         }
     }
 

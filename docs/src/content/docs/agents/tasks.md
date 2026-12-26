@@ -826,7 +826,7 @@ Other actions:
 | Resolve conflicts  | Has the implementer merge the base and resolve conflicts once more        |
 | Cancel task        | Stops its agents and any auto-merge oodi turned on, keeping the rest; **Keep the workspace** hands its worktree, window, and branch back as a standalone [workspace](workspaces.md) |
 | Back to draft      | Makes a blocked task a draft again                                        |
-| Clean up           | Removes the worktree, discarding changes in it and stopping programs that run there, and its window. Asks first, listing the programs |
+| Clean up           | Removes the worktree, discarding changes in it and stopping programs that run there, and its window. Asks first, listing the programs. After a merge, it also deletes the local and remote branch if the merged pull request includes all its commits. Otherwise it keeps the branch |
 | Duplicate          | Saves a new draft like a finished task; see [Dependencies](#dependencies) |
 | Delete             | Deletes a finished task and its report, including earlier versions         |
 

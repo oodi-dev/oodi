@@ -2873,16 +2873,26 @@ async fn cleanup(
             return Err(NotCleaned::Later("The report task moved on".into()));
         }
     }
+    let mut pending = None;
     if accept_report {
+        if let (Some(ws), Some(dir)) = (&task.workspace, task.worktree().map(Path::new)) {
+            pending = crate::worktree::pending_removal(&workspaces, ws.id, dir)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
         // A lock blocks even forced removal. Check before closing agents.
-        if let Some(dir) = task.worktree().map(Path::new).filter(|dir| dir.exists()) {
+        if let Some(dir) = task
+            .worktree()
+            .map(Path::new)
+            .filter(|dir| pending.is_none() && dir.exists())
+        {
             if let Err(error) = crate::worktree::check_removable(dir, force).await {
                 let forceable = !force && crate::worktree::check_removable(dir, true).await.is_ok();
                 let mut refusal =
                     WorkspaceError::from(format!("Cannot accept the report because {error}"));
                 if forceable {
                     // Prefer the specific losses to Git's general refusal.
-                    check_report_cleanup(state, task, caller).await?;
+                    check_report_cleanup(state, task, caller, pending.as_deref()).await?;
                     refusal.error.push_str(&format!(". To discard the worktree and its contents, run `oodi task accept {} --force`", task_ref(task.id)));
                     refusal.reasons.push(CleanupReason::Removal {
                         error: error.to_string(),
@@ -2892,7 +2902,7 @@ async fn cleanup(
             }
         }
         if !force {
-            check_report_cleanup(state, task, caller).await?;
+            check_report_cleanup(state, task, caller, pending.as_deref()).await?;
         }
     }
     check_confirmed(&*state.read().await, task, running)?;
@@ -2926,18 +2936,19 @@ async fn cleanup(
             .cleaned_up_unplaced(task.id)
             .map_err(Into::into);
     };
-    let merged = task
-        .pr
-        .as_ref()
-        .is_some_and(|pr| pr.status == PrStatus::Merged)
-        || task.phase == Phase::Merged;
+    let merged = task.phase != Phase::Canceled
+        && (task.phase == Phase::Merged
+            || task
+                .pr
+                .as_ref()
+                .is_some_and(|pr| pr.status == PrStatus::Merged));
     let merged_head = task
         .pr
         .as_ref()
-        .and_then(|pr| pr.head.as_deref())
-        .filter(|_| merged && task.phase != Phase::Canceled);
+        .filter(|_| merged)
+        .and_then(|pr| pr.head.as_deref());
     if accept_report && !force {
-        check_report_cleanup(state, task, caller).await?;
+        check_report_cleanup(state, task, caller, pending.as_deref()).await?;
     }
     let how = Cleanup {
         accept_report,
@@ -3011,11 +3022,12 @@ async fn check_report_cleanup(
     state: &AppState,
     task: &Placed,
     caller: TaskCaller,
+    pending: Option<&crate::worktree::Target>,
 ) -> Result<(), WorkspaceError> {
     use workspaces::control::{describe_reasons, git_holds_with_examples};
 
     let ws = task.workspace.as_ref().ok_or("Missing report workspace")?;
-    let mut reasons = git_holds_with_examples(ws, false, true).await;
+    let mut reasons = git_holds_with_examples(ws, false, true, pending).await;
     let programs = programs(&*state.read().await, task, caller);
     if !programs.is_empty() {
         reasons.push(CleanupReason::Programs { programs });
@@ -6753,6 +6765,55 @@ mod tests {
         assert!(!task.accepted && !task.cleaned_up());
     }
 
+    async fn interrupt_removal(state: &AppState, id: TaskId) {
+        let task = get(state, id).await;
+        let ws = task.workspace.as_ref().unwrap();
+        crate::worktree::interrupt_removal(
+            &state.read().await.workspaces,
+            ws.id,
+            Path::new(task.worktree().unwrap()),
+        );
+    }
+
+    #[tokio::test]
+    async fn accepts_a_report_after_partial_removal_without_losing_commits() {
+        for unique in [false, true] {
+            let (parent, state, id) = repository().await;
+            let dir = parent.join("worktree");
+            state.read().await.tasks.update(id, |task| {
+                task.outcome = Outcome::REPORT;
+                task.phase = Phase::Ready;
+            });
+            if unique {
+                git::git(&dir, &["commit", "-q", "--allow-empty", "-m", "unique"])
+                    .await
+                    .unwrap();
+            }
+            interrupt_removal(&state, id).await;
+            if unique {
+                let refusal = crate::tasks::act_detailed(
+                    &state,
+                    id,
+                    TaskAction::Accept { force: false },
+                    None,
+                    TaskCaller::default(),
+                )
+                .await
+                .unwrap_err();
+                assert!(
+                    matches!(refusal.reasons.as_slice(), [CleanupReason::Commits { .. }]),
+                    "{refusal:?}"
+                );
+                assert!(dir.exists());
+            }
+            act(&state, id, TaskAction::Accept { force: unique })
+                .await
+                .unwrap();
+            assert!(get(&state, id).await.accepted);
+            assert!(!dir.exists());
+        }
+    }
+
     #[tokio::test]
     async fn report_acceptance_leaves_agents_in_a_locked_worktree() {
         let (parent, state, id) = repository().await;
@@ -7481,6 +7542,87 @@ mod tests {
         let branches = git::git(&repo, &["branch"]).await.unwrap();
         assert!(branches.contains("other"), "{branches}");
         assert!(!branches.contains("task-1"), "{branches}");
+    }
+
+    #[tokio::test]
+    async fn merged_cleanup_resumes_only_in_the_original_directory() {
+        for replaced in [false, true] {
+            let (parent, state, id) = repository().await;
+            let dir = parent.join("worktree");
+            std::fs::write(dir.join("tracked"), "content").unwrap();
+            git::git(&dir, &["add", "tracked"]).await.unwrap();
+            git::git(&dir, &["commit", "-qm", "change"]).await.unwrap();
+            let head = git::head(&dir).await.unwrap();
+            state.read().await.tasks.update(id, |task| {
+                task.phase = Phase::Merged;
+                let mut pull = pr(&head, None);
+                pull.status = PrStatus::Merged;
+                task.pr = Some(pull);
+            });
+            interrupt_removal(&state, id).await;
+            if replaced {
+                std::fs::rename(&dir, parent.join("old")).unwrap();
+                std::fs::create_dir(&dir).unwrap();
+                std::fs::write(dir.join("new"), "keep").unwrap();
+            }
+            act(
+                &state,
+                id,
+                TaskAction::CleanUp {
+                    keep_branch: true,
+                    programs: None,
+                },
+            )
+            .await
+            .unwrap();
+            assert!(get(&state, id).await.workspace.unwrap().cleaned_up());
+            assert!(state
+                .read()
+                .await
+                .workspaces
+                .removals
+                .lock()
+                .unwrap()
+                .is_empty());
+            assert_eq!(dir.exists(), replaced);
+            if replaced {
+                assert_eq!(std::fs::read_to_string(dir.join("new")).unwrap(), "keep");
+            }
+            assert!(
+                git::git(&parent.join("repo"), &["branch", "--list", "task-1"])
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn canceled_cleanup_respects_branch_choice_even_after_merge() {
+        for keep_branch in [false, true] {
+            let (parent, state, id) = repository().await;
+            let head = git::head(&parent.join("worktree")).await.unwrap();
+            state.read().await.tasks.update(id, |task| {
+                task.phase = Phase::Canceled;
+                let mut pull = pr(&head, None);
+                pull.status = PrStatus::Merged;
+                task.pr = Some(pull);
+            });
+            act(
+                &state,
+                id,
+                TaskAction::CleanUp {
+                    keep_branch,
+                    programs: None,
+                },
+            )
+            .await
+            .unwrap();
+            let branch = git::git(&parent.join("repo"), &["branch", "--list", "task-1"])
+                .await
+                .unwrap();
+            assert_eq!(!branch.is_empty(), keep_branch);
+        }
     }
 
     #[tokio::test]
