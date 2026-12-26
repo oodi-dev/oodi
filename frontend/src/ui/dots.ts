@@ -1,0 +1,48 @@
+/** Columns of the expanded plots. */
+export const COLS = 53;
+/** Rows of the CPU, memory, and disk plots. */
+export const ROWS = 7;
+/** Columns of the rail's meters. */
+export const RAIL_COLS = 8;
+/** Distance between dots, in px. */
+export const PITCH = 3;
+
+/** A dot's column and row. */
+export type Dot = readonly [x: number, y: number];
+
+/** A plot's dots by level. Dots in none of them aren't drawn. */
+export interface Dots {
+  lit: Dot[];
+  half: Dot[];
+  unlit: Dot[];
+}
+
+const clamp = (value: number) => Math.min(1, Math.max(0, value));
+
+/**
+ * An SVG path of tiny lines, which round caps draw as dots. WebKit draws the
+ * caps of zero-length ones twice, which darkens translucent dots.
+ */
+export function dotPath(dots: Dot[]): string {
+  return dots.map(([x, y]) => `M${(x + 0.5) * PITCH} ${(y + 0.5) * PITCH}h.001`).join('');
+}
+
+/** A bar two dots thick, ending near the reading's baseline, lit up to `fraction`. */
+export function meterDots(fraction: number): Dots {
+  const dots: Dots = { lit: [], half: [], unlit: [] };
+  const filled = Math.round(clamp(fraction) * COLS);
+  for (const row of [3, 4])
+    for (let col = 0; col < COLS; col++) (col < filled ? dots.lit : dots.unlit).push([col, row]);
+  return dots;
+}
+
+/** The rail's meters, a dot high with an empty row between them, in half-dot steps of at least `least`. */
+export function railDots(fractions: number[], least = 0): Dots {
+  const dots: Dots = { lit: [], half: [], unlit: [] };
+  fractions.forEach((fraction, i) => {
+    const filled = Math.max(least, Math.round(clamp(fraction) * RAIL_COLS * 2) / 2);
+    for (let col = 0; col < RAIL_COLS; col++)
+      (col + 1 <= filled ? dots.lit : col < filled ? dots.half : dots.unlit).push([col, i * 2]);
+  });
+  return dots;
+}

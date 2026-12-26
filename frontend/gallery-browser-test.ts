@@ -232,6 +232,7 @@ try {
   const entries = await entry.getByRole('option').allTextContents();
   assert.deepEqual(entries.slice(0, 4), ['Colors', 'Type', 'Spacing', 'Radius']);
   assert(entries.includes('States'));
+  assert(entries.includes('MeterRow'));
   assert.equal(new Set(entries).size, entries.length, 'each entry needs a distinct preview');
   const show = async (name: string) => {
     await entry.selectOption(name);
@@ -260,6 +261,21 @@ try {
           await primary.click();
           await page.mouse.move(0, 0);
           await main.getByText('body, hovered', { exact: false }).first().waitFor();
+        }
+        if (name === 'MeterRow') {
+          const meter = (name: string) => main.getByRole('meter', { name, exact: true });
+          const lit = (name: string) => meter(name).locator('[data-level="lit"]');
+          assert.equal(await lit('Expanded · Empty').getAttribute('d'), '');
+          assert.equal(await meter('Expanded · Error').getAttribute('aria-valuenow'), '100');
+          assert.equal(await meter('Expanded · Error').locator('[data-level="unlit"]').getAttribute('d'), '');
+          assert.equal(await lit('Expanded · Normal').getAttribute('stroke-opacity'), '1');
+          assert.equal(await lit('Expanded · Stale').getAttribute('stroke-opacity'), '0.35');
+          const compact = meter('Compact · Stale');
+          assert.equal(await compact.getAttribute('aria-valuetext'), 'Stale');
+          assert.equal(await compact.locator('[data-dot-plot]').count(), 0);
+          await meter('Collapsed (rail) · Warning').locator('[data-dot-plot][width="24"]').waitFor();
+          await main.getByRole('img', { name: /^CPU load/ }).locator('[data-dot-plot="cpu"]').waitFor();
+          await main.getByRole('img', { name: /^Network upload/ }).locator('[data-dot-plot="network"]').waitFor();
         }
         if (name === 'QrCode') {
           const code = main.getByRole('img', { name: 'QR code' });

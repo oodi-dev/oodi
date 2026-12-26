@@ -1,26 +1,12 @@
 import type { LucideIcon } from 'lucide-react';
-import { Cpu, HardDrive, MemoryStick, Network, OctagonAlert, TriangleAlert } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Cpu, HardDrive, MemoryStick, Network } from 'lucide-react';
 import { formatBytes } from '../lib/processFormat';
-import { CornerSign } from '../ui/Badge';
+import { MeterRow, MeterPlot, MeterValue, DotPlot } from '../ui/MeterRow';
 import { useSysStats, type SysStats } from '../hooks/useSysStats';
 import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
 import { useControlReconnect } from '../hooks/useControlReconnect';
-import {
-  COLS,
-  cpuDots,
-  dotPath,
-  fmtRate,
-  meterDots,
-  NETWORK_ROWS,
-  networkDots,
-  networkScale,
-  PITCH,
-  RAIL_COLS,
-  railDots,
-  ROWS,
-  type Dots,
-} from '../lib/sysStats';
+import { COLS, RAIL_COLS, railDots, ROWS } from '../ui/dots';
+import { cpuDots, fmtRate, NETWORK_ROWS, networkDots, networkScale } from '../lib/sysStats';
 import { cn } from '../ui/cn';
 import { LoadingText } from '../ui/LoadingText';
 import { Text } from '../ui/Text';
@@ -33,10 +19,6 @@ interface Props {
   compact?: boolean;
   tooltips: boolean;
 }
-
-const HALF = 0.35;
-const UNLIT = 0.13;
-const DOT_RADIUS = 1.23;
 
 function fmtDiskBytes(bytes: number): string {
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)}G`;
@@ -54,98 +36,6 @@ function fmtPct(used: number, total: number): string {
 const STALE = CONNECTION_STATE_LABEL.reconnecting;
 /** Shown in its place. */
 const NO_VALUE = '–';
-
-/** A plot on the dot grid, a level dimmer once its values are stale. */
-export function DotPlot({
-  dots,
-  cols,
-  rows,
-  live,
-  name,
-}: {
-  dots: Dots;
-  cols: number;
-  rows: number;
-  live: boolean;
-  name: string;
-}) {
-  const levels = [
-    ['unlit', UNLIT],
-    ['half', live ? HALF : UNLIT],
-    ['lit', live ? 1 : HALF],
-  ] as const;
-  return (
-    <svg
-      aria-hidden
-      data-dot-plot={name}
-      width={cols * PITCH}
-      height={rows * PITCH}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2 * DOT_RADIUS}
-      strokeLinecap="round"
-      className="block shrink-0"
-    >
-      {levels.map(([level, opacity]) => (
-        <path key={level} data-level={level} d={dotPath(dots[level])} strokeOpacity={opacity} />
-      ))}
-    </svg>
-  );
-}
-
-type Alert = 'warning' | 'error';
-
-export function Sign({ alert, corner }: { alert: Alert; corner?: boolean }) {
-  const Icon = alert === 'warning' ? TriangleAlert : OctagonAlert;
-  return corner ? (
-    <CornerSign>
-      <Icon className="size-2.5" />
-    </CornerSign>
-  ) : (
-    <Icon className="absolute end-full me-1.25 top-1/2 -translate-y-1/2 size-3" />
-  );
-}
-
-/** A stat's reading, at the nav's end. */
-function Value({ children, alert, compact }: { children: ReactNode; alert?: Alert; compact?: boolean }) {
-  return (
-    <Text variant="compact" color={alert ?? 'secondary'} mono aria-hidden className="flex-1 text-end whitespace-pre">
-      {alert && !compact ? (
-        <span className="relative">
-          <Sign alert={alert} />
-          {children}
-        </span>
-      ) : (
-        children
-      )}
-    </Text>
-  );
-}
-
-/** One stat: a row beside the icon, or on the rail, a small meter under it. */
-function Stat({
-  icon: Icon,
-  collapsed,
-  children,
-  alert,
-  compact,
-}: {
-  icon: LucideIcon;
-  alert?: Alert;
-  compact?: boolean;
-  collapsed: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div className={cn('flex items-center', collapsed ? 'flex-col gap-0.75 py-0.5' : 'min-h-5.25 gap-2')}>
-      <Text variant="inherit" color={alert ?? 'secondary'} aria-hidden className="relative flex shrink-0">
-        <Icon className="size-3.5" />
-        {alert && (collapsed || compact) && <Sign alert={alert} corner />}
-      </Text>
-      {children}
-    </div>
-  );
-}
 
 interface UsageMeterProps extends Props {
   icon: LucideIcon;
@@ -200,18 +90,9 @@ function UsageMeter({
         aria-valuenow={Math.round(fraction * 100)}
         aria-valuetext={text}
       >
-        <Stat icon={icon} collapsed={collapsed} compact={compact} alert={alert}>
-          {collapsed ? (
-            <DotPlot name="meter" dots={railDots([fraction], 0.5)} cols={RAIL_COLS} rows={1} live={live} />
-          ) : (
-            <>
-              {!compact && <DotPlot name="meter" dots={meterDots(fraction)} cols={COLS} rows={ROWS} live={live} />}
-              <Value alert={alert} compact={compact}>
-                {live ? percent : NO_VALUE}
-              </Value>
-            </>
-          )}
-        </Stat>
+        <MeterRow icon={icon} collapsed={collapsed} compact={compact} alert={alert} value={live ? percent : NO_VALUE}>
+          <MeterPlot name="meter" fraction={fraction} collapsed={collapsed} live={live} />
+        </MeterRow>
       </div>
     </Tooltip>
   );
@@ -253,16 +134,13 @@ export function SysStatBar({ collapsed, compact, tooltips }: Props) {
     <div data-sys-stats className={cn('flex gap-1.5', compact ? 'flex-wrap items-center justify-between' : 'flex-col')}>
       <Tooltip content={tooltips && cpuDetail} isLabel onPress side="right">
         <div role="img" aria-label={cpuDetail}>
-          <Stat icon={Cpu} collapsed={collapsed}>
+          <MeterRow icon={Cpu} collapsed={collapsed} compact={compact} value={live ? `${cpuAverage}%` : NO_VALUE}>
             {collapsed ? (
               <DotPlot name="cpu" dots={railDots([cpuMean / 100], 0.5)} cols={RAIL_COLS} rows={1} live={live} />
             ) : (
-              <>
-                {!compact && <DotPlot name="cpu" dots={cpuDots(stats.cpu)} cols={COLS} rows={ROWS} live={live} />}
-                <Value>{live ? `${cpuAverage}%` : NO_VALUE}</Value>
-              </>
+              <DotPlot name="cpu" dots={cpuDots(stats.cpu)} cols={COLS} rows={ROWS} live={live} />
             )}
-          </Stat>
+          </MeterRow>
         </div>
       </Tooltip>
       <UsageMeter
@@ -293,7 +171,18 @@ export function SysStatBar({ collapsed, compact, tooltips }: Props) {
       )}
       <Tooltip content={tooltips && netDetail} isLabel onPress side="right">
         <div role="img" aria-label={netDetail}>
-          <Stat icon={Network} collapsed={collapsed}>
+          <MeterRow
+            icon={Network}
+            collapsed={collapsed}
+            compact={compact}
+            value={
+              // Center each line in its half and pad the rates so the arrows stay still.
+              <span className="flex flex-1 flex-col gap-0.75">
+                <MeterValue>↑ {(live ? up : NO_VALUE).padStart(4)}</MeterValue>
+                <MeterValue>↓ {(live ? down : NO_VALUE).padStart(4)}</MeterValue>
+              </span>
+            }
+          >
             {collapsed ? (
               <DotPlot
                 name="network"
@@ -303,18 +192,9 @@ export function SysStatBar({ collapsed, compact, tooltips }: Props) {
                 live={live}
               />
             ) : (
-              <>
-                {!compact && (
-                  <DotPlot name="network" dots={networkDots(network)} cols={COLS} rows={NETWORK_ROWS} live={live} />
-                )}
-                {/* Each line centered on its half; padded, so the arrows stay still. */}
-                <span className="flex flex-1 flex-col gap-0.75">
-                  <Value>↑ {(live ? up : NO_VALUE).padStart(4)}</Value>
-                  <Value>↓ {(live ? down : NO_VALUE).padStart(4)}</Value>
-                </span>
-              </>
+              <DotPlot name="network" dots={networkDots(network)} cols={COLS} rows={NETWORK_ROWS} live={live} />
             )}
-          </Stat>
+          </MeterRow>
         </div>
       </Tooltip>
     </div>

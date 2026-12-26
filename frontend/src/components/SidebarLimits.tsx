@@ -3,14 +3,13 @@ import { NavStatusLink } from '../ui/SideNav';
 import type { AgentLimit, AgentLimits, LimitSeverity } from '../generated/protocol';
 import { useAgentLimits } from '../hooks/useAgentLimits';
 import { formatLimitPercent, formatLimitReset, limitsAreStale } from '../lib/agentUsage';
-import { COLS, meterDots, RAIL_COLS, railDots, ROWS } from '../lib/sysStats';
+import { MeterIcon, MeterPlot, MeterRow } from '../ui/MeterRow';
 import { TOUCH_QUERY } from '../lib/touch';
 import { cn } from '../ui/cn';
 import { Text } from '../ui/Text';
 import { Tooltip } from '../ui/Tooltip';
 import { useMediaQuery } from '../ui/useMediaQuery';
 import { AGENTS } from './AgentIcon';
-import { DotPlot, Sign } from './SysStatBar';
 
 const icons = { session: Timer, weekly: CalendarDays, model: Box, other: Gauge };
 const color = { normal: 'secondary', warning: 'warning', critical: 'error' } as const;
@@ -88,38 +87,39 @@ export function SidebarLimits({ rail, compact, pinned, tooltips, onOpen }: Props
                     : 'gap-2',
               )}
             >
-              <Text variant="inherit" color={alert} aria-hidden className="relative flex shrink-0">
-                <Agent className="size-3.5" />
-                {alert !== 'secondary' && <Sign alert={alert} corner />}
-              </Text>
+              <MeterIcon icon={Agent} alert={alert === 'secondary' ? undefined : alert} corner />
               {compact ? (
                 <Text variant="compact" mono color={color[highest.severity]}>
                   {Math.round(highest.percent)}%
                 </Text>
               ) : (
-                <span className={cn('flex flex-col', rail ? 'gap-0.75' : 'flex-1')}>
+                <div className={cn('flex flex-col', rail ? 'gap-0.75' : 'flex-1')}>
                   {shown.map((limit, i) => {
                     const Icon = icons[limit.type] ?? Gauge;
                     const percent = Math.round(limit.percent);
                     const fraction = percent / 100;
                     return rail ? (
-                      <DotPlot key={i} name="limit" dots={railDots([fraction], 0.5)} cols={RAIL_COLS} rows={1} live />
+                      <MeterPlot key={i} name="limit" fraction={fraction} collapsed live />
                     ) : (
-                      <span key={i} className="flex items-center gap-2">
-                        <DotPlot name="limit" dots={meterDots(fraction)} cols={COLS} rows={ROWS} live />
-                        <Text
-                          variant="compact"
-                          mono
-                          color={color[limit.severity]}
-                          className="flex flex-1 items-center justify-between"
-                        >
-                          <Icon aria-hidden className="size-3" />
-                          {percent}%
-                        </Text>
-                      </span>
+                      <MeterRow
+                        key={i}
+                        value={
+                          <Text
+                            variant="compact"
+                            mono
+                            color={color[limit.severity]}
+                            className="flex flex-1 items-center justify-between"
+                          >
+                            <Icon aria-hidden className="size-3" />
+                            {percent}%
+                          </Text>
+                        }
+                      >
+                        <MeterPlot name="limit" fraction={fraction} live />
+                      </MeterRow>
                     );
                   })}
-                </span>
+                </div>
               )}
             </NavStatusLink>
           </Tooltip>
