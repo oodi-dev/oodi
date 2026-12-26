@@ -432,6 +432,8 @@ signals a failure. Keep the shape and label still.
 
 On phones, show a check for completed actions such as accepting a report.
 Use the information disc when work has only started, such as a requested merge.
+Once the forge confirms the merge, remove “Asked to merge.” and its disc.
+The task already shows the result. Avoid a second announcement.
 
 Use `StateDot size="md"` for the 14px mark beside a title. It shares the check
 and cross with `StatusIcon`. Keep the exclamation mark's stem continuous

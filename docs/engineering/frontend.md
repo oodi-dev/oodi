@@ -434,6 +434,8 @@ is an address of its own (`subpagePath`): `?docs` and `?doc=<path>`, `?changes`,
   `lib/phoneNext.ts` finds, in the order of `phoneNeeds`. A merge or acceptance the
   same task still waits for comes before it. Next replaces the entry, so Back leaves
   the round, also from an agent's window. What was settled is kept per entry.
+  Keep **Next** when `phoneDelivered` confirms a merge. Task and Changes drop
+  “Asked to merge.” even during cleanup or if the action reply arrives late.
 - An epic's rows hold still through a press (`useStill`), as **Start** sits in them. What
   acts goes by the live tasks: a question closes once it is about others than it named.
 - A reply can come after the user left. `useShown` and `useLeave` compare the place, and a

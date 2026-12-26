@@ -35,6 +35,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- On phones, Task and Changes clear “Asked to merge.” as soon as the forge
+  confirms the merge, even while cleanup is running
+  ([T502](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A502-phone-merge-receipt)).
+
 - In forced colors, an outline follows the current row in Git, Files and
   Processes
   ([#709](https://github.com/oodi-dev/oodi/pull/709)).
