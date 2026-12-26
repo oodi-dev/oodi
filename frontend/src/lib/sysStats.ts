@@ -1,9 +1,12 @@
+// CPU and network plots, rate formatting, and sample history.
+
 import { COLS, ROWS, type Dots } from '../ui/dots';
 
 /** Levels each network line has, on its side of the baseline. */
 export const NETWORK_LEVELS = 5;
 /** Upload's levels, the baseline, and download's. */
 export const NETWORK_ROWS = 2 * NETWORK_LEVELS + 1;
+
 /** Bytes per second. */
 export interface NetworkSample {
   rx: number;

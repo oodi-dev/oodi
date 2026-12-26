@@ -60,6 +60,7 @@ function Sign({ alert, corner }: { alert: Alert; corner?: boolean }) {
   );
 }
 
+/** Colors the icon for an alert and optionally places the sign in its corner. */
 export function MeterIcon({
   icon: Icon,
   alert,
@@ -77,6 +78,7 @@ export function MeterIcon({
   );
 }
 
+/** An end-aligned reading with an alert sign unless the compact row puts it on the icon. */
 export function MeterValue({ children, alert, compact }: { children: ReactNode; alert?: Alert; compact?: boolean }) {
   return (
     <Text variant="compact" color={alert ?? 'secondary'} mono aria-hidden className="flex-1 text-end whitespace-pre">
@@ -102,16 +104,20 @@ export function MeterRow({
   value,
 }: {
   icon?: LucideIcon;
+  /** Stack the plot below the icon and hide the value. Takes precedence over compact. */
   collapsed?: boolean;
+  /** Show only the icon and value side by side. */
   compact?: boolean;
   alert?: Alert;
+  /** The expanded or rail plot, hidden in compact rows. */
   children: ReactNode;
+  /** Strings use MeterValue with the row's alert. Other nodes supply their own styling and sign. */
   value: ReactNode;
 }) {
   return (
     <div className={cn('flex items-center', collapsed ? 'flex-col gap-0.75 py-0.5' : 'min-h-5.25 gap-2')}>
       {icon && <MeterIcon icon={icon} alert={alert} corner={collapsed || compact} />}
-      {!compact && children}
+      {(collapsed || !compact) && children}
       {!collapsed &&
         (typeof value === 'string' ? (
           <MeterValue alert={alert} compact={compact}>
@@ -124,6 +130,7 @@ export function MeterRow({
   );
 }
 
+/** A fraction from 0 to 1 drawn as a two-dot bar or a single row on the rail. */
 export function MeterPlot({
   name,
   fraction,

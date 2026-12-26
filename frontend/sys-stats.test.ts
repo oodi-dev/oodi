@@ -1,4 +1,3 @@
-import { COLS, dotPath, meterDots, railDots, ROWS, type Dot } from './src/ui/dots';
 import { describe, expect, test } from 'bun:test';
 import { formatBytes } from './src/lib/processFormat';
 import {
@@ -11,6 +10,7 @@ import {
   networkLevel,
   type NetworkSample,
 } from './src/lib/sysStats';
+import { COLS, dotPath, meterDots, railDots, ROWS, type Dot } from './src/ui/dots';
 
 /** Rates drawn at each level, 0 to 5. */
 const RATE = [0, 5e3, 4e4, 2.5e5, 1.6e6, 1e7];

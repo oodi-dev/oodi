@@ -138,7 +138,7 @@ export function SysStatBar({ collapsed, compact, tooltips }: Props) {
             {collapsed ? (
               <DotPlot name="cpu" dots={railDots([cpuMean / 100], 0.5)} cols={RAIL_COLS} rows={1} live={live} />
             ) : (
-              !compact && <DotPlot name="cpu" dots={cpuDots(stats.cpu)} cols={COLS} rows={ROWS} live={live} />
+              <DotPlot name="cpu" dots={cpuDots(stats.cpu)} cols={COLS} rows={ROWS} live={live} />
             )}
           </MeterRow>
         </div>
@@ -176,6 +176,7 @@ export function SysStatBar({ collapsed, compact, tooltips }: Props) {
             collapsed={collapsed}
             compact={compact}
             value={
+              // Center each line in its half and pad the rates so the arrows stay still.
               <span className="flex flex-1 flex-col gap-0.75">
                 <MeterValue>↑ {(live ? up : NO_VALUE).padStart(4)}</MeterValue>
                 <MeterValue>↓ {(live ? down : NO_VALUE).padStart(4)}</MeterValue>
@@ -191,9 +192,7 @@ export function SysStatBar({ collapsed, compact, tooltips }: Props) {
                 live={live}
               />
             ) : (
-              !compact && (
-                <DotPlot name="network" dots={networkDots(network)} cols={COLS} rows={NETWORK_ROWS} live={live} />
-              )
+              <DotPlot name="network" dots={networkDots(network)} cols={COLS} rows={NETWORK_ROWS} live={live} />
             )}
           </MeterRow>
         </div>
