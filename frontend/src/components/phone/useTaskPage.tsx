@@ -5,6 +5,7 @@ import { useKept } from '../../hooks/useKept';
 import { useLadderState } from '../../hooks/useLadderState';
 import { useLevel } from '../../hooks/useLevel';
 import { nextNeed } from '../../lib/phoneNext';
+import { phoneDelivered } from '../../lib/phoneOverview';
 import { taskGroup, taskWorkspace } from '../../lib/tasks';
 import { epicPath, taskPath } from '../../lib/views';
 import type { ControlRequest } from '../../protocol/messages';
@@ -63,6 +64,7 @@ const BAR_LABELS = { merge: 'Merge', accept: 'Accept', start: 'Start', message: 
 const success = (title: string): PageOutcome => ({ status: 'success', title });
 const info = (title: string): PageOutcome => ({ status: 'info', title });
 const ACCEPTED = success('Accepted.');
+const MERGE_REQUESTED = info('Asked to merge.');
 
 /** A task's state and actions, for its page and what that opens. */
 export function useTaskPage(task: Task, request: ControlRequest) {
@@ -128,7 +130,7 @@ export function useTaskPage(task: Task, request: ControlRequest) {
       label: 'Merge',
       applies: can.merge,
       confirm: () => confirmMergeNow(task),
-      run: () => void act({ type: 'merge' }, info('Asked to merge.')),
+      run: () => void act({ type: 'merge' }, MERGE_REQUESTED),
       busy: acts.isBusy(task.id, 'merge'),
     },
     accept: {
@@ -246,7 +248,8 @@ export function useTaskPage(task: Task, request: ControlRequest) {
 
   const asks = pending.length > 0 || problem;
   const own = taskBar(task, can, { asks, agent: !!agent });
-  const next = settled !== null && !asks ? nextNeed(state, taskPath(task.id)) : null;
+  const settledHere = settled !== null && !asks;
+  const next = settledHere ? nextNeed(state, taskPath(task.id)) : null;
   // Going on comes before starting or talking, but not before another decision here.
   const decides = own === 'merge' || own === 'accept';
   const goesOn = next && !decides;
@@ -300,9 +303,9 @@ export function useTaskPage(task: Task, request: ControlRequest) {
       />
     </>
   );
-  /** Said once it is settled and nothing here asks any more. */
+  // The merge can land before the reply. Keep Next even when the receipt is obsolete.
   const outcome =
-    settled && !asks
+    settledHere && !(settled === MERGE_REQUESTED && phoneDelivered(task))
       ? { ...settled, title: `${settled.title}${next || decides ? '' : ' Nothing else needs you.'}` }
       : null;
   return {
@@ -322,6 +325,7 @@ export function useTaskPage(task: Task, request: ControlRequest) {
     bar,
     own: goesOn ? null : own,
     dialogs,
+    settledHere,
     outcome,
     onAnswered,
     act,

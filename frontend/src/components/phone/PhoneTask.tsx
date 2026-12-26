@@ -520,7 +520,7 @@ function ReportPage({ task, request, step }: { task: Task; request: ControlReque
     context: task.title,
     title: at ? `Report: ${stepLabel(at, task.outcome.type === 'report')}` : 'Report',
   };
-  const decides = view.own === 'merge' || view.own === 'accept' || view.outcome !== null;
+  const decides = view.own === 'merge' || view.own === 'accept' || view.settledHere;
   return (
     <PhonePage
       place={{
@@ -564,7 +564,7 @@ function ChangesPage({ task, request }: { task: Task; request: ControlRequest })
     <PhonePage
       flush={!!changes}
       place={{ id: taskRef(task.id), context: task.title, title: 'Changes' }}
-      bar={view.own === 'merge' || view.outcome !== null ? view.bar : back}
+      bar={view.own === 'merge' || view.settledHere ? view.bar : back}
     >
       {view.dialogs}
       {view.outcome && <Banner {...view.outcome} />}
