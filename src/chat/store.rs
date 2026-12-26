@@ -994,6 +994,18 @@ impl Chats {
         self.dir.lock().unwrap().clone()
     }
 
+    /// The transcript can change before the pane's status catches up.
+    pub(crate) fn between_turns(&self, pane: Uuid) -> bool {
+        self.chats.lock().unwrap().get(&pane).is_some_and(|chat| {
+            let state = chat.transcript.state();
+            chat.host.is_some()
+                && !chat.waiting
+                && !state.running
+                && state.pending.is_empty()
+                && (!self.enabled() || chat.limited_turn().is_none())
+        })
+    }
+
     pub fn live(&self, pane: Uuid) -> bool {
         self.chats
             .lock()

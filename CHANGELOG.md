@@ -108,6 +108,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Chat planners now hear about finished tasks between turns even while a
+  background command is still running
+  ([#695](https://github.com/oodi-dev/oodi/pull/695)).
 - Merged tasks retry worktree removal when files are still being written.
   **Clean up** also removes the branch when the merged pull request includes
   all its commits

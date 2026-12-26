@@ -2145,3 +2145,232 @@ async fn what_belongs_to_an_epic_that_did_not_load_waits() {
     assert!(mgr.find_pane(pane).is_some());
     assert!(!mgr.workspaces.get(ws).unwrap().cleaned_up());
 }
+
+async fn planner_chat(
+    state: &AppState,
+    pane: Uuid,
+    mine: EpicId,
+) -> (
+    u64,
+    tokio::sync::mpsc::UnboundedReceiver<crate::chat::event::ServerToHost>,
+) {
+    use crate::chat::store::PaneChat;
+    use crate::workspaces::{WorkspaceAgent, WorkspaceInterface};
+
+    let ws = plan_in(state, pane, mine).await;
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let conn = {
+        let mut mgr = state.write().await;
+        let chat = PaneChat {
+            id: Uuid::new_v4(),
+            agent: AgentCli::Claude,
+            session_id: None,
+            limit: None,
+        };
+        mgr.find_pane_mut(pane).unwrap().chat = Some(chat.clone());
+        mgr.workspaces.update(ws, |w| {
+            w.agent = Some(WorkspaceAgent {
+                interface: WorkspaceInterface::Chat,
+                cli: chat.agent,
+                model: None,
+                effort: None,
+                prompt: None,
+                pane_id: Some(pane),
+                chat_id: Some(chat.id),
+                error: None,
+                launched_at: None,
+            });
+        });
+        mgr.epics.update(mine, |e| {
+            e.planner = Some(super::Planner {
+                briefed: true,
+                unheard: vec![super::Heard {
+                    task: 7,
+                    entry: "## T7 Done: merged\n".into(),
+                }],
+            });
+        });
+        mgr.chats.attach(pane, chat, true, tx).1
+    };
+    (conn, rx)
+}
+
+#[tokio::test]
+async fn planner_hears_news_after_a_limit_only_when_resuming_is_disabled() {
+    use super::planner::{tend, Tending};
+    use crate::chat::event::{ChatEvent, HostCommand, SeqEvent, ServerToHost, TurnEnd};
+    use crate::session::AgentState;
+
+    for enabled in [true, false] {
+        let (_scratch, state, pane, mine, _) = app().await;
+        let (conn, mut rx) = planner_chat(&state, pane, mine).await;
+        {
+            let mut mgr = state.write().await;
+            mgr.chats.set_resume_after_limit(enabled);
+            let limit = SeqEvent {
+                seq: 1,
+                at: 1,
+                event: ChatEvent::TurnEnded {
+                    reason: TurnEnd::UsageLimit,
+                    usage: None,
+                    message: None,
+                    resets_at: None,
+                },
+            };
+            mgr.chats.host_events(pane, conn, vec![limit]).unwrap();
+            if enabled {
+                mgr.chats.dont_resume(pane, 1).unwrap();
+            }
+            let (agent, shown) = mgr.chats.shown(pane).unwrap();
+            assert_eq!(
+                shown.state,
+                if enabled {
+                    AgentState::Waiting
+                } else {
+                    AgentState::Done
+                }
+            );
+            mgr.set_host_status(pane, shown.status(agent), shown.failure);
+        }
+        tend(&state, &mut Tending::default()).await;
+        let planner = state.read().await.epics.get(mine).unwrap().planner.unwrap();
+        assert_eq!(planner.unheard.is_empty(), !enabled);
+        if enabled {
+            assert!(rx.try_recv().is_err());
+        } else {
+            assert!(matches!(
+                rx.try_recv(),
+                Ok(ServerToHost::Command {
+                    command: HostCommand::Prompt { .. },
+                    automated: true
+                })
+            ));
+        }
+    }
+}
+
+#[tokio::test]
+async fn planner_hears_news_between_turns_with_background_work() {
+    use super::planner::{tend, Tending};
+    use crate::chat::event::{
+        BackgroundKind, BackgroundTask, ChatEvent, HostCommand, SeqEvent, ServerToHost, TurnEnd,
+    };
+    let (_scratch, state, pane, mine, _) = app().await;
+    let (conn, mut rx) = planner_chat(&state, pane, mine).await;
+    let mut tending = Tending::default();
+    let ended = |reason| ChatEvent::TurnEnded {
+        reason,
+        usage: None,
+        message: None,
+        resets_at: None,
+    };
+    let record = |event| {
+        let mgr = state.try_read().unwrap();
+        let seq = mgr.chats.last_seq(pane).unwrap() + 1;
+        mgr.chats
+            .host_events(
+                pane,
+                conn,
+                vec![SeqEvent {
+                    seq,
+                    at: seq,
+                    event,
+                }],
+            )
+            .unwrap()
+            .shown
+    };
+    let host_event = |event| {
+        if let Some(shown) = record(event) {
+            state.try_write().unwrap().set_host_status(
+                pane,
+                shown.status(AgentCli::Claude),
+                shown.failure,
+            );
+        }
+    };
+    let unheard = || {
+        state
+            .try_read()
+            .unwrap()
+            .epics
+            .get(mine)
+            .unwrap()
+            .planner
+            .unwrap()
+            .unheard
+    };
+    for event in [
+        ChatEvent::TurnStarted,
+        ChatEvent::Background {
+            tasks: vec![BackgroundTask {
+                id: "ci".into(),
+                kind: BackgroundKind::Shell,
+                description: "watch CI".into(),
+            }],
+        },
+        ended(TurnEnd::UsageLimit),
+        ChatEvent::TurnStarted,
+        ChatEvent::Question {
+            request_id: "q".into(),
+            questions: vec![],
+        },
+        ended(TurnEnd::Done),
+    ] {
+        host_event(event);
+        tend(&state, &mut tending).await;
+        assert_eq!(unheard().len(), 1);
+        assert!(rx.try_recv().is_err());
+    }
+    host_event(ChatEvent::RequestDone {
+        request_id: "q".into(),
+        outcome: None,
+    });
+
+    // The host can hold a prompt while the pane still shows background work.
+    state.read().await.chats.set_waiting(pane, conn, true);
+    tend(&state, &mut tending).await;
+    assert_eq!(unheard().len(), 1);
+    assert!(rx.try_recv().is_err());
+    state.read().await.chats.set_waiting(pane, conn, false);
+
+    // A question can precede its pane status.
+    record(ChatEvent::Question {
+        request_id: "late".into(),
+        questions: vec![],
+    });
+    tend(&state, &mut tending).await;
+    assert_eq!(unheard().len(), 1);
+    assert!(rx.try_recv().is_err());
+    record(ChatEvent::RequestDone {
+        request_id: "late".into(),
+        outcome: None,
+    });
+
+    // A shell resumes the planner after the first check, before submission.
+    {
+        let lock = state.read().await.find_pane(pane).unwrap().prompt.clone();
+        let submitting = lock.submit.lock().await;
+        let mut pass = std::pin::pin!(tend(&state, &mut tending));
+        assert!(futures_util::poll!(&mut pass).is_pending());
+        // The pane status still shows background work.
+        record(ChatEvent::TurnStarted);
+        drop(submitting);
+        pass.await;
+        assert_eq!(unheard().len(), 1);
+        assert!(rx.try_recv().is_err());
+    }
+    host_event(ended(TurnEnd::Done));
+    tend(&state, &mut tending).await;
+    assert!(unheard().is_empty());
+    let ServerToHost::Command {
+        command: HostCommand::Prompt { text, .. },
+        automated: true,
+    } = rx.try_recv().unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("T7 Done"));
+    tend(&state, &mut tending).await;
+    assert!(rx.try_recv().is_err());
+}
