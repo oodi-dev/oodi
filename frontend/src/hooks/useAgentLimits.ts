@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { AgentLimits } from '../generated/protocol';
-import { nextLimitsPoll } from '../lib/agentUsage';
+import { LIMITS_POLL_MS, nextLimitsPoll } from '../lib/agentUsage';
 
 type Reader = 'sidebar' | 'usage';
 const listeners = new Map<() => void, Reader>();
@@ -16,10 +16,14 @@ function schedule() {
   if (document.hidden || !active) return;
   let retries = 0;
   const read = async () => {
+    // A stalled connection must not block the next poll.
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), LIMITS_POLL_MS);
     let reply: AgentLimits[] = [];
     try {
       const response = await fetch(active === 'sidebar' ? '/api/agent-limits?sidebar=true' : '/api/agent-limits', {
         cache: 'no-store',
+        signal: controller.signal,
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       reply = await response.json();
@@ -28,10 +32,12 @@ function schedule() {
     } catch {
       if (current !== run) return;
       lastRead ??= [];
+    } finally {
+      clearTimeout(timeout);
     }
     const next = nextLimitsPoll(reply, retries);
     retries = next.retries;
-    timer = setTimeout(read, next.delay);
+    timer = setTimeout(read, controller.signal.aborted ? 0 : next.delay);
     listeners.forEach((_, notify) => notify());
   };
   timer = setTimeout(read, 0);

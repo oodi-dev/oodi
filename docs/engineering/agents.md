@@ -254,7 +254,8 @@ Requests wait for the first read. Later reads, including finding the CLIs,
 get 3 seconds (`REFRESH_WAIT`) and then continue in the background. When
 the reply marks an agent as `refreshing`, the tab polls again after 4 and
 12 seconds (`nextLimitsPoll`) before resuming the usual interval. It drops
-replies from before it was last hidden. Failed reads keep the last limits
+replies from before it was last hidden. A stalled HTTP request times out
+after one minute and the tab retries immediately. Failed CLI reads keep the last limits
 for 10 minutes, with their age shown. A missing `agy` or `grok` alone asks
 the shell for its `PATH` only once (`AskShell::Once`).
 

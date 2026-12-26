@@ -286,6 +286,14 @@ try {
       assert.equal(reads, 3);
       await timed.clock.fastForward(4_000);
       await reading(4).waitFor();
+
+      // A stalled request times out by the next poll without a tab switch.
+      const stalled = Promise.withResolvers<void>();
+      await timed.route('**/api/agent-limits?sidebar=true', () => stalled.resolve(), { times: 1 });
+      await timed.clock.fastForward(60_000);
+      await stalled.promise;
+      await timed.clock.fastForward(60_000);
+      await reading(5).waitFor({ timeout: 3000 });
     }
     await context.close();
   }
