@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- Loading indicators now light up dots in a circle. They stay still when you
+  turn off animations in oodi or request reduced motion on your device
+  ([#703](https://github.com/oodi-dev/oodi/pull/703)).
+
 ## [0.0.265] - 2026-12-26
 
 ### Added

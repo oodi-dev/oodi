@@ -61,9 +61,12 @@ try {
   /** Running animations in `within`, inside its spinner and elsewhere. */
   const motion = (within: Locator) =>
     within.evaluate((el) => {
-      const targets = el.getAnimations({ subtree: true }).map((a) => (a.effect as KeyframeEffect).target!);
-      const turning = targets.filter((target) => target.closest('[data-spinner]')).length;
-      return { turning, other: targets.length - turning };
+      const targets = el
+        .getAnimations({ subtree: true })
+        .filter((a) => a.playState === 'running')
+        .map((a) => (a.effect as KeyframeEffect).target!);
+      const dots = targets.filter((target) => target.closest('[data-spinner]')).length;
+      return { dots, other: targets.length - dots };
     });
 
   // The nav starts as a rail, with room for the spinner only.
@@ -80,13 +83,14 @@ try {
   await poll(async () => (await status.getByText('Connecting…').boundingBox())!.width > 1);
   await settled(page);
   assert.equal(await spinners(status).count(), 1);
-  assert.deepEqual(await motion(status), { turning: 1, other: 0 }, 'only the spinner moves');
+  await poll(async () => (await motion(status)).dots > 0);
+  assert.equal((await motion(status)).other, 0, 'only the dots move');
   assert.equal(await status.getByRole('progressbar').count(), 0, 'the text alone names the state');
 
   await command(page, { type: 'update_config', update: { animations: false } });
   await page.locator(':root[data-no-animations]').waitFor();
-  assert.deepEqual(await motion(status), { turning: 0, other: 0 });
-  assert.equal(await spinners(status).count(), 1, 'the spinner stays without turning');
+  assert.deepEqual(await motion(status), { dots: 0, other: 0 });
+  assert.equal(await spinners(status).count(), 1, 'the spinner stays visible');
   console.log('PASS connecting shows a spinner beside still text, which stops with animations off');
 
   // The frame's own reconnect indicator takes the spinner.
@@ -280,6 +284,45 @@ try {
   await failed.getByText('No such pane', { exact: true }).waitFor();
   assert.equal(await failed.locator('[data-spinner]').count(), 0);
   console.log('PASS a connection error has no spinner');
+  await failing.close();
+
+  // The transcript keeps its full box behind its terminal and Recent windows.
+  await command(page, { type: 'update_config', update: { animations: true } });
+  const chatSocket = await holdable(/\/ws\/chat\//, true);
+  const session_id = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().allSessions[0].id as string;
+  });
+  const response = await page.request.post(`${url}/api/chats`, { data: { session_id, agent: 'claude' } });
+  assert(response.ok(), await response.text());
+  const { pane_id } = await response.json();
+  const chat = page.locator(`[data-chat-pane="${pane_id}"]`);
+  const spinner = chat.locator('[data-chat-scroller] [data-spinner]');
+  const moving = async () => (await motion(spinner)).dots > 0;
+  await spinner.waitFor();
+  await poll(moving);
+  await chat.getByRole('button', { name: 'Show the terminal' }).click();
+  await chat.waitFor({ state: 'hidden' });
+  assert(!(await moving()), 'the terminal covers the chat');
+  await page.getByRole('button', { name: 'Show chat', exact: true }).first().click();
+  await poll(moving);
+
+  await command(page, { type: 'switch_window', session_id, index: 0 });
+  await chat.waitFor({ state: 'hidden' });
+  assert(!(await moving()), 'the chat is in a background window');
+  await command(page, { type: 'switch_window', session_id, index: 1 });
+  await poll(moving);
+
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('w');
+  const hiddenStage = page.locator('[data-panes-stage][inert]');
+  await hiddenStage.waitFor({ state: 'attached' });
+  assert(!(await moving()), 'Recent windows covers the stage');
+  await page.keyboard.press('Escape');
+  await hiddenStage.waitFor({ state: 'detached' });
+  await poll(moving);
+  chatSocket.release();
+  console.log('PASS a mounted chat pauses its loading dots while covered and resumes on return');
 } finally {
   await browser.close();
 }

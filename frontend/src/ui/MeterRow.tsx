@@ -3,11 +3,22 @@ import type { ComponentType, ReactNode } from 'react';
 import { CornerSign } from './Badge';
 import { cn } from './cn';
 import { Text } from './Text';
-import { COLS, dotPath, meterDots, PITCH, RAIL_COLS, railDots, ROWS, type Dots } from './dots';
+import { COLS, dotPath, dotStroke, meterDots, PITCH, RAIL_COLS, railDots, ROWS, type Dots } from './dots';
 
 const HALF = 0.35;
 const UNLIT = 0.13;
-const DOT_RADIUS = 1.23;
+
+/** Group dots by brightness so even a long plot needs only three paths. */
+export function dotPaths(dots: Dots, live = true) {
+  const levels = [
+    ['unlit', UNLIT],
+    ['half', live ? HALF : UNLIT],
+    ['lit', live ? 1 : HALF],
+  ] as const;
+  return levels.map(([level, opacity]) => (
+    <path key={level} data-level={level} d={dotPath(dots[level])} strokeOpacity={opacity} />
+  ));
+}
 
 /** A plot on the dot grid, a level dimmer once its values are stale. */
 export function DotPlot({
@@ -23,26 +34,16 @@ export function DotPlot({
   live: boolean;
   name: string;
 }) {
-  const levels = [
-    ['unlit', UNLIT],
-    ['half', live ? HALF : UNLIT],
-    ['lit', live ? 1 : HALF],
-  ] as const;
   return (
     <svg
       aria-hidden
       data-dot-plot={name}
       width={cols * PITCH}
       height={rows * PITCH}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2 * DOT_RADIUS}
-      strokeLinecap="round"
+      {...dotStroke}
       className="block shrink-0"
     >
-      {levels.map(([level, opacity]) => (
-        <path key={level} data-level={level} d={dotPath(dots[level])} strokeOpacity={opacity} />
-      ))}
+      {dotPaths(dots, live)}
     </svg>
   );
 }
