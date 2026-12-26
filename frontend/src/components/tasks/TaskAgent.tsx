@@ -4,12 +4,10 @@ import { useStore } from '../../state/store';
 import { paneIdsInOrder } from '../../state/layout';
 import { STARTUP_THEME } from '../../state/startupTheme';
 import { Button } from '../../ui/Button';
-import { LoadingText } from '../../ui/LoadingText';
 import { Text } from '../../ui/Text';
 import type { LayoutRect, PaneState, SessionState } from '../../state/types';
-import { TerminalViewport } from '../TerminalViewport';
+import { TerminalCover, TerminalViewport } from '../TerminalViewport';
 import { usePaneTerminal } from '../../hooks/usePaneTerminal';
-import { CONNECTION_STATE_LABEL } from '../../lib/connectionState';
 import { workspaceFolder } from '../../lib/vscodeFolder';
 import { terminalTransparency, useTerminalOptions } from '../TerminalPane';
 import { ChatSurface } from '../ChatSurface';
@@ -316,7 +314,7 @@ function TaskTerminal({
     // The iOS keyboard resizes the box in steps; the agent redraws once.
     fitDelay: 150,
   });
-  const { term, termRef, claimRef, owns, connection, connectionError } = terminal;
+  const { term, termRef, claimRef, owns, connection } = terminal;
 
   useEffect(() => {
     term?.setTheme(config?.theme ?? STARTUP_THEME);
@@ -328,15 +326,6 @@ function TaskTerminal({
 
   // An agent's full-screen interface would take the wheel as arrow keys.
   useWheelToDetails(containerRef, () => !!containerRef.current?.contains(document.activeElement));
-
-  // A quick connect shows no label, which would only flash by.
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    setSlow(false);
-    if (connection === 'connected') return;
-    const timer = window.setTimeout(() => setSlow(true), 1000);
-    return () => window.clearTimeout(timer);
-  }, [connection]);
 
   useEffect(() => {
     focusRef.current = () => termRef.current?.focus();
@@ -359,15 +348,7 @@ function TaskTerminal({
   return (
     <>
       <TerminalViewport containerRef={containerRef} terminal={terminal} taskPane={paneId} />
-      {connection !== 'connected' && (slow || connectionError) && (
-        <LoadingText
-          loading={!connectionError}
-          // Over the terminal, which shows its last screen while it reconnects.
-          className="absolute inset-0 z-1 justify-center"
-        >
-          {connectionError ?? CONNECTION_STATE_LABEL[connection]}
-        </LoadingText>
-      )}
+      <TerminalCover terminal={terminal} className="z-1" />
     </>
   );
 }

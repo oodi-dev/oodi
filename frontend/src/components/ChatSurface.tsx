@@ -43,6 +43,7 @@ import { ChatRows, requestTitle } from './ChatRows';
 import { ChatScroller, CommitGuard, type ChatScrollRef } from './ChatScroller';
 import { contextDetail, shortCount } from '../lib/chat/context';
 import { loadedRenderTex, loadRenderTex } from '../lib/katexLoad';
+import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
 import { backgroundSummary, type ChatView, type RequestRow } from '../lib/chat/model';
 import { usePaneMotion } from '../lib/paneMotion';
 import { isTouchPrimary, PHONE_QUERY } from '../lib/touch';
@@ -284,7 +285,7 @@ export function ChatSurface({
         {titleBar}
         {phoneWindow ? (
           <div role="status" className="sr-only" data-chat-header>
-            <StateToken view={view} connected={connected} />
+            {connected ? <StateToken view={view} connected /> : CONNECTION_STATE_LABEL.reconnecting}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-1 shrink-0 px-2 py-1" data-chat-header data-loading-header>
@@ -712,7 +713,7 @@ function useEfforts(view: ChatView | null): { effort: string | null; efforts: st
 const effortLabel = (effort: string | null) => (effort ? `${effort} effort` : 'Default effort');
 
 function StateToken({ view, connected }: { view: ChatView | null; connected: boolean }) {
-  if (!connected) return <LoadingText truncate>Reconnecting…</LoadingText>;
+  if (!connected) return <LoadingText truncate>{CONNECTION_STATE_LABEL.reconnecting}</LoadingText>;
   if (!view) return null;
   if (!view.live && view.startFailure) return <Token color="red">Couldn’t start</Token>;
   if (!view.live) return <Token>Ended</Token>;

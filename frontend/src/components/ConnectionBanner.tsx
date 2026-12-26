@@ -35,17 +35,19 @@ export function ConnectionBanner({ retry }: { retry: () => void }) {
       size="S"
       title={state === 'connecting' ? 'Connecting' : lost ? 'Connection lost' : reconnecting}
       start={
-        state === 'connecting' || lost || attempting ? undefined : (
-          <span className="flex h-lh items-center">
-            <Spinner size="sm" />
-          </span>
+        state === 'connecting' || lost ? undefined : (
+          <span className="flex h-lh w-3.5 items-center">{!attempting && <Spinner size="sm" />}</span>
         )
       }
       subtitle={
         state === 'connecting' ? (
           <LoadingText>{CONNECTION_STATE_LABEL.connecting}</LoadingText>
         ) : (
-          lost && <LoadingText loading={!attempting}>{reconnecting}</LoadingText>
+          lost && (
+            <LoadingText reserveSpinner loading={!attempting}>
+              {reconnecting}
+            </LoadingText>
+          )
         )
       }
       flush={state === 'connecting'}

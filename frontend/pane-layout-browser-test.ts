@@ -36,13 +36,12 @@ try {
     control = ws;
     ws.connectToServer().onMessage((message) => (holdReplies ? held.push(message) : ws.send(message)));
   });
-  let slowPanes = false;
+  let slowPanes: PromiseWithResolvers<void> | undefined;
   // Pane connections, not counting mirrors.
   let paneSockets = 0;
   await page.routeWebSocket(/\/ws\/pane\//, async (ws) => {
     if (!ws.url().includes('mirror=1')) paneSockets++;
-    // delay: a slow pane connection.
-    if (slowPanes) await new Promise((resolve) => setTimeout(resolve, 1500));
+    if (slowPanes) await slowPanes.promise;
     ws.connectToServer();
   });
   await page.goto(url);
@@ -376,13 +375,21 @@ try {
 
   // A slow connection still says so.
   await settled();
-  slowPanes = true;
+  slowPanes = Promise.withResolvers<void>();
   await page.keyboard.press('Control+a');
   await page.keyboard.press('"');
   const connecting = page.locator('[data-pane-id] > [role="status"]', { hasText: 'Connecting…' });
   await connecting.waitFor();
-  assert.equal(await connecting.locator('[data-spinner]').count(), 1);
-  slowPanes = false;
+  const paneBox = (await connecting.locator('..').boundingBox())!;
+  const icon = (await connecting.locator('[data-spinner]').boundingBox())!;
+  const label = (await connecting.getByText('Connecting…').boundingBox())!;
+  assert.deepEqual([icon.width, icon.height], [36, 36]);
+  assert(Math.abs(icon.x + 18 - paneBox.x - paneBox.width / 2) < 1);
+  assert(Math.abs(label.x + label.width / 2 - icon.x - 18) < 1);
+  assert(icon.y + icon.height < label.y);
+  assert(Math.abs((icon.y + label.y + label.height) / 2 - paneBox.y - paneBox.height / 2) < 1);
+  slowPanes.resolve();
+  slowPanes = undefined;
   await connecting.waitFor({ state: 'detached' });
   await settled();
   console.log('PASS a slow pane connection shows its label');

@@ -340,6 +340,44 @@ try {
             );
           }
         }
+        if (name === 'LoadingText') {
+          const statuses = main.getByRole('status');
+          assert.equal(await statuses.count(), 7);
+          assert.equal(await main.getByRole('progressbar').count(), 0);
+          const sizes = await statuses.locator('[data-spinner][aria-hidden="true"]').evaluateAll((els) =>
+            els.map((el) => {
+              const { width, height } = el.getBoundingClientRect();
+              return [width, height];
+            }),
+          );
+          assert.deepEqual(sizes, [14, 14, 20, 14, 36].map((side) => [side, side]));
+          const inline = statuses.getByText('Reconnecting…', { exact: true }).first();
+          const medium = statuses.getByText('Collecting host information…');
+          const error = statuses.getByText('Could not connect');
+          const reserved = statuses.getByText('Checking this browser…');
+          assert.equal((await reserved.boundingBox())!.x, (await medium.boundingBox())!.x);
+          for (const label of [inline, medium, reserved, error]) {
+            const line = await label.evaluate(el => {
+              const block = el.parentElement!.parentElement!;
+              return [block.getBoundingClientRect().height, parseFloat(getComputedStyle(block).lineHeight)];
+            });
+            assert(Math.abs(line[0] - line[1]) < 0.1, `${context} line height ${line}`);
+          }
+          assert.equal((await error.boundingBox())!.x, (await inline.locator('..').boundingBox())!.x);
+          const narrow = statuses.getByText('Reconnecting…', { exact: true }).last();
+          assert(await narrow.evaluate(el => el.clientWidth < el.scrollWidth && getComputedStyle(el).textOverflow === 'ellipsis'));
+          const compact = statuses.getByText('Reconnecting, on a narrow rail');
+          assert((await compact.boundingBox())!.width <= 1);
+          assert.equal(await statuses.filter({ hasText: 'Could not connect' }).locator('[data-spinner]').count(), 0);
+        }
+        if (name === 'StatusIcon') {
+          for (const state of ['pending', 'running', 'done', 'error']) {
+            const icon = main.getByRole(state === 'running' ? 'progressbar' : 'img', { name: state, exact: true });
+            const box = (await icon.boundingBox())!;
+            assert.deepEqual([box.width, box.height], [14, 14]);
+          }
+          assert.equal(await main.locator('[data-spinner]').count(), 1);
+        }
         if (name === 'QrCode') {
           const code = main.getByRole('img', { name: 'QR code' });
           assert.equal(await code.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)');

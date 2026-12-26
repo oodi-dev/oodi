@@ -26,7 +26,7 @@ export function StatusIcon({ status, label, className }: StatusIconProps) {
       aria-label={label}
       aria-hidden={label ? undefined : true}
       data-status={status}
-      className={cn('inline-block size-3.5 shrink-0', color, className)}
+      className={cn('inline-block size-3.5 shrink-0 align-middle', color, className)}
     />
   );
 }
