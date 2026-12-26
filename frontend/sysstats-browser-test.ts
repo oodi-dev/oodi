@@ -41,6 +41,7 @@ try {
     );
     const expand = page.getByRole('button', { name: 'Expand sidebar' });
     if (!(await expand.isVisible())) await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+    const tip = page.getByRole('tooltip').filter({ hasText: 'Memory:' });
     for (const layout of ['rail', 'expanded', 'short']) {
       if (layout === 'expanded') await expand.click();
       if (layout === 'short') await page.setViewportSize({ width: 1440, height: 600 });
@@ -56,10 +57,15 @@ try {
       await poll(async () => !((await memory.getAttribute('aria-valuetext')) ?? '').includes('Pressure'));
       const neutral = await color();
       const dotColor = layout !== 'short' && (await dots.evaluate((el) => getComputedStyle(el).color));
+      // Keep the tooltip open as new readings arrive and the socket drops.
+      if (hasTouch) await memory.tap();
+      else await memory.hover();
+      await tip.waitFor();
       for (const pressure of [undefined, 'normal', 'warning', 'critical']) {
         send(pressure);
         const lines = ['79%, 19.0G of 24.0G used', ...(pressure ? [`Pressure: ${pressure}`] : []), 'Swap: 7.4G'];
         await poll(async () => (await memory.getAttribute('aria-valuetext')) === lines.join(', '));
+        assert.equal(await tip.innerText(), `Memory: ${lines.join('\n')}`);
         assert.deepEqual(await icon.boundingBox(), geometry);
         if (dotColor) assert.equal(await dots.evaluate((el) => getComputedStyle(el).color), dotColor);
         const alert = pressure === 'warning' || pressure === 'critical';
@@ -73,7 +79,9 @@ try {
           );
         }
         if (!alert) continue;
+        assert.equal(await tip.getByText(lines[1]).evaluate((el) => getComputedStyle(el).color), await color());
         const sign = signs.last();
+        assert.equal(await sign.evaluate((el) => getComputedStyle(el).color), await color());
         assert.match((await sign.getAttribute('class')) ?? '', pressure === 'warning' ? /triangle/ : /octagon/);
         const box = await sign.boundingBox();
         assert(box);
@@ -85,20 +93,19 @@ try {
           assert.equal(box.y, geometry.y - 6);
           assert.equal(box.x + box.width, geometry.x + geometry.width + 6);
         }
-        if (hasTouch) await memory.tap();
-        else await memory.hover();
-        const tip = page.getByRole('tooltip').filter({ hasText: 'Memory:' });
-        await tip.waitFor();
-        assert.equal(await tip.innerText(), `Memory: ${lines.join('\n')}`);
-        assert.equal(await tip.getByText(lines[1]).evaluate((el) => getComputedStyle(el).color), await color());
+      }
+      if (layout === 'short') {
+        await socket.close();
+        await poll(async () => (await memory.getAttribute('aria-valuetext')) === 'Reconnecting…');
+        assert.equal(await tip.innerText(), 'Memory: Reconnecting…');
+        assert.equal(await signs.count(), 1);
+        assert.equal(await color(), neutral);
+      } else {
         if (hasTouch) await memory.tap();
         else await page.mouse.move(0, 0);
         await tip.waitFor({ state: 'hidden' });
       }
     }
-    await socket.close();
-    await poll(async () => (await memory.getAttribute('aria-valuetext')) === 'Reconnecting…');
-    assert.equal(await memory.locator('svg').count(), 1);
     await context.close();
   }
 } finally {
