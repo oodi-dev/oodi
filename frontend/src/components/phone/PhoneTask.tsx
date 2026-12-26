@@ -51,7 +51,7 @@ import { attentionDescription, attentionTitle, isFinished } from '../tasks/taskA
 import { useNow } from '../tasks/TasksView';
 import { AgentAsk } from './AgentAsk';
 import { usePhoneBar } from './PhoneBar';
-import { Fact, PhonePage, PhoneSection } from './PhonePage';
+import { Fact, OutcomeLine, PhonePage, PhoneSection } from './PhonePage';
 import { stepReport, taskFixes, taskSince } from './taskPage';
 import { MoreActions } from './usePageActions';
 import { useLastLine } from './useLastLine';
@@ -135,7 +135,7 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
           chat={chat}
           role={role(pending[0].id)}
           others={pending.length - 1}
-          onAnswered={() => view.settle('Answered.')}
+          onAnswered={view.onAnswered}
         />
       )}
       {problem && (
@@ -171,12 +171,7 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
           {why ?? (stopped ? stuckWords : null)}
         </ProblemCard>
       )}
-      {view.outcome && (
-        <Text role="status" color="secondary" className="px-1" data-phone-outcome>
-          <StateDot shape="info" className="me-1.5 align-middle" />
-          {view.outcome}
-        </Text>
-      )}
+      {view.outcome && <OutcomeLine {...view.outcome} className="px-1" />}
       {doing && doing !== place.state?.label && (
         <Text color="secondary" className="px-1 wrap-anywhere" data-phone-status>
           {doing}
@@ -539,12 +534,7 @@ function ReportPage({ task, request, step }: { task: Task; request: ControlReque
       bar={last && decides ? view.bar : back}
     >
       {view.dialogs}
-      {view.outcome && (
-        <Text role="status" color="secondary" data-phone-outcome>
-          <StateDot shape="info" className="me-1.5 align-middle" />
-          {view.outcome}
-        </Text>
-      )}
+      {view.outcome && <OutcomeLine {...view.outcome} />}
       {shown ? (
         <>
           <div data-phone-report-text>
@@ -577,7 +567,7 @@ function ChangesPage({ task, request }: { task: Task; request: ControlRequest })
       bar={view.own === 'merge' || view.outcome !== null ? view.bar : back}
     >
       {view.dialogs}
-      {view.outcome && <Banner status="info" title={view.outcome} />}
+      {view.outcome && <Banner {...view.outcome} />}
       {changes?.worktree ? (
         <BranchChanges cwd={changes.worktree} context={3} onMissingDefault={ignore} />
       ) : (

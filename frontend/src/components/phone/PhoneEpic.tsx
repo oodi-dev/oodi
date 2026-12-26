@@ -32,7 +32,7 @@ import { useNow } from '../tasks/TasksView';
 import { AgentAsk } from './AgentAsk';
 import { NextButton } from './NextButton';
 import { usePhoneBar } from './PhoneBar';
-import { PhonePage, PhoneSection } from './PhonePage';
+import { OutcomeLine, PhonePage, PhoneSection } from './PhonePage';
 import { Gone } from './PhoneTask';
 import { TaskRow } from './TaskRow';
 import { startable } from './startable';
@@ -88,7 +88,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
   const agent = running && agentState(pane.agent_status.state);
   const asks = running && pane.agent_status.state === 'blocked';
   const words = chat.view && lastWords(chat.view);
-  const [settled, settle] = useKept<string | null>('settled', null);
+  const [answered, setAnswered] = useKept('answered', false);
   useLevel('planner', actions.closePlannerDialog, actions.plannerDialogOpen);
   const [starting, setStarting] = useState<ReadonlySet<number>>(new Set());
 
@@ -156,7 +156,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
     },
   });
 
-  const next = settled !== null && !asks ? nextNeed(state, epicPath(epic.id)) : null;
+  const next = answered && !asks ? nextNeed(state, epicPath(epic.id)) : null;
   const button = next ? (
     <NextButton next={next} />
   ) : asks ? null : running ? (
@@ -211,12 +211,13 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
     >
       {page.dialog}
       {actions.plannerDialogOpen && <PlannerDialog epic={epic} actions={actions} />}
-      {asks && <AgentAsk pane={pane} chat={chat} role="Planner" onAnswered={() => settle('Answered.')} />}
-      {settled !== null && !asks && (
-        <Text role="status" color="secondary" className="px-1" data-phone-outcome>
-          <StateDot shape="info" className="me-1.5 align-middle" />
-          {`${settled}${next ? '' : ' Nothing else needs you.'}`}
-        </Text>
+      {asks && <AgentAsk pane={pane} chat={chat} role="Planner" onAnswered={() => setAnswered(true)} />}
+      {answered && !asks && (
+        <OutcomeLine
+          status="success"
+          title={next ? 'Answered.' : 'Answered. Nothing else needs you.'}
+          className="px-1"
+        />
       )}
       {!asks && agent && (
         <PhoneSection title="Planner">

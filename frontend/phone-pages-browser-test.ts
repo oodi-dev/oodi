@@ -101,6 +101,14 @@ const paneOf = (id: number) =>
 const bar = (page: Page) => page.locator('[data-screen-bar]:visible');
 const place = (page: Page) => page.locator('[data-place]:visible');
 const card = (page: Page) => page.locator('[data-request-card]:visible');
+async function checkOutcome(page: Page, title: string, shape: 'success' | 'info') {
+  const outcome = page.getByRole('status').filter({ hasText: title });
+  await outcome.waitFor();
+  assert.equal(await outcome.innerText(), title);
+  const mark = outcome.locator('[data-state-shape]');
+  assert.equal(await mark.getAttribute('data-state-shape'), shape);
+  assert.equal(await mark.getAttribute('aria-hidden'), 'true');
+}
 const press = (page: Page, name: string | RegExp) =>
   page.locator('[data-phone-page]').getByRole('button', { name, exact: true }).tap();
 const action = (page: Page, name: string | RegExp) => bar(page).getByRole('button', { name, exact: true });
@@ -307,7 +315,7 @@ try {
       await look(page, 'permission', name);
       await card(page).getByRole('button', { name: 'Allow once' }).tap();
       await card(page).waitFor({ state: 'hidden' });
-      await page.getByText('Answered.', { exact: true }).waitFor();
+      await checkOutcome(page, 'Answered.', 'success');
       await look(page, 'answered', name);
     });
 
@@ -357,6 +365,7 @@ try {
       assert.equal((await taskOf(merging)).merge_requested_at, null);
       await action(page, 'Merge').tap();
       await confirm.getByRole('button', { name: 'Merge' }).tap();
+      await checkOutcome(page, 'Asked to merge.', 'info');
       await action(page, `Next: T${reported}`).tap();
       await at(page, `/tasks/${reported}`);
     });
@@ -377,7 +386,7 @@ try {
       await look(page, 'report', name);
       await action(page, 'Accept').tap();
       await confirm.getByRole('button', { name: 'Accept' }).tap();
-      await page.getByText('Accepted. Nothing else needs you.').waitFor();
+      await checkOutcome(page, 'Accepted. Nothing else needs you.', 'success');
       // The round has replaced its own places.
       await action(page, `Back to T${reported}`).tap();
       await action(page, `Back to E${epic}`).tap();
@@ -490,7 +499,7 @@ try {
       await look(page, 'planner-asks', name);
       await card(page).getByRole('button', { name: 'Patch the existing one' }).tap();
       await words.getByText('You picked Patch the existing one.').waitFor();
-      await page.getByText('Answered. Nothing else needs you.').waitFor();
+      await checkOutcome(page, 'Answered. Nothing else needs you.', 'success');
     });
     await page.close();
     assert.deepEqual(errors, []);

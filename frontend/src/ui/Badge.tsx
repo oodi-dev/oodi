@@ -29,10 +29,12 @@ function badgeIcon(variant: BadgeProps['variant']) {
     return <StateDot shape={variant === 'warning' ? 'attention' : 'error'} className="text-inherit" />;
 }
 
-export interface BadgeProps extends ComponentProps<'span'>, VariantProps<typeof badge> {
+interface BadgeLook extends VariantProps<typeof badge> {
   /** Override the status mark. Pass null for a count or an already marked row. */
   icon?: ReactNode;
 }
+
+export type BadgeProps = ComponentProps<'span'> & BadgeLook;
 
 /**
  * For what the user should notice or act on, category tags, and counts. Other
@@ -47,14 +49,14 @@ export function Badge({ variant, icon = badgeIcon(variant), className, children,
   );
 }
 
-export interface BadgeLinkProps extends Omit<ComponentProps<'a'>, 'href'>, VariantProps<typeof badge> {
+export interface BadgeLinkProps extends Omit<ComponentProps<'a'>, 'href'>, BadgeLook {
   /** A page of oodi. */
   to: string;
   children: string;
 }
 
 /** A badge that opens what it names, such as a row's epic. */
-export function BadgeLink({ variant, className, children, ...props }: BadgeLinkProps) {
+export function BadgeLink({ variant, icon = badgeIcon(variant), className, children, ...props }: BadgeLinkProps) {
   return (
     <RouterLink
       data-badge={variant ?? 'neutral'}
@@ -66,7 +68,7 @@ export function BadgeLink({ variant, className, children, ...props }: BadgeLinkP
       )}
       {...props}
     >
-      {badgeIcon(variant)}
+      {icon}
       <span className="truncate">{children}</span>
     </RouterLink>
   );

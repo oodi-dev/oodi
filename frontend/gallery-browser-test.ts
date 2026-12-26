@@ -1596,6 +1596,11 @@ try {
   await step('tokens and thumbnails can be removed', async () => {
     for (const entry of ['Badge', 'Token']) {
       await show(entry);
+      if (entry === 'Badge') {
+        const count = main.getByRole('link', { name: '2 need you', exact: true });
+        await count.waitFor();
+        assert.equal(await count.locator('[data-state-shape]').count(), 0);
+      }
       for (const [label, shape] of [['Needs you', 'attention'], ['Failed', 'error']]) {
         const mark = main.getByText(label, { exact: true }).first().locator('..').locator('[data-state-shape]');
         assert.equal(await mark.getAttribute('data-state-shape'), shape);

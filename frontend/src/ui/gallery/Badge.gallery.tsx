@@ -46,7 +46,7 @@ export default function Badges() {
         <BadgeLink to="/epics/44" variant="purple">
           T438
         </BadgeLink>
-        <BadgeLink to="/epics/44" variant="warning">
+        <BadgeLink to="/epics/44" variant="warning" icon={null}>
           2 need you
         </BadgeLink>
       </div>

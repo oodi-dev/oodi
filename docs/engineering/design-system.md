@@ -423,14 +423,17 @@ children. Space or Enter toggles it. Use `defaultOpen` for the initial state,
 or `open` and `onOpenChange` when the page also controls it. If focus is
 inside a panel when it closes, it returns to the trigger.
 
-`StateDot` keeps six silhouettes at 8px, including on selected rows and in
-forced colors. Use a dashed ring for waiting, a filled disc for work in
-progress, a half-filled disc for ready and a ring for done or idle.
+`StateDot` keeps seven silhouettes at 8px, including on selected rows and in
+forced colors. Use a dashed ring for waiting, a half-filled disc for ready
+and a ring for done or idle. Information and work in progress share a filled
+disc, so name the state in text. A check means success.
 An amber exclamation mark signals a request for input. A red cross
 signals a failure. Keep the shape and label still.
 
-For messages, a disc means information and a check means success. Use
-`StateDot size="md"` for the 14px mark beside a title. It shares the check
+On phones, show a check for completed actions such as accepting a report.
+Use the information disc when work has only started, such as a requested merge.
+
+Use `StateDot size="md"` for the 14px mark beside a title. It shares the check
 and cross with `StatusIcon`. Keep the exclamation mark's stem continuous
 so it doesn't look like a menu. On a tint, inherit the label's ink.
 Keep the button's solid X for dismissal.
@@ -498,8 +501,9 @@ for counts. A `Token` is a square label for a fact. Its colors are categories, a
 in a forge's states, and amber (`yellow`) is still only for what needs the user.
 It can be a link (`to`, `href`) or have `onRemove`, not both.
 Pass `shape` when the token names a state. Warning and error badges include
-their mark by default. Use `icon={null}` on a count or when the same mark
-already appears on that row. Leave categories and action icons alone.
+their mark by default. On `Badge` and `BadgeLink`, pass `icon={null}` for
+a count or when the same mark already appears on that row. Leave categories
+and action icons alone.
 
 **Cards** over a terminal take an `elevation`, and `glass` follows `popup-opacity`
 and `popup-blur`. A `CopyButton`'s `text` can be a function for a value made on each
