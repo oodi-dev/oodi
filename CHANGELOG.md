@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.265] - 2026-12-26
+
 ### Added
 
 - See how close agents are to their plan limits above the sidebar’s system
