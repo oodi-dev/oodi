@@ -37,11 +37,20 @@ actions, saved state, and API types can change in any release.
 
 - On phones, Task and Changes clear “Asked to merge.” as soon as the forge
   confirms the merge, even while cleanup is running
-  ([T502](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A502-phone-merge-receipt)).
+  ([#713](https://github.com/oodi-dev/oodi/pull/713)).
+
+- Keyboard focus is visible on the primary permission choice and selected
+  answers in chat
+  ([#712](https://github.com/oodi-dev/oodi/pull/712)).
 
 - In forced colors, an outline follows the current row in Git, Files and
   Processes
   ([#709](https://github.com/oodi-dev/oodi/pull/709)).
+
+- In forced colors, switches show both positions and the loading indicator
+  more clearly. Sliders have a solid thumb when enabled and a hollow one
+  when disabled
+  ([#711](https://github.com/oodi-dev/oodi/pull/711)).
 
 - Loading labels stay in place when a button or the main view takes over.
   Reconnecting panes show a larger indicator above the message so it stays

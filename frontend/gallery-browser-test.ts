@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { webkit, type Browser, type Locator } from 'playwright';
 import { checkContrast, hasFocus, launchBrowser, poll, step, tabKey, takesConversion } from './browser-test-utils';
-import { contrastRatio } from './src/ui/color';
+import { contrastRatio, toHex } from './src/ui/color';
 import { CONFIG_DEFAULTS } from './src/state/configDefaults';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -52,6 +52,28 @@ async function sliderContrast(root: Locator, context: string) {
   for (const [thumb, track] of pairs) assert(contrastRatio(thumb, track) >= 3, `${context}: ${thumb} on ${track}`);
 }
 
+// Include the focus outline and track. Sample relative to the center of the switch or slider thumb.
+async function controlPixels(control: Locator) {
+  assert.equal(await control.evaluate((el) => getComputedStyle(el).forcedColorAdjust), 'auto', 'system focus colors');
+  await control.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const box = (await control.boundingBox())!;
+  const x = Math.round(box.x + box.width / 2);
+  const y = Math.round(box.y + box.height / 2);
+  const clip = { x: x - 24, y: y - 16, width: 48, height: 32 };
+  const png = await control.page().screenshot({ clip, scale: 'css' });
+  const pixels = await control.evaluate(async (_, data) => {
+    const blob = await (await fetch(`data:image/png;base64,${data}`)).blob();
+    const bitmap = await createImageBitmap(blob);
+    const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+    ctx.drawImage(bitmap, 0, 0);
+    return Array.from(ctx.getImageData(0, 0, bitmap.width, bitmap.height).data);
+  }, png.toString('base64'));
+  return (dx: number, dy = 0) => {
+    const i = 4 * ((clip.height / 2 + dy) * clip.width + clip.width / 2 + dx);
+    return toHex(pixels[i], pixels[i + 1], pixels[i + 2]);
+  };
+}
+
 /** What a tooltip adds for screen readers. */
 const describes = (locator: Locator) => locator.getAttribute('aria-description');
 /** What `aria-describedby` refers to. */
@@ -62,6 +84,24 @@ const messageOf = (locator: Locator) =>
   });
 const isWithin = (locator: Locator) => locator.evaluate((el) => el.contains(document.activeElement));
 const focused = (locator: Locator) => poll(() => hasFocus(locator), { message: `focus on ${locator}` });
+
+async function checkChoiceFocus(button: Locator, context: string) {
+  await focused(button);
+  // Sample the inset outline and adjacent fill halfway down the left padding, clear of the label.
+  const image = await button.screenshot({ scale: 'css' });
+  const { edge, fill } = await button.evaluate(async (_, png) => {
+    const blob = await (await fetch(`data:image/png;base64,${png}`)).blob();
+    const bitmap = await createImageBitmap(blob);
+    const ctx = new OffscreenCanvas(7, 1).getContext('2d')!;
+    ctx.drawImage(bitmap, 0, -Math.floor(bitmap.height / 2));
+    const data = ctx.getImageData(0, 0, 7, 1).data;
+    const pixel = (x: number) => [data[4 * x], data[4 * x + 1], data[4 * x + 2]] as const;
+    return { edge: [pixel(1), pixel(2), pixel(3)], fill: pixel(6) };
+  }, image.toString('base64'));
+  const colors = edge.map((rgb) => toHex(...rgb));
+  const interior = toHex(...fill);
+  assert(colors.some((ink) => contrastRatio(ink, interior) >= 3), `${context}: ${button} focus ${colors} on ${interior}`);
+}
 
 async function tooltipPresses(browser: Browser) {
   const page = await browser.newPage({ hasTouch: true });
@@ -279,7 +319,7 @@ try {
     // A modal example can hide the gallery heading from the accessibility tree.
     await main.getByRole('heading', { name, exact: true, level: 2, includeHidden: true }).first().waitFor();
   };
-  for (const mode of ['dark', 'light']) {
+  for (const mode of ['dark', 'light'] as const) {
     await step(`${mode} gallery`, async () => {
       await scheme.selectOption(`oodi-default-${mode}`);
       if (mode === 'light') await phone.click();
@@ -301,6 +341,29 @@ try {
           await primary.click();
           await page.mouse.move(0, 0);
           await main.getByText('body, hovered', { exact: false }).first().waitFor();
+        }
+        if (name === 'RequestCard') {
+          const button = (name: string) => main.getByRole('button', { name, exact: true }).first();
+          const reason = main.getByRole('textbox', { name: 'Reason for denying (optional)' });
+          const selected = button('Browser tests');
+          await selected.press('Space');
+          assert.equal(await selected.getAttribute('aria-pressed'), 'true');
+          for (const forcedColors of ['none', 'active'] as const) {
+            await page.emulateMedia({ forcedColors, colorScheme: mode });
+            const tabTo = async (target: Locator, back = false) => {
+              await page.keyboard.press(tabKey(page, back));
+              await checkChoiceFocus(target, `${context}, forced colors ${forcedColors}`);
+            };
+            await reason.focus();
+            await tabTo(button('Allow once'));
+            await tabTo(button('Always allow'));
+            await tabTo(button('Allow once'), true);
+            await button('Lint').focus();
+            await tabTo(selected);
+            await page.keyboard.press(tabKey(page));
+            await tabTo(selected, true);
+          }
+          await page.emulateMedia({ forcedColors: null, colorScheme: null });
         }
         if (name === 'EmptyState') {
           const eyes = main.locator('[data-terminal-eyes][aria-hidden="true"]');
@@ -844,6 +907,67 @@ try {
     assert.equal(await invalid.getAttribute('aria-invalid'), 'true');
     assert.equal(await messageOf(invalid), 'Choose a smaller size.');
   });
+  for (const colorScheme of ['light', 'dark'] as const) {
+    for (const theme of ['dark', 'light']) {
+      await step(`Switch and Slider in forced ${colorScheme} with oodi ${theme}`, async () => {
+        await page.emulateMedia({ forcedColors: 'active', colorScheme, reducedMotion: 'reduce' });
+        await scheme.selectOption(`oodi-default-${theme}`);
+        await preview.locator(`html[data-theme="${theme}"]`).waitFor();
+        const cue = (ink: string, fill: string, name: string) =>
+          assert(contrastRatio(ink, fill) >= 3, `${name}: ${ink} on ${fill}`);
+
+        await show('Switch');
+        const toggle = main.getByRole('switch', { name: 'Wrap lines, rest' });
+        await main.getByRole('switch', { name: 'Include document, rest' }).press('Tab');
+        await focused(toggle);
+        // The two positions are 16px apart. Space must move the visible thumb as well as the state.
+        for (const dx of [-8, 8]) {
+          assert.equal(await toggle.isChecked(), dx > 0);
+          const pixel = await controlPixels(toggle);
+          assert.equal(pixel(-dx), pixel(0), 'the opposite position is empty');
+          cue(pixel(dx), pixel(-dx), 'switch thumb');
+          cue(pixel(0, -14), pixel(0, -12), 'switch focus');
+          await toggle.press('Space');
+        }
+        for (const state of ['disabled', 'loading']) {
+          for (const [label, dx] of [['Include document', 8], ['Wrap lines', -8]] as const) {
+            const control = main.getByRole('switch', { name: `${label}, ${state}` });
+            assert(await control.isDisabled());
+            await control.press('Space');
+            assert(await hasFocus(control));
+            assert.equal(await control.isChecked(), dx > 0);
+            const pixel = await controlPixels(control);
+            assert.equal(pixel(-dx), pixel(0), 'the opposite position is empty');
+            if (state === 'loading') {
+              assert.equal(await control.getAttribute('aria-busy'), 'true');
+              // The still Orbit has a bright dot at the right and a dim center.
+              cue(pixel(dx + 5), pixel(dx), 'loading arc');
+              cue(pixel(dx + 5), pixel(-dx), 'loading position');
+            } else {
+              cue(pixel(dx), pixel(-dx), 'disabled switch thumb');
+            }
+          }
+        }
+
+        await show('Slider');
+        const slider = main.getByRole('slider', { name: 'Layer opacity' });
+        await slider.press('ArrowRight');
+        assert.equal(await slider.getAttribute('aria-valuenow'), '0.61');
+        assert.equal(await slider.getAttribute('aria-valuetext'), '61%');
+        const enabled = await controlPixels(slider.locator('..'));
+        cue(enabled(0), enabled(18), 'solid slider thumb');
+        cue(enabled(0, -12), enabled(0, -10), 'slider focus');
+        const disabled = main.getByRole('slider', { name: 'Font size, disabled' });
+        assert(await disabled.isDisabled());
+        await disabled.locator('../..').locator('[data-slider-track]').click();
+        assert.equal(await disabled.getAttribute('aria-valuenow'), '14');
+        const hollow = await controlPixels(disabled.locator('..'));
+        assert.equal(hollow(0), hollow(18), 'disabled thumb has a hollow center');
+        cue(hollow(0, -8), hollow(0), 'disabled slider edge');
+      });
+    }
+  }
+  await page.emulateMedia({ forcedColors: null, colorScheme: null, reducedMotion: null });
   await step('number fields step, clamp and clear', async () => {
     await show('NumberInput');
     const count = main.getByRole('textbox', { name: 'Recent windows, rest' });
