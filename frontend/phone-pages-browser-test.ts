@@ -21,6 +21,7 @@ import {
   touchMisses,
   waitForAsync,
 } from './browser-test-utils';
+import type { ChatSnapshot } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const shots = process.env.OODI_PAGES_SCREENSHOTS;
@@ -486,6 +487,20 @@ try {
       const words = page.locator('[data-phone-planner]');
       await words.waitFor({ timeout: 30_000 });
       const pane = await poll(async () => (await get<{ planner_pane: string | null }>(`/epics/${planned}`)).planner_pane);
+      // The pane can appear before its chat host attaches. Wait for the planner's first turn.
+      await poll(
+        async () => {
+          const response = await fetch(`${url}/api/panes/${pane}/chat`, { headers });
+          if (response.status === 409) return false;
+          assert(response.ok, `E${planned} planner chat: HTTP ${response.status}`);
+          const { live, state } = (await response.json()) as ChatSnapshot;
+          assert(!state.start_failure, state.start_failure?.message);
+          if (!state.last_turn) return false;
+          assert.equal(state.last_turn.reason, 'done', state.last_turn.message ?? undefined);
+          return live && !state.running;
+        },
+        { timeout: 30_000, message: `E${planned} planner chat in ${pane} never became ready` },
+      );
       await post(`/panes/${pane}/prompt`, { prompt: 'Say something', wait: false });
       await words.getByText('Say something').waitFor();
       await look(page, 'planner', name);
