@@ -576,6 +576,15 @@ buttons use the matching text colors. Inputs keep their own surface and
 text colors. The card keeps the choices and write-ins. Put one attention
 mark on the permission title, both inline and on the phone page. Leave
 the command, choices and ordinary questions unmarked.
+
+Keep keyboard focus inside inline choices so scrolling won't clip it.
+On the primary permission choice and selected answers, use the label color
+for the 2px outline. A −3px offset leaves 1px of fill outside the ring and
+keeps it clear of the label even with 4px compact padding. Secondary choices
+and forced colors keep the standard inset ring. In the gallery, Tab from
+the denial reason through the choices and Shift+Tab back. Select a check
+with Space and tab back to it to see focus alongside selection.
+
 For a separate answer box, pass `writeIn={{ text, read }}` to the active
 card. This hides the card's own write-in for a single question. Both
 the card's Answer button and `read.current()` use that text with the

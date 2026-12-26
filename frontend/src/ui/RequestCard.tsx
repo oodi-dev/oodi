@@ -64,8 +64,17 @@ export function RequestCard({ request, page, from, ...props }: RequestCardOption
 }
 
 const action = 'compact-request:pointer-fine:min-h-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11';
-const choice =
-  action + ' whitespace-normal py-0.5 focus-ring-inset compact-request:px-1 compact-request:type-supporting';
+
+function choiceProps(primary: boolean) {
+  return {
+    variant: primary ? 'primary' : 'secondary',
+    className: cn(
+      action,
+      'whitespace-normal py-0.5 focus-ring-inset compact-request:px-1 compact-request:type-supporting',
+      primary && 'not-forced-colors:focus-visible:outline-current not-forced-colors:focus-visible:-outline-offset-3',
+    ),
+  } as const;
+}
 
 // Tint the text and buttons. The input has its own surface.
 function PermissionForm({
@@ -103,10 +112,9 @@ function PermissionForm({
         <div className="flex flex-wrap items-center gap-1 max-w-full on-tint text-on-warning-muted">
           {row.options.map((option, i) => (
             <BaseButton
-              className={choice}
+              {...choiceProps(i === 0)}
               key={option.id}
               size="sm"
-              variant={i === 0 ? 'primary' : 'secondary'}
               disabled={disabled}
               onClick={() => onAnswer(decide(option.id, reason))}
             >
@@ -192,12 +200,11 @@ function QuestionForm({ request: row, disabled, onAnswer, writeIn }: RequestCard
               <div className="flex min-h-6 flex-wrap items-center gap-1 overflow-y-auto pointer-fine:overscroll-contain on-selected empty:hidden pointer-coarse:min-h-11">
                 {question.options.map((option) => (
                   <BaseButton
-                    className={choice}
+                    {...choiceProps(isPicked(question.id, option.label))}
                     aria-pressed={!single || question.multi_select ? isPicked(question.id, option.label) : undefined}
                     key={option.label}
                     size="sm"
                     tooltip={option.description ?? undefined}
-                    variant={isPicked(question.id, option.label) ? 'primary' : 'secondary'}
                     disabled={disabled}
                     onClick={() =>
                       single && !question.multi_select
