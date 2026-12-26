@@ -102,6 +102,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Chat planners now hear about finished tasks between turns even while a
+  background command is still running
+  ([T447](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A447-planner-background-news)).
 - If the native editor fails to load, **Try again** replaces the opening
   spinner. If Vim keybindings fail to load, a message explains how to retry
   ([#685](https://github.com/oodi-dev/oodi/pull/685)).

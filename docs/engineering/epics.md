@@ -181,11 +181,21 @@ if it supports tasks, otherwise Claude). Model and effort default to the CLI's.
 an agent, model, or effort.
 Adopting a standalone workspace (`adopt`) rejects overrides and
 saves the spec of the agent oodi finds. That agent keeps its conversation and
-gets the job once idle (`tend`, each runner pass, which also sends `unheard`
-entries, queued by `log.rs` through `heard_of`, rechecking the agent, its
-idleness, and typing before the paste and the Enter), else a new agent
-starts in the idle shell, with nothing typed (`run_in_shell`, refused after
-a draft in the PTY writer), or a pane split beside it. The planner is the
+gets the job from `tend` on a runner pass. Otherwise a new agent starts in
+the idle shell, with nothing typed (`run_in_shell`, refused after a draft
+in the PTY writer), or a pane split beside it.
+
+For both the job and `unheard` entries queued by `log.rs` through `heard_of`,
+`tend` checks identity, readiness, 10 seconds of quiet and terminal drafts.
+A chat can receive a prompt between turns while background work continues.
+Check the transcript too (`Chats::between_turns`). A usage limit can coincide
+with background work, and a new turn or request can precede its pane status.
+`chat_prompt` repeats the checks under the manager write lock before queuing
+the prompt. A refusal leaves the entries for the next pass. Once queued,
+delivery succeeds even if a shell resumes the agent immediately. Terminal
+planners still need Idle or Done before both the paste and Enter.
+
+The planner is the
 agent oodi started or found, reporting as that CLI, or any program just
 after launch (`agent_pane`, `WorkspaceAgent::launched_at`). A refused start
 changes nothing. `tasks::control::role_of` tells a task's agent from a
