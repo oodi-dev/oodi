@@ -163,11 +163,17 @@ one for all its checks, whose rows say "Checking…".
 
 `SysStatBar` draws the server's stats as dots on a 3px grid (`lib/sysStats.ts`)
 in the text color alone, at three levels: lit, half lit, and unlit. Load never
-changes the color. Once its socket drops, the last frame stays, a level dimmer
-and without readings. `useSysStats` keeps one socket and the last minute of
-network samples for all its readers outside React, so the history survives the
-nav's remounts. With no reader, as while the mobile drawer is closed, the socket
-closes and the history pauses.
+changes the color. Only memory pressure colors the memory icon and percentage.
+Warning adds a triangle and critical an octagon, before the percentage or on
+the icon in the short sidebar and rail. The dots always keep the text color.
+The tooltip and accessible value include known pressure and swap used.
+Swap alone never triggers a warning. Memory and swap share the process
+viewer's 1024-based units. Disk and network use decimal units.
+When the socket drops, the pressure sign and color disappear. The last frame
+stays a level dimmer, without readings. `useSysStats` keeps one socket and
+the last minute of network samples for all its readers outside React, so the
+history survives the nav's remounts. With no reader, as while the mobile
+drawer is closed, the socket closes and the history pauses.
 
 At 480–759px high, the expanded sidebar keeps CPU, memory, disk and
 network readings in one row with the same accessible details and tooltips.

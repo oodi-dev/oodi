@@ -1,7 +1,9 @@
 import type { LucideIcon } from 'lucide-react';
-import { Cpu, HardDrive, MemoryStick, Network } from 'lucide-react';
+import { Cpu, HardDrive, MemoryStick, Network, OctagonAlert, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useSysStats } from '../hooks/useSysStats';
+import { formatBytes } from '../lib/processFormat';
+import { CornerSign } from '../ui/Badge';
+import { useSysStats, type SysStats } from '../hooks/useSysStats';
 import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
 import { useControlReconnect } from '../hooks/useControlReconnect';
 import {
@@ -36,7 +38,7 @@ const HALF = 0.35;
 const UNLIT = 0.13;
 const DOT_RADIUS = 1.23;
 
-function fmtBytes(bytes: number): string {
+function fmtDiskBytes(bytes: number): string {
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)}G`;
   if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(0)}M`;
   if (bytes >= 1e3) return `${(bytes / 1e3).toFixed(0)}K`;
@@ -91,21 +93,54 @@ function DotPlot({
   );
 }
 
+type Alert = 'warning' | 'error';
+
+function Sign({ alert, corner }: { alert: Alert; corner?: boolean }) {
+  const Icon = alert === 'warning' ? TriangleAlert : OctagonAlert;
+  return corner ? (
+    <CornerSign>
+      <Icon className="size-2.5" />
+    </CornerSign>
+  ) : (
+    <Icon className="absolute end-full me-1.25 top-1/2 -translate-y-1/2 size-3" />
+  );
+}
+
 /** A stat's reading, at the nav's end. */
-function Value({ children }: { children: ReactNode }) {
+function Value({ children, alert, compact }: { children: ReactNode; alert?: Alert; compact?: boolean }) {
   return (
-    <Text variant="compact" color="secondary" mono aria-hidden className="flex-1 text-end whitespace-pre">
-      {children}
+    <Text variant="compact" color={alert ?? 'secondary'} mono aria-hidden className="flex-1 text-end whitespace-pre">
+      {alert && !compact ? (
+        <span className="relative">
+          <Sign alert={alert} />
+          {children}
+        </span>
+      ) : (
+        children
+      )}
     </Text>
   );
 }
 
 /** One stat: a row beside the icon, or on the rail, a small meter under it. */
-function Stat({ icon: Icon, collapsed, children }: { icon: LucideIcon; collapsed: boolean; children: ReactNode }) {
+function Stat({
+  icon: Icon,
+  collapsed,
+  children,
+  alert,
+  compact,
+}: {
+  icon: LucideIcon;
+  alert?: Alert;
+  compact?: boolean;
+  collapsed: boolean;
+  children: ReactNode;
+}) {
   return (
     <div className={cn('flex items-center', collapsed ? 'flex-col gap-0.75 py-0.5' : 'min-h-5.25 gap-2')}>
-      <Text variant="inherit" color="secondary" aria-hidden className="flex shrink-0">
+      <Text variant="inherit" color={alert ?? 'secondary'} aria-hidden className="relative flex shrink-0">
         <Icon className="size-3.5" />
+        {alert && (collapsed || compact) && <Sign alert={alert} corner />}
       </Text>
       {children}
     </div>
@@ -119,15 +154,44 @@ interface UsageMeterProps extends Props {
   total: number;
   /** Spoken and shown on hover, e.g. "3.1G of 16.0G used". */
   detail: string;
+  pressure?: SysStats['pressure'];
+  swap?: number;
   live: boolean;
 }
 
-function UsageMeter({ icon, label, used, total, detail, live, collapsed, compact, tooltips }: UsageMeterProps) {
+function UsageMeter({
+  icon,
+  label,
+  used,
+  total,
+  detail,
+  pressure,
+  swap,
+  live,
+  collapsed,
+  compact,
+  tooltips,
+}: UsageMeterProps) {
   const fraction = total ? Math.min(1, used / total) : 0;
   const percent = fmtPct(used, total);
-  const text = live ? `${percent}, ${detail}` : STALE;
+  const alert = !live ? undefined : pressure === 'critical' ? 'error' : pressure === 'warning' ? 'warning' : undefined;
+  const reading = live ? `${percent}, ${detail}` : STALE;
+  const level = live && pressure ? `Pressure: ${pressure}` : undefined;
+  const swapText = live && swap != null ? `Swap: ${formatBytes(swap)}` : undefined;
+  const text = [reading, level, swapText].filter(Boolean).join(', ');
+  const tip = (
+    <span>
+      {label}: {reading}
+      {level && (
+        <Text variant="inherit" color={alert ?? 'inherit'} className="block">
+          {level}
+        </Text>
+      )}
+      {swapText && <span className="block">{swapText}</span>}
+    </span>
+  );
   return (
-    <Tooltip content={tooltips && `${label}: ${text}`} isLabel onPress side="right">
+    <Tooltip content={tooltips && tip} isLabel onPress side="right">
       <div
         role="meter"
         aria-label={label}
@@ -136,13 +200,15 @@ function UsageMeter({ icon, label, used, total, detail, live, collapsed, compact
         aria-valuenow={Math.round(fraction * 100)}
         aria-valuetext={text}
       >
-        <Stat icon={icon} collapsed={collapsed}>
+        <Stat icon={icon} collapsed={collapsed} compact={compact} alert={alert}>
           {collapsed ? (
             <DotPlot name="meter" dots={railDots([fraction], 0.5)} cols={RAIL_COLS} rows={1} live={live} />
           ) : (
             <>
               {!compact && <DotPlot name="meter" dots={meterDots(fraction)} cols={COLS} rows={ROWS} live={live} />}
-              <Value>{live ? percent : NO_VALUE}</Value>
+              <Value alert={alert} compact={compact}>
+                {live ? percent : NO_VALUE}
+              </Value>
             </>
           )}
         </Stat>
@@ -203,9 +269,11 @@ export function SysStatBar({ collapsed, compact, tooltips }: Props) {
         tooltips={tooltips}
         icon={MemoryStick}
         label="Memory"
+        pressure={stats.pressure}
+        swap={stats.swap_used}
         used={stats.mem_used}
         total={stats.mem_total}
-        detail={`${fmtBytes(stats.mem_used)} of ${fmtBytes(stats.mem_total)} used`}
+        detail={`${formatBytes(stats.mem_used)} of ${formatBytes(stats.mem_total)} used`}
         live={live}
         compact={compact}
         collapsed={collapsed}
@@ -217,7 +285,7 @@ export function SysStatBar({ collapsed, compact, tooltips }: Props) {
           label="Server home volume"
           used={stats.disk.total - stats.disk.available}
           total={stats.disk.total}
-          detail={`${fmtBytes(stats.disk.available)} free of ${fmtBytes(stats.disk.total)}`}
+          detail={`${fmtDiskBytes(stats.disk.available)} free of ${fmtDiskBytes(stats.disk.total)}`}
           live={live}
           compact={compact}
           collapsed={collapsed}

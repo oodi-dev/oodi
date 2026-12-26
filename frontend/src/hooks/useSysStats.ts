@@ -7,6 +7,8 @@ export interface SysStats {
   cpu: number[];
   mem_used: number;
   mem_total: number;
+  pressure?: 'normal' | 'warning' | 'critical';
+  swap_used: number;
   net_rx: number;
   net_tx: number;
   /** The server's home volume; null when unknown or stale. */

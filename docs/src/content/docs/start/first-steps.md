@@ -26,8 +26,14 @@ to** and **Commands**. Below them are six pages, **Needs you**, **Epics**,
 **Tasks**, **Workspaces**, **Live agents**, and **Usage**. **Sessions**
 returns to your last session's active window in this tab. **Recent** lists
 your latest epics, tasks, workspaces, and windows. A window shows its
-session first, as in `oodi:main`. At the bottom of the nav are the server's CPU, memory, disk, and
-network use (hover one for its numbers), a reconnecting spinner and the
+session first, as in `oodi:main`.
+
+The meters at the bottom of the nav show the server's CPU, memory, disk,
+and network use. Hover or tap a meter for details. The memory meter shows
+the pressure level reported by the server's operating system with a triangle
+for warning or an octagon for critical.
+
+The nav also shows a reconnecting spinner and the
 [tailnet](../features/remote-access.mdx) button when they apply, and buttons
 for appearance, settings, key bindings, and About. Its arrow button collapses
 it to icons. The [location bar](../agents/index.md#location-bar) above the

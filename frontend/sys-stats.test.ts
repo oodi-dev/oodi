@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { formatBytes } from './src/lib/processFormat';
 import {
   addSample,
   COLS,
@@ -191,4 +192,12 @@ test('rates fit 4 characters', () => {
     [2 ** 64, '18E'],
   ] as const)
     expect(fmtRate(rate)).toBe(text);
+});
+
+test('memory and swap use the process header’s binary units', () => {
+  expect(formatBytes(0)).toBe('0B');
+  expect(formatBytes(1024)).toBe('1.0K');
+  expect(formatBytes(1024 ** 2)).toBe('1.0M');
+  expect(formatBytes(24 * 1024 ** 3)).toBe('24.0G');
+  expect(formatBytes(Math.round(7.4 * 1024 ** 3))).toBe('7.4G');
 });
