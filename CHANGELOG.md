@@ -39,6 +39,11 @@ actions, saved state, and API types can change in any release.
   Processes
   ([#709](https://github.com/oodi-dev/oodi/pull/709)).
 
+- In forced colors, switches show both positions and the loading indicator
+  more clearly. Sliders have a solid thumb when enabled and a hollow one
+  when disabled
+  ([T501](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A501-forced-color-thumbs)).
+
 - Loading labels stay in place when a button or the main view takes over.
   Reconnecting panes show a larger indicator above the message so it stays
   readable over terminal output
