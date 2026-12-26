@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Level {
     Normal,
@@ -10,8 +10,8 @@ pub(super) enum Level {
 
 #[derive(Default)]
 pub(super) struct Monitor {
-    shown: Option<Level>,
-    lower_since: Option<Instant>,
+    last_warning: Option<Instant>,
+    last_critical: Option<Instant>,
 }
 
 impl Monitor {
@@ -20,15 +20,24 @@ impl Monitor {
     }
 
     fn update(&mut self, level: Option<Level>, now: Instant) -> Option<Level> {
-        if level.is_some() && level < self.shown {
-            let since = self.lower_since.get_or_insert(now);
-            if now.duration_since(*since) < Duration::from_secs(5) {
-                return self.shown;
+        match level {
+            Some(Level::Critical) => self.last_critical = Some(now),
+            Some(Level::Warning) => self.last_warning = Some(now),
+            Some(Level::Normal) => {}
+            None => {
+                *self = Self::default();
+                return None;
             }
         }
-        self.lower_since = None;
-        self.shown = level;
-        level
+
+        let recent = |at| now.duration_since(at) <= Duration::from_secs(5);
+        Some(if self.last_critical.is_some_and(recent) {
+            Level::Critical
+        } else if self.last_warning.is_some_and(recent) {
+            Level::Warning
+        } else {
+            Level::Normal
+        })
     }
 }
 
@@ -166,6 +175,22 @@ mod tests {
         assert_eq!(commit_level(85, 100), Some(Warning));
         assert_eq!(commit_level(94, 100), Some(Warning));
         assert_eq!(commit_level(95, 100), Some(Critical));
+    }
+
+    #[test]
+    fn warnings_during_a_critical_hold_still_count() {
+        let mut monitor = Monitor::default();
+        let start = Instant::now();
+        let mut at =
+            |seconds, level| monitor.update(Some(level), start + Duration::from_secs(seconds));
+        assert_eq!(at(0, Critical), Some(Critical));
+        for second in 1..=5 {
+            assert_eq!(at(second, Warning), Some(Critical));
+        }
+        assert_eq!(at(6, Normal), Some(Warning));
+        assert_eq!(at(7, Warning), Some(Warning));
+        assert_eq!(at(12, Normal), Some(Warning));
+        assert_eq!(at(13, Normal), Some(Normal));
     }
 
     #[test]

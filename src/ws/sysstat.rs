@@ -208,6 +208,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn frame_omits_unknown_pressure_and_names_known_levels() {
+        use pressure::Level::*;
+        for (pressure, expected) in [
+            (Some(Normal), Some("normal")),
+            (Some(Warning), Some("warning")),
+            (Some(Critical), Some("critical")),
+            (None, None),
+        ] {
+            let json = serde_json::to_value(SysStatFrame {
+                cpu: vec![],
+                mem_used: 0,
+                mem_total: 0,
+                pressure,
+                swap_used: 123,
+                net_rx: 0,
+                net_tx: 0,
+                disk: None,
+            })
+            .unwrap();
+            assert_eq!(
+                json.get("pressure"),
+                expected.map(serde_json::Value::from).as_ref()
+            );
+            assert_eq!(json["swap_used"], 123);
+        }
+    }
+
+    #[test]
     fn existing_dir_has_space() {
         // Not home: Nix builds set HOME to a missing directory. On Windows
         // this is under the user profile, as home is.

@@ -63,10 +63,15 @@ derived from each browser tab's URL, so session navigation is per-tab.
    warning or critical). macOS reports 1, 2 or 4 respectively through
    `kern.memorystatus_vm_pressure_level`. Linux uses the percentage of time
    at least one task stalled on memory (`some avg10` in `/proc/pressure/memory`),
-   with warning at 5% and critical at 20%. Windows uses committed pages
-   against the commit limit from `GetPerformanceInfo`, at 85% and 95%.
-   Each socket reports rises and unknowns immediately and holds a raised
-   level until readings have stayed below it for five seconds.
+   with warning at 5% and critical at 20%. Windows uses `GetPerformanceInfo`
+   to warn at 85% of the current commit limit and report critical at 95%.
+   Windows can raise that limit by growing system-managed paging files.
+   Committed pages need not be resident, so a warning can appear even
+   with free RAM.
+
+   Each socket shows the highest level observed in the past five seconds.
+   Rises appear immediately. An unknown reading clears the history and
+   omits the pressure level from the frame.
 
 5. **`/ws/nvim`** (`src/ws/nvim.rs`) — a byte proxy between the browser and a new connection to the shared built-in Neovim's RPC socket. The browser speaks msgpack-RPC itself; see [Built-in Neovim](neovim.md).
 

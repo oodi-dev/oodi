@@ -169,11 +169,11 @@ the icon in the short sidebar and rail. The dots always keep the text color.
 The tooltip and accessible value include known pressure and swap used.
 Swap alone never triggers a warning. Memory and swap share the process
 viewer's 1024-based units. Disk and network use decimal units.
-Once its socket drops, the pressure sign and color disappear and the last frame stays, a level dimmer
-and without readings. `useSysStats` keeps one socket and the last minute of
-network samples for all its readers outside React, so the history survives the
-nav's remounts. With no reader, as while the mobile drawer is closed, the socket
-closes and the history pauses.
+When the socket drops, the pressure sign and color disappear. The last frame
+stays a level dimmer, without readings. `useSysStats` keeps one socket and
+the last minute of network samples for all its readers outside React, so the
+history survives the nav's remounts. With no reader, as while the mobile
+drawer is closed, the socket closes and the history pauses.
 
 At 480–759px high, the expanded sidebar keeps CPU, memory, disk and
 network readings in one row with the same accessible details and tooltips.
