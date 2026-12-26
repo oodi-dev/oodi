@@ -68,14 +68,17 @@ models: Array<ModelTelemetry>, };
 export type LimitSeverity = "normal" | "warning" | "critical";
 
 // prettier-ignore
-export type AgentLimit = { label: string, percent: number,
+export type LimitType = "session" | "weekly" | "model" | "other";
+
+// prettier-ignore
+export type AgentLimit = { type: LimitType, label: string, percent: number,
 /**
  * Unix seconds.
  */
 resets_at: number | null, severity: LimitSeverity, };
 
 // prettier-ignore
-export type AgentLimits = { agent: string,
+export type AgentLimits = { cli: AgentCli, agent: string,
 /**
  * As the CLI reports it, e.g. `max` or `prolite`.
  */

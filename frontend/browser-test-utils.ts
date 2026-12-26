@@ -675,11 +675,17 @@ export async function fetchModules(context: BrowserContext) {
 }
 
 /** A new page signed in as `member` with their passkey, showing the app at `url`. */
-export async function signInAs(browser: Browser, url: string, member: TeamMember): Promise<Page> {
+export async function signInAs(
+  browser: Browser,
+  url: string,
+  member: TeamMember,
+  prepare?: (page: Page) => Promise<void>,
+): Promise<Page> {
   const ignoreHTTPSErrors = !!process.env.OODI_TEST_TLS;
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, ignoreHTTPSErrors });
   const page = await context.newPage();
   await addAuthenticator(page, member);
+  await prepare?.(page);
   await page.goto(url);
   await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
   await page.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 15_000 });

@@ -1,4 +1,4 @@
-/** Memory pressure in the rail and both sidebar heights. */
+/** Plan limits and memory pressure in the rail and both sidebar heights. */
 import assert from 'node:assert/strict';
 import type { WebSocketRoute } from 'playwright';
 import { launchBrowser, poll, schemes, settled } from './browser-test-utils';
@@ -30,6 +30,39 @@ try {
       socket = ws;
       send();
     });
+    const limit = (type: string, label: string, percent: number, severity: string) => ({
+      type,
+      label,
+      percent,
+      severity,
+      resets_at: Date.now() / 1000 + 1800,
+    });
+    const unused = limit('model', 'Fable', 0.49, 'critical');
+    const agents = {
+      'Claude Code': 'claude',
+      Codex: 'codex',
+      Antigravity: 'agy',
+      Grok: 'grok',
+      'GitHub Copilot': 'copilot',
+    };
+    const sample = (agent: string, limits: ReturnType<typeof limit>[]) => ({
+      cli: agents[agent as keyof typeof agents],
+      agent,
+      plan: 'Pro',
+      updated_at: Date.now() / 1000 - 450,
+      limits,
+      refreshing: false,
+    });
+    let samples = [
+      sample('Claude Code', [
+        limit('session', 'Session', 0.5, 'normal'),
+        limit('weekly', 'Week', 57, 'warning'),
+        unused,
+      ]),
+      sample('Codex', [limit('model', 'Spark', 40, 'critical'), limit('weekly', 'Weekly', 99.1, 'normal')]),
+      sample('Grok', [unused]),
+    ];
+    await page.route('**/api/agent-limits*', (route) => route.fulfill({ json: samples }));
     await page.goto(url);
     await page.getByLabel('Access token').fill(token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -41,11 +74,54 @@ try {
     );
     const expand = page.getByRole('button', { name: 'Expand sidebar' });
     if (!(await expand.isVisible())) await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+    const group = page.getByRole('group', { name: 'Plan limits', exact: true });
+    const claude = group.getByRole('link', { name: /Claude Code, Session 1% used, Week 57% used warning/ });
+    const codex = group.getByRole('link', { name: /Codex, Spark 40% used critical/ });
+    await claude.waitFor();
+    assert.equal(await group.getByRole('link').count(), 2);
     const tip = page.getByRole('tooltip').filter({ hasText: 'Memory:' });
     for (const layout of ['rail', 'expanded', 'short']) {
       if (layout === 'expanded') await expand.click();
       if (layout === 'short') await page.setViewportSize({ width: 1440, height: 600 });
       await settled(page);
+      const bars = claude.locator('[data-dot-plot]');
+      const short = layout === 'short';
+      const rail = layout === 'rail';
+      assert.equal(await bars.count(), short ? 0 : 2);
+      assert.equal(await claude.locator('svg.lucide-triangle-alert').count(), 1);
+      assert.equal(await codex.locator('svg.lucide-octagon-alert').count(), 1);
+      assert.equal((await codex.innerText()).replace(/\s/g, ''), rail ? '' : short ? '99%' : '40%99%');
+      if (!short) {
+        const bar = await bars.first().boundingBox();
+        const system = await memory.locator('[data-dot-plot]').boundingBox();
+        assert(bar && system);
+        assert.equal(bar.x, system.x);
+        assert.equal(bar.width, rail ? 24 : 159);
+        assert.equal(
+          await bars.last().evaluate((el) => getComputedStyle(el).color),
+          await memory.locator('[data-dot-plot]').evaluate((el) => getComputedStyle(el).color),
+        );
+      }
+      if (layout === 'expanded') {
+        // The rounded 1% and 99% readings should look neither empty nor full.
+        assert(await bars.first().locator('[data-level="lit"]').getAttribute('d'));
+        assert(await codex.locator('[data-dot-plot]').last().locator('[data-level="unlit"]').getAttribute('d'));
+        const warning = await claude
+          .locator('svg')
+          .first()
+          .evaluate((el) => getComputedStyle(el).color);
+        assert.equal(
+          await claude.locator('.lucide-calendar-days').evaluate((el) => getComputedStyle(el).color),
+          warning,
+        );
+        assert.notEqual(await claude.locator('.lucide-timer').evaluate((el) => getComputedStyle(el).color), warning);
+        if (!hasTouch) {
+          await claude.hover();
+          const details = page.getByRole('tooltip').filter({ hasText: 'Claude Code Pro' });
+          await details.waitFor();
+          assert.match(await details.innerText(), /Resets in .*Fable · Unused.*Last read/s);
+        }
+      }
       const icon = memory.locator('svg').first();
       const signs = memory.locator('svg:not([data-dot-plot])');
       const dots = memory.locator('[data-dot-plot]');
@@ -105,6 +181,122 @@ try {
         else await page.mouse.move(0, 0);
         await tip.waitFor({ state: 'hidden' });
       }
+    }
+    if (hasTouch) await claude.tap();
+    else await claude.click();
+    await page.locator('[data-agent-limits]').waitFor();
+    assert.equal(await page.getByRole('tooltip').filter({ hasText: 'Claude Code Pro' }).count(), 0);
+    if (!hasTouch) {
+      await page.setViewportSize({ width: 670, height: 560 });
+      await page.getByRole('button', { name: 'Menu', exact: true }).click();
+      await claude.waitFor();
+      assert.equal(await claude.locator('[data-dot-plot]').count(), 2);
+      await claude.click();
+      await page.getByRole('dialog', { name: 'Navigation' }).waitFor({ state: 'hidden' });
+    }
+    const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    const allAgents = (count: number) =>
+      Object.keys(agents).map((agent, i) =>
+        sample(
+          agent,
+          Array.from({ length: i === 4 ? 1 : count }, (_, j) => limit('other', 'Plan ' + j, 100, 'critical')),
+        ),
+      );
+    samples = allAgents(2);
+    await page.setViewportSize({ width: 1440, height: 760 });
+    await refresh();
+    await group.getByRole('link', { name: /GitHub Copilot/ }).waitFor();
+    await settled(page);
+    assert(
+      await group.evaluate((el) => el.scrollHeight <= el.clientHeight),
+      'nine limits fit with room for navigation',
+    );
+    const paths = await group
+      .getByRole('link')
+      .evaluateAll((links) =>
+        links.map((link) => link.querySelector('svg[fill="currentColor"] path')?.getAttribute('d')),
+      );
+    assert(paths.every(Boolean) && new Set(paths).size === 5, 'each CLI has its own monochrome icon');
+    samples = allAgents(20);
+    await refresh();
+    await group
+      .getByRole('link', { name: /Plan 19/ })
+      .first()
+      .waitFor();
+    for (const collapsed of [false, true]) {
+      if (collapsed) await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+      for (const height of [800, 760, 759, 700, 600, 480, 479, 360]) {
+        await page.setViewportSize({ width: 1600, height });
+        await settled(page);
+        assert(await group.evaluate((el) => el.scrollWidth <= el.clientWidth), 'limits overflow at ' + height);
+        if (height === 800) {
+          const overflow = await group.evaluate((el) => ({
+            scrolls: el.scrollHeight > el.clientHeight,
+            mask: getComputedStyle(el).maskImage,
+            scrollbar: getComputedStyle(el).scrollbarWidth,
+          }));
+          assert(overflow.scrolls);
+          assert.match(overflow.mask, /linear-gradient/);
+          if (collapsed) assert.equal(overflow.scrollbar, 'none');
+        }
+        for (const name of ['usage', 'sessions']) {
+          await page.locator(`[data-nav-page="${name}"]`).click({ trial: true, timeout: 3000 });
+        }
+      }
+    }
+    samples = [sample('Grok', [unused])];
+    await refresh();
+    await group.waitFor({ state: 'detached' });
+    if (!hasTouch) {
+      const timed = await context.newPage();
+      await timed.clock.install();
+      let reads = 0;
+      await timed.route('**/api/agent-limits?sidebar=true', (route) => {
+        const row = sample('Codex', [limit('weekly', 'Weekly', ++reads, 'normal')]);
+        // Another tab started the CLIs 280 seconds before this tab opened.
+        row.updated_at = Date.now() / 1000 - (reads === 1 ? 280 : 0);
+        return route.fulfill({ json: [row] });
+      });
+      await timed.goto(url);
+      const reading = (percent: number) => timed.getByRole('link', { name: `Codex, Weekly ${percent}% used` });
+      await reading(1).waitFor();
+      await timed.clock.fastForward(45_000);
+      await settled(timed);
+      assert.equal(reads, 1);
+      await timed.clock.fastForward(15_000);
+      await reading(2).waitFor();
+      const hidden = (value: boolean) =>
+        timed.evaluate((value) => {
+          Object.defineProperty(document, 'hidden', { configurable: true, value });
+          document.dispatchEvent(new Event('visibilitychange'));
+        }, value);
+      await hidden(true);
+      await timed.clock.fastForward(310_000);
+      await settled(timed);
+      assert.equal(reads, 2);
+      await hidden(false);
+      await reading(3).waitFor();
+      // Leaving Usage keeps its scheduled retry, now with sidebar cache policy.
+      await timed.route('**/api/agent-limits', (route) =>
+        route.fulfill({
+          json: [{ ...sample('Codex', [limit('weekly', 'Weekly', 33, 'normal')]), refreshing: true }],
+        }),
+      );
+      await timed.locator('[data-nav-page="usage"]').click();
+      await reading(33).waitFor();
+      await timed.locator('[data-nav-page="sessions"]').click();
+      await settled(timed);
+      assert.equal(reads, 3);
+      await timed.clock.fastForward(4_000);
+      await reading(4).waitFor();
+
+      // A stalled request times out by the next poll without a tab switch.
+      const stalled = Promise.withResolvers<void>();
+      await timed.route('**/api/agent-limits?sidebar=true', () => stalled.resolve(), { times: 1 });
+      await timed.clock.fastForward(60_000);
+      await stalled.promise;
+      await timed.clock.fastForward(60_000);
+      await reading(5).waitFor({ timeout: 3000 });
     }
     await context.close();
   }

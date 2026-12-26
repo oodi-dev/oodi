@@ -718,6 +718,7 @@ dialog::backdrop {
   initial-value: 0px;
 }
 @supports (animation-timeline: scroll()) {
+  .btm-nav-limits,
   nav.btm-side-nav > div:has(> .btm-nav-body) {
     --btm-nav-fade: var(--spacing-6);
     scroll-padding-block: var(--btm-nav-fade);
@@ -738,6 +739,7 @@ dialog::backdrop {
     --btm-nav-fade: var(--spacing-2);
   }
   /* The collapsed rail is too narrow for a scrollbar; the fades show it scrolls. */
+  nav.btm-side-nav-collapsed .btm-nav-limits,
   nav.btm-side-nav-collapsed > div:has(> .btm-nav-body) {
     scrollbar-width: none;
   }

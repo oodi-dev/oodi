@@ -45,8 +45,15 @@ async function paneLimits(page: Page, home: string) {
 
 const browser = await launchBrowser();
 try {
-  const ada = await signInAs(browser, url, Ada);
-  const bob = await signInAs(browser, url, Bob);
+  // Hold the first sidebar reads until the fake logins exist.
+  const ready = Promise.withResolvers<void>();
+  const prepare = (page: Page) =>
+    page.route('**/api/agent-limits?sidebar=true', async (route) => {
+      await ready.promise;
+      await route.continue();
+    });
+  const ada = await signInAs(browser, url, Ada, prepare);
+  const bob = await signInAs(browser, url, Bob, prepare);
   const adaHome = await homeOf(ada);
   const bobHome = await homeOf(bob);
   assert.notEqual(adaHome, bobHome);
@@ -62,6 +69,7 @@ try {
         secondary: { windowDurationMins: 10080, usedPercent: 83.5, resetsAt: 1900100000 },
       }),
     );
+    ready.resolve();
     const auth = { Authorization: `Bearer ${token}` };
     const mcp = await mcpClient(url, auth);
     const tool = (await mcp.list()).find((t: { name: string }) => t.name === 'agent_limits');
@@ -79,20 +87,23 @@ try {
         paneLimits(page, home),
       ]);
       const limits = await limitsOf(page);
+      const sidebar = page.getByRole('group', { name: 'Plan limits' });
+      await sidebar.getByRole('link', { name: /Claude Code/ }).waitFor();
+      assert.equal(await sidebar.getByRole('link').count(), limits.length);
       assert.deepEqual(fromMcp, limits);
       assert.deepEqual(fromCli, limits);
       assert.equal(limits.length, page === bob ? 2 : 1);
       assert.equal(limits[0].agent, 'Claude Code');
       assert.equal(limits[0].plan, path.basename(home));
       assert.deepEqual(limits[0].limits, [
-        { label: 'Current session', percent: 10, severity: 'normal', resets_at: null },
+        { type: 'session', label: 'Current session', percent: 10, severity: 'normal', resets_at: null },
       ]);
       if (page === bob) {
         assert.equal(limits[1].agent, 'Codex');
         assert.equal(limits[1].plan, 'pro');
         assert.deepEqual(limits[1].limits, [
-          { label: '5-hour', percent: 100, severity: 'critical', resets_at: 1900000000 },
-          { label: 'Weekly', percent: 83.5, severity: 'warning', resets_at: 1900100000 },
+          { type: 'session', label: '5-hour', percent: 100, severity: 'critical', resets_at: 1900000000 },
+          { type: 'weekly', label: 'Weekly', percent: 83.5, severity: 'warning', resets_at: 1900100000 },
         ]);
       }
       assert(limits.every((row) => row.updated_at > 0 && row.refreshing === false));

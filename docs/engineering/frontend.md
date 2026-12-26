@@ -161,6 +161,22 @@ one for all its checks, whose rows say "Checking…".
 
 ## Navigation and status
 
+`SidebarLimits` sits directly above the system stats. It shares
+[plan limits](agents.md#plan-limits) with Usage. Each agent links to Usage
+and shows only limits that round to at least 1%. Empty groups take no space.
+The worst visible severity sets the agent icon and corner sign. Each type
+icon and percentage uses its own severity. The tooltip includes unused
+limits and resets. It shows the last read time after seven minutes to
+allow for the five-minute refresh and retries. Usage shows it after three
+minutes. Touch goes straight to Usage.
+
+The expanded sidebar and drawer stack two-dot bars. The rail stacks
+eight-dot meters under each agent. At 480–759px the expanded desktop
+sidebar shows the highest percentage per agent in one row. Where stats
+stay pinned, stacked limits use the available height, reserving at least
+120px for navigation. Overflow fades at the edges like the navigation list.
+The rail hides the scrollbar.
+
 `SysStatBar` draws the server's stats as dots on a 3px grid (`lib/sysStats.ts`)
 in the text color alone, at three levels: lit, half lit, and unlit. Load never
 changes the color. Only memory pressure colors the memory icon and percentage.

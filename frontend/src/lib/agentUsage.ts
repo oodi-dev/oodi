@@ -157,10 +157,9 @@ export const formatCost = (value: number | null, digits = 4) =>
         value,
       );
 
-/** Past two missed polls, the server is keeping these limits through failed reads. */
-const LIMITS_STALE_SECONDS = 180;
-
-export const limitsAreStale = (updatedAt: number, now: number) => now - updatedAt > LIMITS_STALE_SECONDS;
+/** Allow two missed Usage polls, or a five-minute sidebar read plus time for polling and retries. */
+export const limitsAreStale = (updatedAt: number, now: number, view: 'usage' | 'sidebar' = 'usage') =>
+  now - updatedAt > (view === 'sidebar' ? 420 : 180);
 
 export const LIMITS_POLL_MS = 60_000;
 /** Polls sooner after a reply sent while the server was still reading, so the read shows soon. */
