@@ -654,15 +654,19 @@ pub(crate) async fn workflow_runs(
     ));
     let output = super::run(command, "gh api actions/runs", CLI_TIMEOUT).await?;
     if !output.success {
+        // gh may print only the HTTP status on stderr and the cause on stdout.
         let error = output.stderr.to_ascii_lowercase();
+        let body = String::from_utf8_lossy(&output.stdout).to_ascii_lowercase();
+        let limited = |text: &str| text.contains("rate limit") || text.contains("abuse");
         if (error.contains("http 403") || error.contains("http 404"))
-            && !error.contains("rate limit")
-            && !error.contains("abuse")
+            && !limited(&error)
+            && !limited(&body)
+            // Access worked on an earlier page. Retry the incomplete poll.
+            && !body.contains("\"workflow_runs\"")
         {
             tracing::warn!(
-                "Cannot read Actions runs for {}. Using listed checks only: {}",
-                pr.url,
-                output.stderr
+                "Cannot read Actions runs for {}. Using listed checks only.",
+                pr.url
             );
             return Ok(Workflows::Complete);
         }

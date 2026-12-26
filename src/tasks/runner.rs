@@ -5967,8 +5967,18 @@ mod tests {
         let gh = crate::tasks::tests::FakeGh::new();
         gh.check("SUCCESS");
         let (state, id, mut runner) = settled(&gh, 68).await;
-        for error in ["HTTP 503", "API rate limit exceeded (HTTP 403)"] {
+        let errors = [
+            ("HTTP 503", ""),
+            ("API rate limit exceeded (HTTP 403)", ""),
+            (
+                "gh: HTTP 403",
+                r#"{"message":"You have exceeded a secondary rate limit."}"#,
+            ),
+            ("gh: HTTP 404", r#"{"total_count":2,"workflow_runs":[]}"#),
+        ];
+        for (error, body) in errors {
             gh.write("runs-error", error);
+            gh.write("runs", body);
             runner.polled.get_mut(&id).unwrap().held = true;
             runner.ready(&state, &get(&state, id).await).await.unwrap();
             assert_eq!(
@@ -5977,7 +5987,8 @@ mod tests {
             );
             assert!(!gh.log().contains("pr merge"));
         }
-        assert_eq!(runner.polled[&id].failures, 2);
+        assert_eq!(runner.polled[&id].failures as usize, errors.len());
+        gh.remove("runs");
         gh.write(
             "runs-error",
             "Resource not accessible by integration (HTTP 403)",

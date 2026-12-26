@@ -5925,7 +5925,10 @@ hold() {{
 }}
 case "$*" in
 *actions/runs*)
-  if [ -e "$d/runs-error" ]; then cat "$d/runs-error" >&2; exit 1; fi
+  if [ -e "$d/runs-error" ]; then
+    if [ -e "$d/runs" ]; then cat "$d/runs"; fi
+    cat "$d/runs-error" >&2; exit 1
+  fi
   if [ -e "$d/runs" ]; then cat "$d/runs"; else echo '{{"workflow_runs":[]}}'; fi ;;
 "pr view "*)
   hold view
