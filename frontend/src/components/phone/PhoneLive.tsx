@@ -11,6 +11,7 @@ export function PhoneLive() {
   return (
     <PhonePage place={{ context: 'On a computer', title: PAGE_TITLES.live }} bar={usePhoneBar()}>
       <EmptyState
+        className="flex-1"
         title="This page is on a computer"
         description="It shows many terminals side by side. The overview lists the running tasks and windows."
         actions={

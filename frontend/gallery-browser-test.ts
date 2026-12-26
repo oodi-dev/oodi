@@ -302,6 +302,15 @@ try {
           await page.mouse.move(0, 0);
           await main.getByText('body, hovered', { exact: false }).first().waitFor();
         }
+        if (name === 'EmptyState') {
+          const eyes = main.locator('[data-terminal-eyes][aria-hidden="true"]');
+          assert.deepEqual(await eyes.evaluateAll((marks) => marks.map((mark) => mark.checkVisibility())), [true, false]);
+          const state = (name: string) => main.getByRole('heading', { name }).locator('../..');
+          assert.equal(await state('No usage received yet').locator(':scope > [aria-live="polite"]').count(), 1);
+          await state('No epics yet').locator(':scope > span[aria-hidden] > svg').waitFor();
+          await main.getByRole('button', { name: 'New epic' }).waitFor();
+          await main.getByRole('button', { name: 'Clear filter' }).waitFor();
+        }
         if (name === 'MeterRow') {
           const meter = (name: string) => main.getByRole('meter', { name, exact: true });
           const lit = (name: string) => meter(name).locator('[data-level="lit"]');
@@ -445,6 +454,37 @@ try {
     const link = main.getByRole('link', { name: 'log image', exact: true });
     assert.equal(await link.getAttribute('target'), '_blank');
     assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+  });
+  await step('diff counts and shapes survive forced colors', async () => {
+    await show('Diff');
+    await page.emulateMedia({ forcedColors: 'active' });
+    // Sample the center row of each column. Only additions fill all three rows.
+    for (const [name, counts, top, middle] of [
+      ['0 additions, 0 deletions', '+0-0', '', ''],
+      ['1 addition, 0 deletions', '+1', '#########', '#########'],
+      ['0 additions, 9 deletions', '-9', '#########', '.........'],
+      ['1 addition, 1 deletion', '+1-1', '####.####', '####.....'],
+      ['12345 additions, 1 deletion', '+12345-1', '#######.#', '#######..'],
+      ['1 addition, 12345 deletions', '+1-12345', '#.#######', '#........'],
+    ] as const) {
+      const stat = main.getByRole('img', { name, exact: true });
+      assert.equal(await stat.textContent(), counts);
+      const grid = stat.locator('svg[aria-hidden="true"]');
+      const rows = await grid.evaluateAll((plots) => plots.flatMap((plot) => {
+        const paths = [...plot.querySelectorAll('path')];
+        return [1.5, 4.5, 7.5].map((y) => Array.from({ length: 9 }, (_, x) =>
+          paths.some((path) => path.isPointInStroke(new DOMPoint(3 * x + 1.5, y))) ? '#' : '.'
+        ).join(''));
+      }));
+      assert.deepEqual(rows, top ? [top, middle, top] : [], name);
+    }
+    const mixed = main.getByRole('img', { name: '12345 additions, 1 deletion' });
+    const before = await mixed.screenshot();
+    const deletion = mixed.locator('path').last();
+    await deletion.evaluate((path) => { path.style.visibility = 'hidden'; });
+    assert(!before.equals(await mixed.screenshot()), 'the lone deletion is visible');
+    await deletion.evaluate((path) => { path.style.visibility = ''; });
+    await page.emulateMedia({ forcedColors: 'none' });
   });
   await step('diff signs and lines on every surface', async () => {
     await show('Diff');
