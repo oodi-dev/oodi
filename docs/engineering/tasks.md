@@ -362,8 +362,10 @@ Measure queue time from `run_started_at` for the current attempt, falling
 back to `created_at`. After observing an approval wait, the runner counts
 from the first subsequent queued poll if that's later. This observation
 lives in `Poll` and resets on restart. Missing Actions access logs a warning
-and leaves the rollup in charge. Temporary failures count toward `POLL_FAILURES`. GitLab already
-uses the head pipeline's status independently of its job count.
+and leaves the rollup in charge. Rate limits, incomplete or overlapping
+pages and other temporary failures count toward `POLL_FAILURES`. Check the
+distinct run count against `total_count` before filtering by PR. GitLab
+already uses the head pipeline's status independently of its job count.
 
 A pull request that conflicts
 with its base, polled or when a merge is refused (`pr_view_mergeable` waits

@@ -501,6 +501,7 @@ pub(crate) enum Workflows {
 
 #[derive(serde::Deserialize)]
 struct RunsPage {
+    total_count: usize,
     workflow_runs: Vec<WorkflowRun>,
 }
 
@@ -536,17 +537,18 @@ fn workflows(
     previous: &mut ApprovalWaits,
 ) -> Result<Workflows, String> {
     let mut runs = Vec::new();
-    let mut pages = serde_json::Deserializer::from_slice(bytes)
-        .into_iter::<RunsPage>()
-        .peekable();
-    if pages.peek().is_none() {
-        return Err("GitHub returned no workflow data".into());
-    }
-    for page in pages {
-        for run in page
-            .map_err(|e| format!("GitHub workflow runs: {e}"))?
-            .workflow_runs
-        {
+    let mut total = None;
+    let mut seen = std::collections::HashSet::new();
+    for page in serde_json::Deserializer::from_slice(bytes).into_iter::<RunsPage>() {
+        let page = page.map_err(|e| format!("GitHub workflow runs: {e}"))?;
+        if *total.get_or_insert(page.total_count) != page.total_count {
+            return Err("GitHub workflow count changed during pagination".into());
+        }
+        for run in page.workflow_runs {
+            // Count every run before filtering by PR. Pages can overlap.
+            if !seen.insert(run.id) {
+                return Err("GitHub repeated a workflow run during pagination".into());
+            }
             // GitHub sometimes returns an empty PR list, as on #698.
             let prs = run.pull_requests.as_deref().unwrap_or_default();
             let ours = if prs.is_empty() {
@@ -561,6 +563,9 @@ fn workflows(
             }
             runs.push(run);
         }
+    }
+    if total != Some(seen.len()) {
+        return Err("GitHub returned an incomplete list of workflow runs".into());
     }
     // A later run supersedes only finished runs. Independent triggers can overlap.
     let mut latest = std::collections::HashMap::new();
@@ -728,8 +733,28 @@ mod tests {
     }
 
     fn judge(runs: &[Value]) -> Workflows {
-        let bytes = serde_json::to_vec(&json!({"workflow_runs":runs})).unwrap();
+        let bytes =
+            serde_json::to_vec(&json!({"total_count":runs.len(),"workflow_runs":runs})).unwrap();
         workflows(&bytes, "abc", 7, None, 0, &mut ApprovalWaits::default()).unwrap()
+    }
+
+    #[test]
+    fn incomplete_workflow_pages_fail_the_poll() {
+        let mut done = run();
+        done["status"] = json!("completed");
+        done["conclusion"] = json!("success");
+        let page = json!({"total_count":2, "workflow_runs":[done]});
+        for response in [page.to_string(), format!("{page}\n{page}")] {
+            assert!(workflows(
+                response.as_bytes(),
+                "abc",
+                7,
+                None,
+                0,
+                &mut ApprovalWaits::default()
+            )
+            .is_err());
+        }
     }
 
     #[test]
@@ -742,8 +767,8 @@ mod tests {
         let pages = |old: &Value, newer: &Value| {
             let bytes = format!(
                 "{}\n{}",
-                json!({"workflow_runs":[newer]}),
-                json!({"workflow_runs":[old]})
+                json!({"total_count":2,"workflow_runs":[newer]}),
+                json!({"total_count":2,"workflow_runs":[old]})
             );
             workflows(
                 bytes.as_bytes(),
@@ -768,9 +793,11 @@ mod tests {
     #[test]
     fn nullable_runs_and_other_heads_do_not_break_the_poll() {
         let mut other = run();
+        other["id"] = json!(3);
         other["pull_requests"][0]["number"] = json!(8);
         other["status"] = Value::Null;
         let mut stale = run();
+        stale["id"] = json!(4);
         stale["head_sha"] = json!("old");
         let mut unknown = run();
         unknown["pull_requests"] = Value::Null;
@@ -804,7 +831,8 @@ mod tests {
     fn queue_limit_starts_again_for_a_rerun_or_approval() {
         let mut waits = ApprovalWaits::default();
         let mut check = |run: &Value, now| {
-            let bytes = serde_json::to_vec(&json!({"workflow_runs":[run]})).unwrap();
+            let bytes =
+                serde_json::to_vec(&json!({"total_count":1,"workflow_runs":[run]})).unwrap();
             workflows(&bytes, "abc", 7, None, now, &mut waits).unwrap()
         };
         let mut run = run();
@@ -823,7 +851,7 @@ mod tests {
     #[test]
     fn missing_pr_associations_need_a_matching_branch_and_event() {
         let runs = |event: &str| {
-            serde_json::to_vec(&json!({"workflow_runs":[{
+            serde_json::to_vec(&json!({"total_count":1,"workflow_runs":[{
             "id":1,"workflow_id":1,"event":event,"head_sha":"abc","head_branch":"482-memory-pressure",
             "pull_requests":null,"status":"queued","created_at":"2026-12-26T10:53:12Z"
         }]})).unwrap()

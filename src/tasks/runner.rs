@@ -5844,7 +5844,7 @@ mod tests {
     #[cfg(unix)]
     fn ci(status: &str, age: u64) -> String {
         let created = time::OffsetDateTime::from_unix_timestamp((now() - age) as i64).unwrap();
-        serde_json::json!({"workflow_runs":[{
+        serde_json::json!({"total_count":1,"workflow_runs":[{
             "id":1,"workflow_id":1,"name":"CI","event":"pull_request",
             "head_sha":"a","pull_requests":[{"number":7}],"status":status,
             "created_at": created.format(&time::format_description::well_known::Rfc3339).unwrap()
