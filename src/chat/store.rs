@@ -1002,7 +1002,7 @@ impl Chats {
                 && !chat.waiting
                 && !state.running
                 && state.pending.is_empty()
-                && chat.limited_turn().is_none()
+                && (!self.enabled() || chat.limited_turn().is_none())
         })
     }
 

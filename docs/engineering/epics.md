@@ -190,6 +190,9 @@ For both the job and `unheard` entries queued by `log.rs` through `heard_of`,
 A chat can receive a prompt between turns while background work continues.
 Check the transcript too (`Chats::between_turns`). A usage limit can coincide
 with background work, and a new turn or request can precede its pane status.
+With `[chat] resume-after-limit = false`, a limit ends the turn like any
+other failure. With resuming enabled, even **Don't resume** keeps planner
+updates on hold until a new turn.
 `chat_prompt` repeats the checks under the manager write lock before queuing
 the prompt. A refusal leaves the entries for the next pass. Once queued,
 delivery succeeds even if a shell resumes the agent immediately. Terminal
