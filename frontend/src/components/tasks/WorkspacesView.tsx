@@ -1,21 +1,9 @@
 import { paneOwner } from '../../lib/needsYou';
 import { taskRef, taskStatus } from '../../lib/tasks';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { FilterMiss } from './FilterMiss';
-import { Button } from '@astryxdesign/core/Button';
-import { Text } from '@astryxdesign/core/Text';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Link } from '@astryxdesign/core/Link';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Icon } from '@astryxdesign/core/Icon';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
-import { ArrowLeft, FolderGit2, Plus } from 'lucide-react';
-import { NARROW_QUERY } from '../../lib/touch';
+import { ArrowLeft, FolderGit2, Plus, Search } from 'lucide-react';
+import { useOnePane } from '../../hooks/useOnePane';
 import type { CleanupReason, Workspace, WorkspaceAction } from '../../generated/protocol';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
@@ -30,10 +18,12 @@ import {
   nextStale,
   ownerEpic,
   ownerTask,
+  workspaceAbilities,
   workspaceAction,
   workspaceAgentLabel,
   workspaceRef,
   workspaceStatus,
+  type WorkspaceAbilities,
 } from '../../lib/workspaces';
 import type { NewRequest } from '../../lib/newItem';
 import { NewTaskDialog } from './NewTaskDialog';
@@ -41,7 +31,17 @@ import { useNavigate } from 'react-router-dom';
 import { TaskAgent } from './TaskAgent';
 import { AgentSplit } from './AgentSplit';
 import { CollapsibleText } from './TasksView';
-import { RouterLink } from '../RouterLink';
+import { Badge } from '../../ui/Badge';
+import { Banner } from '../../ui/Banner';
+import { Button } from '../../ui/Button';
+import { Checkbox } from '../../ui/Checkbox';
+import { Divider } from '../../ui/Divider';
+import { EmptyState } from '../../ui/EmptyState';
+import { TextInput } from '../../ui/Field';
+import { Link } from '../../ui/Link';
+import { List, ListRow } from '../../ui/ListRow';
+import { MetadataItem, MetadataList } from '../../ui/MetadataList';
+import { Text } from '../../ui/Text';
 import { EpicBadge, TaskBadge, useRemember } from './References';
 import { AgentStatusBadge } from '../PaneTitleBar';
 import { usePageFocus, usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
@@ -108,39 +108,9 @@ function useNow(wake: (now: number) => number | null) {
   return now;
 }
 
-/** What the selected workspace allows, as its buttons show it. */
-interface Allowed {
-  open: boolean;
-  promote: boolean;
-  retry: boolean;
-  cleanUp: boolean;
-  keepBranch: boolean;
-  delete: boolean;
-}
-
-function allowed(ws: Workspace | undefined, epicState: string | undefined): Allowed {
-  if (!ws) return { open: false, promote: false, retry: false, cleanUp: false, keepBranch: false, delete: false };
-  const cleanedUp = ws.phase === 'cleaned_up';
-  const standalone = ws.owner == null;
-  // A planner's goes with its epic: retried while it's open, cleaned up once it closed.
-  const planner = ownerEpic(ws) != null;
-  const released = planner && epicState !== 'open';
-  const usable = ws.phase === 'active' && !ws.missing;
-  const cleanUp = (standalone || released) && !cleanedUp && ws.phase !== 'setup';
-  return {
-    open: usable,
-    promote: standalone && usable,
-    retry:
-      (standalone || (planner && !released)) && (ws.phase === 'error' || (ws.phase === 'active' && !!ws.agent?.error)),
-    cleanUp,
-    keepBranch: cleanUp && ws.own_branch && !!ws.branch && !ws.missing,
-    delete: (standalone || planner) && cleanedUp,
-  };
-}
-
 interface WorkspacesCtx {
   selected: Workspace | undefined;
-  can: Allowed;
+  can: WorkspaceAbilities;
   /** Its prompt: whether it has a Show more toggle, and whether it shows whole. */
   prompt: { toggle: boolean; open: boolean };
   /** Its agent's chat is hidden, for its terminal. */
@@ -205,9 +175,11 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     () => groups.flatMap(([group, members]) => (group === 'stale' && !staleShown ? [] : members)),
     [groups, staleShown],
   );
-  const narrow = useMediaQuery(NARROW_QUERY);
+  const narrow = useOnePane();
   const selected = workspaces.find((ws) => ws.id === selectedId) ?? (narrow ? undefined : ordered[0]);
-  const nothing = workspaces.length === 0;
+  const workspacesLoaded = useStore((s) => s.workspacesLoaded);
+  const id = useId();
+  const nothing = workspacesLoaded && workspaces.length === 0;
   const showList = !nothing && (!narrow || !selected);
   const showDetail = !!selected || nothing || !narrow;
   const epicState = (ws: Workspace | undefined) => {
@@ -231,32 +203,32 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     const message = task?.attention?.message;
     return (
       <>
-        <HStack gap={1.5} wrap="wrap" vAlign="center">
+        <span className="flex flex-wrap items-center gap-1.5">
           {/* A row is a button: it has the link beside it. */}
           {detail && <OwnerBadge ws={ws} />}
           {task && (
-            <Text type="supporting" className="min-w-0 [overflow-wrap:anywhere]">
+            <Text variant="supporting" className="min-w-0 wrap-anywhere">
               {taskStatus(task)}
             </Text>
           )}
           {primary && !panes.has(primary) && (
             <span data-workspace-agent="closed">
-              <Badge label="Agent closed" variant="neutral" />
+              <Badge>Agent closed</Badge>
             </span>
           )}
           {((!task && !agents.length) || status !== 'Active') && (
-            <Text type="supporting" data-workspace-status>
+            <Text variant="supporting" data-workspace-status>
               {status}
             </Text>
           )}
-        </HStack>
+        </span>
         {task && task.title !== ws.title && (
-          <Text type="supporting" maxLines={detail ? undefined : 1} className="[overflow-wrap:anywhere]">
+          <Text variant="supporting" lines={detail ? undefined : 1} className="wrap-anywhere">
             {task.title}
           </Text>
         )}
         {message && !agents.some((p) => p.agent_status.message === message) && (
-          <Text type="supporting" maxLines={detail ? undefined : 2} className="[overflow-wrap:anywhere]">
+          <Text variant="supporting" lines={detail ? undefined : 2} className="wrap-anywhere">
             {message}
           </Text>
         )}
@@ -266,29 +238,26 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
           const label = [role, pane.owner && names.get(pane.owner)].filter(Boolean).join(' · ');
           const text = status.message?.trim() || (status.state === 'blocked' ? 'Waiting for input' : status.background);
           return (
-            <VStack gap={0.5} key={pane.id} data-workspace-pane={pane.id}>
-              <HStack gap={1} vAlign="center" wrap="wrap">
+            <span key={pane.id} className="flex min-w-0 flex-col gap-0.5" data-workspace-pane={pane.id}>
+              <span className="flex flex-wrap items-center gap-1">
                 <span data-workspace-agent={status.state} className="flex min-w-0">
                   <AgentStatusBadge status={status} className="min-w-0" />
                 </span>
-                <Text type="supporting" maxLines={detail ? undefined : 1} className="min-w-0 [overflow-wrap:anywhere]">
+                <Text variant="supporting" lines={detail ? undefined : 1} className="min-w-0 wrap-anywhere">
                   {label}
                 </Text>
                 {detail && status.state === 'blocked' && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    label={`Open ${role.toLowerCase()}`}
-                    onClick={() => onGoToPane(pane.id)}
-                  />
+                  <Button size="sm" onClick={() => onGoToPane(pane.id)}>
+                    {`Open ${role.toLowerCase()}`}
+                  </Button>
                 )}
-              </HStack>
+              </span>
               {text && (
-                <Text type="supporting" maxLines={detail ? undefined : 2} className="[overflow-wrap:anywhere]">
+                <Text variant="supporting" lines={detail ? undefined : 2} className="wrap-anywhere">
                   {text}
                 </Text>
               )}
-            </VStack>
+            </span>
           );
         })}
       </>
@@ -478,10 +447,11 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     },
     chatHidden: !!agentPane && agentChat && chatHidden.has(agentPane),
     fit: agentPane && !(agentChat && !chatHidden.has(agentPane)) ? agentClaim : null,
-    can: allowed(selected, epicState(selected)),
+    can: workspaceAbilities(selected, epicState(selected)),
     busy: (type) => (selected ? busy.get(`${selected.id}:${type}`) : undefined),
     // Only while it can still be cleaned up: one cleaned up elsewhere (the CLI) drops it.
-    refusal: selected && allowed(selected, epicState(selected)).cleanUp ? refusals.get(selected.id) : undefined,
+    refusal:
+      selected && workspaceAbilities(selected, epicState(selected)).cleanUp ? refusals.get(selected.id) : undefined,
     agentPane,
     stale: staleMembers,
     cleaningUpStale,
@@ -778,24 +748,20 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   }, [ordered, section, refusals, selected?.agent?.pane_id, blockedPanes]);
 
   const empty = (
-    <VStack hAlign="center" vAlign="center" className="h-full">
-      <EmptyState
-        icon={<Icon icon={FolderGit2} size="lg" color="secondary" />}
-        title="No workspaces yet"
-        description="A workspace is an isolated worktree and window that oodi tracks, for work outside a task: try a change, review a branch, or let an agent explore."
-        actions={
-          <Button
-            label="New workspace"
-            icon={<Plus />}
-            data-page-action="workspace-new"
-            onClick={() => onNew({ kind: 'workspace' })}
-          />
-        }
-      />
-    </VStack>
+    <EmptyState
+      className="flex-1"
+      icon={<FolderGit2 />}
+      title="No workspaces yet"
+      description="A workspace is an isolated worktree and window that oodi tracks, for work outside a task: try a change, review a branch, or let an agent explore."
+      actions={
+        <Button icon={<Plus />} data-page-action="workspace-new" onClick={() => onNew({ kind: 'workspace' })}>
+          New workspace
+        </Button>
+      }
+    />
   );
 
-  const noMatch = !nothing && shown.length === 0 && (
+  const noMatch = workspacesLoaded && !nothing && shown.length === 0 && (
     <FilterMiss
       title="No workspaces match the filter."
       onClear={() => {
@@ -810,11 +776,11 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
         <TextInput
           type="search"
           label="Filter workspaces"
-          isLabelHidden
+          hideLabel
           placeholder="Filter by title, W number, repository, or branch"
           size="sm"
-          startIcon="search"
-          hasClear
+          icon={<Search />}
+          clearable
           value={filter}
           onChange={setFilter}
           onKeyDown={(e) => {
@@ -832,43 +798,43 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       </div>
       {(narrow || selected) && noMatch}
       {groups.map(([group, members]) => (
-        <div key={group} data-workspace-group={group}>
-          <List
-            density="compact"
-            header={
-              <HStack gap={2} vAlign="center">
-                <Text type="label">{WORKSPACE_GROUP_LABELS[group]}</Text>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {members.length}
-                </Text>
-                {group === 'stale' && (
-                  <HStack gap={1} vAlign="center" className="ms-auto">
-                    {!staleForced && (
-                      <Button
-                        label={staleShown ? 'Hide' : 'Show'}
-                        size="sm"
-                        variant="ghost"
-                        aria-label={staleShown ? 'Hide stale workspaces' : 'Show stale workspaces'}
-                        data-page-action="workspaces-toggle-stale"
-                        onClick={toggleStale}
-                      />
-                    )}
-                    <Button
-                      label="Clean up stale"
-                      size="sm"
-                      variant="ghost"
-                      tooltip={`Cleans up workspaces merged and unchanged for ${staleDays} ${staleDays === 1 ? 'day' : 'days'}. Any with changes, unpushed commits, or running programs are left for you to decide.`}
-                      isLoading={cleaningUpStale}
-                      data-page-action="workspaces-clean-up-stale"
-                      onClick={() => keys.run('workspaces-clean-up-stale')}
-                    />
-                  </HStack>
+        <div key={group} className="flex flex-col gap-1" data-workspace-group={group}>
+          <div className="flex min-h-7 items-center gap-2 ps-2">
+            <Text variant="label" id={`${id}-${group}`}>
+              {WORKSPACE_GROUP_LABELS[group]}
+            </Text>
+            <Text variant="supporting" tabular>
+              {members.length}
+            </Text>
+            {group === 'stale' && (
+              <div className="ms-auto flex items-center gap-1">
+                {!staleForced && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={staleShown ? 'Hide stale workspaces' : 'Show stale workspaces'}
+                    data-page-action="workspaces-toggle-stale"
+                    onClick={toggleStale}
+                  >
+                    {staleShown ? 'Hide' : 'Show'}
+                  </Button>
                 )}
-              </HStack>
-            }
-          >
-            {(group !== 'stale' || staleShown) &&
-              members.map((ws) => (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  tooltip={`Cleans up workspaces merged and unchanged for ${staleDays} ${staleDays === 1 ? 'day' : 'days'}. Any with changes, unpushed commits, or running programs are left for you to decide.`}
+                  loading={cleaningUpStale}
+                  data-page-action="workspaces-clean-up-stale"
+                  onClick={() => keys.run('workspaces-clean-up-stale')}
+                >
+                  Clean up stale
+                </Button>
+              </div>
+            )}
+          </div>
+          {(group !== 'stale' || staleShown) && (
+            <List aria-labelledby={`${id}-${group}`}>
+              {members.map((ws) => (
                 <WorkspaceRow
                   key={ws.id}
                   ws={ws}
@@ -879,18 +845,17 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
                   onSelect={() => onSelect(ws.id)}
                 />
               ))}
-          </List>
+            </List>
+          )}
         </div>
       ))}
     </>
   );
 
   return (
-    <HStack
+    <div
       ref={rootRef}
-      gap={0}
-      className="h-full min-h-0"
-      vAlign="stretch"
+      className="flex h-full min-h-0"
       data-workspace-view
       onFocus={(e) => updateFocus(e.target)}
       onBlur={onBlur}
@@ -904,17 +869,15 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
         request={request}
       />
       {showList && (
-        <VStack
-          className={
-            narrow ? 'min-w-0 flex-1 overflow-auto p-4' : 'w-80 shrink-0 overflow-auto border-e border-border p-4'
-          }
-          gap={3}
+        <div
+          className={`relative flex flex-col gap-3 overflow-auto p-4 ${narrow ? 'min-w-0 flex-1' : 'w-80 shrink-0'}`}
           tabIndex={-1}
           data-page-section="list"
         >
           {list}
-        </VStack>
+        </div>
       )}
+      {showList && !narrow && <Divider vertical />}
       {showDetail && (
         <div
           className="@container-size/detail relative flex min-h-0 min-w-0 flex-1 flex-col"
@@ -944,25 +907,24 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
               back={
                 narrow && (
                   <Button
-                    label="All workspaces"
                     icon={<ArrowLeft />}
                     variant="ghost"
                     size="sm"
                     className="justify-self-start"
                     data-page-action="workspaces-back"
                     onClick={() => onSelect(null)}
-                  />
+                  >
+                    All workspaces
+                  </Button>
                 )
               }
             />
           ) : (
-            <VStack className="min-h-0 flex-1 overflow-auto p-4" gap={4}>
-              {nothing ? empty : noMatch}
-            </VStack>
+            <div className="relative flex min-h-0 flex-1 flex-col overflow-auto p-4">{nothing ? empty : noMatch}</div>
           )}
         </div>
       )}
-    </HStack>
+    </div>
   );
 }
 
@@ -992,42 +954,36 @@ function WorkspaceRow({
 }) {
   const ref = workspaceRef(ws);
   return (
-    <ListItem
+    <ListRow
       data-workspace-row={ws.id}
       data-page-action="workspace-open"
       data-page-section-focus={isSelected || undefined}
-      isSelected={isSelected}
+      selected={isSelected}
       align="start"
-      label={
-        <Text maxLines={1}>
-          <Text type="inherit" color="secondary" hasTabularNumbers>
+      title={
+        <Text lines={1}>
+          <Text variant="inherit" color="secondary" tabular>
             W{ws.id}
           </Text>{' '}
           {ws.title}
         </Text>
       }
       description={
-        <VStack gap={0.5}>
-          {stale && <Badge label="Stale" variant="neutral" />}
+        <span className="flex flex-col gap-0.5">
+          {stale && <Badge>Stale</Badge>}
           {activity}
-          <Text type="supporting" maxLines={1} className="btm-mono">
-            {ws.repo_name ?? ws.repo}
-            {ref && (
-              <Text type="inherit" color="secondary">
-                {' '}
-                {ref}
-              </Text>
-            )}
+          <Text variant="supporting" lines={1} mono>
+            {[ws.repo_name ?? ws.repo, ref].filter(Boolean).join(' ')}
           </Text>
-        </VStack>
+        </span>
       }
-      endContent={
-        <VStack gap={1} hAlign="end">
-          <Text type="supporting" color="secondary" hasTabularNumbers>
+      end={
+        <>
+          <Text variant="supporting" tabular>
             {formatSince(ws.created_at, now)}
           </Text>
           <OwnerBadge ws={ws} />
-        </VStack>
+        </>
       }
       onClick={onSelect}
     />
@@ -1040,7 +996,7 @@ interface DetailProps {
   ws: Workspace;
   now: number;
   stale: boolean;
-  can: Allowed;
+  can: WorkspaceAbilities;
   busy: WorkspacesCtx['busy'];
   refusal: Refusal | undefined;
   keepBranch: boolean;
@@ -1088,7 +1044,11 @@ function WorkspaceDetail({
     : ws.own_branch
       ? 'created for it, deleted on cleanup'
       : 'an existing branch, kept on cleanup';
-  const mono = (value: string | null) => <span className="btm-mono">{value}</span>;
+  const mono = (value: string | null) => (
+    <Text variant="inherit" mono>
+      {value}
+    </Text>
+  );
   const facts: [string, React.ReactNode][] = [
     ['Repository', mono(ws.repo_root ?? ws.repo)],
     [
@@ -1126,7 +1086,7 @@ function WorkspaceDetail({
     [
       'Task',
       task != null && (
-        <Link href={taskPath(task)} as={RouterLink} onClick={remember}>
+        <Link to={taskPath(task)} onClick={remember}>
           {taskRef(task)}
         </Link>
       ),
@@ -1135,7 +1095,7 @@ function WorkspaceDetail({
       'Epic',
       epicId != null && (
         <>
-          <Link href={epicPath(epicId)} as={RouterLink} onClick={remember}>
+          <Link to={epicPath(epicId)} onClick={remember}>
             E{epicId}
             {epic && ` ${epic.title}`}
           </Link>
@@ -1167,19 +1127,19 @@ function WorkspaceDetail({
       }
     >
       {back}
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Text type="large" hasTabularNumbers className="min-w-0 [overflow-wrap:anywhere]">
+      <div className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <Text variant="large" tabular className="min-w-0 wrap-anywhere">
             W{ws.id} {ws.title}
           </Text>
-          {stale && <Badge label="Stale" variant="neutral" />}
-        </HStack>
+          {stale && <Badge>Stale</Badge>}
+        </div>
         {activity}
-        <Text type="supporting" color="secondary" data-workspace-detail-status>
+        <Text variant="supporting" data-workspace-detail-status>
           Created {formatSince(ws.created_at, now)} ago
           {ws.cleaned_up_at != null && ` · cleaned up ${formatSince(ws.cleaned_up_at, now)} ago`}
         </Text>
-      </VStack>
+      </div>
       {ws.agent?.prompt && (
         <CollapsibleText
           text={ws.agent.prompt}
@@ -1191,82 +1151,68 @@ function WorkspaceDetail({
         />
       )}
       {failed && (
-        <Banner
-          status="error"
-          title={ws.phase === 'error' ? 'Setup failed' : 'The agent didn’t start'}
-          description={failed}
-        />
+        <Banner status="error" title={ws.phase === 'error' ? 'Setup failed' : 'The agent didn’t start'}>
+          {failed}
+        </Banner>
       )}
       {ws.missing && !cleanedUp && (
-        <Banner
-          status="warning"
-          title="The worktree is gone"
-          description="Its directory was removed outside oodi. Clean up to forget it."
-        />
+        <Banner status="warning" title="The worktree is gone">
+          Its directory was removed outside oodi. Clean up to forget it.
+        </Banner>
       )}
       {refusal && (
-        <VStack gap={2} data-workspace-refusal>
-          <Banner
-            status="warning"
-            title="Cleanup refused"
-            description={
-              <VStack gap={2}>
-                <Text>Cleaning up would lose or stop:</Text>
-                {refusal.reasons.map((reason, index) => (
-                  <VStack key={index} gap={0.5}>
-                    <Text data-workspace-reason={reason.kind}>{describeReason(reason)}</Text>
-                    {reason.kind === 'changes' && reason.files.length > 0 && (
-                      <Text type="supporting" color="secondary" className="btm-mono break-all">
-                        {reason.files.join(', ')}
-                        {reason.count > reason.files.length && ', …'}
-                      </Text>
-                    )}
-                  </VStack>
-                ))}
-              </VStack>
-            }
-          />
-          <HStack gap={2}>
+        <div className="flex flex-col gap-2" data-workspace-refusal>
+          <Banner status="warning" title="Cleanup refused">
+            <div className="flex flex-col gap-2">
+              <span>Cleaning up would lose or stop:</span>
+              {refusal.reasons.map((reason, index) => (
+                <div key={index} className="flex flex-col gap-0.5">
+                  <Text data-workspace-reason={reason.kind}>{describeReason(reason)}</Text>
+                  {reason.kind === 'changes' && reason.files.length > 0 && (
+                    <Text variant="supporting" mono className="break-all">
+                      {reason.files.join(', ')}
+                      {reason.count > reason.files.length && ', …'}
+                    </Text>
+                  )}
+                </div>
+              ))}
+            </div>
+          </Banner>
+          <div className="flex gap-2">
+            <Button size="sm" data-page-action="workspace-keep" onClick={() => run('workspace-keep')}>
+              Keep it
+            </Button>
             <Button
-              label="Keep it"
-              size="sm"
-              variant="secondary"
-              data-page-action="workspace-keep"
-              onClick={() => run('workspace-keep')}
-            />
-            <Button
-              label="Clean up anyway"
               size="sm"
               variant="destructive"
-              isLoading={cleanUpBy === 'workspace-clean-up-anyway'}
-              isDisabled={!!cleanUpBy && cleanUpBy !== 'workspace-clean-up-anyway'}
+              loading={cleanUpBy === 'workspace-clean-up-anyway'}
+              disabled={!!cleanUpBy && cleanUpBy !== 'workspace-clean-up-anyway'}
               data-page-action="workspace-clean-up-anyway"
               onClick={() => run('workspace-clean-up-anyway')}
-            />
-          </HStack>
-        </VStack>
+            >
+              Clean up anyway
+            </Button>
+          </div>
+        </div>
       )}
       {stale && (
-        <Text type="supporting" color="secondary">
-          Its branch is merged and nothing changed since, so it can probably go.
-        </Text>
+        <Text variant="supporting">Its branch is merged and nothing changed since, so it can probably go.</Text>
       )}
-      <HStack gap={2} wrap="wrap" vAlign="center">
+      <div className="flex flex-wrap items-center gap-2 pointer-coarse:gap-y-4">
         {can.open && (
           <Button
-            label="Open"
             size="sm"
             variant="primary"
-            isLoading={!!busy('open')}
+            loading={!!busy('open')}
             data-page-action="workspace-go"
             onClick={() => run('workspace-go')}
-          />
+          >
+            Open
+          </Button>
         )}
         {can.promote && (
           <Button
-            label="Make a task"
             size="sm"
-            variant="secondary"
             tooltip={
               ws.detached
                 ? 'A task needs a branch: switch the worktree to one first.'
@@ -1274,35 +1220,36 @@ function WorkspaceDetail({
             }
             data-page-action="workspace-promote"
             onClick={() => run('workspace-promote')}
-          />
+          >
+            Make a task
+          </Button>
         )}
         {can.retry && (
           <Button
-            label="Retry"
             size="sm"
-            variant="secondary"
-            isLoading={!!busy('retry')}
+            loading={!!busy('retry')}
             data-page-action="workspace-retry"
             onClick={() => run('workspace-retry')}
-          />
+          >
+            Retry
+          </Button>
         )}
         {can.cleanUp && (
           <>
             <Button
-              label="Clean up"
               size="sm"
-              variant="secondary"
               tooltip="Refused while it has uncommitted changes, commits no other branch has, or programs running."
-              isLoading={cleanUpBy === 'workspace-clean-up'}
-              isDisabled={!!cleanUpBy && cleanUpBy !== 'workspace-clean-up'}
+              loading={cleanUpBy === 'workspace-clean-up'}
+              disabled={!!cleanUpBy && cleanUpBy !== 'workspace-clean-up'}
               data-page-action="workspace-clean-up"
               onClick={() => run('workspace-clean-up')}
-            />
+            >
+              Clean up
+            </Button>
             {can.keepBranch && (
-              <CheckboxInput
+              <Checkbox
                 label="Keep the branch"
-                size="sm"
-                value={keepBranch}
+                checked={keepBranch}
                 data-page-action="workspace-keep-branch"
                 onChange={() => run('workspace-keep-branch')}
               />
@@ -1311,28 +1258,26 @@ function WorkspaceDetail({
         )}
         {can.delete && (
           <Button
-            label="Delete"
             size="sm"
             variant="ghost"
-            isLoading={!!busy('delete')}
+            loading={!!busy('delete')}
             data-page-action="workspace-delete"
             onClick={() => run('workspace-delete')}
-          />
+          >
+            Delete
+          </Button>
         )}
-      </HStack>
-      <VStack gap={1} className="order-2">
+      </div>
+      <MetadataList dense className="order-2">
         {facts.map(
           ([label, value]) =>
             value && (
-              <HStack key={label} data-workspace-fact={label} gap={2} vAlign="start">
-                <Text type="supporting" color="secondary" className="w-28 shrink-0">
-                  {label}
-                </Text>
-                <Text className="min-w-0 [overflow-wrap:anywhere]">{value}</Text>
-              </HStack>
+              <MetadataItem key={label} label={label} data-workspace-fact={label}>
+                {value}
+              </MetadataItem>
             ),
         )}
-      </VStack>
+      </MetadataList>
     </AgentSplit>
   );
 }

@@ -231,7 +231,7 @@ try {
     assert.match((await row(`task:${task}`).getAttribute('aria-label'))!, new RegExp(`^T${task} Unified frame, \\S`));
     // No dots: their names say the state.
     assert.match((await row(`epic:${epic}`).getAttribute('aria-label'))!, new RegExp(`^E${epic} Revamp navigation, \\S`));
-    assert.equal(await nav.locator('[data-recent-item] [data-state-shape], [data-recent-item] .astryx-status-dot').count(), 0);
+    assert.equal(await nav.locator('[data-recent-item] [data-state-shape]').count(), 0);
     // The workspace's window records the workspace, not a window.
     await row(`workspace:${ws}`).click();
     await page.waitForURL(/\/s\/proj\/w\//);
@@ -563,6 +563,10 @@ try {
     assert.equal(await row(want[1]).getAttribute('href'), `/s/alpha/w/${long}`);
     assert(await row(want[1]).evaluate((link) => {
       let native = false;
+      // A menu stops a press in it.
+      window.addEventListener('click', (event) => {
+        event.stopPropagation = () => {};
+      }, { once: true, capture: true });
       document.addEventListener('click', (event) => {
         native = !event.defaultPrevented;
         event.preventDefault();
@@ -574,7 +578,7 @@ try {
     assert.equal(new URL(page.url()).pathname, `/tasks/${task}`);
   });
 
-  await step('Recent opens by tap and stays inline in the drawer through rotation', async () => {
+  await step('Recent opens by tap and stays inline in the drawer of a narrow window', async () => {
     const touch = await launchBrowser(webkit);
     try {
       const tablet = await touch.newPage({
@@ -586,17 +590,20 @@ try {
       await checkList(tablet);
       await tablet.locator(`[data-recent-item="task:${task}"]`).tap();
       await tablet.getByRole('menu', { name: 'Recent' }).waitFor({ state: 'hidden' });
-      await tablet.setViewportSize({ width: 390, height: 844 });
-      await tablet.locator('[data-pages-view]').getByRole('button', { name: 'Menu', exact: true }).tap();
-      const drawer = tablet.locator('dialog.btm-side-nav');
+      const narrow = await touch.newPage({
+        viewport: { width: 390, height: 844 }, storageState: await page.context().storageState(),
+      });
+      await narrow.goto(page.url());
+      await narrow.locator('[data-pages-view]').getByRole('button', { name: 'Menu', exact: true }).click();
+      const drawer = narrow.locator('dialog.btm-side-nav');
       await drawer.waitFor();
-      await checkList(tablet);
-      await tablet.setViewportSize({ width: 844, height: 390 });
-      await settled(tablet);
-      await checkList(tablet);
-      await drawer.locator(`[data-recent-item="workspace:${ws}"]`).tap();
+      await checkList(narrow);
+      await narrow.setViewportSize({ width: 700, height: 390 });
+      await settled(narrow);
+      await checkList(narrow);
+      await drawer.locator(`[data-recent-item="workspace:${ws}"]`).click();
       await drawer.waitFor({ state: 'hidden' });
-      await tablet.waitForURL(/\/s\/proj\/w\//);
+      await narrow.waitForURL(/\/s\/proj\/w\//);
     } finally {
       await touch.close();
     }
@@ -638,6 +645,8 @@ try {
     const active = current.windows[current.active_window];
     assert.equal(active.id, dev.id);
     assert.equal(active.panes[active.active_pane].id, dev.panes[1].id);
+    // Else a quick runner leaves before it counts, and the order in Recent varies.
+    await poll(async () => (await storedFirst()) === devWindow, { message: 'the opened window is not recorded' });
     await recent.click();
     await menu.waitFor();
     await row(`task:${task}`).click();
@@ -678,6 +687,9 @@ try {
     assert(await detail.evaluate((el) => el.scrollWidth > el.clientWidth));
     await link.hover();
     await tooltip.filter({ hasText: `${context}:dev` }).waitFor();
+    // The tooltip goes first.
+    await page.keyboard.press('Escape');
+    await tooltip.waitFor({ state: 'hidden' });
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'hidden' });
     await page.locator('[data-nav-recent]:focus').waitFor();
@@ -699,6 +711,12 @@ try {
     assert.equal(await focused.getAttribute('data-recent-item'), remaining[index]);
     await page.keyboard.press('ArrowUp');
     assert.equal(await focused.getAttribute('data-recent-item'), remaining[index - 1]);
+    // Its name is cut off, so Escape closes its tooltip first.
+    assert.equal(remaining[index - 1], devWindow);
+    const tooltip = page.getByRole('tooltip');
+    await tooltip.waitFor();
+    await page.keyboard.press('Escape');
+    await tooltip.waitFor({ state: 'hidden' });
     await page.keyboard.press('Escape');
     await page.locator('[data-nav-recent]:focus').waitFor();
   });

@@ -31,7 +31,7 @@ import { homedir, tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { testBinary, waitForAsync } from './browser-test-utils';
-import { createPlayground, stackCli } from './demo-playground';
+import { addOrigin, createPlayground, stackCli } from './demo-playground';
 
 const url = process.env.OODI_TEST_URL!;
 const token = process.env.OODI_AUTH_TOKEN!;
@@ -85,34 +85,25 @@ writeFileSync(
   ].join('\n'),
 );
 
-// The tasks demo's pull request: the repository's origin is a GitHub URL
-// rewritten to a local bare repository, so oodi pushes there and opens the
-// pull request with the fake `gh` (test-bin), whose checks run until the demo
-// lets them pass. The fake agents behind the new task form's model menus list
-// none, so the menus say Default.
+// The tasks demo's pull request, whose checks run until the demo lets them
+// pass. The fake agents behind the new task form's model menus list none, so
+// the menus say Default.
 const stack = path.dirname(configHome);
 const pr = path.join(stack, 'gh', 'pr');
 if (demo === 'tasks') {
-  const origin = path.join(work, 'acme-api.git');
-  const originUrl = 'https://github.com/acme/acme-api.git';
-  const git = (dir: string, ...args: string[]) =>
-    execFileSync('git', ['-C', dir, ...args], {
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', repo, '-c', 'user.name=Ada', '-c', 'user.email=ada@example.invalid', ...args], {
       env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
     });
-  git(work, 'init', '-q', '--bare', '-b', 'main', origin);
-  git(repo, 'config', 'user.name', 'Ada');
-  git(repo, 'config', 'user.email', 'ada@example.invalid');
   // A passing baseline for the task: the work in progress, with a health
   // test that allows uptime.
   writeFileSync(
     path.join(repo, 'tests', 'server.test.ts'),
     `import { expect, test } from 'bun:test';\nimport { handle } from '../src/server';\n\ntest('health', async () => {\n  const response = handle(new Request('http://x/health'));\n  expect(await response.json()).toMatchObject({ ok: true });\n});\n`,
   );
-  git(repo, 'add', '-A');
-  git(repo, 'commit', '-qm', 'Route /orders');
-  git(repo, 'remote', 'add', 'origin', originUrl);
-  git(repo, 'config', `url.${origin}.insteadOf`, originUrl);
-  git(repo, 'push', '-q', 'origin', 'main');
+  git('add', '-A');
+  git('commit', '-qm', 'Route /orders');
+  addOrigin(repo, work);
   mkdirSync(pr, { recursive: true });
   writeFileSync(path.join(pr, 'url'), 'https://github.com/acme/acme-api/pull/42\n');
   writeFileSync(path.join(pr, 'pass'), '');
@@ -207,7 +198,7 @@ await page.evaluate(
       animation.addEventListener('cancel', () => emitted && record.addCustomEvent('animate-cancel', { key }));
       return animation;
     };
-    // rrweb never opens popovers (Astryx menus, tooltips, toasts, the key
+    // rrweb never opens popovers (menus, tooltips, toasts, the key
     // overlay), so each toggle becomes a `popover` event, which the players
     // apply, with the invoker (`source`) that nests an auto popover in
     // another. Toggles report the state when they fire, as a removal since
@@ -572,14 +563,14 @@ const scripts: Record<Demo, () => Promise<void>> = {
     await click(form.getByRole('textbox', { name: 'Description' }));
     await type('GET /orders returns every order at once. Page it with ?limit= and ?cursor=.');
     await pace(0.8);
-    await click(form.getByRole('button', { name: /^Known repositories/ }));
+    await click(form.getByRole('combobox', { name: 'Known repositories' }));
     await pace(0.8);
     await click(page.getByRole('option', { name: /acme-api/ }).first());
     await pace(0.8);
     await click(form.getByRole('checkbox', { name: 'Plan first' }));
     await pace(1.2);
     // Down to the review stage and merging.
-    await wheel(form.getByRole('group', { name: 'Content' }), 480);
+    await wheel(form.locator('[data-new-form="task"]'), 480);
     await pace(1);
     await click(form.getByRole('combobox', { name: 'Merging' }));
     await pace(0.8);

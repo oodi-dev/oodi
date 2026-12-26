@@ -21,6 +21,16 @@ pub fn fast() -> bool {
     *FAST
 }
 
+/// Let a browser inspect the pause even if the reset has passed.
+pub fn hold_limit_resumes() -> bool {
+    fast()
+        && std::env::var_os("OODI_FAKE_AGENTS").is_some_and(|dir| {
+            std::path::Path::new(&dir)
+                .join("hold-limit-resumes")
+                .exists()
+        })
+}
+
 /// `real`, or `fast_millis` in a browser test stack.
 pub fn delay(real: Duration, fast_millis: u64) -> Duration {
     if fast() {

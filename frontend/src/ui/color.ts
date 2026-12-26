@@ -1,0 +1,138 @@
+/** Color math for the tokens: blending, WCAG contrast, and chart colors. Colors are `#rrggbb`. */
+
+function clampByte(v: number): number {
+  return Math.max(0, Math.min(255, Math.round(v)));
+}
+
+/** The channels of a `#rrggbb` color (0–255), or null for anything else. */
+export function parseHex(hex: string): [number, number, number] | null {
+  const channels = /^#?([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(hex.trim());
+  return channels && [parseInt(channels[1], 16), parseInt(channels[2], 16), parseInt(channels[3], 16)];
+}
+
+export function toHex(r: number, g: number, b: number): string {
+  return `#${clampByte(r).toString(16).padStart(2, '0')}${clampByte(g)
+    .toString(16)
+    .padStart(2, '0')}${clampByte(b).toString(16).padStart(2, '0')}`;
+}
+
+/** Return `color` with the given alpha as an `rgba()` string. */
+export function withAlpha(color: string, alpha: number): string {
+  const rgb = parseHex(color);
+  if (!rgb) return color;
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+}
+
+/** Linear blend of two hex colors: `t=0` → `a`, `t=1` → `b`. */
+export function mix(a: string, b: string, t: number): string {
+  const ca = parseHex(a);
+  const cb = parseHex(b);
+  if (!ca || !cb) return a;
+  return toHex(ca[0] + (cb[0] - ca[0]) * t, ca[1] + (cb[1] - ca[1]) * t, ca[2] + (cb[2] - ca[2]) * t);
+}
+
+/** WCAG relative luminance (0 to 1). */
+export function luminance(color: string): number {
+  const [r, g, b] = (parseHex(color) ?? [0, 0, 0]).map((channel) => toLinear(channel / 255));
+  return r * 0.2126 + g * 0.7152 + b * 0.0722;
+}
+
+function ratio(a: number, b: number): number {
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+export function contrastRatio(a: string, b: string): number {
+  return ratio(luminance(a), luminance(b));
+}
+
+/**
+ * `color`, moved toward white or black until it has `minimum` contrast on
+ * every fill, or as near to it as any step gets. Fills mixed from the color
+ * itself, such as a diff row's tint, come from a function.
+ */
+export function readableColor(
+  color: string,
+  background: string | string[] | ((color: string) => string[]),
+  minimum = 4.5,
+): string {
+  // Only tints mixed from the candidate need new luminances at each step.
+  const fills = typeof background === 'string' ? [background] : background;
+  const levels =
+    typeof fills === 'function' ? (candidate: string) => fills(candidate).map(luminance) : fills.map(luminance);
+  const contrast = (candidate: string) => {
+    const ink = luminance(candidate);
+    const values = typeof levels === 'function' ? levels(candidate) : levels;
+    return Math.min(...values.map((fill) => ratio(ink, fill)));
+  };
+  let best = color;
+  let bestRatio = contrast(best);
+  if (bestRatio >= minimum) return best;
+  const targets = ['#000000', '#ffffff'].sort((a, b) => contrast(b) - contrast(a));
+  for (const target of targets) {
+    for (let step = 1; step <= 20; step++) {
+      const candidate = mix(color, target, step / 20);
+      const score = contrast(candidate);
+      if (score >= minimum) return candidate;
+      if (score > bestRatio) {
+        best = candidate;
+        bestRatio = score;
+      }
+    }
+  }
+  return best;
+}
+
+const toLinear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const fromLinear = (v: number) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+
+function toOklch(color: string): [number, number, number] {
+  const [r, g, b] = (color.replace('#', '').match(/.{2}/g) ?? []).map((c) => toLinear(parseInt(c, 16) / 255));
+  const [l, m, s] = [
+    0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b,
+    0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b,
+    0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b,
+  ].map(Math.cbrt);
+  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const b2 = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return [L, Math.hypot(a, b2), Math.atan2(b2, a)];
+}
+
+function fromOklch(L: number, C: number, h: number): number[] {
+  const [a, b] = [C * Math.cos(h), C * Math.sin(h)];
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+}
+
+/**
+ * A theme hue as a chart mark, at `shade` (0 to 1) of the lightness range for
+ * this background. Terminal palettes are often pastel and close in lightness,
+ * which colorblind readers can't tell apart.
+ */
+export function chartColor(color: string, background: string, shade: number): string {
+  const dark = contrastRatio('#ffffff', background) > contrastRatio('#000000', background);
+  const [low, high] = dark ? [0.5, 0.665] : [0.45, 0.62];
+  const target = low + shade * (high - low);
+  const [, C, h] = toOklch(color);
+  // Reduce chroma only as far as the hue needs to stay in sRGB.
+  let chroma = Math.max(C, 0.14);
+  let rgb = fromOklch(target, chroma, h);
+  while (rgb.some((v) => v < 0 || v > 1) && chroma > 0.102) {
+    chroma -= 0.002;
+    rgb = fromOklch(target, chroma, h);
+  }
+  const hex = rgb
+    .map((v) =>
+      Math.round(fromLinear(Math.min(1, Math.max(0, v))) * 255)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('');
+  return readableColor(`#${hex}`, background, 3);
+}

@@ -6,7 +6,6 @@ import type {
   AttentionReason,
   ChecksRound,
   Dependency,
-  Forge,
   MergeMode,
   PaneSnapshot,
   Permissions,
@@ -24,10 +23,9 @@ import type {
   Workspace,
 } from '../generated/protocol';
 import { cliLabel } from './agents';
+import { FORGES } from './forges';
 import { formatCost, formatTokens } from './agentUsage';
-import type { StateShape } from './stateShapes';
-
-const FORGE_NAMES: Record<Forge, string> = { github: 'GitHub', gitlab: 'GitLab', gitea: 'Gitea' };
+import type { StateShape } from '../ui/StateDot';
 
 export type TaskGroup =
   | 'attention'
@@ -176,9 +174,10 @@ export const mergeable = (readiness: Readiness | null) =>
   readiness === 'mergeable';
 
 // Mirror Task::report_text. Findings and skipped steps leave the last version intact.
-export function reportText(task: Task): string | null {
-  if (task.outcome?.type !== 'report') return null;
-  const step = [...task.steps]
+/** The step whose report the task delivers, if it is to deliver one and has it. */
+export function reportStep(task: Task): Step | undefined {
+  if (task.outcome?.type !== 'report') return undefined;
+  return [...task.steps]
     .reverse()
     .find(
       ({ kind, stage, report }) =>
@@ -189,8 +188,9 @@ export function reportText(task: Task): string | null {
           kind === 'self_review' ||
           (kind === 'review' && task.stages[stage ?? 0]?.fixer === 'reviewer')),
     );
-  return step?.report?.summary ?? null;
 }
+
+export const reportText = (task: Task): string | null => reportStep(task)?.report?.summary ?? null;
 
 export function taskGroup(task: Task): TaskGroup {
   if (task.attention && task.phase !== 'done' && task.phase !== 'canceled') return 'attention';
@@ -720,7 +720,7 @@ export function mergeSummary(task: Task): string {
   if (task.pr?.status === 'merged')
     return task.phase === 'done' || task.phase === 'canceled' ? 'Merged' : 'Merged · cleaning up';
   if (task.pr?.conflicts) return 'After conflicts are resolved';
-  if (mergeRequested(task)) return `Requested · ${FORGE_NAMES[task.pr?.forge ?? 'github']} merges it once it can`;
+  if (mergeRequested(task)) return `Requested · ${FORGES[task.pr?.forge ?? 'github'].name} merges it once it can`;
   const mode = task.outcome.type === 'pull_request' ? task.outcome.merge : 'manual';
   if (task.phase === 'ready' && (mode === 'auto_unchecked' || checksPassed(task))) {
     if (task.pr?.status === 'draft') return 'Waiting for you to mark the pull request ready';
@@ -814,7 +814,7 @@ export interface DependencyLink {
 }
 
 /** Whether the task's change landed. */
-const delivered = (task: Task) =>
+export const delivered = (task: Task) =>
   task.accepted ||
   task.phase === 'merged' ||
   ((task.phase === 'done' || task.phase === 'canceled') && task.pr?.status === 'merged');
@@ -883,17 +883,19 @@ export function dependencyStatus({ task, state }: DependencyLink): {
   shape: StateShape;
 } {
   if (!task) return { label: 'Deleted', shape: 'error' };
+  const label = taskOutcome(task);
+  if (!label) return taskState(task);
   // Ended: done once it no longer holds the dependent back, an error when it cancels it.
-  const ended = state === 'dead' ? 'error' : 'done';
-  if (task.accepted) return { label: 'Accepted', shape: 'done' };
-  if (delivered(task)) return { label: 'Merged', shape: 'done' };
-  if (task.phase === 'canceled') return { label: 'Canceled', shape: ended };
-  if (task.phase === 'done')
-    return {
-      label: task.outcome?.type === 'report' ? 'Ended without acceptance' : 'Ended without a merge',
-      shape: ended,
-    };
-  return taskState(task);
+  return { label, shape: state === 'dead' && !task.accepted && !delivered(task) ? 'error' : 'done' };
+}
+
+/** How it ended, in a word or a few, or null while it goes on. */
+export function taskOutcome(task: Task): string | null {
+  if (task.accepted) return 'Accepted';
+  if (delivered(task)) return 'Merged';
+  if (task.phase === 'canceled') return 'Canceled';
+  if (task.phase !== 'done') return null;
+  return task.outcome?.type === 'report' ? 'Ended without acceptance' : 'Ended without a merge';
 }
 
 /** What a draft or blocked task needs done about dependencies that canceled it, or null. */

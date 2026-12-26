@@ -92,6 +92,7 @@ try {
         assert.notEqual(shown[side], before[side], `${what}: no outline at the ${side}`);
       return shown.left;
     };
+    /** Rows of `src/ui/` draw it around their button, which leaves out what is at the row's end. */
     const expectRows = async (rows: Locator, selected: Locator, what: string) => {
       assert((await rows.count()) >= 3, `${what}: ${await rows.count()} rows`);
       assert.equal(await selected.count(), 1, `${what}: one row is selected`);
@@ -99,18 +100,19 @@ try {
       // The selected row and those beside it.
       for (let i = 0; i < 3; i++) {
         const row = rows.nth(i);
-        colors.add(await expectOutline(row.getByRole('button').first(), row, 0, `${what}, row ${i + 1}`));
+        const button = row.getByRole('button').first();
+        colors.add(await expectOutline(button, button, 0, `${what}, row ${i + 1}`));
       }
       assert.equal(colors.size, 1, `${what}: every row has the same outline`);
     };
 
     await step(`${colorScheme}: rows of Tasks and Epics show their whole outline`, async () => {
       await open('/tasks/2');
-      const tasks = page.locator('.astryx-list-item[data-task-row]');
+      const tasks = page.locator('[data-task-row]');
       await tasks.nth(2).waitFor();
       await expectRows(tasks, page.locator('[data-task-row="2"]:has([aria-current], [aria-selected="true"])'), 'Tasks');
       await open('/epics/2');
-      const epics = page.locator('.astryx-list-item[data-epic-row]');
+      const epics = page.locator('[data-epic-row]');
       await epics.nth(2).waitFor();
       await expectRows(epics, page.locator('[data-epic-row="2"]:has([aria-current], [aria-selected="true"])'), 'Epics');
     });
@@ -119,9 +121,13 @@ try {
       await open('/tasks/2');
       const header = page.locator('[data-task-group-toggle]').first();
       await header.waitFor();
-      const ring = await expectOutline(header, header, -1, 'the header');
+      // A button's ring is a little outside. The sample is a pixel into it.
+      await page.keyboard.press('Shift');
+      await header.focus();
+      const offset = await header.evaluate((el) => parseFloat(getComputedStyle(el).outlineOffset));
+      const ring = await expectOutline(header, header, -offset - 1, 'the header');
       const row = page.locator('[data-task-row]').first();
-      assert.equal(ring, await expectOutline(row.getByRole('button').first(), row, 0, 'a row'), 'not the rows’ color');
+      assert.equal(ring, await expectOutline(row.getByRole('button').first(), row.getByRole('button').first(), 0, 'a row'), 'not the rows’ color');
       const gap = await header.evaluate((el) => {
         const box = el.getBoundingClientRect();
         const text = document.createRange();

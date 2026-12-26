@@ -12,6 +12,7 @@ import {
   MAX_STAGES,
   canChangeStages,
   cancelEffects,
+  dependents,
   focusPane,
   followsUp,
   reportText,
@@ -20,7 +21,7 @@ import {
   taskRefs,
 } from '../../lib/tasks';
 import { taskPrograms } from '../../lib/workspaces';
-import { FORGES, changeRef } from '../ForgeBadge';
+import { FORGES, changeRef } from '../../lib/forges';
 
 /** Which of the task's own actions (not its step's) its buttons offer, as its state allows. */
 export interface TaskAbilities {
@@ -152,6 +153,42 @@ export function showsAttention(attention: Attention, pending?: PaneSnapshot): bo
   );
 }
 
+/** What went wrong, or what the agent waits for. */
+export function attentionTitle(task: Task): string {
+  const step = task.phase === 'running' ? task.steps[task.steps.length - 1] : undefined;
+  const where = step ? ` (${stepLabel(step, task.outcome.type === 'report')})` : '';
+  switch (task.attention?.reason) {
+    case 'question':
+      return `The agent stopped without reporting${where}`;
+    case 'agent_error':
+      return `The agent stopped on an error${where}`;
+    case 'blocked':
+      return `The agent is waiting for a decision${where}`;
+    case 'agent_exited':
+      return `The agent stopped${where}`;
+    case 'pane_closed':
+      return `The step's pane was closed${where}`;
+    case 'checks_failed':
+      return 'Checks failed on the pull request';
+    case 'conflicts':
+      return 'The pull request conflicts with its base';
+    case 'forge_unreachable':
+      return task.pr
+        ? `Can’t reach the ${FORGES[task.pr.forge].change} on ${FORGES[task.pr.forge].name}; oodi keeps trying`
+        : 'Can’t reach the pull request; oodi keeps trying';
+    case 'pr_closed':
+      return 'The pull request was closed';
+    case 'missing':
+      return 'The task’s repository or worktree is gone';
+    case 'error':
+      if (task.phase === 'ready' && task.outcome.type === 'report' && task.outcome.accept === 'auto')
+        return 'oodi didn’t accept the report';
+      return 'Something went wrong';
+    default:
+      return 'Something went wrong';
+  }
+}
+
 export function attentionDescription({ reason, message }: Attention): string | undefined {
   if (reason === 'question' && message === 'The agent stopped without reporting; it may be asking something.')
     return undefined;
@@ -170,6 +207,49 @@ export function confirmAccept(task: Task, panes: PaneSnapshot[]): ConfirmSpec {
   };
 }
 
+/** Where accepting asks first even without requests, as on a phone. */
+export function confirmAcceptReport(task: Task, tasks: Task[]): ConfirmSpec {
+  const waiting = dependents(task, tasks).map((t) => t.id);
+  return {
+    title: `Accept the report of ${taskRef(task.id)}?`,
+    description:
+      'Accepting stops the task’s agents and removes its worktree, window, and branch. You can still read the report.' +
+      (waiting.length ? ` ${taskRefs(waiting)} no longer ${waiting.length > 1 ? 'wait' : 'waits'} for it.` : ''),
+    actionLabel: 'Accept',
+    actionVariant: 'primary',
+    subject: `${subject(task)}-${task.steps.length}`,
+  };
+}
+
+/** What `retry` does: clears the notice, after which oodi looks at the task again. */
+export function confirmRetry(task: Task): ConfirmSpec {
+  const again = {
+    pr_closed: 'oodi looks at the pull request again. While it is closed, the task stops here again.',
+    missing: 'oodi looks for the repository and the worktree again, and goes on if they are back.',
+  };
+  const reason = task.attention?.reason;
+  return {
+    title: `Retry ${taskRef(task.id)}?`,
+    description:
+      reason === 'pr_closed' || reason === 'missing'
+        ? again[reason]
+        : 'oodi tries again what failed, and the task goes on from there.',
+    actionLabel: 'Retry',
+    actionVariant: 'primary',
+    subject: `${subject(task)}-${reason}`,
+  };
+}
+
+export function confirmMarkDone(task: Task, step: Step): ConfirmSpec {
+  return {
+    title: `Mark ${stepLabel(step, task.outcome.type === 'report')} done?`,
+    description: 'The task goes on to its next step without a report from this one.',
+    actionLabel: 'Mark done',
+    actionVariant: 'primary',
+    subject: `${subject(task)}-step-${task.steps.indexOf(step)}`,
+  };
+}
+
 export function confirmMerge(task: Task): ConfirmSpec {
   return {
     title: task.pr ? `Merge ${FORGES[task.pr.forge].change} ${changeRef(task.pr.forge, task.pr.number)}?` : 'Merge?',
@@ -177,6 +257,53 @@ export function confirmMerge(task: Task): ConfirmSpec {
     actionLabel: 'Merge',
     actionVariant: 'primary',
     subject: subject(task),
+  };
+}
+
+/** Where Merge doesn't show beside the checks, as on a phone: also says what speaks against it. */
+export function confirmMergeNow(task: Task): ConfirmSpec {
+  const spec = confirmMerge(task);
+  const { pr, readiness } = task;
+  if (readiness === 'mergeable') return spec;
+  const against = [
+    pr?.status === 'draft' && 'The pull request is a draft.',
+    pr?.conflicts && 'It conflicts with its base.',
+    pr?.checks === 'failure' ? 'Its checks failed.' : pr?.checks !== 'success' && 'Its checks haven’t passed yet.',
+  ].filter(Boolean);
+  return {
+    ...spec,
+    description: [...against, spec.description].join(' '),
+    actionLabel: against.length ? 'Merge anyway' : spec.actionLabel,
+    actionVariant: against.length ? undefined : spec.actionVariant,
+    subject: `${spec.subject}-${against.join('')}`,
+  };
+}
+
+/** Where having oodi merge asks first, as on a phone. */
+export function confirmAutoMerge(task: Task, merge: 'auto' | 'auto_unchecked'): ConfirmSpec {
+  const unchecked = merge === 'auto_unchecked';
+  return {
+    title: unchecked ? `Merge ${taskRef(task.id)} without waiting for checks?` : `Merge ${taskRef(task.id)} by itself?`,
+    description:
+      (unchecked
+        ? 'oodi merges as soon as the last step is done, which can be right away, without asking again. Checks may fail after the merge, when nobody is assigned to fix them.'
+        : 'oodi merges once the last step is done and checks pass, which can be right away, without asking again.') +
+      ' It then removes the task’s worktree, window, and branch.',
+    actionLabel: unchecked ? 'Merge without checks' : 'Merge once checks pass',
+    actionVariant: unchecked ? undefined : 'primary',
+    subject: `${subject(task)}-${merge}`,
+  };
+}
+
+/** Where having oodi accept asks first, as on a phone. */
+export function confirmAutoAccept(task: Task): ConfirmSpec {
+  return {
+    title: `Accept the report of ${taskRef(task.id)} by itself?`,
+    description:
+      'oodi accepts the report after the last step, which can be right away, without asking again. It then stops the task’s agents and removes its worktree, window, and branch, unless that would lose work. You can still read the report.',
+    actionLabel: 'Accept once done',
+    actionVariant: 'primary',
+    subject: `${subject(task)}-auto`,
   };
 }
 

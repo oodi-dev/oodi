@@ -16,7 +16,8 @@ const RESUME_MS = 5000;
 /** The probe every oodi socket that only answers requests understands. */
 export const PING = JSON.stringify({ type: 'ping' });
 
-const wakeListeners = new Set<() => void>();
+type WakeReason = 'online' | 'shown' | 'sleep';
+const wakeListeners = new Set<(reason: WakeReason) => void>();
 const tickListeners = new Set<() => void>();
 let started = false;
 // When the page was last shown after being hidden, or the machine woke.
@@ -32,17 +33,23 @@ export function resuming(): boolean {
   return document.visibilityState === 'hidden' || Date.now() - resumedAt < RESUME_MS;
 }
 
-function wake() {
-  for (const fn of [...wakeListeners]) fn();
+function wake(reason: WakeReason) {
+  for (const fn of [...wakeListeners]) fn(reason);
 }
 
 function start() {
   if (started) return;
   started = true;
-  window.addEventListener('online', wake);
+  let last = Date.now();
+  const resumed = () => {
+    // A late timer from the hidden page isn't a second sleep.
+    last = Date.now();
+    resumedAt = last;
+  };
+  window.addEventListener('online', () => wake('online'));
   window.addEventListener('pageshow', (event) => {
-    if (event.persisted) resumedAt = Date.now();
-    wake();
+    if (event.persisted) resumed();
+    wake('shown');
   });
   let hidden = document.visibilityState === 'hidden';
   document.addEventListener('visibilitychange', () => {
@@ -50,17 +57,16 @@ function start() {
       hidden = true;
       return;
     }
-    if (hidden) resumedAt = Date.now();
+    if (hidden) resumed();
     hidden = false;
-    wake();
+    wake('shown');
   });
-  let last = Date.now();
   window.setInterval(() => {
     const now = Date.now();
     // Hidden tabs' timers are throttled, which isn't sleep.
     if (now - last > SLEEP_GAP_MS && document.visibilityState === 'visible') {
       resumedAt = now;
-      wake();
+      wake('sleep');
     }
     last = now;
     for (const fn of [...tickListeners]) fn();
@@ -68,7 +74,7 @@ function start() {
 }
 
 /** Runs `fn` when connections may have died: after sleep, on `online`, or when the tab is shown. */
-export function onWake(fn: () => void): () => void {
+export function onWake(fn: (reason: WakeReason) => void): () => void {
   start();
   wakeListeners.add(fn);
   return () => wakeListeners.delete(fn);

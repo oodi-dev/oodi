@@ -349,7 +349,7 @@ try {
   // At this height the first chart is partly visible. Let focus reveal its outline.
   await page.setViewportSize({ width: 1440, height: 700 });
   await settled(page);
-  const chart = usageSection.locator('.btm-usage-chart').first();
+  const chart = usageSection.getByRole('img', { name: /, running total$/ }).first();
   await chart.focus();
   assert(
     await chart.evaluate((el) => {
@@ -373,6 +373,8 @@ try {
   await page.getByRole('radio', { checked: true }).first().click();
   await page.keyboard.press('Tab');
   assert.equal(await selectedView(), 'usage');
+  // The navigation tooltip takes Escape until it finishes closing.
+  await page.locator('[role="tooltip"]:popover-open').waitFor({ state: 'detached' });
   // Esc gives the keyboard back to the view, whose Tab hint changes the page.
   await page.keyboard.press('Escape');
   await settled(page);
@@ -460,7 +462,7 @@ try {
     assert.equal(await selectedView(), 'usage');
     await press('Escape');
     assert(await inView(), `focus on ${await focusName()}`);
-    const heading = async () => (await page.getByRole('heading', { level: 2 }).textContent())?.trim();
+    const heading = async () => (await view.getByRole('heading', { level: 2 }).textContent())?.trim();
     const checked = (group: string) =>
       page.getByRole('radiogroup', { name: group }).getByRole('radio', { checked: true }).textContent();
     const tokens = () => page.locator('[data-usage-total="Tokens"]').textContent();
@@ -476,6 +478,19 @@ try {
       't: token type',
     ]);
     await expectActionKeys(page);
+    // A press on a number in a table that fits leaves the section in charge of the keyboard.
+    for (const name of ['Agent usage by model', 'Agent usage by pane']) {
+      const number = page.getByRole('table', { name }).getByRole('cell').nth(1);
+      for (const key of ['Tab', 'ArrowDown']) {
+        await number.click();
+        await settled(page);
+        assert((await hinted()).includes('down: controls'), `${name}: ${await hinted()}`);
+        await press(key);
+        assert.equal(await selectedView(), 'usage');
+        assert.equal(await focusName(), 'radio Total');
+      }
+    }
+    await press('Escape');
     for (const range of ['8 hours', '1 hour', '15 min']) {
       await press('[');
       assert.equal(await checked('Usage time range'), range);

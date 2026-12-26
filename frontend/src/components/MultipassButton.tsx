@@ -1,22 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Box } from 'lucide-react';
-import { Popover } from '@astryxdesign/core/Popover';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { Button } from '@astryxdesign/core/Button';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
 import type { HealthLevel, InstanceStatus, Usage } from '../generated/protocol';
 import { capitalize } from '../lib/actionLabel';
 import { formatBytes } from '../lib/processFormat';
 import { useStore } from '../state/store';
+import { Button, IconButton } from '../ui/Button';
+import { Popover } from '../ui/Popover';
+import { StateDot, type DotShape } from '../ui/StateDot';
+import { Text } from '../ui/Text';
 
 type Action = 'start' | 'stop' | 'force-stop' | 'restart' | 'delete';
 
-const DOT = { ok: 'success', busy: 'warning', down: 'neutral', failing: 'error' } as const satisfies Record<
-  HealthLevel,
-  string
->;
+const DOT: Record<HealthLevel, DotShape> = { ok: 'success', busy: 'working', down: 'done', failing: 'error' };
 
 const usage = (value: Usage | null) => value && `${formatBytes(value.used)} of ${formatBytes(value.total)}`;
 
@@ -26,8 +21,7 @@ const panesNote = (panes: number, verb: string) =>
     : ` Its ${panes === 1 ? 'sandboxed pane offers' : `${panes} sandboxed panes offer`} to ${verb} it again.`;
 
 /** The shared Multipass instance sandboxed sessions run in. */
-/** `lg` is the phone dock's, on the left: its popover opens rightward. */
-export function MultipassButton({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
+export function MultipassButton() {
   const available = useStore((state) => !!state.config?.multipass);
   const health = useStore((state) => state.sandboxHealth);
   const [open, setOpen] = useState(false);
@@ -98,120 +92,98 @@ export function MultipassButton({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
     status?.disk && `disk ${usage(status.disk)}`,
   ].filter(Boolean);
 
+  const actionButton = (which: Action, onClick: () => void) => (
+    <Button
+      size="sm"
+      variant={which === 'delete' ? 'destructive' : 'secondary'}
+      loading={busy === which}
+      disabled={!!busy}
+      onClick={onClick}
+    >
+      {capitalize(which.replace('-', ' '))}
+    </Button>
+  );
   const content = (
-    <VStack gap={2} className="btm-sans">
-      <HStack gap={1} vAlign="center">
-        {failing ? (
-          <StatusDot variant="error" label={checked.summary} />
-        ) : (
-          status && <StatusDot variant={running ? 'success' : 'neutral'} label={state ?? 'Not created'} />
-        )}
-        <Text type="code" className="btm-mono">
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        {/* The text says the state. */}
+        {(failing || status) && <StateDot shape={failing ? 'error' : running ? 'success' : 'done'} />}
+        <Text mono className="min-w-0 wrap-anywhere">
           {checked?.instance ?? name}
         </Text>
         <Text color="secondary">
           {failing ? 'not answering' : status ? (state ?? 'not created').toLowerCase() : 'loading…'}
         </Text>
-      </HStack>
+      </div>
       {failing && (
-        <Text type="supporting" className="break-words">
+        <Text variant="supporting" className="wrap-anywhere">
           {/* The heading already says "not answering". */}
           {capitalize(checked.summary.replace(/^not answering: /, ''))}. It may have crashed; if it doesn't recover,
           force stop it and start it again.
         </Text>
       )}
-      {details.length > 0 && <Text type="supporting">{details.join(' · ')}</Text>}
-      {status && !state && <Text type="supporting">The next sandboxed pane creates it.</Text>}
+      {details.length > 0 && <Text variant="supporting">{details.join(' · ')}</Text>}
+      {status && !state && <Text variant="supporting">The next sandboxed pane creates it.</Text>}
       {error && (
-        <HStack gap={1} vAlign="center">
-          <StatusDot variant="error" label="Error" />
-          <Text className="break-words">{error}</Text>
-        </HStack>
+        <div className="flex items-center gap-2">
+          <StateDot shape="error" label="Error" />
+          <Text className="min-w-0 wrap-anywhere">{error}</Text>
+        </div>
       )}
       {status && state && (
-        <HStack gap={1} wrap="wrap">
+        <div className="flex flex-wrap gap-2">
           {failing ? (
             // A clean shutdown (Restart, Stop) needs a VM that answers; one
             // that doesn't could hang them.
-            <Button
-              size="sm"
-              variant="ghost"
-              label="Force stop"
-              isLoading={busy === 'force-stop'}
-              isDisabled={!!busy}
-              onClick={() =>
-                confirm(
-                  'force-stop',
-                  `It is killed without shutting down, so programs running in it are lost.${panesNote(status.panes, 'start')}`,
-                )
-              }
-            />
+            actionButton('force-stop', () =>
+              confirm(
+                'force-stop',
+                `It is killed without shutting down, so programs running in it are lost.${panesNote(status.panes, 'start')}`,
+              ),
+            )
           ) : running ? (
             <>
-              <Button
-                size="sm"
-                variant="ghost"
-                label="Restart"
-                isLoading={busy === 'restart'}
-                isDisabled={!!busy}
-                onClick={() => void run('restart')}
-              />
-              <Button
-                size="sm"
-                variant="ghost"
-                label="Stop"
-                isLoading={busy === 'stop'}
-                isDisabled={!!busy}
-                onClick={() =>
-                  status.panes > 0
-                    ? confirm('stop', `Programs running in it stop.${panesNote(status.panes, 'start')}`)
-                    : void run('stop')
-                }
-              />
+              {actionButton('restart', () => void run('restart'))}
+              {actionButton('stop', () =>
+                status.panes > 0
+                  ? confirm('stop', `Programs running in it stop.${panesNote(status.panes, 'start')}`)
+                  : void run('stop'),
+              )}
             </>
           ) : (
-            <Button
-              size="sm"
-              variant="ghost"
-              label="Start"
-              isLoading={busy === 'start'}
-              isDisabled={!!busy}
-              onClick={() => void run('start')}
-            />
+            actionButton('start', () => void run('start'))
           )}
-          <Button
-            size="sm"
-            variant="destructive"
-            label="Delete"
-            isLoading={busy === 'delete'}
-            isDisabled={!!busy}
-            onClick={() =>
-              confirm(
-                'delete',
-                `Logins and anything installed in it are lost for good. The next sandboxed pane creates it again.${panesNote(status.panes, 'create')}`,
-              )
-            }
-          />
-        </HStack>
+          {actionButton('delete', () =>
+            confirm(
+              'delete',
+              `Logins and anything installed in it are lost for good. The next sandboxed pane creates it again.${panesNote(status.panes, 'create')}`,
+            ),
+          )}
+        </div>
       )}
-    </VStack>
+    </div>
   );
 
   const label = health ? `Multipass sandbox: ${health.summary}` : 'Multipass sandbox';
   return (
-    <HStack gap={0.5} vAlign="center">
+    <div className="relative flex items-center gap-0.5">
       <Popover
         label="Multipass sandbox"
-        placement="above"
-        alignment={size === 'lg' ? 'start' : 'end'}
-        width={360}
-        isOpen={open}
+        side="top"
+        align="end"
+        open={open}
         onOpenChange={setOpen}
-        content={content}
+        className="w-90"
+        trigger={<IconButton label={label} size="sm" icon={<Box />} />}
       >
-        <IconButton label={label} tooltip={label} variant="ghost" size={size} icon={<Box />} />
+        {content}
       </Popover>
-      {health && <StatusDot variant={DOT[health.level]} label={label} />}
-    </HStack>
+      {/* The button's name says it. */}
+      {health && (
+        <span className="flex">
+          <StateDot shape={DOT[health.level]} />
+        </span>
+      )}
+    </div>
   );
 }

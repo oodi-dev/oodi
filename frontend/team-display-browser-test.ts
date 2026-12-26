@@ -111,7 +111,7 @@ try {
     const loading = await bob.context().newPage();
     await loading.routeWebSocket(/\/ws\/control/, () => {});
     await loading.goto(url);
-    await loading.getByRole('progressbar', { name: 'Connecting to oodi' }).waitFor();
+    await loading.getByRole('status').getByText('Connecting to oodi').waitFor();
     assert(
       await loading.evaluate((color) => {
         const node = document.createElement('div');
@@ -251,7 +251,7 @@ try {
     try {
       await save.click();
       await dialog.getByRole('group', { name: 'Config file' }).waitFor();
-      await bob.locator('.astryx-toast').filter({ hasText: `${path} is read-only` }).waitFor();
+      await bob.locator('[data-toast-id]').filter({ hasText: `${path} is read-only` }).waitFor();
       await dialog.getByText('2 pending changes').waitFor();
       assert.deepEqual(mutations.at(-1).update, { prefix: 'C-x' });
       assert.equal((await state(bob)).config.terminal.fontSize, 18);
@@ -433,7 +433,7 @@ try {
     const phone = await browser.newPage({
       ...devices['iPhone 13'],
       colorScheme: 'light',
-      viewport: { width: 390, height: 664 },
+      viewport: { width: 820, height: 1180 },
       storageState: await ada.context().storageState(),
     });
     await phone.addInitScript(() => {
@@ -443,21 +443,23 @@ try {
         },
       });
     });
+    // A tablet's rail has the switch. Turned into a phone, the form has to fit.
     await phone.goto(url);
-    await phone.getByRole('button', { name: /^Menu, session / }).tap();
+    const rail = phone.getByRole('navigation', { name: 'Navigation' });
+    await rail.getByRole('button', { name: /Appearance: Light.*This browser/ }).waitFor();
     assert(
       await phone.evaluate(async () => {
         const { STARTUP_THEME, FALLBACK_LIGHT_THEME } = await import('/src/state/startupTheme.ts' as string);
         return STARTUP_THEME.background === FALLBACK_LIGHT_THEME.background;
       }),
     );
-    const drawer = phone.getByRole('dialog', { name: 'Navigation' });
-    await drawer.getByRole('button', { name: /Appearance: Light.*This browser/ }).tap();
-    await drawer.getByRole('button', { name: /Appearance: Auto/ }).waitFor();
-    await drawer.getByRole('button', { name: 'Settings', exact: true }).tap();
+    await rail.getByRole('button', { name: /Appearance: Light.*This browser/ }).tap();
+    await rail.getByRole('button', { name: /Appearance: Auto/ }).waitFor();
+    await rail.getByRole('button', { name: 'Settings', exact: true }).tap();
+    await phone.getByRole('dialog', { name: 'Settings', exact: true }).waitFor();
+    await phone.setViewportSize({ width: 390, height: 664 });
     const form = phone.getByRole('dialog', { name: 'Settings', exact: true });
-    // It covers the form's title and Close until dismissed.
-    const unavailable = form.locator('.astryx-toast').filter({ hasText: 'Browser storage unavailable' });
+    const unavailable = form.locator('[data-toast-id]').filter({ hasText: 'Browser storage unavailable' });
     await unavailable.first().waitFor();
     await dismissNotifications(phone);
     await openSettingsSection(form, 'General');
@@ -474,11 +476,12 @@ try {
     await unavailable.first().waitFor();
     await dismissNotifications(phone);
     await form.getByRole('switch', { name: 'Animations' }).tap();
-    await form.getByRole('switch', { name: 'VS Code keys' }).tap();
+    await form.getByRole('switch', { name: 'Chat prompt suggestions' }).tap();
     await form.getByText('2 pending changes').waitFor();
     await settled(phone);
-    for (const name of ['Apply to browser and team', 'Save to browser and config.toml']) {
+    for (const name of ['Apply to browser and team', 'Save']) {
       const action = form.getByRole('button', { name, exact: true });
+      await action.scrollIntoViewIfNeeded();
       const bounds = await action.boundingBox();
       assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.y + bounds.height <= 664);
       assert(await action.evaluate((button) => {
@@ -499,11 +502,8 @@ try {
       return Array.from(range.getClientRects(), r => r.y);
     });
     assert.equal(new Set(lines).size, 1);
-    const close = form.getByRole('button', { name: 'Close', exact: true });
-    const bounds = (await close.boundingBox())!;
-    assert(bounds.x >= 0 && bounds.x + bounds.width <= 320);
-    console.log('320px Account title and Close', await title.boundingBox(), bounds);
-    await close.tap();
+    await form.getByRole('button', { name: 'Back to Settings', exact: true }).tap();
+    await form.getByRole('button', { name: /^Back to (?!Settings)/ }).tap();
     await phone.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).tap();
     await form.waitFor({ state: 'hidden' });
     assert.equal((await state(phone)).configPreview, null);

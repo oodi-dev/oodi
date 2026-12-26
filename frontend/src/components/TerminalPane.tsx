@@ -1,27 +1,30 @@
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PaneTerminal, PaneTerminalOptions } from '../lib/paneTerminal';
+import { TerminalViewport } from './TerminalViewport';
 import { usePaneTerminal } from '../hooks/usePaneTerminal';
 import { chatOver, editorShown, recentWindowsCover, useStore } from '../state/store';
 import { AgentStatus, LayoutRect, ClientConfig } from '../state/types';
 import { ClientMessage } from '../protocol/messages';
 import { STARTUP_THEME } from '../state/startupTheme';
-import { activeLineColor } from '../lib/astryx-theme';
+import { activeLineColor } from '../ui/tokens';
 import { PANE_HAIRLINE, ZOOMED_Z, paneRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import { PANE_CORNER_INSET, PaneCorner, PaneTitleBar } from './PaneTitleBar';
-import { mix, withAlpha } from '../lib/chrome-colors';
+import { mix, withAlpha } from '../ui/color';
 import { findPaneBorderStyle } from '../lib/paneSwitchBorder';
 import { PaneBorderDraw } from './PaneBorderDraw';
 import { useLatexScan, type PaneLatexMatch } from '../lib/latexScan';
 import { LatexOverlay } from './LatexOverlay';
-import { LoadingText } from './LoadingText';
 import { PaneWidget } from './PaneWidget';
 import { PaneSearch } from './PaneSearch';
 import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
-import { clsx } from 'clsx';
-import { Button } from '@astryxdesign/core/Button';
-import { POPUP_GLASS } from '../lib/popupGlass';
+import { Button } from '../ui/Button';
+import { cn } from '../ui/cn';
+import { isKeyboardOpen } from '../ui/keyboard';
+import { LoadingText } from '../ui/LoadingText';
 import { sessionMenuOpen } from '../lib/location';
+import { PHONE_QUERY } from '../lib/touch';
+import { useMediaQuery } from '../ui/useMediaQuery';
 import { useWindowAttended } from '../lib/windowAttention';
 import { desktopTransparency } from '../lib/desktopTransparency';
 import { hasShaderWallpaper } from '../lib/wallpaperCatalog';
@@ -65,10 +68,7 @@ interface Props {
   visible: boolean;
   /** True when this pane is the sole, fullscreen-zoomed pane of its window. */
   isZoomed?: boolean;
-  /**
-   * The window shows only one pane (narrow screens, phones): a shown pane
-   * takes the PTY size rather than offering to fit.
-   */
+  /** Only the active pane shows on narrow screens and phones. */
   onePane?: boolean;
   /** Draft config applied locally while the settings overlay is open. */
   previewConfig?: ClientConfig | null;
@@ -142,8 +142,6 @@ export function TerminalPane({
 }: Props) {
   const outerRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  // Layout changes animate the box; the terminal keeps its final size.
-  usePaneMotion(outerRef, rect, containerRef);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
 
@@ -155,17 +153,20 @@ export function TerminalPane({
   const settingsOpen = useStore((s) => s.settingsOpen);
   // A popup over this pane's window owns the keyboard.
   const popupShown = useStore((s) => s.popupShown !== null);
-  // Whether an editor or browser surface covers this pane.
+  const phone = useMediaQuery(PHONE_QUERY);
+  // Whether an editor or browser surface covers this pane. A computer's editor doesn't on a phone.
   const nvimOpen = useStore(
     (s) =>
       (s.nvimOpen && s.nvimPaneId === paneId) ||
       (s.vscodeOpen && s.vscodePaneId === paneId) ||
       (s.browserOpen && s.browserPaneId === paneId) ||
-      editorShown(s, paneId),
+      (!phone && editorShown(s, paneId)),
   );
   const fileBrowserOpen = useStore((s) => s.fileBrowserOpen && s.fileBrowserPaneId === paneId);
   // The chat over this pane focuses its own input.
   const chatCovers = useStore((s) => chatOver(s, paneId));
+  // A phone shows one thing at a time, so a dialog covers the terminal too, which then gives up its fit.
+  const dialogCovers = phone && (settingsOpen || !!overlay || popupShown);
   const termOptions = useTerminalOptions(config);
   // A pane under the built-in Neovim keeps its geometry but needn't render.
   const rendering = visible && !nvimOpen;
@@ -173,21 +174,31 @@ export function TerminalPane({
   const attended = useWindowAttended();
   // Set below; the socket handler calls it after each write to rescan for LaTeX.
   const latexPokeRef = useRef<() => void>(() => {});
+  const terminalView = usePaneTerminal({
+    containerRef,
+    paneId,
+    termOptions,
+    visibleRef,
+    registry,
+    onWriteRef: latexPokeRef,
+    shown: rendering && !chatCovers && !dialogCovers,
+    autoClaim: onePane && rendering && attended,
+  });
+
   const { term, termRef, fitRef, claimRef, clipped, dims, connection, connectionError, initialReplayRendered } =
-    usePaneTerminal({
-      containerRef,
-      paneId,
-      termOptions,
-      visibleRef,
-      registry,
-      onWriteRef: latexPokeRef,
-      autoClaim: onePane && rendering && attended,
-    });
+    terminalView;
+  usePaneMotion(outerRef, rect, terminalView.viewportRef);
 
   // LaTeX detection (lib/latexDetect.ts).
   const { matches: latexMatches, poke: latexPoke } = useLatexScan(term, rendering);
   latexPokeRef.current = latexPoke;
   const latexOpen = useStore((s) => s.latexPanes.has(paneId));
+  // A phone's place offers them.
+  const latexCount = latexMatches.length;
+  useEffect(() => {
+    useStore.getState().setLatexCount(paneId, latexCount);
+    return () => useStore.getState().setLatexCount(paneId, 0);
+  }, [paneId, latexCount]);
   const forge = useStore((s) => (forgeKey ? s.forges.get(forgeKey) : undefined));
   const ownerName = useStore((s) => (owner ? s.memberNames.get(owner) : undefined));
   const searchOpen = useStore((s) => s.searchPaneId === paneId);
@@ -312,6 +323,8 @@ export function TerminalPane({
       (!nvimOpen && hadNvimOpen) ||
       (!chatCovers && hadChat) ||
       (!searchOpen && hadSearchOpen);
+    // A phone's keyboard opens only for Type or a tap, and stays after a widget.
+    if (phone && !widgetId && !(widgetChanged && isKeyboardOpen())) return;
     if ((becameActive || replayFinished || overlayClosed || widgetChanged) && !sessionMenuOpen()) {
       termRef.current?.focus();
     }
@@ -343,7 +356,7 @@ export function TerminalPane({
   // Near-white leading edge for the `sweep` style.
   const borderEdgeColor = mix(borderColor, '#ffffff', 0.7);
   const animations = getAnimations(config);
-  const showTitle = getShowPaneTitles(config);
+  const showTitle = getShowPaneTitles(config) && !phone;
   const termFont = getTerminalFontSize(config);
   const notification = useStore(
     (s) =>
@@ -404,7 +417,7 @@ export function TerminalPane({
       }}
     >
       {connection !== 'connected' && (slowConnection || connectionError) && (
-        <LoadingText isLoading={!connectionError} className="absolute inset-0 justify-center" style={{ zIndex: 30 }}>
+        <LoadingText loading={!connectionError} className="absolute inset-0 z-30 justify-center">
           {connectionError ?? CONNECTION_STATE_LABEL[connection]}
         </LoadingText>
       )}
@@ -418,7 +431,7 @@ export function TerminalPane({
           onShowChat={onShowChat}
         />
       )}
-      {!showTitle && (
+      {!showTitle && !phone && (
         <PaneCorner
           index={paneIndex ?? 0}
           status={agentStatus}
@@ -431,26 +444,22 @@ export function TerminalPane({
         />
       )}
       {/* Focus line, along the top edge — only rendered on the active/zoomed pane so mounting it
-          replays btm-bloom on every focus change without needing a key trick. */}
-      {(isActive || isZoomed) && (
+          replays its bloom on every focus change without needing a key trick. */}
+      {(isActive || isZoomed) && !phone && (
         <div
           data-pane-line
-          style={{
-            position: 'absolute',
-            inset: '0 0 auto',
-            height: 2,
-            background: borderColor,
-            pointerEvents: 'none',
-            animation: animations ? 'btm-bloom .3s cubic-bezier(.2,.8,.2,1)' : undefined,
-            visibility: borderPlaying ? 'hidden' : undefined,
-            zIndex: 1,
-          }}
+          className={cn(
+            'pointer-events-none absolute inset-x-0 top-0 z-1 h-0.5',
+            animations && 'btm-pane-bloom',
+            borderPlaying && 'invisible',
+          )}
+          style={{ background: borderColor }}
         />
       )}
       {/* One-shot pane-switch draw. Keyed on the nonce so React remounts
           it (restarting its CSS animation) on each activation. It draws the
           focus line itself, which stays hidden until the draw unmounts. */}
-      {borderPlaying && (isActive || isZoomed) && (
+      {borderPlaying && (isActive || isZoomed) && !phone && (
         <PaneBorderDraw
           key={borderTraceNonce}
           className={paneSwitchBorderStyle.className}
@@ -462,37 +471,28 @@ export function TerminalPane({
       {/* The terminal fills the space below the (optional) title bar. inset-style
           padding around it keeps a small gutter so glyphs don't touch the border. */}
       <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
-        <div
-          ref={containerRef}
-          // Constant, so badges coming and going don't resize the PTY.
-          className={clsx('absolute inset-3', !showTitle && PANE_CORNER_INSET)}
-          style={{
-            // `visibility` preserves layout, so the ResizeObserver can
-            // establish the correct grid while replay remains off-screen.
-            visibility: initialReplayRendered ? 'visible' : 'hidden',
-          }}
+        <TerminalViewport
+          containerRef={containerRef}
+          terminal={terminalView}
+          className={phone ? 'inset-x-2 inset-y-1' : showTitle ? undefined : PANE_CORNER_INSET}
         />
-        {clipped && rendering && initialReplayRendered && !onePane && (
+        {clipped && rendering && initialReplayRendered && !phone && !onePane && (
           // Another viewer sized the PTY larger than this pane, so it's clipped.
           // One-pane mode claims instead (`autoClaim`).
-          // Touchscreens show it at the top, clear of the phone buttons and pane minimap.
-          <div
-            className="absolute bottom-3 left-1/2 -translate-x-1/2 pointer-coarse:top-3 pointer-coarse:bottom-auto"
-            style={{ zIndex: 25 }}
-          >
+          // Touchscreens show it at the top, clear of the key bar.
+          <div className="absolute bottom-3 left-1/2 z-25 -translate-x-1/2 pointer-coarse:top-3 pointer-coarse:bottom-auto">
             <Button
-              label="Fit to this screen"
+              variant="floating"
               size="sm"
-              elevation="med"
-              // Legible over the terminal's text.
-              style={POPUP_GLASS}
               tooltip="Another viewer set this pane's size"
               // The button goes once the claim lands; the terminal keeps focus.
               onClick={() => {
                 termRef.current?.focus();
                 claimRef.current?.();
               }}
-            />
+            >
+              Fit to this screen
+            </Button>
           </div>
         )}
         {widget && term && initialReplayRendered && (
@@ -508,7 +508,7 @@ export function TerminalPane({
         )}
         {searchOpen && term && (
           <PaneSearch
-            belowCorner={!showTitle}
+            belowCorner={!showTitle && !phone}
             term={term}
             theme={config?.theme ?? null}
             onClose={() => useStore.getState().setSearchPaneId(null)}

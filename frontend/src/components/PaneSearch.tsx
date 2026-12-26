@@ -1,15 +1,16 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import type { SearchState } from '@wterm/dom';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
-import { Card } from '@astryxdesign/core/Card';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { HStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { chromePalette, withAlpha } from '../lib/chrome-colors';
-import { plainTextInput } from '../lib/touch';
+import { chromePalette } from '../lib/chrome-colors';
+import { withAlpha } from '../ui/color';
 import type { PaneTerminal } from '../lib/paneTerminal';
 import type { Theme } from '../state/types';
+import { IconButton } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { cn } from '../ui/cn';
+import { TextInput } from '../ui/Field';
+import { isComposing } from '../ui/keys';
+import { Text } from '../ui/Text';
 
 const MAX_SEARCH_LENGTH = 1024;
 
@@ -60,61 +61,60 @@ export function PaneSearch({ belowCorner, term, theme, onClose }: Props) {
   return (
     <Card
       data-pane-search
-      padding={1}
-      elevation="high"
-      className="absolute right-2 z-5 w-88 max-w-[calc(100%-1rem)]"
-      style={{ top: belowCorner ? '1.5rem' : '0.5rem' }}
+      elevation="lg"
+      className={cn('absolute right-2 z-5 w-88 max-w-[calc(100%-(--spacing(4)))] p-1', belowCorner ? 'top-6' : 'top-2')}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === 'Escape') close();
+        if (e.key === 'Escape' && !isComposing(e.nativeEvent)) close();
       }}
     >
-      <HStack gap={1} vAlign="center" wrap="wrap" className="@container">
+      <div className="@container flex flex-wrap items-center gap-1">
         <TextInput
-          ref={plainTextInput}
           label="Search scrollback"
-          isLabelHidden
+          hideLabel
           size="sm"
           placeholder="Search"
-          hasAutoFocus
+          autoFocus
           autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
           value={query}
           onChange={(value) => setQuery(value.slice(0, MAX_SEARCH_LENGTH))}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') step(e.shiftKey ? 1 : -1);
+            if (e.key === 'Enter' && !isComposing(e.nativeEvent)) step(e.shiftKey ? 1 : -1);
           }}
-          containerClassName="min-w-0 flex-1 @max-[15rem]:basis-full"
+          className="flex-1 @max-[15rem]:basis-full"
         />
-        <Text size="sm" color="secondary" textWrap="nowrap" className="min-w-[4.5em] text-end tabular-nums">
+        <Text variant="supporting" tabular className="min-w-[4.5em] text-end whitespace-nowrap">
           {query && state ? (state.count ? `${state.activeIndex + 1}/${state.count}` : 'no match') : ''}
         </Text>
         <IconButton
           label="Older match"
-          tooltip="Older match (Enter)"
+          shortcut="enter"
           icon={<ChevronUp />}
-          variant="ghost"
           size="sm"
+          className="pointer-coarse:min-h-11"
           onMouseDown={keepFocus}
           onClick={() => step(-1)}
         />
         <IconButton
           label="Newer match"
-          tooltip="Newer match (Shift+Enter)"
+          shortcut="shift+enter"
           icon={<ChevronDown />}
-          variant="ghost"
           size="sm"
+          className="pointer-coarse:min-h-11"
           onMouseDown={keepFocus}
           onClick={() => step(1)}
         />
         <IconButton
           label="Close search"
-          tooltip="Close search (Esc)"
+          shortcut="esc"
           icon={<X />}
-          variant="ghost"
           size="sm"
+          className="pointer-coarse:min-h-11"
           onClick={close}
         />
-      </HStack>
+      </div>
     </Card>
   );
 }

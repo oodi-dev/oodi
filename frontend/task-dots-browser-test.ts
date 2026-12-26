@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { devices, type Page } from 'playwright';
+import { type Page } from 'playwright';
 import { launchBrowser, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -147,7 +147,7 @@ try {
   await page.locator(needsYou).waitFor();
   // The rail's badge, on Needs you's icon, isn't squeezed to its icon's width.
   assert.equal(await page.locator(needsYou).innerText(), '1');
-  assert((await page.locator(`${needsYou} > *`).boundingBox())!.width > 0, 'the badge shows its count');
+  assert((await page.locator(needsYou).boundingBox())!.width > 0, 'the badge shows its count');
   assert.equal(await page.locator('a[data-nav-page="needs-you"]').getAttribute('aria-label'), 'Needs you, 1');
   // The rail's badge stays within the item, clear of Commands above.
   const badge = (await page.locator(needsYou).boundingBox())!;
@@ -171,7 +171,7 @@ try {
       .locator('[data-task-group]')
       .evaluateAll((groups) =>
         groups
-          .filter((group) => group.parentElement!.querySelector('.astryx-status-dot')!.getAnimations().length)
+          .filter((group) => group.querySelector('[data-state-shape]')!.getAnimations().length)
           .map((group) => (group as HTMLElement).dataset.taskGroup),
       );
   assert.deepEqual(await pulsingGroups(), ['attention']);
@@ -190,7 +190,7 @@ try {
   await double.waitFor();
   const box = (await double.boundingBox())!;
   assert.equal(box.height, badge.height);
-  assert(await double.locator('> span').evaluate((label) => label.scrollWidth <= label.clientWidth), 'both digits fit');
+  assert(await double.evaluate((label) => label.scrollWidth <= label.clientWidth), 'both digits fit');
   await expectCount(page, 10, '10 in review');
   assert(box.y + box.height < (await page.locator(link).boundingBox())!.y);
   await checkLayout(page, true);
@@ -204,22 +204,22 @@ try {
   await page.locator(count).hover();
   await page.getByRole('tooltip').filter({ hasText: review }).waitFor();
 
-  const phoneContext = await browser.newContext({ ...devices['iPhone 15'], colorScheme: 'light', defaultBrowserType: undefined });
-  await phoneContext.addCookies(await context.cookies());
-  const phone = await phoneContext.newPage();
-  await phone.goto(`${url}/s/0`);
-  await waitForAsync(phone, async () => {
+  // A narrow window's drawer.
+  const narrow = await context.newPage();
+  await narrow.setViewportSize({ width: 390, height: 760 });
+  await narrow.goto(`${url}/s/0`);
+  await waitForAsync(narrow, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.getState().setMobileNavOpen(true);
     return document.querySelector('[data-page-count="tasks"]') != null;
   });
-  await expectCount(phone, 16, review);
+  await expectCount(narrow, 16, review);
   // Wait for the drawer to finish sliding in before hit-testing both edges.
-  await phone.locator(count).tap({ trial: true });
-  await checkLayout(phone, false);
-  await phone.locator(count).tap();
-  await phone.waitForURL('**/tasks');
-  await phoneContext.close();
+  await narrow.locator(count).click({ trial: true });
+  await checkLayout(narrow, false);
+  await narrow.locator(count).click();
+  await narrow.waitForURL('**/tasks');
+  await narrow.close();
 
   rmSync(path.join(agents, 'ask'));
   await expectCount(page, 16, '1 at the pull request, 15 blocked, 9 drafts');
@@ -239,8 +239,11 @@ try {
     await page.locator('nav').getByRole('button', { name: new RegExp(button, 'i') }).first().click();
     // Both navs are mounted during the animation.
     await waitForAsync(page, (link) => document.querySelectorAll(link).length === 1, link);
+    // Back on the row before its last tooltip is gone, a single move opens none. A mouse makes more.
+    await page.mouse.move(700, 300);
+    await page.getByRole('tooltip').waitFor({ state: 'detached' });
     await page.locator(link).hover();
-    await page.locator('[role="tooltip"]:popover-open').getByText(text, { exact: true }).waitFor();
+    await page.getByRole('tooltip').getByText(text, { exact: true }).waitFor();
   }
   assert.deepEqual(errors, []);
   console.log('Task counts browser test passed');

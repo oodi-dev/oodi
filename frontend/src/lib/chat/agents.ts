@@ -1,7 +1,7 @@
 import { CHAT_AGENTS } from '../agents';
 import type { AgentCli, ClientConfig, SandboxHealth } from '../../generated/protocol';
 import type { SessionState } from '../../state/types';
-import { useStore } from '../../state/store';
+import { findPaneState, useStore } from '../../state/store';
 import { startChat } from './start';
 
 /** Why New chat offers nothing: `agents` from `chatAgents`. */
@@ -38,4 +38,25 @@ export function newChat(sessionId: string, agent: AgentCli) {
   const win = session?.windows[session.active_window];
   const paneId = win?.panes[win.active_pane]?.id ?? null;
   void startChat({ agent, pane_id: paneId, session_id: paneId ? null : sessionId });
+}
+
+/** How long a new chat's pane may take to come. */
+const PANE_MS = 10_000;
+
+/** Starts a chat in a window of its own, and shows it unless the user has gone elsewhere. */
+export async function openNewChat(sessionId: string, agent: AgentCli) {
+  const from = window.location.pathname;
+  const paneId = await startChat({ agent, pane_id: null, session_id: sessionId });
+  if (!paneId) return;
+  const show = () => {
+    const here = window.location.pathname === from;
+    if (here && !findPaneState(useStore.getState(), paneId)) return;
+    clearTimeout(timer);
+    unsubscribe();
+    if (here) useStore.getState().navigateToPane(paneId);
+  };
+  // The pane may come after the answer.
+  const unsubscribe = useStore.subscribe(show);
+  const timer = setTimeout(unsubscribe, PANE_MS);
+  show();
 }

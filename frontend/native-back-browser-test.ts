@@ -71,7 +71,7 @@ function instrument() {
       });
     }
   };
-  // Hidden from Astryx, Escape reaches the browser's close watcher, as Android's Back does.
+  // Hidden from page scripts, Escape reaches the browser's close watcher, as Android's Back does.
   window.addEventListener('keydown', (e) => w.native && e.key === 'Escape' && e.stopImmediatePropagation(), true);
 
   const name = (el: Element | null | undefined) =>
@@ -110,7 +110,7 @@ function instrument() {
         .filter((d) => d.matches(':modal'))
         .map(name)
         .sort(),
-      toast: name(document.querySelector('.astryx-toast')?.closest('dialog:modal')) ?? null,
+      toast: name(document.querySelector('[data-toast-id]')?.closest('dialog:modal')) ?? null,
       stranded: stranded().map(name),
       /** The dialog on top at the middle of the window. */
       top: name(document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('dialog')) ?? null,
@@ -398,17 +398,16 @@ try {
     }),
   );
 
-  await step('an open info tip keeps an idle form open and stays over it', () =>
+  await step('Back and Escape close an open info tip before its form', () =>
     on('/tasks', async (page, cdp) => {
       await openNew(page);
-      await dialog(page, 'New task')
+      const about = dialog(page, 'New task')
         .getByRole('button', { name: /^About / })
-        .first()
-        .click();
+        .first();
       const tip = page.locator('[role="tooltip"]:popover-open');
+      await about.click();
       await tip.waitFor();
       await settled(page);
-      await cdp.stays(page, ['New task'], 'New task');
       assert(
         await tip.evaluate((el) => {
           const box = el.getBoundingClientRect();
@@ -416,6 +415,12 @@ try {
         }),
         'the tip is on top',
       );
+      await cdp.back(page);
+      await tip.waitFor({ state: 'detached' });
+      assert.deepEqual((await cdp.look()).modal, ['New task'], 'Back closes only the tip');
+      await about.click();
+      await tip.waitFor();
+      await settled(page);
       await page.keyboard.press('Escape');
       await tip.waitFor({ state: 'detached' });
       assert.deepEqual((await cdp.look()).modal, ['New task'], 'Escape closes only the tip');
@@ -490,7 +495,7 @@ try {
         showNotification({message:'Over both dialogs', level:'info'}))`);
       await cdp.until("look().toast === 'Connection lost' && still()");
       await cdp.stays(page, ['Connection lost', 'New task'], 'Connection lost', 4);
-      await cdp.until("!document.querySelector('.astryx-toast')");
+      await cdp.until("!document.querySelector('[data-toast-id]')");
       assert.equal((await cdp.look()).focus, 'Connection lost');
       await reconnect(page, cdp);
       const { modal, top, focus } = await cdp.look();
@@ -634,9 +639,9 @@ try {
           });
           await settings.waitFor();
           await openSettingsSection(settings, 'General');
-          const vscode = settings.getByRole('switch', { name: 'VS Code keys' });
-          const was = await vscode.isChecked();
-          await vscode.click();
+          const setting = settings.getByRole('switch', { name: options ? 'Animations' : 'VS Code keys' });
+          const was = await setting.isChecked();
+          await setting.click();
           await settings.getByText('1 pending change', { exact: true }).waitFor();
           await page.mouse.move(0, 0);
           await settled(page);
@@ -673,12 +678,15 @@ try {
             await cdp.until(`${then} && still()`);
           }
           // Its Close still asks. The wide layout has another in the footer.
-          await button(settings, 'Close').first().click();
+          await settings
+            .getByRole('button', { name: options ? /^Back to / : 'Close' })
+            .first()
+            .click();
           await button(alert, 'Keep editing').click();
           await alert.waitFor({ state: 'hidden' });
           await settings.getByText('1 pending change', { exact: true }).waitFor();
           if (options) await openSettingsSection(settings, 'General');
-          assert.equal(await vscode.isChecked(), !was);
+          assert.equal(await setting.isChecked(), !was);
           if (options) await back(only);
           await back(asked);
           await button(alert, 'Discard changes').click();
@@ -730,7 +738,7 @@ try {
       await cdp.stays(page, ['Files', 'New file or folder'], 'New file or folder', 4);
       // Refused, as it exists.
       await cdp.release();
-      await create.getByRole('alert').or(create.locator('.astryx-banner')).first().waitFor();
+      await create.getByRole('alert').waitFor();
       assert.equal(await file.inputValue(), 'README.md');
       assert.deepEqual((await cdp.look()).modal, ['Files', 'New file or folder']);
       await page.keyboard.press('Escape');

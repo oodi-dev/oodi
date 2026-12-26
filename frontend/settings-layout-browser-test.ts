@@ -5,6 +5,7 @@ import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, devices, webkit, type Locator, type Page } from 'playwright';
 import {
+  checkContrast,
   command,
   dismissNotifications,
   fetchModules,
@@ -12,6 +13,7 @@ import {
   launchBrowser,
   openSettingsSection,
   poll,
+  setColorScheme,
   settingsSection,
   settled,
   signInAs,
@@ -36,6 +38,8 @@ const SECTIONS = [
   'Members',
   'Config file',
 ];
+/** Everyone's, unlike Animations, and on phones too. */
+const SHARED = 'chat_prompt_suggestions';
 const { Ada } = teamMembers();
 
 const settingsOf = (page: Page) => page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -55,11 +59,11 @@ const openSettings = async (page: Page, tab?: 'account') => {
   await settingsOf(page).waitFor();
   await settled(page);
 };
-const preview = (page: Page) =>
-  page.evaluate(async () => {
+const preview = (page: Page, key = 'vscode_keys') =>
+  page.evaluate(async (key) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    return useStore.getState().configPreview?.vscode_keys as boolean | undefined;
-  });
+    return useStore.getState().configPreview?.[key] as boolean | undefined;
+  }, key);
 const focused = (page: Page) =>
   page.evaluate(() => {
     const active = document.activeElement as HTMLElement | null;
@@ -95,19 +99,18 @@ async function expectPressable(target: Locator, what: string, scroll = false) {
   assert.deepEqual(problems, [''], `${what}: ${problems}`);
 }
 /** `expectPressable` for the row of every section at once. */
-async function expectSectionsPressable(settings: Locator, what: string, scroll = false) {
+async function expectSectionsPressable(settings: Locator, what: string, scroll = false, sections = SECTIONS) {
   const rows = settings
     .locator('[data-tab-strip]')
-    .getByRole('button', { name: new RegExp(`^(${SECTIONS.join('|')})$`) });
-  const named = await Promise.all(SECTIONS.map((name) => settingsSection(settings, name).count()));
-  assert.deepEqual(named, SECTIONS.map(() => 1), `${what}: one button by each name, not ${named}`);
+    .getByRole('button', { name: new RegExp(`^(${sections.join('|')})$`) });
+  const named = await Promise.all(sections.map((name) => settingsSection(settings, name).count()));
+  assert.deepEqual(named, sections.map(() => 1), `${what}: one button by each name, not ${named}`);
   const problems = await rows.evaluateAll(pressProblems, scroll);
-  assert.deepEqual(problems, SECTIONS.map(() => ''), `${what}: ${problems}`);
+  assert.deepEqual(problems, sections.map(() => ''), `${what}: ${problems}`);
   return rows;
 }
 /**
- * The same after scrolling to it, for what a short screen can't fit. In one
- * call, as Astryx enlarges a touch control's hit area once it is on screen.
+ * The same after scrolling to it, for what a short screen can't fit.
  */
 const expectReachable = (target: Locator, what: string) => expectPressable(target, what, true);
 
@@ -162,6 +165,14 @@ try {
     await page.keyboard.press('Shift+Tab');
     await expectFocus(page, 'BUTTON:Logging');
     assert.equal(await shown(), 'Logging');
+  });
+
+  await step('Down enters the number itself from search', async () => {
+    for (const label of ['Scrollback lines', 'Recent windows shown']) {
+      await search.fill(label);
+      await search.press('ArrowDown');
+      assert(await hasFocus(settings.getByRole('textbox', { name: label, exact: true })), label);
+    }
   });
 
   await step('a search counts matches by section and finds the config file', async () => {
@@ -269,7 +280,7 @@ try {
   });
 
   await step('repeated system Back keeps the draft and Settings on screen', async () => {
-    // Hidden from Astryx, Escape reaches Chromium's close watcher, as Android's Back does.
+    // Hidden from the page, Escape reaches Chromium's close watcher, as Android's Back does.
     await page.evaluate(() => {
       const hide = (e: KeyboardEvent) => e.key === 'Escape' && e.stopImmediatePropagation();
       window.addEventListener('keydown', hide, true);
@@ -330,19 +341,24 @@ try {
   phone.setDefaultTimeout(10_000);
   const load = async () => {
     await phone.goto(url, { timeout: 30_000 });
-    await phone.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 30_000 });
+    await phone.locator('[data-app-shell]').waitFor({ timeout: 30_000 });
     await memberKnown(phone);
     await settled(phone);
   };
   await load();
   const form = settingsOf(phone);
   const phoneAlert = phone.getByRole('alertdialog');
-  /** Astryx holds touch input until a prompt has entered, which can outlast its animations. */
-  const alertTakesTouch = () =>
-    phoneAlert.locator(':scope > [popover="manual"][aria-hidden="true"]').waitFor({ state: 'detached' });
-  const tapSection = async (name: string) => {
-    const back = button(form, 'All settings');
+  const toList = async () => {
+    const back = form.getByRole('button', { name: /^(All settings|Back to Settings)$/ });
     if (await back.isVisible()) await back.tap();
+  };
+  /** Out of Settings, to the place under it. */
+  const leave = async () => {
+    await toList();
+    await form.getByRole('button', { name: /^Back to (?!Settings)/ }).tap();
+  };
+  const tapSection = async (name: string) => {
+    await toList();
     await settingsSection(form, name).tap();
     await form.getByRole('group', { name, exact: true }).waitFor();
   };
@@ -351,31 +367,94 @@ try {
     await settled(phone);
   };
 
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await settled(page);
+  for (const target of [page, phone]) {
+    const dialog = settingsOf(target);
+    const width = target.viewportSize()!.width;
+    for (const scheme of ['light', 'dark'] as const) {
+      await step(`Settings at ${width}px in ${scheme} previews the palette and font`, async () => {
+        await setColorScheme(target, scheme);
+        await openSettings(target);
+        await openSettingsSection(dialog, 'General');
+        const pick = async (name: string, option: string) => {
+          const trigger = dialog.getByRole('combobox', { name, exact: true });
+          await trigger.click();
+          await target.getByRole('option', { name: option, exact: true }).click();
+          await settled(target);
+          assert(await hasFocus(trigger), name);
+        };
+        const surface = () => dialog.evaluate((el) => getComputedStyle(el).backgroundColor);
+        const original = await surface();
+        await checkContrast(dialog, 'General');
+        await pick(scheme === 'light' ? 'Light color scheme' : 'Dark color scheme', `kauz-${scheme}`);
+        assert.notEqual(await surface(), original);
+        await pick('Terminal font', 'Fira Code');
+        await dialog.getByText('2 pending changes', { exact: true }).waitFor();
+        for (const section of ['Terminal', 'Members', 'Account', 'Connect', 'Wallpaper', 'Config file']) {
+          await openSettingsSection(dialog, section);
+          if (section === 'Members') await button(dialog, 'Manage Bob').waitFor();
+          if (section === 'Account') await button(dialog, 'Create token').waitFor();
+          if (section === 'Wallpaper') {
+            await pick('Add shader layer', 'Aurora');
+            await dialog.getByRole('textbox', { name: 'Color A value', exact: true }).waitFor();
+            await pick('Add shader layer', 'Grid');
+            await dialog.getByRole('switch', { name: 'Layer 2 enabled' }).waitFor();
+            const overflow = await dialog.locator('footer').evaluate((footer) => {
+              const column = footer.parentElement!;
+              return column.scrollHeight - column.clientHeight;
+            });
+            assert.equal(overflow, 0, 'the footer should stay pinned while the shader controls scroll');
+          }
+          if (section === 'Config file') {
+            const file = dialog.getByRole('textbox', { name: 'Generated TOML' });
+            await poll(async () => (await file.inputValue()).includes('aurora'));
+            assert.match(await file.evaluate((el) => getComputedStyle(el).fontFamily), /^"?Fira Code/);
+          }
+          await settled(target);
+          await checkContrast(dialog, section);
+          const panel = dialog.getByRole('group', { name: section, exact: true });
+          assert(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), section);
+        }
+        await (target === phone ? leave() : button(dialog, 'Close').first().click());
+        await button(target.getByRole('alertdialog'), 'Discard changes').click();
+        await dialog.waitFor({ state: 'hidden' });
+        await settled(target);
+        await openSettings(target);
+        assert.equal(await surface(), original);
+        await (target === phone ? leave() : button(dialog, 'Close').first().click());
+        await dialog.waitFor({ state: 'hidden' });
+      });
+    }
+  }
+
   await step('a phone lists the sections and Back returns to the one left', async () => {
     await openSettings(phone);
-    assert.deepEqual(await form.locator('[data-tab-value]').allInnerTexts(), SECTIONS);
+    // Key binds are for a keyboard.
+    const sections = SECTIONS.filter((name) => name !== 'Key binds');
+    assert.deepEqual(await form.locator('[data-tab-value]').allInnerTexts(), sections);
     for (const [width, height] of [
       [390, 844],
       [320, 568],
       [844, 390],
     ]) {
       await resize(width, height);
-      const rows = await expectSectionsPressable(form, `sections at ${width}×${height}`, true);
+      const rows = await expectSectionsPressable(form, `sections at ${width}×${height}`, true, sections);
       const heights = await rows.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
       assert(Math.min(...heights) >= 44, `${heights}`);
     }
     await settingsSection(form, 'Members').tap();
     await expectFocus(phone, 'H2:Members');
-    await expectPressable(button(form, 'All settings'), 'Back in landscape');
-    await button(form, 'All settings').tap();
+    await expectPressable(button(form, 'Back to Settings'), 'Back in landscape');
+    await button(form, 'Back to Settings').tap();
     await expectFocus(phone, 'BUTTON:Members');
-    await expectPressable(settingsSection(form, 'Members', true), 'the section left');
-    await button(form, 'Close').tap();
+    await expectPressable(settingsSection(form, 'Members'), 'the section left');
+    await leave();
     await form.waitFor({ state: 'hidden' });
     // The account menu goes straight to its section.
     await openSettings(phone, 'account');
     await form.getByRole('group', { name: 'Account', exact: true }).waitFor();
-    await button(form, 'Close').tap();
+    await leave();
     await form.waitFor({ state: 'hidden' });
   });
 
@@ -385,23 +464,24 @@ try {
     await openSettings(phone);
     await tapSection('General');
     await form.getByRole('switch', { name: 'Animations' }).tap();
-    await form.getByRole('switch', { name: 'VS Code keys' }).tap();
+    await form.getByRole('switch', { name: 'Chat prompt suggestions' }).tap();
     await form.getByText('2 pending changes', { exact: true }).waitFor();
-    const actions = ['Apply to browser and team', 'Save to browser and config.toml'];
-    for (const name of actions) await expectPressable(button(form, name), name);
+    // Save is in the bar, the rest at the end of the section.
+    await expectPressable(button(form, 'Save'), 'Save');
+    await expectReachable(button(form, 'Apply to browser and team'), 'Apply');
     await tapSection('Config file');
-    for (const name of ['Reset shared settings', ...actions]) await expectPressable(button(form, name), name);
+    await expectPressable(button(form, 'Save'), 'Save');
+    for (const name of ['Reset shared settings', 'Apply to browser and team']) await expectReachable(button(form, name), name);
     await button(form, 'Reset shared settings').tap();
     await phoneAlert.waitFor();
     await settled(phone);
-    await alertTakesTouch();
     await expectPressable(button(phoneAlert, 'Reset shared settings'), 'the reset confirmation');
     await button(phoneAlert, 'Cancel').tap();
     await phoneAlert.waitFor({ state: 'hidden' });
   });
 
   await step('reopening Config file retries a failed preview', async () => {
-    await button(form, 'All settings').tap();
+    await toList();
     let failed = 0;
     await phone.route('**/api/config/preview', (route) => (failed++, route.fulfill({ status: 500, body: 'No preview' })), {
       times: 1,
@@ -410,16 +490,17 @@ try {
     const failure = form.getByRole('group', { name: 'Config file', exact: true }).getByText('No preview');
     await failure.waitFor();
     assert.equal(failed, 1);
-    await button(form, 'All settings').tap();
+    await toList();
     await settingsSection(form, 'Config file').tap();
     await failure.waitFor({ state: 'hidden' });
-    await button(form, 'Copy TOML').and(form.locator(':enabled')).waitFor();
+    await button(form, 'Copy TOML').and(form.locator(':not([aria-disabled=true])')).waitFor();
   });
 
   await step('a failed mixed save keeps focus and both drafts', async () => {
     await tapSection('General');
-    const draft = await preview(phone);
-    const save = button(form, 'Save to browser and config.toml');
+    const draft = await preview(phone, SHARED);
+    assert.notEqual(draft, undefined);
+    const save = button(form, 'Save');
     chmodSync(configFile, 0o444);
     try {
       await save.focus();
@@ -430,22 +511,21 @@ try {
       chmodSync(configFile, 0o644);
     }
     assert(await hasFocus(save), `focus went to ${await focused(phone)}`);
-    assert.equal(await preview(phone), draft);
+    assert.equal(await preview(phone, SHARED), draft);
     await form.getByText('2 pending changes', { exact: true }).waitFor();
   });
 
   await step('everything stays reachable with config and profile edits', async () => {
     // The failed save left an error notification.
-    const toast = form.locator('.astryx-toast');
+    const toast = form.locator('[data-toast-id]');
     await toast.first().waitFor();
     await expectPressable(toast.first().getByRole('button', { name: 'Dismiss notification' }), 'Dismiss');
-    // It covers the title and Close until dismissed.
     await dismissNotifications(phone);
     await tapSection('Account');
-    assert.equal(await form.getByRole('button', { name: /^(Apply|Reset)|config\.toml/ }).count(), 0);
+    assert.equal(await form.getByRole('button', { name: /^(Apply|Reset)/ }).count(), 0);
     await form.getByRole('textbox', { name: 'Name', exact: true }).fill('Ada Pending');
     await form.getByText('2 pending changes · Unsaved profile').waitFor();
-    const draft = await preview(phone);
+    const draft = await preview(phone, SHARED);
     for (const [width, height] of [
       [320, 568],
       [320, 400],
@@ -454,36 +534,33 @@ try {
       const at = ` at ${width}×${height}`;
       await resize(width, height);
       await tapSection('General');
-      for (const name of ['All settings', 'Close']) await expectPressable(button(form, name), name + at);
-      await expectReachable(form.getByRole('switch', { name: 'VS Code keys' }), 'a setting' + at);
-      for (const name of ['Apply to browser and team', 'Save to browser and config.toml'])
-        await expectReachable(button(form, name), name + at);
+      for (const name of ['Back to Settings', 'Save']) await expectPressable(button(form, name), name + at);
+      await expectReachable(form.getByRole('switch', { name: 'Chat prompt suggestions' }), 'a setting' + at);
+      await expectReachable(button(form, 'Apply to browser and team'), 'Apply' + at);
       await tapSection('Config file');
       await expectReachable(button(form, 'Reset shared settings'), 'Reset' + at);
-      await expectReachable(button(form, 'Save to browser and config.toml'), 'Save' + at);
+      await expectPressable(button(form, 'Save'), 'Save' + at);
       const note = form.getByText(/Save writes/);
       const generated = await form.getByRole('textbox', { name: 'Generated TOML' }).boundingBox();
       assert(generated!.height >= 100, `the preview is ${generated!.height}px tall` + at);
-      // On short screens the note scrolls with the preview.
-      if (height <= 500) {
-        const gap = (await note.boundingBox())!.y - generated!.y - generated!.height;
-        assert(gap >= 0, `the note overlaps the preview by ${-gap}px` + at);
-      }
+      // The note scrolls with the preview.
+      const gap = (await note.boundingBox())!.y - generated!.y - generated!.height;
+      assert(gap >= 0, `the note overlaps the preview by ${-gap}px` + at);
       await expectReachable(note, 'the note' + at);
       await tapSection('Account');
       await expectReachable(button(form, 'Save'), 'the profile’s Save' + at);
-      await button(form, 'Close').tap();
+      await leave();
       await phoneAlert.waitFor();
       await settled(phone);
-      await alertTakesTouch();
       for (const name of ['Discard changes', 'Keep editing']) await expectReachable(button(phoneAlert, name), name + at);
       await button(phoneAlert, 'Keep editing').tap();
       await phoneAlert.waitFor({ state: 'hidden' });
       assert(await phone.evaluate(() => !!document.activeElement?.closest('dialog:modal')), 'focus left Settings' + at);
-      assert.equal(await preview(phone), draft);
+      assert.equal(await preview(phone, SHARED), draft);
+      await tapSection('Account');
       assert.equal(await form.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Ada Pending');
     }
-    await button(form, 'All settings').tap();
+    await toList();
     await form.getByText('2 pending changes · Unsaved profile').waitFor();
     // T308-H1: what takes focus on touch, and whether the tap could raise the keyboard.
     await phone.evaluate(() => {
@@ -495,12 +572,12 @@ try {
         if (input) log.push(`textarea during ${tapping ? 'the tap' : 'a later task'}`);
       });
     });
-    await button(form, 'Close').tap();
+    await leave();
     await button(phoneAlert, 'Discard changes').tap();
     await form.waitFor({ state: 'hidden' });
     await settled(phone);
     console.log('Focus after closing on touch', await focused(phone), await phone.evaluate(() => (window as any).focusLog));
-    assert.equal(await preview(phone), undefined);
+    assert.equal(await preview(phone, SHARED), undefined);
     await command(page, { type: 'reset_config' });
   });
 
@@ -530,7 +607,7 @@ try {
     try {
       await save.focus();
       await phone.keyboard.press('Enter');
-      await form.locator('.astryx-toast').first().waitFor();
+      await form.locator('[data-toast-id]').first().waitFor();
       await inView('Config file', 'after a failed save and its notification');
       assert(await hasFocus(save));
     } finally {
@@ -542,25 +619,26 @@ try {
     await form.waitFor({ state: 'hidden' });
   });
 
-  await step('system details stack on phones without breaking words', async () => {
+  await step('system details stack in narrow windows without breaking words', async () => {
     const path = '/System/Volumes/' + 'a-long-volume-name-'.repeat(6);
-    await context.route('**/api/system', async (route) => {
+    await page.route('**/api/system', async (route) => {
       const info = await (await route.fetch()).json();
       const host = { model: 'MacBook Pro (16-inch, M5 Pro)', shell: '/opt/' + 'x'.repeat(80) };
       const disk = { mount: path, usage: { used: 1, total: 2 }, file_system: 'apfs', removable: false };
       await route.fulfill({ json: { ...info, ...host, disks: [disk] } });
     });
-    const about = phone.getByRole('dialog', { name: 'oodi' });
+    const about = page.getByRole('dialog', { name: 'oodi' });
     const open = (tab: string) =>
-      phone.evaluate(async (tab) => {
+      page.evaluate(async (tab) => {
         const { useStore } = await import('/src/state/store.tsx' as string);
         useStore.getState().setOverlay({ mode: 'info', tab });
       }, tab);
-    await resize(390, 664);
+    await page.setViewportSize({ width: 390, height: 664 });
     await open('system');
     await about.getByText('MacBook Pro').waitFor();
     for (const width of [390, 320, 844]) {
-      await resize(width, 664);
+      await page.setViewportSize({ width, height: 664 });
+      await settled(page);
       const report = await about.locator('dl').first().evaluate((list) => {
         const dialog = list.closest('dialog')!.getBoundingClientRect();
         const split: string[] = [];
@@ -585,7 +663,7 @@ try {
       });
       assert.deepEqual(report, { split: [], stacked: width < 560, wide: 0, over: 0 }, `${width}px`);
     }
-    await phone.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
   });
 } finally {
   await browser.close();

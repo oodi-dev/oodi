@@ -1,8 +1,6 @@
 import type { ReactNode } from 'react';
-import { VStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
-import { Spinner } from '@astryxdesign/core/Spinner';
-import { clsx } from 'clsx';
+import { LoadingText } from '@/ui/LoadingText';
+import { Text } from '@/ui/Text';
 
 /** Centered loading, empty, or error message for a file browser region. */
 export function Placeholder({
@@ -15,20 +13,18 @@ export function Placeholder({
   isError?: boolean;
 }) {
   return (
-    <VStack
-      hAlign="center"
-      vAlign="center"
-      gap={2}
-      role={isLoading || isError ? 'status' : undefined}
-      className="min-h-0 min-w-0 flex-auto overflow-auto p-4 text-center"
-    >
-      {isLoading && <Spinner size="sm" aria-label="Loading" />}
-      <Text
-        color={isError ? 'inherit' : 'secondary'}
-        className={clsx('min-w-0 max-w-full [overflow-wrap:anywhere]', isError && 'text-error')}
-      >
-        {children}
-      </Text>
-    </VStack>
+    <div className="relative flex min-h-0 min-w-0 flex-auto flex-col items-center justify-center-safe overflow-auto p-4 text-center">
+      {isLoading && typeof children === 'string' ? (
+        <LoadingText size="lg">{children}</LoadingText>
+      ) : (
+        <Text
+          role={isError ? 'status' : undefined}
+          color={isError ? 'error' : 'secondary'}
+          className="min-w-0 max-w-full wrap-anywhere"
+        >
+          {children}
+        </Text>
+      )}
+    </div>
   );
 }

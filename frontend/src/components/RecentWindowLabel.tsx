@@ -1,8 +1,7 @@
-import type { ReactNode, RefCallback } from 'react';
-import { useTruncation } from '@astryxdesign/core/Text';
-import { useTooltip } from '@astryxdesign/core/Tooltip';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { RecentWindowName } from './RecentWindowName';
 
-/** Keep the session and the part that distinguishes windows with similar names. */
+/** A window's name in navigation, in full in a tooltip where it is cut off. */
 export function RecentWindowLabel({
   session,
   title,
@@ -12,56 +11,22 @@ export function RecentWindowLabel({
   session: string;
   title: string;
   sharedPrefix?: string;
-  /** In navigation the whole link triggers the tooltip, including on keyboard focus. */
-  children?: (label: ReactNode, ref: RefCallback<HTMLElement>) => ReactNode;
+  /** The whole link has the tooltip, also on keyboard focus. */
+  children: (label: ReactNode, tooltip: string | undefined) => ReactNode;
 }) {
-  const sessionName = useTruncation({ maxLines: 1 });
-  const windowName = useTruncation({ maxLines: 1 });
-  const ending = useTruncation({ maxLines: 1 });
-  const tooltip = useTooltip({
-    placement: 'end',
-    isEnabled: sessionName.isTruncated || windowName.isTruncated || ending.isTruncated,
-    touchTrigger: 'none',
-  });
-  const start = session.length + 1;
-  const split = sharedPrefix && sharedPrefix.length > start ? sharedPrefix.length : title.length;
-  const prefix = title.slice(start, split);
-  const distinct = title.slice(split);
-  // A 1ch clipped prefix can show its first letter without an ellipsis.
-  const keep = distinct ? Math.min(3, [...prefix].length) : 0;
-  const reserve = 1 + keep + Math.min(5, [...(distinct || prefix)].length);
-  const label = (
-    <span ref={children ? undefined : tooltip.ref} className="btm-mono flex w-full min-w-0" data-recent-tag>
-      <span
-        ref={sessionName.ref}
-        className="shrink-0 truncate"
-        style={{ maxWidth: `calc(100% - min(50%, ${reserve}ch))` }}
-        data-recent-session
-      >
-        {session}
-      </span>
-      <span className="shrink-0">:</span>
-      <span className="flex min-w-0">
-        <span ref={windowName.ref} className="truncate" data-recent-prefix>
-          {prefix}
-        </span>
-        {distinct && (
-          <span
-            ref={ending.ref}
-            className="shrink-0 truncate"
-            style={{ maxWidth: `calc(100% - ${keep}ch)` }}
-            data-recent-distinct
-          >
-            {distinct}
-          </span>
-        )}
-      </span>
-    </span>
-  );
-  return (
-    <>
-      {children ? children(label, tooltip.ref) : label}
-      {tooltip.renderTooltip(title)}
-    </>
+  const name = useRef<HTMLSpanElement>(null);
+  const [isCutOff, setCutOff] = useState(false);
+  useLayoutEffect(() => {
+    // The menu shows it later.
+    if (!name.current) return;
+    const parts = [...name.current.querySelectorAll('[data-recent-part]')];
+    const observer = new ResizeObserver(() => setCutOff(parts.some((part) => part.scrollWidth > part.clientWidth)));
+    observer.observe(name.current);
+    for (const part of parts) observer.observe(part);
+    return () => observer.disconnect();
+  }, [session, title, sharedPrefix]);
+  return children(
+    <RecentWindowName ref={name} session={session} title={title} sharedPrefix={sharedPrefix} />,
+    isCutOff ? title : undefined,
   );
 }

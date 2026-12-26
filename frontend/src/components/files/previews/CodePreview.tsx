@@ -1,27 +1,23 @@
-import { useEffect, useMemo } from 'react';
-import { Light as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { atomOneDark } from 'react-syntax-highlighter/dist/esm/styles/hljs';
-import { buildSyntaxStyle, fileSyntaxLanguage } from '@/lib/syntax';
+import { useLayoutEffect, useMemo, useRef } from 'react';
+import { fileSyntaxLanguage } from '@/lib/syntax';
+import { NumberedCode } from '@/ui/Code';
+import { Text } from '@/ui/Text';
 import { useFileStore } from '@/state/fileStore';
-import { useStore } from '@/state/store';
 
-const MAX_HIGHLIGHT_BYTES = 100 * 1024;
 const MAX_LINES = 5000;
 
-export function CodePreview() {
+export function CodePreview({ visible }: { visible: boolean }) {
+  const content = useRef<HTMLDivElement>(null);
   const fileContent = useFileStore((s) => s.fileContent);
   const selectedFile = useFileStore((s) => s.selectedFile);
   const searchMode = useFileStore((s) => s.searchMode);
   const contentSearchResults = useFileStore((s) => s.contentSearchResults);
   const focusedIndex = useFileStore((s) => s.focusedIndex);
   const wrapLines = useFileStore((s) => s.wrapLines);
-  const theme = useStore((s) => s.config?.theme ?? null);
 
   if (!fileContent) return null;
 
   const language = fileSyntaxLanguage(selectedFile ?? '');
-
-  const style = useMemo(() => (theme ? buildSyntaxStyle(theme) : atomOneDark), [theme]);
 
   const { text, lineTruncated } = useMemo(() => {
     const lines = fileContent.content.split('\n');
@@ -42,10 +38,10 @@ export function CodePreview() {
     return result.line ?? null;
   }, [searchMode, contentSearchResults, focusedIndex, selectedFile]);
 
-  // Scroll target line into the centre of the preview viewport
-  useEffect(() => {
-    if (targetLine == null) return;
-    const scrollArea = document.querySelector('.file-preview-scroll [data-preview-viewport]');
+  // A narrow window can load the match while the preview is still hidden.
+  useLayoutEffect(() => {
+    if (!visible || targetLine == null) return;
+    const scrollArea = content.current?.closest('[data-preview-viewport]');
     if (!scrollArea) return;
     // SyntaxHighlighter renders one <span> block per line, or we can use the
     // data-line attribute injected via lineProps. Fall back to a rough estimate.
@@ -60,56 +56,15 @@ export function CodePreview() {
       const offset = (targetLine - 1) * lineHeight;
       scrollArea.scrollTop = Math.max(0, offset - scrollArea.clientHeight / 2);
     }
-  }, [targetLine, text]);
-
-  const useHighlighting = text.length <= MAX_HIGHLIGHT_BYTES;
-  const bg = theme?.background ?? '#282c34';
-  const fg = theme?.foreground ?? '#abb2bf';
+  }, [visible, targetLine, text]);
 
   return (
-    <div>
-      {useHighlighting ? (
-        <SyntaxHighlighter
-          language={language}
-          style={style}
-          showLineNumbers
-          customStyle={{
-            margin: 0,
-            borderRadius: 'var(--radius-container)',
-            fontSize: '1em',
-            ...(wrapLines && { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
-          }}
-          codeTagProps={wrapLines ? { style: { whiteSpace: 'pre-wrap' } } : undefined}
-          lineProps={(lineNumber) => {
-            const isTarget = targetLine != null && lineNumber === targetLine;
-            return {
-              'data-line': lineNumber,
-              style: {
-                display: 'block',
-                ...(wrapLines && { whiteSpace: 'pre-wrap' }),
-                ...(isTarget && {
-                  backgroundColor: 'rgba(255,220,0,0.15)',
-                  boxShadow: 'inset 2px 0 0 rgba(255,220,0,0.7)',
-                }),
-              },
-            } as React.HTMLAttributes<HTMLElement> & { 'data-line': number };
-          }}
-          wrapLines
-        >
-          {text}
-        </SyntaxHighlighter>
-      ) : (
-        <pre
-          className={`rounded-lg p-4 ${wrapLines ? 'whitespace-pre-wrap [overflow-wrap:anywhere]' : 'overflow-x-auto'}`}
-          style={{ background: bg, color: fg }}
-        >
-          <code>{text}</code>
-        </pre>
-      )}
+    <div ref={content}>
+      <NumberedCode code={text} language={language} wrap={wrapLines} targetLine={targetLine} />
       {(lineTruncated || fileContent.truncated) && (
-        <div className="mt-2 rounded-sm bg-muted px-3 py-1.5 text-xs text-secondary">
+        <Text as="div" variant="supporting" className="mt-2 px-3 py-1.5">
           Preview truncated ({formatSize(fileContent.size)} total)
-        </div>
+        </Text>
       )}
     </div>
   );

@@ -83,14 +83,14 @@ function installProbe() {
       for (let i = 0; row && i < 3 && !frame.token; i++, row = row.previousElementSibling) {
         const kind = row.getAttribute('data-chat-row');
         if (kind === 'tools' && !frame.tools.length) {
-          for (const call of row.querySelectorAll('[role="button"]')) {
+          for (const call of row.querySelectorAll('[data-tool-call]')) {
             const name = /(?:run|edit)-[hs]\d{6}/.exec(call.textContent!)?.[0];
             if (name) frame.tools.push([name, call.textContent!.startsWith('Complete')]);
           }
         }
         if (kind !== 'assistant') continue;
         frame.token = row.textContent!.match(/[hs]\d{6}/g)?.at(-1) ?? '';
-        // Fade-in spans can split a token, and copy buttons add text after it.
+        // Syntax highlighting can split a token, and copy buttons add text after it.
         const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
         let node = walker.lastChild();
         for (let text = ''; node; node = walker.previousNode()) {
@@ -255,7 +255,7 @@ const domRows = (page: Page) =>
       const kind = row.getAttribute('data-chat-row')!;
       if (kind === 'user') return [kind, row.textContent!.trim()];
       if (kind === 'assistant') return [kind, ...row.textContent!.match(/[hs]\d{6}/g)!];
-      const calls = [...row.querySelectorAll('[role="button"]')].flatMap((call) => {
+      const calls = [...row.querySelectorAll('[data-tool-call]')].flatMap((call) => {
         const name = /(?:run|edit)-[hs]\d{6}/.exec(call.textContent!)?.[0];
         return name ? [`${name} ${/^Complete/.test(call.textContent!) ? 'complete' : 'open'}`] : [];
       });

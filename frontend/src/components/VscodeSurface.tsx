@@ -1,16 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Code } from '@astryxdesign/core/Code';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Link } from '@astryxdesign/core/Link';
-import { Text } from '@astryxdesign/core/Text';
 import type { VscodeStatus } from '../generated/protocol';
 import { ClientConfig, LayoutRect } from '../state/types';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
-import { activeLineColor } from '../lib/astryx-theme';
-import { ZOOMED_Z, surfaceRectStyle } from '../state/layout';
+import { surfaceStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import { DOUBLE_ESC_MS } from './NvimSurface';
 import { SERVER_UNREACHABLE, SurfaceStatus } from './SurfaceStatus';
@@ -20,6 +13,11 @@ import { IS_MAC } from '../lib/nvimKeys';
 import type { ParsedKey } from '../lib/prefixKey';
 import { prefixKeyMessages } from '../lib/browserInput';
 import { findPane, findPaneSession, urlFolder, vscodeUrl, workspaceFolder } from '../lib/vscodeFolder';
+import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { Code } from '../ui/Code';
+import { Link } from '../ui/Link';
+import { Text } from '../ui/Text';
 
 /**
  * This page's `@font-face` rules with absolute URLs, so the same-origin iframe
@@ -322,16 +320,7 @@ export function VscodeSurface({
       onPointerLeave={() => {
         pointerEntered.current = false;
       }}
-      style={{
-        position: 'absolute',
-        ...surfaceRectStyle(rect),
-        // Mirrors TerminalPane's focus line.
-        borderTop: `2px solid ${zoomed ? theme.magenta : focused ? activeLineColor(theme) : 'var(--btm-inactive-tint, transparent)'}`,
-        zIndex: zoomed ? ZOOMED_Z + 1 : 30,
-        overflow: 'hidden',
-        visibility: visible ? undefined : 'hidden',
-        background: theme.background,
-      }}
+      style={surfaceStyle({ rect, visible, focused, zoomed, theme })}
     >
       {ready && (
         <iframe
@@ -359,27 +348,24 @@ export function VscodeSurface({
           onClose={close}
         >
           {status?.state === 'license' && (
-            <Card padding={4} elevation="high" maxWidth={480}>
-              <VStack gap={3} hAlign="start">
-                <VStack gap={1}>
-                  <Text weight="semibold">Visual Studio Code Server license</Text>
-                  <Text color="secondary">
-                    oodi runs VS Code with <Code>code serve-web</Code>. By using it, you agree to the{' '}
-                    <Link href="https://aka.ms/vscode-server-license" isExternalLink>
-                      Visual Studio Code Server License Terms
-                    </Link>{' '}
-                    and the{' '}
-                    <Link href="https://privacy.microsoft.com/en-US/privacystatement" isExternalLink>
-                      Microsoft Privacy Statement
-                    </Link>
-                    .
-                  </Text>
-                </VStack>
-                <HStack gap={2} vAlign="center">
-                  <Button label="Accept" variant="primary" onClick={acceptLicense} />
-                  <Button label="Cancel" onClick={close} />
-                </HStack>
-              </VStack>
+            <Card elevation="lg" className="flex max-w-lg flex-col gap-3 p-4">
+              <div className="flex flex-col gap-1">
+                <Text weight="semibold">Visual Studio Code Server license</Text>
+                <Text color="secondary">
+                  oodi runs VS Code with <Code>code serve-web</Code>. By using it, you agree to the{' '}
+                  <Link href="https://aka.ms/vscode-server-license">Visual Studio Code Server License Terms</Link> and
+                  the{' '}
+                  <Link href="https://privacy.microsoft.com/en-US/privacystatement">Microsoft Privacy Statement</Link>.
+                </Text>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button variant="primary" className="pointer-coarse:min-h-11" onClick={acceptLicense}>
+                  Accept
+                </Button>
+                <Button className="pointer-coarse:min-h-11" onClick={close}>
+                  Cancel
+                </Button>
+              </div>
             </Card>
           )}
         </SurfaceStatus>

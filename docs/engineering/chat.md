@@ -172,170 +172,208 @@ its controls and duplicate pull request link cannot take focus. Show chat
 keeps one button across the icon breakpoint. A chat embedded in task
 details has no window layout and omits the number.
 
+The header uses `Menu` for the model, effort, mode and chat actions. On
+phones each opens a sheet. Keep the same triggers across resizes. The
+model, effort and mode use radio items so the selected value is announced.
+When the chat hides or its settings fold away, close the portaled menu.
+The state is a `Token` with a `StateDot` or a truncating `LoadingText` while
+reconnecting. Mark the header with `data-loading-header` so the transcript
+has the only spinner during initial load.
+A change in header height can move a reader, so keep its inputs on
+`CommitGuard`.
+Size the header with `100cqw` from the same container as its breakpoints.
+In WebKit, stretching it to the available width can drop a line before
+the split layout takes effect. The browser then moves the transcript
+up by more than the lowest-height probe records and following stops.
+
+## Transcript rows
+
+`ChatRows` renders the mutable rows in `lib/chat/model.ts`. Pass the revision
+separately to memoized rows so that a delta updates its own message. A user
+or assistant message, thought or run of tools is a named `article` in
+`MessageList`, a polite `log` marked busy during a turn. Notices such as a
+context reset have no sender. Keep them out of the article count used for
+**New messages**. Keep `data-chat-row` and `data-chat-marker` for the reader’s
+place. Messages before the latest context reset are dimmed.
+
+`AgentMarkdown` also renders task reports. It uses React Markdown with
+GitHub Flavored Markdown. Leave raw HTML as text and keep the URL filter.
+Images become links to open deliberately. All links open separately with
+`noopener noreferrer`. Footnotes stay plain text so repeated references
+in different messages create no links or duplicate IDs. Each task checkbox
+takes its label from its own paragraph. Tables scroll within the message.
+Fenced code wraps,
+shows its language and has **Copy code**. A titled fence folds from ten
+lines. A `diff` or `diff-<language>` fence gets diff colors.
+
+While a reply streams, `streamingMarkdown` holds back bare list markers,
+partial links and table headers, and closes unfinished emphasis for display.
+The final reply always uses the original Markdown.
+
+Only a chat with **Render LaTeX** on parses dollar math. `chatMarkdown`
+uses the block tokenizer of `remark-math` only for paired, standalone
+`$$` fences. Otherwise a line like `+ 2` in a display could become a list.
+The text tokenizer also accepts a display ending on the last line of TeX
+and rejects prices before consuming the text between them. An unmatched
+display leaves later paragraphs to Markdown. Keep the lazy KaTeX load, source on
+parse failure, and retry after load failure. A wide formula scrolls inside
+its own line.
+
+A single call has one button. Consecutive calls share an initially expanded
+group. Folding it shows the last call and the count. Its rows stay mounted,
+so their disclosures survive. Each call starts closed and names its status
+in hidden text. Edits show line counts and open to diffs. Up to three file
+links open the native editor at the reported line. Keep them beside the
+button so Enter on a file opens only that file.
+
 ## Following live replies
 
-Keep `ChatScrollButton` mounted when switching to the terminal. Its wrapper
-reserves space in the dock and its observer tracks new messages while away.
-Astryx sets `visibility: visible` on the pill and transitions visibility.
-The inert chat rule in `index.css` hides it immediately in both button states.
+`ChatScroll` (`lib/chat/scroll.ts`) is the only code that writes the
+transcript's `scrollTop`. It owns the position, the spring and one mode:
 
-When the transcript drops old rows at the 400-row limit, the browser can
-clamp `scrollTop` to a smaller bottom. A line of text can appear before
-the queued scroll event runs. Both Astryx and `ChatScrollButton` would
-then interpret the lower position above the new bottom as a reader
-scrolling up. WebKit can even clamp between removing the old row and
-inserting the new one, leaving a gap by the time React finishes.
+| Mode | The chat is |
+| --- | --- |
+| `following` | At the newest line, or on a spring to it |
+| `arriving` | At the bottom by the reader's scroll, which may not have ended |
+| `returning` | On a smooth scroll to the bottom, after **New messages** |
+| `away` | At the reader's own place |
 
-The earlier entries divider snapshots the position before React updates
-the DOM. Only reconcile a visible scroller that Astryx is following.
-Background sessions have zero height. Treating that as the bottom clears
-“New messages” for a reader in another session.
+`ChatScroller` renders the scroller, the dock and the button (`JumpToLatest`)
+and creates the class. The scroller has `data-chat-following` while it
+follows, which tests read. Keep the content its first child and the dock its
+last, as `readingPlace.ts` and `index.css` go by that. A message is an
+`article` in the list: the newest one's identity decides **New messages**.
 
-If eviction moved the viewport up and left a gap, restore the bottom
-if it was there before the commit. Otherwise preserve the previous
-position, clamped to the final scroll range. A tall row can expire while
-the spring is still moving. This lets the spring continue and respects
-a reader's move even before its scroll event arrives. At the bottom,
-dispatch a scroll event immediately so both listeners record the clamp
-before any further growth. Text deltas alone need no correction.
+`ChatScroll` sees seven things:
 
-A shorter header does the same. **Waiting on 1 shell** can take a line
-that **Working** leaves as a background job resumes the agent, so the
-taller transcript's bottom moves up. `HeaderResize` compares the position
-before and after a commit that changes anything above the transcript.
-Its props list those inputs, such as the state, model menus, pause and ended
-rows, plan and pane titles, compared by reference. None changes per token,
-so streamed text reads no geometry. Add new header inputs there. `PlanCard`
-has its own for its fold state. If the browser clamped the position onto
-the bottom, it dispatches a scroll event for both listeners. WebKit can
-clamp before the commit's new rows are in. Then it first restores the
-earlier position and leaves the rest to the spring. It never moves further
-down than the reader was.
+- **Scroll events.** `seen` is the position and the sizes dealt with. While
+  following, a position above it is a reader's scroll, so even 3px up stops
+  following, unless the browser clamped it (below). While away, the reader
+  follows again within 10px of the bottom.
+- **Layouts**, by a `ResizeObserver` on the scroller, its content and the dock.
+  It runs after layout and before paint.
+- **Commits** that expire rows, change the height above the transcript or hide
+  the pane, by `CommitGuard`. Its props list those inputs, such as the state,
+  model menus, pause and ended rows, plan and pane titles, compared by
+  reference. Add new header inputs there. `PlanCard` has its own for its fold
+  state. None may change per token, so streamed text reads no geometry.
+- **Wheels** up stop following on the spring, while output waits for layout,
+  or until 50ms after the browser reports a jump. A busy layout can take
+  longer than that to deliver the jump's scroll event. Use the wheel's
+  timestamp, as its delivery can take time too. WebKit scrolls on another thread.
+  It can lose the step and undo the last jump, either before or after the
+  wheel event. Remember both positions. After 50ms, finish a missing pixel
+  step from the last position reached while following. If the chat has only
+  undone the jump, count that distance toward the step. Leave a full step
+  alone even if it lands exactly where the jump started. Only jumps have
+  shown this reversal in WebKit. A spring's small advances can match real
+  trackpad movements, so the spring only replaces a step with no movement.
+  Until the check the last write's `scrollend`
+  doesn't follow again. Wheels with Ctrl and those that
+  something inside the transcript takes don't count. A box with
+  `overscroll-behavior: contain`, such as a request, takes them even if all of
+  it fits. WebKit on a Mac still scrolls the transcript over one that fits.
+- **Touch.** Wait for 4px of travel before deciding the direction. A single
+  finger moving down stops a spring or a jump before it can take back part
+  of the swipe. If nothing scrolls, resume after 50ms. Further downward
+  movement of the same finger can stop it again. The listeners are passive.
+  The browser handles distance and momentum.
+- **Keys** that scroll up (Page Up, Home, Up, Shift+Space) in the transcript, also
+  while the chat moves by itself. WebKit animates them, and any write ends that.
+  During a reply, if nothing has scrolled after 50ms, the chat follows on, except for plain
+  Page Up in the log. Restarting the spring can cancel that key before it
+  moves, so in that case scroll up by the height visible above the dock.
+  Any native movement cancels this fallback.
+  WebKit can leave the caret in Message when Shift+Tab focuses the log or
+  a link inside it. Then Home and End still act on the draft. In that case
+  the log handles plain Home and End, leaving the selection alone. End
+  keeps an active spring following the growing reply. Fields
+  and nested boxes that can scroll in that direction keep their keys.
+- **New messages**, by a `MutationObserver`. One can come between a reader's
+  scroll up and its event, so `changed` looks for that scroll first. It does so
+  once per message, not per token.
 
-A position above the last one `ChatScrollButton` saw (`seenTop`) is a
-reader's scroll whose event is still queued, unless a resize clamped it.
-`HeaderResize` and the earlier entries divider leave a reader's scroll to
-the browser's own event, so even a 3px scroll up stops following. They
-record an earlier clamp before the commit. A chat under its terminal is
-still laid out and keeps following. One in an inactive session has no
-height and is left alone by these guards.
+At rest, a swipe, wheel or key that scrolls up holds back new output until
+the native scroll or the same 50ms check. A reply starting between input
+and scroll can otherwise move the reader down or cancel Page Up entirely.
+If the reader moved partway down instead, catch up with the held output.
 
-`PaneScroll` tracks whether the pane itself has layout, independently of
-terminal cover. Before React hides it, `ChatScrollButton` saves the
-position and, for someone reading older messages, each visible row’s
-offset from the scroller. Hiding the pane can reset the position even
-when the session pool keeps it in the same DOM order. Restore once on
-return, before paint. Use the first visible row that survived eviction
-or replacement. If none survived, use the saved position within the
-remaining scroll range.
+Record a new size only once it is dealt with, and while away only in
+`resized`. Elsewhere it loses the reader's line, or output that came with it.
 
-Hiding can interrupt the smooth scroll from **New messages** or swallow
-both scroll and scrollend when the reader wheels back to the bottom.
-Process any queued move before hiding. An upward move can cancel a return,
-and a downward move can reach the bottom. The button recognizes the bottom
-on scroll, but Astryx waits for scrollend. If a return is underway and
-Astryx is still unlocked, complete it and dispatch both events before
-hiding. A chat already following resumes from its previous position and
-Astryx handles new output.
+### Output and resizes
 
-Ignore hidden scroll and scrollend events in both listeners. A zero-sized
-scroller would look like a return to the bottom and clear unread replies.
-Keep watching messages, cancel pending measurement frames on hide and
-refresh the width measurements after restoring. A zero position in either
-`LowestHeight` box after a move gives no evidence of a width clamp.
+A resize is corrected before paint, as the text itself doesn't move. Output
+springs. When both come in one layout, the chat goes at once to where the
+bottom would be without the output, and the spring covers the rest. The
+growth of the list at the same width is the output. After a width change
+new text can't be told from rewrapped text, so the chat goes to the bottom.
+It also does with reduced motion, and until a chat first fills its viewport.
 
-Resizes outside these commits, such as a window resize, can also clamp the
-position before text arrives. A chat that widens and narrows again within
-a frame reopens the gap without any text, and no observer reports it.
-Two hidden `LowestHeight` boxes, in the transcript and in the dock, keep
-what the event needs. The browser clamps their scroll positions during the
-same layout, so they remember the lowest bottom since the last scroll
-event. When `ChatScrollButton` gets the event before ChatLayout does:
+The spring follows a moving bottom by itself, such as a growing dock. Nothing
+else moves the chat meanwhile, as it would jump back. It keeps its position in
+fractions of a pixel, since its first and last steps can round to nothing. Less
+than a pixel more text can round the list's height up by one, so that much
+isn't output.
 
-- A position at that lowest bottom, now with a gap, was clamped while
-  following. It moves to the current bottom and both listeners stay locked.
-- One above it is a reader's scroll and stops following.
+A chat under its terminal is still laid out and keeps following.
 
-`seenTop` can't decide this, as ChatLayout's spring moves on between scroll
-events. Boxes that grow are measured again after that layout, as ChatLayout
-jumps to new text before any scroll event under reduced motion. No token
-forces a layout. Keep
-`overflow-anchor: none` on the boxes, as Chromium otherwise undoes their
-clamp, and their eightfold scale. Positions are whole pixels, and without
-it rounding was up to 2px off, enough to lose follow.
+### Moves by the browser
+
+The browser clamps `scrollTop` as the bottom moves up. That happens when the
+transcript drops old rows at the 400-row limit, when a header gets shorter
+(**Waiting on 1 shell** can take a line that **Working** leaves) and in a
+window resize. More text can open a gap before the queued scroll event runs.
+The lower position then looks like a reader's scroll up.
+
+`CommitGuard` compares the position before and after its commits. A move up
+before the commit is the reader's, one during it the browser's. WebKit can
+clamp between removing the old row and inserting the new one. The guard then
+puts the chat back where it was and leaves the rest to the spring. It never
+moves further down than the reader was.
+
+Other resizes can clamp too, even in a chat that widens and narrows again
+within a frame, which no observer reports. Two hidden `LowestHeight` boxes, in
+the transcript and in the dock, keep the evidence. The browser clamps their
+scroll positions during the same layout, so they remember the lowest bottom
+since it was last recorded. A position at that bottom was clamped. One above it
+is a reader's scroll.
+
+Keep `overflow-anchor: none` on the boxes, as Chromium otherwise undoes their
+clamp, and their eightfold scale. Positions are whole pixels, and without it
+rounding was up to 2px off, enough to lose follow. A zero position gives no
+evidence, as moving or hiding the chat resets them.
 
 One box can shrink while the other grows. The bottom may then not move, and
-the chat gets no scroll event. The boxes' own scroll events reset them by
-the next frame, so a later scroll is always the reader's.
+the chat gets no scroll event. The boxes' own events reset them by the next
+frame, and only them: recording the sizes there would hide output from the
+next layout, which would then jump.
 
 Within that frame the estimate is too low by up to the smaller of the two
-changes. Examples are a dock that is taller at the wider size, or narrowing
-across 416px, where the header folds as a draft wraps. A reader's scroll
-smaller than that, queued in the same frame as the resize, then counts as a
-clamp if text opens a gap. So does one queued before the width changes, if
-the clamp overwrites it.
+changes. A reader's scroll smaller than that, queued in the same frame as the
+resize, then counts as a clamp if text opens a gap. So does one queued before
+the width changes, if the clamp overwrites it. Scrolling again works.
 
-### Following in a shorter chat
-
-ChatLayout only moves a following chat when the transcript grows. A chat
-that loses height, or whose header wraps a layout after the text, would
-keep its last lines behind the dock until more output. `keepUp` in
-`ChatScrollButton` handles every new scroller size while following, from the
-same `ResizeObserver` that keeps a reader's line:
-
-- ChatLayout's spring starts when the message list changes size. If the list
-  is the size last measured and the chat was at the bottom then, no spring is
-  running, so the chat goes to the new bottom before paint (`pin`). It jumps
-  with or without reduced motion, as the text itself doesn't move. A scroll
-  event tells both listeners. `resting` covers a chat that follows again from
-  a few pixels above the bottom, where ChatLayout leaves it.
-- Otherwise the spring is under way or about to start, and it follows the new
-  bottom by itself. Moving the chat too would make it jump back. Don't infer a
-  spring from movement: its first and last steps can round to the same pixel for
-  several frames. With reduced motion there is no spring, so the chat is
-  always pinned.
-- The spring's last steps can be too small to show when `pin` runs. For those
-  frames `pin` puts the chat back before paint. It only restores the pinned
-  position, so text that arrives meanwhile still scrolls in.
-- Less than a pixel more text can round the list's height up by one, with no
-  scroll to measure it. A list within a pixel therefore counts as unchanged.
-- A width change that wraps nothing starts a spring with nowhere to go, and no
-  scroll event follows. `keepUp` measures again after the next frame.
-- A position above the last one seen is a reader's queued scroll and is left
-  to its event, unless `clamped` says the browser moved it.
-
-As a pane gets taller at the same width, the browser moves the chat up onto
-the bottom, then the header can wrap and take some of the height back.
-`keepUp` records the first step so the second counts as a chat at the bottom.
-WebKit clamps before the header and dock grow, which leaves the chat above the
-final bottom. `clamped` recognizes that position, as it is exactly the
-pane's growth above the old bottom.
-
-None of this runs for an away or held reader, a hidden session or a token,
-and nothing here turns follow on. A chat under its terminal keeps up as well.
-
-A reader's scroll up of less than the dock's change, in the same frame as the
-height crosses 420px, still counts as a clamp. Scrolling again works.
+As a pane gets taller, WebKit clamps before the header and dock grow, which
+leaves the chat above the final bottom. `clamped` recognizes that position, as
+it is exactly the pane's growth above the old bottom.
 
 ### Reading older messages through a resize
 
 A smaller scroll range moves a reader up onto the bottom, and WebKit can
 misplace them as a planner crosses the split breakpoint. Neither is a
-return to live replies. `ChatScrollButton` treats an away reader apart from
-a following chat:
+return to live replies:
 
-- After each of the reader's scrolls it saves a character of the first fully
-  visible line and the line's offset (`lib/chat/readingPlace.ts`). A row is
-  no use here, as one reply can be many screens tall and rewraps inside.
-- A `ResizeObserver` on the scroller and the transcript runs after layout
-  and before paint. A new scroller size moves the saved line back to its
-  offset. If that is past the bottom, the browser stops there. The saved
-  offset stays, so the next layout, such as the header wrapping a layout
-  later, can still reach it.
-- `held` marks a position that the browser or a resize chose. Its scroll and
-  scrollend events don't lock either listener, even at the bottom. Any move
-  down by the reader clears it, so reaching the bottom or **New messages**
-  follows again. Moving up from there stays away.
+- After each of the reader's scrolls, `place` saves a character of the first
+  fully visible line and the line's offset (`lib/chat/readingPlace.ts`). A row
+  is no use here, as one reply can be many screens tall and rewraps inside.
+- A new scroller size moves the saved line back to its offset. If that is past
+  the bottom, the browser stops there. The saved offset stays, so the next
+  layout, such as the header wrapping a layout later, can still reach it.
+- `held` marks a position that the browser or a resize chose. Its events don't
+  follow, even at the bottom. Any move down by the reader clears it, so
+  reaching the bottom or **New messages** follows again. Moving up from there
+  stays away.
 - A streamed reply that ends shorter also moves the reader up onto the
   bottom, with its text replaced. That sets `held` too.
 - Chromium keeps its scroll anchor from before the browser moved the reader
@@ -345,10 +383,12 @@ a following chat:
   text then keeps its offset (`anchored`), so that isn't a reader's scroll
   and `held` stays.
 - Output at an unchanged size leaves the reader where they are and makes that
-  their place. Later layouts don't move them back to the earlier offset.
-- A return that Astryx hasn't seen end yet, by **New messages** or a scroll
-  still short of its scrollend, is finished at the new bottom. So is one
-  whose scrollend comes after more output opened a gap.
+  their place. Later layouts don't move them back to the earlier offset. Don't
+  write `scrollTop` then: before Safari 27 that stops the momentum of a scroll.
+- A return that hasn't ended is finished at the new bottom. So is one whose
+  `scrollend` comes after more output opened a gap.
+- A resize can move the bottom away from a reader whose position stays the same,
+  as at the top. No scroll event follows, so `layout` updates the button.
 
 At an unchanged width the browser only moves up, onto a smaller bottom, so
 any other move is a reader's queued scroll and is left to its event, which
@@ -361,6 +401,29 @@ either is lost, and scrolling again works. Lines are read only after a scroll
 or a layout, and only for an away reader. No token forces a layout.
 WebKit gives most of a run of collapsed spaces no client rect, so the search
 for the line's first character skips to the next one that has a rect.
+
+### Hiding the chat
+
+Hiding the pane can reset its position, even when the session pool keeps it in
+the same DOM order. `CommitGuard` knows whether the pane itself has layout,
+independently of terminal cover. Before React hides it, `hide` deals with a
+queued scroll, finishes a return whose `scrollend` won't come, and saves the
+position and, for someone reading older messages, each visible row's offset.
+`restore` runs once on return, before paint. It goes back to the saved line
+(`place`), or if that is gone to the first visible row that survived eviction or
+replacement. If none did, it uses the saved position within the remaining
+scroll range. A chat that followed is at the bottom.
+
+A pane that got taller meanwhile can clamp that position to the bottom. The
+position is `held`, so its events don't follow, and the line keeps its offset
+for when the pane shrinks again.
+
+A hidden chat has zero height, which would look like the bottom and clear
+**New messages**. Everything but the watch for new messages ignores it.
+
+The button stays mounted, as its place in the dock is reserved, and it is one
+element in both states so that it keeps the focus. It must disappear at once
+with the chat, so its `visibility` never fades.
 
 ## Permission alerts
 
@@ -398,7 +461,10 @@ as its report would end the step the user stopped.
 
 The server tells the host its pane's step (`ServerToHost::TaskStep`) after the
 welcome, whenever it changes, and before a command, so a follow-up's prompt
-comes after its step's number. It is `None` in ordinary chats and once the
+comes after its step's number. `chat_prompt` holds the manager write lock
+from queuing the command through recording a successful launch. Otherwise
+the socket's `tell_step` can read the previous step before the runner
+assigns the pane to the new one. The number is `None` in ordinary chats and once the
 step has reported. The host forgets it when the link drops, as the step may
 end meanwhile, and asks until the server names it again.
 
@@ -413,15 +479,114 @@ The chat must be visible, active and ready for input in the focused
 window. Skip touch devices to avoid opening the software keyboard.
 Activating a split pane leaves focus on a marker or its revealed card.
 
+On touch devices, Done on the on-screen keyboard leaves focus on the document
+body. `keepFocus` in `ChatScroller` then puts it on the dock, without
+scrolling. The dock is a group and focusable only until focus moves on.
+Tab starts at its first control. In a phone window Back comes before
+the text field. With WebKit's default keyboard settings Tab skips buttons.
+
 Keep the composer mounted so drafts and images survive. Wait for the
 card to resolve before moving focus. A user can move to a different
 control while the answer is in flight, or another client can answer.
 
+## The message box
+
+`ChatComposer` keeps the draft, the images, and what was sent, and draws
+`Composer` (`src/ui/`): one `<textarea>` on desktops and phones. It stays
+mounted and focusable after the chat ends (`readOnly` and `aria-disabled`, not
+`disabled`), as Ctrl+C and Ctrl+D close the pane from it.
+
+In a [phone window](frontend.md#phones), Back sits beside the box until
+the keyboard opens. Then Send takes its place. The placeholder always
+names the agent, so there is no prompt suggestion. For a question, the
+same box takes a written answer. Each request occurrence has its own draft
+keyed by chat and sequence number. Images stay with the message. Permissions
+keep their own decisions.
+
+With a request open and less than 250px of chat height, the phone's
+`short-composer` layout puts the thumbnail strip beside the box.
+Stacking the two can put the answer and Send below the keyboard.
+
+Keep the destination of a nonempty, focused draft until it is sent,
+cleared or blurred. A question can arrive halfway through a message.
+If another client resolves a question halfway through an answer, leave
+the text available to copy and block submission. Blurring the box then
+returns to the selected request or message.
+
+On sending an answer, switch the box back to Message immediately. Keep
+the card mounted but disabled until the reply. `ChatConnection` tracks
+the submitted request row, since an agent can reuse a request ID. If
+the socket drops, the host exits or the server refuses the answer,
+restore pending answers. The server sends answer errors without an ID.
+
+For a single question the box replaces the card's write-in field.
+For a group, fill in the card. Send and Answer both include the checked
+options and use the text for the last empty field. If all fields are full
+and the box has text, Answer stays disabled and the card explains why.
+Send explains whether to clear the box or answer more questions on the card.
+See `phone-chat-browser-test.ts` for the keyboard and navigation checks.
+
+**Keys.** Several places take them, in this order:
+
+1. Escape stops the turn (`ChatSurface`, in the capture phase), unless the
+   text box is `aria-expanded`: then its list closes, or first a tooltip that
+   opened over it (`hasEscape`).
+2. Ctrl+Enter sends, during a turn at once, and with a list open too. So does
+   Cmd+Enter on a Mac, which `useKeybindings` lets through. Ctrl+C and Ctrl+D
+   (`useCloseKeys`) wait for a list to close.
+3. The open list: Escape, and with something to pick, arrows, Enter, and Tab
+   without modifiers. The text gets all the others.
+4. Tab and Right take the agent's suggested prompt.
+5. Enter without modifiers sends. Up at the start of the text, and Down at
+   its end, go through the messages sent since the page loaded. Sending,
+   clearing, or typing ends that.
+
+Keys that belong to an input method (`isComposing` in `ui/keys.ts`) skip all
+of them.
+
+**Suggestions.** `/` lists the agent's commands at once. `@` searches the
+pane's directory after a pause in typing, with `searchPaths`. The word before
+the caret decides. Once Escape closed a list, it stays closed while that word
+grows. The list is a manual popover, as panes and the row beside a question
+would clip it. It checks each frame where the box is, as that can move without
+changing its size. Focus stays in the text.
+
+**Edits by code**, such as a pick, a recalled message, or dictated words, go
+through `insertText`, which uses `execCommand('insertText')`. Setting the
+value would clear the undo history. React's `onChange` sees them like typing.
+
+**Height.** A hidden copy of the text (`data-composer-size`) gives the box its
+height, as Firefox and older Safaris have no `field-sizing`. `index.css` caps
+the copy at ten lines, half of a short chat, or what a question leaves. Always
+whole lines. The text scrolls inside. Text and padding of both must match.
+
+**Dictation** (`useDictation`) uses the browser's speech recognition in the
+page's language. Each composer has its own, and only one of its recognitions
+counts, so late results are dropped. Words the browser is sure of are typed at
+the caret, and all the others show below the text until then. Leaving the chat
+ends it. A second press on **Stop dictation** doesn't wait for the last words.
+A result is typed once, as browsers can repeat or revise a final one. The
+words take the focus from the dictation button, but not from anything else,
+such as **Stop** or an answer. Phones have no button, as their keyboards
+dictate.
+
+**Buttons.** **Stop** and **Send** each have their own place in the tree, so
+that focus never goes from one to the other. When a focused button goes away,
+`Composer` focuses the text, except on touchscreens. The row keeps a button's
+height without one. WebKit can lay out the page between React's removal of
+**Send** and its insertion of **Stop**, and a lower dock then moves a reader
+near the bottom.
+
 ## Questions during a turn
 
 `RequestPanel` shows the oldest open question or permission above Message.
+Its `RequestCard` in `src/ui/` owns the choices, write-ins and optional
+denial reason. `onAnswer` gets the answer fields and the panel supplies the
+request ID. Enter in a single question submits a write-in, except during
+input method conversion, including Safari's key code 229.
 Navigate with the arrows or activate a one-line transcript marker to expand
-and focus its card. New requests leave focus alone. Cards stay mounted by
+and focus its card. Keep both arrows and the count together when the
+header wraps in a narrow pane. New requests leave focus alone. Cards stay mounted by
 event sequence until resolved so navigating, collapsing and streaming
 preserve drafts and selections. Agents can reuse request IDs. Match pending
 events by sequence on reconnect to avoid reopening an old card.
@@ -437,31 +602,39 @@ even with a reason.
 Short panes give wrapped actions priority over the transcript. Below
 200px of scroller height, the panel header previews the request and describes
 the focused card. Long option lists scroll above the write-in field and
-actions. Multi-question forms scroll together above Answer and Skip.
+actions. At normal heights on touchscreens, reserve two lines for the
+question and its header before the choices take the rest. In a short pane
+at least 360px wide, one or two choices for a single question sit beside
+the write-in to leave more transcript visible.
+Multi-question forms scroll together above Answer and Skip.
+Keep at least one line of request text and one row of choices when shown.
+If even those and the write-in cannot fit together, the card itself
+scrolls. On touchscreens a swipe over the choices can continue to the
+write-in within the card. With a fine pointer, contain the wheel at
+each scrollable part too. WebKit can pass it through a card that fits
+and stop following the reply.
 
-Long drafts scroll inside Message. Short panes put the send controls
-beside it and shrink attachments during a request to keep Remove in view.
+Short panes put the send controls beside Message and shrink attachments during
+a request to keep Remove in view.
 Draft images share one horizontally scrollable filename beside the previews.
 Hover a thumbnail or focus its Remove button to show its name. Keep that
 selection when the pointer leaves so the name can be scrolled. The previews
-shrink to 28px before the row scrolls. Use Thumbnail's `alt` for the Remove
-name. Its `label` also opens a tooltip that can cover permission buttons.
+shrink to 28px with a mouse or 44px on touchscreens before the row scrolls.
+`Thumbnail` uses `name` for the image and **Remove** button. Its selection
+outline preserves the image size. Keep tooltips off the previews so they
+can't cover permission buttons.
 Keep the action group right-aligned and the placeholder to one line,
 including suggestions. Below 180px of pane height the panel folds
-to one line unless a card has focus. It can still be expanded.
+to one line unless a card or its answer box has focus. It can still be expanded.
 
-While the panel is mounted, `Transcript` sets `data-chat-has-requests` on
-the scroller so the scroll button floats above the dock. Keep this tied to
+While the panel is mounted, `ChatScroller` has `data-chat-has-requests` so the scroll button floats above the dock. Keep this tied to
 the panel's render condition. Testing for the panel with `:has()` on the
 dock made Chromium recalculate styles throughout long streams.
-`ChatScrollButton` follows dock growth at a settled bottom. When new
-messages or markers also move the bottom, ChatLayout's spring follows
-the changing target on its own.
 
-A tool call whose permission is open shows as pending, with a still clock, as
-only the user can continue it. Astryx's `ChatToolCalls` spins for `pending` too,
-so `index.css` swaps the spinner by `data-chat-calls-wait` on the group and
-`data-chat-call-waits` in the call's row. Requests without a `toolCallId` mark no call.
+A call pending on the protocol or waiting for permission shows a still
+clock (`StatusIcon`), also in a folded group if it is the last call.
+Match a permission to a running call by `toolCallId`. Requests without
+one mark no call. A completed or failed call keeps its result.
 
 Skip sends an empty `Answer`. Claude denies the tool without interrupting,
 Codex returns an empty answer map for a tool request, declines an MCP form

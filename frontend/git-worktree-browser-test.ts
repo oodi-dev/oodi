@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { launchBrowser, waitForAsync } from './browser-test-utils';
 
-// The row holding the current marker: Astryx puts it on a row's focusable part.
+// The row holding the current marker: look on its focusable part.
 const CURRENT_ROW = ':is(li, [role="listitem"]):is([aria-current="true"], :has([aria-current="true"]))';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';

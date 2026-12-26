@@ -1,22 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { HealthCheck, HealthEvent, HealthStatus } from '../generated/protocol';
-import { Banner } from '@astryxdesign/core/Banner';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text } from '@astryxdesign/core/Text';
 import { useStore } from '../state/store';
 import { browserHealth } from '../lib/browserHealth';
-import { Spinner } from '@astryxdesign/core/Spinner';
+import { Banner } from '../ui/Banner';
+import { LoadingText } from '../ui/LoadingText';
+import { MetadataItem, MetadataList } from '../ui/MetadataList';
+import { StateDot, type DotShape } from '../ui/StateDot';
+import { Heading, Text } from '../ui/Text';
 
-const LABEL = { position: 'start', width: 152 } as const;
-
-const DOT = {
-  ok: { variant: 'success', label: 'OK' },
-  missing: { variant: 'neutral', label: 'Not available' },
-  warning: { variant: 'warning', label: 'Warning' },
-  error: { variant: 'error', label: 'Error' },
-} as const satisfies Record<HealthStatus, { variant: string; label: string }>;
+const DOT: Record<HealthStatus, { shape: DotShape; label: string }> = {
+  ok: { shape: 'success', label: 'OK' },
+  missing: { shape: 'done', label: 'Not available' },
+  warning: { shape: 'attention', label: 'Warning' },
+  error: { shape: 'error', label: 'Error' },
+};
 
 type Group = { title: string; names: string[]; checks: (HealthCheck | null)[] };
 type Report = { groups: Group[]; path: string[] };
@@ -93,14 +90,11 @@ export function HealthPanel() {
   const failed = error ?? (ended && !finished ? 'The server stopped before finishing its checks.' : null);
   const checks = [...server.filter((check) => check !== null), ...(browser ?? [])];
   return (
-    <VStack gap={6} className="select-text">
+    <div className="flex flex-col gap-6 select-text">
       {failed ? (
         <Banner status="error" title={failed} />
       ) : !finished ? (
-        <HStack gap={2} vAlign="center">
-          <Spinner size="sm" aria-label="Checking the server" />
-          <Text>Checking the server…</Text>
-        </HStack>
+        <LoadingText size="md">Checking the server…</LoadingText>
       ) : (
         browser && <Summary checks={checks} />
       )}
@@ -110,26 +104,30 @@ export function HealthPanel() {
       {browser ? (
         <Group group={{ title: 'This browser', names: browser.map((check) => check.name), checks: browser }} />
       ) : (
-        <HStack gap={2} vAlign="center">
-          {/* One spinner at a time: the server's comes first. */}
-          {(finished || failed) && <Spinner size="sm" aria-label="Checking this browser" />}
-          <Text>Checking this browser…</Text>
-        </HStack>
+        // One spinner at a time: the server's comes first.
+        <LoadingText size="md" loading={finished || !!failed}>
+          Checking this browser…
+        </LoadingText>
       )}
       {report && (
-        <MetadataList title={<Text type="large">Search path</Text>} label={{ position: 'top' }}>
-          <MetadataListItem label="Where oodi looks for your agents and Git: the server's PATH, after your home's directories in team mode. It can differ from your shell's.">
-            <VStack gap={1}>
-              {report.path.map((dir, index) => (
-                <Text key={`${index} ${dir}`} type="code" className="break-all">
-                  {dir}
-                </Text>
-              ))}
-            </VStack>
-          </MetadataListItem>
-        </MetadataList>
+        <section className="flex flex-col gap-2">
+          <Heading level={3} size={4}>
+            Search path
+          </Heading>
+          <Text as="p" color="secondary">
+            Where oodi looks for your agents and Git: the server&apos;s PATH, after your home&apos;s directories in team
+            mode. It can differ from your shell&apos;s.
+          </Text>
+          <ul className="flex flex-col gap-1">
+            {report.path.map((dir, index) => (
+              <li key={`${index} ${dir}`} className="break-all">
+                <Text variant="code">{dir}</Text>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
-    </VStack>
+    </div>
   );
 }
 
@@ -145,42 +143,44 @@ function Summary({ checks }: { checks: HealthCheck[] }) {
 }
 
 function Group({ group, ended = false }: { group: Group; ended?: boolean }) {
+  const id = useId();
   return (
-    <MetadataList title={<Text type="large">{group.title}</Text>} label={LABEL}>
-      {group.names.map((name, index) => {
-        const check = group.checks[index];
-        if (!check)
+    <section className="flex flex-col gap-2">
+      <Heading level={3} size={4} id={id}>
+        {group.title}
+      </Heading>
+      <MetadataList aria-labelledby={id} className="gap-3">
+        {group.names.map((name, index) => {
+          const check = group.checks[index];
+          if (!check)
+            return (
+              <MetadataItem key={index} label={name}>
+                <Text color="secondary" data-health-checking={ended ? undefined : ''}>
+                  {ended ? 'Not checked' : 'Checking…'}
+                </Text>
+              </MetadataItem>
+            );
           return (
-            <MetadataListItem key={index} label={name}>
-              {ended ? (
-                <Text color="secondary">Not checked</Text>
-              ) : (
-                <Text color="secondary" data-health-checking>
-                  Checking…
-                </Text>
-              )}
-            </MetadataListItem>
+            <MetadataItem key={index} label={check.name}>
+              <div className="flex flex-col gap-0.5">
+                <span className="flex items-center gap-2">
+                  <StateDot {...DOT[check.status]} />
+                  <Text variant="code" className="min-w-0 break-all">
+                    {check.value}
+                  </Text>
+                </span>
+                {check.note && <Text>{check.note}</Text>}
+                <Text color="secondary">{check.purpose}</Text>
+                {check.path && (
+                  <Text variant="code" color="secondary" className="break-all">
+                    {check.path}
+                  </Text>
+                )}
+              </div>
+            </MetadataItem>
           );
-        return (
-          <MetadataListItem key={index} label={check.name}>
-            <VStack gap={1}>
-              <HStack gap={2} vAlign="center">
-                <StatusDot {...DOT[check.status]} />
-                <Text type="code" className="break-all">
-                  {check.value}
-                </Text>
-              </HStack>
-              {check.note && <Text>{check.note}</Text>}
-              <Text color="secondary">{check.purpose}</Text>
-              {check.path && (
-                <Text type="code" color="secondary" className="break-all">
-                  {check.path}
-                </Text>
-              )}
-            </VStack>
-          </MetadataListItem>
-        );
-      })}
-    </MetadataList>
+        })}
+      </MetadataList>
+    </section>
   );
 }

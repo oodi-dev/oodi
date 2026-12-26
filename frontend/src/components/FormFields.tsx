@@ -1,48 +1,103 @@
-import { useId } from 'react';
-import { CheckboxInput, type CheckboxInputProps } from '@astryxdesign/core/CheckboxInput';
-import { Field } from '@astryxdesign/core/Field';
-import { InfoTip } from '@astryxdesign/core/InfoTip';
-import { HStack } from '@astryxdesign/core/Layout';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { recordedKey } from '../lib/keyEditor';
+import { TOUCH_QUERY } from '../lib/touch';
+import { TextInput } from '../ui/Field';
+import { KeyCap } from '../ui/KeyCap';
+import { ListRow } from '../ui/ListRow';
+import { Text } from '../ui/Text';
+import { useMediaQuery } from '../ui/useMediaQuery';
 
-/** A `SegmentedControl` under a visible label, as Astryx's inputs have. Options need short labels. */
-export function SegmentedField<T extends string>({
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
+
+/**
+ * A binding shown as its key cap; click it, then press the new key. Escape
+ * cancels. Touch screens type the key into an input, which opens the keyboard.
+ */
+export function KeyBindField({
   label,
-  labelTooltip,
-  options,
   value,
+  note,
   onChange,
 }: {
   label: string;
-  labelTooltip?: string;
-  options: readonly { value: T; label: string }[];
-  value: T;
-  onChange: (value: T) => void;
+  value: string;
+  /** Why the key doesn't run it somewhere: another action took it. */
+  note?: string;
+  onChange: (key: string) => void;
 }) {
-  const id = useId();
-  return (
-    <Field label={label} labelTooltip={labelTooltip} inputID={id} isGroupLabel>
-      <SegmentedControl id={id} label={label} value={value} onChange={(next) => onChange(next as T)}>
-        {options.map((option) => (
-          <SegmentedControlItem
-            key={option.value}
-            value={option.value}
-            label={option.label}
-            // The control ignores the selected segment, but picking a default that's shown sets it, as in a `Selector`.
-            onClick={option.value === value ? () => onChange(value) : undefined}
-          />
-        ))}
-      </SegmentedControl>
-    </Field>
-  );
-}
+  const [recording, setRecording] = useState(false);
+  const touch = useMediaQuery(TOUCH_QUERY);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-/** A `CheckboxInput` with the `labelTooltip` that it lacks. */
-export function CheckboxField({ labelTooltip, ...props }: CheckboxInputProps & { labelTooltip: string }) {
+  useEffect(() => {
+    if (!recording) return;
+    // Window capture runs before the keybinding hook and the dialog's Escape handling.
+    const onKeyDown = (e: KeyboardEvent) => {
+      // Android keyboards send Unidentified; the touch input reads their text.
+      if (MODIFIER_KEYS.has(e.key) || e.key === 'Unidentified' || e.isComposing) return;
+      // Cmd chords stay the browser's, and recording goes on.
+      const key = recordedKey(e);
+      if (key === null) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.key !== 'Escape') onChange(key);
+      setRecording(false);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [recording, onChange]);
+
+  if (touch && recording)
+    return (
+      <li>
+        <TextInput
+          ref={inputRef}
+          autoCorrect="off"
+          autoCapitalize="off"
+          label={`Type a key for ${label}`}
+          size="sm"
+          value=""
+          placeholder={`${label}: type a key…`}
+          autoComplete="off"
+          onChange={(typed) => {
+            const key = [...typed].pop();
+            if (key) onChange(key);
+            setRecording(false);
+          }}
+          onBlur={() => setRecording(false)}
+          hideLabel
+        />
+      </li>
+    );
+
   return (
-    <HStack gap={1} vAlign="center">
-      <CheckboxInput {...props} />
-      <InfoTip label={`About ${props.label}`} content={labelTooltip} />
-    </HStack>
+    <ListRow
+      title={<Text>{label}</Text>}
+      description={
+        note && !recording ? (
+          <Text data-key-taken variant="supporting">
+            {note}
+          </Text>
+        ) : undefined
+      }
+      onClick={() => {
+        if (!touch) return setRecording((current) => !current);
+        // iOS opens the keyboard only for focus taken during the tap.
+        flushSync(() => setRecording(true));
+        inputRef.current?.focus();
+      }}
+      onBlur={() => setRecording(false)}
+      actionLabel={recording ? `Press a key for ${label}` : `Change key for ${label}`}
+      meta={
+        recording ? (
+          <Text color="accent">Press a key…</Text>
+        ) : value ? (
+          <KeyCap keys={value} />
+        ) : (
+          <Text color="secondary">Unbound</Text>
+        )
+      }
+    />
   );
 }

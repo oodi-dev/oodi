@@ -40,7 +40,7 @@ const layout = (page: Page) =>
       width: window.innerWidth,
       dialog: box(dialog),
       input: box(input),
-      footer: box(dialog?.querySelector('[class*="command-palette-footer"]')),
+      footer: box(dialog?.querySelector('footer')),
       list: box(list),
       options: [...(list?.querySelectorAll('[role="option"]') ?? [])].map(box),
       highlighted: active ? box(document.getElementById(active)) : null,
@@ -178,7 +178,7 @@ try {
 
 
   const hints = () =>
-    dialog.locator('[class*="command-palette-footer"] button').evaluateAll((buttons) =>
+    dialog.locator('footer button').evaluateAll((buttons) =>
       buttons.map((button) => button.getAttribute('aria-label')),
     );
   for (const viewport of [

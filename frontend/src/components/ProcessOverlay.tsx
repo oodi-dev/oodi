@@ -1,25 +1,26 @@
+import { ResizeHandle } from '@/ui/Divider';
+import { ViewerPanel } from '@/ui/Viewer';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, X } from 'lucide-react';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
+import { IconButton } from '@/ui/Button';
+import { Text } from '@/ui/Text';
+import { TextInput } from '@/ui/Field';
+import { useMediaQuery } from '@/ui/useMediaQuery';
 import { useProcessSocket } from '@/hooks/useProcessSocket';
-import { DIVIDER_TOUCH_TARGET, useSidebarResize } from '@/hooks/useSidebarResize';
+import { useSidebarResize } from '@/hooks/useSidebarResize';
 import { useProcessStore } from '@/state/processStore';
 import { useStore } from '@/state/store';
 import { getTerminalFontSize } from '@/state/configDefaults';
-import { terminalTypeScale } from '@/lib/astryx-theme';
 import { clsx } from 'clsx';
 import { stepIndex } from '@/lib/utils';
 import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
+import { activatesViewerButton, useViewerFocus } from '@/hooks/useViewerFocus';
 import { usePressHint } from '@/hooks/usePressHint';
-import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY, plainTextInput } from '@/lib/touch';
+import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY } from '@/lib/touch';
 import { buildUsageRows, isUsageFolded, usageParentIndex, usageScope, type UsageRow } from '@/lib/paneUsage';
 import { buildPortRows, portKey } from '@/lib/portRows';
 import { buildProcessRows } from '@/lib/processTree';
-import { KeyHint, type Hint } from './KeyHint';
+import { KeyHint, type Hint } from '@/ui/KeyHint';
 import { PaneUsageTable } from './processes/PaneUsageTable';
 import { ProcessDetails } from './processes/ProcessDetails';
 import { ProcessModeHeader, ProcessSummaryLine, ScopeToken } from './processes/ProcessModeHeader';
@@ -102,14 +103,14 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
     // The input unmounts; keep keys on the viewer.
     else if (!rootRef.current?.contains(document.activeElement)) rootRef.current?.focus();
   }, [touch, filterActive]);
-  const bodyRef = useRef<HTMLElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const { sidebarRatio: tableRatio, onDividerPointerDown } = useSidebarResize(bodyRef, DEFAULT_TABLE_RATIO, {
     axis: 'y',
     min: 0.25,
     max: 0.85,
   });
 
-  const splitRef = useRef<HTMLElement>(null);
+  const splitRef = useRef<HTMLDivElement>(null);
   const { sidebarRatio: listRatio, onDividerPointerDown: onSplitPointerDown } = useSidebarResize(
     splitRef,
     DEFAULT_LIST_RATIO,
@@ -183,15 +184,12 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
     return () => window.clearTimeout(id);
   }, [isActive]);
 
-  // Switching views unmounts the list, which a click may have focused (a
-  // scroll area takes focus); keep keys on the viewer.
-  useEffect(() => {
-    if (isActive && document.activeElement === document.body) rootRef.current?.focus();
-  }, [viewMode, isActive]);
+  const onViewerMouseDown = useViewerFocus(rootRef, isActive, selectPane);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (!rootRef.current?.contains(document.activeElement)) return;
+      if (activatesViewerButton(e)) return;
       // Let the global keybinding handler consume prefix sequences.
       if (useStore.getState().prefixActive) return;
 
@@ -439,22 +437,22 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
   const oneRow = (touch || narrow || short) && !pendingKill;
 
   return (
-    <VStack
+    <ViewerPanel
       ref={rootRef}
       tabIndex={-1}
-      className="btm-mono h-full min-h-0 overflow-hidden outline-none"
-      style={terminalTypeScale(fontSize)}
-      onMouseDown={() => {
-        if (!isActive) send({ type: 'select_pane', session_id: sessionId, pane_id: paneId });
-        rootRef.current?.focus();
-      }}
+      className="flex flex-col"
+      fontSize={fontSize}
+      onMouseDown={onViewerMouseDown}
     >
-      <HStack
-        gap={3}
-        vAlign="center"
-        wrap={narrow ? 'wrap' : 'nowrap'}
-        className={clsx('min-w-0 flex-none border-b border-border px-3 py-1.5', narrow && 'gap-y-0.5')}
+      <ViewerPanel
+        className={clsx(
+          'flex gap-3 items-center',
+          narrow && 'flex-wrap',
+          'min-w-0 flex-none px-3 py-1.5',
+          narrow && 'gap-y-0.5',
+        )}
         data-loading-header
+        edge="bottom"
       >
         <ProcessModeHeader
           connectionState={connectionState}
@@ -479,18 +477,19 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
           onClick={onClose}
         />
         {narrow && <ProcessSummaryLine connectionState={connectionState} />}
-      </HStack>
+      </ViewerPanel>
       {/* The header has no room for it, and usage is hidden behind the list. */}
       {narrow && scope && (
-        <HStack vAlign="center" className="min-w-0 flex-none border-b border-border px-3 py-1">
+        <ViewerPanel className="flex items-center min-w-0 flex-none px-3 py-1" edge="bottom">
           <ScopeToken label={scope.label} />
-        </HStack>
+        </ViewerPanel>
       )}
 
-      <HStack ref={splitRef} className="min-h-0 min-w-0 flex-1 overflow-hidden">
-        <VStack
+      <div ref={splitRef} className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+        <div
           ref={bodyRef}
           className={clsx(
+            'flex flex-col',
             'min-h-0 min-w-0 overflow-hidden',
             narrow ? 'flex-1' : 'flex-none',
             narrow && panel === 'usage' && 'hidden',
@@ -498,8 +497,9 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
           style={narrow ? undefined : { width: `${listRatio * 100}%` }}
           onMouseDown={() => useProcessStore.getState().setPanel('list')}
         >
-          <VStack
+          <div
             className={clsx(
+              'flex flex-col',
               'min-h-0 min-w-0 overflow-hidden',
               narrow ? 'flex-1' : 'flex-none',
               narrow && detailsShown && 'hidden',
@@ -519,22 +519,11 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
             ) : (
               <ProcessTree scroll={scroll} rows={rows} onDetails={narrow ? showDetails : undefined} />
             )}
-          </VStack>
-          {!narrow && (
-            <div
-              role="separator"
-              aria-orientation="horizontal"
-              aria-label="Resize process list"
-              onPointerDown={onDividerPointerDown}
-              className={clsx(
-                DIVIDER_TOUCH_TARGET,
-                'h-1 flex-none cursor-row-resize border-b border-border hover:bg-accent-bg active:bg-accent-bg',
-              )}
-            />
-          )}
-          <VStack className={clsx('min-h-0 min-w-0 flex-1', narrow && !detailsShown && 'hidden')}>
+          </div>
+          {!narrow && <ResizeHandle horizontal label="Resize process list" onPointerDown={onDividerPointerDown} />}
+          <div className={clsx('flex flex-col', 'min-h-0 min-w-0 flex-1', narrow && !detailsShown && 'hidden')}>
             {narrow && (
-              <HStack vAlign="center" className="flex-none border-b border-border px-1">
+              <ViewerPanel className="flex items-center flex-none px-1" edge="bottom">
                 <IconButton
                   label="Back to list"
                   icon={<ChevronLeft />}
@@ -542,70 +531,60 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
                   size="sm"
                   onClick={() => setDetailsShown(false)}
                 />
-              </HStack>
+              </ViewerPanel>
             )}
             <ProcessDetails />
-          </VStack>
-        </VStack>
-        {!narrow && (
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize pane usage"
-            onPointerDown={onSplitPointerDown}
-            className={clsx(
-              DIVIDER_TOUCH_TARGET,
-              'w-1 flex-none cursor-col-resize border-r border-border hover:bg-accent-bg active:bg-accent-bg',
-            )}
-          />
-        )}
-        <VStack
-          className={clsx('min-h-0 min-w-0 flex-1 overflow-hidden', narrow && panel === 'list' && 'hidden')}
+          </div>
+        </div>
+        {!narrow && <ResizeHandle label="Resize pane usage" onPointerDown={onSplitPointerDown} />}
+        <div
+          className={clsx(
+            'flex flex-col',
+            'min-h-0 min-w-0 flex-1 overflow-hidden',
+            narrow && panel === 'list' && 'hidden',
+          )}
           onMouseDown={() => useProcessStore.getState().setPanel('usage')}
         >
           <PaneUsageTable rows={usageRows} />
-        </VStack>
-      </HStack>
+        </div>
+      </div>
 
       {touch && filterActive && (
-        <HStack className="flex-none border-t border-border px-3 py-1">
+        <ViewerPanel className="flex flex-none px-3 py-1" edge="top">
           <TextInput
-            ref={(input) => {
-              filterInputRef.current = input;
-              plainTextInput(input);
-            }}
+            ref={filterInputRef}
+            autoCapitalize="off"
+            autoCorrect="off"
             label="Filter"
-            isLabelHidden
-            size="sm"
+            hideLabel
             value={filterQuery}
             onChange={(value) => useProcessStore.getState().setFilterQuery(value)}
             autoComplete="off"
             placeholder="Filter…"
-            controlClassName="min-w-0 flex-1"
+            className="min-w-0 flex-1"
           />
-        </HStack>
+        </ViewerPanel>
       )}
 
       {/* Hints wrap; on touch, narrow or short screens, one row scrolls, its scrollbar thin for mice. Prompts wrap. */}
-      <HStack
-        gap={4}
-        vAlign="center"
-        wrap={oneRow ? 'nowrap' : 'wrap'}
-        isScrollable={oneRow && touch}
+      <ViewerPanel
         className={clsx(
-          'flex-none gap-y-1 border-t border-border px-3 py-1',
-          oneRow && !touch && 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]',
+          'flex gap-4 items-center',
+          !oneRow && 'flex-wrap',
+          'flex-none gap-y-1 px-3 py-1',
+          oneRow && 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]',
         )}
         data-process-hints
+        edge="top"
       >
         {pendingKill ? (
           <>
-            <Text ref={questionRef} size="sm" className="min-w-0 max-h-[40dvh] overflow-y-auto leading-tight">
+            <Text ref={questionRef} variant="compact" color="primary" className="min-w-0 max-h-[40dvh] overflow-y-auto">
               {pendingKill.signal === 'kill' ? 'Kill (SIGKILL) ' : 'Terminate '}
-              <Text type="inherit" color="inherit" className="text-yellow-vivid [overflow-wrap:anywhere]">
+              <Text variant="inherit" color="yellow" className="wrap-anywhere">
                 {pendingKill.name}
               </Text>{' '}
-              <Text type="inherit" color="secondary">
+              <Text variant="inherit" color="secondary">
                 (PID {pendingKill.pid})
               </Text>
               ?
@@ -620,8 +599,8 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
             ))}
           </>
         )}
-      </HStack>
-    </VStack>
+      </ViewerPanel>
+    </ViewerPanel>
   );
 }
 

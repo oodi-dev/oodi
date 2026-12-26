@@ -11,7 +11,7 @@ import {
   useStore,
 } from '../state/store';
 import { dispatchKey } from '../lib/paneTerminal';
-import { layerTakesEscape } from '../lib/layerEscape';
+import { layerTakesEscape, popupHasFocus } from '../ui/layers';
 import { dismissAllNotifications } from '../lib/notifications';
 import { signOut } from '../lib/signIn';
 import {
@@ -49,7 +49,8 @@ import { resizeRatio, type ResizeDirection } from '../lib/resizePane';
 import { openFileBrowserFiles } from '../lib/openFileBrowserFiles';
 import { pasteImage } from '../lib/pasteImage';
 import { inPaneTerminal, macEditKey } from '../lib/macEditKeys';
-import { isTouchPrimary } from '../lib/touch';
+import { isPhone, isTouchPrimary } from '../lib/touch';
+import { IS_MAC } from '../lib/nvimKeys';
 import { sendToNvim } from '../components/NvimSurface';
 import { sendPrefixToBrowser } from '../components/BrowserSurface';
 import { sendPrefixToVscode } from '../components/VscodeSurface';
@@ -154,7 +155,7 @@ function sendPrefixToTaskAgent(target: EventTarget | null, p: ParsedKey, send: (
   if (!surface || !paneId) return false;
   // The terminal under a chat is its host's, so it never gets the prefix.
   if (surface.querySelector('[data-chat-pane]')) {
-    const input = surface.querySelector('[data-chat-pane] [contenteditable="true"], [data-chat-pane] textarea');
+    const input = surface.querySelector('[data-chat-input] textarea');
     if (input) forwardPrefix(input, p);
     return true;
   }
@@ -196,7 +197,6 @@ interface RootBind {
  * terminal on a page, whose pane isn't in the session they act on.
  */
 function takesRootKeys(target: EventTarget | null): boolean {
-  // Astryx keeps closed menus mounted.
   if ([...document.querySelectorAll('[role="menu"]')].some((menu) => menu.checkVisibility())) return false;
   if (document.activeElement?.matches('iframe')) return false;
   if (!(target instanceof Element) || target === document.body || target === document.documentElement) return true;
@@ -371,6 +371,10 @@ export function useKeybindings(
 
     const handler = (e: KeyboardEvent) => {
       if (forwarding) return;
+      // A menu, selector, or popover takes every key, also over a window.
+      const inPopup = popupHasFocus(e.target);
+      // Phones have no prefix or bindings.
+      const phone = isPhone();
       const isFKey = e.key.startsWith('F') && e.key.length >= 2 && e.key.length <= 3 && !isNaN(Number(e.key.slice(1)));
       // The built-in Neovim and the browser decide themselves which of these to keep.
       const dataset = (e.target as HTMLElement | null)?.dataset;
@@ -379,13 +383,14 @@ export function useKeybindings(
       // The prefix, and a binding after it, outrank these keys; prefixes never take Cmd.
       // On pages, an armed prefix takes any key: a miss must not run a chord that leaves for a window.
       const prefixKey =
-        matchesPrefix(e, prefixRef.current) ||
-        (prefixActiveRef.current &&
-          !e.metaKey &&
-          (isPagePath(window.location.pathname) || bindFor(e, viewBinds(e.target)) !== undefined));
+        !phone &&
+        (matchesPrefix(e, prefixRef.current) ||
+          (prefixActiveRef.current &&
+            !e.metaKey &&
+            (isPagePath(window.location.pathname) || bindFor(e, viewBinds(e.target)) !== undefined)));
       // Like VS Code's keys, but they yield while a modal or overlay owns input,
       // and an armed prefix takes the next key, as in tmux.
-      const root = prefixKey || prefixActiveRef.current ? undefined : rootBindFor(e, rootBindsRef.current);
+      const root = phone || prefixKey || prefixActiveRef.current ? undefined : rootBindFor(e, rootBindsRef.current);
       if (
         root &&
         !(
@@ -396,7 +401,8 @@ export function useKeybindings(
           goToOpenRef.current ||
           paneNumbersVisibleRef.current ||
           useStore.getState().fileBrowserOpen ||
-          inModalDialog(e)
+          inModalDialog(e) ||
+          inPopup
         )
       ) {
         e.preventDefault();
@@ -412,7 +418,7 @@ export function useKeybindings(
         );
         return;
       }
-      const chord = prefixKey ? undefined : workbenchChord(e);
+      const chord = phone || prefixKey ? undefined : workbenchChord(e);
       if (chord) {
         e.preventDefault();
         e.stopPropagation();
@@ -430,7 +436,8 @@ export function useKeybindings(
           searchOpenRef.current ||
           recentWindowsOpenRef.current ||
           goToOpenRef.current ||
-          inPageDialog(e);
+          inPageDialog(e) ||
+          inPopup;
         if (!modal) {
           hidePaneNumbers();
           if (chord.action === OPEN_SETTINGS) {
@@ -449,6 +456,7 @@ export function useKeybindings(
         }
         return;
       }
+      if (inPopup) return;
       // The pages' dialogs and menus take Cmd+Enter (`submitKey`, the dependency picker).
       if (
         (e.metaKey || (isFKey && !prefixKey && !findStepKey(e))) &&
@@ -458,11 +466,14 @@ export function useKeybindings(
       ) {
         // PaneTerminal translates Cmd editing chords; other surfaces never see them.
         if (macosEditKeysRef.current && macEditKey(e) !== null && inPaneTerminal(e.target)) return;
+        // A chat's message box sends by Cmd+Enter.
+        if (IS_MAC && isSubmitChord(e) && e.target instanceof Element && e.target.matches('[data-chat-input] textarea'))
+          return;
         e.stopPropagation();
         return;
       }
 
-      if (overlayRef.current) return;
+      if (phone || overlayRef.current) return;
       if (settingsOpenRef.current) return;
       if (inPageDialog(e)) return;
       // The search bar owns the keyboard while open.

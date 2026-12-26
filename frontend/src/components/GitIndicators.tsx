@@ -1,5 +1,5 @@
-import { Text, type TextProps } from '@astryxdesign/core/Text';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { Text } from '@/ui/Text';
+import { Tooltip } from '@/ui/Tooltip';
 import { gitIndicators, type GitCounts } from '../lib/gitStatus';
 
 /** Git status symbols, with counts in the tooltip, after an optional branch. */
@@ -7,13 +7,11 @@ export function GitIndicators({
   counts,
   branch,
   plain,
-  size,
 }: {
   counts: GitCounts;
   branch?: string | null;
   /** Inherit the text color, as on a colored badge or a focused row. */
   plain?: boolean;
-  size?: TextProps['size'];
 }) {
   const indicators = gitIndicators(counts);
   if (!branch && indicators.length === 0) return null;
@@ -22,25 +20,14 @@ export function GitIndicators({
   );
   return (
     <Tooltip content={labels}>
-      <Text type="inherit" color="inherit" className="inline-flex shrink-0 items-center gap-0.5" aria-label={labels}>
+      <Text variant="inherit" color="inherit" className="inline-flex shrink-0 items-center gap-0.5" aria-label={labels}>
         {branch && (
-          <Text
-            type="inherit"
-            size={size}
-            color={plain ? 'inherit' : 'secondary'}
-            className="min-w-0 max-w-48 truncate"
-          >
+          <Text variant="supporting" color={plain ? 'inherit' : 'secondary'} className="min-w-0 max-w-48 truncate">
             ⎇ {branch}
           </Text>
         )}
         {indicators.map((indicator) => (
-          <Text
-            key={indicator.symbol}
-            type="inherit"
-            size={size}
-            color="inherit"
-            className={plain ? undefined : indicator.className}
-          >
+          <Text key={indicator.symbol} variant="supporting" color={plain ? 'inherit' : indicator.color}>
             {indicator.symbol}
           </Text>
         ))}

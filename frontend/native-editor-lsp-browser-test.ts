@@ -347,12 +347,12 @@ try {
   const splits: string[] = [];
   for (let i = 0; i < 2; i++)
     splits.push((await api(`/api/panes/${paneId}/split`, 'POST', { direction: 'right', select: false })).pane_id);
-  // The card and its status indicator, the first labeled element.
+  // The card and its status indicator.
   const inside = () =>
     page.evaluate((id) => {
       const p = document.querySelector(`[data-editor-pane="${id}"]`)!.getBoundingClientRect();
       const card = document.querySelector(`[data-editor-pane="${id}"] [data-lsp-progress] > *`);
-      const status = card?.querySelector('[aria-label]');
+      const status = card?.querySelector('[data-spinner], [data-state-shape]');
       return (
         p.width < 400 &&
         !!card &&
@@ -862,6 +862,23 @@ try {
   const hover = page.locator('.cm-lsp-hover-tooltip');
   await hover.getByText('Fake hover for lint').waitFor();
   await hover.getByText('Second hover for lint').waitFor();
+  const heading = hover.getByRole('heading', { name: 'Diagnostics', level: 2 });
+  const headingType = await heading.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      family: style.fontFamily,
+      leading: parseFloat(style.lineHeight) / parseFloat(style.fontSize),
+      expected: parseFloat(style.getPropertyValue('--text-heading-2-leading')),
+    };
+  });
+  if (process.env.OODI_LSP_SCREENSHOTS) {
+    await page.evaluate(() => document.fonts.ready);
+    await hover.screenshot({ path: process.env.OODI_LSP_SCREENSHOTS + '-hover.png' });
+  }
+  assert.match(headingType.family, /Geist Variable/);
+  assert(Math.abs(headingType.leading - headingType.expected) < 0.001);
+  const note = hover.getByText('optional', { exact: true });
+  assert.equal(await note.evaluate((el) => getComputedStyle(el).fontWeight), '400', 'small print inside bold text');
   console.log('PASS hovers from two servers');
 
   await lintMark.click();

@@ -1,14 +1,16 @@
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Lock } from 'lucide-react';
-import { clsx } from 'clsx';
 import type { KeyOverlayPosition } from '../generated/protocol';
 import { ENTRY_MS, keyCaster, type Cap, type Entry, type KeyInfo } from '../lib/keyCast';
 import { inputKey, terminalInput } from '../lib/terminalInput';
 import { getAnimations } from '../state/configDefaults';
 import { terminalAt, useStore } from '../state/store';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { PHONE_QUERY } from '../lib/touch';
+import { Card } from '../ui/Card';
+import { cn } from '../ui/cn';
+import { Cap as CapView } from '../ui/KeyCap';
+import { Text } from '../ui/Text';
+import { useMediaQuery } from '../ui/useMediaQuery';
 
 const POSITIONS: Record<KeyOverlayPosition, string> = {
   bottom: 'bottom-16 left-1/2 -translate-x-1/2 items-center',
@@ -57,7 +59,7 @@ function KeyOverlayView() {
     (listener) => keyCaster.subscribe(listener),
     () => keyCaster.snapshot(),
   );
-  const hostRef = useRef<HTMLElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     keyCaster.mode = mode;
@@ -144,13 +146,12 @@ function KeyOverlayView() {
 
   const top = position.startsWith('top');
   return (
-    <VStack
+    <div
       ref={hostRef}
       aria-hidden
       data-key-overlay
-      gap={2}
-      className={clsx(
-        'pointer-events-none fixed inset-auto m-0 overflow-visible border-0 bg-transparent p-0',
+      className={cn(
+        'pointer-events-none fixed inset-auto m-0 flex flex-col gap-2 overflow-visible p-0',
         POSITIONS[position],
         top && 'flex-col-reverse',
       )}
@@ -158,25 +159,21 @@ function KeyOverlayView() {
       {entries.map((entry) => (
         <EntryView key={`${entry.id}-${entry.at}`} entry={entry} fade={animations} />
       ))}
-    </VStack>
+    </div>
   );
 }
 
 function EntryView({ entry, fade }: { entry: Entry; fade: boolean }) {
   const pending = entry.kind === 'binding' && entry.pending;
   return (
-    <HStack
-      gap={2}
-      vAlign="center"
+    <Card
+      elevation="lg"
       data-key-overlay-entry={entry.kind}
-      className={clsx(
-        'max-w-[80vw] rounded-lg border border-border bg-popover px-3 py-2 text-xl text-primary shadow-lg',
-        fade && !pending && 'btm-key-overlay-fade',
-      )}
+      className={cn('flex max-w-[80vw] items-center gap-2 px-3 py-2', fade && !pending && 'btm-key-overlay-fade')}
       style={{ animationDuration: `${ENTRY_MS}ms` }}
     >
       {renderEntry(entry)}
-    </HStack>
+    </Card>
   );
 }
 
@@ -184,72 +181,82 @@ function renderEntry(entry: Entry): ReactNode {
   switch (entry.kind) {
     case 'text':
       return (
-        <span className="btm-mono min-w-0 whitespace-pre-wrap break-all">
-          {entry.truncated && <span className="text-secondary">…</span>}
+        <Text variant="large" mono className="min-w-0 break-all whitespace-pre-wrap">
+          {entry.truncated && <Note>…</Note>}
           {entry.tokens.map((token, i) =>
             token.named ? (
-              <span key={i} className="text-secondary">
+              <Note key={i}>
                 {token.text}
-                {token.count > 1 && <Count count={token.count} />}
-              </span>
+                {token.count > 1 && `×${token.count}`}
+              </Note>
             ) : (
               <span key={i}>{token.text}</span>
             ),
           )}
-        </span>
+        </Text>
       );
     case 'chord':
       return (
         <>
           <KeyCaps cap={entry.cap} />
-          {entry.count > 1 && <Count count={entry.count} />}
+          <Count count={entry.count} />
         </>
       );
     case 'hidden':
       return (
-        <>
-          <Lock className="size-5 text-secondary" />
-          <span className="text-base text-secondary">
-            {entry.reason === 'password' ? 'Password input hidden' : 'Terminal input hidden'}
-          </span>
-        </>
+        <Text variant="large" color="secondary" className="flex items-center gap-2">
+          <Lock className="size-5" />
+          {entry.reason === 'password' ? 'Password input hidden' : 'Terminal input hidden'}
+        </Text>
       );
     case 'binding':
       return (
         <>
           {entry.prefix && <KeyCaps cap={entry.prefix} />}
           {entry.prefix && entry.keys.length === 0 && (
-            <span className="text-base text-secondary">{entry.canceled ? 'prefix, no key' : 'prefix…'}</span>
+            <Text variant="large" color="secondary">
+              {entry.canceled ? 'prefix, no key' : 'prefix…'}
+            </Text>
           )}
           {entry.keys.map((cap, i) => (
             <KeyCaps key={i} cap={cap} />
           ))}
-          {entry.count > 1 && <Count count={entry.count} />}
+          <Count count={entry.count} />
           {entry.keys.length > 0 && (
-            <span className={clsx('text-base', entry.label ? 'text-primary' : 'text-secondary')}>
+            <Text variant="large" color={entry.label ? 'primary' : 'secondary'}>
               {entry.label ?? 'not bound'}
-            </span>
+            </Text>
           )}
         </>
       );
   }
 }
 
+/** What wasn't typed itself. */
+const Note = ({ children }: { children: ReactNode }) => (
+  <Text variant="inherit" color="secondary">
+    {children}
+  </Text>
+);
+
 function KeyCaps({ cap }: { cap: Cap }) {
   return (
-    <HStack as="span" gap={1} vAlign="center" className="flex-none">
+    <span className="flex flex-none items-center gap-1">
       {[...cap.mods, cap.key].map((key, i) => (
-        <kbd
-          key={i}
-          className="btm-mono inline-flex h-8 min-w-8 select-none items-center justify-center rounded-md border-b-2 border-b-border-strong bg-neutral px-2 text-lg font-medium text-primary"
-        >
+        <CapView key={i} size="lg">
           {key}
-        </kbd>
+        </CapView>
       ))}
-    </HStack>
+    </span>
   );
 }
 
 function Count({ count }: { count: number }) {
-  return <span className="text-base text-secondary">×{count}</span>;
+  return (
+    count > 1 && (
+      <Text variant="large" color="secondary">
+        ×{count}
+      </Text>
+    )
+  );
 }

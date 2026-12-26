@@ -177,8 +177,14 @@ try {
     const push = bob.getByRole('dialog', { name: 'Push', exact: true });
     await push.getByText('To upstream', { exact: true }).waitFor();
     await bob.keyboard.press('u');
-    await poll(() => existsSync(pushed), { timeout: 20_000 });
-    assert.equal(readFileSync(pushed, 'utf8'), bobHome);
+    let home: string | undefined;
+    await poll(
+      () => {
+        home = existsSync(pushed) ? readFileSync(pushed, 'utf8') : undefined;
+        return home === bobHome;
+      },
+      { timeout: 20_000, message: () => `pre-push HOME: expected ${bobHome}, got ${JSON.stringify(home)}` },
+    );
     // And it went through, as Bob.
     await poll(() => git(remote, 'rev-parse', 'main').toString() === git(repo, 'rev-parse', 'HEAD').toString(), {
       timeout: 20_000,

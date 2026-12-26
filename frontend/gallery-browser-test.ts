@@ -1,0 +1,1722 @@
+/** Run with `just test-browser-files gallery-browser-test.ts` or Vite alone. */
+import assert from 'node:assert/strict';
+import { webkit, type Browser, type Locator } from 'playwright';
+import { checkContrast, hasFocus, launchBrowser, poll, step, tabKey, takesConversion } from './browser-test-utils';
+import { contrastRatio } from './src/ui/color';
+import { CONFIG_DEFAULTS } from './src/state/configDefaults';
+
+const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+
+async function checkNames(root: Locator, context: string) {
+  for (const role of [
+    'button',
+    'textbox',
+    'searchbox',
+    'spinbutton',
+    'combobox',
+    'listbox',
+    'option',
+    'checkbox',
+    'radio',
+    'switch',
+    'link',
+    'slider',
+    'progressbar',
+    'img',
+    'tab',
+    'menuitem',
+    'menuitemcheckbox',
+    'menuitemradio',
+    'dialog',
+    'alertdialog',
+  ] as const) {
+    assert.equal(await root.getByRole(role, { name: /^$/ }).count(), 0, `${context}: unnamed ${role}`);
+  }
+}
+
+async function sliderContrast(root: Locator, context: string) {
+  // Check the rendered pair too. A thumb painted with the usual accent needn't pass on the track.
+  const pairs = await root.getByRole('slider').evaluateAll((inputs) =>
+    inputs.map((input) => {
+      const thumb = input.closest('[data-slider-thumb]')!;
+      const track = thumb.parentElement!.querySelector('[data-slider-track]')!;
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      const fill = (element: Element) => {
+        ctx.fillStyle = getComputedStyle(element).backgroundColor;
+        return ctx.fillStyle;
+      };
+      return [fill(thumb), fill(track)];
+    }),
+  );
+  assert(pairs.length > 0);
+  for (const [thumb, track] of pairs) assert(contrastRatio(thumb, track) >= 3, `${context}: ${thumb} on ${track}`);
+}
+
+/** What a tooltip adds for screen readers. */
+const describes = (locator: Locator) => locator.getAttribute('aria-description');
+/** What `aria-describedby` refers to. */
+const messageOf = (locator: Locator) =>
+  locator.evaluate((el) => {
+    const parts = (id: string) => [...(document.getElementById(id)?.childNodes ?? [])].map((part) => part.textContent);
+    return (el.getAttribute('aria-describedby') ?? '').split(' ').flatMap(parts).join(' ');
+  });
+const isWithin = (locator: Locator) => locator.evaluate((el) => el.contains(document.activeElement));
+const focused = (locator: Locator) => poll(() => hasFocus(locator), { message: `focus on ${locator}` });
+
+async function tooltipPresses(browser: Browser) {
+  const page = await browser.newPage({ hasTouch: true });
+  page.setDefaultTimeout(10_000);
+  await page.clock.install();
+  await page.goto(`${url}/gallery.html?entry=Tooltip`);
+  const preview = page.getByTitle('Preview').contentFrame();
+  const button = preview.getByRole('button', { name: 'A press, or a tap' });
+  const tooltip = preview.getByRole('tooltip').filter({ hasText: 'fake: ready' });
+  const ready = tooltip.and(preview.locator('[data-open]'));
+  const delay = await button.evaluate(async () => (await import('/src/ui/Tooltip.tsx' as string)).TOOLTIP_DELAY);
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 60_000));
+  const closed = () => ready.waitFor({ state: 'detached' });
+  const leave = async () => {
+    await page.mouse.move(0, 0);
+    await page.clock.runFor(delay);
+    await tooltip.waitFor({ state: 'detached' });
+  };
+
+  const staysClosed = async (name: string) => {
+    await closed();
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0, `${name}: reopened after dismissal`);
+    await button.hover({ position: { x: 4, y: 4 } });
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0, `${name}: reopened on movement within the button`);
+  };
+
+  // Space and the mouse click on release. Hover must not win while either is held.
+  await button.focus();
+  for (const input of ['Space', 'mouse']) {
+    await button.hover();
+    await page.clock.runFor(delay - 1);
+    if (input === 'Space') await page.keyboard.down('Space');
+    else await page.mouse.down();
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0, `opened while holding ${input}`);
+    await page.mouse.move(0, 0);
+    await button.hover();
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0, `opened on reentry while holding ${input}`);
+    if (input === 'Space') await page.keyboard.up('Space');
+    else await page.mouse.up();
+    await ready.waitFor();
+    await button.press('Enter');
+    await closed();
+    await leave();
+  }
+
+  // One held Enter produces several keydowns.
+  await page.keyboard.down('Enter');
+  await ready.waitFor();
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  assert(await ready.isVisible(), 'a repeated keydown closed the tooltip');
+  await button.press('Enter');
+  await closed();
+  await leave();
+
+  // Dragging off cancels the press.
+  await button.hover();
+  await page.mouse.down();
+  await leave();
+  await page.mouse.up();
+  await button.hover();
+  await page.clock.runFor(delay);
+  await ready.waitFor();
+  await button.click();
+  await closed();
+
+  // Returning during the closing animation still starts a fresh hover delay.
+  await page.mouse.move(0, 0);
+  await button.hover();
+  await page.clock.runFor(delay - 1);
+  assert.equal(await ready.count(), 0);
+  await page.clock.runFor(1);
+  await ready.waitFor();
+  await button.click();
+  await staysClosed('hover');
+
+  // Returning keyboard focus opens it even while the pointer stays on the button.
+  await preview.getByRole('button', { name: '3', exact: true }).focus();
+  await page.keyboard.press(tabKey(page));
+  await focused(button);
+  await ready.waitFor();
+  await button.press('Enter');
+  await closed();
+  await leave();
+
+  for (const [name, press] of Object.entries({
+    click: () => button.click(),
+    Enter: () => button.press('Enter'),
+    Space: () => button.press('Space'),
+    tap: () => button.tap(),
+  })) {
+    // A single press opens immediately and stays open past the hover deadline.
+    await button.hover();
+    await press();
+    await ready.waitFor();
+    await page.clock.runFor(delay);
+    assert(await ready.isVisible(), `${name}: closed after a single press`);
+    await press();
+    await closed();
+    await leave();
+
+    // Let the hover delay expire while the second press is closing the tooltip.
+    await button.hover();
+    await press();
+    await ready.waitFor();
+    await page.clock.runFor(delay - 1);
+    await press();
+    await staysClosed(name);
+
+    await press();
+    await ready.waitFor();
+    await page.clock.runFor(delay);
+    assert(await ready.isVisible(), `${name}: the third press keeps it open`);
+    await press();
+    await closed();
+    await leave();
+  }
+
+  // Start fresh for touch alone, without hovering or focusing the button.
+  await page.reload();
+  assert(!(await button.evaluate((el) => el.matches(':hover, :focus'))));
+  for (let i = 0; i < 2; i++) {
+    await button.tap();
+    await ready.waitFor();
+    await page.clock.runFor(delay);
+    assert(await ready.isVisible());
+    await button.tap();
+    await closed();
+    await page.clock.runFor(delay);
+    assert.equal(await ready.count(), 0);
+  }
+  await page.close();
+}
+
+const browser = await launchBrowser();
+try {
+  await step('pressing a tooltip takes precedence over hover in Chromium and WebKit', async () => {
+    await tooltipPresses(browser);
+    const other = await launchBrowser(webkit);
+    try {
+      await tooltipPresses(other);
+    } finally {
+      await other.close();
+    }
+  });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('request', (request) => {
+    if (/^\/(api|ws)\b/.test(new URL(request.url()).pathname)) errors.push('Unexpected backend request');
+  });
+  page.on('websocket', (socket) => {
+    if (new URL(socket.url()).pathname.startsWith('/ws')) errors.push('Unexpected app socket');
+  });
+  await page.goto(`${url}/gallery.html`);
+  const entry = page.getByRole('combobox', { name: 'Entry' });
+  const scheme = page.getByRole('combobox', { name: 'Scheme' });
+  const phone = page.getByRole('button', { name: 'Phone width' });
+  const preview = page.getByTitle('Preview').contentFrame();
+  const body = preview.locator('body');
+  const main = preview.locator('#root > main');
+  await preview.getByRole('heading', { name: 'Colors', exact: true }).waitFor();
+  const entries = await entry.getByRole('option').allTextContents();
+  assert.deepEqual(entries.slice(0, 4), ['Colors', 'Type', 'Spacing', 'Radius']);
+  assert(entries.includes('States'));
+  assert.equal(new Set(entries).size, entries.length, 'each entry needs a distinct preview');
+  const show = async (name: string) => {
+    await entry.selectOption(name);
+    // A modal example can hide the gallery heading from the accessibility tree.
+    await main.getByRole('heading', { name, exact: true, level: 2, includeHidden: true }).first().waitFor();
+  };
+  for (const mode of ['dark', 'light']) {
+    await step(`${mode} gallery`, async () => {
+      await scheme.selectOption(`oodi-default-${mode}`);
+      if (mode === 'light') await phone.click();
+      await preview.locator(`html[data-theme="${mode}"]`).waitFor();
+      await checkContrast(page.getByRole('banner'), `${mode} toolbar`);
+      for (const name of entries) {
+        await show(name);
+        const context = `${mode} ${name}`;
+        const { width, size, overflow } = await main.evaluate((el) => ({
+          width: innerWidth,
+          size: getComputedStyle(el).fontSize,
+          overflow: document.documentElement.scrollWidth > innerWidth,
+        }));
+        assert(!overflow, context);
+        assert(mode === 'light' ? width === 384 && size === '16px' : width > 768 && size === '14px', context);
+        if (name === 'Colors') {
+          const primary = main.locator('summary').filter({ hasText: 'primary' }).first();
+          assert.match(await primary.innerText(), /\d+\.\d+:1/);
+          await primary.click();
+          await page.mouse.move(0, 0);
+          await main.getByText('body, hovered', { exact: false }).first().waitFor();
+        }
+        if (name === 'QrCode') {
+          const code = main.getByRole('img', { name: 'QR code' });
+          assert.equal(await code.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)');
+          assert.equal(await code.locator('path').evaluate((el) => getComputedStyle(el).fill), 'rgb(0, 0, 0)');
+        }
+        if (name === 'Slider') await sliderContrast(main, context);
+        if (name === 'Type') {
+          const identifier = main.getByText('type-body', { exact: true });
+          const [family, weight] = await identifier.evaluate((el) => {
+            const css = getComputedStyle(el);
+            return [css.fontFamily, css.fontWeight];
+          });
+          assert(family.includes(CONFIG_DEFAULTS.terminal.fontFamily));
+          assert.equal(weight, String(CONFIG_DEFAULTS.terminal.fontWeight));
+        }
+        if (name === 'States') {
+          const fields = main.getByRole('textbox', { name: 'Session name', exact: true });
+          assert.equal(await fields.count(), 7);
+          const [rest, hover, focus, pressed] = await fields.evaluateAll((fields) =>
+            fields.map((field) => {
+              const css = getComputedStyle(field);
+              return {
+                veil: css.backgroundImage,
+                outline: css.outlineStyle,
+                border: css.borderColor,
+                label: getComputedStyle((field as HTMLInputElement).labels![0]).color,
+              };
+            }),
+          );
+          assert.notEqual(hover.veil, rest.veil);
+          assert.notEqual(pressed.veil, hover.veil);
+          assert.notEqual(pressed.veil, rest.veil);
+          assert.equal(focus.outline, 'solid');
+          assert.notEqual(focus.label, rest.label);
+          assert.notEqual(hover.border, rest.border);
+          await fields.first().hover();
+          assert.equal(await fields.first().evaluate((el) => getComputedStyle(el).borderColor), hover.border);
+          await fields.first().focus();
+          assert.equal(
+            await fields.first().evaluate((el) => getComputedStyle((el as HTMLInputElement).labels![0]).color),
+            focus.label,
+          );
+          await fields.first().blur();
+          await page.mouse.move(0, 0);
+          assert(await fields.nth(4).isDisabled());
+          assert.equal(await fields.nth(5).getAttribute('aria-busy'), 'true');
+          assert.equal(await fields.nth(6).getAttribute('aria-invalid'), 'true');
+        }
+        await checkNames(body, context);
+        await checkContrast(body, context);
+        assert.equal(
+          await body.locator(':is(button, a) :is(button, a, input)').count(),
+          0,
+          `${context}: nested controls`,
+        );
+      }
+    });
+  }
+  await step('task checkboxes have names and Markdown links retain their text', async () => {
+    await show('MarkdownBody');
+    assert(await main.getByRole('checkbox', { name: 'Compile', exact: true }).isChecked());
+    assert(await main.getByRole('checkbox', { name: 'Check types', exact: true }).isChecked());
+    assert(!(await main.getByRole('checkbox', { name: 'Test', exact: true }).isChecked()));
+    assert.equal(await main.locator('img').count(), 0);
+    const link = main.getByRole('link', { name: 'log image', exact: true });
+    assert.equal(await link.getAttribute('target'), '_blank');
+    assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+  });
+  await step('diff signs and lines on every surface', async () => {
+    await show('Diff');
+    for (const mode of ['dark', 'light']) {
+      await scheme.selectOption(`kauz-${mode}`);
+      await preview.locator(`html[data-theme="${mode}"]`).waitFor();
+      await checkContrast(body, `kauz-${mode} diff`);
+    }
+  });
+  await step('only switching entries resets preview scroll', async () => {
+    await entry.selectOption('Colors');
+    await main.getByRole('heading', { name: 'Colors', exact: true }).waitFor();
+    await main.evaluate(() => window.scrollTo(0, 300));
+    await scheme.selectOption('oodi-default-dark');
+    await preview.locator('html[data-theme="dark"]').waitFor();
+    assert.equal(await main.evaluate(() => window.scrollY), 300);
+    await entry.selectOption('States');
+    await main.getByRole('heading', { name: 'States' }).waitFor();
+    assert.equal(await main.evaluate(() => window.scrollY), 0);
+    await scheme.selectOption('oodi-default-light');
+  });
+  await step('a loading button keeps its width, focus and name, and ignores presses', async () => {
+    await show('Button');
+    const save = main.getByRole('button', { name: 'Save', exact: true });
+    const finish = main.getByRole('button', { name: 'Finish', exact: true });
+    assert.match((await describes(save))!, /^Save the draft \(.+\+Enter\)$/);
+    // A shortcut alone is a tooltip too.
+    assert.equal(await describes(main.getByRole('button', { name: 'Close', exact: true })), 'Esc');
+    const width = () => save.evaluate((el) => el.getBoundingClientRect().width);
+    const before = await width();
+    await save.focus();
+    await page.keyboard.press('Enter');
+    await main.getByText('Saved 1×', { exact: false }).waitFor();
+    assert.equal(await save.getAttribute('aria-busy'), 'true');
+    assert.equal(await width(), before);
+    // A press that got through would submit the form.
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Space');
+    await save.click({ force: true });
+    assert(await save.evaluate((el) => el === document.activeElement));
+    await main.getByText('Saved 1×', { exact: false }).waitFor();
+    await finish.click();
+    assert.equal(await save.getAttribute('aria-busy'), null);
+    // Now that nothing loads, it is disabled, with the focus still on it.
+    assert.equal(await finish.getAttribute('aria-disabled'), 'true');
+    assert(await finish.evaluate((el) => el === document.activeElement));
+    await save.click();
+    await main.getByText('Saved 2×', { exact: false }).waitFor();
+  });
+  await step('text gives way to the button or badge beside it', async () => {
+    for (const [name, label] of [
+      ['Button', 'Reopen epic'],
+      ['Badge', 'Epic 44'],
+    ]) {
+      await show(name);
+      const cut = (text: string) =>
+        main.getByText(text, { exact: false }).evaluate((el) => el.scrollWidth > el.clientWidth);
+      assert(!(await cut(label)), name);
+      assert(await cut(name === 'Button' ? 'Text beside a button' : 'A title gives way'), name);
+    }
+  });
+  await step('tooltips show on hover, without repeating the name to screen readers', async () => {
+    await show('IconButton');
+    const icon = (name: string) => main.getByRole('button', { name, exact: true });
+    assert.equal(await describes(icon('Close')), 'Esc');
+    assert.equal(await describes(icon('Live pane')), null);
+    await icon('Close').hover();
+    const tooltip = body.getByRole('tooltip');
+    await tooltip.filter({ hasText: 'CloseEsc' }).waitFor();
+    await icon('Close search').hover();
+    await tooltip.waitFor({ state: 'detached' });
+    await show('Tooltip');
+    const save = main.getByRole('button', { name: 'Save', exact: true });
+    // One from the keyboard stays when a mouse that rested on its button leaves.
+    const run = main.getByRole('button', { name: 'Run', exact: true });
+    const background = tooltip.filter({ hasText: 'Runs in the background' });
+    await run.hover();
+    await background.waitFor();
+    await save.focus();
+    await page.keyboard.press('Shift+Tab');
+    await focused(run);
+    await background.waitFor();
+    // As when the user is about to press a shortcut.
+    await page.keyboard.press('Shift');
+    await page.keyboard.press('Control');
+    for (let i = 0; i < 3; i++) {
+      await page.mouse.move(0, i);
+      await run.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    }
+    assert.equal(await background.and(body.locator('[data-open]')).count(), 1);
+    await page.keyboard.press('Shift+Tab');
+    await background.waitFor({ state: 'detached' });
+    // Also why a button is disabled, and by keyboard.
+    await run.focus();
+    await page.keyboard.press('Tab');
+    assert(await hasFocus(save));
+    await tooltip.filter({ hasText: 'Nothing changed yet' }).waitFor();
+    // Run's own, as Tab came last before it got the focus.
+    await background.waitFor({ state: 'detached' });
+    await page.keyboard.press('Escape');
+    await tooltip.waitFor({ state: 'detached' });
+    // A press by keyboard opens and closes one with `onPress`.
+    const ready = tooltip.filter({ hasText: 'fake: ready' });
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await focused(main.getByRole('button', { name: 'A press, or a tap' }));
+    await ready.waitFor();
+    await page.keyboard.press('Escape');
+    for (const key of ['Enter', 'Space']) {
+      await ready.waitFor({ state: 'detached' });
+      await page.keyboard.press(key);
+      await ready.waitFor();
+      await page.keyboard.press(key);
+    }
+    await ready.waitFor({ state: 'detached' });
+    // Text that is cut off, but not text that fits.
+    const title = 'A task with a title that is much longer than its row';
+    await main.getByText('Text that is cut off').hover();
+    await main.getByText(title).hover();
+    // Screen readers have it already, so it is hidden from them.
+    const full = body.locator('[role="tooltip"][aria-hidden="true"]').filter({ hasText: title });
+    await full.waitFor();
+    await checkContrast(body, 'a tooltip');
+    // Among small buttons, one that covers the next lets the pointer through.
+    const [pane, covered] = [1, 3].map((n) => body.getByRole('button', { name: `Pane ${n}`, exact: true }));
+    await pane.hover();
+    const covering = tooltip.filter({ hasText: 'Switch to pane 1' });
+    await covering.waitFor();
+    const [over, at] = await Promise.all([covering, covered].map(async (el) => (await el.boundingBox())!));
+    assert(over.y < at.y + at.height && over.y + over.height > at.y, 'the tooltip covers the next line');
+    await covered.hover();
+    await tooltip.filter({ hasText: 'Switch to pane 3' }).waitFor();
+    await page.mouse.move(0, 0);
+    await full.waitFor({ state: 'detached' });
+  });
+  /** Keys pressed before the next frame. Returns what then has the focus. */
+  const pressQuickly = (keys: (string | KeyboardEventInit)[]) =>
+    body.evaluate(async (body, keys) => {
+      const view = body.ownerDocument.defaultView!;
+      const { requestAnimationFrame } = view;
+      const held: FrameRequestCallback[] = [];
+      view.requestAnimationFrame = (callback) => -held.push(callback);
+      for (const init of keys.map((key) => (typeof key === 'string' ? { key } : key))) {
+        const { key } = init;
+        const target = body.ownerDocument.activeElement as HTMLElement;
+        const goesOn = target.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }));
+        // As the browser does for a real one, but not with one that ends a conversion.
+        if (goesOn && typeof init.isComposing !== 'boolean' && !init.keyCode && key === 'Enter' && target.matches('button')) target.click();
+        // React renders in between, as it does between real keys.
+        await new Promise((done) => {
+          const { port1, port2 } = new MessageChannel();
+          port1.onmessage = done;
+          port2.postMessage(null);
+        });
+      }
+      const last = body.ownerDocument.activeElement?.textContent;
+      view.requestAnimationFrame = requestAnimationFrame;
+      for (const callback of held) requestAnimationFrame(callback);
+      return last;
+    }, keys);
+  await step('menus: arrow keys, choices, and disabled items', async () => {
+    await show('Menu');
+    const status = main.getByRole('status').first();
+    const open = async (name: string) => {
+      await main.getByRole('button', { name, exact: true }).focus();
+      await page.keyboard.press('Enter');
+      const menu = body.getByRole('menu', { name });
+      await menu.waitFor();
+      return menu;
+    };
+    const actions = await open('Task actions');
+    await focused(actions.getByRole('menuitem', { name: 'Rename' }));
+    await checkContrast(actions, 'a menu');
+    // Focus reaches a disabled item, which says why, and picks nothing.
+    await page.keyboard.press('ArrowDown');
+    await focused(actions.getByRole('menuitem', { name: 'Archive' }));
+    await page.keyboard.press('Enter');
+    assert.equal(await status.innerText(), 'Nothing picked yet');
+    await page.keyboard.press('d');
+    await focused(actions.getByRole('menuitem', { name: 'Delete' }));
+    await page.keyboard.press('Enter');
+    await actions.waitFor({ state: 'detached' });
+    assert.equal(await status.innerText(), 'Delete');
+    // The menu is outside the part of the screen that became inert.
+    const portaled = await open('Task actions');
+    await main.evaluate((el) => el.setAttribute('inert', ''));
+    await portaled.waitFor({ state: 'detached' });
+    await main.evaluate((el) => el.removeAttribute('inert'));
+    assert.equal(await portaled.count(), 0);
+    // Escape gives the focus back at once.
+    await focused((await open('Long menu')).getByRole('menuitem', { name: 'Item 1', exact: true }));
+    assert.equal(await pressQuickly(['Escape']), 'Long menu');
+    await body.getByRole('menu').waitFor({ state: 'detached' });
+    const view = await open('View');
+    await checkNames(body, 'a menu');
+    await checkContrast(view, 'a menu with groups');
+    const closedTasks = view.getByRole('menuitemcheckbox', { name: 'Show closed tasks' });
+    await closedTasks.click();
+    assert.equal(await closedTasks.getAttribute('aria-checked'), 'true');
+    await view.getByRole('menuitemradio', { name: 'By name' }).click();
+    await view.waitFor({ state: 'detached' });
+    const radio = (await open('View')).getByRole('menuitemradio', { name: 'By name' });
+    assert.equal(await radio.getAttribute('aria-checked'), 'true');
+    await page.keyboard.press('Escape');
+    // One longer than the window scrolls.
+    const long = await open('Long menu');
+    const fits = await long.evaluate((el) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return top >= 0 && bottom <= innerHeight && el.scrollHeight > el.clientHeight;
+    });
+    assert(fits);
+    await page.keyboard.press('Escape');
+    await long.waitFor({ state: 'detached' });
+    for (const state of ['disabled', 'loading']) {
+      const button = main.getByRole('button', { name: `Actions, ${state}` });
+      await button.click({ force: true });
+      await button.press('Enter');
+      await button.press('ArrowDown');
+      assert.equal(await body.getByRole('menu').count(), 0, state);
+    }
+  });
+  await step('selectors: names, keyboard, search, and states that keep them closed', async () => {
+    await show('Selector');
+    const field = (name: string | RegExp) => main.getByRole('combobox', { name, exact: true });
+    const picks = main.getByRole('status').filter({ hasText: 'picked' });
+    const branch = field('Base branch');
+    await branch.focus();
+    await page.keyboard.press('ArrowDown');
+    const list = body.getByRole('listbox');
+    await list.waitFor();
+    assert.equal(await body.getByRole('listbox', { name: 'Base branch' }).count(), 1);
+    await focused(list.getByRole('option', { name: 'main' }));
+    await checkContrast(list, 'options');
+    // The current one counts as a pick, too.
+    await page.keyboard.press('Enter');
+    await list.waitFor({ state: 'hidden' });
+    assert.equal(await picks.innerText(), '1 picked');
+    await focused(branch);
+    await page.keyboard.press('Enter');
+    // The list shows before it has the keyboard.
+    await focused(list.getByRole('option', { name: 'main' }));
+    await page.keyboard.press('d');
+    await focused(list.getByRole('option', { name: 'design-system' }));
+    await page.keyboard.press('Enter');
+    await list.waitFor({ state: 'hidden' });
+    assert.match(await branch.innerText(), /design-system/);
+    // Typed ahead, before the list has the keyboard. An Enter that ends a conversion picks nothing.
+    for (const sign of [{ isComposing: true }, { keyCode: 229 }]) {
+      assert.match((await pressQuickly(['Enter', 'm', { key: 'Enter', ...sign }]))!, /design-system/, 'on the trigger');
+      await focused(list.getByRole('option', { name: 'main' }));
+      assert.match(await branch.innerText(), /design-system/);
+      await page.keyboard.press('Escape');
+      await list.waitFor({ state: 'hidden' });
+    }
+    await pressQuickly(['Enter', 'm', 'Enter']);
+    await list.waitFor({ state: 'hidden' });
+    assert.match(await branch.innerText(), /main/);
+    const repository = field('Repository');
+    await repository.click();
+    const search = body.getByRole('searchbox', { name: 'Find a repository' });
+    await focused(search);
+    await page.keyboard.type('repo-42');
+    await list.getByRole('option', { name: 'repo-41' }).waitFor({ state: 'detached' });
+    assert(!(await takesConversion(search)));
+    await focused(search);
+    await page.keyboard.press('Enter');
+    await search.waitFor({ state: 'hidden' });
+    assert.match(await repository.innerText(), /repo-42/);
+    await repository.click();
+    await focused(search);
+    assert.equal(await search.inputValue(), '');
+    await page.keyboard.press('Escape');
+    // Typing on the closed one opens and filters it, and picks nothing.
+    await search.waitFor({ state: 'hidden' });
+    await focused(repository);
+    assert(!(await takesConversion(repository, { key: 'r' })));
+    assert.equal(await search.count(), 0);
+    await page.keyboard.type('repo-17');
+    await list.getByRole('option', { name: 'repo-16' }).waitFor({ state: 'detached' });
+    assert.equal(await search.inputValue(), 'repo-17');
+    assert.match(await repository.innerText(), /repo-42/);
+    await search.fill('');
+    await page.keyboard.type('nothing like it');
+    await body.getByText('Nothing found').waitFor();
+    await page.keyboard.press('Escape');
+    await search.waitFor({ state: 'hidden' });
+    await field('Tags').click();
+    await body.getByText('No tags yet').waitFor();
+    await page.keyboard.press('Escape');
+    // A disabled one doesn't hold up its form.
+    const profile = field('Profile');
+    const valid = () =>
+      main.getByRole('form', { name: 'Task' }).evaluate((el) => (el as HTMLFormElement).checkValidity());
+    assert.equal(await profile.getAttribute('aria-required'), 'true');
+    assert.equal(await field('Unused profile').getAttribute('aria-required'), null);
+    assert.equal(await valid(), false);
+    await profile.click();
+    await list.getByRole('option', { name: 'main' }).click();
+    await list.waitFor({ state: 'hidden' });
+    assert.equal(await valid(), true);
+    for (const state of ['disabled', 'loading']) {
+      const selector = field(`Branch, ${state}`);
+      const before = await selector.innerText();
+      await selector.click({ force: true });
+      for (const key of ['Enter', 'ArrowDown', 'm']) await page.keyboard.press(key);
+      assert.equal(await list.filter({ visible: true }).count(), 0, state);
+      assert.equal(await selector.innerText(), before, state);
+      const tint = await selector.evaluate((el) => el.matches(':hover') && getComputedStyle(el).backgroundImage);
+      assert.equal(tint, 'none', `${state}: no tint under the mouse`);
+      assert(await hasFocus(selector), `${state} keeps focus`);
+    }
+    assert.equal(await messageOf(field('Branch, disabled')), 'The task runs already');
+    assert.equal(await messageOf(field('Unused profile')), 'The draft has one For the next task');
+    assert.equal(await field('Branch, invalid').getAttribute('aria-invalid'), 'true');
+  });
+  await step('keyboard toggles and immediate settings', async () => {
+    await show('IconButton');
+    const live = main.getByRole('button', { name: 'Live pane', pressed: true });
+    await live.press('Space');
+    await main.getByRole('button', { name: 'Live pane', pressed: false }).waitFor();
+    await show('Switch');
+    const wrap = (state: string) => main.getByRole('switch', { name: `Wrap lines, ${state}` });
+    await wrap('rest').press('Space');
+    assert(await wrap('rest').isChecked());
+    await wrap('rest').press('Enter');
+    assert(!(await wrap('rest').isChecked()));
+    await main.getByText('Wrap lines, rest', { exact: true }).click();
+    assert(await wrap('rest').isChecked());
+    for (const state of ['disabled', 'loading']) {
+      const control = wrap(state);
+      assert(await control.isDisabled());
+      await control.click({ force: true });
+      assert(await control.isChecked());
+      await control.press('Space');
+      assert(await control.isChecked());
+      assert(await hasFocus(control));
+    }
+    assert.equal(await wrap('loading').getAttribute('aria-busy'), 'true');
+  });
+  await step('slider steps, endpoints, formatted values and errors', async () => {
+    await show('Slider');
+    const slider = main.getByRole('slider', { name: 'Layer opacity' });
+    for (const [key, value] of [
+      ['Home', '0'],
+      ['ArrowRight', '0.01'],
+      ['PageUp', '0.11'],
+      ['End', '1'],
+      ['ArrowDown', '0.99'],
+    ]) {
+      await slider.press(key);
+      assert.equal(await slider.getAttribute('aria-valuenow'), value);
+    }
+    assert.equal(await slider.getAttribute('aria-valuetext'), '99%');
+    await main.getByText('99%', { exact: true }).waitFor();
+    assert(await main.getByRole('slider', { name: 'Font size, disabled' }).isDisabled());
+    const invalid = main.getByRole('slider', { name: 'Font size, invalid' });
+    assert.equal(await invalid.getAttribute('aria-invalid'), 'true');
+    assert.equal(await messageOf(invalid), 'Choose a smaller size.');
+  });
+  await step('number fields step, clamp and clear', async () => {
+    await show('NumberInput');
+    const count = main.getByRole('textbox', { name: 'Recent windows, rest' });
+    await count.press('Home');
+    assert.equal(await count.inputValue(), '1');
+    assert(await main.getByRole('button', { name: 'Decrease Recent windows, rest' }).isDisabled());
+    await count.press('ArrowUp');
+    assert.equal(await count.inputValue(), '2');
+    await count.press('End');
+    assert.equal(await count.inputValue(), '24');
+    await count.fill('30');
+    await count.press('Tab');
+    assert.equal(await count.inputValue(), '24');
+    const deferred = main.getByRole('textbox', { name: 'Recent windows on Enter or blur' });
+    await deferred.fill('0');
+    assert.equal(await count.inputValue(), '24');
+    assert(!(await takesConversion(deferred)));
+    assert.equal(await deferred.inputValue(), '0');
+    assert.equal(await count.inputValue(), '24');
+    await deferred.press('Enter');
+    assert(await hasFocus(deferred));
+    assert.equal(await deferred.inputValue(), '1');
+    assert.equal(await count.inputValue(), '1');
+    await deferred.press('ArrowUp');
+    assert.equal(await count.inputValue(), '2');
+    await main.getByRole('button', { name: 'Increase Recent windows on Enter or blur' }).click();
+    assert.equal(await count.inputValue(), '3');
+    await deferred.fill('99');
+    assert.equal(await count.inputValue(), '3');
+    await deferred.press('Tab');
+    assert.equal(await count.inputValue(), '24');
+    await count.fill('');
+    assert.equal(await messageOf(count), 'Enter a window count.');
+    assert.equal(await count.getAttribute('aria-invalid'), 'true');
+    const position = main.getByRole('textbox', { name: 'Position X' });
+    await position.press('ArrowDown');
+    assert.equal(await position.inputValue(), '0.49');
+    await main.getByRole('button', { name: 'Increase Position X' }).click();
+    assert.equal(await position.inputValue(), '0.5');
+  });
+  await step('disclosure and step actions with the keyboard', async () => {
+    await show('Collapsible');
+    const closed = main.getByRole('button', { name: 'Closed epics', exact: true });
+    await closed.press('Enter');
+    assert.equal(await closed.getAttribute('aria-expanded'), 'true');
+    await page.keyboard.press('Tab');
+    await focused(main.getByRole('button', { name: 'Hide closed epics' }));
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Space');
+    assert.equal(await closed.getAttribute('aria-expanded'), 'false');
+    await closed.press('Enter');
+    await main.getByRole('button', { name: 'Hide closed epics' }).press('Enter');
+    await focused(closed);
+    assert.equal(await closed.getAttribute('aria-expanded'), 'false');
+    const disabled = main.getByRole('button', { name: 'Plan, disabled' });
+    await disabled.press('Enter');
+    assert.equal(await disabled.getAttribute('aria-expanded'), 'true');
+    await show('Stepper');
+    const steps = main.getByRole('list', { name: 'Task T435 steps' });
+    const items = steps.getByRole('listitem');
+    assert.equal(await items.count(), 3);
+    assert.equal(await items.filter({ hasText: 'Implement' }).getAttribute('aria-current'), 'step');
+    await steps.getByRole('button', { name: 'Remove review' }).press('Enter');
+    assert.equal(await items.count(), 2);
+  });
+  await step('progress names and values also when the label is hidden', async () => {
+    await show('ProgressBar');
+    const usage = main.getByRole('progressbar', { name: 'Five hours' });
+    assert.equal(await usage.getAttribute('aria-valuenow'), '24.5');
+    assert.equal(await usage.getAttribute('aria-valuetext'), '24.5% used');
+    assert.equal(await main.getByRole('progressbar', { name: 'Indexing' }).getAttribute('aria-valuenow'), '75');
+  });
+  await step('text fields: names, descriptions, and errors', async () => {
+    await show('TextInput');
+    const field = (name: string) => main.getByRole('textbox', { name, exact: true });
+    const describedBy = (locator: Locator) =>
+      locator.evaluate((el) =>
+        (el.getAttribute('aria-describedby') ?? '')
+          .split(' ')
+          .map((id) => document.getElementById(id)?.textContent ?? '')
+          .join(' ')
+          .trim(),
+      );
+    assert.equal(await describedBy(field('Session name, rest')), 'Shown in the tab.');
+    assert.equal(await describedBy(field('Session name, invalid')), 'Enter a session name.');
+    assert.equal(await field('Session name, invalid').getAttribute('aria-invalid'), 'true');
+    assert.equal(await field('Session name, rest').getAttribute('aria-invalid'), null);
+    assert(await field('Session name, disabled').isDisabled());
+    const ring = (name: string) => field(name).evaluate((el) => getComputedStyle(el.parentElement!).outlineStyle);
+    assert.equal(await ring('Session name, focus'), 'solid');
+    assert.equal(await ring('Session name, rest'), 'none');
+    const color = field('Layer color value');
+    await main.getByRole('img', { name: 'Valid' }).waitFor();
+    const swatch = main.getByLabel('Pick layer color');
+    await swatch.focus();
+    await page.keyboard.press('Tab');
+    assert(await hasFocus(color));
+    await color.blur();
+    await color.locator('..').click({ position: { x: 3, y: 12 } });
+    assert(await hasFocus(color));
+    const search = main.getByRole('searchbox', { name: 'Search', exact: true });
+    // Its icon belongs to the field.
+    await search.locator('..').click({ position: { x: 8, y: 12 } });
+    assert(await hasFocus(search));
+    await main.getByRole('button', { name: 'Clear Search' }).click();
+    assert.equal(await search.inputValue(), '');
+    assert(await hasFocus(search));
+    assert.equal(await main.getByRole('button', { name: 'Clear Read only' }).count(), 0);
+    await main.getByRole('button', { name: 'About Host' }).click();
+    await body.getByRole('tooltip').filter({ hasText: 'reach this one' }).waitFor();
+    await page.keyboard.press('Escape');
+    await body.getByRole('tooltip').waitFor({ state: 'detached' });
+    await show('TextArea');
+    const prompt = field('Prompt');
+    const height = () => prompt.evaluate((el) => el.clientHeight);
+    const before = await height();
+    await prompt.fill('line\n'.repeat(8));
+    assert((await height()) > before);
+    // Never lower than its rows.
+    const notes = field('Notes');
+    const lines = () =>
+      notes.evaluate((el) => {
+        const { lineHeight, paddingTop, paddingBottom } = getComputedStyle(el);
+        return (el.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom)) / parseFloat(lineHeight);
+      });
+    for (const [text, count] of [
+      ['', 5],
+      ['line\n'.repeat(7) + 'line', 8],
+      ['one', 5],
+    ] as const) {
+      await notes.fill(text);
+      assert.equal(Math.round((await lines()) * 10) / 10, count, `${count} lines`);
+    }
+  });
+  await step('tabs: arrows move, Enter opens, and the row scrolls to the open one', async () => {
+    await show('Tabs');
+    const list = main.getByRole('tablist', { name: 'What to create' });
+    const tab = (name: string) => list.getByRole('tab', { name });
+    const panel = (name: string) => main.getByRole('tabpanel', { name });
+    await tab('Task').focus();
+    // Arrows only move, and go around.
+    await page.keyboard.press('ArrowRight');
+    await focused(tab('Epic'));
+    await panel('Task').getByText('The form for a new task.').waitFor();
+    assert.equal(await tab('Epic').getAttribute('aria-selected'), 'false');
+    await page.keyboard.press('Enter');
+    await panel('Epic').getByText('The form for a new epic.').waitFor();
+    assert.equal(await tab('Epic').getAttribute('aria-controls'), await panel('Epic').getAttribute('id'));
+    await page.keyboard.press('End');
+    await focused(tab('Workspace'));
+    await page.keyboard.press('ArrowRight');
+    await focused(tab('Task'));
+    await page.keyboard.press('ArrowLeft');
+    await focused(tab('Workspace'));
+    await page.keyboard.press('Home');
+    await focused(tab('Task'));
+    // Tab leaves the row from the focused tab, either way, without opening it. Back in, it goes to the open one.
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await focused(tab('Workspace'));
+    await page.keyboard.press('Shift+Tab');
+    assert(!(await isWithin(list)), 'Shift+Tab leaves the row');
+    await page.keyboard.press('Tab');
+    await focused(tab('Epic'));
+    await page.keyboard.press('ArrowLeft');
+    await focused(tab('Task'));
+    await page.keyboard.press('Tab');
+    assert(!(await isWithin(list)), 'Tab leaves the row');
+    await page.keyboard.press('Shift+Tab');
+    await focused(tab('Epic'));
+    // Without an open one, the first that can open. Disabled ones are skipped, and don't open.
+    const report = main.getByRole('tablist', { name: 'Report' });
+    const reportTab = (name: string) => report.getByRole('tab', { name });
+    assert.deepEqual(await report.locator('[tabindex="0"]').allInnerTexts(), ['Summary']);
+    await reportTab('Summary').focus();
+    await page.keyboard.press('ArrowRight');
+    await focused(reportTab('Files'));
+    await page.keyboard.press('ArrowRight');
+    await focused(reportTab('Summary'));
+    await page.keyboard.press('End');
+    await focused(reportTab('Files'));
+    await page.keyboard.press('Home');
+    await focused(reportTab('Summary'));
+    const files = main.getByRole('tablist', { name: 'Open files' });
+    const last = files.getByRole('tab').last();
+    await last.evaluate((el: HTMLElement) => el.click());
+    const isInView = () =>
+      last.evaluate((el) => el.getBoundingClientRect().right <= el.parentElement!.getBoundingClientRect().right + 1);
+    await poll(isInView);
+    // A path with a space still names its panel.
+    const opened = panel('notes/open questions.md');
+    await opened.waitFor();
+    assert.equal(await last.getAttribute('aria-controls'), await opened.getAttribute('id'));
+  });
+  await step('tabs that close: ×, the middle button, and Delete, which keeps the focus in the row', async () => {
+    const edited = main.getByRole('tablist', { name: 'Edited files' });
+    const names = () => edited.getByRole('tab').allInnerTexts();
+    const close = (name: string) => edited.getByRole('tab', { name }).locator('[data-tab-close]');
+    // Not a disabled one.
+    const moving = edited.getByRole('tab', { name: 'moving.md' });
+    assert.equal(await moving.getAttribute('aria-keyshortcuts'), null);
+    assert.equal(await close('moving.md').count(), 0);
+    // One with unsaved changes stays.
+    await edited.getByRole('tab', { name: 'draft.md' }).focus();
+    await page.keyboard.press('Delete');
+    await focused(edited.getByRole('tab', { name: 'draft.md' }));
+    await edited.getByRole('tab', { name: 'main.rs' }).focus();
+    await page.keyboard.press('Delete');
+    await focused(edited.getByRole('tab', { name: 'notes.md' }));
+    assert.deepEqual(await names(), ['notes.md', 'draft.md', 'moving.md']);
+    const dot = close('draft.md').getByRole('img', { name: 'Unsaved' });
+    await dot.waitFor();
+    await edited.getByRole('tab', { name: 'draft.md' }).hover();
+    await dot.waitFor({ state: 'hidden' });
+    await edited.getByRole('tab', { name: 'draft.md' }).click({ button: 'middle' });
+    await close('notes.md').click();
+    assert.deepEqual(await names(), ['draft.md', 'moving.md']);
+  });
+  await step('an error inside a field: named, and shown by a press that keeps the focus', async () => {
+    await show('TextInput');
+    const find = main.getByRole('textbox', { name: 'Find', exact: true });
+    const icon = main.getByRole('button', { name: 'Not a valid regular expression' });
+    const tooltip = preview.getByRole('tooltip').filter({ hasText: 'Not a valid regular expression' });
+    await find.focus();
+    await icon.click();
+    await tooltip.waitFor();
+    await focused(find);
+    await icon.click();
+    await tooltip.waitFor({ state: 'hidden' });
+    await find.fill('a');
+    await icon.waitFor({ state: 'detached' });
+  });
+  await step('segmented controls: arrows choose, and a shown default can be picked', async () => {
+    await show('SegmentedControl');
+    const control = (name: string) => main.getByRole('radiogroup', { name, exact: true });
+    const picks = main.getByRole('status').filter({ hasText: 'picked' });
+    const [first, second] = ['Pull request', 'Report'].map((name) =>
+      control('Outcome, rest').getByRole('radio', { name }),
+    );
+    await first.click();
+    assert.equal(await picks.innerText(), '1 picked');
+    await page.keyboard.press('ArrowRight');
+    await focused(second);
+    assert.equal(await second.getAttribute('aria-checked'), 'true');
+    await page.keyboard.press('ArrowDown');
+    await focused(first);
+    await page.keyboard.press('End');
+    await focused(second);
+    assert.equal(await picks.innerText(), '4 picked');
+    const disabled = control('Outcome, disabled').getByRole('radio');
+    await disabled.first().click({ force: true });
+    await page.keyboard.press('ArrowRight');
+    await focused(disabled.first());
+    assert.equal(await picks.innerText(), '4 picked');
+    assert.equal(await messageOf(control('Outcome, disabled')), 'The task runs already');
+    // Without a choice, the first is the tab stop, and nothing is checked.
+    const side = control('Side');
+    assert.equal(await messageOf(side), 'Which version to keep.');
+    assert.equal(await side.getAttribute('aria-invalid'), null);
+    assert.equal(await control('Outcome, rest').getAttribute('aria-describedby'), null);
+    assert.equal(await messageOf(control('Outcome, invalid')), 'Choose what the task delivers.');
+    assert.equal(await control('Outcome, invalid').getAttribute('aria-invalid'), 'true');
+    assert.equal(await side.getByRole('radio', { checked: true }).count(), 0);
+    assert.equal(await side.locator('[tabindex="0"]').innerText(), 'Pull request');
+  });
+  await step('checkboxes: label, Space, messages, and what keeps them as they are', async () => {
+    await show('Checkbox');
+    const box = (name: string) => main.getByRole('checkbox', { name, exact: true });
+    const planner = box('Start a planner');
+    assert(await planner.isChecked());
+    await main.getByText('Start a planner').click();
+    assert(!(await planner.isChecked()));
+    await page.keyboard.press('Space');
+    assert(await planner.isChecked());
+    // The parent hears nothing, as its state may differ from what the box shows.
+    const changes = main.getByRole('status').filter({ hasText: 'changed' });
+    for (const [name, checked] of [
+      ['Plan first', true],
+      ['Review the plan', false],
+    ] as const) {
+      const disabled = box(`${name}, disabled`);
+      await disabled.click({ force: true });
+      assert.equal(await changes.innerText(), '0 changed', `${name}: a click`);
+      await page.keyboard.press('Space');
+      assert.equal(await changes.innerText(), '0 changed', `${name}: Space`);
+      assert.equal(await disabled.isChecked(), checked);
+      assert(await hasFocus(disabled));
+    }
+    assert.equal(await messageOf(box('Plan first, disabled')), 'The task runs already');
+    assert.equal(await describes(main.locator('label').filter({ hasText: 'Plan first, disabled' })), null);
+    await box('Plan first, rest').click();
+    assert.equal(await changes.innerText(), '1 changed');
+    await box('Plan first, rest').click();
+    const described = (name: string) => messageOf(box(name));
+    assert.equal(await described('Keep the workspace'), 'Its branch and worktree stay until you delete them.');
+    assert.equal(await described('Plan first, invalid'), 'This agent can’t plan.');
+    assert.equal(await box('Plan first, invalid').getAttribute('aria-invalid'), 'true');
+    const all = box('All files');
+    const mixed = () => all.evaluate((el: HTMLInputElement) => el.indeterminate);
+    assert(await mixed());
+    await all.click();
+    assert(!(await mixed()) && (await all.isChecked()));
+  });
+  await step('running totals follow the keyboard and pointer', async () => {
+    await show('RunningTotalChart');
+    const chart = main.getByRole('img', { name: 'Requests, running total' });
+    // The axis can have the same number.
+    const total = (n: number) => main.getByText(String(n), { exact: true }).and(main.locator('span')).waitFor();
+    await page.mouse.move(0, 0);
+    await chart.focus();
+    await page.keyboard.press('ArrowLeft');
+    await total(13);
+    await page.keyboard.press('ArrowRight');
+    await total(22);
+    await chart.hover();
+    await total(8);
+    await page.mouse.move(0, 0);
+    await total(22);
+    await main.getByText('None in this range').waitFor();
+  });
+  await step('links say when they leave oodi, and banners go away', async () => {
+    await show('Link');
+    await main.getByRole('button', { name: 'notes/rest.md' }).waitFor();
+    const away = main.getByRole('link', { name: 'its Subscriber Agreement (opens in a new tab)' });
+    assert.equal(await away.getAttribute('target'), '_blank');
+    assert.equal(await main.getByRole('link', { name: 'T432', exact: true }).getAttribute('target'), null);
+    // Cut off, hovering shows it in full, without another link for Tab.
+    const cut = main.getByRole('link', { name: 'A link that is cut off' });
+    await cut.hover();
+    const full = body.getByRole('tooltip', { includeHidden: true }).filter({ hasText: 'A link that is cut off' });
+    await full.waitFor();
+    await cut.focus();
+    await page.keyboard.press('Tab');
+    assert(await full.isVisible(), 'the full title still shows');
+    assert(!(await isWithin(full)), 'Tab skips the full title');
+    await page.mouse.move(0, 0);
+    await show('Banner');
+    await main.getByRole('button', { name: 'Dismiss' }).click();
+    await main.getByText('It can be dismissed').waitFor({ state: 'detached' });
+  });
+  await step('dialogs: names, contrast, and focus', async () => {
+    await show('Dialog');
+    for (const size of ['S', 'M', 'L', 'XL']) {
+      const opener = main.getByRole('button', { name: `Size ${size}`, exact: true });
+      await opener.click();
+      const dialog = body.getByRole('dialog', { name: `A dialog in size ${size}` });
+      await dialog.waitFor();
+      await focused(dialog.getByRole('heading'));
+      await checkNames(dialog, `dialog ${size}`);
+      await checkContrast(dialog, `dialog ${size}`);
+      const { width, full } = await dialog.evaluate((el) => {
+        const { width, height } = el.getBoundingClientRect();
+        return { width, full: width === innerWidth && height === innerHeight };
+      });
+      // The phone width is still on.
+      assert.equal(full, size.endsWith('L'), `${size} is ${width}px wide`);
+      await dialog.getByRole('button', { name: 'Done' }).click();
+      await dialog.waitFor({ state: 'detached' });
+      await focused(opener);
+    }
+    // A confirmation over a form gives the focus back to it, or closes both and gives it to the form's button.
+    const opener = main.getByRole('button', { name: 'New task', exact: true });
+    await opener.click();
+    const form = body.getByRole('dialog', { name: 'New task' });
+    const field = form.getByRole('textbox', { name: 'Name' });
+    await field.fill('Fix it');
+    const discard = body.getByRole('alertdialog', { name: 'Discard task?' });
+    for (const answer of ['Cancel', 'Discard task']) {
+      await page.keyboard.press('Escape');
+      await focused(discard.getByRole('button', { name: 'Cancel' }));
+      await discard.getByRole('button', { name: answer }).click();
+      await discard.waitFor({ state: 'detached' });
+      await focused(answer === 'Cancel' ? field : opener);
+    }
+    assert.equal(await form.count(), 0);
+  });
+  await step('palettes: names, contrast, and focus', async () => {
+    await show('Palette');
+    const palette = body.getByRole('dialog', { name: 'Commands' });
+    const query = palette.getByRole('combobox', { name: 'Search commands' });
+    for (const name of ['Open palette', 'Open wide palette']) {
+      const opener = main.getByRole('button', { name, exact: true });
+      await opener.click();
+      await focused(query);
+      await checkNames(palette, name);
+      await checkContrast(palette, name);
+      await query.fill('split');
+      await palette.getByRole('option').nth(1).waitFor({ state: 'detached' });
+      await page.keyboard.press('Enter');
+      await palette.waitFor({ state: 'detached' });
+      await main.getByText('Split pane ran.').waitFor();
+      await focused(opener);
+    }
+  });
+  await step('request cards keep the choices and free text separate', async () => {
+    await show('RequestCard');
+    const status = main.getByRole('status');
+    const result = async () => JSON.parse(await status.innerText());
+    const button = (name: string) => main.getByRole('button', { name, exact: true });
+    await main.getByRole('textbox', { name: 'Reason for denying (optional)' }).fill('  Keep this private  ');
+    await button('Deny').click();
+    assert.deepEqual(await result(), { option_id: 'deny', text: 'Keep this private', answers: {} });
+    await button('Allow once').click();
+    assert.equal((await result()).text, null);
+    const writeIn = main.getByRole('textbox', { name: 'Other answer' }).first();
+    await writeIn.fill('Green');
+    assert(!(await takesConversion(writeIn)));
+    assert.equal((await result()).option_id, 'allow');
+    await writeIn.press('Enter');
+    assert.deepEqual((await result()).answers, { color: 'Green' });
+    await writeIn.fill('');
+    await button('Amber').first().click();
+    assert.deepEqual((await result()).answers, { color: 'Amber' });
+
+    const answer = button('Answer').first();
+    assert(await answer.isDisabled());
+    await button('Lint').first().click();
+    await button('Browser tests').first().click();
+    await checkContrast(main, 'selected answers on a question card');
+    await button('Lint').first().click();
+    assert.equal(await button('Lint').first().getAttribute('aria-pressed'), 'false');
+    await main.getByRole('textbox', { name: 'Other answer' }).nth(1).fill('A, B');
+    await button('Blue').last().click();
+    assert(await answer.isDisabled());
+    await main.getByRole('textbox', { name: 'Your answer' }).fill('  All done  ');
+    await answer.click();
+    assert.deepEqual(await result(), {
+      option_id: null, text: null,
+      answers: { constructor: 'A, B', color: 'Blue', note: 'All done' },
+      selections: { constructor: ['Browser tests'] },
+    });
+    await button('Skip').first().click();
+    assert.deepEqual(await result(), { option_id: null, text: null, answers: {} });
+    assert(await button('Browser tests').last().isDisabled());
+    assert(await button('Skip').last().isDisabled());
+  });
+  await step('a request on a page answers as its card does', async () => {
+    await show('RequestPage');
+    const result = async () => JSON.parse(await main.getByRole('status').innerText());
+    const form = main.getByRole('region', { name: 'Question' }).filter({ hasText: 'Which checks should run?' });
+    const button = (name: string) => form.getByRole('button', { name, exact: true });
+    const send = button('Send answers');
+    await button('Browser').click();
+    assert(await send.isDisabled());
+    await form.getByRole('textbox', { name: 'Or in words' }).fill('  Lint  ');
+    assert.equal(await button('Browser').getAttribute('aria-pressed'), 'true');
+    await form.getByRole('textbox', { name: 'Your answer' }).fill('Settings');
+    await send.click();
+    assert.deepEqual(await result(), {
+      option_id: null, text: null,
+      answers: { checks: 'Lint', name: 'Settings' },
+      selections: { checks: ['Browser'] },
+    });
+    await button('Skip').click();
+    assert.deepEqual(await result(), { option_id: null, text: null, answers: {} });
+    const permission = main.getByRole('region', { name: 'Permission' });
+    await permission.getByRole('button', { name: 'Answer in words' }).click();
+    await permission.getByRole('textbox').fill('Use the cache');
+    await permission.getByRole('button', { name: 'Deny and send' }).click();
+    assert.deepEqual(await result(), { option_id: 'deny', text: 'Use the cache', answers: {} });
+    assert(await main.getByRole('button', { name: 'Skip' }).last().isDisabled());
+  });
+  await step('a composer: suggestions, sent texts, and focus', async () => {
+    await show('Composer');
+    const message = main.getByRole('combobox', { name: 'Message', exact: true });
+    await message.focus();
+    await page.keyboard.type('@c');
+    const files = body.getByRole('listbox', { name: 'Files' });
+    await files.waitFor();
+    await checkNames(files, 'files');
+    await checkContrast(files, 'files');
+    assert(await files.evaluate((el) => el.scrollWidth <= el.clientWidth), 'long names are cut off');
+    await page.keyboard.press('Enter');
+    assert.equal(await message.inputValue(), '@docs/engineering/chat.md ');
+    await page.keyboard.press('Enter');
+    assert.equal(await message.inputValue(), '');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await message.inputValue(), '@docs/engineering/chat.md ');
+    // A press beside the text focuses it.
+    await message.blur();
+    const box = main.locator('[data-composer]').first();
+    const { height } = (await box.boundingBox())!;
+    await box.click({ position: { x: 8, y: height - 8 } });
+    await focused(message);
+    const off = main.getByRole('combobox', { name: 'Draft, disabled' });
+    await off.focus();
+    await focused(off);
+  });
+  await step('options: a press runs one, but not a disabled one', async () => {
+    await show('ListRow');
+    const option = (name: RegExp) => main.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name });
+    const ran = (name: string) => main.getByText(`${name} ran.`, { exact: true }).waitFor();
+    await option(/^Rename symbol/).click();
+    await ran('Rename symbol');
+    const off = option(/^Stage hunk/);
+    assert.equal(await off.getAttribute('aria-disabled'), 'true');
+    assert.notEqual(await off.evaluate((el) => getComputedStyle(el.querySelector('div div')!).cursor), 'pointer');
+    await off.click({ force: true });
+    await ran('Rename symbol');
+  });
+  await step('a row opens beside its own controls, not around them', async () => {
+    await show('ListRow');
+    const tasks = main.getByRole('list', { name: 'Rows that open' });
+    await tasks.getByRole('button', { name: /T434/ }).click();
+    assert.match(await tasks.locator('[aria-current="true"]').innerText(), /T434/);
+    const agent = main.getByRole('list', { name: 'Agents' }).getByRole('listitem');
+    const status = main.getByRole('status');
+    const open = agent.getByRole('button', { name: /Implement the core components/ });
+    const chat = agent.getByRole('button', { name: 'Chat', exact: true });
+    await chat.click();
+    assert.match(await status.innerText(), /^Its chat is open/);
+    // The scheme's step left the phone width on, where the controls are below.
+    const [row, name, control] = await Promise.all([agent, open, chat].map(async (el) => (await el.boundingBox())!));
+    assert(control.y >= name.y + name.height);
+    await page.mouse.click(row.x + row.width - 4, control.y + control.height / 2);
+    assert.match(await status.innerText(), /^Its chat is open/);
+    await open.click();
+    assert.match(await status.innerText(), /^The agent is open/);
+    await phone.click();
+    await preview.locator('html').evaluate(() => innerWidth > 768 || new Promise((done) => (onresize = done)));
+    const wide = await Promise.all([open, chat].map(async (el) => (await el.boundingBox())!));
+    assert(wide[1].x >= wide[0].x + wide[0].width);
+    await phone.click();
+    // Its text shows in full on hover, though the row's button reaches over its end.
+    const linked = main.getByRole('list', { name: 'With a link below their age' });
+    const cutOff = linked.getByText('Dialogs, menus, selectors, tooltips and text fields');
+    assert(await cutOff.evaluate((el) => el.scrollWidth > el.clientWidth), 'the title is cut off');
+    await cutOff.hover();
+    await preview.locator('[role="tooltip"]').filter({ hasText: 'Dialogs, menus' }).waitFor();
+    await page.mouse.move(0, 0);
+    // The age at a row's end opens the row, the link below it doesn't, and both stay beside the text.
+    const last = linked.getByRole('listitem').filter({ hasText: 'Investigate chat scrolling' });
+    // `force`: the row's button lies over it.
+    await last.getByText('1d', { exact: true }).click({ force: true });
+    assert.equal(await last.locator('[aria-current="true"]').count(), 1);
+    await linked.getByRole('listitem').filter({ hasText: 'Dialogs, menus' }).getByRole('link').click();
+    assert.equal(await last.locator('[aria-current="true"]').count(), 1);
+    const first = linked.getByRole('listitem').filter({ hasText: 'Core components' });
+    const [title, age, below] = await Promise.all(
+      [
+        first.getByText('Core components'),
+        first.getByText('3m', { exact: true }),
+        first.getByRole('button', { name: 'Go to pane' }),
+      ].map(async (el) => (await el.boundingBox())!),
+    );
+    assert(age.x >= title.x + title.width && age.y < title.y + title.height, 'the age is beside the title');
+    assert(below.y >= title.y + title.height, 'the controls are below');
+  });
+  await step('tables: the area around them scrolls, and only some columns truncate', async () => {
+    await show('Table');
+    const area = main.getByRole('group', { name: 'Port list' });
+    const table = area.getByRole('table', { name: 'Ports', exact: true });
+    // The phone width is still on.
+    const sizes = await area.evaluate((el) => {
+      const [address, process] = [1, 3].map((column) => {
+        const cell = el.querySelector('tbody tr:nth-child(3)')!.children[column];
+        return {
+          width: cell.getBoundingClientRect().width,
+          cut: cell.firstElementChild!.scrollWidth > cell.clientWidth,
+        };
+      });
+      const fit = [...el.querySelectorAll('tbody tr')].flatMap((row) => [row.children[2], row.children[4]]);
+      return {
+        address,
+        process,
+        wide: el.scrollWidth > el.clientWidth,
+        fits: fit.every((c) => c.scrollWidth <= c.clientWidth),
+        // Also text in parts, as `{host}:{port}` is.
+        cutsParts: el.querySelector('tbody tr')!.children[3].firstElementChild?.matches('.truncate'),
+      };
+    });
+    assert(sizes.wide && sizes.fits && sizes.cutsParts, JSON.stringify(sizes));
+    assert(sizes.address.cut && sizes.address.width >= 96 && sizes.process.width >= 96, JSON.stringify(sizes));
+    // The names stay in view, and nothing shows through them.
+    const names = table.getByRole('columnheader', { name: 'Port', exact: true });
+    const top = async () => (await names.boundingBox())!.y;
+    const before = await top();
+    await area.evaluate((el) => el.scrollTo(0, 120));
+    assert.equal(await top(), before);
+    await area.evaluate((el) => el.scrollTo(0, 0));
+    // A name sorts by its column, and again the other way around.
+    const first = () => table.getByRole('rowheader').first().innerText();
+    const sortBy = (name: string) => table.getByRole('button', { name, exact: true }).click();
+    assert.equal(await names.getAttribute('aria-sort'), 'ascending');
+    await sortBy('Port');
+    assert.equal(await names.getAttribute('aria-sort'), 'descending');
+    assert.match(await first(), /9011/);
+    await sortBy('Process');
+    assert.equal(await names.getAttribute('aria-sort'), null);
+    assert.equal(await table.locator('[aria-sort]').innerText(), 'Process');
+    await sortBy('Port');
+    // A row's own controls don't select it.
+    const selected = table.locator('tr[aria-selected="true"]');
+    assert.match(await selected.innerText(), /8004/);
+    await table.getByRole('button', { name: 'Show connections for port 5173' }).click();
+    await table.getByRole('table', { name: 'Connections for port 5173' }).waitFor();
+    assert.match(await selected.innerText(), /8004/);
+    await table.getByRole('cell', { name: '127.0.0.1', exact: true }).first().click();
+    assert.match(await selected.innerText(), /5173/);
+  });
+  await step('scroll areas are a tab stop only while they scroll, and keep the focus', async () => {
+    await show('ScrollArea');
+    const area = main.getByRole('group', { name: 'Branches' });
+    const stop = (index: string) =>
+      poll(async () => (await area.getAttribute('tabindex')) === index, { message: `tabindex ${index}` });
+    await stop('-1');
+    const height = () => main.evaluate(() => document.scrollingElement!.scrollHeight);
+    const before = await height();
+    await main.getByRole('button', { name: 'Fill' }).click();
+    await stop('0');
+    assert.equal(await height(), before, 'hidden text in it adds nothing to the page');
+    await main.getByRole('button', { name: 'Empty' }).focus();
+    await page.keyboard.press('Tab');
+    assert(await hasFocus(area));
+    await page.keyboard.press('End');
+    await poll(() => area.evaluate((el) => el.scrollTop > 0));
+    await main.getByRole('button', { name: 'Empty' }).evaluate((el: HTMLElement) => el.click());
+    await stop('-1');
+    assert(await hasFocus(area));
+    assert.equal(await main.getByRole('group', { name: 'Commit' }).getAttribute('tabindex'), '0');
+  });
+  await step('cards: a press anywhere but on their controls, and the keyboard', async () => {
+    await show('Card');
+    const card = (name: string) => main.getByRole('button', { name, exact: true });
+    const status = main.getByRole('status');
+    const says = async (text: string) => assert.equal(await status.innerText(), text);
+    await card('notes › main').click();
+    await says('notes › main is selected, muted 0×');
+    // On content that is positioned too, which its button covers.
+    const { x, y } = (await main.getByText('$ just dev').nth(1).boundingBox())!;
+    await page.mouse.click(x + 20, y + 15);
+    await says('oodi › task-436 is selected, muted 0×');
+    assert.equal(await card('oodi › task-436').getAttribute('aria-current'), 'true');
+    assert.equal(await card('notes › main').getAttribute('aria-current'), null);
+    await main.getByRole('button', { name: 'Mute notes › main' }).click();
+    await says('oodi › task-436 is selected, muted 1×');
+    await main.getByRole('button', { name: 'Actions for notes › main' }).click();
+    await body.getByRole('menuitem', { name: 'Unmute' }).click();
+    await says('oodi › task-436 is selected, muted 0×');
+    await main.getByText('Follow', { exact: true }).nth(2).click();
+    assert(await main.getByRole('checkbox', { name: 'Follow' }).nth(2).isChecked());
+    await says('oodi › task-436 is selected, muted 0×');
+    await card('notes › main').focus();
+    await page.keyboard.press('Enter');
+    await says('notes › main is selected, muted 0×');
+  });
+  await step('code: copies as given, scrolls, and says how it went', async () => {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await show('CodeBlock');
+    const copied = () => page.evaluate(() => navigator.clipboard.readText());
+    const toggle = main.getByRole('button', { name: 'src/owner.rs', exact: true });
+    const source = main.getByRole('group', { name: 'src/owner.rs' });
+    await toggle.press('Space');
+    await source.waitFor({ state: 'hidden' });
+    assert(await hasFocus(toggle));
+    await toggle.press('Enter');
+    await source.waitFor();
+    await main.getByRole('button', { name: 'Copy src/owner.rs' }).click();
+    await main.getByText('Copied', { exact: true }).waitFor();
+    // Reading needs the focus in this document, not in the preview's.
+    await entry.focus();
+    const code = await copied();
+    assert(code.startsWith("/// A pane's owner") && code.endsWith('}\n}'), code);
+    // Without the API, as over plain HTTP.
+    await main.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }));
+    const copy = main.getByRole('button', { name: 'Copy frontend/src/lib/drafts.ts' });
+    await copy.click();
+    await main.getByText('Copied', { exact: true }).last().waitFor();
+    assert(await hasFocus(copy), 'copying gives the focus back');
+    await entry.focus();
+    assert.match(await copied(), /^ export function save\(\) \{\n- {2}write\(draft\);\n\+/);
+    await main.evaluate(() => Reflect.deleteProperty(navigator, 'clipboard'));
+    // Selected by hand, an empty line of a diff has nothing hidden in it.
+    const selected = await main.getByRole('group', { name: 'frontend/src/lib/drafts.ts' }).evaluate((el) => {
+      getSelection()!.selectAllChildren(el.querySelector('code')!);
+      return getSelection()!.toString();
+    });
+    assert.match(selected, /write\(changes\(draft\)\);\n\n }/);
+    const output = main.getByRole('group', { name: 'Output' });
+    assert(await output.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth));
+    assert(await main.getByRole('group', { name: 'Long line' }).evaluate((el) => el.scrollWidth > el.clientWidth));
+    assert(await main.getByRole('group', { name: 'Command' }).evaluate((el) => el.scrollWidth <= el.clientWidth));
+    assert(await main.getByRole('group', { name: 'Wrapped' }).evaluate((el) => el.scrollWidth <= el.clientWidth));
+    // In the scheme's colors.
+    const [comment, keyword] = await Promise.all(
+      ["/// A pane's owner", 'pub'].map((text) =>
+        main
+          .getByText(text, { exact: false })
+          .first()
+          .evaluate((el) => getComputedStyle(el).color),
+      ),
+    );
+    assert.notEqual(comment, keyword);
+  });
+  await step('code: copies without HTTPS in WebKit, which needs a selection for it', async () => {
+    const other = await launchBrowser(webkit);
+    try {
+      const page = await other.newPage();
+      page.setDefaultTimeout(10_000);
+      await page.goto(`${url}/gallery.html?entry=CodeBlock`);
+      const main = page.getByTitle('Preview').contentFrame().locator('#root > main');
+      const copy = main.getByRole('button', { name: 'Copy frontend/src/lib/drafts.ts' });
+      await copy.waitFor();
+      const copied = main.evaluate((el) => {
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+        return new Promise<string>((resolve) =>
+          el.ownerDocument.addEventListener('copy', (event) => resolve((event.target as HTMLTextAreaElement).value), {
+            once: true,
+          }),
+        );
+      });
+      await copy.click();
+      await main.getByText('Copied', { exact: true }).waitFor();
+      assert.match(await copied, /^ export function save\(\) \{\n- {2}write\(draft\);\n\+/);
+    } finally {
+      await other.close();
+    }
+  });
+  await step('breadcrumbs: links, buttons, menus, and where the user is', async () => {
+    await show('Breadcrumbs');
+    const location = main.getByRole('navigation', { name: 'Location' });
+    await location.getByRole('link', { name: 'Sessions' }).waitFor();
+    assert.equal(await location.locator('[aria-current="page"]').innerText(), 'task-436');
+    await location.getByRole('button', { name: 'oodi' }).click();
+    await body.getByRole('menuitem', { name: 'notes' }).click();
+    await location.getByRole('button', { name: 'notes' }).waitFor();
+    const path = main.getByRole('navigation', { name: 'Current directory', exact: true });
+    assert.equal(await path.getByRole('listitem').count(), 8);
+    await path.getByRole('button', { name: 'repos' }).click();
+    assert.equal(await path.locator('[aria-current="page"]').innerText(), 'repos');
+    assert.equal(await path.getByRole('button', { name: 'repos' }).count(), 0);
+  });
+  await step('tokens and thumbnails can be removed', async () => {
+    await show('Token');
+    await main.getByRole('button', { name: 'Remove This session' }).click();
+    await main.getByText('All sessions').waitFor();
+    await main.getByRole('link', { name: 'PR 647, rest (opens in a new tab)' }).waitFor();
+    assert.equal(await main.getByText('System session').evaluate((el) => el.clientWidth), 1);
+    await show('Thumbnail');
+    const status = main.getByRole('status');
+    const remove = main.getByRole('button', { name: 'Remove desktop.png' });
+    const visible = () => remove.evaluate((el) => el.checkVisibility({ opacityProperty: true }));
+    await page.mouse.move(0, 0);
+    assert(!(await visible()));
+    await remove.focus();
+    assert(await visible(), 'the keyboard finds it');
+    await main.getByRole('img', { name: 'broken.heic' }).first().hover();
+    assert.equal(await status.innerText(), 'broken.heic');
+    await remove.click();
+    await remove.waitFor({ state: 'detached' });
+    assert.equal(await main.getByRole('img', { name: 'desktop.png' }).count(), 1);
+  });
+  await step('avatars fall back to initials, and times keep up with the clock', async () => {
+    await show('Avatar');
+    const member = (name: string) => main.getByRole('listitem').filter({ hasText: name });
+    await member('Grace Hopper').locator('img').waitFor();
+    assert.equal(await member('Grace Hopper').getByText('GH', { exact: true }).count(), 0);
+    await member('Ada Lovelace').getByText('AL', { exact: true }).waitFor();
+    await member('linus').getByText('L', { exact: true }).waitFor();
+    assert.equal(await main.locator('[data-member-avatar="Edsger"]').innerText(), 'E');
+    assert.equal(await member('Edsger').locator('img').count(), 0);
+    await page.clock.install();
+    await show('Timestamp');
+    const now = main.locator('time').first();
+    assert.equal(await now.innerText(), 'now');
+    await page.clock.fastForward(130_000);
+    await main.getByText('2 minutes ago', { exact: true }).waitFor();
+    assert.match((await describes(now))!, /\d{4}.*\d:\d\d:\d\d/);
+  });
+  await step('identifiers take the terminal font and weight, unless they are emphasized', async () => {
+    await show('Text');
+    const weights = await main
+      .getByText('feature/login', { exact: true })
+      .evaluateAll((all) => all.map((el) => getComputedStyle(el).fontWeight));
+    assert.deepEqual(weights, [String(CONFIG_DEFAULTS.terminal.fontWeight), '600']);
+    // A role with a weight of its own keeps it.
+    const mono = CONFIG_DEFAULTS.terminal.fontFamily;
+    const look = (text: string) =>
+      main.getByText(text, { exact: true }).evaluate((el) => {
+        const { fontFamily, fontWeight } = getComputedStyle(el);
+        return { family: fontFamily.split(',')[0].replaceAll('"', ''), weight: fontWeight };
+      });
+    assert.deepEqual(await look('feature/label'), { family: mono, weight: '500' });
+    assert.deepEqual(await look('feature/large'), { family: mono, weight: '600' });
+    assert.deepEqual(await look('Bold'), { family: 'Geist Variable', weight: '700' });
+    const plain = main.getByText('Three tasks need you', { exact: true }).first();
+    assert.equal(await plain.evaluate((el) => getComputedStyle(el).fontWeight), '400');
+    // The same inside chrome that is mono as a whole.
+    await plain.evaluate((el) => el.parentElement!.classList.add('btm-mono'));
+    assert.equal(
+      await plain.evaluate((el) => getComputedStyle(el).fontWeight),
+      String(CONFIG_DEFAULTS.terminal.fontWeight),
+    );
+    await show('Heading');
+    assert.deepEqual(await look('feature/login'), { family: mono, weight: '700' });
+  });
+  await step('only animations stop with animations = false or reduced motion', async () => {
+    const root = preview.locator('html');
+    const animation = (selector: string) =>
+      main
+        .locator(selector)
+        .first()
+        .evaluate((el) => {
+          const { animationName, animationDuration } = getComputedStyle(el);
+          return animationName === 'none' ? null : animationDuration;
+        });
+    for (const [name, selector, reduced] of [
+      ['Spinner', '[role="progressbar"] svg', '3s'],
+      ['StateDot', '[role="img"][data-state-shape="attention"]', null],
+    ] as const) {
+      await show(name);
+      assert(await animation(selector), name);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      assert.equal(await animation(selector), reduced, name);
+      await page.emulateMedia({ reducedMotion: null });
+      await root.evaluate((el) => el.setAttribute('data-no-animations', ''));
+      assert.equal(await animation(selector), null, name);
+      await root.evaluate((el) => el.removeAttribute('data-no-animations'));
+    }
+  });
+  await step('gallery links survive reload and reject unknown choices', async () => {
+    await entry.selectOption('States');
+    await page.reload();
+    await preview.getByRole('heading', { name: 'States' }).waitFor();
+    assert.equal(await entry.inputValue(), 'States');
+    assert.equal(await scheme.inputValue(), 'oodi-default-light');
+    assert.equal(await phone.getAttribute('aria-pressed'), 'true');
+    await page.goto(`${url}/gallery.html?entry=constructor&scheme=unknown&phone=no`);
+    await preview.getByRole('heading', { name: 'Colors', exact: true }).waitFor();
+    assert.equal(await scheme.inputValue(), 'oodi-default-dark');
+    assert.equal(await phone.getAttribute('aria-pressed'), 'false');
+  });
+  await step('checks include portaled controls, faded text and placeholders', async () => {
+    await body.evaluate((el) => {
+      const portal = document.createElement('div');
+      portal.id = 'probe';
+      el.append(portal);
+    });
+    const probe = preview.locator('#probe');
+    for (const role of ['img', 'option', 'searchbox', 'dialog']) {
+      await probe.evaluate((el, role) => el.setAttribute('role', role), role);
+      await assert.rejects(checkNames(body, 'portal'), new RegExp('unnamed ' + role));
+    }
+    await probe.evaluate((el) => {
+      el.removeAttribute('role');
+      el.innerHTML = '<span role="img" aria-hidden="true"></span>';
+    });
+    await checkNames(body, 'decorative icon');
+    for (const html of [
+      '<p style="opacity:0.2">Faded</p>',
+      '<div style="opacity:0.2"><span style="background:var(--color-background-body)">Faded</span></div>',
+      '<style>#probe input::placeholder {color:var(--color-text-disabled)}</style><input placeholder="Faded">',
+      '<span style="color:color(srgb 0.95 0.95 0.95); background:white">Faded</span>',
+    ]) {
+      await probe.evaluate((el, html) => {
+        el.innerHTML = html;
+      }, html);
+      await assert.rejects(checkContrast(body, 'portal'), /"Faded"/);
+    }
+    await probe.evaluate((el) => el.remove());
+  });
+  await step('bundled palettes and touch type on a narrow device', async () => {
+    const touch = await browser.newPage({ hasTouch: true, viewport: { width: 360, height: 720 } });
+    await touch.goto(`${url}/gallery.html`);
+    const frame = touch.getByTitle('Preview').contentFrame();
+    const schemes = touch.getByRole('combobox', { name: 'Scheme' });
+    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Slider');
+    const opacity = frame.getByRole('slider', { name: 'Layer opacity' });
+    await opacity.waitFor();
+    for (const name of ['kauz-light', 'kauz-dark']) {
+      await schemes.selectOption(name);
+      await frame.locator(`html[data-theme="${name.split('-')[1]}"]`).waitFor();
+      const value = await frame
+        .getByRole('main')
+        .evaluate((el) => getComputedStyle(el).getPropertyValue('--color-background-body').trim());
+      assert.equal(value, name === 'kauz-dark' ? '#0e333e' : '#ffffff');
+      // In kauz-light the ordinary accent falls below 3:1 on this track.
+      await sliderContrast(frame.getByRole('main'), name);
+    }
+    await frame
+      .locator('[data-slider-track]')
+      .first()
+      .tap({ position: { x: 1, y: 2 } });
+    assert.equal(await opacity.getAttribute('aria-valuenow'), '0');
+    const session = await touch.context().newCDPSession(touch);
+    const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
+      session.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const thumb = await frame.locator('[data-slider-thumb]').first().boundingBox();
+    assert(thumb);
+    const center = thumb.y + thumb.height / 2;
+    await finger('touchStart', thumb.x + thumb.width / 2, center);
+    await finger('touchMove', thumb.x + 65, center);
+    await finger('touchMove', thumb.x + 110, center);
+    await poll(async () => Number(await opacity.getAttribute('aria-valuenow')) > 0.2, { message: 'horizontal drag' });
+    await finger('touchEnd');
+
+    const pen = { x: thumb.x + 1, y: center, button: 'left', pointerType: 'pen' } as const;
+    const dragged = await opacity.getAttribute('aria-valuenow');
+    await session.send('Input.dispatchMouseEvent', { ...pen, type: 'mousePressed', buttons: 1 });
+    assert.equal(await opacity.getAttribute('aria-valuenow'), dragged);
+    await session.send('Input.dispatchMouseEvent', { ...pen, type: 'mouseReleased', buttons: 0 });
+    assert.equal(await opacity.getAttribute('aria-valuenow'), '0');
+
+    // Both fingers of a pinch land on the track. Neither one should set the value.
+    const pinch = (type: 'touchStart' | 'touchMove', offsets: number[]) =>
+      session.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: offsets.map((offset, id) => ({ id, x: thumb.x + offset, y: center })),
+      });
+    await pinch('touchStart', [45, 110]);
+    await pinch('touchMove', [43, 160]);
+    await finger('touchEnd');
+    assert.equal(await opacity.getAttribute('aria-valuenow'), '0');
+
+    // Scroll from the track, including a little horizontal movement. Even a transient change dirties Settings.
+    const size = frame.getByRole('slider', { name: 'Font size, hover' });
+    const track = await frame
+      .locator('[data-field]')
+      .filter({ hasText: 'Font size, hover' })
+      .locator('[data-slider-track]')
+      .boundingBox();
+    assert(track);
+    const x = track.x + track.width * 0.8;
+    const y = track.y + track.height / 2;
+    const before = await size.evaluate(() => window.scrollY);
+    await finger('touchStart', x, y);
+    assert.equal(await size.getAttribute('aria-valuenow'), '14');
+    for (const dy of [3, 12, 35, 80, 140, 200]) await finger('touchMove', x + dy / 10, y - dy);
+    await finger('touchEnd');
+    await poll(() => size.evaluate((_, top) => window.scrollY > top, before), { message: 'scroll over slider' });
+    assert.equal(await size.getAttribute('aria-valuenow'), '14');
+    await session.detach();
+
+    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Stepper');
+    const steps = frame.getByRole('list', { name: 'Task T435 steps' });
+    const middle = async (item: Locator) => {
+      const rect = await item.boundingBox();
+      assert(rect);
+      return rect.y + rect.height / 2;
+    };
+    for (const [label, end] of [
+      ['Plan', steps.getByText('2m')],
+      ['Review', steps.getByRole('button', { name: 'Remove review' })],
+    ] as const) {
+      const title = steps.getByText(label, { exact: true });
+      const dot = steps.getByRole('listitem').filter({ hasText: label }).getByRole('img');
+      const line = await middle(title);
+      const height = await end.evaluate((el) => el.parentElement!.getBoundingClientRect().height);
+      assert(label === 'Review' ? height >= 44 : height < 44, `${label}: ${height}`);
+      assert(Math.abs(line - (await middle(end))) <= 1, label);
+      assert(Math.abs(line - (await middle(dot))) <= 1, label);
+    }
+    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Type');
+    const bodyType = frame.getByText('type-body', { exact: true });
+    assert.equal(await bodyType.evaluate((el) => el.nextElementSibling!.textContent), '1rem · 400');
+    // Small buttons take presses beyond their edge, and rows are as high as a finger needs.
+    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Button');
+    const small = frame.getByRole('button', { name: 'Cancel', exact: true }).first();
+    const reach = await small.evaluate((el) => {
+      el.scrollIntoView({ block: 'center' });
+      const { x, y, width, height } = el.getBoundingClientRect();
+      const hit = (dy: number) => document.elementFromPoint(x + width / 2, y + height / 2 + dy) === el;
+      return { height, inside: hit(-21) && hit(21), outside: hit(-24) || hit(24) };
+    });
+    assert.deepEqual(reach, { height: 28, inside: true, outside: false });
+    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('ListRow');
+    const row = frame.getByRole('list', { name: 'Rows that open' }).getByRole('button').first();
+    assert((await row.boundingBox())!.height >= 44);
+    const denseRow = frame.getByRole('list', { name: 'Changed files' }).getByRole('button').first();
+    assert((await denseRow.boundingBox())!.height >= 44, 'dense rows keep the touch target');
+    // Presses at a small control's edge don't reach the next row's, or the next line's.
+    // A wide tablet has the smaller type, and so the lowest rows.
+    for (const [list, count, width, type] of [
+      ['Agents', 5, 360, '16px'],
+      ['Access tokens', 2, 1200, '14px'],
+    ] as const) {
+      await touch.setViewportSize({ width, height: 720 });
+      await frame.getByRole('main').evaluate(async (el, type) => {
+        while (getComputedStyle(el).fontSize !== type) await new Promise(requestAnimationFrame);
+      }, type);
+      const buttons = frame.getByRole('list', { name: list }).getByRole('button');
+      assert.equal(await buttons.count(), count);
+      const misses = await buttons.evaluateAll((all) => {
+        all[0].scrollIntoView({ block: 'center' });
+        return all.flatMap((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          const hits = [y + 1, y + height - 1].map((edge) => document.elementFromPoint(x + width / 2, edge));
+          return hits.every((hit) => hit && el.contains(hit)) ? [] : [el.textContent || el.ariaLabel];
+        });
+      });
+      assert.deepEqual(misses, [], list);
+    }
+    // Nor to the row below a table's header, or the next row's button.
+    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Table');
+    const ports = frame.getByRole('table', { name: 'Ports', exact: true });
+    await ports.waitFor();
+    const taken = await ports.evaluate((el) => {
+      const area = el.closest('[role="group"]')!;
+      area.scrollIntoView({ block: 'center' });
+      const middle = area.getBoundingClientRect().x + area.clientWidth / 2;
+      const rows = [...el.querySelectorAll('tr')].slice(0, 4);
+      return rows.flatMap((row) => {
+        const { y, height } = row.getBoundingClientRect();
+        // At the sort button or a row's own, where its reach is, and beside it.
+        const button = row.querySelector('button')!.getBoundingClientRect();
+        const hits = [button.x + button.width / 2, middle].flatMap((at) =>
+          [y + 1, y + height - 1].map((edge) => document.elementFromPoint(at, edge)),
+        );
+        return height >= 44 && hits.every((hit) => row.contains(hit)) ? [] : [`${height}: ${row.textContent}`];
+      });
+    });
+    assert.deepEqual(taken, []);
+    // Nor to the crumbs on the line above or below.
+    await touch.setViewportSize({ width: 360, height: 720 });
+    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Breadcrumbs');
+    const crumbs = frame.getByRole('navigation', { name: 'Current directory', exact: true }).getByRole('button');
+    await crumbs.first().waitFor();
+    const reached = await crumbs.evaluateAll((all) => {
+      const lines = new Set(all.map((el) => el.getBoundingClientRect().y));
+      const own = all.filter((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        const hits = [y + 1, y + height - 1].map((edge) => document.elementFromPoint(x + width / 2, edge));
+        return hits.every((hit) => hit && el.contains(hit));
+      });
+      return { lines: lines.size, all: all.length, own: own.length };
+    });
+    assert(reached.lines > 1 && reached.own === reached.all, JSON.stringify(reached));
+    await touch.close();
+  });
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+}

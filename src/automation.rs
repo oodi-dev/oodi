@@ -384,6 +384,22 @@ pub async fn send_prompt_unless(
     prompt: &str,
     refuse: Refuse<'_>,
 ) -> Result<(), Error> {
+    send_prompt_then(state, pane_id, prompt, refuse, |_| {}).await
+}
+
+struct Automation<'a> {
+    refuse: Refuse<'a>,
+    submitted: Box<dyn FnOnce(&SessionManager) + Send + 'a>,
+}
+
+/// For a chat, record submission before the host can receive the prompt.
+pub async fn send_prompt_then(
+    state: &AppState,
+    pane_id: Uuid,
+    prompt: &str,
+    refuse: Refuse<'_>,
+    submitted: impl FnOnce(&SessionManager) + Send,
+) -> Result<(), Error> {
     submit_prompt(
         state,
         pane_id,
@@ -391,7 +407,10 @@ pub async fn send_prompt_unless(
         prompt,
         false,
         DEFAULT_WAIT,
-        Some(refuse),
+        Some(Automation {
+            refuse,
+            submitted: Box::new(submitted),
+        }),
     )
     .await
     .map(|_| ())
@@ -419,7 +438,7 @@ async fn submit_prompt(
     prompt: &str,
     wait: bool,
     timeout: Duration,
-    refuse: Option<Refuse<'_>>,
+    automation: Option<Automation<'_>>,
 ) -> Result<Option<PromptOutcome>, Error> {
     let replaced =
         |mgr: &SessionManager| agent_id.is_some_and(|id| mgr.agent_id(pane_id) != Some(id));
@@ -443,8 +462,9 @@ async fn submit_prompt(
             || mgr.chats.live(pane_id)
     };
     if chat {
-        return chat_prompt(state, pane_id, agent_id, prompt, wait, timeout, refuse).await;
+        return chat_prompt(state, pane_id, agent_id, prompt, wait, timeout, automation).await;
     }
+    let refuse = automation.as_ref().map(|a| a.refuse);
     let (status, incarnation, input, journal, mut events) = {
         let mgr = state.read().await;
         let pane = mgr.find_pane(pane_id).ok_or(Error::PaneNotFound(pane_id))?;
@@ -527,6 +547,9 @@ async fn submit_prompt(
     }
     input.send_wait(b"\r".to_vec()).await?;
     input.clear_draft();
+    if let Some(automation) = automation {
+        (automation.submitted)(&*state.read().await);
+    }
     drop(submitting);
     if !wait {
         // Keeps waited prompts out until this turn starts. A prompt queued
@@ -585,14 +608,15 @@ async fn chat_prompt(
     prompt: &str,
     wait: bool,
     timeout: Duration,
-    refuse: Option<Refuse<'_>>,
+    automation: Option<Automation<'_>>,
 ) -> Result<Option<PromptOutcome>, Error> {
     let text = prompt.trim_end_matches(['\r', '\n']);
     if text.len() > MAX_INPUT {
         return Err(Error::Invalid("prompt exceeds 64 KiB".into()));
     }
     let (status, mut events, sent_after, chat) = {
-        let mgr = state.read().await;
+        // The host socket reads the step under this lock before forwarding a command.
+        let mgr = state.write().await;
         mgr.find_pane(pane_id).ok_or(Error::PaneNotFound(pane_id))?;
         if !mgr.chats.live(pane_id) {
             return Err(Error::Conflict(mgr.chats.not_running(pane_id)));
@@ -633,15 +657,18 @@ async fn chat_prompt(
                     .into(),
             ));
         }
-        if let Some(reason) = refuse.and_then(|refuse| refuse(&mgr)) {
+        if let Some(reason) = automation.as_ref().and_then(|a| (a.refuse)(&mgr)) {
             return Err(Error::Conflict(reason.into()));
         }
         let command = crate::chat::event::HostCommand::prompt(text);
         crate::chat::sockets::check_command(&command).map_err(Error::Invalid)?;
         let sent_after = mgr.chats.last_seq(pane_id).unwrap_or(0);
         mgr.chats
-            .send(pane_id, command, refuse.is_some())
+            .send(pane_id, command, automation.is_some())
             .map_err(Error::Conflict)?;
+        if let Some(automation) = automation {
+            (automation.submitted)(&mgr);
+        }
         let chat = mgr.chats.info(pane_id).map(|chat| chat.id);
         (status, mgr.statuses().subscribe(), sent_after, chat)
     };

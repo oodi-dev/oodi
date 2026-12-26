@@ -68,7 +68,7 @@ export function groupByModel(panes: AgentTelemetry[]): ModelGroup[] {
 }
 
 /** Chart colors, as `--color-data-categorical-*` names, in their validated order. */
-export const MODEL_COLORS = ['blue', 'green', 'purple', 'cyan', 'orange'];
+export const MODEL_COLORS = ['blue', 'green', 'purple', 'cyan', 'orange'] as const;
 
 /**
  * Each model's color slot, in order of first use, so filtering or a new leader

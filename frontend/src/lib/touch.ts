@@ -3,7 +3,7 @@ export const TOUCH_QUERY = '(pointer: coarse)';
 
 export const isTouchPrimary = () => window.matchMedia?.(TOUCH_QUERY).matches ?? false;
 
-/** Phone-width screens, as ConfigPage and Go to lay out. */
+/** Narrow screens, as ConfigPage and Go to lay out. */
 export const NARROW_QUERY = '(max-width: 767px)';
 
 /** Windows too short for wrapped footer hints above a usable list. */
@@ -15,8 +15,4 @@ export const SHORT_QUERY = '(max-height: 500px)';
  */
 export const PHONE_QUERY = `${TOUCH_QUERY} and (max-width: 767px), ${TOUCH_QUERY} and (max-height: 500px) and (max-width: 1535px)`;
 
-/** Stop iOS capitalizing and autocorrecting an input; TextInput doesn't forward these. */
-export function plainTextInput(input: HTMLInputElement | null) {
-  input?.setAttribute('autocapitalize', 'off');
-  input?.setAttribute('autocorrect', 'off');
-}
+export const isPhone = () => window.matchMedia?.(PHONE_QUERY).matches ?? false;

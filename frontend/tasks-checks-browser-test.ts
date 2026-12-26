@@ -365,6 +365,45 @@ try {
   await poll(() => notifiedOf('Task T3 is ready to merge: Say hello once more') === 1, {
     message: 'no ready to merge notification',
   });
+  // Hold the first snapshot so even a fast server exercises the loading state.
+  for (const route of ['tasks', 'needs-you', 'workspaces']) {
+    const client = await context.newPage();
+    const snapshot = route === 'workspaces' ? 'workspaces' : 'tasks';
+    const pending: (() => void)[] = [];
+    let loading = true;
+    await client.routeWebSocket(/\/ws\/control/, (socket) => {
+      socket.connectToServer().onMessage((frame) => {
+        if (loading && JSON.parse(frame.toString()).type === snapshot) pending.push(() => socket.send(frame));
+        else socket.send(frame);
+      });
+    });
+    await client.addInitScript(() => {
+      const announcements: string[] = [];
+      Object.assign(window, { announcements });
+      new MutationObserver((records) => {
+        for (const record of records) {
+          if (!(record.target instanceof Element && record.target.matches('[aria-live="polite"]'))) continue;
+          for (const node of record.addedNodes) announcements.push(node.textContent ?? '');
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await client.goto(`${url}/${route}`);
+    await client.locator('[data-pages-view]').waitFor();
+    await settled(client);
+    const column = client.locator('[data-page-section="list"]');
+    assert(pending.length, `no ${snapshot} snapshot held`);
+    const empty = /No tasks yet|Nothing needs you|No workspaces yet|match the filter/;
+    assert.equal(await client.getByRole('heading', { name: empty }).count(), 0, route);
+    const width = (await column.boundingBox())!.width;
+    loading = false;
+    for (const send of pending) send();
+    await client.locator(route === 'workspaces' ? '[data-workspace-row]' : '[data-task-row="3"]').first().waitFor();
+    await settled(client);
+    const spoken = await client.evaluate(() => (window as unknown as { announcements: string[] }).announcements);
+    assert.doesNotMatch(spoken.join(' '), empty, route);
+    assert.equal((await column.boundingBox())!.width, width, route);
+    await client.close();
+  }
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.getState().navigateFn('/needs-you/3');

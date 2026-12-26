@@ -102,9 +102,9 @@ const layout = (page: Page) =>
       .map((item) => item.getBoundingClientRect());
     const endEl = bar.querySelector('[role="toolbar"], [data-location-actions]')!;
     const end = endEl.getBoundingClientRect();
-    // Astryx mounts open menus and tooltips here too, outside the row.
+    // An open menu has guards here for its focus, outside the row.
     const parts = [...endEl.children]
-      .filter((child) => !child.hasAttribute('popover'))
+      .filter((child) => !child.hasAttribute('data-base-ui-focus-guard'))
       .map((child) => child.getBoundingClientRect())
       .filter((part) => part.width > 0);
     return {
@@ -218,7 +218,7 @@ try {
     const tools = bar(page).getByRole('toolbar', { name: 'Terminal controls' });
     const files = tools.getByRole('button', { name: 'File browser' });
     await files.waitFor();
-    assert.equal(await page.locator('.astryx-layout-footer').count(), 0);
+    assert.equal(await page.locator('[data-status-bar]').count(), 0);
     // As tall as the status bar was, so the panes keep their room.
     const at = await layout(page);
     assert(at.height <= 28 && at.header <= 29, `the bar is too tall: ${JSON.stringify(at)}`);
@@ -238,14 +238,14 @@ try {
       await tab.click();
       await poll(async () => (await tab.getAttribute('aria-current')) === 'true');
       await settled(page);
-      const underline = (await tab.locator('.astryx-tab-indicator').boundingBox())!;
+      const underline = (await tab.locator('[data-tab-line]').boundingBox())!;
       const button = (await tab.boundingBox())!;
       const line = (await page.locator('[data-pane-line]:visible').boundingBox())!;
       const pane = (await page.locator('[data-pane-id]:visible').boundingBox())!;
       const at = JSON.stringify({ underline, button, line, pane });
       assert.deepEqual([line.y, line.width, line.height], [pane.y, pane.width, 2], at);
       assert.equal(underline.height, 2, at);
-      // 3px above Astryx's place, 1px below the tab.
+      // 2px above the tab's end, clear of the bar's line.
       assert.equal(underline.y + underline.height, button.y + button.height - 2, at);
       assert(line.y - underline.y - underline.height >= 3, `the underline meets the pane's line: ${at}`);
     }
@@ -382,6 +382,54 @@ try {
         ),
       { message: 'the picked window never took input' },
     );
+  });
+
+  await step('the session menu opens unfiltered after a switch, and leads to its actions without a match', async () => {
+    const proj = (await sessions(page)).find((s) => s.windows.some((w) => w.id === ws.window_id))!;
+    const open = async (from: string) => {
+      await trigger(page).filter({ hasText: from }).click();
+      const menu = page.getByRole('menu', { name: from, exact: true });
+      await menu.waitFor();
+      await poll(() => hasFocus(filterSessions(page)));
+      assert.equal(await filterSessions(page).inputValue(), '');
+      return menu;
+    };
+    await page.goto(`${url}/s/alpha/w/dev`);
+    await expectWindow(page, 'alpha', []);
+    const all = (await sessions(page)).length;
+    for (const [from, to, click] of [
+      ['alpha', proj.name, false],
+      [proj.name, 'alpha', true],
+    ] as const) {
+      const menu = await open(from);
+      const items = menu.getByRole('menuitemradio');
+      assert.equal(await items.count(), all);
+      await page.keyboard.type(to);
+      await poll(async () => (await items.count()) < all);
+      if (click) await items.filter({ hasText: to }).click();
+      else await page.keyboard.press('Enter');
+      await menu.waitFor({ state: 'detached' });
+    }
+    const menu = await open('alpha');
+    await page.keyboard.press('Tab');
+    await poll(async () => !(await hasFocus(filterSessions(page))));
+    await page.keyboard.press('Shift+Tab');
+    await poll(() => hasFocus(filterSessions(page)), { message: 'Shift+Tab back to the filter' });
+    await page.keyboard.type('no such session');
+    await menu.getByText('No matching sessions').waitFor();
+    await page.keyboard.press('Enter');
+    assert(await hasFocus(filterSessions(page)), 'Enter has nothing to pick');
+    const create = menu.getByRole('menuitem', { name: 'New session' });
+    for (const key of ['Tab', 'ArrowDown']) {
+      await page.keyboard.press(key);
+      await poll(() => hasFocus(create), { message: `${key} into the actions` });
+      await page.keyboard.press('ArrowDown');
+      await poll(() => hasFocus(menu.getByRole('menuitem', { name: 'Rename' })));
+      await page.keyboard.press('Tab');
+      await poll(() => hasFocus(filterSessions(page)));
+    }
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
   });
 
   const { taskId, epicId } = await step('page roots and detail pages show just the page heading and actions', async () => {
@@ -528,10 +576,11 @@ try {
     await page.setViewportSize({ width: 600, height: 800 });
     await bar(page).waitFor({ state: 'detached' });
     await page.getByRole('toolbar', { name: 'Terminal controls' }).getByRole('button', { name: /dev/ }).waitFor();
-    assert.equal(await page.locator('.astryx-layout-footer').count(), 1);
+    assert.equal(await page.locator('[data-status-bar]').count(), 1);
     // Only the location bar raises the underline.
-    const indicator = page.locator('.astryx-layout-footer [aria-current="true"] .astryx-tab-indicator');
-    assert.equal(await indicator.evaluate((el) => getComputedStyle(el).translate), 'none');
+    const current = page.locator('[data-status-bar] [aria-current="true"]');
+    const [tab, line] = await Promise.all([current.boundingBox(), current.locator('[data-tab-line]').boundingBox()]);
+    assert.equal(line!.y + line!.height, tab!.y + tab!.height);
     await shot(page, 'narrow');
     await page.locator('[data-pane-id]:visible').first().click();
     const focused = await page.evaluateHandle(() => document.activeElement);
@@ -542,6 +591,21 @@ try {
     await settled(page);
     assert.equal(new URL(page.url()).pathname, '/s/alpha/w/dev');
     assert(await focused.evaluate((el) => el === document.activeElement));
+    // A long session name leaves the windows and the tools their room.
+    const long = 'a-session-with-a-name-'.repeat(4);
+    await command(page, { type: 'rename_session', session_id: alpha.id, name: long });
+    const status = page.getByRole('toolbar', { name: 'Terminal controls' });
+    const opener = status.getByRole('button', { name: long });
+    await opener.waitFor();
+    await settled(page);
+    const [name, strip, menu] = await Promise.all(
+      [opener, status.getByRole('group', { name: 'Windows' }), status.getByRole('button', { name: 'Tools' })].map(
+        async (el) => (await el.boundingBox())!,
+      ),
+    );
+    assert(name.x + name.width <= strip.x && strip.width >= 112 && strip.x + strip.width <= menu.x);
+    assert(menu.x + menu.width <= 600, `Tools ends at ${menu.x + menu.width}px`);
+    await command(page, { type: 'rename_session', session_id: alpha.id, name: 'alpha' });
     await page.setViewportSize({ width: 800, height: 800 });
     await bar(page).waitFor();
     await shot(page, 'medium');
@@ -922,6 +986,26 @@ try {
     };
     const at = await resize(768);
     await tools.waitFor();
+    // An agent's state changes with the same widths. The strip is at its end, then where the user scrolled it.
+    const strip = windowTabs(page).locator('> div').first();
+    const others = session.windows.filter((w) => w.id !== win.id);
+    const report = async (state: string) => {
+      await rest('POST', `/api/panes/${others[0].panes[0].id}/agent-status`, { agent: 'claude', state });
+      await windowTabs(page)
+        .locator(`[data-tab-value="${others[0].id}"] [aria-label="Agent ${state}"]`)
+        .waitFor({ state: 'attached' });
+      await settled(page);
+    };
+    await report('working');
+    await checkTab('[aria-current="true"]');
+    await strip.evaluate((el) => (el.scrollLeft = el.scrollWidth));
+    await settled(page);
+    const end = await strip.evaluate((el) => el.scrollLeft);
+    assert(end > 0);
+    await report('done');
+    assert.equal(await strip.evaluate((el) => el.scrollLeft), end, 'a state change scrolled the windows');
+    await rest('DELETE', `/api/panes/${others[0].panes[0].id}/agent-status`);
+    await settled(page);
     assert.deepEqual(at.ids, wide.ids);
     assert((await label.boundingBox())!.width < full);
     assert.equal((await windowTabs(page).boundingBox())!.width, 112);

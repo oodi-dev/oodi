@@ -1,20 +1,20 @@
+import { Heading, Text } from '@/ui/Text';
+import { KeyCap } from '@/ui/KeyCap';
+import { ViewerPanel } from '@/ui/Viewer';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { dialogSize } from '../../lib/dialogSize';
-import { Heading } from '@astryxdesign/core/Heading';
-import { Layout, LayoutContent, LayoutFooter, HStack, Section, VStack } from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
-import { Spinner } from '@astryxdesign/core/Spinner';
+import { Banner } from '@/ui/Banner';
+import { Button } from '@/ui/Button';
+import { Dialog, DialogBody } from '@/ui/Dialog';
+import { List, ListRow } from '@/ui/ListRow';
+import { TextInput } from '@/ui/Field';
+import { useMediaQuery } from '@/ui/useMediaQuery';
+import { LoadingText } from '@/ui/LoadingText';
 import { clsx } from 'clsx';
 import { useStore } from '@/state/store';
-import { KeyCap, KeyHint, type Hint } from '../KeyHint';
+import { KeyHint, type Hint } from '@/ui/KeyHint';
+import { isComposing } from '@/ui/keys';
 import { usePressHint } from '@/hooks/usePressHint';
-import { NARROW_QUERY, plainTextInput } from '@/lib/touch';
+import { NARROW_QUERY } from '@/lib/touch';
 import type { GitBranchInfo, GitOp, GitRefsResult, GitWorktreeInfo, WorktreeOp } from '@/protocol/file-messages';
 import { smartCase } from '@/lib/smartCase';
 
@@ -605,15 +605,9 @@ function GitPopupDialog({
     };
   }, [loadRefs, kind]);
 
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      if (prompt) inputRef.current?.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [prompt]);
-
   useLayoutEffect(() => {
-    if (isListKind(kind) && !prompt) contentRef.current?.focus();
+    if (prompt) inputRef.current?.focus();
+    else if (isListKind(kind)) contentRef.current?.focus();
   }, [kind, prompt, confirmation, running]);
 
   useEffect(() => {
@@ -787,7 +781,7 @@ function GitPopupDialog({
 
   const onKeyDown = (event: KeyboardEvent) => {
     event.stopPropagation();
-    if (running || event.nativeEvent.isComposing) return;
+    if (running || isComposing(event.nativeEvent)) return;
 
     if (confirmation) {
       if (event.key === 'y' && !event.metaKey && !event.ctrlKey && !event.altKey) {
@@ -815,6 +809,8 @@ function GitPopupDialog({
         event.preventDefault();
         setQuery(options[optionIndex].value);
       } else if (event.key === 'Enter') {
+        // A real Enter activates the focused button. A hint sends the prompt command.
+        if (event.nativeEvent.isTrusted && event.target instanceof HTMLButtonElement) return;
         event.preventDefault();
         submitPrompt();
       }
@@ -892,11 +888,12 @@ function GitPopupDialog({
     const current = remote ? remoteSelected : localSelected;
     const name = remote ? 'Remote branches' : 'Local branches';
     return (
-      <VStack
-        gap={2}
+      <ViewerPanel
+        edge={remote && !narrow ? 'start' : undefined}
         className={clsx(
+          'flex flex-col gap-2',
           'min-w-0 flex-1 basis-0',
-          remote && !narrow && 'border-l border-border pl-4',
+          remote && !narrow && 'pl-4',
           narrow && !focused && 'hidden',
         )}
         data-branch-pane={remote ? 'remote' : 'local'}
@@ -907,31 +904,31 @@ function GitPopupDialog({
           {remote ? 'Remote' : 'Local'}
         </Heading>
         {list.length ? (
-          <div className="max-h-[50dvh] overflow-y-auto">
-            <List density="compact" className="btm-mono" aria-label={name}>
+          <div className="relative max-h-[50dvh] overflow-y-auto">
+            <List mono aria-label={name}>
               {list.map((branch, index) => {
                 const notes = [
                   ...(branch.is_head ? ['current'] : []),
                   ...(linked(branch, remote) ? [remote ? 'upstream' : 'tracking'] : []),
                 ];
                 return (
-                  <ListItem
+                  <ListRow
                     key={branch.name}
-                    label={branch.name}
+                    title={branch.name}
                     description={branchDescription(branch)}
-                    startContent={
-                      <Text type="code" color={branch.is_head ? 'accent' : 'secondary'}>
+                    media={
+                      <Text mono color={branch.is_head ? 'accent' : 'secondary'}>
                         {branch.is_head ? '*' : '·'}
                       </Text>
                     }
-                    endContent={
+                    meta={
                       notes.length ? (
-                        <Text size="sm" color={linked(branch, remote) ? 'accent' : 'secondary'}>
+                        <Text variant="supporting" color={linked(branch, remote) ? 'accent' : 'secondary'}>
                           {notes.join(', ')}
                         </Text>
                       ) : undefined
                     }
-                    isSelected={focused && branch.name === current?.name}
+                    selected={focused && branch.name === current?.name}
                     onClick={() => {
                       setRemoteFocused(remote);
                       (remote ? setRemoteIndex : setLocalIndex)(index);
@@ -944,222 +941,201 @@ function GitPopupDialog({
         ) : (
           <Text color="secondary">No {remote ? 'remote' : 'local'} branches</Text>
         )}
-      </VStack>
+      </ViewerPanel>
     );
   };
 
   return (
     <Dialog
       ref={dialogRef}
-      isOpen
-      onOpenChange={(open) => !open && close()}
-      {...dialogSize(kind === 'branch' ? 'L' : isListKind(kind) ? 'M' : 'S')}
+      open
+      onClose={close}
+      size={kind === 'branch' ? 'L' : isListKind(kind) ? 'M' : 'S'}
+      flush
+      title={
+        confirmation?.title ??
+        prompt?.title ??
+        (kind === 'branch' ? 'Branches' : kind === 'worktree' ? 'Worktrees' : TITLES[kind])
+      }
+      subtitle={refs && <span className="wrap-anywhere">{refs.branch ?? 'detached HEAD'}</span>}
+      footer={
+        !running && confirmation ? (
+          <>
+            <Button aria-label="Cancel" icon={<KeyCap keys="esc" />} onClick={close}>
+              Cancel
+            </Button>
+            <Button
+              aria-label={confirmation.label}
+              icon={<KeyCap keys="y" />}
+              variant="destructive"
+              onClick={() => void execute(confirmation.confirm)}
+            >
+              {confirmation.label}
+            </Button>
+          </>
+        ) : !running && !prompt && isListKind(kind) ? (
+          <div className="flex w-full gap-4 items-center flex-wrap gap-y-1">
+            {actions.map((action) => (
+              <div key={action.key} className="flex flex-none">
+                <KeyHint
+                  disabled={action.isDisabled}
+                  keys={[action.key === 'Enter' ? 'enter' : action.key]}
+                  label={action.label.toLowerCase()}
+                  onPress={pressHint}
+                />
+              </div>
+            ))}
+            {kind === 'branch' && (
+              <KeyHint keys={['tab']} label={remoteFocused ? 'local' : 'remote'} onPress={pressHint} />
+            )}
+            <KeyHint keys={['j', 'k', 'down', 'up']} label="select" onPress={pressHint} />
+            <KeyHint keys={['esc', 'q']} label="close" onPress={pressHint} />
+          </div>
+        ) : hints.length > 0 ? (
+          <div className="flex w-full gap-4 flex-wrap">
+            {hints.map((hint) => (
+              <KeyHint key={hint.keys.join()} keys={hint.keys} label={hint.label} onPress={pressHint} />
+            ))}
+          </div>
+        ) : undefined
+      }
       onMouseDown={(event) => event.stopPropagation()}
       onKeyDown={onKeyDown}
     >
-      <Layout
-        header={
-          <DialogHeader
-            title={
-              confirmation?.title ??
-              prompt?.title ??
-              (kind === 'branch' ? 'Branches' : kind === 'worktree' ? 'Worktrees' : TITLES[kind])
-            }
-            subtitle={refs ? (refs.branch ?? 'detached HEAD') : undefined}
-            hasDivider
-            onOpenChange={(open) => !open && close()}
-          />
-        }
-        content={
-          <LayoutContent
-            ref={contentRef}
-            padding={4}
-            tabIndex={isListKind(kind) ? -1 : undefined}
-            className={isListKind(kind) ? 'outline-none' : undefined}
-          >
-            <VStack gap={3}>
-              {error && <Banner status="error" title={error} />}
-              {running ? (
-                <Spinner label={`${running}…`} />
-              ) : confirmation ? (
-                <Text>{confirmation.description}</Text>
-              ) : prompt ? (
-                <VStack gap={2}>
-                  <TextInput
-                    ref={(input) => {
-                      inputRef.current = input;
-                      plainTextInput(input);
-                    }}
-                    label={prompt.label}
-                    value={query}
-                    onChange={(value) => {
-                      setQuery(value);
-                      setOptionIndex(0);
-                    }}
-                    hasAutoFocus
-                  />
-                  {prompt.options && (
-                    <List density="compact">
-                      {options.map((option, index) => (
-                        <ListItem
-                          key={option.value}
-                          label={option.label}
-                          description={option.description}
-                          isSelected={index === optionIndex}
-                          onClick={() => void execute(prompt.submit(option.value))}
-                        />
-                      ))}
-                    </List>
-                  )}
-                  {prompt.options && !options.length && (
-                    <Text color="secondary">
-                      {prompt.allowCustom && query.trim() ? `Enter to use “${query.trim()}”` : 'No matches'}
-                    </Text>
-                  )}
-                </VStack>
-              ) : !refs ? (
-                !error && <Spinner label="Reading refs…" />
-              ) : kind === 'worktree' ? (
-                <List density="compact" className="btm-mono" aria-label="Worktrees">
-                  {worktrees.map((item, index) => (
-                    <ListItem
-                      key={item.path}
-                      label={worktreeName(item)}
-                      description={
-                        <>
-                          {item.path}
-                          <br />
-                          {item.head ? `${item.head.slice(0, 7)} ${item.subject}` : ''}
-                        </>
-                      }
-                      startContent={
-                        <Text type="code" color={item.current ? 'accent' : 'secondary'}>
-                          {item.current ? '*' : '·'}
-                        </Text>
-                      }
-                      endContent={
-                        <Text size="sm" color="secondary">
-                          {worktreeFlags(item, worktreePanes.get(item.path)?.length ?? 0)}
-                        </Text>
-                      }
-                      isSelected={item.path === worktree?.path}
-                      onClick={() => setWorktreeIndex(index)}
+      <DialogBody data-git-popup-body ref={contentRef} tabIndex={isListKind(kind) ? -1 : undefined} className="pt-2.5">
+        <div className="flex flex-col gap-3">
+          {error && <Banner role="alert" status="error" title={error} />}
+          {running ? (
+            <LoadingText>{`${running}…`}</LoadingText>
+          ) : confirmation ? (
+            <Text>{confirmation.description}</Text>
+          ) : prompt ? (
+            <div className="flex flex-col gap-2">
+              <TextInput
+                ref={inputRef}
+                autoCapitalize="off"
+                autoCorrect="off"
+                label={prompt.label}
+                value={query}
+                onChange={(value) => {
+                  setQuery(value);
+                  setOptionIndex(0);
+                }}
+                autoFocus
+              />
+              {prompt.options && (
+                <List aria-label={prompt.label}>
+                  {options.map((option, index) => (
+                    <ListRow
+                      key={option.value}
+                      title={option.label}
+                      description={option.description}
+                      selected={index === optionIndex}
+                      onClick={() => void execute(prompt.submit(option.value))}
                     />
                   ))}
                 </List>
-              ) : kind === 'branch' ? (
-                <HStack gap={4} vAlign="start">
-                  {branchPane(false)}
-                  {branchPane(true)}
-                </HStack>
-              ) : (
-                <VStack gap={2}>
-                  {switches.length > 0 && (
-                    <Section variant="transparent">
-                      <Heading level={3}>Arguments</Heading>
-                      <List density="compact">
-                        {switches.map((sw) => {
-                          const active = flags.has(sw.flag);
-                          return (
-                            <ListItem
-                              key={sw.flag}
-                              label={sw.label}
-                              startContent={
-                                <HStack gap={1}>
-                                  <KeyCap keys="-" />
-                                  <KeyCap keys={sw.key} />
-                                </HStack>
-                              }
-                              endContent={
-                                <Text
-                                  type="code"
-                                  size="sm"
-                                  color={active ? 'inherit' : 'secondary'}
-                                  className={clsx(active && 'text-cyan-vivid')}
-                                >
-                                  {sw.flag}: {active ? 'on' : 'off'}
-                                </Text>
-                              }
-                              onClick={() => toggle(sw.flag)}
-                            />
-                          );
-                        })}
-                      </List>
-                    </Section>
-                  )}
-                  <Section variant="transparent">
-                    <Heading level={3}>Actions</Heading>
-                    <List density="compact">
-                      {actions.map((action) => (
-                        <ListItem
-                          key={action.key}
-                          label={action.label}
-                          startContent={<KeyCap keys={action.key} />}
-                          endContent={
-                            action.description ? (
-                              <Text size="sm" color="secondary">
-                                {action.description}
-                              </Text>
-                            ) : undefined
-                          }
-                          isDisabled={action.isDisabled}
-                          onClick={() => choose(action)}
-                        />
-                      ))}
-                    </List>
-                  </Section>
-                  {dashPending && <Text color="secondary">- (press a switch key)</Text>}
-                </VStack>
               )}
-            </VStack>
-          </LayoutContent>
-        }
-        footer={
-          !running && confirmation ? (
-            <LayoutFooter hasDivider>
-              <HStack gap={3} hAlign="end">
-                <Button label="Cancel" onClick={close}>
-                  <KeyHint keys={['esc']} label="cancel" />
-                </Button>
-                <Button
-                  label={confirmation.label}
-                  variant="destructive"
-                  onClick={() => void execute(confirmation.confirm)}
-                >
-                  <KeyHint keys={['y']} label={confirmation.label} />
-                </Button>
-              </HStack>
-            </LayoutFooter>
-          ) : !running && !prompt && isListKind(kind) ? (
-            <LayoutFooter hasDivider>
-              <HStack gap={4} vAlign="center" wrap="wrap" className="gap-y-1">
-                {actions.map((action) => (
-                  <HStack key={action.key} className={clsx('flex-none', action.isDisabled && 'opacity-50')}>
-                    <KeyHint
-                      keys={[action.key === 'Enter' ? 'enter' : action.key]}
-                      label={action.label.toLowerCase()}
-                      onPress={pressHint}
+              {prompt.options && !options.length && (
+                <Text color="secondary">
+                  {prompt.allowCustom && query.trim() ? `Enter to use “${query.trim()}”` : 'No matches'}
+                </Text>
+              )}
+            </div>
+          ) : !refs ? (
+            !error && <LoadingText>Reading refs…</LoadingText>
+          ) : kind === 'worktree' ? (
+            <List mono aria-label="Worktrees">
+              {worktrees.map((item, index) => (
+                <ListRow
+                  key={item.path}
+                  title={worktreeName(item)}
+                  description={
+                    <>
+                      {item.path}
+                      <br />
+                      {item.head ? `${item.head.slice(0, 7)} ${item.subject}` : ''}
+                    </>
+                  }
+                  media={
+                    <Text mono color={item.current ? 'accent' : 'secondary'}>
+                      {item.current ? '*' : '·'}
+                    </Text>
+                  }
+                  meta={
+                    <Text variant="supporting">{worktreeFlags(item, worktreePanes.get(item.path)?.length ?? 0)}</Text>
+                  }
+                  selected={item.path === worktree?.path}
+                  onClick={() => setWorktreeIndex(index)}
+                />
+              ))}
+            </List>
+          ) : kind === 'branch' ? (
+            <div className="flex gap-4 items-start">
+              {branchPane(false)}
+              {branchPane(true)}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {switches.length > 0 && (
+                <section>
+                  <Heading level={3}>Arguments</Heading>
+                  <List aria-label="Arguments">
+                    {switches.map((sw) => {
+                      const active = flags.has(sw.flag);
+                      return (
+                        <ListRow
+                          key={sw.flag}
+                          title={<Text className="block wrap-anywhere">{sw.label}</Text>}
+                          media={
+                            <span className="flex gap-1">
+                              <KeyCap keys="-" />
+                              <KeyCap keys={sw.key} />
+                            </span>
+                          }
+                          description={
+                            <Text
+                              mono
+                              variant="supporting"
+                              color={active ? 'cyan' : 'secondary'}
+                              className="wrap-anywhere"
+                            >
+                              {sw.flag}: {active ? 'on' : 'off'}
+                            </Text>
+                          }
+                          onClick={() => toggle(sw.flag)}
+                        />
+                      );
+                    })}
+                  </List>
+                </section>
+              )}
+              <section>
+                <Heading level={3}>Actions</Heading>
+                <List aria-label="Actions">
+                  {actions.map((action) => (
+                    <ListRow
+                      key={action.key}
+                      title={action.label}
+                      media={<KeyCap keys={action.key} />}
+                      description={
+                        action.description && (
+                          <Text variant="supporting" className="wrap-anywhere">
+                            {action.description}
+                          </Text>
+                        )
+                      }
+                      disabled={action.isDisabled}
+                      onClick={() => choose(action)}
                     />
-                  </HStack>
-                ))}
-                {kind === 'branch' && (
-                  <KeyHint keys={['tab']} label={remoteFocused ? 'local' : 'remote'} onPress={pressHint} />
-                )}
-                <KeyHint keys={['j', 'k', 'down', 'up']} label="select" onPress={pressHint} />
-                <KeyHint keys={['esc', 'q']} label="close" onPress={pressHint} />
-              </HStack>
-            </LayoutFooter>
-          ) : hints.length > 0 ? (
-            <LayoutFooter hasDivider>
-              <HStack gap={4} wrap="wrap">
-                {hints.map((hint) => (
-                  <KeyHint key={hint.keys.join()} keys={hint.keys} label={hint.label} onPress={pressHint} />
-                ))}
-              </HStack>
-            </LayoutFooter>
-          ) : undefined
-        }
-      />
+                  ))}
+                </List>
+              </section>
+              {dashPending && <Text color="secondary">- (press a switch key)</Text>}
+            </div>
+          )}
+        </div>
+      </DialogBody>
     </Dialog>
   );
 }

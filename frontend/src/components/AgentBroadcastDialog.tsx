@@ -1,13 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { dialogSize } from '../lib/dialogSize';
-import { Layout, LayoutContent, LayoutFooter, HStack, VStack } from '@astryxdesign/core/Layout';
-import { TextArea } from '@astryxdesign/core/TextArea';
-import { CheckboxList, CheckboxListItem } from '@astryxdesign/core/CheckboxList';
-import { Button } from '@astryxdesign/core/Button';
-import { Text } from '@astryxdesign/core/Text';
+import { useId, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import type { AgentStatus } from '../state/types';
+import { Button } from '../ui/Button';
+import { Checkbox } from '../ui/Checkbox';
+import { Dialog } from '../ui/Dialog';
+import { TextArea } from '../ui/Field';
+import { isComposing } from '../ui/keys';
+import { Heading, Text } from '../ui/Text';
 import { AgentStatusBadge } from './PaneTitleBar';
 
 export interface BroadcastTarget {
@@ -71,7 +70,7 @@ export function AgentBroadcastDialog({ isOpen, targets, scope, onClose }: Props)
   // Agents that may have received the draft already, unchecked until the user checks them again.
   const [unknown, setUnknown] = useState<ReadonlySet<string>>(new Set());
   const [sending, setSending] = useState(false);
-  const promptRef = useRef<HTMLTextAreaElement>(null);
+  const agentsId = useId();
   const openRef = useRef(isOpen);
   openRef.current = isOpen;
 
@@ -89,12 +88,6 @@ export function AgentBroadcastDialog({ isOpen, targets, scope, onClose }: Props)
     if (isOpen && !seen.isOpen && next === null) next = pickAll(targets, unknown);
     if (next !== chosen) setChosen(next);
   }
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const frame = requestAnimationFrame(() => promptRef.current?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, [isOpen]);
 
   const byKey = new Map(targets.map((t) => [keyOf(t), t]));
   const recipients = (chosen ?? []).flatMap((key) => {
@@ -145,109 +138,90 @@ export function AgentBroadcastDialog({ isOpen, targets, scope, onClose }: Props)
           ? 'May have received this prompt already'
           : null;
     return (
-      <VStack gap={0.5}>
-        <Text className="btm-mono">{target.place}</Text>
-        {note && <Text color="secondary">{note}</Text>}
-      </VStack>
+      <span className="flex flex-col">
+        <Text variant="supporting" mono>
+          {target.place}
+        </Text>
+        {note}
+      </span>
     );
+  };
+  const toggle = (key: string, on: boolean) => {
+    const keys = recipients.map(keyOf).filter((other) => other !== key);
+    setChosen(on ? [...keys, key] : keys);
   };
 
   return (
     <Dialog
-      isOpen={isOpen}
-      onOpenChange={(value) => {
-        if (!value) onClose();
+      open={isOpen}
+      onClose={onClose}
+      closedBy="closerequest"
+      title="Broadcast prompt"
+      onKeyDown={(e) => {
+        // Like an agent's own prompt; Cmd chords never reach dialogs. A focused button activates itself.
+        if (e.key !== 'Enter' || e.shiftKey || isComposing(e.nativeEvent) || (e.target as Element).closest('button'))
+          return;
+        e.preventDefault();
+        void submit();
       }}
-      purpose="form"
-      {...dialogSize('M')}
-      onKeyDown={(e: React.KeyboardEvent) => {
-        // React bubbles portal events to the grid's handler.
-        e.stopPropagation();
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          onClose();
-        } else if (
-          e.key === 'Enter' &&
-          !e.shiftKey &&
-          !e.nativeEvent.isComposing &&
-          !(e.target as Element).closest('button')
-        ) {
-          // Like an agent's own prompt; Cmd chords never reach dialogs. A focused button activates itself.
-          e.preventDefault();
-          void submit();
-        }
-      }}
+      footer={
+        <>
+          <Text variant="supporting" className="me-auto pointer-coarse:hidden">
+            Shift+Enter for a new line
+          </Text>
+          <Button variant="ghost" onClick={onClose}>
+            Close
+          </Button>
+          <Button variant="primary" disabled={!canSend} loading={sending} onClick={() => void submit()}>
+            {recipients.length ? `Send to ${recipients.length}` : 'Send'}
+          </Button>
+        </>
+      }
     >
-      <Layout
-        header={<DialogHeader title="Broadcast prompt" onOpenChange={(value) => !value && onClose()} />}
-        content={
-          <LayoutContent padding={4}>
-            <VStack gap={4}>
-              <TextArea
-                ref={promptRef}
-                label="Prompt"
-                value={prompt}
-                onChange={(value) => {
-                  setPrompt(value);
-                  // The marks are about the draft that was sent.
-                  if (unknown.size) setUnknown(new Set());
-                }}
-                isReadOnly={sending}
-                rows={5}
-                placeholder="Sent to each agent checked below"
-              />
-              <VStack gap={1}>
-                <HStack gap={2} vAlign="center" hAlign="between">
-                  <Text type="label">Agents</Text>
-                  <Button
-                    label={allChosen ? 'Select none' : 'Select all'}
-                    variant="ghost"
-                    size="sm"
-                    isDisabled={sending || eligibleKeys.length === 0}
-                    onClick={() => setChosen(allChosen ? [] : eligibleKeys)}
-                  />
-                </HStack>
-                <CheckboxList
-                  label="Agents"
-                  isLabelHidden
-                  density="compact"
-                  isReadOnly={sending}
-                  value={recipients.map(keyOf)}
-                  onChange={setChosen}
-                >
-                  {targets.map((target) => (
-                    <CheckboxListItem
-                      key={keyOf(target)}
-                      value={keyOf(target)}
-                      label={target.label}
-                      isDisabled={!eligible(target)}
-                      description={description(target)}
-                      endContent={<AgentStatusBadge status={target.status} />}
-                    />
-                  ))}
-                </CheckboxList>
-              </VStack>
-            </VStack>
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter hasDivider>
-            <HStack gap={2} vAlign="center" hAlign="end">
-              <Text type="supporting" color="secondary">
-                Shift+Enter for a new line
-              </Text>
-              <Button label="Close" variant="ghost" onClick={onClose} />
-              <Button
-                label={recipients.length ? `Send to ${recipients.length}` : 'Send'}
-                variant="primary"
-                isDisabled={!canSend}
-                isLoading={sending}
-                onClick={() => void submit()}
-              />
-            </HStack>
-          </LayoutFooter>
-        }
-      />
+      <div className="flex flex-col gap-4">
+        <TextArea
+          label="Prompt"
+          autoFocus
+          value={prompt}
+          onChange={(value) => {
+            setPrompt(value);
+            // The marks are about the draft that was sent.
+            if (unknown.size) setUnknown(new Set());
+          }}
+          readOnly={sending}
+          rows={5}
+          placeholder="Sent to each agent checked below"
+        />
+        <div role="group" aria-labelledby={agentsId} className="flex flex-col gap-1">
+          <div className="flex items-center justify-between gap-2 pointer-coarse:min-h-11">
+            <Heading level={3} size={5} id={agentsId}>
+              Agents
+            </Heading>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={sending || eligibleKeys.length === 0}
+              onClick={() => setChosen(allChosen ? [] : eligibleKeys)}
+            >
+              {allChosen ? 'Select none' : 'Select all'}
+            </Button>
+          </div>
+          <ul className="-mx-2 flex flex-col gap-0.5">
+            {targets.map((target) => (
+              <li key={keyOf(target)}>
+                <Checkbox
+                  label={target.label}
+                  description={description(target)}
+                  checked={recipients.includes(target)}
+                  onChange={(on) => toggle(keyOf(target), on)}
+                  disabled={sending || !eligible(target)}
+                  end={<AgentStatusBadge status={target.status} />}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
     </Dialog>
   );
 }

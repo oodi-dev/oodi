@@ -6,8 +6,8 @@
  */
 import assert from 'node:assert/strict';
 import { devices, type Page } from 'playwright';
-import { contrastRatio } from './src/lib/astryx-theme';
 import {
+  checkContrast,
   command,
   fullRecentRows,
   launchBrowser,
@@ -28,9 +28,7 @@ const nav = (page: Page) => page.locator('nav.btm-side-nav');
 const trigger = (page: Page) => page.locator('[data-account-menu]');
 const details = (page: Page) => page.locator('[data-account-details]');
 const initials = (page: Page) =>
-  trigger(page)
-    .locator('.astryx-avatar-fallback')
-    .evaluate((el) => getComputedStyle(el, '::before').content.match(/"([^"]*)"/)?.[1]);
+  trigger(page).locator('[data-member-avatar]').innerText();
 /** Waits for the menu item reading `item` to have the keyboard. */
 const focused = (page: Page, item: string) =>
   waitForAsync(
@@ -44,13 +42,6 @@ const post = (page: Page, path: string, body: object) =>
       fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }).then((r) => r.status),
     [path, JSON.stringify(body)] as const,
   );
-const rgbHex = (color: string) =>
-  `#${color
-    .match(/\d+(\.\d+)?/g)!
-    .slice(0, 3)
-    .map((v) => Math.round(Number(v)).toString(16).padStart(2, '0'))
-    .join('')}`;
-
 const browser = await launchBrowser();
 try {
   let ada: Page;
@@ -62,7 +53,7 @@ try {
     await button.waitFor();
     await settled(ada);
     assert.equal(await initials(ada), 'A');
-    assert.equal(await button.innerText(), '');
+    assert.equal(await button.innerText(), 'A');
     const box = (await button.boundingBox())!;
     const rail = (await nav(ada).boundingBox())!;
     assert(box.x >= rail.x && box.x + box.width <= rail.x + rail.width, 'the avatar fits the rail');
@@ -77,18 +68,18 @@ try {
     await trigger(ada).focus();
     await ada.keyboard.press('Enter');
     // Named by its trigger, with who it is beside the items.
-    const dialog = ada.getByRole('dialog', { name: 'Account: Ada' });
-    await dialog.waitFor();
+    const menu = ada.getByRole('menu', { name: 'Account: Ada' });
+    await menu.waitFor();
     for (const text of ['Ada', 'ada@example.com', 'Admin']) {
-      await dialog.locator('[data-account-details]').getByText(text, { exact: true }).waitFor();
+      await details(ada).getByText(text, { exact: true }).waitFor();
     }
-    const items = dialog.getByRole('menuitem');
+    const items = menu.getByRole('menuitem');
     assert.deepEqual(await items.allInnerTexts(), ['Account settings', 'Members', 'Sign out']);
     await focused(ada, 'Account settings');
     await settled(ada);
     assert.equal(await ada.getByRole('tooltip').filter({ visible: true }).count(), 0, 'a tooltip behind the menu');
     await ada.keyboard.press('Escape');
-    await dialog.waitFor({ state: 'hidden' });
+    await menu.waitFor({ state: 'hidden' });
     await waitForAsync(ada, () => !!document.activeElement?.matches('[data-account-menu]'));
 
     await ada.keyboard.press('Enter');
@@ -256,11 +247,7 @@ try {
         appearance,
       );
       await settled(bob);
-      const [ink, fill] = await trigger(bob)
-        .locator('.astryx-avatar-fallback')
-        .evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor]);
-      const ratio = contrastRatio(rgbHex(ink), rgbHex(fill));
-      assert(ratio >= 4.5, `${appearance}: initials ${ink} on ${fill} have contrast ${ratio}`);
+      await checkContrast(trigger(bob).locator('[data-member-avatar]'), `${appearance} initials`);
     }
   });
 
@@ -304,7 +291,7 @@ try {
           const account = document.querySelector('[data-account-menu]')!;
           return { room: el.clientHeight, pinned: !el.contains(account) };
         });
-        assert.equal(await trigger(bob).innerText(), rail ? '' : name, 'the nav is collapsed or expanded');
+        assert.equal(await trigger(bob).getByText(name, { exact: true }).isVisible(), !rail, 'the nav is collapsed or expanded');
         const at = `${rail ? 'rail' : 'expanded'} at ${height}px`;
         assert(room >= 120, `${at}: the list has ${room}px`);
         if (height === 900) assert(pinned, `${at}: the avatar scrolls`);
@@ -365,20 +352,19 @@ try {
       storageState: await ada.context().storageState(),
     });
     const phone = await context.newPage();
-    await phone.goto(url);
-    await phone.getByRole('button', { name: /^Menu, session / }).tap();
+    await phone.goto(`${url}/more`);
     await trigger(phone).tap();
     await details(phone).waitFor();
     await settled(phone);
     // Demoted with Members focused, as with a phone's keyboard.
-    const item = (name: string) => phone.getByRole('button', { name, exact: true });
+    const item = (name: string) => phone.getByRole('menuitem', { name, exact: true });
     const { id } = before as { id: string };
     const bobId = (await bob.evaluate(() => fetch('/api/team/me').then((r) => r.json()))).id as string;
     assert.equal(await post(ada, `/api/team/members/${bobId}`, { role: 'admin' }), 200);
     await item('Members').focus();
     assert.equal(await post(bob, `/api/team/members/${id}`, { role: 'member' }), 200);
     await item('Members').waitFor({ state: 'detached' });
-    await waitForAsync(phone, () => document.activeElement?.closest('li')?.textContent?.includes('Account settings') ?? false);
+    await waitForAsync(phone, () => !!document.activeElement?.textContent?.includes('Account settings'));
     assert.equal(await post(bob, `/api/team/members/${id}`, { role: 'admin' }), 200);
     assert.equal(await post(ada, `/api/team/members/${bobId}`, { role: 'member' }), 200);
     await item('Members').waitFor();
@@ -389,7 +375,7 @@ try {
     await ada.setViewportSize({ width: 1200, height: 800 });
   });
 
-  await step('the phone drawer shows the avatar and name beside its close button', async () => {
+  await step('More on a phone names the account', async () => {
     // Ada's session: a second authenticator with her passkey would be refused as a clone.
     const context = await browser.newContext({
       ...devices['Pixel 7'],
@@ -397,18 +383,11 @@ try {
     });
     const phone = await context.newPage();
     await phone.goto(url);
-    await phone.getByLabel('Terminal').first().waitFor({ state: 'attached' });
-    await settled(phone);
-    await phone.getByRole('button', { name: /^Menu, session / }).tap();
-    const drawer = phone.getByRole('dialog', { name: 'Navigation' });
-    const account = drawer.getByRole('button', { name: 'Account: Ada', exact: true });
+    await phone.getByRole('button', { name: 'More', exact: true }).tap();
+    const account = phone.getByRole('button', { name: 'Account: Ada', exact: true });
     await account.getByText('Ada').waitFor();
     await settled(phone);
-    const row = (await account.boundingBox())!;
-    const close = (await drawer.getByRole('button', { name: 'Close navigation' }).boundingBox())!;
-    assert(row.x < 16, 'the avatar is at the left');
-    assert(row.x + row.width <= close.x, 'the account overlaps the close button');
-    assert(Math.abs(row.y + row.height / 2 - (close.y + close.height / 2)) <= 2, 'they share a row');
+    assert((await account.boundingBox())!.height >= 44, 'the account fits a finger');
     await account.tap();
     await details(phone).getByText('ada@example.com').waitFor();
     await settled(phone);
@@ -416,7 +395,6 @@ try {
     const settings = phone.getByRole('dialog', { name: 'Settings' });
     await settings.waitFor();
     await settings.getByRole('textbox', { name: 'Name', exact: true }).waitFor();
-    await phone.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
     await settled(phone);
     await context.close();
   });
@@ -429,7 +407,15 @@ try {
       useStore.getState().setMobileNavOpen(true);
     });
     const drawer = ada.getByRole('dialog', { name: 'Navigation' });
-    await drawer.getByRole('button', { name: 'Account: Ada', exact: true }).click();
+    const account = drawer.getByRole('button', { name: 'Account: Ada', exact: true });
+    await account.getByText('Ada').waitFor();
+    await settled(ada);
+    const row = (await account.boundingBox())!;
+    const close = (await drawer.getByRole('button', { name: 'Close navigation' }).boundingBox())!;
+    assert(row.x < 16, 'the avatar is at the left');
+    assert(row.x + row.width <= close.x, 'the account overlaps the close button');
+    assert(Math.abs(row.y + row.height / 2 - (close.y + close.height / 2)) <= 2, 'they share a row');
+    await account.click();
     await ada.getByRole('menuitem', { name: 'Members' }).click();
     const settings = ada.getByRole('dialog', { name: 'Settings' });
     await settings.locator('[data-member="Ada"]').waitFor();

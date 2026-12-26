@@ -32,6 +32,17 @@ export interface TerminalRow {
 const SCROLLBACK_BYTES_PER_LINE = 1000;
 const encoder = new TextEncoder();
 
+/** Continues in a task of its own. */
+const nextTask = () =>
+  new Promise<void>((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+
 const ANSI_KEYS = [
   'black',
   'red',
@@ -188,7 +199,8 @@ export class PaneTerminal {
   private pointer: { x: number; y: number; target: EventTarget | null } | null = null;
   private linkModifierHeld = false;
   private hoveredLink: string | null = null;
-  private touch: { x: number; y: number } | null = null;
+  private phoneViewport: HTMLElement | null = null;
+  private touch: { x: number; y: number; horizontal?: boolean } | null = null;
   private touchTarget: EventTarget | null = null;
   private focusTarget: HTMLElement | null = null;
   private renderListeners = new Set<() => void>();
@@ -229,6 +241,9 @@ export class PaneTerminal {
       document.fonts.load(`${Math.min(options.fontWeight + 200, 900)} ${options.fontSize}px "${primaryFamily}"`),
     ]);
     const core = await GhosttyCore.load({ scrollbackLimit: options.scrollback * SCROLLBACK_BYTES_PER_LINE });
+    // WebKit can continue after loading WASM between two ResizeObserver callbacks. A terminal mounted there holds up
+    // the paint, and its own observers miss that frame.
+    await nextTask();
     const element = document.createElement('div');
     element.className = 'btm-wterm';
     element.style.setProperty('--term-font-family', options.fontFamily);
@@ -319,7 +334,11 @@ export class PaneTerminal {
     const tracking = this.mouseTracking() !== 0;
     // Scrollback scrolls natively.
     if (!tracking && !this.usingAltScreen()) return;
-    if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+      // Leave sideways travel to the viewport, including with mouse tracking.
+      if (this.canPan()) event.stopImmediatePropagation();
+      return;
+    }
     if (tracking && (event.shiftKey || !this.isScrolledToBottom())) return;
     const lineHeight = this.measureCell()?.height ?? 16;
     const unit = event.deltaMode === 1 ? lineHeight : event.deltaMode === 2 ? this.element.clientHeight : 1;
@@ -380,7 +399,11 @@ export class PaneTerminal {
     // Back to the live screen first, as onWheel does.
     if (this.mouseTracking() && !this.isScrolledToBottom()) return;
     const deltaY = this.touch.y - touch.clientY;
-    this.touch = { x: touch.clientX, y: touch.clientY };
+    if (this.canPan()) {
+      this.touch.horizontal ??= Math.abs(this.touch.x - touch.clientX) > Math.abs(deltaY);
+      if (this.touch.horizontal) return;
+    }
+    this.touch.y = touch.clientY;
     event.preventDefault();
     this.element.dispatchEvent(
       new WheelEvent('wheel', {
@@ -633,10 +656,88 @@ export class PaneTerminal {
     return width > 0 && height > 0 ? { width, height } : null;
   }
 
+  private canPan() {
+    const view = this.phoneViewport;
+    return view && view.scrollWidth > view.clientWidth;
+  }
+
+  /** Pan the grid itself so wterm still measures pointer cells from its left edge. */
+  followOnPhone() {
+    const view = this.element.parentElement!;
+    this.phoneViewport = view;
+    view.classList.add('btm-phone-follow');
+    const size = () => {
+      this.element.style.setProperty('--btm-cols', String(this.cols));
+      this.element.style.setProperty('--btm-rows', String(this.rows));
+    };
+    size();
+    const offSize = this.onResize(size);
+    // Follow echoes, including delayed redraws, until the user starts reading.
+    let mode: 'initial' | 'typing' | 'reading' = 'initial';
+    const type = () => {
+      mode = 'typing';
+      this.revealPhoneCursor();
+    };
+    const read = () => {
+      mode = 'reading';
+    };
+    const offRender = this.onRender(() => {
+      if (mode === 'typing') this.revealPhoneCursor();
+    });
+    let height = view.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const previous = height;
+      height = view.clientHeight;
+      if (mode !== 'reading') {
+        this.revealPhoneCursor();
+      } else if (height < previous && this.element.contains(document.activeElement)) {
+        // A tap opens the keyboard before the first key. Leave scrolled-up history alone.
+        const cursor = this.cursorRect();
+        const top = view.getBoundingClientRect().top;
+        const vertical = this.verticalScroller(view);
+        if (
+          vertical.scrollHeight - vertical.scrollTop <= previous + 5 ||
+          (cursor.top >= top && cursor.bottom <= top + previous + 1)
+        )
+          this.revealPhoneCursor();
+      }
+    });
+    observer.observe(view);
+    const events = new AbortController();
+    const options = { capture: true, passive: true, signal: events.signal };
+    for (const event of ['keydown', 'input', 'paste', 'compositionupdate']) view.addEventListener(event, type, options);
+    for (const event of ['pointerdown', 'wheel', 'blur']) view.addEventListener(event, read, options);
+    return () => {
+      offSize();
+      offRender();
+      observer.disconnect();
+      events.abort();
+      view.classList.remove('btm-phone-follow');
+      this.phoneViewport = null;
+    };
+  }
+
+  // wterm scrolls history. With no history the outer viewport pans a tall grid too.
+  private verticalScroller(view: HTMLElement) {
+    return this.element.scrollHeight > this.element.clientHeight ? this.element : view;
+  }
+
+  revealPhoneCursor() {
+    const view = this.phoneViewport;
+    if (!view || !view.clientWidth) return;
+    const cursor = this.cursorRect();
+    const box = view.getBoundingClientRect();
+    if (cursor.left < box.left) view.scrollLeft -= Math.ceil(box.left - cursor.left);
+    else if (cursor.right > box.right) view.scrollLeft += Math.ceil(cursor.right - box.right);
+    const vertical = this.verticalScroller(view);
+    if (cursor.top < box.top) vertical.scrollTop -= Math.ceil(box.top - cursor.top);
+    else if (cursor.bottom > box.bottom) vertical.scrollTop += Math.ceil(cursor.bottom - box.bottom);
+  }
+
   /** Grid that fits the host element, unscaled, as while the recent windows view zooms it. */
-  proposeDimensions(): { cols: number; rows: number } | null {
+  proposeDimensions(viewport: HTMLElement | null = null): { cols: number; rows: number } | null {
     const cell = this.measureCell();
-    const rect = this.element.getBoundingClientRect();
+    const rect = (viewport ?? this.phoneViewport ?? this.element).getBoundingClientRect();
     if (!cell || rect.width <= 0 || rect.height <= 0) return null;
     const scale = elementScale(this.element);
     return {

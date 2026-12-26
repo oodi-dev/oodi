@@ -33,6 +33,7 @@ import {
   type DisplayPreferences,
 } from './displayPreferences';
 import { sameBounds } from './layout';
+import { isPhone } from '../lib/touch';
 import { taskPath } from '../lib/views';
 import type { NewRequest } from '../lib/newItem';
 
@@ -87,6 +88,7 @@ interface AppStore {
   /** The server has sent the tasks since this page loaded. */
   tasksLoaded: boolean;
   workspaces: Workspace[];
+  workspacesLoaded: boolean;
   setWorkspaces: (workspaces: Workspace[]) => void;
   epics: EpicView[];
   /** Whether the server has sent its epics yet. */
@@ -127,7 +129,7 @@ interface AppStore {
   goToOpen: boolean;
   // The New dialog, asked for by the new-* actions and the nav's "+", which the pages open once they show.
   newRequested: NewRequest | null;
-  // The phone-width sidebar drawer, opened from the status bar.
+  // The sidebar drawer of narrow windows, opened from the status bar.
   mobileNavOpen: boolean;
   // Where pages portal their actions: the location bar's end, while it shows.
   locationActionsSlot: HTMLElement | null;
@@ -175,6 +177,9 @@ interface AppStore {
   terminals: Map<string, Terminal>;
   // Panes whose LaTeX overlay is open. Local UI state, never sent to the server.
   latexPanes: Set<string>;
+  // Formulas found in each pane's output, where a phone's place offers the overlay.
+  latexCounts: Map<string, number>;
+  setLatexCount: (paneId: string, count: number) => void;
   // Chat panes rendering `$…$` and `$$…$$` math. Local UI state.
   chatMath: Set<string>;
   setChatMath: (paneId: string, on: boolean) => void;
@@ -190,7 +195,7 @@ interface AppStore {
   // Router navigate fn, registered by AppInner (which lives inside <BrowserRouter>).
   // Lets code outside the router — the control socket's OS-notification onclick —
   // do SPA navigation. Non-reactive (set once, read on demand).
-  navigateFn: ((path: string) => void) | null;
+  navigateFn: Navigate | null;
   // Control sender paired with navigateFn so notification clicks can activate
   // the server-authoritative window and pane before changing the route.
   controlSendFn: ((message: ClientMessage) => void) | null;
@@ -251,10 +256,13 @@ interface AppStore {
   setBrowserRect: (rect: LayoutRect | null) => void;
   // Hide the editor surfaces over paneId, revealing its terminal.
   hideEditorSurfaces: (paneId: string) => void;
-  setNavigateFn: (fn: ((path: string) => void) | null) => void;
+  setNavigateFn: (fn: Navigate | null) => void;
   setControlSendFn: (fn: ((message: ClientMessage) => void) | null) => void;
   // Navigate to the window containing a pane, if it can be located.
-  navigateToPane: (paneId: string) => void;
+  /** `replace` takes the place of the browser's history entry shown. */
+  navigateToPane: (paneId: string, options?: { replace?: boolean }) => void;
+  /** As the user chose, such as in a notification: also closes what covers it. */
+  showPane: (paneId: string, onNavigate?: () => void) => void;
   /** Shows a task on its page, closing what would cover it. */
   navigateToTask: (taskId: number, onNavigate?: () => void) => void;
   // Derive a session snapshot by id from allSessions
@@ -318,9 +326,12 @@ export const editorShown = (s: { allSessions: SessionState[] }, paneId: string |
 /** Whether the recent windows view has the keyboard: from opening until the panes show again. */
 export const recentWindowsCover = (s: AppStore) => s.recentWindowsOpen || s.panesHidden;
 
-/** What this tab shows over a pane's terminal. */
+/** The router's, for code outside it. */
+type Navigate = (path: string, options?: { replace?: boolean }) => void;
+
 export type PaneSurface = 'browser' | 'vscode' | 'neovim' | 'native' | 'chat';
 
+/** What this tab shows over a pane's terminal. Phones have only the chat. */
 export function paneSurface(s: AppStore, paneId: string | null | undefined): PaneSurface | null {
   if (!paneId) return null;
   if (s.browserOpen && s.browserPaneId === paneId) return 'browser';
@@ -328,7 +339,7 @@ export function paneSurface(s: AppStore, paneId: string | null | undefined): Pan
   if (s.nvimOpen && s.nvimPaneId === paneId) return 'neovim';
   const pane = findPaneState(s, paneId);
   if (pane?.chat && !s.chatHidden.has(paneId)) return 'chat';
-  return pane?.editor.shown ? 'native' : null;
+  return pane?.editor.shown && !isPhone() ? 'native' : null;
 }
 
 export type EditorSurface = Exclude<PaneSurface, 'browser' | 'chat'>;
@@ -342,11 +353,9 @@ export function paneEditor(s: AppStore, paneId: string | null | undefined): Edit
 /** Whether this tab shows the pane's chat over it. */
 export const chatOver = (s: AppStore, paneId: string | null | undefined) => paneSurface(s, paneId) === 'chat';
 
-/** The chat's message input over the pane: an editable field, or a phone's textarea. */
-export const chatInput = (paneId: string) => {
-  const pane = `[data-chat-pane="${CSS.escape(paneId)}"]`;
-  return document.querySelector(`${pane} [contenteditable="true"], ${pane} textarea`);
-};
+/** The chat's message input over the pane. */
+export const chatInput = (paneId: string) =>
+  document.querySelector(`[data-chat-pane="${CSS.escape(paneId)}"] [data-chat-input] textarea`);
 
 /** Whether this tab shows the native editor over the pane. */
 export const nativeEditorOver = (s: AppStore, paneId: string | null | undefined) => paneSurface(s, paneId) === 'native';
@@ -401,6 +410,26 @@ function displayState(serverConfig: ClientConfig, previous: DisplayPreferences) 
   return { serverConfig, displayPreferences, config };
 }
 
+/** Closes what covers the place shown, and goes on. Settings may keep its changes instead. */
+function leaveSurfaces(proceed: () => void) {
+  const { settingsOpen, requestSettingsClose } = useStore.getState();
+  const leave = () => {
+    useStore.setState({
+      overlay: null,
+      settingsOpen: false,
+      settingsTab: null,
+      goToOpen: false,
+      mobileNavOpen: false,
+      fileBrowserOpen: false,
+      fileBrowserPaneId: null,
+      prefixActive: false,
+    });
+    proceed();
+  };
+  if (settingsOpen && requestSettingsClose) requestSettingsClose(leave);
+  else leave();
+}
+
 export const useStore = create<AppStore>((set, get) => ({
   sessions: [],
   allSessions: [],
@@ -436,7 +465,8 @@ export const useStore = create<AppStore>((set, get) => ({
   tasksLoaded: false,
   setTasks: (tasks) => set({ tasks, tasksLoaded: true }),
   workspaces: [],
-  setWorkspaces: (workspaces) => set({ workspaces }),
+  workspacesLoaded: false,
+  setWorkspaces: (workspaces) => set({ workspaces, workspacesLoaded: true }),
   epics: [],
   epicsLoaded: false,
   setEpics: (epics) => set({ epics, epicsLoaded: true }),
@@ -508,6 +538,15 @@ export const useStore = create<AppStore>((set, get) => ({
   controlOutage: null,
   terminals: new Map(),
   latexPanes: new Set(),
+  latexCounts: new Map(),
+  setLatexCount: (paneId, count) =>
+    set((s) => {
+      if ((s.latexCounts.get(paneId) ?? 0) === count) return s;
+      const next = new Map(s.latexCounts);
+      if (count) next.set(paneId, count);
+      else next.delete(paneId);
+      return { latexCounts: next };
+    }),
   chatMath: new Set(),
   setChatMath: (paneId, on) =>
     set((s) => {
@@ -668,7 +707,7 @@ export const useStore = create<AppStore>((set, get) => ({
     }),
   setNavigateFn: (fn) => set({ navigateFn: fn }),
   setControlSendFn: (fn) => set({ controlSendFn: fn }),
-  navigateToPane: (paneId) => {
+  navigateToPane: (paneId, options) => {
     const { allSessions, navigateFn, controlSendFn } = get();
     if (!navigateFn || !controlSendFn) return;
     for (const session of allSessions) {
@@ -678,7 +717,7 @@ export const useStore = create<AppStore>((set, get) => ({
           // must stay ordered on the same control socket.
           controlSendFn({ type: 'switch_window', session_id: session.id, index: windowIndex });
           controlSendFn({ type: 'select_pane', session_id: session.id, pane_id: paneId });
-          navigateFn(`/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(win.name)}`);
+          navigateFn(`/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(win.name)}`, options);
           // The recent windows view would cover the pane.
           get().setRecentWindowsOpen(false, win.id);
           return;
@@ -686,28 +725,19 @@ export const useStore = create<AppStore>((set, get) => ({
       }
     }
   },
-  navigateToTask: (taskId, onNavigate) => {
-    const { settingsOpen, requestSettingsClose } = get();
-    const proceed = () => {
+  showPane: (paneId, onNavigate) =>
+    leaveSurfaces(() => {
+      onNavigate?.();
+      get().navigateToPane(paneId);
+    }),
+  navigateToTask: (taskId, onNavigate) =>
+    leaveSurfaces(() => {
       const { navigateFn } = get();
       if (!navigateFn) return;
       onNavigate?.();
-      set({
-        overlay: null,
-        settingsOpen: false,
-        settingsTab: null,
-        recentWindowsOpen: false,
-        goToOpen: false,
-        mobileNavOpen: false,
-        fileBrowserOpen: false,
-        fileBrowserPaneId: null,
-        prefixActive: false,
-      });
+      set({ recentWindowsOpen: false });
       navigateFn(taskPath(taskId));
-    };
-    if (settingsOpen && requestSettingsClose) requestSettingsClose(proceed);
-    else proceed();
-  },
+    }),
   getSession: (sessionId) => {
     return get().allSessions.find((s) => s.id === sessionId) ?? null;
   },

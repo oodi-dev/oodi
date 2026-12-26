@@ -4,9 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { chromium, webkit, type Browser, type Page } from 'playwright';
+import type { Browser, Page } from 'playwright';
 import type { EpicView, Workspace } from './src/generated/protocol';
-import { launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
+import { engines, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -47,7 +47,6 @@ const WRAPS = lines(
   40,
   (i) => `Paragraph ${i}. ${'Words that take fewer lines in a wider chat. '.repeat(3 + (i % 5))}`,
 );
-// Streamed text shows at 10 characters a frame, unless motion is reduced. CI can draw 12 frames a second.
 const STREAMS = WRAPS.split('\n\n').slice(0, 13).join('\n\n');
 const drag = (from: number, by: number, steps = 24): Size[] =>
   Array.from({ length: steps + 1 }, (_, i) => [from + i * by, 800]);
@@ -174,13 +173,13 @@ async function checkVisibleResize(
       },
       { pane, id, text, type },
     );
-    // With slow frames, one piece has faded in before the next shows, which looks settled.
+    // Wait for the last line before taking the measurement.
     if (type === 'assistant_delta')
       await poll(async () => (await shown()) > before, { timeout: 60_000, message: `streaming ${end}` });
     await settled(page);
     return id;
   };
-  const follows = () => scroller.evaluate((el) => el.hasAttribute('data-astryx-scroll-anchoring'));
+  const follows = () => scroller.evaluate((el) => el.hasAttribute('data-chat-following'));
   /** For a few frames at most `within` px from the bottom. */
   const following = async (when: string, within = 10) => {
     let last: unknown;
@@ -189,7 +188,7 @@ async function checkVisibleResize(
         last = await scroller.evaluate(async (el, within) => {
           for (let i = 0; i < 5; i++) {
             const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
-            const follow = el.hasAttribute('data-astryx-scroll-anchoring');
+            const follow = el.hasAttribute('data-chat-following');
             if (!follow || gap >= within) return { gap, follow };
             await new Promise(requestAnimationFrame);
           }
@@ -271,7 +270,7 @@ async function checkVisibleResize(
         range: el.scrollHeight - el.clientHeight,
         client: el.clientHeight,
         header: el.closest('[data-chat-pane]')!.querySelector('[data-chat-header]')!.clientHeight,
-        follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+        follow: el.hasAttribute('data-chat-following'),
         detail:
           document.querySelector('[data-epic-page]')!.scrollTop ||
           document.querySelector('[data-epic-details]')!.scrollTop,
@@ -416,7 +415,7 @@ async function checkVisibleResize(
     scroller.evaluate((el) => ({
       top: el.scrollTop,
       gap: el.scrollHeight - el.clientHeight - el.scrollTop,
-      follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+      follow: el.hasAttribute('data-chat-following'),
     }));
   /** Later output leaves the reader where they are, until New messages. */
   const staysAway = async (top: number) => {
@@ -432,7 +431,7 @@ async function checkVisibleResize(
     assert(!(await follows()));
     const release = await hold('scrollend');
     await wheel(5000);
-    // ChatLayout still waits for it.
+    // The chat still waits for it.
     assert(!(await follows()));
     // Shorter, so the bottom moves away from the reader.
     await resize(short);
@@ -568,16 +567,26 @@ async function checkVisibleResize(
       await latestShown('in the pane');
       for (const height of [560, 480, 400, 330, 600, 420]) {
         const focused = await page.evaluateHandle(() => document.activeElement);
-        // By the first paint at the new size.
-        const painted = await chat.evaluate(async (root, height) => {
+        // Measure after the app's observer on each layout. A timer can catch the
+        // plan expanding after paint, before the next layout's observers run.
+        const gaps = await chat.evaluateHandle((root, height) => {
           const el = root.querySelector('[data-chat-scroller]')!;
+          const samples: number[] = [];
+          const observer = new ResizeObserver(() => {
+            samples.push(el.scrollHeight - el.clientHeight - el.scrollTop);
+          });
+          observer.observe(el);
           root.style.height = `${height}px`;
-          await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
-          return el.scrollHeight - el.clientHeight - el.scrollTop;
+          return () => {
+            observer.disconnect();
+            return samples;
+          };
         }, height);
-        assert(painted < 1, `${painted}px left at the first ${height}px frame`);
         await settled(page);
         await latestShown(`at ${height}px`);
+        const painted = await gaps.evaluate((read) => read());
+        assert(painted.length > 0, `no layout at ${height}px`);
+        for (const gap of painted) assert(gap < 1, `${gap}px left at ${height}px`);
         assert(await focused.evaluate((el) => el === document.activeElement), 'the focus stays');
       }
       await reply('Output in the shorter pane.');
@@ -700,17 +709,22 @@ async function checkVisibleResize(
         const before = read();
         root.style.height = `${root.offsetHeight - shrink}px`;
         if (narrow) root.style.width = `${root.offsetWidth - narrow}px`;
+        let previous: Element | null = null;
         if (then) {
           // Pinned, but before the next frame.
           await paint();
+          previous = el.querySelector('[data-chat-row]:last-child');
           say(then);
         }
+        let firstReplyFrame = -1;
         const after: { top: number; gap: number }[] = [];
         for (let i = 0; i < 30; i++) {
           await paint();
+          // React may commit the new row after the first paint.
+          if (firstReplyFrame < 0 && previous?.nextElementSibling) firstReplyFrame = i;
           after.push(read());
         }
-        return { before, after };
+        return { before, after, firstReplyFrame };
       },
       { pane, ...options },
     );
@@ -730,7 +744,7 @@ async function checkVisibleResize(
     await reply(SHORT);
     await inPane(800, async (set) => {
       const few = lines(4, (i) => `Tail ${i}.`);
-      // ChatLayout jumps with reduced motion.
+      // It jumps with reduced motion.
       for (const within of reduced ? [0.5] : [12, 5, 3, 1.5, 0.5]) {
         await set(800);
         await following(`before ${within}px`, 1);
@@ -752,7 +766,11 @@ async function checkVisibleResize(
     await inPane(800, async () => {
       await following('in the pane', 1);
       const result = await frames({ shrink: 60, then: SHORT });
-      if (!reduced) assert(result.after[0].gap > 1000, `${result.after[0].gap}px left at first`);
+      const first = result.firstReplyFrame;
+      assert(first >= 0, 'the reply appeared within 30 frames');
+      const { gap } = result.after[first];
+      console.log(`  first reply frame ${first}, gap ${gap}px`);
+      if (!reduced) assert(gap > 1000, `${gap}px left at the first reply frame (${first})`);
       await smooth(result, 'the reply');
     });
   });
@@ -775,7 +793,7 @@ async function checkVisibleResize(
       }
       await chat.evaluate((el, width) => (el.style.width = width), width);
       // Less than a pixel more text can round the list's height up, and nothing scrolls either.
-      const list = chat.locator('.astryx-chat-message-list');
+      const list = chat.getByRole('log');
       for (const more of [0.2, 0.4, 0.6, 0.8, 1]) {
         await list.evaluate((el, more) => (el.style.paddingBottom = `${more}px`), more);
         await settled(page);
@@ -819,7 +837,7 @@ async function checkVisibleResize(
 }
 
 const planner = await startPlanner(url, token);
-for (const type of [chromium, webkit]) {
+for (const type of engines) {
   const browser = await launchBrowser(type);
   try {
     // Two pages of the same chat, whose synthetic text stays in each.

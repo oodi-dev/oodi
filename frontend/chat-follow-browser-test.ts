@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, webkit, type BrowserType } from 'playwright';
+import { chromium, type BrowserType } from 'playwright';
 import type { SeqEvent } from './src/generated/protocol';
-import { command, launchBrowser, poll, settled, step } from './browser-test-utils';
+import { command, engines, launchBrowser, poll, settled, step, testDevices } from './browser-test-utils';
 import { atChatSize, openFollowingChat } from './chat-browser-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -21,14 +21,16 @@ type Reader = 'before resize' | 'after resize';
 type WidthTrial = { widths: number[]; early?: 'text' | 'delta' | '3px up'; draft?: boolean };
 type Sample = { event: string; top: number; height: number; client: number; header: number; follow: boolean };
 
-async function checkFollowing(type: BrowserType) {
+async function checkFollowing(type: BrowserType, { name, phone, options }: (typeof testDevices)[number]) {
+  // Both on a phone too, when only it runs.
+  const motions = phone && !process.env.OODI_TEST_DEVICE ? [false] : [false, true];
   const browser = await launchBrowser(type);
-  const check = <T>(name: string, run: () => Promise<T>) => step(`${type.name()}: ${name}`, run);
+  const check = <T>(what: string, run: () => Promise<T>) => step(`${type.name()} ${name}: ${what}`, run);
   try {
-    const page = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+    const page = await browser.newPage(options);
     const opened = await openFollowingChat(page, url, token!);
     const { chat, pane, gate, scroller, input, ready, newMessages } = opened;
-    const { place, following, say, atBottom, showChat, identity } = opened;
+    const { place, following, say, atBottom, wheel, showChat, identity } = opened;
     const waiting = chat.locator('[data-chat-waiting]');
     // Rewrapping the transcript amid a scroll can stop the chat following.
     const toBottom = async () => {
@@ -48,7 +50,7 @@ async function checkFollowing(type: BrowserType) {
       writeFileSync(join(agents!, 'background-done'), '');
       await poll(() => events.at(-1)?.type === 'turn_ended', { message: 'the resumed turn' });
       const text = events.findIndex((event) => event.type === 'assistant_delta');
-      // With the finished message: a delta alone fades its text in after the commit.
+      // Include the finished message in the same commit.
       const end = events.findIndex((event) => event.type === 'assistant_message') + 1;
       assert(text > 0 && end > text && events.slice(0, text).some((event) => event.type === 'turn_started'));
       const log = await chat.evaluate(
@@ -67,7 +69,7 @@ async function checkFollowing(type: BrowserType) {
               height: el.scrollHeight,
               client: el.clientHeight,
               header: Number(header.getBoundingClientRect().height.toFixed(2)),
-              follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+              follow: el.hasAttribute('data-chat-following'),
             });
           };
           const onScroll = (event: Event) => event.isTrusted && event.target === el && note('scroll');
@@ -148,25 +150,34 @@ async function checkFollowing(type: BrowserType) {
     const titles = (show: boolean) =>
       command(page, { type: 'update_config', update: { show_pane_titles: show } }).then(() => settled(page));
     // Widths where Waiting takes a line that Working leaves, and a folded header where it doesn't.
-    const cases: { size: [number, number]; titles: boolean; toasts?: boolean; order?: Order; folded?: boolean }[] = [
-      { size: [625, 871], titles: true },
-      { size: [625, 871], titles: true, toasts: true },
-      { size: [625, 871], titles: true, order: 'after scroll' },
-      { size: [625, 871], titles: true, order: 'same commit' },
-      { size: [500, 871], titles: true, toasts: true },
-      { size: [520, 871], titles: false },
-      { size: [850, 871], titles: true },
-      { size: [860, 871], titles: false, toasts: true },
-      { size: [400, 371], titles: false, folded: true },
-      { size: [400, 371], titles: true, folded: true, toasts: true },
-    ];
+    // A phone's header has a line for either, and no pane number.
+    const cases: { size: [number, number]; titles: boolean; toasts?: boolean; order?: Order; folded?: boolean }[] =
+      phone
+        ? (['before scroll', 'after scroll', 'same commit'] as const).map((order) => ({
+            size: [390, 660],
+            titles: false,
+            order,
+            folded: true,
+          }))
+        : [
+            { size: [810, 871], titles: true },
+            { size: [810, 871], titles: true, toasts: true },
+            { size: [810, 871], titles: true, order: 'after scroll' },
+            { size: [810, 871], titles: true, order: 'same commit' },
+            { size: [484, 871], titles: true, toasts: true },
+            { size: [505, 871], titles: false },
+            { size: [800, 871], titles: true },
+            { size: [835, 871], titles: false, toasts: true },
+            { size: [400, 371], titles: false, folded: true },
+            { size: [400, 371], titles: true, folded: true, toasts: true },
+          ];
     for (const { size, titles: titled, toasts, order = 'before scroll', folded } of cases) {
       const name = `${size.join('×')}, titles ${titled ? 'on' : 'off'}${toasts ? ', notification' : ''}, text ${order}`;
       await check(name, async () => {
         await titles(titled);
         // The pane number moves with the titles, so the header wraps at other widths.
         const number = '[aria-label^="Pane "]';
-        assert.equal(await chat.locator('[data-chat-header]').locator(number).count(), titled ? 0 : 1);
+        assert.equal(await chat.locator('[data-chat-header]').locator(number).count(), titled || phone ? 0 : 1);
         assert.equal(await chat.locator('[data-pane-title-bar]').locator(number).count(), titled ? 1 : 0);
         if (toasts) {
           await page.evaluate(async () => {
@@ -197,13 +208,13 @@ async function checkFollowing(type: BrowserType) {
     }
 
     await titles(true);
-    await atChatSize(chat, 625, 871, async () => {
+    await atChatSize(chat, 810, 871, async () => {
       await check('the terminal switch keeps following', async () => {
         await toBottom();
         for (const completion of ['first', 'second']) {
           await wait();
           await atBottom(`before the ${completion} visible job`);
-          checkOrder(await resume('before scroll'), 'before scroll', true);
+          checkOrder(await resume('before scroll'), 'before scroll', !phone);
           await following(`after the ${completion} visible job`);
         }
         // Not scrolled there: the spring settles by itself.
@@ -221,7 +232,7 @@ async function checkFollowing(type: BrowserType) {
         await wait();
         await atBottom('before the covered job');
         await showChat(false);
-        checkOrder(await resume('before scroll'), 'before scroll', true);
+        checkOrder(await resume('before scroll'), 'before scroll', !phone);
         await showChat(true);
         await following('on return from the terminal');
         // Its pane gets shorter under the terminal, with no output since.
@@ -243,7 +254,7 @@ async function checkFollowing(type: BrowserType) {
 
       for (const order of ['before scroll', 'same commit'] as const) {
         await check(`a pane that just grew keeps following, text ${order}`, async () => {
-          await atChatSize(chat, 625, 800, async () => {
+          await atChatSize(chat, 810, 800, async () => {
             await toBottom();
             await wait();
             await atBottom('before growing');
@@ -286,11 +297,13 @@ async function checkFollowing(type: BrowserType) {
           );
           await settled(page);
           const away = await place();
-          assert(!away.follow && away.top === text.top, JSON.stringify({ away, log }));
+          // Where the resize left them, or back at their own line once the text makes room for it.
+          const places = [text.top, at(log, 'reader').top];
+          assert(!away.follow && places.includes(away.top), JSON.stringify({ away, log }));
           // Later replies, a hidden pane and an inactive session leave the reader's place.
           await wait();
           await newMessages.waitFor();
-          assert.equal((await place()).top, text.top);
+          assert.equal((await place()).top, away.top);
           if (reader === 'before resize') await showChat(false);
           else await chat.evaluate((el) => (el.style.display = 'none'));
           await resume('before scroll');
@@ -299,15 +312,15 @@ async function checkFollowing(type: BrowserType) {
           await newMessages.waitFor();
           await settled(page);
           const back = await place();
-          assert(!back.follow, JSON.stringify({ back, text }));
+          assert(!back.follow, JSON.stringify({ back, away }));
           // WebKit forgets the scroll position of an element with display: none.
-          if (reader === 'before resize' || type === chromium) assert.equal(back.top, text.top);
+          if (reader === 'before resize' || type === chromium) assert.equal(back.top, away.top);
           // Until the reader returns.
           await newMessages.click();
           await following('the reader’s return');
           await wait();
           await atBottom('before the next job');
-          checkOrder(await resume('before scroll'), 'before scroll', true);
+          checkOrder(await resume('before scroll'), 'before scroll', !phone);
           await following('after returning');
         });
       }
@@ -327,7 +340,7 @@ async function checkFollowing(type: BrowserType) {
                 event,
                 top: el.scrollTop,
                 gap: el.scrollHeight - el.clientHeight - el.scrollTop,
-                follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+                follow: el.hasAttribute('data-chat-following'),
               });
             const click = async (target: HTMLElement) => {
               target.click();
@@ -375,10 +388,13 @@ async function checkFollowing(type: BrowserType) {
       await following(`after the ${change} change`, log);
     };
     await titles(false);
+    // Phone settings open over the transcript and model names no longer change its height.
     for (const change of ['model', 'plan', 'collapse'] as const) {
+      if (phone && change === 'model') continue;
       await check(`${change} shrinking keeps following`, () => atChatSize(chat, 520, 871, () => shrink(change)));
     }
-    await check('closing Chat settings keeps following', () => atChatSize(chat, 400, 371, () => shrink('settings')));
+    if (!phone)
+      await check('closing Chat settings keeps following', () => atChatSize(chat, 400, 371, () => shrink('settings')));
 
     for (const away of [false, true]) {
       await check(`expiry during streaming, reader ${away ? 'away' : 'following'}`, async () => {
@@ -391,7 +407,7 @@ async function checkFollowing(type: BrowserType) {
         const before = await place();
         const height = () => scroller.evaluate((el) => el.clientHeight);
         const client = await height();
-        const card = page.locator('.astryx-toast').filter({ hasText: 'Streaming' });
+        const card = page.locator('[data-toast-id]').filter({ hasText: 'Streaming' });
         const stream = away ? 'Away' : 'Following';
         await page.evaluate(
           async ({ pane, stream }) => {
@@ -406,7 +422,7 @@ async function checkFollowing(type: BrowserType) {
             };
             let count = 0;
             const timer = setInterval(() => {
-              if (++count >= 60 || !document.querySelector('.astryx-toast')) {
+              if (++count >= 60 || !document.querySelector('[data-toast-id]')) {
                 clearInterval(timer);
                 send('assistant_message', id, (stream + ' reply.\n\n').repeat(count));
                 send('assistant_message', crypto.randomUUID(), stream + ' later');
@@ -440,27 +456,39 @@ async function checkFollowing(type: BrowserType) {
 
     // The header folds as the draft wraps further, so the bottom never drops and the chat gets no scroll event.
     // Before the width cases, whose long lines would wrap too.
-    for (const reduced of [false, true]) {
+    for (const reduced of motions) {
       const motion = reduced ? ', reduced motion' : '';
       await check(`scrolling up later, after 450 → 300 → 450px with a draft${motion}`, async () => {
         await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : null });
         await atChatSize(chat, 450, 600, async () => {
-          await input.fill('A draft that wraps onto many more lines in a narrow chat. '.repeat(4));
+          // Five lines become ten. Even with 44px triggers the fold must not lower the bottom.
+          await input.fill(
+            Array(5)
+              .fill(
+                phone
+                  ? 'A draft that wraps onto two lines here.'
+                  : 'A draft that wraps onto two lines in the narrow chat.',
+              )
+              .join('\n'),
+          );
           await toBottom();
-          const resized = await chat.evaluate(async (root) => {
+          const resized = await chat.evaluate(async (root, phone) => {
             const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
             const box = el.querySelector('[data-chat-lowest-height] > div')!;
             const before = { top: el.scrollTop, box: box.scrollTop };
             let scrolls = 0;
             const onScroll = (event: Event) => event.target === el && scrolls++;
             root.addEventListener('scroll', onScroll, { capture: true });
+            // A phone's settings no longer fold. Give it the same change in height.
+            if (phone) root.style.height = '644px';
             root.style.width = '300px';
             const narrow = { top: el.scrollTop, box: box.scrollTop };
+            if (phone) root.style.height = '600px';
             root.style.width = '450px';
             for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
             root.removeEventListener('scroll', onScroll, { capture: true });
             return { before, narrow, scrolls };
-          });
+          }, phone);
           const details = JSON.stringify(resized);
           console.log(`  ${details}`);
           const { before, narrow, scrolls } = resized;
@@ -468,15 +496,13 @@ async function checkFollowing(type: BrowserType) {
           // WebKit's own layout passes move the chat and back.
           if (type === chromium) assert.equal(scrolls, 0, details);
           await atBottom('after the resize');
-          const bounds = (await scroller.boundingBox())!;
-          await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 60);
           // Less than the header's fold.
-          await page.mouse.wheel(0, -35);
+          await wheel(-35);
           await poll(async () => !(await place()).follow, { message: 'the wheel stops following' });
           await settled(page);
           const away = await place();
           assert(!away.follow && away.top < before.top - 10, JSON.stringify({ away, resized }));
-          await page.mouse.wheel(0, 200);
+          await wheel(200);
           await following('back at the bottom');
           await page.mouse.move(0, 0);
           await input.fill('');
@@ -525,7 +551,7 @@ async function checkFollowing(type: BrowserType) {
               height: el.scrollHeight,
               client: el.clientHeight,
               header: Number(header.getBoundingClientRect().height.toFixed(2)),
-              follow: el.hasAttribute('data-astryx-scroll-anchoring'),
+              follow: el.hasAttribute('data-chat-following'),
             });
           // Before the chat's own listeners, which are on the scroller.
           const onScroll = (event: Event) => event.isTrusted && event.target === el && note('scroll');
@@ -543,7 +569,6 @@ async function checkFollowing(type: BrowserType) {
             const seq = connection.state.view.lastSeq + 1;
             const at = Date.now();
             const events: object[] = [{ seq, at, type: 'assistant_delta', id, text }];
-            // A delta alone fades its text in after the commit.
             if (early !== 'delta') events.push({ seq: seq + 1, at, type: 'assistant_message', id, text });
             const button = document.createElement('button');
             button.onclick = () => connection.receive({ type: 'events', events });
@@ -590,7 +615,7 @@ async function checkFollowing(type: BrowserType) {
       [`300 → ${widths.join(' → ')}px`, early && `${early} before scroll`, draft && 'with a draft']
         .filter(Boolean)
         .join(', ');
-    for (const reduced of [false, true]) {
+    for (const reduced of motions) {
       const motion = reduced ? ', reduced motion' : '';
       await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : null });
       await atChatSize(chat, 300, 600, async () => {
@@ -658,7 +683,7 @@ async function checkFollowing(type: BrowserType) {
                   stream('Words before the scroll event. '.repeat(3));
                 }
                 await new Promise(requestAnimationFrame);
-                if (!el.hasAttribute('data-astryx-scroll-anchoring')) away++;
+                if (!el.hasAttribute('data-chat-following')) away++;
               }
               return { clamps, away };
             },
@@ -669,7 +694,7 @@ async function checkFollowing(type: BrowserType) {
           await laterReplies('after the stream', []);
         });
 
-        // ChatLayout jumps to the text as it's laid out. The width changes before that scroll's event.
+        // The chat jumps to the text as it's laid out. The width changes before that scroll's event.
         if (reduced) {
           await check('a width change right after a jump keeps following', async () => {
             await chat.evaluate((el) => (el.style.width = '300px'));
@@ -708,7 +733,7 @@ async function checkFollowing(type: BrowserType) {
             await laterReplies('after the jump', []);
           });
         } else {
-          // The spring moves on after the scroll listeners run, so ChatLayout knows a later position than the button.
+          // The spring moves on in the frame callbacks after the scroll event.
           await check('a clamp within the spring’s last step keeps following', async () => {
             await chat.evaluate((el) => (el.style.width = '300px'));
             await atBottom('before the spring');
@@ -784,4 +809,4 @@ async function checkFollowing(type: BrowserType) {
   }
 }
 
-for (const type of [chromium, webkit]) await checkFollowing(type);
+for (const type of engines) for (const device of testDevices) await checkFollowing(type, device);

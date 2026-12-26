@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { dialogSize } from '../../lib/dialogSize';
-import { Layout, LayoutContent, LayoutFooter, HStack, VStack } from '@astryxdesign/core/Layout';
-import { Button } from '@astryxdesign/core/Button';
-import { Text } from '@astryxdesign/core/Text';
-import { Banner } from '@astryxdesign/core/Banner';
 import type { ReviewStage, TaskView as Task } from '../../generated/protocol';
-import { layerTakesEscape } from '../../lib/layerEscape';
+import { useLateAnswer } from '../../hooks/useLateAnswer';
 import { taskRef, defaultAgent, reportText } from '../../lib/tasks';
+import { Banner } from '../../ui/Banner';
+import { Button } from '../../ui/Button';
+import { Dialog } from '../../ui/Dialog';
+import { Text } from '../../ui/Text';
 import { StageFields, useAgentModels } from './NewTaskDialog';
-import { SubmitHint, submitKey } from './newForm';
+import { revealError, SubmitHint, submitKey } from './newForm';
 
 interface Props {
   /** Open while set. */
@@ -35,10 +33,12 @@ function defaultStage(task: Task | null): ReviewStage {
 export function AddReviewDialog({ task, onClose, add }: Props) {
   const isOpen = task !== null;
   const [stage, setStage] = useState<ReviewStage>(() => defaultStage(task));
-  const [submitting, setSubmitting] = useState(false);
+  /** The tasks whose review is being added, also once this was closed. */
+  const [submitting, setSubmitting] = useState<ReadonlySet<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const fieldsRef = useRef<HTMLDivElement>(null);
   const taskId = task?.id;
+  const sending = useLateAnswer(taskId);
   useEffect(() => {
     if (!task) return;
     setStage(defaultStage(task));
@@ -52,10 +52,13 @@ export function AddReviewDialog({ task, onClose, add }: Props) {
   const models = useAgentModels(isOpen, [(stage.reviewer ?? implementer).cli]);
 
   const submit = async () => {
-    if (submitting) return;
-    setSubmitting(true);
+    if (!task || submitting.has(task.id)) return;
+    const late = sending(`add a review to ${taskRef(task.id)}`);
+    setError(null);
+    setSubmitting((ids) => new Set(ids).add(task.id));
     const failure = await add(stage);
-    setSubmitting(false);
+    setSubmitting((ids) => new Set([...ids].filter((id) => id !== task.id)));
+    if (late(failure)) return;
     if (failure) setError(failure);
     else onClose();
   };
@@ -63,72 +66,48 @@ export function AddReviewDialog({ task, onClose, add }: Props) {
   const ready = task?.phase === 'ready';
   return (
     <Dialog
-      isOpen={isOpen}
-      onOpenChange={(value) => {
-        if (!value) onClose();
-      }}
-      purpose="form"
-      {...dialogSize('S')}
-      onKeyDown={(e: React.KeyboardEvent) => {
-        if (layerTakesEscape(e)) return;
-        // React bubbles portal events to the pages' handler.
-        e.stopPropagation();
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          onClose();
-        }
-      }}
+      open={isOpen}
+      onClose={onClose}
+      closedBy="closerequest"
+      size="S"
+      title={task ? `Add a review stage to task ${taskRef(task.id)}` : 'Add a review stage'}
       onKeyDownCapture={submitKey(submit)}
+      footer={
+        <>
+          <SubmitHint label="add stage" />
+          <Button className="ml-auto" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" loading={!!task && submitting.has(task.id)} onClick={() => void submit()}>
+            Add stage
+          </Button>
+        </>
+      }
     >
-      <Layout
-        header={
-          <DialogHeader
-            title={task ? `Add a review stage to task ${taskRef(task.id)}` : 'Add a review stage'}
-            onOpenChange={(value) => !value && onClose()}
+      <div className="flex flex-col gap-4 phone:gap-6" ref={fieldsRef}>
+        {task?.outcome.type !== 'report' && (
+          <Text variant="supporting" as="p">
+            {ready
+              ? 'The task goes back to review. If oodi marked its pull request ready, it becomes a draft again until the review is done.'
+              : 'It runs after the task’s other review stages.'}
+          </Text>
+        )}
+        {task && (
+          <StageFields
+            report={task.outcome.type === 'report'}
+            index={task.stages.length}
+            stage={stage}
+            implementer={implementer}
+            models={models}
+            onChange={(change) => setStage((prev) => ({ ...prev, ...change }))}
           />
-        }
-        content={
-          <LayoutContent padding={4}>
-            <VStack gap={4} ref={fieldsRef}>
-              {task?.outcome.type !== 'report' && (
-                <Text type="supporting" color="secondary">
-                  {ready
-                    ? 'The task goes back to review. If oodi marked its pull request ready, it becomes a draft again until the review is done.'
-                    : 'It runs after the task’s other review stages.'}
-                </Text>
-              )}
-              {task && (
-                <StageFields
-                  report={task.outcome.type === 'report'}
-                  index={task.stages.length}
-                  stage={stage}
-                  implementer={implementer}
-                  models={models}
-                  onChange={(change) => setStage((prev) => ({ ...prev, ...change }))}
-                />
-              )}
-              {error && <Banner status="error" title="Can't add the stage" description={error} />}
-            </VStack>
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter hasDivider>
-            <HStack gap={2} hAlign="end" vAlign="center">
-              <SubmitHint label="add stage" />
-              <HStack gap={2} className="ml-auto">
-                <Button label="Cancel" variant="secondary" onClick={onClose} />
-                <Button
-                  label="Add stage"
-                  variant="primary"
-                  isDisabled={submitting}
-                  isLoading={submitting}
-                  onClick={() => void submit()}
-                />
-              </HStack>
-            </HStack>
-          </LayoutFooter>
-        }
-      />
+        )}
+        {error && (
+          <Banner ref={revealError} role="alert" status="error" title="Can't add the stage">
+            {error}
+          </Banner>
+        )}
+      </div>
     </Dialog>
   );
 }

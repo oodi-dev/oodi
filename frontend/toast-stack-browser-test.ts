@@ -14,12 +14,21 @@ assert(token, 'OODI_AUTH_TOKEN is required');
 
 const LONG = 'A long diagnostic that wraps onto several lines and scrolls within its card. '.repeat(12);
 
-/** Everything on the page but the notifications and the side nav, whose meters update on their own: its box, scroll position and extent, and every terminal's grid. */
+/** Everything rendered on the page but the notifications and the side nav, whose meters update on their own: its box, scroll position and extent, and every terminal's grid. */
 const contents = (page: Page) =>
   page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
+    // Screen-reader announcements are clipped to 1px. Keep visible live regions such as the chat log.
+    const live = ':is([aria-live], [role="status"], [role="alert"], [role="log"]):not([aria-live="off"])';
+    const announcements = [...document.querySelectorAll(live)].filter((region) => {
+      const { width, height } = region.getBoundingClientRect();
+      return width <= 1 && height <= 1 && getComputedStyle(region).overflow === 'hidden';
+    });
     const boxes = [...document.querySelectorAll('body *')]
-      .filter((el) => !el.closest('.btm-toasts, [data-toast-live], .btm-side-nav, body > [aria-live], script, style, svg *'))
+      // A hidden terminal gets a label once it is slow to connect.
+      .filter((el) => el.checkVisibility())
+      .filter((el) => !el.closest('.btm-toasts, .btm-side-nav, script, style, svg *'))
+      .filter((el) => !announcements.some((region) => region.contains(el)))
       .map((el) => {
         const { x, y, width, height } = el.getBoundingClientRect();
         const attributes = [...el.attributes].filter(({ name }) => name.startsWith('data-') || name === 'aria-label');
@@ -143,7 +152,7 @@ const open = async (phone: boolean) => {
   );
   const page = await context.newPage();
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(url);
+  await page.goto(`${url}/s/0`);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await waitForAsync(page, async () => {
@@ -165,25 +174,43 @@ try {
       await page.locator('[data-pane-terminal]:visible').first().waitFor();
       await check(page, `a terminal window on ${size}`);
       await go(page, '/tasks');
-      await page.locator('[data-pages-view="tasks"]').waitFor();
+      // A phone has its overview instead.
+      await page.locator(phone ? '[data-phone-page]:visible' : '[data-pages-view="tasks"]').waitFor();
       await check(page, `Tasks on ${size}`);
     });
     await step(`an epic and its planner stay put on ${size}`, async () => {
       epic ||= (await post('/api/epics', { title: 'Ship it', repo, planner: true })).id;
-      await go(page, `/epics/${epic}`);
-      const dock = page.locator(`[data-epic-page="${epic}"] [data-task-agent] [data-chat-dock]`);
-      await dock.waitFor({ timeout: 30_000 });
-      await page.locator(`[data-epic-page="${epic}"] [data-chat-header]`).getByText('Ready', { exact: true }).waitFor();
-      await check(page, `an epic on ${size}`);
-      if (phone) {
-        const scrolled = await page.locator(`[data-epic-page="${epic}"]`).evaluate((el) => {
-          let node: Element | null = el;
-          while (node && (node.scrollTop = 150) && !node.scrollTop) node = node.parentElement;
-          return node?.scrollTop ?? 0;
-        });
-        assert(scrolled > 0, 'the epic scrolls');
-        await check(page, 'a scrolled epic on phone');
+      if (!phone) {
+        await go(page, `/epics/${epic}`);
+        const dock = page.locator(`[data-epic-page="${epic}"] [data-task-agent] [data-chat-dock]`);
+        await dock.waitFor({ timeout: 30_000 });
+        const header = page.locator(`[data-epic-page="${epic}"] [data-chat-header]`);
+        await header.getByText('Ready', { exact: true }).waitFor();
+        await check(page, `an epic on ${size}`);
+        return;
       }
+      const implementer = { cli: 'claude', model: null, effort: null };
+      for (let i = 1; i <= 5; i++)
+        await post('/api/tasks', { title: `Draft ${i}`, body: '', repo, epic, implementer, draft: true });
+      await go(page, `/epics/${epic}`);
+      const planner = page.locator('[data-phone-planner]');
+      await planner.getByText('Idle', { exact: true }).waitFor({ timeout: 30_000 });
+      await page.getByText('Draft 5', { exact: false }).first().waitFor();
+      await check(page, `an epic on ${size}`);
+      const scrolled = await page.locator('[data-phone-page] [data-keep-scroll]').evaluate((el) => {
+        el.scrollTop = 150;
+        return el.scrollTop;
+      });
+      assert(scrolled > 0, 'the epic scrolls');
+      await check(page, 'a scrolled epic on phone');
+      // The planner's chat is a page of its own.
+      await page.getByRole('button', { name: 'Message planner', exact: true }).tap();
+      const chat = page.locator('[data-chat-pane]:visible');
+      await chat.locator('[data-chat-dock]').waitFor();
+      // Its own header is hidden there.
+      const header = chat.locator('[data-chat-header]');
+      await header.getByText('Ready', { exact: true }).waitFor({ state: 'attached' });
+      await check(page, 'its planner on phone');
     });
     await step(`a chat stays put on ${size}`, async () => {
       const pane_id = await page.evaluate(async () => {
@@ -197,7 +224,8 @@ try {
       }, chat);
       const surface = page.locator(`[data-chat-pane="${chat}"]:not([inert])`);
       await surface.getByText('You said: hello').waitFor();
-      await surface.locator('[data-chat-header]').getByText('Ready', { exact: true }).waitFor();
+      const header = surface.locator('[data-chat-header]');
+      await header.getByText('Ready', { exact: true }).waitFor({ state: phone ? 'attached' : 'visible' });
       await check(page, `a chat on ${size}`, { expire: true });
     });
     await step(`dialogs stay put and open on ${size}`, async () => {
@@ -238,6 +266,7 @@ try {
       await terminal.click();
       await page.keyboard.type('"$OODI_BIN" popup sh');
       await page.keyboard.press('Enter');
+      if (phone) await page.locator('[data-popup]').getByRole('button', { name: 'Type', exact: true }).tap({ timeout: 15_000 });
       await page.locator('[data-popup] textarea:focus').waitFor({ timeout: 15_000 });
       await check(page, `a popup on ${size}`, { modal: true, expire: true });
       await page.getByRole('button', { name: 'Close popup' }).click();

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { PaneTerminal, type PaneTerminalOptions } from '../lib/paneTerminal';
 import { useStore } from '../state/store';
 import { announceWallpaperKeyboardCursor } from '../lib/wallpaperInteraction';
@@ -7,6 +7,8 @@ import { paneMessageHandler } from '../lib/paneSocket';
 import { inputKey, terminalInput, type InputSocket } from '../lib/terminalInput';
 import type { ConnectionState } from '../lib/connectionState';
 import { onWake, PING, resuming, watchSocket } from '../lib/liveness';
+import { PHONE_QUERY } from '../lib/touch';
+import { useMediaQuery } from '../ui/useMediaQuery';
 import { windowAttended } from '../lib/windowAttention';
 
 interface Options {
@@ -31,6 +33,8 @@ interface Options {
    * page is attended again), once replayed. Callers include attention.
    */
   autoClaim?: boolean;
+  /** A mounted terminal can be parked behind a different view. */
+  shown?: boolean;
   /**
    * Once connected, fit this many ms after the container stops resizing, so a
    * run of sizes (the iOS keyboard opening) resizes the PTY once.
@@ -47,8 +51,18 @@ export function usePaneTerminal({
   registry,
   onWriteRef,
   autoClaim = false,
+  shown = true,
   fitDelay = 0,
 }: Options) {
+  const phone = useMediaQuery(PHONE_QUERY);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const shownRef = useRef(shown);
+  const updateViewerRef = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    shownRef.current = shown;
+    updateViewerRef.current?.();
+  }, [phone, shown]);
+
   const termRef = useRef<PaneTerminal | null>(null);
   // Mirrors termRef for render-time consumers (search, LaTeX scan).
   const [term, setTerm] = useState<PaneTerminal | null>(null);
@@ -71,6 +85,11 @@ export function usePaneTerminal({
   const [connection, setConnection] = useState<ConnectionState>('connecting');
   // Whether this viewer's size drives the PTY, as the server last said.
   const [owns, setOwns] = useState(false);
+  const [otherPhone, setOtherPhone] = useState<boolean | null>(null);
+  const following = phone && !owns;
+  useLayoutEffect(() => {
+    if (term && following) return term.followOnPhone();
+  }, [term, following]);
   // Keep a newly-created emulator hidden while the server streams its initial
   // checkpoint + journal. Parsing writes is synchronous, but paints happen on
   // animation frames; revealing only after the frame queued by `ready` avoids
@@ -110,6 +129,38 @@ export function usePaneTerminal({
 
       let ws: WebSocket | null = null;
       let ready = false;
+      const media = window.matchMedia(PHONE_QUERY);
+      let suspended = false;
+      const viewerMode = () => {
+        if (!media.matches) return shownRef.current ? 'desktop' : 'parked';
+        return shownRef.current && !suspended && windowAttended() ? 'phone' : 'idle';
+      };
+      let viewer = viewerMode();
+      const updateViewer = () => {
+        const mode = viewerMode();
+        if (mode === viewer || ws?.readyState !== WebSocket.OPEN) return;
+        viewer = mode;
+        ws.send(JSON.stringify({ type: 'viewer', mode }));
+      };
+      updateViewerRef.current = updateViewer;
+      // Send synchronously before the browser freezes the page.
+      const suspend = () => {
+        suspended = true;
+        updateViewer();
+      };
+      const resume = () => {
+        suspended = false;
+        updateViewer();
+      };
+      const events = new AbortController();
+      const options = { signal: events.signal };
+      window.addEventListener('pagehide', suspend, options);
+      window.addEventListener('pageshow', resume, options);
+      window.addEventListener('blur', updateViewer, options);
+      window.addEventListener('focus', updateViewer, options);
+      document.addEventListener('visibilitychange', updateViewer, options);
+      // Fit includes the space freed by removing Fit to phone.
+      const proposal = () => term.proposeDimensions(viewportRef.current);
       let input: InputSocket | null = null;
       const detachInput = () => {
         if (input) terminalInput.detach(inputKey(term), input);
@@ -135,7 +186,7 @@ export function usePaneTerminal({
         ws.send(JSON.stringify({ type: 'resize', cols, rows }));
       };
       const updateClipped = () => {
-        const size = term.proposeDimensions();
+        const size = proposal();
         setClipped(!owner && !!serverSize && !!size && (serverSize.cols > size.cols || serverSize.rows > size.rows));
       };
       const adoptServerSize = () => {
@@ -143,9 +194,11 @@ export function usePaneTerminal({
         updateClipped();
       };
       const fit = () => {
-        const size = term.proposeDimensions();
+        const size = proposal();
         if (!size) return;
-        if (!owner) adoptServerSize();
+        // On phones even a fit can be revoked while asleep. Wait for
+        // the server's ordered resize instead of reflowing speculatively.
+        if (!owner || (media.matches && serverSize)) adoptServerSize();
         else term.resize(size.cols, size.rows);
         updateClipped();
         report(size.cols, size.rows);
@@ -159,14 +212,18 @@ export function usePaneTerminal({
       };
       claimRef.current = claim;
       const claimShown = () => {
-        if (!claimPendingRef.current || !autoClaimRef.current || !windowAttended()) return;
+        if (media.matches || !claimPendingRef.current || !autoClaimRef.current || !windowAttended()) return;
         claimPendingRef.current = false;
         claim();
       };
+      const claimOnInput = () => {
+        if (!media.matches) claim();
+      };
+      const capture = { capture: true, signal: events.signal };
       // pointerdown also covers touch, where a swipe sends no mousedown.
-      container.addEventListener('keydown', claim, true);
-      container.addEventListener('paste', claim, true);
-      container.addEventListener('pointerdown', claim, true);
+      container.addEventListener('keydown', claimOnInput, capture);
+      container.addEventListener('paste', claimOnInput, capture);
+      container.addEventListener('pointerdown', claimOnInput, capture);
       // wterm ignores pastes without text.
       const onPaste = (e: ClipboardEvent) => {
         const image = clipboardImage(e.clipboardData);
@@ -175,7 +232,7 @@ export function usePaneTerminal({
         e.stopPropagation();
         void pasteImage(paneId, term, image);
       };
-      container.addEventListener('paste', onPaste, true);
+      container.addEventListener('paste', onPaste, capture);
 
       let reconnectTimer = 0;
       let attempts = 0;
@@ -185,15 +242,17 @@ export function usePaneTerminal({
         if (disposed || ws) return;
         reconnectTimer = 0;
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const size = term.proposeDimensions() ?? { cols: term.cols, rows: term.rows };
+        const size = proposal() ?? { cols: term.cols, rows: term.rows };
         reported = `${size.cols}x${size.rows}`;
+        viewer = viewerMode();
         const socket = new WebSocket(
-          `${protocol}//${window.location.host}/ws/pane/${paneId}?cols=${size.cols}&rows=${size.rows}`,
+          `${protocol}//${window.location.host}/ws/pane/${paneId}?cols=${size.cols}&rows=${size.rows}&viewer=${viewer}`,
         );
         ws = socket;
         socket.binaryType = 'arraybuffer';
         socket.onopen = () => {
           if (disposed || ws !== socket) return;
+          updateViewer();
           setConnectionError(null);
         };
         const messages = paneMessageHandler({
@@ -222,6 +281,7 @@ export function usePaneTerminal({
                   requestAnimationFrame(() => {
                     if (disposed || ws !== socket) return;
                     term.scrollToBottom();
+                    term.revealPhoneCursor();
                     setInitialReplayRendered(true);
                     setConnection('connected');
                     claimShownRef.current = claimShown;
@@ -240,6 +300,7 @@ export function usePaneTerminal({
               if (msg.type === 'owner') {
                 owner = msg.owner;
                 setOwns(owner);
+                setOtherPhone(msg.phone);
                 if (owner) fit();
                 else adoptServerSize();
               }
@@ -275,7 +336,12 @@ export function usePaneTerminal({
         });
       };
       // The network is back: retry now rather than after the backoff.
-      const offWake = onWake(() => {
+      const offWake = onWake((reason) => {
+        // A timer gap can be the only indication of sleep.
+        if (reason === 'sleep' && viewer === 'phone') {
+          suspend();
+          resume();
+        }
         if (disposed || ws || !reconnectTimer) return;
         clearTimeout(reconnectTimer);
         attempts = 0;
@@ -343,13 +409,11 @@ export function usePaneTerminal({
         clearTimeout(reconnectTimer);
         clearTimeout(fitTimer);
         offWake();
+        updateViewerRef.current = null;
+        events.abort();
         offData();
         offResize();
         offDrag();
-        container.removeEventListener('keydown', claim, true);
-        container.removeEventListener('paste', claim, true);
-        container.removeEventListener('paste', onPaste, true);
-        container.removeEventListener('pointerdown', claim, true);
         cancelAnimationFrame(connectRaf);
         cancelAnimationFrame(revealRaf);
         observer.disconnect();
@@ -387,6 +451,10 @@ export function usePaneTerminal({
   }, [autoClaim]);
 
   return {
+    viewportRef,
+    phone,
+    phoneFit:
+      following && otherPhone !== null && connection === 'connected' && dims ? { cols: dims.cols, otherPhone } : null,
     term,
     termRef,
     fitRef,

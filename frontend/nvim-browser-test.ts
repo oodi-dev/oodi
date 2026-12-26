@@ -861,7 +861,7 @@ try {
   await item.waitFor();
   const assertPopupFits = async () => {
     const fits = await item.evaluate((el) => {
-      const popup = el.closest('.astryx-card')!.parentElement!;
+      const popup = el.closest('[data-nvim-menu]')!.parentElement!;
       const surface = popup.offsetParent as HTMLElement;
       const bounds = popup.getBoundingClientRect();
       const area = surface.getBoundingClientRect();
@@ -876,7 +876,7 @@ try {
   await assertPopupFits();
   // A translucent card's background alpha and backdrop filter.
   const cardBlend = (el: Element) => {
-    const style = getComputedStyle(el.closest('.astryx-card')!);
+    const style = getComputedStyle(el.closest('[data-nvim-menu], [data-nvim-info], [data-nvim-float]')!);
     // `rgba(r, g, b, a)` or `color(srgb r g b / a)`; no alpha means opaque.
     const match = style.backgroundColor.match(/^rgba\(.*,\s*([\d.]+)\)$|\/\s*([\d.]+)\s*\)$/);
     const alpha = match?.[1] ?? match?.[2];
@@ -912,9 +912,9 @@ try {
     const resolve = (color: string) => ((probe.style.color = color), getComputedStyle(probe).color);
     const colors = {
       keyword: getComputedStyle(el).color,
-      background: getComputedStyle(el.closest('pre')!).backgroundColor,
+      background: getComputedStyle(el.closest('.not-prose')!).backgroundColor,
       expected: {
-        keyword: resolve(theme.magenta),
+        keyword: resolve('var(--color-text-pink)'),
         background: resolve(`color-mix(in srgb, ${theme.background} 100%, transparent)`),
       },
     };
@@ -950,7 +950,7 @@ try {
   const assertVerticalPopupFits = async () => {
     const fits = () =>
       verticalItem.evaluate((el) => {
-        const popup = el.closest('.astryx-card')!.parentElement!;
+        const popup = el.closest('[data-nvim-menu]')!.parentElement!;
         const surface = popup.offsetParent as HTMLElement;
         const bounds = popup.getBoundingClientRect();
         const area = surface.getBoundingClientRect();
@@ -973,7 +973,7 @@ try {
   await assertVerticalPopupFits();
   assert.equal(
     await selectedItem.evaluate((el) => {
-      const card = el.closest('.astryx-card')!.getBoundingClientRect();
+      const card = el.closest('[data-nvim-menu], [data-nvim-info], [data-nvim-float]')!.getBoundingClientRect();
       const bounds = el.getBoundingClientRect();
       return bounds.top >= card.top && bounds.bottom <= card.bottom;
     }),
@@ -983,7 +983,7 @@ try {
   await page.keyboard.press('Escape');
   console.log('PASS tall completion menus and docs flip or scroll within the editor after resizing');
 
-  // Floats get their own grid, drawn in an Astryx card that replaces Neovim's border.
+  // Floats get their own grid, drawn in a card that replaces Neovim's border.
   await page.setViewportSize({ width: 1200, height: 800 });
   await rpc('nvim_set_current_line', ['float probe']);
   await rpc('nvim_exec_lua', [
@@ -1004,7 +1004,7 @@ try {
     const float = visible.find((c) => Number(c.style.zIndex) >= 10)!;
     const window = visible.find((c) => c.style.zIndex === '1')!;
     const rect = (e: Element) => e.getBoundingClientRect().toJSON() as DOMRect;
-    return { float: rect(float), window: rect(window), card: rect(el.closest('.astryx-card')!) };
+    return { float: rect(float), window: rect(window), card: rect(el.closest('[data-nvim-menu], [data-nvim-info], [data-nvim-float]')!) };
   });
   const [winWidth, winHeight] = await rpc('nvim_exec_lua', [
     'return { vim.api.nvim_win_get_width(0), vim.api.nvim_win_get_height(0) + (vim.o.winbar ~= "" and 1 or 0) }',
@@ -1066,7 +1066,7 @@ try {
     },
     { message: 'cursor over its float' },
   ).catch((error) => assert.fail(`${error}: ${JSON.stringify(stacking)}`));
-  await page.locator('.astryx-card.border-accent').waitFor();
+  await page.locator('[data-nvim-float][data-focused]').waitFor();
   await rpc('nvim_exec_lua', ['vim.cmd.wincmd("p"); vim.api.nvim_win_close(_G.oodi_test_float, true)', []]);
   await poll(
     async () => {
@@ -1104,7 +1104,7 @@ try {
   await page.keyboard.press('0');
   await poll(async () => (await floatCount()) === 0, { message: 'the diagnostic float closes when the cursor moves' });
   await rpc('nvim_exec_lua', ['vim.diagnostic.reset(vim.api.nvim_create_namespace("oodi_test"))', []]);
-  console.log('PASS floats render in cropped Astryx frames, scroll and focus with the mouse, and close with Neovim');
+  console.log('PASS floats render in cropped frames, scroll and focus with the mouse, and close with Neovim');
   await rpc('nvim_exec_lua', [
     `_G.oodi_test_focus = {}
     vim.api.nvim_create_autocmd({ "FocusGained", "FocusLost" }, {
@@ -1197,10 +1197,11 @@ try {
   const phoneInput = phone.getByRole('textbox', { name: 'Neovim input', exact: true });
   await phoneInput.waitFor({ state: 'attached' });
   const phoneKey = (name: string) => phone.getByRole('button', { name, exact: true });
-  // Phones show the key bar's keys behind the dock's Keys button.
-  await phoneKey('Keys').tap();
-  await phoneKey('Esc').waitFor();
   await phone.waitForFunction(() => document.activeElement?.hasAttribute('data-nvim-input'));
+  // Android's keyboard shrinks the page.
+  const size = phone.viewportSize()!;
+  await phone.setViewportSize({ ...size, height: size.height - 300 });
+  await phoneKey('Esc').waitFor();
   // The phone's UI attached.
   await poll(async () => (await uis()) > uisBefore);
   await phone.keyboard.type('iab cd');
@@ -1210,11 +1211,11 @@ try {
   await phoneKey('Esc').tap();
   await poll(async () => (await rpc!('nvim_get_mode', [])).mode === 'n', {
     timeout: 5000,
-    message: 'the key bar Esc reaches Neovim',
+    message: 'Esc reaches Neovim',
   });
   assert.equal(await rpc('nvim_get_current_line', []), 'ab ', 'Ctrl applies to text typed into Neovim');
   await phoneContext.close();
-  console.log('PASS the key bar types into Neovim');
+  console.log('PASS a phone types into Neovim');
 
   // Neovim doesn't resend unchanged window cells to a UI attaching later.
   await rpc('nvim_command', ['only']);

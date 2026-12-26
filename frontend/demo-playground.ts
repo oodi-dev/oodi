@@ -193,6 +193,26 @@ where $\epsilon \sim U(0, 0.25)$. The expected total wait is
   return { home, repo, router, site };
 }
 
+/**
+ * Pushes the repository's `main` to an origin: a GitHub URL rewritten to a
+ * local bare repository in `dir`, so oodi pushes there and opens pull requests
+ * with the fake `gh` (test-bin). Commits are Ada's.
+ */
+export function addOrigin(repo: string, dir: string) {
+  const origin = path.join(dir, 'acme-api.git');
+  const originUrl = 'https://github.com/acme/acme-api.git';
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', repo, ...args], {
+      env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+    });
+  git('init', '-q', '--bare', '-b', 'main', origin);
+  git('config', 'user.name', 'Ada');
+  git('config', 'user.email', 'ada@example.invalid');
+  git('remote', 'add', 'origin', originUrl);
+  git('config', `url.${origin}.insteadOf`, originUrl);
+  git('push', '-q', 'origin', 'main');
+}
+
 /** The oodi CLI against the stack's server, found through its state directory. */
 export function stackCli(configHome: string, token: string) {
   return (...args: string[]) =>

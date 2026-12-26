@@ -1,8 +1,7 @@
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { HStack } from '@astryxdesign/core/Layout';
+import { ViewerPanel } from '@/ui/Viewer';
+import { IconButton } from '@/ui/Button';
 import { X } from 'lucide-react';
-import { clsx } from 'clsx';
-import { DEFAULT_TYPE_SCALE } from '@/lib/astryx-theme';
+import { Text } from '@/ui/Text';
 
 /** A request to open `path` with the server's default app. */
 export interface Launch {
@@ -21,7 +20,11 @@ export function withLaunch(launches: Launch[], launch: Launch) {
 }
 
 function LaunchText({ launch }: { launch: Launch }) {
-  const name = <span className="btm-mono">{fileName(launch.path)}</span>;
+  const name = (
+    <Text variant="inherit" mono>
+      {fileName(launch.path)}
+    </Text>
+  );
   if (launch.state === 'pending') return <>Opening {name} on the server…</>;
   if (launch.state === 'failed')
     return (
@@ -42,19 +45,14 @@ function LaunchText({ launch }: { launch: Launch }) {
 export function LaunchStatus({ launches, onDismiss }: { launches: Launch[]; onDismiss: () => void }) {
   return (
     // Mounted while empty, so screen readers announce the first line.
-    <div
-      role="status"
-      data-launch-status
-      className="btm-sans max-h-[40%] flex-none overflow-y-auto"
-      style={DEFAULT_TYPE_SCALE}
-    >
+    <ViewerPanel plain role="status" data-launch-status className="relative max-h-[40%] flex-none overflow-y-auto">
       {launches.length > 0 && (
-        <HStack gap={2} vAlign="center" className="border-t border-border px-3 py-1">
-          <div className="min-w-0 flex-1 leading-tight [overflow-wrap:anywhere]">
+        <ViewerPanel className="flex gap-2 items-center px-3 py-1" edge="top">
+          <div className="min-w-0 flex-1 wrap-anywhere">
             {launches.map((launch) => (
-              <div key={launch.path} className={clsx(launch.state === 'failed' && 'text-error')}>
+              <Text as="div" key={launch.path} color={launch.state === 'failed' ? 'error' : 'primary'}>
                 <LaunchText launch={launch} />
-              </div>
+              </Text>
             ))}
           </div>
           {launches.every((launch) => launch.state !== 'pending') && (
@@ -68,8 +66,8 @@ export function LaunchStatus({ launches, onDismiss }: { launches: Launch[]; onDi
               onClick={onDismiss}
             />
           )}
-        </HStack>
+        </ViewerPanel>
       )}
-    </div>
+    </ViewerPanel>
   );
 }

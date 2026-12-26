@@ -1,7 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ChevronRight } from 'lucide-react';
-import { Breadcrumbs, BreadcrumbItem } from '@astryxdesign/core/Breadcrumbs';
-import { Icon } from '@astryxdesign/core/Icon';
+import { Breadcrumbs, Breadcrumb as BreadcrumbItem } from '@/ui/Breadcrumbs';
 import { pathRoot } from '@/lib/utils';
 import { useFileStore } from '@/state/fileStore';
 
@@ -32,8 +30,8 @@ export function Breadcrumb({ onNavigate, singleLine = false }: BreadcrumbProps) 
   }, [singleLine, currentPath]);
 
   const crumbs = (
-    <Breadcrumbs label="Current directory" variant="supporting" separator={<Icon icon={ChevronRight} size="sm" />}>
-      <BreadcrumbItem isCurrent={parts.length === 0} onClick={() => onNavigate(root, parts[0])}>
+    <Breadcrumbs label="Current directory" wrap={!singleLine} className={singleLine ? 'w-max' : undefined}>
+      <BreadcrumbItem current={parts.length === 0} onClick={() => onNavigate(root, parts[0])}>
         {root === '/' ? '/' : root.slice(0, 2)}
       </BreadcrumbItem>
       {parts.map((part, i) => {
@@ -42,7 +40,7 @@ export function Breadcrumb({ onNavigate, singleLine = false }: BreadcrumbProps) 
         return (
           <BreadcrumbItem
             key={path}
-            isCurrent={isLast}
+            current={isLast}
             onClick={isLast ? undefined : () => onNavigate(path, parts[i + 1])}
           >
             {part}
@@ -53,10 +51,7 @@ export function Breadcrumb({ onNavigate, singleLine = false }: BreadcrumbProps) 
   );
   if (!singleLine) return crumbs;
   return (
-    <div
-      ref={scrollRef}
-      className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&>nav]:w-max [&_li]:shrink-0 [&_ol]:flex-nowrap!"
-    >
+    <div ref={scrollRef} className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
       {crumbs}
     </div>
   );

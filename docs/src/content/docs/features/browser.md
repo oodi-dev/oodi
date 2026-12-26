@@ -5,8 +5,8 @@ sidebar:
 ---
 
 `<prefix> + b` opens a browser [over the active pane](editors.md#over-a-pane),
-for checking a dev server or reading docs beside your terminal. On touch
-screens, the key bar has a button to hide it.
+for checking a dev server or reading docs beside your terminal. On
+tablets, the key bar has a button to hide it.
 
 On macOS and Linux, oodi runs headless Chrome or Chromium from the server's
 `PATH` or `/Applications`. Use `localhost` to reach the server. All clients

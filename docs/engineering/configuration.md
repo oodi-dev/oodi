@@ -117,11 +117,12 @@ draw of the focus line on the pane you switch to, controlled by `pane-switch-bor
 `pane-switch-border-speed`. Unknown border IDs fall back in the frontend, and `animations = false` disables
 both animated shader and border effects.
 
-**Modal backdrop:** every Astryx `Dialog` shares one `dialog::backdrop` rule in
+**Modal backdrop.** Both dialog libraries share a `dialog::backdrop` rule in
 `index.css`, driven by `backdrop-blur` and `backdrop-dim`. `useModalBackdrop`
 (`hooks/useModalBackdrop.ts`) publishes them as `--btm-backdrop-blur` /
 `--btm-backdrop-dim` on `:root`, from the effective config so Settings previews
-them. There is deliberately no pane shader behind modals.
+them in nested dialogs. Settings itself uses a clear backdrop. There is
+deliberately no pane shader behind modals.
 
 **Key overlay:** `KeyOverlay.tsx` shows pressed keys (status bar button,
 `toggle-key-overlay`, `?keys`; per tab, in `localStorage`). Its window capture
@@ -190,8 +191,9 @@ the weight supported by the selected family.
 Personal-only edits never send a config command. Restoring defaults clears
 only browser preferences and display drafts. Shared reset lives on Config file.
 
-**Settings navigation:** `ConfigPage` lists its sections as Astryx
-`SideNavItem`s in a labeled `navigation` region, marking the shown one with
+**Settings navigation.** `ConfigPage` uses `SectionNav` in a `Dialog` with
+`clearBackdrop` so changes to the theme, terminal font and wallpaper stay
+visible behind it. The labeled navigation marks the shown section with
 `aria-current`. Below 768px wide or at most 500px tall the dialog fills the
 screen and shows either the list or one section, titled with its name. Keep
 the nav, search field and section at the same place in the tree, so resizing

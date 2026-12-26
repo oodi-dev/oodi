@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, launchBrowser, pageHints, poll, pressKey, section, settled, step, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, holdLimitResumes, launchBrowser, pageHints, poll, pressKey, section, settled, step, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -254,6 +254,8 @@ try {
   // Models come from each CLI, with the efforts each takes.
   const [implementerModel, reviewerModel] = [0, 1].map((i) => form.getByRole('combobox', { name: 'Model' }).nth(i));
   const implementerEffort = form.getByRole('combobox', { name: 'Effort' }).first();
+  // The Model list may still be closing beside it.
+  const efforts = page.getByRole('listbox', { name: 'Effort' });
   const implementerAgent = form.getByRole('combobox', { name: 'Implementer agent' });
   await implementerAgent.click();
   await page.getByRole('option', { name: 'OpenCode', exact: true }).click();
@@ -276,7 +278,8 @@ try {
   await implementerModel.click();
   await page.getByRole('option', { name: 'Copilot test', exact: true }).click();
   await implementerEffort.click();
-  assert.deepEqual(await page.getByRole('option').allInnerTexts(), ['Default', 'low', 'high']);
+  await efforts.getByRole('option').first().waitFor();
+  assert.deepEqual(await efforts.getByRole('option').allInnerTexts(), ['Default', 'low', 'high']);
   await page.getByRole('option', { name: 'high', exact: true }).click();
   await implementerAgent.click();
   await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
@@ -284,7 +287,8 @@ try {
   await implementerModel.click();
   await page.getByRole('option', { name: /^Fake Haiku/ }).click();
   await implementerEffort.click();
-  assert.deepEqual(await page.getByRole('option').allInnerTexts(), ['Default'], 'Fake Haiku takes no effort');
+  await efforts.getByRole('option').first().waitFor();
+  assert.deepEqual(await efforts.getByRole('option').allInnerTexts(), ['Default'], 'Fake Haiku takes no effort');
   // Escape closes the menu, not the form.
   await page.keyboard.press('Escape');
   await page.getByRole('option').first().waitFor({ state: 'hidden' });
@@ -558,7 +562,7 @@ try {
   assert(height >= 14 && height <= 16 && width === height, 'a single digit fits in a small circle');
   assert.match(backgroundColor, /^rgb\(/, 'the rail badge has an opaque fill');
   assert.equal(opacity, '1');
-  assert((await railCount.locator('> *').boundingBox())!.width > 0, 'the rail badge shows its count');
+  assert(await railCount.evaluate((badge) => badge.scrollWidth <= badge.clientWidth), 'the rail badge shows its count');
   // It isn't cut off by the nav, and stays within its item, clear of the item above.
   const cut = await railCount.evaluate((badge) => {
     const box = badge.getBoundingClientRect();
@@ -632,28 +636,28 @@ try {
   assert.equal(await page.getByRole('dialog').count(), 0, 'agent keys cannot cancel a task');
   await pressKey(page, 'ArrowUp');
   assert(await focusMatches(page, '[data-task-row="1"] button'));
-  await step('touch back returns to the filtered Needs you list or Timeline', async () => {
-    const touch = await browser.newPage({
-      storageState: await context.storageState(), hasTouch: true, colorScheme: 'light', viewport: { width: 390, height: 844 },
+  await step('Back in a narrow window returns to the filtered Needs you list or Timeline', async () => {
+    const narrow = await browser.newPage({
+      storageState: await context.storageState(), colorScheme: 'light', viewport: { width: 390, height: 844 },
     });
-    await touch.goto(`${url}/needs-you`);
-    const search = touch.getByRole('searchbox', { name: 'Filter tasks and agents' });
+    await narrow.goto(`${url}/needs-you`);
+    const search = narrow.getByRole('searchbox', { name: 'Filter tasks and agents' });
     await search.fill('T1');
-    const back = touch.locator('[data-page-action="tasks-back"]');
+    const back = narrow.locator('[data-page-action="tasks-back"]');
     for (const [selector, label] of [['[data-task-row="1"]', 'Needs you'], ['[data-timeline-row-button]', 'Timeline']]) {
-      if (label === 'Timeline') await touch.getByRole('radio', { name: label }).tap();
-      const row = touch.locator(selector);
-      await row.tap();
+      if (label === 'Timeline') await narrow.getByRole('radio', { name: label }).click();
+      const row = narrow.locator(selector);
+      await row.click();
       await back.getByText(label, { exact: true }).waitFor();
-      await settled(touch);
+      await settled(narrow);
       assert.equal(await search.count(), 0);
-      await expectPageHints(touch, [], ['/: filter', 'esc: clear filter']);
-      await back.getByText(label, { exact: true }).tap();
+      await expectPageHints(narrow, [], ['/: filter', 'esc: clear filter']);
+      await back.getByText(label, { exact: true }).click();
       await row.waitFor();
       assert.equal(await search.inputValue(), 'T1');
-      assert.equal(await touch.locator('[data-blocked-agent]').count(), 0);
+      assert.equal(await narrow.locator('[data-blocked-agent]').count(), 0);
     }
-    await touch.close();
+    await narrow.close();
   });
   // In the narrow list Tab still has another section before leaving the page.
   await page.setViewportSize({ width: 500, height: 800 });
@@ -1039,10 +1043,7 @@ try {
   const waitBar = ownRow.locator('[data-timeline-track] [data-timeline-segment="waiting"]');
   assert.equal(await waitBar.getAttribute('aria-label'), 'Waiting on you, Waiting for a decision');
   // Its tooltip describes it: when, and how long.
-  const waitTip = await waitBar.evaluate(
-    (el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent ?? '',
-  );
-  assert.match(waitTip, /^(\d+s|\d+m \d+s), from /);
+  assert.match((await waitBar.getAttribute('aria-description'))!, /^(\d+s|\d+m \d+s), from /);
   // The wait is the widest segment: the fake agents are quick.
   await ownRow.locator('[data-timeline-track] [data-timeline-segment="waiting"]').click();
   await waitForAsync(page, async () => document.activeElement?.getAttribute('data-task-step-index') === '1');
@@ -1065,7 +1066,7 @@ try {
   assert(await timelineAll.getByRole('button', { name: 'Next day', exact: true }).isDisabled());
   // Its tooltip names its key, also while disabled.
   await timelineAll.getByRole('button', { name: 'Next day', exact: true }).hover();
-  await page.getByRole('tooltip').filter({ hasText: 'Next day (→)' }).waitFor();
+  await page.getByRole('tooltip').filter({ hasText: 'Next day' }).filter({ hasText: '→' }).waitFor();
   await page.mouse.move(0, 0);
   assert.equal(await timelineAll.getByRole('button', { name: 'Latest', exact: true }).count(), 0);
   if (oneDay) {
@@ -1479,7 +1480,7 @@ try {
   };
   await setAnimations(true);
   const planStatus = planned.locator('.btm-task-shimmer').filter({ hasText: /^Plan: working$/ });
-  const planRing = planned.locator('[data-task-stage="plan"] .astryx-step-indicator[data-progress="in-progress"]');
+  const planRing = planned.locator('[data-task-stage="plan"] [aria-current="step"] [data-state-shape="working"]');
   await planStatus.waitFor();
   const animation = (locator: typeof planStatus) => locator.evaluate((el) => getComputedStyle(el).animationName);
   assert.equal(await animation(planStatus), 'btm-agent-shimmer');
@@ -1755,7 +1756,7 @@ try {
   await secondTitle.fill('Unsaved draft title');
   await secondForm.getByRole('button', { name: 'Start', exact: true }).click();
   await secondForm
-    .getByRole('group', { name: 'Content' })
+    .getByRole('alert')
     .getByText(/No task profile named/)
     .waitFor();
   assert.equal(secondOf().phase, 'draft');
@@ -1796,7 +1797,7 @@ try {
   await newTask();
   await form.getByRole('textbox', { name: 'Title' }).fill('Downstream');
   await form.getByRole('textbox', { name: 'Repository' }).fill(path.join(parent, 'missing-downstream'));
-  await form.getByRole('button', { name: /^Wait for Add a task/ }).click();
+  await form.getByRole('combobox', { name: 'Wait for' }).click();
   await page.getByRole('option', { name: `T${upstream} Upstream` }).click();
   const link = form.locator(`[data-task-dependency="${upstream}"]`);
   // A row: the upstream's status, then its cancel rule beside it, and its title linking to it.
@@ -2046,11 +2047,7 @@ try {
   await page.goForward();
   await settled(page);
   const changeEpic = async (epic: number | null) => {
-    await page.evaluate(async ({ lateId, epic }) => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      const state = useStore.getState();
-      state.setTasks(state.tasks.map((task: Task) => String(task.id) === lateId ? { ...task, epic } : task));
-    }, { lateId, epic });
+    await command(page, { type: 'task_action', id: Number(lateId), action: { type: 'set_epic', epic } });
     await settled(page);
   };
   await changeEpic(null);
@@ -2226,27 +2223,27 @@ try {
   assert.equal(limitCreated.status, 0, limitCreated.stderr);
   const limitId = limitCreated.stdout.trim();
   type LimitedTask = Task & {
-    limit_wait: { step: number | null } | null;
-    steps: { waits: { reason: string; until: number | null }[] }[];
+    limit_wait: { step: number | null; until: number } | null;
   };
   const showLimited = () => JSON.parse(cli(['show', limitId]).stdout) as LimitedTask;
   await openTasks(`/tasks/${limitId}`);
   const limitDetail = page.locator(`[data-task-detail="${limitId}"]`);
   await limitDetail.waitFor();
-  // The limit resets after seconds, so start only once the page shows the task.
+  const releaseResume = holdLimitResumes(agents);
   assert.equal(cli(['start', limitId]).status, 0);
   // The status line, besides the chat's own banner.
   await limitDetail
-    .locator('span')
+    .locator('[data-task-details]')
     .getByText(/^Usage limit reached · resumes at /)
-    .first()
     .waitFor({ timeout: 60_000 });
   const paused = showLimited();
   assert.equal(paused.attention, null);
   assert.equal(paused.limit_wait?.step, 0);
+  assert.deepEqual(paused.steps[0].waits.map(({ reason, until }) => [reason, until]), [['usage_limit', null]]);
   // Listed as running, not under Needs you.
   await page.locator(`[data-task-group="running"] [data-task-row="${limitId}"]`).waitFor();
   // Resumed after the reset, the step reports and the self review follows.
+  releaseResume();
   await poll(
     () => {
       const task = showLimited();
@@ -2257,10 +2254,9 @@ try {
   );
   const resumed = showLimited();
   assert.equal(resumed.limit_wait, null);
-  assert.deepEqual(
-    resumed.steps[0].waits.map((wait) => [wait.reason, wait.until !== null]),
-    [['usage_limit', true]],
-  );
+  const waits = resumed.steps[0].waits;
+  assert.deepEqual(waits.map((wait) => wait.reason), ['usage_limit']);
+  assert(waits[0].until !== null && waits[0].until >= paused.limit_wait.until);
   assert(!existsSync(path.join(agents, 'limit')));
 
   section("the Tasks page's keys");

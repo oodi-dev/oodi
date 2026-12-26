@@ -95,12 +95,11 @@ export function usePaneWidget<R extends WidgetRequest>({ id, term, shown, send }
 
   const cardProps = {
     ref: cardRef,
-    padding: 1,
-    elevation: 'high',
+    elevation: 'lg',
     'data-pane-widget': '',
     // A click on its text or padding leaves its keys with it.
-    onClick: () => term.focus(),
-    className: `btm-mono absolute z-5 flex min-h-0 min-w-[24ch] flex-col gap-1 overflow-hidden ${size ? '' : 'opacity-0'}`,
+    onClickCapture: () => term.focus(),
+    className: `absolute z-5 flex max-w-xl min-h-0 min-w-48 flex-col gap-2 overflow-hidden p-2 ${size ? '' : 'opacity-0'}`,
   } as const;
 
   return { request, failed, measured: size !== null, answer, cardRef, cardProps };

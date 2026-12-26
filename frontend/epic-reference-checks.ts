@@ -396,11 +396,11 @@ export async function checkReferences(page: Page, { url, repo, agents, rest }: S
     assert((await workspace({ task: lost })).shell_pane);
   });
 
-  await step('references take taps on phones and Back returns to the narrow list', async () => {
-    const phone = await page.context().browser()!.newPage({
+  await step('references take taps on a small tablet and Back returns to the list', async () => {
+    const tablet = await page.context().browser()!.newPage({
       storageState: await page.context().storageState(),
       hasTouch: true,
-      viewport: { width: 390, height: 844 },
+      viewport: { width: 820, height: 1180 },
     });
     const planning = await workspace({ epic });
     const cases = [
@@ -408,55 +408,63 @@ export async function checkReferences(page: Page, { url, repo, agents, rest }: S
       ['/epics', 'Linked', `[data-epic-needs-you="${epic}"]`, `/needs-you?filter=E${epic}`],
       ['/workspaces', 'proj', `[data-workspace-row="${planning.id}"] [data-workspace-planner]`, `/epics/${epic}`],
     ];
-    for (const width of [390, 320])
+    for (const width of [1024, 768])
       for (const [route, query, selector, target] of cases) {
-        await phone.setViewportSize({ width, height: 800 });
-        await phone.goto(`${url}${route}`);
-        const link = phone.locator(`[data-page-section="list"] ${selector}`);
+        await tablet.setViewportSize({ width, height: 1024 });
+        await tablet.goto(`${url}${route}`);
+        const link = tablet.locator(`[data-page-section="list"] ${selector}`);
         await link.waitFor();
-        await settled(phone);
-        await phone.locator('[data-page-filter] input').fill(query);
-        await settled(phone);
-        const cursor = phone.locator('[data-task-row][data-page-section-focus]');
+        await settled(tablet);
+        await tablet.locator('[data-page-filter] input').fill(query);
+        await settled(tablet);
+        const cursor = tablet.locator('[data-task-row][data-page-section-focus]');
         let selected: string | null = null;
         if (route === '/tasks') {
-          await pressKey(phone, 'Tab');
-          await pressKey(phone, 'ArrowDown');
-          assert(await focusMatches(phone, '[data-task-row][data-page-section-focus] button'));
+          await pressKey(tablet, 'Tab');
+          await pressKey(tablet, 'ArrowDown');
+          assert(await focusMatches(tablet, '[data-task-row][data-page-section-focus] button'));
           selected = await cursor.getAttribute('data-task-row');
         }
         await link.scrollIntoViewIfNeeded();
-        await settled(phone);
+        await settled(tablet);
         const box = (await link.boundingBox())!;
-        assert(box.x >= 0 && box.x + box.width <= width && box.height >= 32, `${width}px ${route}: ${JSON.stringify(box)}`);
+        assert(box.x >= 0 && box.x + box.width <= width, `${width}px ${route}: ${JSON.stringify(box)}`);
+        // A badge takes taps around it too.
+        const taps = await link.evaluate((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          return [-15, 15].map((dy) => el.contains(document.elementFromPoint(x + width / 2, y + height / 2 + dy)));
+        });
+        assert.deepEqual(taps, [true, true], `${width}px ${route}: 30px takes taps`);
         const own = await link.evaluate((el) => {
           const button = el.closest('[data-task-row], [data-epic-row], [data-workspace-row]')!.querySelector('button')!;
           const { x, width } = button.getBoundingClientRect();
           return { x, width };
         });
         assert(own.width >= 120 && own.x + own.width <= box.x + 0.5, `${width}px ${route}: row ${JSON.stringify(own)}`);
-        await phone.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-        await phone.waitForURL(`${url}${target}`);
-        await settled(phone);
-        await phone.goBack();
-        await settled(phone);
+        // The address names the selected row.
+        const from = tablet.url();
+        await tablet.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+        await tablet.waitForURL(`${url}${target}`);
+        await settled(tablet);
+        await tablet.goBack();
+        await settled(tablet);
         assert(await hasFocus(link));
-        await phone.goForward();
-        await settled(phone);
-        assert.equal(phone.url(), `${url}${target}`);
-        await phone.goBack();
-        await settled(phone);
-        assert.equal(new URL(phone.url()).pathname, route);
-        assert.equal(await phone.locator('[data-page-filter] input').inputValue(), query);
+        await tablet.goForward();
+        await settled(tablet);
+        assert.equal(tablet.url(), `${url}${target}`);
+        await tablet.goBack();
+        await settled(tablet);
+        assert.equal(tablet.url(), from);
+        assert.equal(await tablet.locator('[data-page-filter] input').inputValue(), query);
         if (selected) {
           assert(await cursor.isVisible());
           assert.equal(await cursor.getAttribute('data-task-row'), selected);
         }
         assert(await hasFocus(link), `${width}px ${route}: focus after Back`);
-        await pressKey(phone, 'Enter');
-        assert.equal(phone.url(), `${url}${target}`);
+        await pressKey(tablet, 'Enter');
+        assert.equal(tablet.url(), `${url}${target}`);
       }
-    await phone.close();
+    await tablet.close();
   });
   for (const pane of [implementer, planner, plain]) await rest('DELETE', `/api/panes/${pane}/agent-status`);
 }

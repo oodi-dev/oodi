@@ -7,7 +7,7 @@ sidebar:
 Browse files or manage Git from the active pane's directory. The desktop
 footer lists the available keys.
 
-On touch screens, tap **Filter** to narrow the list. In Files, **Search**
+On tablets, tap **Filter** to narrow the list. In Files, **Search**
 finds names or contents below the current directory. Tap a file to preview
 it and use the actions at the bottom. Tap **More** for additional actions,
 including **Copy path** and **Insert path**. Tap the three dots beside a

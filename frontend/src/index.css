@@ -1,64 +1,157 @@
-@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
+@layer theme, base, components, utilities;
 
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/preflight.css" layer(base);
-@import "@astryxdesign/core/reset.css";
-@import "@astryxdesign/core/astryx.css";
-@import "@astryxdesign/core/tailwind-theme.css";
-@import "tailwindcss/utilities.css" layer(utilities);
+@import "./ui/theme.css";
+@import "./components/panes.css" layer(components);
+/* Exclude tests, scripts and the development gallery. */
+@import "tailwindcss/utilities.css" layer(utilities) source("./");
+@source not "./ui/gallery";
 
 @plugin "@tailwindcss/typography";
 @custom-variant dark (&:is([data-theme="dark"] *));
 
-
 @layer base {
+  /* Follow the system until the palette in the theme layer takes over. */
+  html:not([data-theme]) {
+    color-scheme: light dark;
+  }
   body {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     color: var(--color-text-primary);
     font-family: var(--font-family-body);
   }
+  /* Language server Markdown can appear directly inside a monospace popup. */
+  :where(h1, h2, h3, h4, h5, h6) {
+    color: var(--color-text-primary);
+    font-family: var(--font-family-heading);
+  }
+  :where(h1) {
+    line-height: var(--text-heading-1-leading);
+  }
+  :where(h2) {
+    line-height: var(--text-heading-2-leading);
+  }
+  :where(h3) {
+    line-height: var(--text-heading-3-leading);
+  }
+  :where(h4) {
+    line-height: var(--text-heading-4-leading);
+  }
+  :where(h5) {
+    line-height: var(--text-heading-5-leading);
+  }
+  :where(h6) {
+    line-height: var(--text-heading-6-leading);
+  }
+  :where(small) {
+    color: var(--color-text-secondary);
+    font-weight: var(--text-supporting-weight);
+    line-height: var(--text-supporting-leading);
+  }
+  :where(p) {
+    color: var(--color-text-primary);
+    font-family: var(--font-family-body);
+    font-size: var(--text-body-size);
+    font-weight: var(--text-body-weight);
+    line-height: var(--text-body-leading);
+  }
+  :where(pre, code) {
+    line-height: var(--text-code-leading);
+  }
+  :where(button, [role="button"]) {
+    cursor: pointer;
+  }
+  :where(:disabled, [aria-disabled="true"]) {
+    cursor: default;
+  }
+  :where([type="search"])::-webkit-search-cancel-button {
+    appearance: none;
+  }
+  :where(dialog) {
+    outline: none;
+  }
   #root {
+    font-size: var(--text-body-size);
+    line-height: var(--text-body-leading);
     /* useVisualViewport sets it on touch devices. */
-    height: var(--btm-viewport-height, 100dvh);
+    height: min(var(--btm-viewport-height, 100dvh), 100dvh);
   }
 }
 
-/* Keep the keyboard cursor distinct from pointer hover and multi-pick marks. */
-[role="option"][data-highlighted]:has([data-go-to-row]),
-.btm-pick-current {
-  box-shadow: inset 3px 0 var(--color-text-primary);
-
-  @media (forced-colors: active) {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
+/* Size with the container queries. In WebKit a planner switching to a split
+   can otherwise lose a header line before the lowest-height probe sees it. */
+[data-chat-header] {
+  width: 100cqw;
+}
+[data-chat-start-failure] {
+  max-height: min(30cqh, max(3.5rem, 100cqh - 256px));
+}
+[data-chat-steps] {
+  max-height: min(10rem, 20cqh);
+}
+@container (width < 17rem) {
+  [data-chat-header] {
+    padding-inline: var(--spacing-1);
+  }
+  [data-chat-info] > svg {
+    display: none;
+  }
+  [data-chat-actions] {
+    gap: 0;
   }
 }
-
-/* Code-like chrome (paths, keys, stats, Neovim) stays on the terminal font and
-   weight; the remaps reach Astryx components that set body font or weight. */
-.btm-mono {
-  --font-family-body: var(--font-family-code);
-  --font-weight-normal: var(--oodi-font-weight);
-  font-family: var(--font-family-code);
-  font-weight: var(--oodi-font-weight);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Over an epic row's next button, the tooltip lets the pointer reach it. */
-[role="tooltip"]:has([data-epic-chip-tip]) {
-  pointer-events: none;
-}
-
-/* Prose inside .btm-mono chrome, such as a toolbar popover. */
-.btm-sans {
-  --font-family-body: var(--font-family-heading);
-  --font-weight-normal: 400;
-  font-family: var(--font-family-heading);
-  font-weight: 400;
+@media (pointer: coarse) {
+  @container (width < 22rem) {
+    [data-chat-info] > svg {
+      display: none;
+    }
+    [data-chat-actions] {
+      gap: 0;
+    }
+  }
+  @container (height < 420px) {
+    [data-chat-requests] {
+      --request-controls: 284px;
+    }
+  }
+  @container (height < 180px) {
+    /* Leave one 44px row below the request header, even with a draft image. */
+    [data-chat-dock] [data-chat-requests][data-expanded] + [data-chat-composer-row] {
+      max-height: clamp(44px, 100cqh - 100px, 76px);
+    }
+  }
+  @container (width < 16rem) and (height < 310px) {
+    /* The request arrows can wrap onto a second row. Scroll the header with
+       the card if the two rows would leave less than one button and its border. */
+    [data-chat-requests] {
+      overflow-y: auto;
+    }
+    [data-chat-requests] > [data-chat-row] {
+      min-height: 46px;
+    }
+  }
+  @container (height >= 420px) {
+    /* Keep a single question and its header readable. Long choices scroll. */
+    [data-chat-row="question"] [data-request-text] {
+      min-height: 2lh;
+    }
+    [data-chat-dock] [data-chat-requests] {
+      max-height: min(26rem, max(15.5rem, 45cqh));
+    }
+    /* A phone's larger buttons still leave the reason in view. */
+    @media (pointer: coarse) and (max-width: 767px) {
+      [data-chat-dock] [data-chat-requests] {
+        max-height: min(26rem, max(15.5rem, 48cqh));
+      }
+    }
+  }
 }
 
 [data-chat-settings-toggle],
 [data-chat-preview],
-[data-chat-now] + svg {
+[data-chat-now] svg {
   display: none;
 }
 [data-chat-settings] {
@@ -74,6 +167,10 @@
   [data-chat-info] {
     display: contents;
   }
+  [data-chat-state] {
+    flex: 1;
+    overflow: hidden;
+  }
   [data-chat-settings-toggle] {
     display: flex;
   }
@@ -87,21 +184,9 @@
   }
 }
 
-/* Astryx reserves one line for the absolute placeholder, including suggestions. */
-[data-chat-input] > [aria-hidden='true']:first-child {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* ChatLayout's dock blurs the transcript under it with a backdrop-filter layer
-   (before the composer), which Chrome lets smear the frame's rounded corners
-   and iOS paints over the composer. The dock's own background fades the
-   transcript out instead: a parent's background always paints under its
-   children. */
-[data-chat-scroller] > :last-child > :nth-last-child(2) {
-  display: none;
-}
+/* The chat's dock fades the transcript out under it with its background, which
+   always paints under its children. A backdrop-filter layer smeared the frame's
+   rounded corners in Chrome, and iOS painted it over the composer. */
 [data-chat-scroller] > :last-child {
   background: linear-gradient(to bottom, transparent, var(--btm-chat-background) 24px);
 }
@@ -112,14 +197,16 @@
   }
 }
 
+/* It only holds the focus for the text in it (keepFocus), so it shows no ring. */
+[data-chat-scroller] > :last-child > :last-child:focus {
+  outline: none;
+}
+
 /* LowestHeight, in the transcript and in the dock. The middle box can scroll by
    its own height, so a smaller parent clamps its position. The transcript's
    leaves out the chat's own height, which lowers the bottom too. The constant
    keeps it above zero. Eight times the size, as positions are whole pixels but
    heights aren't (LOWEST_SCALE). Scroll anchoring would undo the clamp in Chromium. */
-[data-chat-scroller] > :first-child {
-  position: relative;
-}
 [data-chat-lowest-height] {
   position: absolute;
   inset: 0;
@@ -151,16 +238,6 @@
   inset: auto 0 100%;
   pointer-events: none;
 }
-[data-chat-scroller] .astryx-chat-layout-scroll-button:not([inert]) {
-  pointer-events: auto;
-}
-/* Astryx explicitly shows the pill and fades it out. Hide it with the pane
-   immediately, keeping the dock height and unread tracking intact. */
-[data-chat-pane][inert] .astryx-chat-layout-scroll-button {
-  visibility: hidden;
-  transition: none;
-  pointer-events: none;
-}
 [data-chat-has-requests] [data-chat-dock] {
   display: flex;
   flex-direction: column;
@@ -169,125 +246,103 @@
 [data-chat-requests] {
   max-height: min(26rem, max(13rem, 45cqh));
 }
-[data-chat-request] > * {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-[data-chat-choices] button {
-  max-width: 100%;
-  height: auto;
-  padding-block: 3px;
-  min-height: 28px;
-}
-[data-chat-choices] button span {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 [data-chat-requests] + [data-chat-composer-row] {
   flex-shrink: 0;
   max-height: max(44px, 100cqh - 138px);
   overflow-y: auto;
 }
-[data-chat-requests] + [data-chat-composer-row] [contenteditable] {
-  /* Override the editor's inline ten-row limit for long drafts. */
-  max-height: clamp(22px, 100cqh - 320px, 220px) !important;
+/* It would cut off a ring outside the box. */
+[data-chat-requests] + [data-chat-composer-row] [data-composer] {
+  outline-offset: calc(0px - var(--focus-outline-width));
 }
 
-/* The first slot is empty. Keep the action group at the trailing edge. */
-.astryx-chat-composer > :last-child > :last-child > :first-child {
-  display: none;
+/* A long draft scrolls inside after ten lines, sooner where a short chat or a
+   request needs the room. Whole lines, with the text's padding. */
+[data-chat-composer-row] [data-composer-size] {
+  --room: 50cqh;
+  max-height: calc(clamp(1lh, round(down, var(--room), 1lh), 10lh) + 2 * var(--composer-pad));
 }
-.astryx-chat-composer > :last-child > :last-child > :last-child {
-  margin-left: auto;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  min-width: 0;
+[data-chat-requests] + [data-chat-composer-row] [data-composer-size] {
+  --room: calc(100cqh - 320px);
 }
 
 @container (width < 280px) or (height < 420px) {
-  [data-chat-now] {
-    display: none;
-  }
-  [data-chat-now] + svg {
+  [data-chat-now] svg {
     display: block;
   }
-  [data-chat-composer-row] .astryx-chat-composer > :last-child {
-    padding: 4px;
-    gap: 2px;
+  [data-chat-now] svg + span {
+    display: none;
   }
-  [data-chat-composer-row] .astryx-chat-composer > :last-child > :last-child button:not([data-chat-suggestion]) {
-    padding-inline: 4px;
-    width: 28px;
-    height: 28px;
+  [data-composer-body] {
+    padding: var(--spacing-1);
+    gap: var(--spacing-0-5);
   }
   [data-chat-requests] > :first-child {
     gap: 0;
   }
-  [data-chat-request] > * {
-    padding: 4px;
-  }
-  [data-chat-choices] button {
-    padding-inline: 5px;
-    font-size: 12px;
+  [data-chat-requests] [data-request-card] {
+    padding: var(--spacing-1);
   }
 }
 @container (height < 420px) {
   [data-chat-scroller] > :last-child > :last-child {
-    padding: 0 4px 4px;
+    padding: 0 var(--spacing-1) var(--spacing-1);
   }
-  [data-chat-composer-row] .astryx-chat-composer > :last-child {
+  [data-composer-body] {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-  }
-  [data-chat-composer-row] textarea {
-    height: 32px;
   }
   /* Limit the text instead of the whole card. Wrapped choices take priority. */
   [data-chat-requests] {
     max-height: none;
   }
-  [data-chat-request-text] [data-chat-question-header] {
+  [data-chat-requests] [data-request-text] [data-question-header] {
     order: 1;
   }
-  [data-chat-request-text] {
-    max-height: clamp(18px, 100cqh - 272px, 112px);
+  [data-chat-requests] [data-request-text] {
+    max-height: clamp(1lh, 100cqh - var(--request-controls, 272px), 112px);
   }
-  [data-chat-row="question"] [data-chat-request-text] {
-    min-height: 18px;
-  }
-  [data-chat-permission-actions] {
+  [data-chat-requests] [data-permission-actions] {
     flex-flow: row wrap;
     align-items: center;
   }
-  [data-chat-permission-actions] > :first-child:not([data-chat-choices]) {
+  [data-chat-requests] [data-permission-actions] > [data-field] {
     flex: 1 1 8rem;
     min-width: 0;
   }
-  [data-chat-permission-actions] > [data-chat-choices] {
-    max-width: 100%;
+}
+@media (pointer: fine) {
+  @container (width < 280px) or (height < 420px) {
+    [data-composer-actions] {
+      min-height: var(--size-element-sm);
+    }
+    [data-composer-actions] button:not([data-chat-suggestion]) {
+      padding-inline: var(--spacing-1);
+      min-width: var(--size-element-sm);
+      min-height: var(--size-element-sm);
+    }
+  }
+}
+@container (height < 420px) and (width >= 360px) {
+  [data-chat-requests] [data-short-choices] {
+    display: grid;
+    grid-template-columns: fit-content(40%) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--spacing-1);
   }
 }
 @container (height < 420px) and (width < 224px) {
-  [data-chat-composer-row] .astryx-chat-composer > :last-child {
+  [data-composer-body] {
     grid-template-columns: minmax(0, 1fr);
   }
   [data-chat-requests] + [data-chat-composer-row] {
     max-height: max(64px, 100cqh - 138px);
   }
 }
-/* Keep one filename beside up to four previews. */
-[data-chat-images] .astryx-thumbnail {
-  min-width: 28px;
-  flex-shrink: 1;
-}
-[data-chat-images] .astryx-thumbnail[data-current] {
-  outline: 2px solid var(--color-text-primary);
-  outline-offset: -2px;
-}
 @container (width < 224px) {
-  [data-chat-composer-row] .astryx-chat-composer-drawer {
-    padding-inline: 6px;
+  [data-composer-attachments] {
+    padding-inline: 5px;
   }
 }
 @container (height < 310px) {
@@ -295,60 +350,38 @@
     max-height: calc(100cqh - 10px);
   }
   /* Fit the attachment and its remove button above a short draft. */
-  [data-chat-has-requests] .astryx-chat-composer-drawer {
-    padding: 2px 6px 6px;
+  [data-chat-has-requests] [data-composer-attachments] {
+    padding: 2px 5px;
   }
-  [data-chat-has-requests] .astryx-thumbnail {
-    width: 28px;
+  [data-chat-has-requests] [data-chat-images] > [data-thumbnail] {
+    width: var(--size-element-sm);
   }
   [data-chat-requests] + [data-chat-composer-row] {
     max-height: max(76px, 100cqh - 138px);
   }
   [data-chat-requests] {
-    margin-bottom: 2px;
+    margin-bottom: 0;
   }
-  [data-chat-request] > * {
-    gap: 2px;
+  [data-chat-requests] [data-request-card] {
+    gap: var(--spacing-0-5);
     padding-block: 0;
   }
-  [data-chat-permission-actions] {
-    gap: 2px;
+  [data-chat-requests] [data-permission-actions] {
+    gap: var(--spacing-0-5);
   }
 }
 @container (height < 310px) and (width >= 440px) {
-  [data-chat-request-text] {
+  [data-chat-requests] [data-request-text] {
     max-height: 44px;
   }
 }
 @container (height < 200px) {
-  [data-chat-request-text], [data-chat-kind] {
+  [data-chat-requests] [data-request-text], [data-chat-kind] {
     display: none;
   }
   [data-chat-preview] {
     display: inline;
   }
-}
-
-/* Native color input drawn as a plain swatch. */
-.btm-color-swatch {
-  appearance: none;
-  inline-size: 1.25rem;
-  block-size: 1.25rem;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-.btm-color-swatch::-webkit-color-swatch-wrapper {
-  padding: 0;
-}
-.btm-color-swatch::-webkit-color-swatch {
-  border: var(--border-width) solid var(--color-border-emphasized);
-  border-radius: var(--radius-inner);
-}
-.btm-color-swatch::-moz-color-swatch {
-  border: var(--border-width) solid var(--color-border-emphasized);
-  border-radius: var(--radius-inner);
 }
 
 /* Keep file previews on the configured terminal typography. Tailwind's
@@ -364,47 +397,6 @@
   font-weight: inherit;
 }
 
-/* oodi chrome animations (command sheet, keybinding/switcher modals). */
-@keyframes btm-blink {
-  0%,
-  49% {
-    opacity: 1;
-  }
-  50%,
-  100% {
-    opacity: 0;
-  }
-}
-@keyframes btm-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes btm-out {
-  to {
-    opacity: 0;
-    transform: translateY(6px) scale(0.99);
-  }
-}
-@keyframes btm-sheet-out {
-  to {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-}
-@keyframes btm-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
 @keyframes btm-fade-out {
   to {
     opacity: 0;
@@ -422,6 +414,9 @@
     opacity: 1;
     transform: scale(1);
   }
+}
+.btm-pane-bloom {
+  animation: btm-bloom 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 /* Inactive panes: text fades by --btm-inactive-fade, and the background shifts
    toward it by --btm-inactive-shift, so darker in light mode and lighter in
@@ -473,7 +468,7 @@
 .btm-pane-border {
   position: absolute;
   inset: 0 0 auto;
-  height: 2px;
+  height: var(--pane-line-width);
   pointer-events: none;
   z-index: 2;
   background: var(--btm-border-color);
@@ -481,8 +476,8 @@
 /* `sweep` — drawn from left to right, with a bright tail behind the leading
    edge that fades once the sweep completes. */
 .btm-pane-border--sweep {
-  mask-image: linear-gradient(to right, #000 var(--btm-bi-pct), transparent 0);
-  animation: btm-pane-border-draw var(--btm-border-speed, 0.35s) linear forwards;
+  mask-image: linear-gradient(to right, black var(--btm-bi-pct), transparent 0);
+  animation: btm-pane-border-draw var(--btm-border-speed) linear forwards;
 }
 .btm-pane-border--sweep::after {
   --btm-bi-pct: inherit;
@@ -492,35 +487,15 @@
   background: linear-gradient(
     to right,
     transparent calc(var(--btm-bi-pct) - 20%),
-    var(--btm-border-edge, #fff) var(--btm-bi-pct)
+    var(--btm-border-edge) var(--btm-bi-pct)
   );
-  animation: btm-fade-out 0.25s linear var(--btm-border-speed, 0.35s) forwards;
+  animation: btm-fade-out 0.25s linear var(--btm-border-speed) forwards;
 }
 /* `wipe` — drawn from right to left. */
 .btm-pane-border--wipe {
-  mask-image: linear-gradient(to left, #000 var(--btm-bi-pct), transparent 0);
-  animation: btm-pane-border-draw var(--btm-border-speed, 0.35s) linear forwards;
+  mask-image: linear-gradient(to left, black var(--btm-bi-pct), transparent 0);
+  animation: btm-pane-border-draw var(--btm-border-speed) linear forwards;
 }
-@keyframes btm-prefix-in {
-  from {
-    opacity: 0;
-    transform: translateX(16px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes btm-prefix-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 rgba(224, 138, 99, 0);
-  }
-  50% {
-    box-shadow: 0 0 15px rgba(224, 138, 99, 0.8);
-  }
-}
-
 /* Working badge (PaneTitleBar.tsx): a highlight sweeps across the label. */
 @media (prefers-reduced-motion: no-preference) {
   .btm-agent-shimmer > span {
@@ -542,24 +517,6 @@
   }
 }
 
-/* Tasks (TasksView.tsx): each stage's steps take its color as their accent. */
-.btm-task-stage[data-task-stage='plan'] {
-  --btm-stage: var(--color-text-purple);
-}
-.btm-task-stage[data-task-stage='research'],
-.btm-task-stage[data-task-stage='implement'] {
-  --btm-stage: var(--color-text-blue);
-}
-.btm-task-stage[data-task-stage='review'] {
-  --btm-stage: var(--color-text-orange);
-}
-.btm-task-stage[data-task-stage='report'],
-.btm-task-stage[data-task-stage='merge'] {
-  --btm-stage: var(--color-text-teal);
-}
-.btm-task-stage {
-  --color-accent: var(--btm-stage);
-}
 /* The status shimmers while agents work. */
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .btm-task-shimmer {
@@ -575,19 +532,29 @@
    so nothing is told by color alone. */
 .btm-timeline-seg {
   --btm-seg: var(--color-text-secondary);
+  --btm-seg-min: calc(2 * var(--border-width));
   position: absolute;
-  top: 2px;
-  bottom: 2px;
-  min-width: 2px;
+  top: var(--btm-seg-min);
+  bottom: var(--btm-seg-min);
+  min-width: var(--btm-seg-min);
   border-radius: 3px;
   background: var(--btm-seg);
   padding: 0;
   border: 0;
   cursor: pointer;
 }
+/* Apart from the next by a pixel at each side, and never out of the track. The legend's are spans. */
+button.btm-timeline-seg {
+  --btm-seg-inset: var(--border-width);
+  left: min(100% - var(--btm-seg-min), var(--btm-seg-at) + var(--btm-seg-inset));
+  width: max(var(--btm-seg-min), var(--btm-seg-width) - 2 * var(--btm-seg-inset));
+}
+button.btm-timeline-seg[data-overlay] {
+  --btm-seg-inset: 0px;
+}
 .btm-timeline-seg:focus-visible {
-  outline: 2px solid var(--color-text-primary);
-  outline-offset: 1px;
+  outline: var(--focus-outline-width) solid var(--color-text-primary);
+  outline-offset: var(--border-width);
   z-index: 3;
 }
 .btm-timeline-seg[data-timeline-segment='plan'] {
@@ -611,7 +578,7 @@
 .btm-timeline-seg[data-timeline-segment='ci'] {
   --btm-seg: var(--color-data-categorical-cyan);
   background: color-mix(in oklab, var(--btm-seg) 18%, transparent);
-  box-shadow: inset 0 0 0 2px var(--btm-seg);
+  box-shadow: inset 0 0 0 var(--btm-seg-min) var(--btm-seg);
 }
 .btm-timeline-seg[data-timeline-segment='merge'] {
   background: color-mix(in oklab, var(--btm-seg) 35%, transparent);
@@ -620,7 +587,7 @@
   top: 25%;
   bottom: 25%;
   background: transparent;
-  border: 1px dashed var(--btm-seg);
+  border: var(--border-width) dashed var(--btm-seg);
 }
 .btm-timeline-seg[data-timeline-segment='waiting'] {
   --btm-seg: var(--color-text-primary);
@@ -630,7 +597,7 @@
   background:
     repeating-linear-gradient(135deg, var(--btm-seg) 0 1.5px, transparent 1.5px 5px),
     color-mix(in oklab, var(--btm-seg) 10%, var(--color-background-body));
-  box-shadow: inset 0 0 0 1px var(--btm-seg);
+  box-shadow: inset 0 0 0 var(--border-width) var(--btm-seg);
 }
 .btm-timeline-seg[data-faded] {
   opacity: 0.4;
@@ -645,34 +612,52 @@
   border-end-end-radius: 0;
 }
 .btm-timeline-cont {
+  --timeline-arrow: 5px;
   position: absolute;
   top: 50%;
   z-index: 2;
   translate: 0 -50%;
-  border-block: 5px solid transparent;
+  border-block: var(--timeline-arrow) solid transparent;
   pointer-events: none;
 }
 .btm-timeline-cont[data-timeline-continues='before'] {
-  left: 1px;
-  border-inline-end: 5px solid var(--color-text-primary);
+  left: var(--border-width);
+  border-inline-end: var(--timeline-arrow) solid var(--color-text-primary);
 }
 .btm-timeline-cont[data-timeline-continues='after'] {
-  right: 1px;
-  border-inline-start: 5px solid var(--color-text-primary);
+  right: var(--border-width);
+  border-inline-start: var(--timeline-arrow) solid var(--color-text-primary);
+}
+.btm-timeline-grid {
+  position: absolute;
+  left: min(100% - var(--border-width), var(--btm-grid-at));
+  top: 0;
+  bottom: 0;
+  width: var(--border-width);
+  background: var(--color-border);
+}
+.btm-timeline-grid[data-day] {
+  background: var(--color-border-emphasized);
+}
+/* The axis stays over the rows that scroll under it. */
+.btm-timeline-head {
+  position: sticky;
+  top: 0;
+  background: var(--btm-frame);
 }
 /* An idle span collapsed in active time: a faint band within its row, under the bars. */
 .btm-timeline-break {
   position: absolute;
   top: 0;
   bottom: 0;
-  border-inline: 1px dashed color-mix(in oklab, var(--color-text-secondary) 60%, transparent);
+  border-inline: var(--border-width) dashed color-mix(in oklab, var(--color-text-secondary) 60%, transparent);
   background: color-mix(in oklab, var(--color-text-secondary) 10%, transparent);
   pointer-events: none;
 }
 @media (forced-colors: active) {
   .btm-timeline-seg {
     forced-color-adjust: none;
-    border: 1px solid CanvasText;
+    border: var(--border-width) solid CanvasText;
   }
 }
 
@@ -680,9 +665,6 @@
   @keyframes btm-bloom {
     from { opacity: 0.3; }
     to   { opacity: 1; }
-  }
-  @keyframes btm-prefix-pulse {
-    from, to { box-shadow: none; }
   }
   @keyframes btm-pane-border-draw {
     from, to { --btm-bi-pct: 100%; }
@@ -701,13 +683,10 @@ dialog::backdrop {
 }
 
 /* The side bar, status bar, and pages: the toolbar-* config, set on :root by
-   useModalBackdrop. Astryx's SideNav inherits its background otherwise; as
-   a drawer (a dialog, below the breakpoint) it paints its own. */
+   useModalBackdrop. */
 .btm-toolbar-glass {
   -webkit-backdrop-filter: blur(var(--btm-toolbar-blur, 40px)) saturate(var(--btm-toolbar-saturate, 1));
   backdrop-filter: blur(var(--btm-toolbar-blur, 40px)) saturate(var(--btm-toolbar-saturate, 1));
-}
-.btm-toolbar-glass:not(dialog) {
   /* Shifted toward the text as inactive panes are, so the active pane stands out. */
   --btm-frame-shift: 3%;
   /* The result over a plain background, for what must hide what's under it. */
@@ -726,12 +705,6 @@ dialog::backdrop {
   ) !important;
 }
 
-/* Settings drops the modal blur and dim, so its changes preview unobscured. */
-.btm-clear-backdrop::backdrop {
-  background: transparent !important;
-  backdrop-filter: none !important;
-}
-
 /* Side nav list: edges fade where more items are scrolled out of
    view (a mask, since the nav is translucent glass). */
 @property --btm-nav-fade-start {
@@ -746,7 +719,7 @@ dialog::backdrop {
 }
 @supports (animation-timeline: scroll()) {
   nav.btm-side-nav > div:has(> .btm-nav-body) {
-    --btm-nav-fade: 1.5rem;
+    --btm-nav-fade: var(--spacing-6);
     scroll-padding-block: var(--btm-nav-fade);
     mask:
       linear-gradient(black, black) no-clip subtract,
@@ -762,7 +735,7 @@ dialog::backdrop {
   }
   /* Leave the fourth Recent link clear below a pinned account. */
   nav.btm-side-nav[data-compact-account] > div:has(> .btm-nav-body) {
-    --btm-nav-fade: 0.5rem;
+    --btm-nav-fade: var(--spacing-2);
   }
   /* The collapsed rail is too narrow for a scrollbar; the fades show it scrolls. */
   nav.btm-side-nav-collapsed > div:has(> .btm-nav-body) {
@@ -780,27 +753,13 @@ dialog::backdrop {
   }
 }
 
-/* Below the breakpoint the side nav is a drawer dialog, 320px wide; on
-   phones that left a strip of backdrop beside it. */
-dialog.btm-side-nav {
-  flex-direction: column;
-}
-dialog.btm-side-nav > .astryx-mobile-nav-drawer {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  max-width: none;
-  border-inline-width: 0;
-}
-
-/* Keep both lists in one scroller, in tab order, on landscape phones. */
+/* Keep both lists in one scroller, in tab order, in short narrow windows. */
 @media (min-width: 600px) and (max-height: 500px) {
   dialog.btm-side-nav .btm-nav-body:has([data-recent-item]) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
-    gap: 1rem;
+    gap: var(--spacing-4);
   }
 }
 
@@ -812,6 +771,19 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   border-radius: 0;
   box-shadow: none;
   scrollbar-width: none;
+}
+/* Native panning leaves the emulator's own vertical history scroller intact. */
+.btm-phone-follow {
+  overflow: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.btm-phone-follow > .wterm {
+  min-width: calc(var(--btm-cols) * var(--term-cell-width));
+}
+/* Without history wterm resets its scrollTop on every paint. */
+.btm-phone-follow > .wterm:not(.has-scrollback) {
+  min-height: calc(var(--btm-rows) * var(--term-row-height));
 }
 .wterm.btm-wterm-transparent,
 [data-pane-inactive] .wterm.btm-wterm {
@@ -831,7 +803,7 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
 }
 .btm-wterm-url > div {
   position: absolute;
-  box-shadow: inset 0 -1px currentColor;
+  box-shadow: inset 0 calc(0px - var(--border-width)) currentColor;
 }
 .btm-wterm-url-hover {
   cursor: pointer;
@@ -855,53 +827,18 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   }
 }
 
-/* animations = false: spinners stay, without turning. */
-:root[data-no-animations] [role='progressbar'] > span[aria-hidden='true'] {
-  animation: none !important;
-}
-
 /* One spinner per view: a header's connection state drops its own while the body below shows one. */
-[data-loading-header]:has(~ * .astryx-spinner:not(.hidden *)) .astryx-spinner {
+[data-loading-header]:has(~ * [data-spinner]:not(.hidden *)) [data-spinner] {
   display: none;
-}
-
-/* Astryx's pending tool call spins too. One waiting for the user's permission gets a still clock:
-   in its row, and in the summary of a collapsed group whose last call waits. Only such groups
-   match the first part, which keeps the :has() out of streaming transcripts. */
-[data-chat-calls-wait] :has(> span > [data-chat-call-waits]) > span:first-child,
-[data-chat-calls-wait='last'] > [aria-expanded='false'] > span:first-child {
-  color: var(--color-icon-secondary);
-  > .astryx-spinner {
-    display: none;
-  }
-  &::before {
-    content: '';
-    width: 12px;
-    height: 12px;
-    background: currentColor;
-    /* Lucide's clock. */
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 6v6l4 2'/%3E%3C/svg%3E")
-      center / contain no-repeat;
-  }
 }
 
 /* Page bars have 4px for the focus ring. Window controls fill the bar. */
 [data-location-bar='page'] {
-  --focus-outline-offset: 2px;
+  --focus-outline-offset: var(--focus-outline-width);
 }
 
 [data-location-bar='window'] {
-  --focus-outline-offset: calc(-1 * var(--focus-outline-width));
-}
-
-/* Keeps the current window's underline apart from the active pane's top line. */
-[data-location-bar='window'] [data-location-start] .astryx-tab-indicator {
-  translate: 0 -3px;
-}
-
-/* A list clips its rows' sides, so their focus outline is drawn inside them. */
-.astryx-list-item {
-  outline-offset: calc(-1 * var(--focus-outline-width));
+  --focus-outline-offset: calc(0px - var(--focus-outline-width));
 }
 
 /* The theme's focus outline for plain buttons. */
@@ -910,16 +847,21 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   outline-offset: 0;
 }
 
+/* The pages and recent windows take keys as a whole, which shows no focus. */
+:is([data-pages-view], [data-recent-windows]):focus-visible {
+  outline: none;
+}
+
 /* A page's section (list, detail) with the keyboard. */
 [data-page-section]:not([data-page-section='usage']):focus-visible,
 #page-usage:has(> [data-page-section]:focus-visible) {
-  outline: 2px solid var(--color-text-primary);
-  outline-offset: 6px;
+  outline: var(--focus-outline-width) solid var(--color-text-primary);
+  outline-offset: var(--spacing-1-5);
   border-radius: var(--radius-element);
 }
 /* Flush columns have no gutter for it. */
 [data-page-section]:is([data-page-section='list'], [data-page-section='timeline']):focus-visible {
-  outline-offset: -2px;
+  outline-offset: calc(0px - var(--focus-outline-width));
   border-radius: 0;
 }
 /* Nor has the detail, whose agent's terminal would cover its own outline. */
@@ -932,28 +874,18 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   inset: 0;
   z-index: 40;
   pointer-events: none;
-  outline: 2px solid var(--color-text-primary);
-  outline-offset: -2px;
+  outline: var(--focus-outline-width) solid var(--color-text-primary);
+  outline-offset: calc(0px - var(--focus-outline-width));
 }
 
 [data-page-section][role='tabpanel'] {
-  scroll-margin: 8px;
+  scroll-margin: var(--spacing-2);
 }
 
 /* Usage scrolls by keyboard. Its narrower frame owns the ring. */
 [data-page-section='usage']:focus-visible {
   outline: none;
-  clip-path: inset(0 16px);
-}
-
-/* A Usage chart with the keyboard, whose arrows move through time. */
-.btm-usage-chart {
-  scroll-margin-block: 4px;
-}
-
-.btm-usage-chart:focus-visible {
-  outline: 2px solid var(--color-text-primary);
-  outline-offset: 2px;
+  clip-path: inset(0 var(--spacing-4));
 }
 
 /* A popover (ToastLayer.tsx) in the top right corner. It takes no space and only its cards and buttons take presses. */
@@ -970,8 +902,8 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   background: none;
   flex-direction: column;
   align-items: flex-end;
-  gap: 8px;
-  padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
+  gap: var(--spacing-2);
+  padding: var(--spacing-2) max(var(--spacing-2), var(--safe-right)) var(--spacing-2) max(var(--spacing-2), var(--safe-left));
   pointer-events: none;
 }
 .btm-toasts:popover-open {
@@ -980,17 +912,7 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
 .btm-toast-cards {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--spacing-2);
   width: min(100%, 400px);
   min-width: 0;
-}
-.btm-toast-cards > [data-toast-id] {
-  pointer-events: auto;
-}
-.btm-toast-cards [data-btm-toast] {
-  max-height: var(--toast-body);
-  overscroll-behavior: contain;
-}
-.btm-toast-cards [data-btm-toast] > * {
-  flex-shrink: 0;
 }

@@ -1,11 +1,11 @@
-/** Touch-device regressions (key bar, swipes, narrow layout) in WebKit with iPhone emulation. */
+/** Touch-device regressions (keys, swipes, one pane) in WebKit with iPhone emulation. phone-frame-browser-test.ts has the frame. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { devices, webkit, type Page, type WebSocketRoute } from 'playwright';
-import { launchBrowser, openSettingsSection, poll, section, settled, waitForAsync } from './browser-test-utils';
+import { launchBrowser, openSettingsSection, poll, section, settingsSection, settled, showAgentEpic, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -45,17 +45,18 @@ async function waitForSize(page: Page, size: number[], message: string) {
   ).catch(async () => assert.fail(`${message}: ${await termSize(page)}, not ${size}`));
 }
 
-// The phone owns the size: the other viewer follows its grid, not its own.
-async function waitForOwner(phone: Page, other: Page, otherSize: number[], message: string) {
+// Both viewers now use the smaller grid.
+async function waitForOwner(smaller: Page, other: Page, otherSize: number[], message: string) {
   let sizes: number[][] = [];
   await poll(async () => {
-    sizes = [await termSize(phone), await termSize(other)];
+    sizes = [await termSize(smaller), await termSize(other)];
     return sizes[0].join() === sizes[1].join() && sizes[0].join() !== otherSize.join();
-  }).catch(() => assert.fail(`${message}: the phone is ${sizes[0]}, the other viewer ${sizes[1]}`));
+  }).catch(() => assert.fail(`${message}: the smaller viewer is ${sizes[0]}, the other viewer ${sizes[1]}`));
 }
 
 async function connect(page: Page) {
-  await page.goto(url);
+  // A phone starts at the overview, without terminals.
+  await page.goto(`${url}/s/0`);
   await page.getByLabel('Access token').fill(token!);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await waitForAsync(page, async () => {
@@ -91,6 +92,115 @@ async function write(page: Page, data: string) {
   await page.evaluate((data) => {
     (window as unknown as { term: { write(data: string): void } }).term.write(data);
   }, data);
+}
+
+// A narrow desktop uses one-pane mode without matching PHONE_QUERY.
+async function checkAutoClaim(page: Page, owner: Page, ownerSize: number[]) {
+  // Model the server coalescing ownership updates when two viewers claim in succession.
+  let coalesceOwnership = false;
+  let coalescedOwner: boolean | undefined;
+  // Open pane sockets, to drop them, and replays finished.
+  const paneSockets: { close(): Promise<void> }[] = [];
+  let replays = 0;
+  const claims: number[] = [];
+  await page.routeWebSocket(/\/ws\/pane\//, (socket) => {
+    const server = socket.connectToServer();
+    paneSockets.push(socket, server);
+    socket.onMessage((message) => {
+      if (typeof message === 'string' && JSON.parse(message).type === 'claim') claims.push(replays);
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      if (typeof message === 'string' && JSON.parse(message).type === 'ready') replays++;
+      if (coalesceOwnership && typeof message === 'string') {
+        const frame = JSON.parse(message);
+        if (frame.type === 'owner') {
+          coalescedOwner = frame.owner;
+          return;
+        }
+      }
+      socket.send(message);
+    });
+  });
+  await connect(page);
+  await waitForOwner(page, owner, ownerSize, 'the narrow window took the size after its replay');
+  assert.deepEqual(claims, [1], 'the first claim followed replay');
+  const fitHere = page.getByRole('button', { name: 'Fit to this screen' });
+  // One-pane mode claims instead of offering to fit.
+  assert.equal(await fitHere.count(), 0);
+  // The wider viewer claims back. The narrow window stays a follower.
+  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
+  await waitForSize(page, ownerSize, 'the owner claimed back');
+  await settled(page);
+  assert.deepEqual(await termSize(page), ownerSize, 'the idle narrow window took the size back');
+  assert.equal(await fitHere.count(), 0);
+  // Blur, then focus after a frame, so the page renders in between as it would.
+  const refocus = async () => {
+    await page.evaluate(async () => {
+      Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true });
+      window.dispatchEvent(new Event('blur'));
+      await new Promise(requestAnimationFrame);
+    });
+    await page.evaluate(() => {
+      delete (document as { hasFocus?: unknown }).hasFocus;
+      window.dispatchEvent(new Event('focus'));
+    });
+  };
+  // Regaining focus is a shown event, even if the narrow window never learned about a brief claim.
+  coalesceOwnership = true;
+  await refocus();
+  await waitForOwner(page, owner, ownerSize, 'the narrow window took the size on focus');
+  await until(() => coalescedOwner === true, 'the server did not report the narrow window claiming');
+  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
+  await waitForSize(page, ownerSize, 'the owner claimed back before the narrow window received its ownership update');
+  await until(() => coalescedOwner === false, 'the server did not report the desktop claiming back');
+  coalesceOwnership = false;
+  await refocus();
+  await waitForOwner(page, owner, ownerSize, 'the narrow window claimed on the next focus after coalesced ownership updates');
+  // A page that has lost focus doesn't claim.
+  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
+  await waitForSize(page, ownerSize, 'the owner claimed back');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true });
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await settled(page);
+  assert.deepEqual(await termSize(page), ownerSize, 'an unfocused narrow window took the size');
+  // The visibility guard also applies when the document reports focus.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    delete (document as { hasFocus?: unknown }).hasFocus;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await settled(page);
+  assert.deepEqual(await termSize(page), ownerSize, 'a hidden narrow window took the size');
+  await page.evaluate(() => {
+    delete (document as { hidden?: unknown }).hidden;
+    delete (document as { visibilityState?: unknown }).visibilityState;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await waitForOwner(page, owner, ownerSize, 'the narrow window took the size when it became visible');
+  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
+  await waitForSize(page, ownerSize, 'the owner claimed back');
+  // A reconnect isn't a shown event: an idle follower stays one, an owner takes the size back.
+  const reconnect = async () => {
+    const before = replays;
+    await Promise.all(paneSockets.splice(0).map((socket) => socket.close()));
+    await until(() => replays > before, 'the narrow window did not reconnect');
+  };
+  await reconnect();
+  await settled(page);
+  assert.deepEqual(await termSize(page), ownerSize, 'the idle narrow window took the size on reconnect');
+  await refocus();
+  await waitForOwner(page, owner, ownerSize, 'the narrow window took the size on focus');
+  await reconnect();
+  await waitForOwner(page, owner, ownerSize, 'the narrow window took the size back after a reconnect');
+  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
+  await waitForSize(page, ownerSize, 'the owner claimed back');
+  assert.deepEqual(claims, [1, 1, 1, 1, 2, 3], 'claim only on show, focus and an owner reconnect');
+  await page.close();
 }
 
 const browser = await launchBrowser(webkit);
@@ -142,10 +252,7 @@ try {
   await paired.getByRole('heading', { name: 'Sign in to oodi' }).waitFor();
   assert(await paired.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await paired.getByRole('button', { name: 'Sign in' }).click();
-  await waitForAsync(paired, async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    return useStore.getState().terminals.size > 0;
-  });
+  await paired.getByRole('heading', { name: 'Overview' }).waitFor();
   assert.equal((await paired.goto(link))!.status(), 401);
   await paired.getByRole('alert').waitFor();
   await paired.getByText(/Open Tailnet in oodi/).waitFor();
@@ -177,17 +284,12 @@ try {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.stack || error.message));
   section("one owner of a pane's size");
-  // Model the server coalescing ownership updates when two viewers claim in succession.
-  let coalesceOwnership = false;
-  let coalescedOwner: boolean | undefined;
-  // Open pane sockets, to drop them, and replays finished.
-  const paneSockets: { close(): Promise<void> }[] = [];
-  let replays = 0;
+  let paneSockets = 0;
   // Resize frames the page sent, by pane.
   const resizes = new Map<string, string[]>();
   await page.routeWebSocket(/\/ws\/pane\//, (socket) => {
     const server = socket.connectToServer();
-    paneSockets.push(socket, server);
+    paneSockets++;
     const pane = new URL(socket.url()).pathname.split('/').pop()!;
     socket.onMessage((message) => {
       if (typeof message === 'string' && JSON.parse(message).type === 'resize') {
@@ -196,19 +298,8 @@ try {
       }
       server.send(message);
     });
-    server.onMessage((message) => {
-      if (typeof message === 'string' && JSON.parse(message).type === 'ready') replays++;
-      if (coalesceOwnership && typeof message === 'string') {
-        const frame = JSON.parse(message);
-        if (frame.type === 'owner') {
-          coalescedOwner = frame.owner;
-          return;
-        }
-      }
-      socket.send(message);
-    });
   });
-  // A wider viewer owns the pane's size; the phone takes it once shown, without input.
+  // A wider viewer owns the pane's size.
   const owner = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   await connect(owner);
   await waitForAsync(owner, async () => {
@@ -217,161 +308,110 @@ try {
     return state.terminals.get(state.getActivePaneId(state.allSessions[0].id))?.cols > 100;
   });
   const ownerSize = await termSize(owner);
+  await checkAutoClaim(await browser.newPage({ viewport: { width: 600, height: 900 } }), owner, ownerSize);
   await connect(page);
-  await waitForOwner(page, owner, ownerSize, 'the phone took the size after its replay');
   const fitHere = page.getByRole('button', { name: 'Fit to this screen' });
-  // One-pane mode claims instead of offering to fit.
-  assert.equal(await fitHere.count(), 0);
-  // The viewer in use claims back; the idle phone leaves it, with no button.
-  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
-  await waitForSize(page, ownerSize, 'the owner claimed back');
-  // absence: the idle phone doesn't claim it back.
-  await page.waitForTimeout(500);
-  assert.deepEqual(await termSize(page), ownerSize, 'the idle phone took the size back');
-  assert.equal(await fitHere.count(), 0);
-  // Blur, then focus after a frame, so the page renders in between as it would.
-  const focusPhone = async () => {
-    await page.evaluate(async () => {
-      Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true });
-      window.dispatchEvent(new Event('blur'));
-      await new Promise(requestAnimationFrame);
-    });
-    await page.evaluate(() => {
-      delete (document as { hasFocus?: unknown }).hasFocus;
-      window.dispatchEvent(new Event('focus'));
-    });
-  };
-  // Regaining focus is a shown event, even if the phone never learned about a brief claim.
-  coalesceOwnership = true;
-  await focusPhone();
-  await waitForOwner(page, owner, ownerSize, 'the phone took the size on focus');
-  await until(() => coalescedOwner === true, 'the server did not report the phone claiming');
-  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
-  await waitForSize(page, ownerSize, 'the owner claimed back before the phone received its ownership update');
-  await until(() => coalescedOwner === false, 'the server did not report the desktop claiming back');
-  coalesceOwnership = false;
-  await focusPhone();
-  await waitForOwner(page, owner, ownerSize, 'the phone claimed on the next focus after coalesced ownership updates');
-  // A page that has lost focus doesn't claim.
-  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
-  await waitForSize(page, ownerSize, 'the owner claimed back');
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true });
-    window.dispatchEvent(new Event('focus'));
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
-  // absence: an unfocused phone doesn't claim.
-  await page.waitForTimeout(500);
-  assert.deepEqual(await termSize(page), ownerSize, 'an unfocused phone took the size');
-  // The visibility guard also applies when the document reports focus.
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
-    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-    delete (document as { hasFocus?: unknown }).hasFocus;
-    window.dispatchEvent(new Event('focus'));
-  });
-  // absence: a hidden phone doesn't claim.
-  await page.waitForTimeout(500);
-  assert.deepEqual(await termSize(page), ownerSize, 'a hidden phone took the size');
-  await page.evaluate(() => {
-    delete (document as { hidden?: unknown }).hidden;
-    delete (document as { visibilityState?: unknown }).visibilityState;
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
-  await waitForOwner(page, owner, ownerSize, 'the phone took the size when it became visible');
-  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
-  await waitForSize(page, ownerSize, 'the owner claimed back');
-  // A reconnect isn't a shown event: an idle follower stays one, an owner takes the size back.
-  const reconnect = async () => {
-    const before = replays;
-    await Promise.all(paneSockets.splice(0).map((socket) => socket.close()));
-    await until(() => replays > before, 'the phone did not reconnect');
-  };
-  await reconnect();
-  // absence: an idle follower doesn't claim on reconnect.
-  await page.waitForTimeout(500);
-  assert.deepEqual(await termSize(page), ownerSize, 'the idle phone took the size on reconnect');
-  await focusPhone();
-  await waitForOwner(page, owner, ownerSize, 'the phone took the size on focus');
-  await reconnect();
-  await waitForOwner(page, owner, ownerSize, 'the phone took the size back after a reconnect');
-  await owner.locator('textarea[aria-label="Terminal"]').first().press('Shift');
-  await waitForSize(page, ownerSize, 'the owner claimed back');
+  await page.getByRole('button', { name: 'Fit to phone' }).waitFor();
+  await waitForSize(page, ownerSize, 'the phone follows the desktop');
   const keys = (name: string) => page.getByRole('button', { name, exact: true });
-  section('the key bar and the dock');
-  // Phones have no key bar or status bar: the Keys button opens the keys, which stay open.
-  await keys('Keys').tap();
-  await keys('Esc').waitFor();
+  section('keys on tablets');
+  // Phones have no key bar or status bar.
+  const typeButton = keys('Type');
+  await typeButton.waitFor();
+  assert.equal(await keys('Esc').count(), 0);
   assert.equal(await page.getByRole('toolbar', { name: 'Terminal controls' }).count(), 0);
   // Split layouts on touchscreens (tablets) still offer to fit.
   const portrait = page.viewportSize()!;
-  await page.setViewportSize({ width: 1000, height: 800 });
-  // Glass, so the terminal's text doesn't show through it.
-  const fitStyle = await fitHere.evaluate((button) => {
-    const style = getComputedStyle(button);
+  const tablet = { width: 1000, height: 800 };
+  await page.setViewportSize(tablet);
+  // Opaque, so the terminal's text doesn't show through it.
+  const alpha = await fitHere.evaluate((button) => {
     const probe = document.createElement('canvas').getContext('2d')!;
-    probe.fillStyle = style.backgroundColor;
+    probe.fillStyle = getComputedStyle(button).backgroundColor;
     probe.fillRect(0, 0, 1, 1);
-    return { alpha: probe.getImageData(0, 0, 1, 1).data[3] / 255, blur: style.webkitBackdropFilter };
+    return probe.getImageData(0, 0, 1, 1).data[3] / 255;
   });
-  assert(fitStyle.alpha >= 0.8, `the fit button's background is ${fitStyle.alpha} opaque`);
-  assert.match(fitStyle.blur, /^blur\(/);
+  assert.equal(alpha, 1, `the fit button's background is ${alpha} opaque`);
   await fitHere.tap();
   await fitHere.waitFor({ state: 'detached' });
   await waitForOwner(page, owner, ownerSize, 'the tablet took the size on request');
-  await page.setViewportSize(portrait);
   await owner.close();
-  await keys('Keys').waitFor();
-  if (!(await keys('Esc').isVisible())) await keys('Keys').tap();
-  await keys('Esc').waitFor();
+  // Taps keep the terminal focused, so the keyboard stays open. Alt applies to the next key only.
+  await recordInput(page);
+  const focusedInput = () => page.evaluate(() => document.activeElement?.closest('[data-pane-terminal]') !== null);
+  await page.getByLabel('Terminal', { exact: true }).first().tap();
+  await poll(focusedInput);
+  await keys('Enter').tap();
+  await keys('Alt').tap();
+  await keys('Left').tap();
+  await page.keyboard.type('x');
+  assert(await focusedInput());
+  assert.equal(await takeInput(page), '\r\x1b[1;3Dx');
+  // The prefix button arms oodi's prefix for the next typed key.
+  const windows = async () => (await sessionWindows()).length;
+  const before = await windows();
+  await page.getByRole('button', { name: /^Prefix/ }).tap();
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().prefixActive;
+  });
+  await page.keyboard.type('c');
+  await poll(async () => (await windows()) !== before);
+  assert.equal(await windows(), before + 1);
+  // Also when the key arrives as text after an unidentified key (Android).
+  // The new window's pane takes focus once its replay is shown.
+  await page.waitForFunction(() => document.activeElement?.closest('[data-pane-terminal]') != null);
+  await page.getByRole('button', { name: /^Prefix/ }).tap();
+  // Armed only once the key bar has rendered it.
+  await page.getByRole('button', { name: /^Prefix/, pressed: true }).waitFor();
+  await page.evaluate(() =>
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Unidentified', keyCode: 229, bubbles: true, cancelable: true }),
+    ),
+  );
+  await page.keyboard.insertText('c');
+  await poll(async () => (await windows()) !== before + 1);
+  assert.equal(await windows(), before + 2);
+  // Tapping it again disarms it rather than sending the prefix.
+  await page.evaluate(() => {
+    const record = window as unknown as { sent: string[] };
+    const send = WebSocket.prototype.send;
+    record.sent = [];
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === 'string') record.sent.push(data);
+      return send.call(this, data);
+    };
+  });
+  await page.getByRole('button', { name: /^Prefix/, pressed: false }).tap();
+  await page.getByRole('button', { name: /^Prefix/, pressed: true }).tap();
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return !useStore.getState().prefixActive;
+  });
+  const sent = await page.evaluate(() => (window as unknown as { sent: string[] }).sent);
+  assert(!sent.some((message) => message.includes('write_pane_input')), 'the prefix was sent');
+  await page.setViewportSize(portrait);
+  await typeButton.waitFor();
 
+  section('keys on phones');
   // The app fits the visual viewport.
   const fit = await page.evaluate(() => ({
     root: document.getElementById('root')!.getBoundingClientRect().height,
     viewport: window.visualViewport!.height,
   }));
   assert.equal(Math.round(fit.root), Math.round(fit.viewport));
-  // The buttons stay above the keyboard, which shrinks the visual viewport.
-  const setViewportHeight = (height: string) =>
-    page.evaluate((height) => document.documentElement.style.setProperty('--btm-viewport-height', height), height);
-  // A dock menu's sheet keeps its own row size: the dock's button sizing (44px, 40px when compact)
-  // stops at the sheet, and each label stays level with its icon.
-  const checkChatSheet = async (size: number) => {
-    const chatButton = page.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Chat' });
-    const chatBox = (await chatButton.boundingBox())!;
-    assert.deepEqual([chatBox.width, chatBox.height], [size, size], `dock buttons are ${size}px`);
-    await chatButton.tap();
-    const chatSheet = page.locator('[data-phone-dock] dialog[open]');
-    await chatSheet.getByRole('button', { name: 'Claude Code' }).waitFor();
-    await settled(page);
-    // Each row is an icon beside its action button, which holds the label.
-    const rows = await chatSheet.evaluate((sheet) =>
-      [...sheet.querySelectorAll('button')]
-        .filter((button) => button.textContent?.trim())
-        .map((button) => {
-          let row: Element = button;
-          while (!row.querySelector('svg') && row.parentElement && row !== sheet) row = row.parentElement;
-          const icon = row.querySelector('svg')!.getBoundingClientRect();
-          const label = button.querySelector('span')!.getBoundingClientRect();
-          return {
-            name: button.textContent!.trim(),
-            height: button.getBoundingClientRect().height,
-            offIcon: Math.abs(label.top + label.height / 2 - (icon.top + icon.height / 2)),
-          };
-        }),
-    );
-    assert(rows.length > 0, 'the sheet has rows');
-    for (const row of rows) {
-      assert(row.height < size, `${row.name}: the row is ${row.height}px tall, as tall as a ${size}px dock button`);
-      assert(row.offIcon <= 2, `${row.name}: the label is ${row.offIcon}px off the icon's center`);
-    }
-    await page.keyboard.press('Escape');
-    await chatSheet.waitFor({ state: 'detached' });
+  // iOS's keyboard shrinks only the visual viewport. Null closes it.
+  const setVisibleHeight = (height: number | null) =>
+    page.evaluate((height) => {
+      const viewport = window.visualViewport! as { height?: number } & VisualViewport;
+      if (height === null) delete viewport.height;
+      else Object.defineProperty(viewport, 'height', { value: height, configurable: true });
+      viewport.dispatchEvent(new Event('resize'));
+    }, height);
+  const openKeys = async () => {
+    await setVisibleHeight(400);
+    await keys('Esc').waitFor();
   };
-  // An armed Ctrl stays armed as the dock compacts.
-  await keys('Ctrl').tap();
-  await setViewportHeight('300px');
-  // The dock compacts to one row, so the terminal keeps usable rows.
   const terminalHeight = () =>
     page.evaluate(() =>
       Math.max(
@@ -380,46 +420,36 @@ try {
           .map((element) => element.getBoundingClientRect().height),
       ),
     );
-  await page
-    .waitForFunction(
-      () =>
-        Math.max(
-          ...[...document.querySelectorAll('[data-pane-terminal]')]
-            .filter((element) => element.checkVisibility())
-            .map((element) => element.getBoundingClientRect().height),
-        ) >= 150,
-    )
-    .catch(async () => assert.fail(`the terminal is ${await terminalHeight()}px tall at 300px`));
-  const hide = (await keys('Hide keyboard').boundingBox())!;
-  assert(hide.y + hide.height <= 300, `buttons end at ${hide.y + hide.height}px`);
+  await typeButton.tap();
+  assert(await focusedInput());
+  await openKeys();
+  // An armed Ctrl stays armed as the keyboard grows. The terminal keeps usable rows.
+  await keys('Ctrl').tap();
+  await setVisibleHeight(300);
+  await settled(page);
+  assert((await terminalHeight()) >= 150, `the terminal is ${await terminalHeight()}px tall at 300px`);
+  const ctrlBox = (await keys('Ctrl').boundingBox())!;
+  assert(ctrlBox.y + ctrlBox.height <= 300, `the keys end at ${ctrlBox.y + ctrlBox.height}px`);
   assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'true');
   await keys('Ctrl').tap();
-  await checkChatSheet(40);
-  await setViewportHeight(`${fit.viewport}px`);
+  await setVisibleHeight(400);
 
-  // Taps keep the terminal focused, so the keyboard stays open.
   await recordInput(page);
-  await page.getByLabel('Terminal').first().tap();
-  const focusedInput = () => page.evaluate(() => document.activeElement?.closest('[data-pane-terminal]') !== null);
-  assert(await focusedInput());
   // First, on an empty line: after Up, it would run the shell's last command.
-  await keys('Enter').tap();
+  await page.keyboard.press('Enter');
   await keys('Esc').tap();
   await keys('Tab').tap();
   await keys('Up').tap();
   assert(await focusedInput());
-  // Escape then Tab would leave the terminal; the key bar's Tab reaches it.
+  // Escape then Tab would leave the terminal; the row's Tab reaches it.
   assert.equal(await takeInput(page), '\r\x1b\t\x1b[A');
 
   section('modifiers, dictation and deletion');
-  // Ctrl and Alt apply once, to a key-bar key or the next typed key.
+  // Ctrl applies once, to the row's keys or the next typed key.
   await keys('Ctrl').tap();
   assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'true');
-  await page.keyboard.type('c');
-  await keys('Alt').tap();
-  await keys('Left').tap();
-  await page.keyboard.type('x');
-  assert.equal(await takeInput(page), '\x03\x1b[1;3Dx');
+  await page.keyboard.type('cx');
+  assert.equal(await takeInput(page), '\x03x');
   assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'false');
   // Also to text that keyboards send without key events (Android) or compose.
   await keys('Ctrl').tap();
@@ -504,16 +534,18 @@ try {
   await takeInput(page);
   // The shell refuses what was typed; its output and prompt would draw over the next step.
   await page.waitForFunction(() =>
-    /not found[^]*[$#]/.test(document.querySelector('[data-pane-terminal]')?.textContent ?? ''),
+    [...document.querySelectorAll('[data-pane-terminal]')].some(
+      (el) => el.checkVisibility() && /not found[^]*[$#]/.test(el.textContent ?? ''),
+    ),
   );
 
-  section('swipes and the prefix button');
+  section('swipes');
   // Swipes scroll full-screen applications like the wheel, even after a redraw
   // detaches the touched node, which then alone receives the touch's events.
   await write(page, '\x1b[?1049h\x1b[H\x1b[31mred\x1b[m');
   const lines = await page.evaluate(async () => {
     const term = (window as unknown as { term: { measureCell(): { height: number }; write(data: string): void } }).term;
-    const element = document.querySelector('[data-pane-terminal]')!;
+    const element = [...document.querySelectorAll('[data-pane-terminal]')].find((el) => el.checkVisibility())!;
     const red = () => [...element.querySelectorAll('.term-row span')].find((span) => span.textContent === 'red');
     let target = red();
     for (let frame = 0; !target && frame < 600; frame++) {
@@ -547,59 +579,28 @@ try {
   assert.equal(await takeInput(page), '\x1b[B'.repeat(lines));
   await write(page, '\x1b[?1049l');
 
-  // The prefix button arms oodi's prefix for the next typed key.
-  const windows = async () => (await sessionWindows()).length;
-  const before = await windows();
-  await page.getByRole('button', { name: /^Prefix/ }).tap();
-  await waitForAsync(page, async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    return useStore.getState().prefixActive;
-  });
-  await page.keyboard.type('c');
-  await poll(async () => (await windows()) !== before);
-  assert.equal(await windows(), before + 1);
-  // Also when the key arrives as text after an unidentified key (Android).
-  // The new window's pane takes focus once its replay is shown.
-  await page.waitForFunction(() => document.activeElement?.closest('[data-pane-terminal]') != null);
-  await page.getByRole('button', { name: /^Prefix/ }).tap();
-  // Armed only once the key bar has rendered it.
-  await page.getByRole('button', { name: /^Prefix/, pressed: true }).waitFor();
-  await page.evaluate(() =>
-    document.activeElement!.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Unidentified', keyCode: 229, bubbles: true, cancelable: true }),
-    ),
-  );
-  await page.keyboard.insertText('c');
-  await poll(async () => (await windows()) !== before + 1);
-  assert.equal(await windows(), before + 2);
-  // Tapping it again disarms it rather than sending the prefix.
-  await page.evaluate(() => {
-    const record = window as unknown as { sent: string[] };
-    const send = WebSocket.prototype.send;
-    record.sent = [];
-    WebSocket.prototype.send = function (data) {
-      if (typeof data === 'string') record.sent.push(data);
-      return send.call(this, data);
-    };
-  });
-  await page.getByRole('button', { name: /^Prefix/, pressed: false }).tap();
-  await page.getByRole('button', { name: /^Prefix/, pressed: true }).tap();
-  await waitForAsync(page, async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    return !useStore.getState().prefixActive;
-  });
-  const sent = await page.evaluate(() => (window as unknown as { sent: string[] }).sent);
-  assert(!sent.some((message) => message.includes('write_pane_input')), 'the prefix was sent');
-
-  section('one pane and the minimap');
-  // Narrow screens show only the active pane; the minimap selects another.
+  section('one pane');
+  // Phones show only the active pane; the window's name selects another.
+  await keys('Done').tap();
+  await setVisibleHeight(null);
+  await typeButton.waitFor();
   const panes = await (await api('/api/panes')).json();
   const paneId = panes.find(
     (pane: { window_active: boolean; pane_active: boolean }) => pane.window_active && pane.pane_active,
   ).pane_id;
   assert((await api(`/api/panes/${paneId}/split`, { method: 'POST', body: '{"direction":"right"}' })).ok);
-  const minimap = page.getByRole('navigation', { name: 'Panes' });
-  await minimap.waitFor();
+  const windowName = page.locator('[data-phone-windows]');
+  const paneItem = (number: number) =>
+    page
+      .getByRole('menu', { name: 'Go to another window' })
+      .getByRole('menuitem')
+      .filter({ hasText: `Pane ${number}` });
+  const choosePane = async (number: number) => {
+    await windowName.tap();
+    await paneItem(number).tap();
+    await windowName.getByText(`pane ${number}`).waitFor();
+  };
+  await windowName.getByText('pane 1').waitFor();
   const shown = () =>
     page.evaluate(
       () =>
@@ -624,7 +625,7 @@ try {
       return state.getActivePaneId(state.allSessions[0].id);
     });
   const first = await activePane();
-  // Another viewer owns the hidden pane's size; showing it claims.
+  // Showing a parked pane leaves its desktop in charge.
   const hidden = await page.evaluate(async (first) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const session = useStore.getState().allSessions[0];
@@ -645,7 +646,7 @@ try {
   });
   viewer.send(JSON.stringify({ type: 'claim' }));
   await until(() => owners.at(-1) === true, 'the other viewer never owned the hidden pane');
-  await minimap.locator('button:not([aria-current])').tap();
+  await choosePane(0);
   await waitForAsync(
     page,
     async (first) => {
@@ -656,464 +657,110 @@ try {
     first,
   );
   assert.equal(await shown(), 1);
-  await until(() => owners.at(-1) === false, 'the pane shown by the minimap kept the other size');
+  await waitForSize(page, [200, 60], 'the pane chosen follows the other size');
+  await page.getByRole('button', { name: 'Fit to phone' }).waitFor();
+  assert.equal(owners.at(-1), true);
   viewer.close();
-  // Agents show their state shapes on the map, in its buttons' names too, on the active fill and the other.
+  // The list says what each pane's agent does.
   const agentStatus = (pane: string, state: string) =>
     api(`/api/panes/${pane}/agent-status`, { method: 'POST', body: JSON.stringify({ state, agent: 'claude' }) });
   const second = await activePane();
-  for (const [pane, state, shape] of [
-    [first, 'working', 'working'],
-    [second, 'waiting', 'pending'],
-  ]) {
+  for (const [pane, state, shape, number] of [
+    [first, 'working', 'working', 1],
+    [second, 'waiting', 'pending', 0],
+  ] as const) {
     assert((await agentStatus(pane, state)).ok);
-    const button = minimap.getByRole('button', { name: new RegExp(`, agent ${state}$`) });
-    await button.locator(`[data-state-shape="${shape}"]`).waitFor();
-    assert.equal(await button.getAttribute('aria-current'), pane === second ? 'true' : null);
-    // The shape is the number's color on the button's fill.
-    const [dot, number] = await button.evaluate((el) => [
-      getComputedStyle(el.querySelector('[data-state-shape]')!).backgroundColor,
-      getComputedStyle(el.querySelector('span')!).color,
-    ]);
-    assert.equal(dot, number);
+    await windowName.tap();
+    await paneItem(number).filter({ hasText: state }).locator(`[data-state-shape="${shape}"]`).waitFor();
+    await page.keyboard.press('Escape');
+    await paneItem(number).waitFor({ state: 'detached' });
   }
   for (const pane of [first, second])
     assert((await api(`/api/panes/${pane}/agent-status`, { method: 'DELETE' })).ok);
   const zoomed = (await sessionWindows()).some((window) => window.zoomed_pane);
   assert(!zoomed, 'the narrow layout must not zoom on the server');
+  section('rotation');
   // WebKit can deliver either dimension first. Let the intermediate layout commit.
-  const dock = page.locator('[data-phone-dock]');
   const uprightSize = { width: 393, height: 852 };
   const landscape = { width: 852, height: 393 };
   const resize = async (size: typeof portrait) => {
     await page.setViewportSize(size);
     await page.waitForFunction(({ width, height }) => {
-      const shell = document.querySelector('.astryx-app-shell');
+      const shell = document.querySelector('[data-app-shell]');
       return shell?.clientWidth === width && shell.clientHeight === height;
     }, size);
     await settled(page);
   };
-  const fullDock = async (open: boolean) => {
-    await minimap.waitFor();
+  const onePane = async () => {
+    await typeButton.waitFor();
     await settled(page);
     assert.equal(await shown(), 1);
     assert.equal(await activePane(), second);
-    assert.equal(await keys('Keys').getAttribute('aria-pressed'), String(open));
-    assert.equal(await keys('Ctrl').isVisible(), open);
-    if (open) assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'true');
-    const box = (await dock.boundingBox())!;
-    const map = (await minimap.boundingBox())!;
-    const button = (await keys('Keys').boundingBox())!;
-    const terminal = (await page.locator(`[data-pane-id="${second}"] [data-pane-terminal]`).boundingBox())!;
-    assert.deepEqual([button.width, button.height], [44, 44]);
-    assert(box.height <= page.viewportSize()!.height / 2);
-    assert(map.y >= box.y && map.y + map.height <= box.y + box.height);
-    assert(terminal.height >= page.viewportSize()!.height / 2);
-    assert(terminal.y + terminal.height <= box.y, 'dock clears terminal output');
-    return { box, map, terminal };
+    return page.locator(`[data-pane-id="${second}"] [data-pane-terminal]`).boundingBox();
   };
   await resize(uprightSize);
-  const socketsBeforeRotation = paneSockets.length;
-  for (const open of [true, false]) {
-    if (open) await keys('Ctrl').tap();
-    else await keys('Keys').tap();
-    const upright = await fullDock(open);
-    const square = async (side: number) => {
+  const socketsBeforeRotation = paneSockets;
+  const upright = await onePane();
+  await resize(landscape);
+  const sideways = await onePane();
+  // As wide as an iPhone 15 on its side, past the side nav's breakpoint, but without one.
+  assert.equal(await page.locator('.btm-side-nav').count(), 0, 'landscape phones show a side nav');
+  await resize(uprightSize);
+  for (const side of [uprightSize.width, uprightSize.height]) {
+    for (const [size, box] of [
+      [landscape, sideways],
+      [uprightSize, upright],
+    ] as const) {
       await resize({ width: side, height: side });
       if (side === uprightSize.height) {
-        await dock.waitFor({ state: 'detached' });
+        await typeButton.waitFor({ state: 'detached' });
         assert.equal(await shown(), 2);
-      } else if (open) {
-        await minimap.waitFor({ state: 'detached' });
-        assert.equal((await dock.boundingBox())!.height, 54);
-        assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'true');
-      } else {
-        await minimap.waitFor();
-      }
-    };
-    await square(uprightSize.width);
-    await resize(landscape);
-    const sideways = await fullDock(open);
-    await square(uprightSize.width);
-    await resize(uprightSize);
-    assert.deepEqual(await fullDock(open), upright);
-
-    await square(uprightSize.height);
-    await resize(landscape);
-    assert.deepEqual(await fullDock(open), sideways);
-    await square(uprightSize.height);
-    await resize(uprightSize);
-    assert.deepEqual(await fullDock(open), upright);
-    if (open) await keys('Ctrl').tap();
+        // A tablet's terminal takes the focus. A phone is one only for a moment.
+        await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      } else await onePane();
+      await resize(size);
+      assert.deepEqual(await onePane(), box);
+    }
   }
-  assert.equal(paneSockets.length, socketsBeforeRotation, 'rotation kept the pane sockets');
-  await keys('Keys').tap();
-  await keys('Ctrl').waitFor();
-  // Both full layouts have been measured at this width. Keep focus and scroll in the compact row.
-  await setViewportHeight('300px');
-  await minimap.waitFor({ state: 'detached' });
-  const compactKeys = await keys('Keys').elementHandle();
-  await compactKeys.focus();
-  const compactRow = dock.getByRole('toolbar', { name: 'Quick actions' });
-  await compactRow.evaluate((row) => (row.scrollLeft = 30));
-  for (const open of [false, true, false, true]) {
-    await page.keyboard.press('Enter');
-    await settled(page);
-    assert(
-      await compactKeys.evaluate((button) => button.isConnected && document.activeElement === button),
-      'toggling Keys keeps the compact button mounted and focused',
-    );
-    assert.equal(await compactKeys.getAttribute('aria-pressed'), String(open));
-    assert.equal(await compactRow.evaluate((row) => row.scrollLeft), 30);
-  }
-  await setViewportHeight(`${uprightSize.height}px`);
-  await minimap.waitFor();
-  section('landscape');
-  // Landscape phones also show one pane, with the minimap.
-  // As wide as an iPhone 15 in landscape, past the side nav's breakpoint.
-  await page.setViewportSize(landscape);
-  await minimap.waitFor();
-  assert.equal(await shown(), 1);
-  // The drawer, not an inline side nav, holds the sessions there too.
-  const dockMenu = dock.getByRole('button', { name: /^Menu, session / });
-  await dockMenu.waitFor();
-  assert(
-    await page.evaluate(() =>
-      [...document.querySelectorAll('.btm-side-nav')].every(
-        (nav) => nav.closest('dialog') || !nav.checkVisibility() || nav.getBoundingClientRect().width === 0,
-      ),
-    ),
-    'landscape phones show an inline side nav',
-  );
-  // With the keyboard up in landscape, the terminal keeps three rows and the keyboard can be hidden.
-  // First let the resize reach useVisualViewport, which would overwrite the height set here.
-  await page.waitForFunction(
-    () => document.documentElement.style.getPropertyValue('--btm-viewport-height') === `${visualViewport!.height}px`,
-  );
+  assert.equal(paneSockets, socketsBeforeRotation, 'rotation kept the pane sockets');
+  // Beside the keyboard on its side, the terminal keeps three rows, and Done can hide the keyboard.
+  await resize(landscape);
+  await typeButton.tap();
+  await setVisibleHeight(150);
+  await keys('Esc').waitFor();
   await settled(page);
-  const landscapeDock = (await dock.boundingBox())!;
-  await keys('Ctrl').tap();
-  await setViewportHeight('150px');
-  await minimap.waitFor({ state: 'detached' });
-  await page
-    .waitForFunction(
-      () =>
-        Math.max(
-          ...[...document.querySelectorAll('[data-pane-terminal]')]
-            .filter((element) => element.checkVisibility())
-            .map((element) => element.getBoundingClientRect().height),
-        ) >=
-        3 * 17,
-    )
-    .catch(async () => assert.fail(`the terminal is ${await terminalHeight()}px tall at 150px`));
-  const hideLandscape = (await keys('Hide keyboard').boundingBox())!;
-  assert(hideLandscape.y + hideLandscape.height <= 150, `buttons end at ${hideLandscape.y + hideLandscape.height}px`);
-  assert.deepEqual([hideLandscape.width, hideLandscape.height], [40, 40]);
-  // The full dock can take exactly half the shell.
-  await setViewportHeight(`${landscapeDock.height * 2 - 1}px`);
-  await settled(page);
-  assert.equal(await minimap.count(), 0);
-  await setViewportHeight(`${landscapeDock.height * 2}px`);
-  await minimap.waitFor();
-  await setViewportHeight(`${landscape.height}px`);
-  await settled(page);
-  await minimap.waitFor();
-  assert.deepEqual(await dock.boundingBox(), landscapeDock);
-  assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'true');
-  await keys('Ctrl').tap();
-  await minimap.locator('button:not([aria-current])').tap();
-  await settled(page);
+  assert((await terminalHeight()) >= 3 * 17, `the terminal is ${await terminalHeight()}px tall at 150px`);
+  const done = (await keys('Done').boundingBox())!;
+  assert(done.y + done.height <= 150, `Done ends at ${done.y + done.height}px`);
+  await keys('Done').tap();
+  await setVisibleHeight(null);
+  await typeButton.waitFor();
+  await choosePane(1);
   assert.equal(await activePane(), first);
-  await minimap.locator('button:not([aria-current])').tap();
-  await settled(page);
+  await choosePane(0);
   assert.equal(await activePane(), second);
 
-  // Let WebKit and useVisualViewport finish rotating before opening fullscreen Files.
-  const fileViewport = { width: 390, height: 844 };
-  await page.setViewportSize(fileViewport);
-  await page.waitForFunction(
-    ({ width, height }) =>
-      innerWidth === width &&
-      innerHeight === height &&
-      document.documentElement.style.getPropertyValue('--btm-viewport-height') === `${height}px`,
-    fileViewport,
-  );
-  const fileDialog = page
-    .locator('dialog[open]')
-    .filter({ has: page.getByRole('button', { name: 'Close file browser' }) });
-  const fileButton = (name: string) => fileDialog.getByRole('button', { name, exact: true });
-  async function tapAction(name: string) {
-    const button = fileButton(name);
-    await button.waitFor();
-    await settled(page);
-    const box = await button.evaluate((el) => {
-      const { x, y, width, height } = el.getBoundingClientRect();
-      const target = document.elementFromPoint(x + width / 2, y + height / 2);
-      return {
-        x,
-        y,
-        width,
-        height,
-        innerWidth,
-        innerHeight,
-        fits: x >= 0 && y >= 0 && x + width <= innerWidth && y + height <= innerHeight,
-        hit: el.contains(target),
-        target: target?.tagName,
-      };
-    });
-    assert(box.fits && box.height >= 40 && box.hit, `${name} is a visible tap target: ${JSON.stringify(box)}`);
-    await button.tap();
-  }
-  const dir = mkdtempSync(path.join(tmpdir(), 'oodi-mobile-'));
-  mkdirSync(path.join(dir, 'a-dir'));
-  writeFileSync(path.join(dir, 'b.txt'), 'b\n');
-  writeFileSync(path.join(dir, '.hidden'), '');
-  await page.evaluate(async (dir) => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    const state = useStore.getState();
-    state.setFileBrowserOpen(true, dir, state.getActivePaneId(state.allSessions[0].id), 'files');
-  }, dir);
-  const row = (name: string) => page.locator('[data-index]', { hasText: name });
-  await row('b.txt').waitFor();
-  assert((await row('b.txt').boundingBox())!.height >= 40);
-  assert.equal(await fileDialog.locator('[data-file-hints]').count(), 0);
-  await tapAction('More');
-  await tapAction('Show dotfiles');
-  await row('.hidden').waitFor();
-  section('Files and Git');
-  // Narrow screens fill the screen, keep the path on one line, and show the
-  // list or, after a tap, the preview.
-  const layout = await page.evaluate(() => {
-    const items = [...document.querySelectorAll('nav[aria-label="Current directory"] li')];
-    return {
-      dialog: document.querySelector('dialog[open]')!.getBoundingClientRect().height,
-      viewport: window.visualViewport!.height,
-      // Items differ in size, so compare their spread to their height.
-      crumbSpread:
-        Math.max(...items.map((item) => item.getBoundingClientRect().top)) -
-        Math.min(...items.map((item) => item.getBoundingClientRect().top)),
-      crumbHeight: Math.min(...items.map((item) => item.getBoundingClientRect().height)),
-    };
-  });
-  assert.equal(Math.round(layout.dialog), Math.round(layout.viewport));
-  assert(layout.crumbSpread < layout.crumbHeight / 2, 'the path wraps');
-  await row('b.txt').tap();
-  const back = page.getByRole('button', { name: 'Back to list' });
-  await back.waitFor();
-  assert(!(await row('b.txt').isVisible()));
-  await tapAction('Rename');
-  const renameInput = page.getByRole('textbox', { name: 'Rename' });
-  await renameInput.waitFor();
-  assert(await renameInput.evaluate((el) => el === document.activeElement));
-  await tapAction('Cancel');
-  await page.keyboard.press('j');
-  await back.tap();
-  await row('a-dir').and(page.locator('.bg-accent-bg')).waitFor();
-  assert(!(await back.isVisible()));
-  await tapAction('Filter');
-  await page.keyboard.type('b.txt');
-  await row('a-dir').waitFor({ state: 'detached' });
-  await tapAction('Close filter');
-  await tapAction('Trash');
-  await fileDialog.getByText('Move to trash b.txt?', { exact: true }).waitFor();
-  await tapAction('Cancel');
-  await page.keyboard.press('j');
-  await row('a-dir').and(page.locator('.bg-accent-bg')).waitFor();
-  await row('b.txt').tap();
-  await back.tap();
-  await row('b.txt').waitFor();
-  // A button that opens a text field focuses it during the tap, so the keyboard
-  // opens; search results open their preview when tapped.
-  const focusedInTap = await fileButton('Search').evaluate((button) => {
-    (button as HTMLElement).click();
-    return document.activeElement?.tagName;
-  });
-  assert.equal(focusedInTap, 'INPUT');
-  const search = page.getByRole('textbox', { name: 'Search files' });
-  // Smart case: the keyboard mustn't capitalize queries.
-  assert.equal(await search.getAttribute('autocapitalize'), 'off');
-  await page.keyboard.type('b.t');
-  const result = page.getByLabel('Search results').locator('[data-index]', { hasText: 'b.txt' });
-  await result.waitFor();
-  assert((await result.boundingBox())!.height >= 40);
-  await result.tap();
-  await back.waitFor();
-  await back.tap();
-  await result.waitFor();
-  await tapAction('Exit search');
-  await search.waitFor({ state: 'detached' });
-  await tapAction('Close file browser');
-  await page.getByRole('button', { name: 'Close file browser' }).waitFor({ state: 'hidden' });
-
-  // Tapping a Git section header folds it.
-  execFileSync('git', ['init', '-q'], { cwd: dir });
-  execFileSync(
-    'git',
-    ['-c', 'user.name=oodi', '-c', 'user.email=oodi@example.invalid', 'commit', '--allow-empty', '-m', 'Initial'],
-    { cwd: dir },
-  );
-  await page.evaluate(async (dir) => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    const state = useStore.getState();
-    state.setFileBrowserOpen(true, dir, state.getActivePaneId(state.allSessions[0].id), 'git');
-  }, dir);
-  const untracked = page.locator('[data-git-index]', { hasText: 'b.txt' });
-  await untracked.waitFor();
-  await page.getByText('UNTRACKED FILES', { exact: true }).tap();
-  await untracked.waitFor({ state: 'detached' });
-  await page.getByText('UNTRACKED FILES', { exact: true }).tap();
-  await untracked.waitFor();
-  // Filters take text through an input, focused by the tap so the keyboard opens.
-  await tapAction('Filter');
-  const filter = page.getByRole('textbox', { name: 'Filter' });
-  assert(await filter.evaluate((input) => input === document.activeElement));
-  await page.keyboard.type('zz');
-  await untracked.waitFor({ state: 'detached' });
-  assert.equal(await filter.inputValue(), 'zz');
-  await page.keyboard.press('Backspace');
-  await page.keyboard.press('Backspace');
-  await untracked.waitFor();
-  await tapAction('Close filter');
-  await filter.waitFor({ state: 'detached' });
-  assert(await page.evaluate(() => document.activeElement?.closest('dialog') !== null));
-  // Untracked files require explicit permanent deletion.
-  assert((await untracked.boundingBox())!.height >= 40);
-  await untracked.tap();
-  await tapAction('Delete');
-  await fileDialog.getByText('Permanently delete untracked file b.txt?', { exact: true }).waitFor();
-  await tapAction('Cancel');
-  await page.keyboard.press('k');
-  await back.tap();
-  await page.locator('[data-git-index].bg-accent-bg').filter({ hasText: '.hidden' }).waitFor();
-  await untracked.tap();
-  await tapAction('Stage');
-  await fileButton('Unstage').waitFor();
-  await fileButton('Commit').waitFor();
-  assert.equal(await fileButton('Delete').count(), 0);
-  await back.tap();
-  await fileDialog.getByText('STAGED CHANGES', { exact: true }).waitFor();
-  await untracked.and(page.locator('.bg-accent-bg')).waitFor();
-  await tapAction('Unstage');
-  await fileButton('Stage').waitFor();
-  await untracked.and(page.locator('.bg-accent-bg')).waitFor();
-  await page.getByRole('button', { name: 'Close file browser' }).tap();
-  await page.getByRole('button', { name: 'Close file browser' }).waitFor({ state: 'hidden' });
-  rmSync(dir, { recursive: true, force: true });
-
-  await page.setViewportSize(portrait);
-  section('the process viewer');
-  // The process viewer: hints type their keys, the list or a row's details fill
-  // the screen, and the filter takes text through an input.
-  await keys('Process viewer').tap();
-  const processRow = page.locator('[data-process-pid]').first();
-  await processRow.waitFor();
-  const expectTouchHints = async () => {
-    const footer = page.locator('[data-process-hints]');
-    assert(
-      await footer.evaluate((el) => {
-        const style = getComputedStyle(el);
-        return style.flexWrap === 'nowrap' && style.overflowX === 'auto' && el.scrollWidth > el.clientWidth;
-      }),
-      'touch hints scroll sideways in one row',
-    );
-  };
-  await expectTouchHints();
-  // Moving up from the bottom keeps the selection clear of the sticky header.
-  assert(
-    await page.locator('[aria-label="Process list"]').evaluate((list) => list.scrollHeight > list.clientHeight),
-    'too few processes to scroll the list',
-  );
-  await page.keyboard.press('G');
-  const visibleRows = await page.evaluate(() => {
-    const list = document.querySelector('[aria-label="Process list"]')!;
-    const row = document.querySelector('[data-process-pid]')!;
-    return Math.ceil(list.clientHeight / row.getBoundingClientRect().height);
-  });
-  for (let i = 0; i < visibleRows + 2; i++) {
-    await page.keyboard.press('k');
-    const overlap = await page.evaluate(() => {
-      const header = document.querySelector('[aria-label="Process list"] .sticky')!.getBoundingClientRect();
-      const row = document.querySelector('[data-process-pid][aria-selected="true"]')!.getBoundingClientRect();
-      return header.bottom - row.top;
-    });
-    assert(overlap <= 0.5, `the header covers the selected row by ${overlap}px`);
-  }
-  assert.equal(await page.getByRole('button', { name: 'USER', exact: true }).count(), 0);
-  // Keys of a multi-key hint are padded to a usable size.
-  const keyBox = (await page.getByRole('button', { name: 'j: navigate', exact: true }).boundingBox())!;
-  assert(keyBox.width >= 32 && keyBox.height >= 32, `small hint key: ${JSON.stringify(keyBox)}`);
-  // Pane usage takes the screen in place of the list.
-  await page.getByRole('button', { name: 'tab: panes', exact: true }).tap();
-  await page.getByRole('treegrid', { name: 'Pane usage', exact: true }).waitFor();
-  assert(!(await processRow.isVisible()));
-  await expectTouchHints();
-  await page.getByRole('button', { name: 'tab: processes', exact: true }).tap();
-  await processRow.waitFor();
-  // The list's scope stays readable, as usage is hidden, and can be cleared.
-  const scopeLabel = page.getByText(/^session: /);
-  const scopeBox = await scopeLabel.evaluate((label) => {
-    const token = label.parentElement!.getBoundingClientRect();
-    const remove = label.parentElement!.querySelector('button')!.getBoundingClientRect();
-    return {
-      shown: label.getBoundingClientRect().width,
-      text: label.scrollWidth,
-      clipped: remove.right > token.right || remove.width === 0 || token.right > window.innerWidth,
-    };
-  });
-  assert(scopeBox.shown > 0 && scopeBox.shown >= scopeBox.text, `scope label cut: ${JSON.stringify(scopeBox)}`);
-  assert(!scopeBox.clipped, `scope token clipped: ${JSON.stringify(scopeBox)}`);
-  await page.getByRole('button', { name: /^Remove session: / }).tap();
-  await scopeLabel.waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: 'V: tree', exact: true }).tap();
-  await page.getByRole('tree', { name: 'Processes', exact: true }).waitFor();
-  // At the PID: WebKit moves taps near the fold button onto it.
-  await processRow.tap({ position: { x: 16, y: 8 } });
-  const processBack = page.getByRole('button', { name: 'Back to list' });
-  await processBack.waitFor();
-  assert(!(await processRow.isVisible()));
-  // Filtering from pane usage shows the list, not the details left behind it.
-  await page.getByRole('button', { name: 'tab: panes', exact: true }).tap();
-  await page.getByRole('button', { name: '/: filter processes', exact: true }).tap();
-  await page.getByRole('textbox', { name: 'Filter' }).waitFor();
-  await processRow.waitFor();
-  assert(!(await processBack.isVisible()));
-  await page.getByRole('button', { name: 'esc: close filter', exact: true }).tap();
-  await processRow.tap({ position: { x: 16, y: 8 } });
-  await processBack.waitFor();
-  await page.getByRole('button', { name: 'esc: close', exact: true }).tap();
-  await processRow.waitFor();
-  await page.getByRole('button', { name: '/: filter', exact: true }).tap();
-  const processFilter = page.getByRole('textbox', { name: 'Filter' });
-  assert(await processFilter.evaluate((input) => input === document.activeElement));
-  await page.keyboard.type('zzzzzz');
-  await processRow.waitFor({ state: 'detached' });
-  assert.equal(await processFilter.inputValue(), 'zzzzzz');
-  await page.getByRole('button', { name: 'esc: close filter', exact: true }).tap();
-  await processFilter.waitFor({ state: 'detached' });
-  await processRow.waitFor();
-  assert(await page.evaluate(() => document.activeElement?.closest('dialog') !== null));
-  // Escape from pane usage closes the viewer, whatever details are behind it.
-  await processRow.tap({ position: { x: 16, y: 8 } });
-  await processBack.waitFor();
-  await page.getByRole('button', { name: 'tab: panes', exact: true }).tap();
-  await page.getByRole('button', { name: 'esc: close', exact: true }).tap();
-  await page.getByRole('button', { name: 'Close process viewer' }).waitFor({ state: 'hidden' });
-  // Even a touch viewport large enough for the desktop layout scrolls its hints.
-  await page.setViewportSize({ width: 1000, height: 800 });
+  section('the process viewer on a tablet');
+  await page.setViewportSize(tablet);
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const state = useStore.getState();
     state.setFileBrowserOpen(true, null, state.getActivePaneId(state.allSessions[0].id), 'process');
   });
   await page.getByRole('separator', { name: 'Resize process list' }).waitFor();
-  await expectTouchHints();
+  assert(
+    await page.locator('[data-process-hints]').evaluate((el) => {
+      const style = getComputedStyle(el);
+      return style.flexWrap === 'nowrap' && style.overflowX === 'auto' && el.scrollWidth > el.clientWidth;
+    }),
+    'touch hints scroll sideways in one row',
+  );
   await page.getByRole('button', { name: 'Close process viewer' }).tap();
   await page.getByRole('button', { name: 'Close process viewer' }).waitFor({ state: 'hidden' });
   await page.setViewportSize(portrait);
   await settled(page);
 
-  section('Go to and pane search');
-  // Go to's hints type their keys, and tapping a window switches to it.
+  section('pane search');
   const [firstSession] = await (await api('/api/sessions')).json();
   assert(
     (
@@ -1123,38 +770,24 @@ try {
       })
     ).ok,
   );
-  // The dock's Recent windows button opens the recent windows view and closes it again.
-  const recentWindowsButton = page.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Recent windows' });
-  await recentWindowsButton.tap();
-  await page.locator('[data-recent-windows]').waitFor();
-  assert.equal(await recentWindowsButton.getAttribute('aria-pressed'), 'true');
-  await recentWindowsButton.tap();
-  await page.locator('[data-recent-windows]').waitFor({ state: 'detached' });
-  assert.equal(await recentWindowsButton.getAttribute('aria-pressed'), 'false');
-  await checkChatSheet(44);
-  // Phones open it from the quick actions, opposite the minimap.
-  await page.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Go to' }).tap();
-  const goTo = page.getByRole('dialog', { name: 'Go to', exact: true });
-  await goTo.waitFor();
-  const goToInput = goTo.getByRole('combobox', { name: 'Go to' });
-  await goToInput.fill('s tapme');
-  // Tab's hint lists the window's panes, Shift+Tab's goes back up to it.
-  await page.getByRole('button', { name: 'tab: children', exact: true }).tap();
-  await goTo.locator('[data-go-to-row^="pane:"]').first().waitFor();
-  await page.getByRole('button', { name: 'shift+tab: parent', exact: true }).tap();
-  await goTo.locator('[data-go-to-title]', { hasText: /:tapme$/ }).tap();
-  await goTo.waitFor({ state: 'hidden' });
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const { allSessions, navigateToPane } = useStore.getState();
+    const added = allSessions[0].windows.find((window: { name: string }) => window.name === 'tapme');
+    if (added) navigateToPane(added.panes[0].id);
+    return !!added;
+  });
   await page.waitForURL(/\/w\/tapme$/);
 
-  // Pane search opened before the replay keeps focus when the pane shows it,
-  // and the key bar's Esc reaches it, not the shell.
+  // Pane search opened before the replay keeps focus when the pane shows it.
   await page.reload();
   await waitForAsync(page, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const state = useStore.getState();
-    const paneId = state.allSessions[0] && state.getActivePaneId(state.allSessions[0].id);
-    if (!paneId) return false;
-    state.setSearchPaneId(paneId);
+    const [session] = state.allSessions;
+    // The reload can come before the server switched windows.
+    if (session?.windows[session.active_window].name !== 'tapme') return false;
+    state.setSearchPaneId(state.getActivePaneId(session.id));
     return true;
   });
   const paneSearch = page.getByRole('textbox', { name: 'Search scrollback' });
@@ -1171,11 +804,11 @@ try {
   await page.getByRole('button', { name: 'Older match' }).tap();
   await page.getByRole('button', { name: 'Newer match' }).tap();
   assert(await paneSearch.evaluate((input) => input === document.activeElement), 'a match button took focus');
-  await keys('Esc').tap();
+  await page.keyboard.press('Escape');
   await paneSearch.waitFor({ state: 'detached' });
 
-  section('Settings and the drawer');
-  // Settings fill the screen, and a binding takes a key typed into an input.
+  section('Settings');
+  // Settings fill the screen. On a tablet, a binding takes a key typed into an input.
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.getState().setSettingsOpen(true);
@@ -1193,6 +826,11 @@ try {
   await logTip.waitFor();
   await logHelp.tap();
   await logTip.waitFor({ state: 'hidden' });
+  await settings.getByRole('button', { name: 'Back to Settings' }).tap();
+  await settingsSection(settings, 'Terminal').waitFor();
+  assert.equal(await settingsSection(settings, 'Key binds').count(), 0);
+  await page.setViewportSize(tablet);
+  await settled(page);
   await openSettingsSection(settings, 'Key binds');
   const bindButton = settings.getByRole('button', { name: 'Change key for Command palette', exact: true });
   await bindButton.tap();
@@ -1203,50 +841,23 @@ try {
   await settings.getByRole('button', { name: 'Close', exact: true }).last().tap();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).tap();
   await settings.waitFor({ state: 'hidden' });
+  await page.setViewportSize(portrait);
+  await typeButton.waitFor();
 
-  // The navigation drawer fills the screen.
-  // No top bar: the Menu button opens it.
-  assert.equal(await page.getByRole('button', { name: 'Open navigation' }).count(), 0);
-  await dockMenu.tap();
-  const drawer = page.locator('dialog.btm-side-nav > div');
-  await waitForAsync(page, async () => {
-    const box = document.querySelector('dialog.btm-side-nav > div')!.getBoundingClientRect();
-    return box.left === 0 && box.width === innerWidth;
-  });
-  assert.equal(await page.locator('[data-account-menu]').count(), 0, 'no account outside team mode');
-  await drawer.getByRole('button', { name: 'Close navigation' }).tap();
-  await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
-
-  // The dock and the drawer switch views; pages are fullscreen, with no dock.
   const windowUrl = new URL(page.url()).pathname;
-  const quick = page.getByRole('toolbar', { name: 'Quick actions' });
-  await quick.getByRole('button', { name: /^Last page/ }).tap();
-  await page.waitForURL(/\/tasks$/);
-  const pagesView = page.locator('[data-pages-view]');
-  const viewBox = (await pagesView.boundingBox())!;
-  assert(viewBox.width >= (await page.evaluate(() => innerWidth)) - 16, 'the pages take the width');
-  assert.equal(await quick.count(), 0, 'no dock on pages');
-  assert(viewBox.y + viewBox.height >= (await page.evaluate(() => innerHeight)) - 16, 'the pages take the height');
-  // Its key hints are one row at the bottom that scrolls sideways; a tap presses the key on the page.
-  const hints = pagesView.locator('[data-page-hints]');
-  const hintsLayout = await hints.evaluate((el) => {
-    const style = getComputedStyle(el);
-    const tops = new Set([...el.children].map((child) => Math.round(child.getBoundingClientRect().top)));
-    return { wrap: style.flexWrap, overflow: style.overflowX, rows: tops.size };
-  });
-  assert.deepEqual(hintsLayout, { wrap: 'nowrap', overflow: 'auto', rows: 1 }, JSON.stringify(hintsLayout));
-  const hintsBox = (await hints.boundingBox())!;
-  assert(hintsBox.y + hintsBox.height > viewBox.y + viewBox.height - 60, 'the hints are at the bottom');
-  await hints.getByRole('button', { name: 'tab: next page' }).tap();
-  await page.waitForURL(/\/workspaces$/);
-  await page.evaluate(async () => {
+
+  section('the task timeline in a narrow window');
+  // Phones have no timeline or navigation drawer. Narrow windows on a computer do.
+  const narrowSize = { width: 393, height: 750 };
+  const narrow = await browser.newPage({ viewport: narrowSize, storageState: await context.storageState() });
+  narrow.on('pageerror', (error) => errors.push(error.stack || error.message));
+  await narrow.goto(`${url}/tasks`);
+  await waitForAsync(narrow, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().navigateFn('/tasks');
+    return useStore.getState().allSessions.length > 0 && useStore.getState().tasksLoaded;
   });
-  await page.waitForURL(/\/tasks$/);
-  section('the task timeline');
   // The task timeline stacks each title over a full-width track, with no sideways scrolling; a tap on a row opens its task.
-  await page.evaluate(async () => {
+  await narrow.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const agent = { cli: 'claude', model: null, effort: null };
     const step = (kind: string, start: number, end: number) => ({
@@ -1286,11 +897,11 @@ try {
     tasks.push(long);
     useStore.setState({ tasks });
   });
-  await page.getByRole('radio', { name: 'Timeline', exact: true }).tap();
-  const timelineLabel = page.locator('[data-timeline-row="1"]').getByRole('button', { name: /^T1 / });
+  await narrow.getByRole('radio', { name: 'Timeline', exact: true }).click();
+  const timelineLabel = narrow.locator('[data-timeline-row="1"]').getByRole('button', { name: /^T1 / });
   await timelineLabel.waitFor();
   const checkTimeline = async (what: string) => {
-    const problems = await page.evaluate(() => {
+    const problems = await narrow.evaluate(() => {
       const out: string[] = [];
       const scroller = document.querySelector('[data-task-timeline-all] [data-timeline-scroller]')!;
       if (scroller.scrollWidth > scroller.clientWidth) out.push(`scrolls sideways: ${scroller.scrollWidth} > ${scroller.clientWidth}`);
@@ -1337,62 +948,63 @@ try {
     assert.deepEqual(problems, [], what);
   };
   // One calendar day at a time, the latest with tasks first: yesterday's four, and the long one ending then.
-  const timelineAll = page.locator('[data-task-timeline-all]');
+  const timelineAll = narrow.locator('[data-task-timeline-all]');
   const dayLabel = timelineAll.locator('[data-timeline-day-label]');
   const rowIds = () =>
     timelineAll.locator('[data-timeline-row]').evaluateAll((rows) => rows.map((r) => Number(r.getAttribute('data-timeline-row'))));
   assert.equal(await dayLabel.textContent(), 'Yesterday');
   assert.deepEqual(await rowIds(), [1, 2, 3, 4, 17]);
   assert(await timelineAll.getByRole('button', { name: 'Next day', exact: true }).isDisabled());
-  assert.equal(await page.locator('[data-timeline-track="17"] [data-timeline-continues]').getAttribute('data-timeline-continues'), 'before');
+  assert.equal(await narrow.locator('[data-timeline-track="17"] [data-timeline-continues]').getAttribute('data-timeline-continues'), 'before');
   await checkTimeline('the latest day');
   // A day the long task ran through: marked as going on at both edges.
-  await timelineAll.getByRole('button', { name: 'Previous day', exact: true }).tap();
-  await page.locator('[data-timeline-row="5"]').waitFor();
+  await timelineAll.getByRole('button', { name: 'Previous day', exact: true }).click();
+  await narrow.locator('[data-timeline-row="5"]').waitFor();
   assert.deepEqual(await rowIds(), [5, 6, 7, 8, 17]);
-  assert.equal(await page.locator('[data-timeline-track="17"] [data-timeline-continues]').count(), 2);
+  assert.equal(await narrow.locator('[data-timeline-track="17"] [data-timeline-continues]').count(), 2);
   await checkTimeline('a day before');
   // Left and Right page too; at the first day, Previous is disabled.
-  await page.keyboard.press('ArrowLeft');
-  await page.locator('[data-timeline-row="9"]').waitFor();
-  await page.keyboard.press('ArrowLeft');
-  await page.locator('[data-timeline-row="13"]').waitFor();
+  await narrow.keyboard.press('ArrowLeft');
+  await narrow.locator('[data-timeline-row="9"]').waitFor();
+  await narrow.keyboard.press('ArrowLeft');
+  await narrow.locator('[data-timeline-row="13"]').waitFor();
   assert.deepEqual(await rowIds(), [13, 14, 15, 16]);
   assert(await timelineAll.getByRole('button', { name: 'Previous day', exact: true }).isDisabled());
-  await page.keyboard.press('ArrowRight');
-  await page.locator('[data-timeline-row="9"]').waitFor();
-  await timelineAll.getByRole('button', { name: 'Latest', exact: true }).tap();
-  await page.locator('[data-timeline-row="1"]').waitFor();
+  await narrow.keyboard.press('ArrowRight');
+  await narrow.locator('[data-timeline-row="9"]').waitFor();
+  await timelineAll.getByRole('button', { name: 'Latest', exact: true }).click();
+  await narrow.locator('[data-timeline-row="1"]').waitFor();
   assert.equal(await dayLabel.textContent(), 'Yesterday');
   assert.equal(await timelineAll.getByRole('button', { name: 'Latest', exact: true }).count(), 0);
   // Focus stays in the timeline when paging removes the focused row or Latest, so the keys go on paging.
-  const focusedIn = () => page.evaluate(() => !!document.activeElement?.closest('[data-task-timeline-all]'));
-  await page.locator('[data-timeline-row="1"]').getByRole('button', { name: /^T1 / }).focus();
-  await page.keyboard.press('ArrowLeft');
-  await page.locator('[data-timeline-row="5"]').waitFor();
+  const focusedIn = () => narrow.evaluate(() => !!document.activeElement?.closest('[data-task-timeline-all]'));
+  await narrow.locator('[data-timeline-row="1"]').getByRole('button', { name: /^T1 / }).focus();
+  await narrow.keyboard.press('ArrowLeft');
+  await narrow.locator('[data-timeline-row="5"]').waitFor();
   assert(await focusedIn(), 'focus after paging from a row');
-  await page.keyboard.press('ArrowLeft');
-  await page.locator('[data-timeline-row="9"]').waitFor();
+  await narrow.keyboard.press('ArrowLeft');
+  await narrow.locator('[data-timeline-row="9"]').waitFor();
   await timelineAll.getByRole('button', { name: 'Latest', exact: true }).focus();
-  await page.keyboard.press('Enter');
-  await page.locator('[data-timeline-row="1"]').waitFor();
+  await narrow.keyboard.press('Enter');
+  await narrow.locator('[data-timeline-row="1"]').waitFor();
   assert(await focusedIn(), 'focus after Latest');
-  await page.keyboard.press('ArrowLeft');
-  await page.locator('[data-timeline-row="5"]').waitFor();
-  const breakCount = await page.locator('[data-task-timeline-all] [data-timeline-break]').count();
+  await narrow.keyboard.press('ArrowLeft');
+  await narrow.locator('[data-timeline-row="5"]').waitFor();
+  const breakCount = await narrow.locator('[data-task-timeline-all] [data-timeline-break]').count();
   assert(breakCount > 0 && breakCount <= 8, `${breakCount} breaks`);
-  assert.equal(await page.locator('[data-timeline-track="17"] [data-timeline-break]').count(), breakCount, 'only the long task spans breaks');
-  await page.getByRole('radio', { name: 'Wall clock', exact: true }).tap();
+  assert.equal(await narrow.locator('[data-timeline-track="17"] [data-timeline-break]').count(), breakCount, 'only the long task spans breaks');
+  await narrow.getByRole('radio', { name: 'Wall clock', exact: true }).click();
   await checkTimeline('wall clock');
-  await page.getByRole('radio', { name: 'Active time', exact: true }).tap();
-  await timelineAll.getByRole('button', { name: 'Next day', exact: true }).tap();
-  await timelineLabel.tap();
-  await page.waitForURL(/\/tasks\/1$/);
-  await page.locator('[data-task-timeline="1"] [data-timeline-track="1"]').waitFor();
-  await page.getByRole('button', { name: 'Timeline', exact: true }).tap();
-  await page.getByRole('radio', { name: 'List', exact: true }).tap();
+  await narrow.getByRole('radio', { name: 'Active time', exact: true }).click();
+  await timelineAll.getByRole('button', { name: 'Next day', exact: true }).click();
+  await timelineLabel.click();
+  await narrow.waitForURL(/\/tasks\/1$/);
+  await narrow.locator('[data-task-timeline="1"] [data-timeline-track="1"]').waitFor();
+  await narrow.getByRole('button', { name: 'Timeline', exact: true }).click();
+  await narrow.getByRole('radio', { name: 'List', exact: true }).click();
 
-  section("a task's agent on a phone");
+  section("an epic's agent on a small tablet");
+  await page.setViewportSize({ width: 780, height: portrait.height });
   // Stacked among the details, a task's agent fills the detail area once scrolled to, chat or terminal.
   const shownWindow = await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -1411,43 +1023,12 @@ try {
   });
   if (!terminalResponse.ok) assert.fail(await terminalResponse.text());
   const { pane_id: terminalAgent } = await terminalResponse.json();
-  const showTask = async (id: number, pane: string) => {
-    await page.evaluate(
-      async ({ id, pane }) => {
-        const { useStore } = await import('/src/state/store.tsx' as string);
-        const agent = { cli: 'claude', model: null, effort: null };
-        const now = Date.now() / 1000;
-        const step = {
-          kind: 'implement', stage: null, agent, pane_id: pane, launched: true, started_at: now - 60, ended_at: null,
-          report: null, reported_at: null, head: null, restarted: false, reminded: false, models: [], chat: null,
-          usage: null, attempts: [], waits: [], model_window: null,
-        };
-        const task = {
-          id, title: `An agent on a phone ${id}`, body: 'Its description.', repo: '/r', repo_name: 'r',
-          requested_base: 'main', plan: null, implementer: agent, planner_implements: false, stages: [],
-          outcome: { type: 'pull_request', merge: 'manual' }, planner_questions: 'ask', implementer_questions: 'ask', reviewer_questions: 'decide',
-          interface: 'tui', permissions: 'auto', created_at: now - 120, finished_at: null, phase: 'running',
-          steps: [step], workspace: null, planner_pane: null, implementer_pane: pane, pr: null,
-          merge_requested_at: null, merge_duration: null, merge_armed: false, marked_ready: null, attention: null,
-          waits: [], usage: null, check_rounds: [], request: null, dependencies: [],
-          cancel_reason: null,
-        };
-        const state = useStore.getState();
-        useStore.setState({ tasks: [task] });
-        state.navigateFn(`/tasks/${id}`);
-      },
-      { id, pane },
-    );
-    await page.waitForURL(new RegExp(`/tasks/${id}$`));
-    await page.locator(`[data-task-agent="${pane}"]`).waitFor();
-    await settled(page);
-  };
   // The agent's panel scrolled to the detail's top, or its box to the bottom; the box and the area, in CSS pixels.
   const agentGeometry = (pane: string) =>
     page.evaluate((pane) => {
       const box = document.querySelector<HTMLElement>(`[data-task-agent="${pane}"]`)!;
       const panel = box.closest<HTMLElement>('[data-task-agent-panel]')!;
-      const detail = box.closest<HTMLElement>('[data-task-detail]')!;
+      const detail = box.closest<HTMLElement>('[data-epic-page]')!;
       detail.scrollTop += panel.getBoundingClientRect().top - detail.getBoundingClientRect().top;
       const area = detail.parentElement!.getBoundingClientRect();
       // In a short area, as much of the role row as fits.
@@ -1468,17 +1049,20 @@ try {
     assert(box.height >= area.height * 0.8, `${what}: the agent is ${box.height}px tall in a ${area.height}px area`);
     assert(box.top >= area.top && box.bottom <= area.bottom + 1, `${what}: the agent spans ${box.top}-${box.bottom}px, outside the area's ${area.top}-${area.bottom}px`);
   };
-  await showTask(1, chatAgent);
-  await page.locator(`[data-task-agent="${chatAgent}"]`).getByRole('textbox', { name: 'Message' }).waitFor();
+  await showAgentEpic(page, 1, chatAgent);
+  await page.locator(`[data-task-agent="${chatAgent}"]`).getByRole('combobox', { name: 'Message' }).waitFor();
   const chatGeometry = await agentGeometry(chatAgent);
   checkFills(chatGeometry, 'chat');
   const { messages, box: chatBox } = chatGeometry;
   assert(messages! >= chatBox.height / 2, `the chat's messages get ${messages}px of ${chatBox.height}px`);
-  // The iOS keyboard shrinks the visual viewport in steps, and the agent with it.
-  const keyboardSteps = (heights: number[]) =>
+  // The iOS keyboard shrinks the visual viewport in steps, and the agent with it. Null closes it.
+  const keyboardSteps = (heights: (number | null)[]) =>
     page.evaluate(async (heights) => {
+      const viewport = window.visualViewport! as { height?: number } & VisualViewport;
       for (const height of heights) {
-        document.documentElement.style.setProperty('--btm-viewport-height', `${height}px`);
+        if (height === null) delete viewport.height;
+        else Object.defineProperty(viewport, 'height', { value: height, configurable: true });
+        viewport.dispatchEvent(new Event('resize'));
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       }
     }, heights);
@@ -1498,7 +1082,7 @@ try {
           document.elementFromPoint(inputRect.left + inputRect.width / 2, inputRect.top + inputRect.height / 2),
         );
       return {
-        area: rect(box.closest('[data-task-detail]'))!,
+        area: rect(box.closest('[data-epic-page]'))!,
         box: rect(box)!,
         input: rect(input),
         hit,
@@ -1513,7 +1097,7 @@ try {
     assert(hit, `${what}: the composer is covered: ${JSON.stringify(geometry)}`);
     assert(messages! >= 40, `${what}: the chat's messages get ${messages}px`);
   };
-  const composer = page.locator(`[data-task-agent="${chatAgent}"]`).getByRole('textbox', { name: 'Message' });
+  const composer = page.locator(`[data-task-agent="${chatAgent}"]`).getByRole('combobox', { name: 'Message' });
   await composer.tap();
   assert(await composer.evaluate((input) => input === document.activeElement), 'the composer has focus');
   await keyboardSteps([600, 550, 500, 450]);
@@ -1523,10 +1107,10 @@ try {
   await keyboardSteps([400, 350]);
   await settled(page);
   await checkComposer('a short screen with the keyboard up');
-  await keyboardSteps([fit.viewport]);
+  await keyboardSteps([null]);
   await composer.evaluate((input) => input.blur());
 
-  await showTask(2, terminalAgent);
+  await showAgentEpic(page, 2, terminalAgent);
   await page.locator(`[data-task-agent="${terminalAgent}"] [data-pane-terminal]`).waitFor();
   await waitForAsync(page, (pane) => !!document.querySelector(`[data-task-agent="${pane}"] [data-task-terminal]`)?.checkVisibility(), terminalAgent);
   await settled(page);
@@ -1575,7 +1159,7 @@ try {
   assert.equal(resizes.get(terminalAgent)!.slice(reportedBefore).length, 1, `resizes: ${resizes.get(terminalAgent)}`);
   const terminalShown = await agentShown(terminalAgent);
   assert(terminalShown.box.bottom <= terminalShown.area.bottom + 1, `the terminal's bottom is cut off: ${JSON.stringify(terminalShown)}`);
-  await keyboardSteps([fit.viewport]);
+  await keyboardSteps([null]);
   await waitForAsync(page, async ({ pane, rows }) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     return useStore.getState().terminals.get(pane).rows === rows;
@@ -1592,8 +1176,8 @@ try {
     term.onData((bytes: Uint8Array) => (record.input += new TextDecoder().decode(bytes)));
   }, terminalAgent);
   await write(page, '\x1b[?1049h');
-  const swiped = await page.evaluate((pane) => {
-    const detail = document.querySelector<HTMLElement>('[data-task-detail]')!;
+  const swipeDetails = () => page.evaluate((pane) => {
+    const detail = document.querySelector<HTMLElement>('[data-epic-page]')!;
     detail.scrollTop = detail.scrollHeight;
     const before = detail.scrollTop;
     const element = document.querySelector(`[data-task-agent="${pane}"] [data-pane-terminal]`)!;
@@ -1611,7 +1195,20 @@ try {
     send('touchend', start + 100);
     return before - detail.scrollTop;
   }, terminalAgent);
+  const swiped = await swipeDetails();
   assert(swiped >= 90, `the swipe scrolled the details by ${swiped}px`);
+  assert.equal(await takeInput(page), '', 'the agent got no keys from the swipe');
+  // A shared grid still passes vertical swipes to the details.
+  const taskViewer = new WebSocket(`${url.replace(/^http/, 'ws')}/ws/pane/${terminalAgent}?cols=142&rows=34`, {
+    headers: { Authorization: `Bearer ${token}` },
+  } as any);
+  await new Promise((resolve) => taskViewer.addEventListener('open', resolve, { once: true }));
+  taskViewer.send(JSON.stringify({ type: 'claim' }));
+  await fitHere.waitFor();
+  await settled(page);
+  const followingSwipe = await swipeDetails();
+  assert(followingSwipe >= 90, `the follower scrolled the details by ${followingSwipe}px`);
+  taskViewer.close();
   assert.equal(await takeInput(page), '', 'the agent got no keys from the swipe');
   await write(page, '\x1b[?1049l');
   await api(`/api/panes/${terminalAgent}`, { method: 'DELETE' });
@@ -1619,22 +1216,26 @@ try {
   assert((await api(`/api/windows/${shownWindow}/select`, { method: 'POST' })).ok);
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.setState({ tasks: [] });
+    useStore.setState({ epics: [], workspaces: [] });
     useStore.getState().navigateFn('/tasks');
   });
   await page.waitForURL(/\/tasks$/);
-  section('pages from the drawer');
+  await page.setViewportSize(portrait);
+  section('pages from the drawer in a narrow window');
+  await narrow.goto(`${url}/tasks`);
+  const drawer = narrow.locator('dialog.btm-side-nav');
+  const narrowMenu = narrow.getByRole('button', { name: 'Menu', exact: true });
   // A page picked in the drawer by keyboard takes the keyboard once the drawer closes.
-  await keys('Menu').tap();
+  await narrowMenu.click();
   await drawer.locator('a[data-nav-page="epics"]').focus();
-  await page.keyboard.press('Enter');
-  await page.waitForURL(/\/epics$/);
-  await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
-  await waitForAsync(page, () => document.activeElement?.matches('[data-pages-view]') ?? false);
-  await page.keyboard.press('Tab');
-  await page.waitForURL(/\/tasks$/);
-  // Its header's Menu opens the drawer, as the dock's does in a window; Go to there opens it.
-  await keys('Menu').tap();
+  await narrow.keyboard.press('Enter');
+  await narrow.waitForURL(/\/epics$/);
+  await narrow.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
+  await waitForAsync(narrow, () => document.activeElement?.matches('[data-pages-view]') ?? false);
+  await narrow.keyboard.press('Tab');
+  await narrow.waitForURL(/\/tasks$/);
+  // Its header's Menu opens the drawer; Go to there opens it.
+  await narrowMenu.click();
   // The drawer is expanded even with the rail saved collapsed: the count sits at the row's end.
   const sessionsItem = drawer.locator('a[data-nav-page="sessions"]');
   assert.equal((await sessionsItem.innerText()).split('\n')[0].trim(), 'Sessions', 'the drawer shows the plain label');
@@ -1644,11 +1245,11 @@ try {
     return count.left > label.right;
   });
   assert(countInRow, 'the drawer puts the count after the label, not on the icon');
-  await drawer.getByRole('button', { name: 'Go to', exact: true }).tap();
-  await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
-  await page.getByRole('dialog', { name: 'Go to', exact: true }).waitFor();
-  await page.keyboard.press('Escape');
-  await page.getByRole('dialog', { name: 'Go to', exact: true }).waitFor({ state: 'hidden' });
+  await drawer.getByRole('button', { name: 'Go to', exact: true }).click();
+  await narrow.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
+  await narrow.getByRole('dialog', { name: 'Go to', exact: true }).waitFor();
+  await narrow.keyboard.press('Escape');
+  await narrow.getByRole('dialog', { name: 'Go to', exact: true }).waitFor({ state: 'hidden' });
   // A hook makes the shown pane an agent, for Live agents below.
   const agentPane = await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -1672,38 +1273,38 @@ try {
         })
       ).ok,
     );
-  // In landscape the nav is still a drawer, so Live panes' many hints stay one row that scrolls to its last.
-  await page.setViewportSize({ width: 844, height: portrait.width });
-  await page.evaluate(async () => {
+  // With a drawer, so Live panes' many hints stay one row that scrolls to its last.
+  await narrow.setViewportSize({ width: 700, height: 390 });
+  await narrow.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.getState().navigateFn('/live');
   });
-  await page.waitForURL(/\/live$/);
-  const liveHints = pagesView.locator('[data-page-hints]');
+  await narrow.waitForURL(/\/live$/);
+  const liveHints = narrow.locator('[data-page-hints]');
   const kill = liveHints.getByRole('button', { name: 'x: kill agent session' });
   await kill.waitFor();
-  await keys('Menu').waitFor();
+  await narrowMenu.waitFor();
   const liveLayout = await liveHints.evaluate((el) => ({
     rows: new Set([...el.children].map((child) => Math.round(child.getBoundingClientRect().top))).size,
     overflows: el.scrollWidth > el.clientWidth,
   }));
   assert.deepEqual(liveLayout, { rows: 1, overflows: true }, JSON.stringify(liveLayout));
   await kill.scrollIntoViewIfNeeded();
-  await kill.tap();
-  const killDialog = page.getByRole('alertdialog', { name: 'Kill agent session?' });
+  await kill.click();
+  const killDialog = narrow.getByRole('alertdialog', { name: 'Kill agent session?' });
   await killDialog.waitFor();
-  await killDialog.getByRole('button', { name: 'Back' }).tap();
+  await killDialog.getByRole('button', { name: 'Back' }).click();
   await killDialog.waitFor({ state: 'hidden' });
   assert((await type('', ['C-c'])).ok);
-  await page.setViewportSize(portrait);
+  await narrow.close();
   await page.evaluate(async (path) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.getState().navigateFn(path);
   }, windowUrl);
   await page.waitForURL((u) => u.pathname === windowUrl);
-  await pagesView.waitFor({ state: 'detached' });
+  await page.locator('[data-phone-page]').waitFor({ state: 'hidden' });
 
-  // `oodi pick` fits the screen and takes taps and the key bar's keys.
+  // `oodi pick` fits the screen and takes taps and the row's keys.
   const pickPane = await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const state = useStore.getState();
@@ -1741,7 +1342,8 @@ try {
     assert(await row.evaluate((el) => el.scrollWidth <= el.clientWidth), `${label} is not truncated`);
   }
 
-  // The key bar moves the selection and keeps focus in the filter.
+  // The row moves the selection and keeps focus in the filter.
+  await openKeys();
   await keys('Tab').tap();
   assert((await selectedChoice()).includes('choice-2'));
   await keys('Up').tap();
@@ -1753,12 +1355,12 @@ try {
   assert.equal(await keys('Ctrl').getAttribute('aria-pressed'), 'false', 'Ctrl applies once');
   assert(await pickFilter.evaluate((input) => input === document.activeElement), 'the filter keeps focus');
 
-  // Esc on the key bar cancels.
+  // Its Esc cancels.
   await keys('Esc').tap();
   await picker.waitFor({ state: 'detached' });
   await pickOutput(/rc=130/);
 
-  // A tap chooses, and returns focus to the terminal.
+  // A tap chooses, and with the keyboard open returns focus to the terminal.
   await pick();
   await picker.getByText('choice-3', { exact: true }).tap();
   await picker.waitFor({ state: 'detached' });
@@ -1768,31 +1370,34 @@ try {
     await page.evaluate(() => document.activeElement?.closest('[data-pane-terminal]') !== null),
     'the terminal has focus again',
   );
+  await keys('Done').tap();
+  await setVisibleHeight(null);
 
-  // With the keyboard hidden, Enter answers at once and leaves it hidden.
+  // Type brings the keyboard back to the menu, not to the terminal under it.
   await pick();
-  await keys('Hide keyboard').tap();
-  await keys('Down').tap();
-  assert((await selectedChoice()).includes('choice-2'));
-  assert(await pickFilter.evaluate((input) => input !== document.activeElement), 'the keyboard stays hidden');
-  await keys('Enter').tap();
+  await pickFilter.evaluate((input) => input.blur());
+  await typeButton.tap();
+  assert(await pickFilter.evaluate((input) => input === document.activeElement), 'Type focuses the filter');
+  await picker.getByText('choice-2', { exact: true }).tap();
   await picker.waitFor({ state: 'detached' });
+  assert(!(await focusedInput()), 'a closed keyboard stays closed');
   await pickOutput(/^choice-2$/m);
 
   // Tapping the terminal doesn't take typing from the menu.
   await pick();
-  await page.getByLabel('Terminal').first().tap({ force: true });
+  await page.getByLabel('Terminal', { exact: true }).first().tap({ force: true });
   await page.keyboard.type('choice-4');
   await waitForAsync(
     page,
     () => document.querySelector('[data-pane-widget] input')?.getAttribute('value') === 'choice-4',
   );
   assert((await picker.innerText()).includes('1/4'));
+  await openKeys();
   await keys('Esc').tap();
   await picker.waitFor({ state: 'detached' });
   await pickOutput(/rc=130/);
 
-  // `oodi confirm` and `input` fit too, and take taps and the key bar's keys.
+  // `oodi confirm` and `input` fit too, and take taps and the row's keys.
   const ask = async (command: string) => {
     await api(`/api/panes/${pickPane}/input`, {
       method: 'POST',
@@ -1804,35 +1409,36 @@ try {
     const box = (await picker.boundingBox())!;
     assert(box.x >= 0 && box.x + box.width <= page.viewportSize()!.width, `it fits: ${JSON.stringify(box)}`);
   };
+  await setVisibleHeight(null);
   await ask(`confirm 'Sure?'`);
   await fits();
   await picker.getByRole('button', { name: 'Yes' }).tap();
   await picker.waitFor({ state: 'detached' });
   await pickOutput(/rc=0/);
   await ask(`confirm 'Sure?'`);
-  await keys('Left').tap();
-  await waitForAsync(page, () => document.activeElement?.textContent === 'Yes');
-  await keys('Esc').tap();
+  await picker.getByRole('button', { name: 'No' }).tap();
   await picker.waitFor({ state: 'detached' });
-  await pickOutput(/rc=130/);
+  await pickOutput(/rc=1$/m);
   await ask(`input --default typed`);
   await fits();
   assert.equal(await picker.locator('input').inputValue(), 'typed');
+  await openKeys();
   await keys('Esc').tap();
   await picker.waitFor({ state: 'detached' });
   await pickOutput(/rc=130/);
 
   section('popups');
-  // A popup fills the screen and brings its own key bar, whose keys reach the program.
+  // A popup fills the screen and brings its own Type and keys, which reach the program.
+  await setVisibleHeight(null);
   await api(`/api/panes/${pickPane}/input`, {
     method: 'POST',
     body: JSON.stringify({
-      text: `clear; "$OODI_BIN" popup sh -c 'echo popup-ready; od -An -c; read x'; echo "rc=$?"`,
+      text: `clear; "$OODI_BIN" popup -T 'Key bar' sh -c 'echo popup-ready; od -An -c; read x'; echo "rc=$?"`,
       keys: ['Enter'],
     }),
   });
   const popup = page.locator('[data-popup]');
-  await popup.getByText('popup-ready').waitFor();
+  await popup.locator('[data-pane-terminal]').getByText('popup-ready').waitFor();
   const popupBox = (await page.locator('dialog[open]').boundingBox())!;
   assert.equal(Math.round(popupBox.width), page.viewportSize()!.width, 'the popup fills the screen');
   const popupKeys = (name: string) => popup.getByRole('button', { name, exact: true });
@@ -1843,23 +1449,24 @@ try {
       .getAnimations({ subtree: true })
       .every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Infinity),
   );
-  // The keys fit without scrolling.
-  const overflow = await popupKeys('Esc').evaluate((button) => {
-    const bar = button.parentElement!;
-    return bar.scrollWidth - bar.clientWidth;
-  });
-  assert(overflow <= 0, `the keys overflow the bar by ${overflow}px`);
+  await popupKeys('Type').tap();
+  assert(await page.evaluate(() => !!document.activeElement?.closest('[data-popup] [data-pane-terminal]')));
+  await setVisibleHeight(400);
+  await popupKeys('Esc').waitFor();
+  assert.equal(await keys('Esc').count(), 1, 'the window behind shows no keys');
   await popupKeys('Esc').tap();
   for (let eof = 0; eof < 2; eof++) {
     await popupKeys('Ctrl').tap();
     await page.keyboard.type('d');
   }
   await popup.getByText('033').waitFor();
-  await popupKeys('Enter').tap();
+  await page.keyboard.press('Enter');
   await popup.waitFor({ state: 'detached' });
   await pickOutput(/rc=0/);
 
-  section('editor tabs and dialogs');
+  section('editor tabs and dialogs on a tablet');
+  await setVisibleHeight(null);
+  await page.setViewportSize(tablet);
   // Touch screens show inactive tabs' close icons, but not over a hidden editor.
   const editorDir = mkdtempSync(path.join(tmpdir(), 'oodi-mobile-editor-'));
   const editorFiles = ['one.txt', 'two.txt'].map((name) => path.join(editorDir, name));
@@ -1919,6 +1526,7 @@ try {
   for (const file of editorFiles) await editorView({ kind: 'close', path: file });
   await page.locator('[data-editor-pane]').waitFor({ state: 'detached' });
   rmSync(editorDir, { recursive: true, force: true });
+  await page.setViewportSize(portrait);
 
   section('the manifest');
   // Installable: the manifest loads with the session cookie.
@@ -2154,20 +1762,19 @@ try {
   await connectionDialog.waitFor({ state: 'detached' });
   await resumeContext.close();
 
-  // A retired page link (/agents, no aliases) starts over at /, which opens a window with its dock;
-  // an unknown path under a page's opens a page, whose Menu still reaches the nav.
+  // A retired page link (/agents, no aliases) starts over at the overview, as does a list's or an unknown path under it.
   const retired = await context.newPage();
   await retired.goto(`${url}/agents/tasks/1`);
-  await retired.waitForURL((u) => u.pathname.startsWith('/s/'));
-  await retired.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Menu' }).waitFor();
+  await retired.waitForURL((u) => u.pathname === '/');
+  await retired.getByRole('heading', { name: 'Overview' }).waitFor();
   await retired.goto(`${url}/tasks/x`);
-  await retired.waitForURL((u) => /^\/(needs-you|epics|tasks|workspaces|live|usage)$/.test(u.pathname));
-  await retired.locator('[data-pages-view]').getByRole('button', { name: 'Menu' }).waitFor();
+  await retired.waitForURL((u) => u.pathname === '/');
+  await retired.getByRole('heading', { name: 'Overview' }).waitFor();
   await retired.close();
 
   assert.deepEqual(errors, []);
   console.log(
-    'PASS mobile key bar, sticky modifiers, kitty encoding, swipes, prefix, narrow layout, viewport, process viewer, Go to, pane search, settings, nav drawer, task agents, pane widgets, popups, pairing, manifest, and quiet reconnects after a resume',
+    'PASS phone and tablet keys, sticky modifiers, kitty encoding, swipes, prefix, one pane, rotation, viewport, process viewer, Go to, pane search, settings, nav drawer, task agents, pane widgets, popups, pairing, manifest, and quiet reconnects after a resume',
   );
   section();
 } finally {

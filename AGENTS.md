@@ -72,7 +72,8 @@ to the repository root unless indicated otherwise.
 | Tasks and worktrees | [Tasks](docs/engineering/tasks.md) |
 | Epics and orchestration | [Epics](docs/engineering/epics.md) |
 | Chat hosts and clients | [Chat](docs/engineering/chat.md) |
-| Astryx, themes, mobile UI, process viewer, routing | [Frontend](docs/engineering/frontend.md) |
+| Design tokens, `src/ui/` components, styling rules | [Design system](docs/engineering/design-system.md) |
+| App frame, themes, mobile UI, process viewer, routing | [Frontend](docs/engineering/frontend.md) |
 | Config, key bindings, shaders, overlays, live reload | [Configuration](docs/engineering/configuration.md) |
 | Editor buffers, collaboration, language servers | [Native editor](docs/engineering/editor.md) |
 | Neovim RPC and rendering | [Built-in Neovim](docs/engineering/neovim.md) |

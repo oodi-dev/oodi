@@ -1,22 +1,19 @@
-import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Card } from '@astryxdesign/core/Card';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Link } from '@astryxdesign/core/Link';
-import { Selector } from '@astryxdesign/core/Selector';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { InfoTip } from '@astryxdesign/core/InfoTip';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text } from '@astryxdesign/core/Text';
 import { X } from 'lucide-react';
+import { useRef } from 'react';
 import type { Dependency, OnCancel, TaskView as Task } from '../../generated/protocol';
-import { useLayoutEffect, useRef, useState } from 'react';
 import { taskRef, dependencyCandidates, dependencyLinks, dependencyStatus, type DependencyLink } from '../../lib/tasks';
 import { taskPath } from '../../lib/views';
-import { shapeDot } from '../../lib/stateShapes';
 import { isDesktopApp } from '../../lib/desktopApp';
-import { RouterLink } from '../RouterLink';
-import { SubmitHint } from './newForm';
 import { isSubmitChord } from '../../lib/submitChord';
+import { IconButton } from '../../ui/Button';
+import { Card } from '../../ui/Card';
+import { InfoTip } from '../../ui/InfoTip';
+import { Link } from '../../ui/Link';
+import { List, ListRow } from '../../ui/ListRow';
+import { Selector } from '../../ui/Selector';
+import { StateDot } from '../../ui/StateDot';
+import { Text } from '../../ui/Text';
+import { SubmitHint } from './newForm';
 
 const ON_CANCEL: { value: OnCancel; label: string }[] = [
   { value: 'cancel', label: 'cancel this too' },
@@ -25,9 +22,6 @@ const ON_CANCEL: { value: OnCancel; label: string }[] = [
 
 const WAIT_TIP =
   'Starting this task leaves it blocked until each pull request is merged or report accepted. If a task ends without delivery or is deleted before delivery, this task is canceled too, or starts anyway, as its row says.';
-
-/** Rows stop growing here, so their controls stay near the title in a wide column. */
-const ROWS_MAX_WIDTH = '40rem';
 
 /** One dependency: its status and linked title, then its cancel rule, editable with `onRule`. */
 function DependencyRow({
@@ -45,75 +39,57 @@ function DependencyRow({
   const id = link.dependency.task;
   const status = dependencyStatus(link);
   const rule = link.dependency.on_cancel;
+  const title = (
+    <>
+      <Text variant="inherit" color="secondary" tabular>
+        {taskRef(id)}
+      </Text>{' '}
+      {link.task?.title ?? 'Deleted task'}
+    </>
+  );
   return (
-    <ListItem
+    <ListRow
       data-task-dependency={id}
-      align="first-line"
-      startContent={<StatusDot {...shapeDot(status.shape)} label={status.label} />}
-      label={
-        <Text maxLines={1}>
+      align="start"
+      media={<StateDot shape={status.shape} label={status.label} />}
+      title={
+        <Text lines={1}>
           {/* The desktop app opens new tabs in the default browser, which may not be signed in. */}
           {link.task && !(newTab && isDesktopApp()) ? (
-            <Link
-              href={taskPath(id)}
-              as={RouterLink}
-              {...(newTab && { target: '_blank', rel: 'noopener' })}
-              data-task-dependency-link
-            >
-              <Text type="inherit" color="secondary" hasTabularNumbers>
-                {taskRef(id)}
-              </Text>{' '}
-              {link.task.title}
+            <Link to={taskPath(id)} target={newTab ? '_blank' : undefined} data-task-dependency-link>
+              {title}
             </Link>
           ) : (
-            <>
-              <Text type="inherit" color="secondary" hasTabularNumbers>
-                {taskRef(id)}
-              </Text>{' '}
-              {link.task?.title ?? 'Deleted task'}
-            </>
+            title
           )}
         </Text>
       }
       description={
-        <HStack gap={1.5} vAlign="center" wrap="wrap">
-          <Text type="supporting" data-task-dependency-status>
-            {status.label}
-          </Text>
+        <span className="flex flex-wrap items-center gap-x-1.5">
+          <span data-task-dependency-status>{status.label}</span>
           {/* The separator leads the rule, so a wrapped rule doesn't leave it dangling. */}
-          <HStack gap={1} vAlign="center">
-            <Text type="supporting" color="secondary">
-              <Text type="inherit" aria-hidden>
-                ·&nbsp;
-              </Text>
-              If canceled:
-            </Text>
+          {/* On touchscreens as high as the picker takes presses, so it leaves the title its own. */}
+          <span className={onRule ? 'flex items-center gap-1 pointer-coarse:min-h-11' : 'flex items-center gap-1'}>
+            <span>
+              <span aria-hidden>·&nbsp;</span>If canceled:
+            </span>
             {onRule ? (
               <Selector
                 label={`If ${taskRef(id)} is canceled`}
-                isLabelHidden
+                hideLabel
                 size="sm"
                 options={ON_CANCEL}
                 value={rule}
-                onChange={(value) => onRule(value as OnCancel)}
+                onChange={onRule}
               />
             ) : (
-              <Text type="supporting">{ON_CANCEL.find((o) => o.value === rule)?.label}</Text>
+              <span>{ON_CANCEL.find((o) => o.value === rule)?.label}</span>
             )}
-          </HStack>
-        </HStack>
+          </span>
+        </span>
       }
-      endContent={
-        onRemove && (
-          <IconButton
-            label={`Don't wait for ${taskRef(id)}`}
-            tooltip={`Don't wait for ${taskRef(id)}`}
-            icon={<X />}
-            size="sm"
-            variant="ghost"
-            onClick={onRemove}
-          />
-        )
+      actions={
+        onRemove && <IconButton label={`Don't wait for ${taskRef(id)}`} icon={<X />} size="sm" onClick={onRemove} />
       }
     />
   );
@@ -132,8 +108,9 @@ export function DependencyList({
   if (!links.length) return null;
   const value = links.map((l) => l.dependency);
   return (
-    <Card padding={0} maxWidth={ROWS_MAX_WIDTH} data-task-dependency-rows>
-      <List density="compact" hasDividers>
+    // No wider, so the rows' controls stay near the title in a wide column.
+    <Card className="max-w-160 px-2" data-task-dependency-rows>
+      <List divided aria-label="Waits for">
         {links.map((link) => {
           const id = link.dependency.task;
           return (
@@ -170,26 +147,9 @@ export function DependencyPicker({
   isInForm?: boolean;
 }) {
   const links = dependencyLinks({ dependencies: value }, tasks);
-  // Remounts the add menu empty after each pick, even one the server refuses.
-  const [picks, setPicks] = useState(0);
   const candidates = dependencyCandidates(tasks, self).filter((t) => !value.some((d) => d.task === t.id));
-  // The add menu's trigger: a combobox, or a button with a search field.
   const addRef = useRef<HTMLDivElement>(null);
-  const addTrigger = () => addRef.current?.querySelector<HTMLElement>('button[aria-haspopup]');
-  // A pick remounts the menu, which drops its focus: it goes back to the new one.
-  const picked = useRef(false);
-  useLayoutEffect(() => {
-    if (!picked.current) return;
-    picked.current = false;
-    const active = document.activeElement;
-    if (!active || active === document.body || !active.isConnected) addTrigger()?.focus();
-  });
-  const pick = (id: string | null) => {
-    setPicks((n) => n + 1);
-    if (!id) return;
-    picked.current = true;
-    onChange([...value, { task: Number(id), on_cancel: 'cancel' }]);
-  };
+  const addTrigger = () => addRef.current?.querySelector<HTMLElement>('[role="combobox"]');
   // Rows change rules or go. A removed row's button goes with it, maybe once the server agrees: focus moves on now.
   const changeRows = (next: Dependency[]) => {
     if (next.length < value.length && rowsRef.current?.contains(document.activeElement)) addTrigger()?.focus();
@@ -202,41 +162,41 @@ export function DependencyPicker({
    */
   const addKey = (e: React.KeyboardEvent) => {
     if (isInForm || !isSubmitChord(e) || !(e.target instanceof HTMLElement)) return;
-    const open = !!e.target.closest('[popover]') || e.target.getAttribute('aria-expanded') === 'true';
-    if (!open) return;
+    if (addTrigger()?.getAttribute('aria-expanded') !== 'true') return;
     e.preventDefault();
     e.stopPropagation();
     e.target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   };
   return (
-    <VStack gap={2} data-task-dependencies>
+    <div className="flex flex-col gap-2" data-task-dependencies>
       {isInForm && links.length > 0 && (
-        <HStack gap={1} vAlign="center">
-          <Text type="label" data-task-dependencies-heading>
+        <div className="flex items-center gap-1">
+          <Text variant="label" data-task-dependencies-heading>
             Wait for
           </Text>
-          <InfoTip label="About waiting for tasks" content={WAIT_TIP} />
-        </HStack>
+          <InfoTip label="About waiting for tasks">{WAIT_TIP}</InfoTip>
+        </div>
       )}
-      <VStack ref={rowsRef} className="empty:hidden">
+      <div ref={rowsRef} className="empty:hidden">
         <DependencyList links={links} onChange={changeRows} newTab={isInForm} />
-      </VStack>
-      <HStack ref={addRef} gap={3} vAlign="end" wrap="wrap" data-dependency-add onKeyDownCapture={addKey}>
+      </div>
+      <div ref={addRef} className="flex flex-wrap items-end gap-3" data-dependency-add onKeyDownCapture={addKey}>
         <Selector
           label="Wait for"
-          isLabelHidden={links.length > 0}
-          labelTooltip={WAIT_TIP}
+          hideLabel={links.length > 0}
+          tip={links.length > 0 ? undefined : WAIT_TIP}
           placeholder="Add a task to wait for"
-          // Typing filters, rather than picking the first match.
-          hasSearch={candidates.length > 0}
+          // Typing filters, rather than picking the first match. Also without candidates, so it keeps the focus after the last.
+          search
           emptyText="No unfinished tasks"
-          width="min(320px, 100%)"
+          className="w-80 max-w-full max-md:w-full"
           options={candidates.map((t) => ({ value: String(t.id), label: `${taskRef(t.id)} ${t.title}` }))}
-          key={picks}
-          onChange={pick}
+          // Empty again after each pick, even one the server refuses.
+          value={null}
+          onChange={(id) => onChange([...value, { task: Number(id), on_cancel: 'cancel' }])}
         />
         {!isInForm && candidates.length > 0 && <SubmitHint label="add" />}
-      </HStack>
-    </VStack>
+      </div>
+    </div>
   );
 }

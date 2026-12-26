@@ -1,5 +1,5 @@
-import { Text } from '@astryxdesign/core/Text';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { Text } from '../ui/Text';
+import { Tooltip } from '../ui/Tooltip';
 import type { ContextUsage } from '../generated/protocol';
 import { contextDetail, contextFull, contextText } from '../lib/chat/context';
 
@@ -15,17 +15,13 @@ export function ChatContext({
   className?: string;
 }) {
   const full = contextFull(context);
-  const classes = [full && 'text-warning', className].filter(Boolean).join(' ');
   return (
     <Tooltip content={contextDetail(context)}>
       <Text
-        {...(supporting ? { type: 'supporting' as const } : { size: 'sm' as const })}
-        color={full ? 'inherit' : 'secondary'}
-        hasTabularNumbers
-        maxLines={1}
-        // The tooltip above has the exact figures.
-        hasTruncateTooltip={false}
-        className={classes || undefined}
+        variant={supporting ? 'supporting' : 'compact'}
+        color={full ? 'warning' : 'secondary'}
+        tabular
+        className={`min-w-0 truncate ${className ?? ''}`}
         data-chat-context
       >
         {contextText(context)}

@@ -64,10 +64,14 @@ export function MirrorPane({ paneId, tileOrder, config: configOverride, visible,
     if (!scaler || !termOptions) return;
     let disposed = false;
     let cleanup = () => {};
-    void PaneTerminal.open(scaler, { ...termOptions, disableStdin: true }).then((term) => {
-      if (disposed) return term.dispose();
-      cleanup = mount(term);
-    });
+    void PaneTerminal.open(scaler, { ...termOptions, disableStdin: true }).then(
+      (term) => {
+        if (disposed) return term.dispose();
+        cleanup = mount(term);
+      },
+      // Leave the thumbnail blank. The terminal itself reports load failures.
+      () => {},
+    );
 
     const mount = (term: PaneTerminal) => {
       // Size the emulator to its grid, then scale that natural size into the

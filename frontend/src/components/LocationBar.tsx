@@ -1,20 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Button } from '@astryxdesign/core/Button';
-import {
-  DropdownMenu,
-  DropdownMenuDivider,
-  DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-} from '@astryxdesign/core/DropdownMenu';
-import { Heading } from '@astryxdesign/core/Heading';
-import { HStack } from '@astryxdesign/core/Layout';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Token } from '@astryxdesign/core/Token';
-import { Box, Cog } from 'lucide-react';
+import { Box, ChevronDown, Cog } from 'lucide-react';
 import { useStore } from '../state/store';
 import type { ClientMessage } from '../protocol/messages';
 import type { SessionSnapshot } from '../generated/protocol';
@@ -25,10 +12,15 @@ import { sortSessions } from '../state/sessionMru';
 import { runAction } from '../hooks/useKeybindings';
 import { SYSTEM_SESSION_TIP } from '../state/sessionNavigation';
 import { PAGE_TITLES, sessionPath, type PageRoute } from '../lib/views';
-import { activeLineColor } from '../lib/astryx-theme';
+import { Button, ButtonLink } from '../ui/Button';
+import { cn } from '../ui/cn';
+import { KeyCap } from '../ui/KeyCap';
+import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../ui/Menu';
+import { Heading, Text } from '../ui/Text';
+import { Token } from '../ui/Token';
+import { activeLineColor } from '../ui/tokens';
+import { Tooltip } from '../ui/Tooltip';
 import { useTerminalPalette } from './OodiTheme';
-import { KeyCap } from './KeyHint';
-import { RouterLink } from './RouterLink';
 import { useChatMenuState } from './ChatMenu';
 import { MultipassButton } from './MultipassButton';
 import { WindowTabs, WindowTools } from './WindowControls';
@@ -70,20 +62,16 @@ export function LocationBar({
     controls,
   );
   return (
-    <HStack
-      gap={2}
-      paddingInline={2}
-      paddingBlock={route ? 1 : 0}
-      vAlign="center"
-      className={route ? 'min-w-0 min-h-9' : 'min-w-0'}
+    <div
+      className={cn('flex min-w-0 items-center gap-2 px-2 pointer-coarse:min-h-11', route && 'min-h-9 py-1')}
       style={{ '--btm-tab-line': activeLineColor(palette) } as CSSProperties}
       data-location-bar={route ? 'page' : 'window'}
     >
-      <HStack as="nav" aria-label="Location" gap={2} vAlign="center" className="min-w-0 flex-1">
+      <nav aria-label="Location" className="flex min-w-0 flex-1 items-center gap-2">
         <div ref={navRef} className="min-w-0 flex-1" data-location-start>
-          <HStack gap={2} vAlign="center" className="w-max">
+          <div className="flex w-max items-center gap-2">
             {route ? (
-              <Heading level={4} accessibilityLevel={2} textWrap="nowrap" data-page-title>
+              <Heading level={2} size={4} className="whitespace-nowrap" data-page-title>
                 {PAGE_TITLES[route.page]}
               </Heading>
             ) : (
@@ -91,50 +79,53 @@ export function LocationBar({
                 <>
                   <SessionMenu session={session} send={send} maxWidth={fit.session} />
                   {session.owner && (
-                    <Token label="system" size="sm" color="teal" icon={<Cog />} description={SYSTEM_SESSION_TIP} />
+                    <Tooltip content={SYSTEM_SESSION_TIP}>
+                      <Token color="teal" icon={<Cog />}>
+                        system
+                      </Token>
+                    </Tooltip>
                   )}
-                  <WindowTabs session={session} send={send} maxWidth={fit.tabs} />
+                  <WindowTabs session={session} send={send} raised maxWidth={fit.tabs} />
                 </>
               )
             )}
-          </HStack>
+          </div>
         </div>
         {/* Keep the prefix's room even while hidden. */}
-        <HStack
-          as="span"
-          vAlign="center"
-          className={prefixActive ? 'flex-none' : 'invisible flex-none'}
+        <span
+          className={cn('flex flex-none items-center', !prefixActive && 'invisible')}
           aria-hidden={!prefixActive || undefined}
         >
           <KeyCap keys={prefix} />
-        </HStack>
+        </span>
         {links.length > 0 && (
-          <HStack gap={1} className="flex-none">
+          <div className="flex flex-none gap-1">
             {links.map(({ label, title, route }) => (
-              <Button
+              <ButtonLink
                 key={label}
-                as={RouterLink}
-                href={route}
+                to={route}
                 size="sm"
                 className="px-1.5"
-                label={`${label} ${title}`}
+                aria-label={`${label} ${title}`}
                 tooltip={title}
               >
-                <span className="btm-mono">{label}</span>
-              </Button>
+                <Text variant="inherit" mono>
+                  {label}
+                </Text>
+              </ButtonLink>
             ))}
-          </HStack>
+          </div>
         )}
-      </HStack>
+      </nav>
       {session ? (
-        <HStack gap={1} vAlign="center" role="toolbar" aria-label="Terminal controls" className="flex-none">
+        <div role="toolbar" aria-label="Terminal controls" className="flex flex-none items-center gap-1">
           <MultipassButton />
           <WindowTools session={session} send={send} compact={fit.wider.length >= FIT.compact} />
-        </HStack>
+        </div>
       ) : (
-        <HStack ref={setActionsSlot} gap={2} vAlign="center" className="flex-none" data-location-actions />
+        <div ref={setActionsSlot} className="flex flex-none items-center gap-2" data-location-actions />
       )}
-    </HStack>
+    </div>
   );
 }
 
@@ -142,10 +133,14 @@ function SessionMenu({ session, send, maxWidth }: { session: SessionSnapshot; se
   const navigate = useNavigate();
   const sessions = useStore((s) => s.allSessions);
   const sort = useStore((s) => getSessionSort(s.config));
+  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const show = (open: boolean) => {
+    setOpen(open);
+    if (!open) setQuery('');
+  };
   const filter = useRef<HTMLInputElement>(null);
-  const target = useRef<HTMLElement>(null);
-  const opening = useRef(false);
+  const target = useRef<HTMLDivElement>(null);
   const search = query.trim().toLowerCase();
   const matches = sortSessions(sessions, sort).filter((s) => s.name.toLowerCase().includes(search));
   const targetId = search ? matches[0]?.id : session.id;
@@ -170,97 +165,69 @@ function SessionMenu({ session, send, maxWidth }: { session: SessionSnapshot; se
     if (!picked) return;
     const active = picked.windows[picked.active_window]?.id;
     useStore.getState().setRecentWindowsOpen(false, active);
-    if (picked.id !== session.id) navigate(sessionPath(picked));
+    if (picked.id === session.id) return;
+    // Closed first, as panes leave the focus in an open menu.
+    flushSync(() => show(false));
+    navigate(sessionPath(picked));
   };
   const action = (name: string) =>
     runAction(name, session.id, send, (name) => navigate(`/s/${encodeURIComponent(name)}`));
   const sandbox = session.runtime.type === 'multipass';
+  const label = sandbox ? `${session.name}, sandboxed` : session.name;
   return (
-    <DropdownMenu
-      button={{
-        label: sandbox ? `${session.name}, sandboxed` : session.name,
-        variant: 'ghost',
-        size: 'sm',
-        icon: sandbox ? <Box /> : undefined,
-        tooltip: maxWidth != null ? session.name : undefined,
-        children: (
-          <span className="btm-mono block truncate" style={{ maxWidth }} data-session-name>
-            {session.name}
-          </span>
-        ),
-        'data-session-menu': session.id,
-      }}
-      menuWidth={300}
-      menuMaxHeight={420}
-      onOpenChange={(open) => {
-        opening.current = open;
-        if (!open) setQuery('');
-      }}
-      onFocus={() => {
-        // Astryx initially focuses the menu or its first row. Start typing in the filter.
-        if (!opening.current) return;
-        opening.current = false;
-        filter.current?.focus();
-        target.current?.scrollIntoView({ block: 'nearest' });
-      }}
-      header={
-        <TextInput
-          ref={filter}
+    <Menu
+      label={label}
+      className="max-h-[min(--spacing(105),var(--available-height))] w-75"
+      open={open}
+      onOpenChange={show}
+      filter={{ label: 'Filter sessions', value: query, onChange: setQuery, target, ref: filter }}
+      trigger={
+        <Button
+          variant="ghost"
           size="sm"
-          label="Filter sessions"
-          isLabelHidden
-          placeholder="Filter sessions"
-          startIcon="search"
-          value={query}
-          onChange={setQuery}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === 'ArrowDown' || event.key === 'Enter') {
-              event.preventDefault();
-              if (event.key === 'Enter') target.current?.click();
-              else target.current?.focus();
-            }
-          }}
-        />
+          icon={sandbox ? <Box /> : undefined}
+          aria-label={label}
+          tooltip={maxWidth != null ? session.name : undefined}
+          data-session-menu={session.id}
+        >
+          <span className="flex items-center gap-1.5">
+            <span className="block truncate" style={{ maxWidth }} data-session-name>
+              <Text variant="inherit" mono>
+                {session.name}
+              </Text>
+            </span>
+            <ChevronDown aria-hidden />
+          </span>
+        </Button>
       }
     >
-      {/* Keep the actions inside the menu for arrow keys, outside the scrolling group. */}
-      <DropdownMenuRadioGroup
-        ref={observeRows}
-        label="Sessions"
-        value={session.id}
-        onChange={choose}
-        className="min-h-0 overflow-y-auto overscroll-contain"
-      >
+      {/* The actions stay in view below it. */}
+      <MenuRadioGroup ref={observeRows} label="Sessions" hideLabel scrolls value={session.id} onChange={choose}>
         {matches.map((item) => (
-          <DropdownMenuRadioItem
+          <MenuRadioItem
             key={item.id}
             ref={item.id === targetId ? target : undefined}
             value={item.id}
-            label={
-              <Text type="inherit" maxLines={1} className="btm-mono max-w-56">
-                {item.name}
-              </Text>
-            }
-            endContent={
-              <Text type="supporting" color="secondary" textWrap="nowrap">
+            meta={
+              <Text variant="supporting" className="whitespace-nowrap">
                 {item.windows.length} {item.windows.length === 1 ? 'window' : 'windows'}
               </Text>
             }
-          />
+          >
+            <Text variant="inherit" mono>
+              {item.name}
+            </Text>
+          </MenuRadioItem>
         ))}
-      </DropdownMenuRadioGroup>
-      {!matches.length && <DropdownMenuItem label="No matching sessions" isDisabled />}
-      <DropdownMenuDivider />
-      <DropdownMenuItem label="New session" onClick={() => action('new-session')} />
-      {!session.owner && <DropdownMenuItem label="Rename" onClick={() => action('rename-session')} />}
-      <DropdownMenuItem
-        label="Kill"
-        variant="destructive"
-        isDisabled={sessions.length <= 1}
-        onClick={() => action('kill-session')}
-      />
-    </DropdownMenu>
+      </MenuRadioGroup>
+      {!matches.length && <MenuItem disabled>No matching sessions</MenuItem>}
+      <MenuSeparator />
+      <MenuItem onClick={() => action('new-session')}>New session</MenuItem>
+      {!session.owner && <MenuItem onClick={() => action('rename-session')}>Rename</MenuItem>}
+      <MenuItem destructive disabled={sessions.length <= 1} onClick={() => action('kill-session')}>
+        Kill
+      </MenuItem>
+    </Menu>
   );
 }
 
@@ -340,19 +307,6 @@ function useFit(key: string, controls: string) {
       document.fonts.removeEventListener('loadingdone', fontsChanged);
     };
   }, []);
-  useLayoutEffect(() => {
-    if (fit.tabs == null) return;
-    const tabs = navRef.current?.querySelector('[aria-label="Windows"]');
-    if (!tabs) return;
-    // Measuring at natural width resets scrolling even if the same cap returns.
-    // After TabList reveals the selection, give keyboard focus priority.
-    const observer = new ResizeObserver(() => {
-      const target = tabs.querySelector('button:focus') ?? tabs.querySelector('[aria-current="true"]');
-      target?.scrollIntoView({ inline: 'start', block: 'nearest', behavior: 'instant' });
-    });
-    observer.observe(tabs);
-    return () => observer.disconnect();
-  }, [fit.tabs]);
   useLayoutEffect(() => {
     const nav = navRef.current;
     if (!nav) return;

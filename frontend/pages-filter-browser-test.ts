@@ -32,7 +32,7 @@ const checkColumn = async () => {
     const field = el.getBoundingClientRect();
     const column = el.closest('[data-page-section="list"]')!.getBoundingClientRect();
     return [column.width, field.left - column.left, field.top - column.top, field.width, field.height];
-  }), [320, 16, 16, 287, 28]);
+  }), [320, 16, 16, 288, 28]);
 };
 const resetFilter = page.getByRole('button', { name: 'Clear filter', exact: true });
 const clearMiss = async (message: string) => {
@@ -680,7 +680,7 @@ try {
         state.setTasks(state.tasks.filter((t: TaskView) => t.epic !== alpha));
         return state.tasks as TaskView[];
       }, alpha);
-      await detail.getByText('No tasks yet', { exact: true }).waitFor();
+      await detail.getByRole('heading', { name: 'No tasks yet', exact: true }).waitFor();
       await press('1');
       assert(await focusMatches(page, '[data-page-section="tasks"]'));
       await page.evaluate(async (tasks) => {

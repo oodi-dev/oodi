@@ -8,6 +8,170 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- The interface now loads a smaller stylesheet and JavaScript bundle using
+  oodi’s own design system
+  ([#684](https://github.com/oodi-dev/oodi/pull/684)).
+- Phones have a new UI. It shows one place at a time, from an overview down to an
+  epic, a task, and its agent's chat or terminal. The top says where you are and in
+  what state. The bottom has **Back**, named after where it goes, and the one thing
+  you most likely want next. A swipe back does the same as **Back**, and pages come
+  back as you left them
+  ([#674](https://github.com/oodi-dev/oodi/pull/674),
+  [#682](https://github.com/oodi-dev/oodi/pull/682)).
+  - The overview shows what needs you, what is running, and what was merged or
+    accepted since your last look on this device. When nothing is running, you can
+    start drafts there ([#675](https://github.com/oodi-dev/oodi/pull/675)).
+  - A task's page starts with its question, permission, or failure, with the choices
+    and **Answer in words**. **Next** goes on to the next thing that needs you. Merge,
+    Accept, and Start are at the bottom, and merging and accepting ask first. An epic
+    shows its progress, its planner's last words, and its tasks by what they need.
+    Reports, docs, and a branch's changes open to read
+    ([#677](https://github.com/oodi-dev/oodi/pull/677)).
+  - Chat fills the page, and **Terminal** at the top shows the same agent's terminal.
+    Type the answer to a question in the message box. Your unfinished message comes
+    back afterward ([#676](https://github.com/oodi-dev/oodi/pull/676)).
+  - In a terminal, **Type** opens the keyboard with one row of keys. It replaces the
+    buttons, pane map, and navigation drawer.
+  - **Find** searches tasks, epics, workspaces, and windows by number, title, or name,
+    and shows the recent ones before you type.
+  - **More** has new tasks and chats, usage and plan limits, Settings, and, on a
+    team server, your account. Settings, sign-in, and the New dialog say where you are
+    and go back like every page.
+  - Editors, the browser, files and Git, processes, splits, Live agents, the timeline,
+    Recent windows, the command palette, key bindings, CPU and memory meters, and the
+    Sandbox and Tailnet buttons are only on computers and tablets now. A link to one of
+    them says so and offers the closest page.
+- In narrow windows, the Tools menu in the status bar lists the window's panes
+  instead of a map over the terminal
+  ([#674](https://github.com/oodi-dev/oodi/pull/674)).
+- Chat menus, pinned questions and permissions, and draft image previews now
+  match the rest of oodi. On touchscreens the chat's header buttons, request
+  controls and image removal buttons have 44px targets
+  ([#672](https://github.com/oodi-dev/oodi/pull/672)).
+- A chat's message box is now a plain text box on every device. On phones it
+  grows with the text up to ten lines and suggests commands for `/` and files
+  for `@`, as on desktops, and its buttons are 44px tall. In a short pane, a
+  long draft leaves half of the space to the chat. Alt+Enter no longer sends
+  ([#669](https://github.com/oodi-dev/oodi/pull/669)).
+- Chat dictation shows what it hears below the text and types it at the caret.
+  It no longer plays sounds or capitalizes, and it says why it couldn't start
+  ([#669](https://github.com/oodi-dev/oodi/pull/669)).
+- The navigation, account menu, location bar, status bar, pane title bars, and
+  notifications match the rest. On tablets the navigation's rows and the bars
+  at the top and bottom are 44px tall
+  ([#670](https://github.com/oodi-dev/oodi/pull/670)).
+- Chat messages and task reports use oodi’s Markdown and code styles.
+  Pending tool calls show a still clock, and file links in a call open the
+  editor directly from the keyboard
+  ([#668](https://github.com/oodi-dev/oodi/pull/668)).
+- The editor's tabs, search, and menus, Neovim's popups, the browser, VS Code's
+  prompts, and scrollback search match the rest. On touchscreens tabs and fields
+  are 44px tall. In the editor's tabs, arrows move the focus and Enter opens the
+  file. Long signatures no longer push the word out of Neovim's completion menu
+  ([#666](https://github.com/oodi-dev/oodi/pull/666)).
+- The command palette and Go to match the rest. On tablets their results are at
+  least 44px tall
+  ([#667](https://github.com/oodi-dev/oodi/pull/667)).
+- Epics and Usage use the same controls as Tasks. Usage totals now appear in
+  bold monospace
+  ([#664](https://github.com/oodi-dev/oodi/pull/664)).
+- Sign-in and the smaller dialogs match the rest: **About**, **Key bindings**,
+  confirmations, prompts, pickers, **Broadcast prompt**, config errors, popups,
+  and the Multipass and Tailnet panels. On touchscreens rows and fields are
+  44px tall
+  ([#662](https://github.com/oodi-dev/oodi/pull/662)).
+- Files, Git, and the process viewer use the same controls as the New dialog.
+  Git additions and deletions keep their signs as readable as their text
+  in light and dark themes
+  ([#660](https://github.com/oodi-dev/oodi/pull/660)).
+- Needs you, Tasks, Workspaces, and Live agents match the New dialog. A task's
+  steps use the gray state shapes of the lists, with amber only for the step that
+  needs you
+  ([#658](https://github.com/oodi-dev/oodi/pull/658)).
+- Settings, including Account, Members, and Connect, now matches the New
+  dialog. Touch fields are 44px tall and selectors open as sheets on phones
+  ([#654](https://github.com/oodi-dev/oodi/pull/654)).
+- **Start planner** now matches **New epic**, including a checkbox for
+  **Planner may start tasks**. The choice takes effect when you start the planner
+  ([#649](https://github.com/oodi-dev/oodi/pull/649)).
+- The New dialog, drafts, and **Add review** have a new look. On phones a draft
+  fills the screen, and menus open as sheets at the bottom
+  ([#647](https://github.com/oodi-dev/oodi/pull/647)).
+
+### Fixed
+
+- If the native editor fails to load, **Try again** replaces the opening
+  spinner. If Vim keybindings fail to load, a message explains how to retry
+  ([#685](https://github.com/oodi-dev/oodi/pull/685)).
+- The first tap or click on Tasks, Usage and the other pages is no longer lost when
+  the key hints at the bottom need more or fewer lines. The bar now keeps its height
+  until you let go
+  ([#683](https://github.com/oodi-dev/oodi/pull/683)).
+- If you close **Add review**, **New doc**, **Save as profile**, or a section of Settings
+  while its request is running, a toast says if it failed or the connection was
+  lost. A late answer no longer opens an editor or affects the form you use by then
+  ([#683](https://github.com/oodi-dev/oodi/pull/683)).
+- **View pane** in a notification closes what covers the pane, such as Settings,
+  as **View task** does
+  ([#674](https://github.com/oodi-dev/oodi/pull/674)).
+- Opening, scrolling or typing in a terminal on a phone keeps the desktop's
+  grid. Swipe sideways to read it or choose **Fit to phone** to resize it
+  for everyone ([#673](https://github.com/oodi-dev/oodi/pull/673)).
+- Pinned chat requests keep their choices and permission text reachable
+  in short panes with draft images. The request arrows wrap together in
+  narrow panes ([#672](https://github.com/oodi-dev/oodi/pull/672)).
+- Chat can display agent questions with field names such as `constructor`
+  ([#672](https://github.com/oodi-dev/oodi/pull/672)).
+- In Safari, confirming an input method conversion in a chat answer no longer
+  submits it ([#672](https://github.com/oodi-dev/oodi/pull/672)).
+- A chat message keeps its text and images if it can't be sent while oodi
+  reconnects
+  ([#669](https://github.com/oodi-dev/oodi/pull/669)).
+- `Cmd+Enter` sends a chat message now on macOS, as `Ctrl+Enter` does
+  ([#669](https://github.com/oodi-dev/oodi/pull/669)).
+- The key bar on tablets no longer scrolls up and down
+  ([#670](https://github.com/oodi-dev/oodi/pull/670)).
+- The navigation drawer doesn't open again by itself after the window was wide
+  ([#670](https://github.com/oodi-dev/oodi/pull/670)).
+- In Recent windows, Tab reaches the windows, and Enter opens the one that has the focus
+  ([#670](https://github.com/oodi-dev/oodi/pull/670)).
+- Typing a name in a selector and pressing Enter right after opening it chooses
+  the match. Enter could close the list and keep the old choice
+  ([#670](https://github.com/oodi-dev/oodi/pull/670)).
+- Keys pressed right after closing a menu or a selector go to the control that
+  opened it instead of getting lost
+  ([#670](https://github.com/oodi-dev/oodi/pull/670)).
+- The browser's page gets the keyboard when it answers right as the browser opens
+  or retries. The address bar could keep it
+  ([#666](https://github.com/oodi-dev/oodi/pull/666)).
+- Enter or Escape that ends an input method's conversion no longer steps through or
+  closes the editor's Find and scrollback search, or leaves the browser's address bar
+  ([#666](https://github.com/oodi-dev/oodi/pull/666)).
+- **Close epic** no longer counts the last consent to cancel tasks for a moment when
+  its confirmation opens again
+  ([#666](https://github.com/oodi-dev/oodi/pull/666)).
+- In the command palette and Go to, a mouse at rest no longer takes the highlight
+  from the best match as results change under it
+  ([#667](https://github.com/oodi-dev/oodi/pull/667)).
+- In Safari, the Enter that ends an input method's conversion no longer commits,
+  creates a file, or runs a Git action
+  ([#667](https://github.com/oodi-dev/oodi/pull/667)).
+- In Safari, turning the wheel up one step or pressing Page Up while a chat reply
+  streams in stops following it. The chat could scroll straight back down
+  ([#657](https://github.com/oodi-dev/oodi/pull/657)).
+- A chat reply that arrives as the chat changes its height scrolls in smoothly
+  instead of jumping
+  ([#657](https://github.com/oodi-dev/oodi/pull/657)).
+- An empty chat says **Send a message to start** once its agent runs
+  ([#657](https://github.com/oodi-dev/oodi/pull/657)).
+- Tasks, Needs you, and Workspaces no longer flash or announce an empty list
+  while loading ([#656](https://github.com/oodi-dev/oodi/pull/656)).
+- A chat agent can report a follow-up step immediately without getting stuck
+  waiting for approval of its own report
+  ([#646](https://github.com/oodi-dev/oodi/pull/646)).
+
 ## [0.0.264] - 2026-12-24
 
 ### Added

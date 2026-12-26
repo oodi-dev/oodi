@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { AppShell } from '@astryxdesign/core/AppShell';
-import { Button } from '@astryxdesign/core/Button';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { FormLayout } from '@astryxdesign/core/FormLayout';
-import { Heading } from '@astryxdesign/core/Heading';
-import { Layout, LayoutContent } from '@astryxdesign/core/Layout';
+import { Button } from '../ui/Button';
+import { CenteredPage } from '../ui/CenteredPage';
+import { TextInput } from '../ui/Field';
+import { Place } from '../ui/Screen';
+import { Heading } from '../ui/Text';
+import { useMediaQuery } from '../ui/useMediaQuery';
 import { signInPath } from '../lib/signIn';
+import { PHONE_QUERY } from '../lib/touch';
 
 // auth.rs answers 403 when Host/Origin isn't an allowed authority.
 function failureMessage(status: number) {
@@ -13,6 +14,8 @@ function failureMessage(status: number) {
     ? `oodi refused this address. Restart it with --public-url ${location.origin}.`
     : `oodi returned HTTP ${status}. Check that the server is running.`;
 }
+
+const TITLE = 'Connect to oodi';
 
 /**
  * Over an oodi connect relay, and in team mode, browsers sign in with a
@@ -33,6 +36,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [token, setToken] = useState('');
   const [error, setError] = useState('');
+  const phone = useMediaQuery(PHONE_QUERY);
   useEffect(() => {
     const controller = new AbortController();
     fetch('/api/sessions', { signal: controller.signal, cache: 'no-store' })
@@ -56,61 +60,56 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, []);
   if (authenticated) return children;
   if (probing) return null;
-  return (
-    <AppShell height="fill" contentPadding={6}>
-      <Layout
-        contentWidth={400}
-        content={
-          <LayoutContent className="flex items-center justify-center">
-            <form
-              id="access-token"
-              className="flex w-full max-w-sm flex-col gap-6"
-              onSubmit={async (event) => {
-                event.preventDefault();
-                setBusy(true);
-                setError('');
-                try {
-                  const response = await fetch('/api/sessions', {
-                    headers: { Authorization: `Bearer ${token.trim()}` },
-                    cache: 'no-store',
-                  });
-                  if (!response.ok)
-                    throw new Error(
-                      response.status === 401 ? 'The access token is incorrect.' : failureMessage(response.status),
-                    );
-                  setToken('');
-                  setAuthenticated(true);
-                } catch (e) {
-                  setError(e instanceof Error ? e.message : 'Could not connect.');
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              <Heading level={1}>Connect to oodi</Heading>
-              <FormLayout>
-                <TextInput
-                  label="Access token"
-                  type="password"
-                  autoComplete="current-password"
-                  value={token}
-                  onChange={setToken}
-                  isRequired
-                  isDisabled={busy}
-                  description="Use the token from the file shown when oodi starts."
-                  status={error ? { type: 'error', message: error } : undefined}
-                />
-                <Button
-                  label={busy ? 'Connecting…' : 'Connect'}
-                  type="submit"
-                  variant="primary"
-                  isDisabled={busy || !token.trim()}
-                />
-              </FormLayout>
-            </form>
-          </LayoutContent>
+  const form = (
+    <form
+      id="access-token"
+      className="flex flex-col gap-6"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        setError('');
+        try {
+          const response = await fetch('/api/sessions', {
+            headers: { Authorization: `Bearer ${token.trim()}` },
+            cache: 'no-store',
+          });
+          if (!response.ok)
+            throw new Error(
+              response.status === 401 ? 'The access token is incorrect.' : failureMessage(response.status),
+            );
+          setToken('');
+          setAuthenticated(true);
+        } catch (e) {
+          setError(e instanceof Error ? e.message : 'Could not connect.');
+        } finally {
+          setBusy(false);
         }
-      />
-    </AppShell>
+      }}
+    >
+      {!phone && <Heading level={1}>{TITLE}</Heading>}
+      <div className="flex flex-col gap-4">
+        <TextInput
+          label="Access token"
+          type="password"
+          autoComplete="current-password"
+          value={token}
+          onChange={setToken}
+          required
+          // Not `disabled`, which would drop the focus.
+          readOnly={busy}
+          description="Use the token from the file shown when oodi starts."
+          error={error}
+        />
+        {/* The field shows it, but isn't read again while it has the focus. */}
+        <span role="alert" className="sr-only">
+          {error}
+        </span>
+        <Button type="submit" variant="primary" loading={busy} disabled={!token.trim()}>
+          Connect
+        </Button>
+      </div>
+    </form>
   );
+  return <CenteredPage place={phone && <Place context={location.host} title={TITLE} />}>{form}</CenteredPage>;
 }

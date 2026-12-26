@@ -3,7 +3,7 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
 import type { Extension } from '@codemirror/state';
 import type { Theme } from '../../generated/protocol';
-import { readableColor } from '../astryx-theme';
+import { readableColor } from '../../ui/color';
 import { POPUP_GLASS } from '../popupGlass';
 
 export interface EditorAppearance {
@@ -168,7 +168,7 @@ export function editorTheme(a: EditorAppearance): Extension {
         // floats (`POPUP_GLASS`).
         '.cm-tooltip, .cm-panels': {
           ...POPUP_GLASS,
-          color: theme.foreground,
+          color: 'var(--color-text-primary)',
           border: '1px solid var(--color-border)',
           borderRadius: '6px',
         },

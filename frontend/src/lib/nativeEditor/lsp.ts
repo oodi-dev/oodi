@@ -625,7 +625,7 @@ const clients = new Map<number, LSPClient>();
 function highlightLanguage(name: string) {
   const description = LanguageDescription.matchLanguageName(languages, name, true);
   if (!description) return null;
-  if (!description.support) void description.load();
+  if (!description.support) void description.load().catch(() => {});
   return description.support?.language ?? null;
 }
 

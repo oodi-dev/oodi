@@ -1,6 +1,7 @@
 import type { ClientConfig, SessionState } from '../state/types';
-import { activeLineColor } from '../lib/astryx-theme';
-import { chromePalette, withAlpha } from '../lib/chrome-colors';
+import { activeLineColor } from '../ui/tokens';
+import { chromePalette } from '../lib/chrome-colors';
+import { withAlpha } from '../ui/color';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { useStore } from '../state/store';
 import { computeRectsAndDividers } from '../state/layout';
@@ -73,26 +74,20 @@ export function WindowThumbnail({
             }}
           >
             <div
+              data-thumbnail-pane=""
               data-thumbnail-active={isActive ? '' : undefined}
+              data-dimmed={isDimmed || undefined}
+              data-animated={animations || undefined}
+              data-hovered={isHovered || undefined}
               style={{
-                position: 'absolute',
-                inset: 'min(3px, 5cqmin)',
-                overflow: 'hidden',
-                boxSizing: 'border-box',
-                // Keep content clear of the border and rounded corners.
-                padding: 'min(4px, 10cqmin)',
-                borderRadius: 'var(--radius-inner)',
                 border: `${isActive || isHovered ? 1.5 : 1}px solid ${
                   isHovered ? c.warn : isActive ? activeLine : c.borderDim
                 }`,
-                boxShadow: isHovered
-                  ? `0 0 0 1px ${withAlpha(c.warn, 0.22)}, 0 0 18px ${withAlpha(c.warn, 0.14)}`
-                  : undefined,
+                ...(isHovered && {
+                  '--thumbnail-edge': withAlpha(c.warn, 0.22),
+                  '--thumbnail-glow': withAlpha(c.warn, 0.14),
+                }),
                 background: isHovered ? withAlpha(c.warn, 0.07) : withAlpha(c.bodyBg, 0.6),
-                opacity: isDimmed ? 0.6 : undefined,
-                transition: animations
-                  ? 'border-color 100ms ease, box-shadow 100ms ease, background 100ms ease, opacity 100ms ease'
-                  : undefined,
               }}
             >
               <div style={{ position: 'relative', width: '100%', height: '100%' }}>
@@ -105,6 +100,7 @@ export function WindowThumbnail({
       {dividers.map((d) => (
         <div
           key={d.id}
+          className={d.orientation === 'vertical' ? 'w-px' : 'h-px'}
           style={
             d.orientation === 'vertical'
               ? {
@@ -112,7 +108,6 @@ export function WindowThumbnail({
                   top: `${d.crossStart}%`,
                   left: `${d.position}%`,
                   transform: 'translateX(-50%)',
-                  width: '1px',
                   height: `${d.crossSize}%`,
                   background: 'transparent',
                   pointerEvents: 'none',
@@ -123,7 +118,6 @@ export function WindowThumbnail({
                   left: `${d.crossStart}%`,
                   transform: 'translateY(-50%)',
                   width: `${d.crossSize}%`,
-                  height: '1px',
                   background: 'transparent',
                   pointerEvents: 'none',
                 }

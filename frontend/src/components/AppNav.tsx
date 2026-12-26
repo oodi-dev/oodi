@@ -1,13 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { SideNavItem, SideNavSection, useSideNavCollapse } from '@astryxdesign/core/SideNav';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { Icon } from '@astryxdesign/core/Icon';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Text } from '@astryxdesign/core/Text';
-import { DropdownMenu, DropdownMenuGroup, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
-import { useTooltip } from '@astryxdesign/core/Tooltip';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
 import {
   ChartColumn,
   Check,
@@ -29,9 +21,13 @@ import { currentPlace, navPlaces, recentPlaces, recentRows, useRecentItems } fro
 import { ladderOf, samePlace } from '../lib/ladder';
 import { openPlace } from '../lib/openPlace';
 import { PAGES, PAGE_TITLES, lastWindowPath, pageNavPath, type PageRoute, type PageName } from '../lib/views';
+import { Badge, CornerCount } from '../ui/Badge';
+import { IconButton } from '../ui/Button';
+import { Menu, MenuGroup, MenuItem } from '../ui/Menu';
+import { NavItem, NavSection, useRail } from '../ui/SideNav';
+import { Text } from '../ui/Text';
+import { Tooltip } from '../ui/Tooltip';
 import { RecentWindowLabel } from './RecentWindowLabel';
-import { RouterLink } from './RouterLink';
-import { BadgedIcon } from './BadgedIcon';
 
 const PAGE_ICONS: Record<PageName, LucideIcon> = {
   'needs-you': CircleAlert,
@@ -71,95 +67,85 @@ export function AppNav({
   onCommands: () => void;
 }) {
   // The rail, not the saved setting: the mobile drawer is expanded either way.
-  const { isCollapsed: rail } = useSideNavCollapse();
+  const rail = useRail();
   const size = compact ? 'sm' : 'md';
   const counts = usePageCounts();
   const tasks = useStore((s) => s.tasks);
   const { started, summary } = useMemo(() => taskCounts(tasks), [tasks]);
-  // On the whole row, since the number hides at zero; the rail has its own tooltip.
-  // The link's name has the summary, so no aria-describedby repeats it.
-  const tasksTooltip = useTooltip({ placement: 'end', touchTrigger: 'none', isOpen: rail ? false : undefined });
   const tab = route?.page;
   const sessions = useStore((s) => s.allSessions);
   const { pathname } = useLocation();
   return (
     <>
-      <VStack gap={1.5} className="shrink-0">
-        <SideNavSection title="Dialogs" isHeaderHidden className="py-0!">
-          <SideNavItem size={size} label="Go to" icon={Search} onClick={onGoTo} />
-          <SideNavItem size={size} label="Commands" icon={Command} onClick={onCommands} />
-        </SideNavSection>
-        <SideNavSection title="Pages" isHeaderHidden className="py-0!">
+      <div className="flex shrink-0 flex-col gap-1.5">
+        <NavSection title="Dialogs">
+          <NavItem size={size} label="Go to" icon={<Search />} onClick={onGoTo} />
+          <NavItem size={size} label="Commands" icon={<Command />} onClick={onCommands} />
+        </NavSection>
+        <NavSection title="Pages">
           {PAGES.map((page) => {
-            const title = PAGE_TITLES[page];
+            const Icon = PAGE_ICONS[page];
             const warning = page === 'needs-you';
             const isTasks = page === 'tasks';
             const count = isTasks ? started : counts[page];
-            // The rail clips endContent, so Needs you's count rides on the icon.
-            const icon = (
-              <BadgedIcon
-                icon={<Icon icon={PAGE_ICONS[page]} size="sm" color={warning && count ? 'warning' : 'secondary'} />}
-                count={rail && warning ? (count ?? 0) : 0}
-                data-page-count={page}
-              />
-            );
-            const details = isTasks ? summary : count?.toString();
             return (
-              <SideNavItem
+              <NavItem
                 size={size}
                 key={page}
-                ref={isTasks && !rail ? tasksTooltip.ref : undefined}
-                // The rail's tooltip shows the label, so it carries the count.
-                label={rail && details ? `${title} · ${details}` : title}
-                aria-label={details ? `${title}, ${details}` : undefined}
+                label={PAGE_TITLES[page]}
+                details={isTasks ? summary : count?.toString()}
+                // On the whole row, since the number hides at zero.
+                tooltip={isTasks ? summary : undefined}
                 data-nav-page={page}
-                icon={icon}
-                endContent={
-                  rail || count === undefined || (isTasks && count === 0) ? undefined : warning ? (
-                    count > 0 ? (
-                      <Badge variant="warning" label={count} data-page-count={page} />
-                    ) : undefined
+                icon={
+                  // The rail has no room for a count at the end.
+                  <CornerCount count={rail && warning ? (count ?? 0) : 0} data-page-count={page}>
+                    <Text variant="inherit" color={warning && count ? 'warning' : 'inherit'}>
+                      <Icon />
+                    </Text>
+                  </CornerCount>
+                }
+                meta={
+                  !count && (warning || isTasks || count === undefined) ? undefined : warning ? (
+                    <Badge variant="warning" data-page-count={page}>
+                      {count}
+                    </Badge>
                   ) : (
-                    <Text type="supporting" color="secondary" hasTabularNumbers data-page-count={page}>
+                    <Text variant="supporting" tabular data-page-count={page}>
                       {count}
                     </Text>
                   )
                 }
-                href={pageNavPath(page)}
-                as={RouterLink}
-                isSelected={tab === page}
+                to={pageNavPath(page)}
+                selected={tab === page}
                 onClick={closeSurfaces}
               />
             );
           })}
-          {!rail && tasksTooltip.renderTooltip(summary)}
-        </SideNavSection>
-        <SideNavSection title={rail ? 'Sessions and Recent' : 'Sessions'} isHeaderHidden className="py-0!">
-          <SideNavItem
+        </NavSection>
+        <NavSection title={rail ? 'Sessions and Recent' : 'Sessions'}>
+          <NavItem
             size={size}
-            label={rail ? `Sessions · ${sessions.length}` : 'Sessions'}
-            aria-label={`Sessions, ${sessions.length}`}
+            label="Sessions"
+            details={String(sessions.length)}
             data-nav-page="sessions"
-            icon={Terminal}
-            endContent={
-              rail ? undefined : (
-                <Text type="supporting" color="secondary" hasTabularNumbers data-page-count="sessions">
-                  {sessions.length}
-                </Text>
-              )
+            icon={<Terminal />}
+            meta={
+              <Text variant="supporting" tabular data-page-count="sessions">
+                {sessions.length}
+              </Text>
             }
-            as={RouterLink}
-            href={route ? lastWindowPath(sessions) : pathname}
-            isSelected={!route}
-            onClick={(event: MouseEvent) => {
+            to={route ? lastWindowPath(sessions) : pathname}
+            selected={!route}
+            onClick={(event) => {
               if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
               if (!route) event.preventDefault();
               closeSurfaces();
             }}
           />
           {rail && <RecentSection rail closeSurfaces={closeSurfaces} />}
-        </SideNavSection>
-      </VStack>
+        </NavSection>
+      </div>
       {!rail && <RecentSection rail={false} closeSurfaces={closeSurfaces} />}
     </>
   );
@@ -193,13 +179,12 @@ function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: 
   }, [rows]);
   if (rows.length === 0) return null;
   // Align the short IDs independently of window names.
-  const column = Math.min(9, Math.max(4, ...rows.map((row) => row.label?.length ?? 0)));
+  const column = { '--column': `${Math.min(9, Math.max(4, ...rows.map((row) => row.label?.length ?? 0)))}ch` };
   const links = rows.map((row) => {
     const current = !!selected && samePlace(selected, row.place);
     const link = {
-      'aria-label': row.name,
       'data-recent-item': row.key,
-      href: row.route,
+      to: row.route,
       onClick: (e: MouseEvent) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
         closeSurfaces();
@@ -211,97 +196,83 @@ function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: 
     };
     const menuItem = {
       ...link,
+      'aria-label': row.name,
       'aria-current': current ? ('page' as const) : undefined,
-      endContent: current && <Icon icon={Check} size="sm" />,
+      meta: current && <Check />,
     };
     if (row.session !== null) {
       return (
         <RecentWindowLabel key={row.key} session={row.session} title={row.title} sharedPrefix={row.sharedPrefix}>
-          {(label, ref) =>
+          {(label, tooltip) =>
             rail ? (
-              <DropdownMenuItem {...menuItem} ref={ref} label={label} />
+              <Tooltip content={tooltip} isLabel side="right">
+                <MenuItem {...menuItem}>{label}</MenuItem>
+              </Tooltip>
             ) : (
-              <SideNavItem
-                {...link}
-                ref={ref}
-                as={RouterLink}
-                isSelected={current}
-                icon={label}
-                label=""
-                className="gap-0!"
-              />
+              <NavItem {...link} label={row.name} tooltip={tooltip} selected={current}>
+                {label}
+              </NavItem>
             )
           }
         </RecentWindowLabel>
       );
     }
-    const tag = (
-      <Text
-        type="supporting"
-        color="secondary"
-        maxLines={1}
-        className="btm-mono shrink-0"
-        style={{ width: `${column}ch` }}
-        data-recent-column
-      >
-        {row.label}
-      </Text>
+    const content = (
+      <span className="flex min-w-0 flex-1 items-center gap-2" style={column as CSSProperties}>
+        <Text variant="supporting" mono lines={1} className="w-(--column) shrink-0" data-recent-column>
+          {row.label}
+        </Text>
+        <Text variant="inherit" mono={row.mono} lines={1} className="flex-1">
+          {row.title}
+        </Text>
+      </span>
     );
-    if (rail) {
-      return (
-        <DropdownMenuItem
-          key={row.key}
-          {...menuItem}
-          label={
-            <HStack gap={2} vAlign="center" className="min-w-0">
-              {tag}
-              <Text type="inherit" maxLines={1} className={row.mono ? 'btm-mono' : undefined}>
-                {row.title}
-              </Text>
-            </HStack>
-          }
-        />
-      );
-    }
-    return (
-      <SideNavItem
-        key={row.key}
-        {...link}
-        as={RouterLink}
-        isSelected={current}
-        icon={tag}
-        label={row.title}
-        className={row.mono ? 'btm-mono' : undefined}
-      />
+    return rail ? (
+      <MenuItem key={row.key} {...menuItem}>
+        {content}
+      </MenuItem>
+    ) : (
+      <NavItem key={row.key} {...link} label={row.name} selected={current}>
+        {content}
+      </NavItem>
     );
   });
-  if (!rail) return <SideNavSection title="Recent">{links}</SideNavSection>;
+  if (!rail)
+    return (
+      <NavSection title="Recent" shown>
+        {links}
+      </NavSection>
+    );
   return (
-    <DropdownMenu
-      placement="end"
-      alignment="center"
+    // Which place has the focus, in case it goes.
+    <div
+      className="contents"
       onFocus={(event) => {
+        const menu = event.target.closest<HTMLElement>('[role="menu"]');
         const index = rows.findIndex((row) => row.key === event.target.dataset.recentItem);
-        menuFocus.current = index < 0 ? null : { menu: event.currentTarget, item: event.target, index };
+        menuFocus.current = index < 0 || !menu ? null : { menu, item: event.target, index };
       }}
-      onOpenChange={(open) => {
-        if (!open) menuFocus.current = null;
-      }}
-      menuWidth={320}
-      menuMaxHeight={480}
-      className="w-80"
-      renderTrigger={(props) => (
-        <IconButton
-          {...props}
-          variant="ghost"
-          label="Recent"
-          tooltip={props['aria-expanded'] ? undefined : 'Recent'}
-          icon={<History />}
-          data-nav-recent
-        />
-      )}
     >
-      <DropdownMenuGroup title="Recent">{links}</DropdownMenuGroup>
-    </DropdownMenu>
+      <Menu
+        label="Recent"
+        side="right"
+        align="center"
+        onOpenChange={(open) => {
+          if (!open) menuFocus.current = null;
+        }}
+        className="max-h-[min(--spacing(120),var(--available-height))] w-80"
+        trigger={
+          <IconButton
+            label="Recent"
+            icon={<History />}
+            tooltipProps={{ side: 'right' }}
+            className="pointer-coarse:my-1.5"
+            data-nav-recent
+          />
+        }
+      >
+        <MenuGroup label="Recent">{links}</MenuGroup>
+      </Menu>
+    </div>
   );
 }

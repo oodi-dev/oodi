@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash, X509Certificate } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   chromium,
+  webkit,
   type Browser,
   type BrowserContext,
+  type BrowserContextOptions,
   type BrowserType,
   type LaunchOptions,
   type Locator,
@@ -13,6 +15,7 @@ import {
 } from 'playwright';
 import { passLine } from './browser-test-output';
 import type { ProviderChange } from './test-sso-provider';
+import { contrastRatio } from './src/ui/color';
 
 /** The backend under test, for running its CLI or another server. */
 export function testBinary() {
@@ -127,6 +130,48 @@ type TestHook = {
   request(msg: { type: string; [key: string]: unknown }): Promise<string | null>;
 };
 
+/** Show an epic whose planner is an existing pane: where a tablet has an agent among a page's details. */
+export async function showAgentEpic(page: Page, id: number, pane: string) {
+  await page.evaluate(
+    async ({ id, pane }) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const now = Date.now() / 1000;
+      const epic = {
+        id, title: `An agent on a tablet ${id}`, state: 'open', dir: null, head: null, docs: [], tokens: 0,
+        planner_pane: pane, repo: '/r', planner_starts: false, planner_agent: null, planner: null, by_reference: [],
+        created_at: now - 120, closed_at: null, compaction: null, compactions: 0, owner: null,
+      };
+      const workspace = {
+        id, title: `Planner ${id}`, repo: '/r', repo_root: '/r', repo_name: 'r', base: 'main',
+        base_commit: 'abc', branch: `ws-${id}`, requested_branch: null, detached: false, own_branch: true,
+        worktree: `/r-ws-${id}`, session_id: null, created_session: false, window_id: null, shell_pane: null,
+        owner: { epic: id }, phase: 'active', error: null, created_at: now - 120, cleaned_up_at: null, quiet_since: null,
+        agent: {
+          interface: 'terminal', cli: 'claude', model: null, effort: null, prompt: 'Its prompt.', pane_id: pane,
+          chat_id: null, error: null, launched_at: now - 60,
+        },
+        git: null, missing: false,
+      };
+      const state = useStore.getState();
+      const others = <T extends { id: number }>(items: T[]) => items.filter((item) => item.id !== id);
+      useStore.setState({
+        epics: [...others(state.epics), epic],
+        workspaces: [...others(state.workspaces), workspace],
+        epicsLoaded: true,
+        workspacesLoaded: true,
+      });
+      state.navigateFn(`/epics/${id}`);
+    },
+    { id, pane },
+  );
+  await page.waitForURL(new RegExp(`/epics/${id}$`));
+  await page.locator(`[data-task-agent="${pane}"]`).waitFor();
+  await settled(page);
+}
+
+/** Whether a path shows a page (Tasks, Epics…), not a window. */
+export const isPagePath = (path: string) => /^\/(needs-you|epics|tasks|workspaces|live|usage)(\/|$)/.test(path);
+
 /**
  * Wait until the page has caught up and stopped moving: every command it sent
  * has its result, and every broadcast before them is applied (a ping on its
@@ -135,9 +180,6 @@ type TestHook = {
  * or an `update_config` command, instead of a sleep. `writeConfig` reloads
  * through the file watcher, later: wait for the config field in the store.
  */
-/** Whether a path shows a page (Tasks, Epics…), not a window. */
-export const isPagePath = (path: string) => /^\/(needs-you|epics|tasks|workspaces|live|usage)(\/|$)/.test(path);
-
 export async function settled(page: Page, timeout = 30_000) {
   await waitForAsync(
     page,
@@ -286,23 +328,23 @@ export async function pickIn(page: Page, picker: Locator, option: string | RegEx
   await press('ArrowDown');
   const listbox = page.getByRole('listbox');
   await listbox.waitFor();
-  const target = listbox.getByRole('option', { name: option, exact: typeof option === 'string' });
-  const id = await target.getAttribute('id');
-  const ids = await listbox.getByRole('option').evaluateAll((options) => options.map((option) => option.id));
-  // The highlight: the focused field's active descendant (a search), else the list's.
+  const options = listbox.getByRole('option');
+  const target = await listbox.getByRole('option', { name: option, exact: typeof option === 'string' }).elementHandle();
+  const wanted = await options.evaluateAll((options, target) => options.indexOf(target as HTMLElement), target);
+  // The highlight: the focused option, or the active descendant of the focused field (a search) or the list.
   const highlighted = () =>
-    page.evaluate(
-      () =>
+    options.evaluateAll((options) => {
+      const id =
         document.activeElement?.getAttribute('aria-activedescendant') ??
-        document.querySelector('[role="listbox"][aria-activedescendant]')?.getAttribute('aria-activedescendant') ??
-        null,
-    );
-  for (let i = 0; i < ids.length; i++) {
-    const at = ids.indexOf((await highlighted()) ?? '');
-    if (at === ids.indexOf(id!)) break;
-    await press(at < ids.indexOf(id!) ? 'ArrowDown' : 'ArrowUp');
+        document.querySelector('[role="listbox"][aria-activedescendant]')?.getAttribute('aria-activedescendant');
+      return options.findIndex((option) => option === document.activeElement || (!!id && option.id === id));
+    });
+  for (let i = await options.count(); i > 0; i--) {
+    const at = await highlighted();
+    if (at === wanted) break;
+    await press(at < wanted ? 'ArrowDown' : 'ArrowUp');
   }
-  if ((await highlighted()) !== id) throw new Error(`the highlight never reached ${option}`);
+  if ((await highlighted()) !== wanted) throw new Error(`the highlight never reached ${option}`);
   await press(key === ' ' ? 'Space' : key);
   await listbox.waitFor({ state: 'hidden' });
 }
@@ -365,6 +407,13 @@ export async function command(page: Page, msg: { type: string; [key: string]: un
   if (error) throw new Error(`${msg.type} failed: ${error}`);
 }
 
+/** Defer automatic chat resumes until the test has inspected or canceled the pause. */
+export function holdLimitResumes(agents: string) {
+  const file = path.join(agents, 'hold-limit-resumes');
+  writeFileSync(file, '');
+  return () => rmSync(file);
+}
+
 /**
  * Write the stack's config.toml: `toml` after the stack's base settings
  * (`animations = false` unless the file opts in), which `toml` may override.
@@ -384,6 +433,51 @@ const traceDir = process.env.OODI_TEST_TRACES;
 const traceName = path.basename(process.argv[1] ?? 'test', '.ts');
 let traces = 0;
 
+/** What an environment variable chooses, if anything. A typo must not pass by running nothing. */
+function choice<T extends string>(name: string, options: readonly T[]): T | undefined {
+  const value = process.env[name];
+  if (!value) return;
+  if (!options.includes(value as T)) throw new Error(`${name} is "${value}". Use ${options.join(' or ')}.`);
+  return value as T;
+}
+
+const engine = choice('OODI_TEST_ENGINE', ['chromium', 'webkit']);
+const colorScheme = choice('OODI_TEST_SCHEME', ['light', 'dark']);
+const device = choice('OODI_TEST_DEVICE', ['desktop', 'phone']);
+
+/** For tests that run in both, or only in `OODI_TEST_ENGINE`. */
+export const engines = [chromium, webkit].filter((type) => !engine || type.name() === engine);
+
+/** For a test that runs in one, by default `type`. */
+export const engineOr = (type: BrowserType) => (engine ? engines[0] : type);
+
+/** Tab to every control: Safari on a Mac skips buttons without Option. */
+export const tabKey = (page: Page, shift = false) =>
+  [
+    shift && 'Shift',
+    page.context().browser()!.browserType() === webkit && process.platform === 'darwin' && 'Alt',
+    'Tab',
+  ]
+    .filter(Boolean)
+    .join('+');
+
+/** For a context whose scheme matters, by default `scheme`. */
+export const schemeOr = (scheme: 'light' | 'dark') => colorScheme ?? scheme;
+
+const DEVICES = {
+  desktop: { viewport: { width: 1300, height: 900 } },
+  phone: { viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true },
+} satisfies Record<string, BrowserContextOptions>;
+export type Device = keyof typeof DEVICES;
+
+/** For tests that run on both, or only on `OODI_TEST_DEVICE`. */
+export const testDevices = (['desktop', 'phone'] as const)
+  .filter((name) => !device || name === device)
+  .map((name) => ({ name, phone: name === 'phone', options: DEVICES[name] }));
+
+/** The schemes of a test that sets its own, or only `OODI_TEST_SCHEME`. */
+export const schemes = (['light', 'dark'] as const).filter((scheme) => !colorScheme || scheme === colorScheme);
+
 /**
  * Launch a browser (headless; Chromium honors `OODI_TEST_BROWSER`) whose
  * contexts record a Playwright trace, including those `newPage` makes. Each
@@ -398,6 +492,11 @@ export async function launchBrowser(type: BrowserType = chromium, options: Launc
     channel: type === chromium ? process.env.OODI_TEST_BROWSER : undefined,
     ...options,
   });
+  const newPlain = browser.newContext.bind(browser);
+  const newContext = (options?: BrowserContextOptions) =>
+    newPlain(colorScheme ? { colorScheme, ...options } : options);
+  // Playwright's `newPage` calls it too.
+  browser.newContext = newContext;
   if (!traceDir) return browser;
   mkdirSync(traceDir, { recursive: true });
   const open = new Set<BrowserContext>();
@@ -413,10 +512,9 @@ export async function launchBrowser(type: BrowserType = chromium, options: Launc
     }
     return saving;
   };
-  const newContext = browser.newContext.bind(browser);
-  browser.newContext = async (...args) => {
-    const context = await newContext(...args);
-    // DOM snapshots break mobile-browser-test.ts in WebKit (its minimap never shows).
+  browser.newContext = async (options) => {
+    const context = await newContext(options);
+    // DOM snapshots break mobile-browser-test.ts in WebKit (its panes never show).
     const snapshots = type.name() !== 'webkit';
     await context.tracing.start({ screenshots: true, snapshots, title: traceName });
     open.add(context);
@@ -697,7 +795,7 @@ export const settingsSection = (settings: Locator | Page, name: string, current 
 
 /** Shows a section of Settings, from the section list in compact layouts. */
 export async function openSettingsSection(settings: Locator | Page, name: string) {
-  const back = settings.getByRole('button', { name: 'All settings', exact: true });
+  const back = settings.getByRole('button', { name: /^(All settings|Back to Settings)$/ });
   if (await back.isVisible()) await back.click();
   await settingsSection(settings, name).click();
   await settings.getByRole('group', { name, exact: true }).waitFor();
@@ -705,11 +803,15 @@ export async function openSettingsSection(settings: Locator | Page, name: string
 
 export async function setColorScheme(page: Page, colorScheme: 'light' | 'dark') {
   await page.emulateMedia({ colorScheme });
-  await waitForAsync(page, async (scheme) => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    const { terminalColorMode } = await import('/src/lib/astryx-theme.ts' as string);
-    return terminalColorMode(useStore.getState().config.theme) === scheme;
-  }, colorScheme);
+  await waitForAsync(
+    page,
+    async (scheme) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const { terminalColorMode } = await import('/src/ui/tokens.ts' as string);
+      return terminalColorMode(useStore.getState().config.theme) === scheme;
+    },
+    colorScheme,
+  );
   await settled(page);
 }
 
@@ -730,10 +832,11 @@ export async function checkPickerSelection(current: Locator, hovered: Locator) {
 
   await page.emulateMedia({ forcedColors: 'active' });
   await settled(page);
-  const outline = (row: Locator) => row.evaluate((el) => {
-    const style = getComputedStyle(el);
-    return [style.outlineStyle, style.outlineWidth, style.outlineOffset];
-  });
+  const outline = (row: Locator) =>
+    row.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return [style.outlineStyle, style.outlineWidth, style.outlineOffset];
+    });
   assert.deepEqual(await outline(current), ['solid', '2px', '-2px']);
   assert.notDeepEqual(await outline(hovered), ['solid', '2px', '-2px']);
   await page.emulateMedia({ forcedColors: 'none' });
@@ -754,3 +857,144 @@ export async function fullRecentRows(page: Page) {
     }).length;
   });
 }
+
+/**
+ * Checks each text in `root` against its fill, at 4.5:1. Composites two pixels side by
+ * side, one with ink and one without. The browser resolves CSS colors (including
+ * color-mix) into the canvas's sRGB space.
+ */
+export async function checkContrast(root: Locator, context: string) {
+  const samples = await root.evaluate(async (root) => {
+    // Popups fade in, from the frame after they open.
+    while (document.querySelector('[data-starting-style]')) await new Promise(requestAnimationFrame);
+    const fades = document.getAnimations().filter((animation) => animation instanceof CSSTransition);
+    await Promise.allSettled(fades.map(({ finished }) => finished));
+    const canvas = document.createElement('canvas');
+    canvas.width = 2;
+    canvas.height = 1;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    const paint = (color: string, width = 2) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, width, 1);
+    };
+    const samples = [];
+    for (const el of [root, ...root.querySelectorAll('*')]) {
+      if (!el.checkVisibility({ visibilityProperty: true }) || el.closest(':disabled, [aria-disabled="true"]'))
+        continue;
+      if (el.closest('label')?.control?.ariaDisabled === 'true') continue;
+      const field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+      if (el.matches('input:is([type=checkbox], [type=radio], [type=range], [type=color])')) continue;
+      const placeholder = field && el.matches(':placeholder-shown');
+      const text = placeholder
+        ? el.placeholder
+        : field || el instanceof HTMLSelectElement
+          ? el.value
+          : Array.from(el.childNodes)
+              .filter((n) => n.nodeType === Node.TEXT_NODE)
+              .map((n) => n.textContent)
+              .join('')
+              .trim();
+      if (!text) continue;
+      const ink = getComputedStyle(el, placeholder ? '::placeholder' : null);
+      ctx.clearRect(0, 0, 2, 1);
+      ctx.globalCompositeOperation = 'destination-over';
+      ctx.globalAlpha = placeholder ? Number(ink.opacity) : 1;
+      paint(ink.color, 1);
+      ctx.globalAlpha = 1;
+      for (let node: Element | null = el; node; node = node.parentElement) {
+        const css = getComputedStyle(node);
+        const veil = css.backgroundImage.match(/^linear-gradient\(([\w-]+\([^)]+\))/);
+        if (veil) paint(veil[1]);
+        paint(css.backgroundColor);
+        // Opacity applies to the whole subtree, including its own fill.
+        if (css.opacity !== '1') {
+          ctx.globalCompositeOperation = 'destination-in';
+          ctx.globalAlpha = Number(css.opacity);
+          paint('black');
+          ctx.globalAlpha = 1;
+          ctx.globalCompositeOperation = 'destination-over';
+        }
+      }
+      paint('white');
+      const pixels = ctx.getImageData(0, 0, 2, 1).data;
+      const hex = (start: number) =>
+        '#' + Array.from(pixels.slice(start, start + 3), (n) => n.toString(16).padStart(2, '0')).join('');
+      samples.push({ text, ink: hex(0), fill: hex(4) });
+    }
+    return samples;
+  });
+  assert(samples.length, context);
+  for (const { text, ink, fill } of samples) {
+    const ratio = contrastRatio(ink, fill);
+    assert(ratio >= 4.5, `${context} "${text}" ${ink} on ${fill}: ${ratio.toFixed(2)} < 4.5`);
+  }
+}
+
+/**
+ * What takes a press at the edges of the 44px around each control's middle, unless it is the control.
+ * `wide` also asks for 44px across, such as on phones.
+ */
+export const touchMisses = (controls: Locator, { wide = false } = {}) =>
+  controls.evaluateAll((all, wide) =>
+    all.flatMap((el) => {
+      if (!el.checkVisibility()) return [];
+      el.scrollIntoView({ block: 'center' });
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      const middle = (top + bottom) / 2;
+      // A field's box and a checkbox's labels count too.
+      const area = el.matches('input:not([type="checkbox"]), textarea') ? el.parentElement! : el;
+      const center = (left + right) / 2;
+      const reach = wide ? Math.max(21, (right - left) / 2 - 2) : (right - left) / 2 - 2;
+      // At a label, it is above the field's own.
+      const height = el.matches('[data-info-tip="field"]') && wide ? [bottom - 43, bottom - 1] : [middle - 21, middle + 21];
+      return [center - reach, center, center + reach].flatMap((x) =>
+        height.flatMap((y) => {
+          const hit = document.elementFromPoint(x, y);
+          if (hit && (area.contains(hit) || hit.closest('label')?.control === el)) return [];
+          return [`${el.ariaLabel ?? el.textContent}: ${hit?.closest('button, a')?.ariaLabel ?? hit?.tagName}`];
+        }),
+      );
+    }),
+    wide,
+  );
+
+/** What taps 2px inside the top and bottom of each control in `root` reach instead. */
+export const strayTaps = (root: Locator) =>
+  root.evaluate((root) => {
+    const controls = root.querySelectorAll<HTMLElement>(
+      'a, button, label:has(input), [role="combobox"], input:not([type]), input[type="text"], textarea',
+    );
+    const missed: string[] = [];
+    for (const control of controls) {
+      // Base UI's inputs for forms are hidden.
+      if (!control.checkVisibility() || control.ariaHidden === 'true') continue;
+      // A link in a text that wraps has the text in its box.
+      if (control.getClientRects().length > 1) continue;
+      control.scrollIntoView({ block: 'center' });
+      const box = control.getBoundingClientRect();
+      const { left, top, bottom } = box;
+      // The visible part of a link that is cut off.
+      const right = Math.min(box.right, control.closest('.truncate')?.getBoundingClientRect().right ?? Infinity);
+      const reached = [top + 2, bottom - 2].flatMap((y) =>
+        [0.1, 0.3, 0.5, 0.7, 0.9].map((x) => document.elementFromPoint(left + (right - left) * x, y)!),
+      );
+      // An input's box takes its presses too.
+      const other = reached.find(
+        (hit) => !control.contains(hit) && !(control.matches('input, textarea') && hit.contains(control)),
+      );
+      if (other)
+        missed.push(`${control.ariaLabel ?? (control.textContent || control.tagName)}: ${other.outerHTML.slice(0, 200)}`);
+    }
+    return missed;
+  });
+
+/** Whether anything takes a key that ends a conversion in an input method. Safari says that only by its code. */
+export const takesConversion = (field: Locator, init: KeyboardEventInit = {}) =>
+  field.evaluate(
+    (el, init) =>
+      [{ isComposing: true }, { keyCode: 229 }]
+        .map((sign) => new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init, ...sign }))
+        .map((event) => !el.dispatchEvent(event))
+        .some(Boolean),
+    init,
+  );

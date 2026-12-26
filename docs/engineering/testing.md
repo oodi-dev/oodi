@@ -8,7 +8,7 @@ changes targeting `main`, a typical verification includes both browser files.
 ```sh
 just fmt
 just verify main
-just test-browser-files --jobs 1 phone-views-browser-test.ts mobile-browser-test.ts
+just test-browser-files --jobs 1 phone-frame-browser-test.ts mobile-browser-test.ts
 ```
 
 Run the affected isolated browser files together on **both** paths. The
@@ -31,7 +31,8 @@ The recipe prints the selection, its reason and the commands it will run.
 | Frontend | `just check-frontend lint-frontend check-format-frontend test-frontend build-frontend` |
 | Full | `just check-format-backend check lint test test-verification check-format-frontend test-frontend build-frontend` |
 
-Both check TypeScript, lint browser tests, check Prettier formatting, verify
+Both check TypeScript, lint browser tests and the
+[design system's rules](design-system.md#rules), check Prettier formatting, verify
 shader metadata, run Bun unit tests and build production assets. Full adds
 `cargo fmt --check`, Cargo check, Clippy, Rust tests and verification policy
 tests. Keep running `just fmt` before commits. The original full commands
@@ -71,7 +72,7 @@ base before merging. A push to the PR branch triggers one.
 PR CI checks the event's base and head and the proposed merge against
 its first parent. A mismatch selects full checks. Selection happens inside
 the Rust job so oodi sees all checks from the start. That job always builds
-the frontend and lints browser tests. Frontend, Nix and all browser shards
+the frontend and lints it. Frontend, Nix and all browser shards
 still run. Main pushes and manual runs keep the full platform matrix.
 
 ## Test suites
@@ -83,7 +84,7 @@ The tests reject stale generated files.
 `just test-browser` runs
 `frontend/reliability-test.ts`, which exercises authentication, origin rejection,
 reconnect/replay, config updates, correlated command errors, and multiple viewers,
-followed by upgrade, Astryx interaction, theme, Git, and mobile (WebKit) checks
+followed by upgrade, UI interaction, theme, Git, and mobile (WebKit) checks
 (`just test-nvim-browser` covers the Neovim surface, `just test-fish-browser` the fish integration; `just test-shader-browser`,
 run on demand, the shader wallpapers). `frontend/browser-test-stack.ts`
 gives each file a fresh stack (a [shared debug backend build](#shared-backend) and Vite on free ports, a random token,
@@ -98,6 +99,23 @@ check results. Early exits report the process, exit code or signal, and
 the end of its log. A port collision during startup gets one retry on fresh
 ports before any test runs.
 
+On macOS and Linux, start long-running stack commands with `startGroup`
+in `frontend/browser-stack-process.ts`. It runs a shell watcher in the
+command's own process group. Closing the runner's pipe stops the group,
+including when the runner dies from SIGHUP or SIGKILL. The watcher sends
+SIGTERM, gives the leader about five seconds and sends SIGKILL to
+any remaining group members. Its membership keeps the group ID from
+being reused. Never stop a group from a saved PID.
+
+This covers the backend, Vite, the test file, the shared backend build
+and release benchmark servers. Successful browser runs remove the whole
+temporary directory. Failed or interrupted runs keep logs and any traces
+already written, and remove the run's private backend copy. A release
+server writes state during shutdown. Its watcher removes the temporary
+directory after the server exits and the benchmark releases its log. Run
+`cd frontend && bun test ./browser-test-stack.test.ts` for interruption
+checks with lightweight servers.
+
 `just test-browser-port` holds the first Vite candidate on `::1` and checks
 that Bun and Chromium reach Vite on a different port. It requires IPv6 loopback.
 
@@ -107,7 +125,16 @@ Files run up to 4 at once by core count (`--jobs N` or `OODI_TEST_JOBS`). In CI
 each of the six `--shard I/N` jobs runs two at once, set by `OODI_TEST_JOBS` in
 `ci.yml`. Set that to 1 to go back to one at a time. Stacks start with Vite's dependency cache built
 first (`vite optimize`) so concurrent stacks don't race to build it, and output
-printed per file as it ends. Stacks put a fake
+printed per file as it ends.
+
+Put pages imported by browser tests in `frontend/test-fixtures/` as `.tsx`
+files. When building its cache, Vite scans them alongside the app and gallery
+to avoid reloading the page during a fixture import. Vite can reuse an old
+cache after the scan entries or fixture imports change. If a stack's
+`vite.log` says `optimized dependencies changed. reloading` during the import,
+run `(cd frontend && bunx vite optimize --force)` once before the next run.
+
+Stacks put a fake
 `multipass` (`frontend/test-bin`) first on the server's `PATH`, logging its calls
 to the stack's `multipass` dir (`sandbox-browser-test.ts`), so no test starts a VM,
 a fake `agy`, whose `--version` waits while the stack's `agy/hold` exists,
@@ -149,6 +176,12 @@ the age at which quick open lists files again. Don't shorten a deadline that a
 slow page has to meet, such as a widget's `SHOW_TIMEOUT`. In the page,
 `import.meta.env.VITE_OODI_TEST` shortens the refresh of branch changes.
 Stack shells read `shrc` in the stack's config dir (`ENV`) if a test writes one.
+
+Before triggering a short usage limit, call `holdLimitResumes(agents)`. Call
+the returned function after checking the pause or canceling it. While
+`hold-limit-resumes` exists in the stack's fake agent directory, the debug
+backend rechecks due automatic resumes once a second. The reset time and
+manual controls stay unchanged.
 
 With more than one job, output is printed per file as it ends, so log times say
 nothing about steps. `step()` prints how long each took:
@@ -214,8 +247,10 @@ dependencies too.
   `frontend/dist`. A
   test that loads the UI from a backend rather than Vite needs a
   `// browser-test-stack: built-ui` line. The harness then runs `vite build`
-  for this worktree, and the test passes `OODI_TEST_ASSETS` to the server it
-  starts. Only `browser-test` builds read that variable.
+  for this worktree and sets `OODI_TEST_ASSETS` for the stack's server and
+  test process. Forward it to any server the test starts itself. Only
+  `browser-test` builds read that variable. `ui-browser-test.ts` loads the
+  production page with scripts disabled to check its initial color scheme.
 - **Binary.** Tests run the CLI with `testBinary()` (`browser-test-utils.ts`),
   never `target/debug/oodi`, which may be missing or stale. Each run copies the
   entry to its own directory and checks size and SHA-256, so evicting or
@@ -238,13 +273,128 @@ dependencies too.
   snapshot build get a plain `cargo build` in the worktree, honoring its Cargo
   target directory. CI jobs never share backends.
 
+## Chat messages
+
+`chat-browser-test.ts` covers Markdown, the LaTeX toggle and retry, permission
+clocks, line counts, diffs and opening a file by keyboard. `chat-markdown.test.ts`
+checks math, prices mixed with Markdown, unfinished displays, footnotes and
+every prefix of streaming list, emphasis, link and table samples. Task reports
+share the renderer, so also run `report-tasks-browser-test.ts` and the gallery.
+`chat-scroll-browser-test.ts` checks the polite log and named articles, a
+pending call in an open and folded group, focus while new calls and code
+arrive, wrapping and touch targets, list spacing and scrolling a wide table
+inside the message on phones. The gallery checks nested task checkbox names.
+
+## Chat controls
+
+`chat-browser-test.ts` exercises the settings and actions, menu focus, pinned
+requests, image previews and the phone dialog. Check actions by `menuitem`
+and settings by `menuitemradio` and checked state on both desktop and phone.
+The test switches windows and folds the settings with a menu open, holds
+the first snapshot to count spinners, and checks a question in narrow
+touch panes.
+`checkChatLayout` hit-tests dock controls before Playwright scrolls them
+into view. The touch check measures the header and request buttons and
+tests their top and bottom edges. WebKit's scrollbar can intercept the
+right edge. On a thumbnail, check all four corners of the
+44px target around the smaller Remove button.
+Use a window of its own when sizing a chat
+wider than a split. A neighbor could otherwise intercept the press.
+`chat-permission-alerts-browser-test.ts` checks both alerts and long commands
+beside the actions. The gallery tests `RequestCard` with a denial reason,
+input method conversion and several questions in one answer.
+
+`phone-chat-browser-test.ts` visits a task, planner and session chat. It
+checks the terminal round trip and Back, settings, answering and keeping
+drafts, and new replies while following and reading. It simulates a keyboard
+by shrinking the visual viewport in WebKit and the page in Chromium. Set
+`OODI_PHONE_CHAT_SCREENSHOTS` to a directory to save the views. Start a size
+change with the keyboard closed and the field blurred so the keyboard meter
+can learn the available height.
+
+## Phones
+
+A narrow touchscreen is a phone, in the test's eyes too (`PHONE_QUERY`), and
+has [its own places](frontend.md#phones). Test what phones don't have, such as
+lists, the drawer and the key bar, on a tablet at least 768px wide or in a
+narrow window without touch.
+
+- `phone-frame-browser-test.ts`: places, Back and the history, reconnecting.
+- `phone-overview-`, `phone-pages-` and `phone-answers-browser-test.ts`: the
+  overview, epics and tasks, and what they ask.
+- `phone-find-more-browser-test.ts`: Find, More, Usage, Settings, sign-in, the
+  New forms, workspaces, old addresses, and that nothing is left of what phones
+  don't have. It goes through every screen in both orientations and checks
+  sizes, contrast and touch targets. Set `OODI_FIND_SCREENSHOTS` to a
+  path prefix to save them.
+
 ## Chat scrolling
 
-Three files cover it, each in Chromium and WebKit.
+`chat-scroll.test.ts` checks the changes of state in `ChatScroll` against a
+fake layout, frame by frame. Four browser test files run in Chromium and WebKit.
 `chat-follow-browser-test.ts` has header and width changes,
-`chat-session-browser-test.ts` switches between sessions, and
-`chat-resize-browser-test.ts` a visible epic planner. The first two open their
-chat with `openFollowingChat` (`chat-browser-utils.ts`).
+`chat-session-browser-test.ts` switches between sessions,
+`chat-resize-browser-test.ts` a visible epic planner, and
+`chat-scroll-browser-test.ts` leaving a reply and coming back, in light and
+dark. All but the planner's run on a desktop and a phone and open their chat with
+`openFollowingChat` (`chat-browser-utils.ts`). `data-chat-following` on the
+scroller says whether it follows. Test stacks also expose
+`data-chat-scroll-mode`. Read it with `scrollDetails` for the position, gap,
+scroll and client heights and focused element in the same layout.
+
+Following is sensitive to timing. After changing it, run them all in each engine
+and color scheme, a few times (`--repeat`):
+
+```sh
+OODI_TEST_ENGINE=webkit OODI_TEST_SCHEME=dark just test-browser-files --repeat 3 chat-follow-browser-test.ts
+```
+
+`OODI_TEST_ENGINE` (`chromium` or `webkit`) limits files that loop over `engines`
+to one of them, so both can run at once. `OODI_TEST_DEVICE` (`desktop` or
+`phone`) does so for `testDevices`. `OODI_TEST_SCHEME` (`light` or `dark`) sets
+the color scheme of contexts that don't choose one. Any other value is an error.
+`chat-browser-test.ts` runs once, its desktop parts in Chromium and its phone
+part in a dark WebKit, unless `OODI_TEST_ENGINE` or `OODI_TEST_SCHEME` choose
+others. On a phone `chat-follow-browser-test.ts` runs without reduced motion
+only, unless `OODI_TEST_DEVICE` is set.
+
+`chat-composer-browser-test.ts` covers the message box: suggestions, its height,
+sent messages, and dictation over a fake `SpeechRecognition`. It runs in the
+same engines, devices, and schemes. Read the draft with `inputValue()`, as a
+`<textarea>` has no text content.
+
+What Playwright's browsers can't show:
+
+- Mobile WebKit has neither a wheel nor swipes, so tests set `scrollTop` there.
+  Momentum, the on-screen keyboard and VoiceOver need a real iPhone.
+- WebKit on a Mac scrolls the transcript when a wheel turns over a request that
+  fits, despite `overscroll-behavior: contain`. Only Chromium checks that case.
+- WebKit matches `forced-colors` but forces none.
+- WebKit on a Mac skips buttons with Tab, so use `tabKey`. A click doesn't focus
+  them either.
+- WebKit's `innerText` leaves out text that is scrolled out of view.
+- WebKit undoes all edits in a text box at once. Only Chromium shows what one
+  undo takes back.
+- The planner's split needs a wide window, so `chat-resize-browser-test.ts` is
+  desktop only. `chat-scroll-browser-test.ts` turns a phone on its side.
+
+One wheel step or swipe amid a reply must leave it. Use passive listeners like
+the chat's. WebKit can apply the step before delivering the event. Record the
+highest `scrollTop` while following in a `ResizeObserver` registered after the
+chat's and sample once more at the event. Use that high point for the spring
+gap and both distance bounds. Measuring from the event alone can demand a
+second step. Test with reduced motion too, where output jumps.
+
+Hold keys during a reply (`delay`), as WebKit animates them. Playwright's
+WebKit doesn't scroll on Up at all. `settled` doesn't return while a reply streams.
+
+Give Chromium's CDP touch samples evenly spaced timestamps. A pause after
+several fast round trips can make a downward finger fling in reverse, even
+in a static scroll box. Exercise both a drag and a flick.
+
+Use `clickInPlace` for visible dock controls during replies. If the control
+moves, Playwright can retry a locator click with `scrollIntoView` aligned to
+the bottom. That moves the transcript up before the click and stops following.
 
 `chat-follow-browser-test.ts` holds the fake Claude's resumed turn at the
 chat socket and delivers it in chosen commits. The
@@ -269,6 +419,10 @@ Go to and later replies. The whole reply is a single row and follow can
 stay off even at the wrong position. Count only the scroller’s own events,
 since the two height boxes scroll independently.
 
+One trip makes the pane taller while the chat is hidden, so that the reader
+comes back at the bottom. They must stay away until the pane has its old height
+again, with the same line at the same offset.
+
 For interrupted returns, navigate from the transcript’s scroll listener.
 Enable animations for **New messages** and require an intermediate
 position. For the wheel, leave once the gap closes. Hold the browser’s
@@ -286,11 +440,13 @@ bottom without following. Wait for the bottom within 1px before a wheel up,
 since a spring still closing the last pixels in WebKit overwrites it. After
 a resize a following chat must reach the bottom with no further output. Compare
 its last line with the dock, and check a pane-only change on its first frame.
+For a reply sent just after a resize, check the spring gap on the first
+frame containing the new row. React can commit it after a paint of the old
+transcript. Still check every frame for a step back.
 Also change the height of the pane alone. WebKit then clamps differently than
-as the window resizes. Keep streamed text short: without reduced motion it
-shows at 10 characters a frame, and CI can draw as few as 12 frames a second.
-Wait for its last line too. With slow frames `settled` can return between two
-fades, before all the text shows. After a wheel, wait for the position it
+as the window resizes. Markdown updates with each delta, but the last line
+can still be waiting for a closing marker. Wait for the
+last line before measuring the reply. After a wheel, wait for the position it
 should reach: WebKit on Linux animates there over several frames.
 
 ## Workspace restarts
@@ -418,7 +574,7 @@ bun frontend/window-switch-bench.ts 5
 ```
 
 The check exercises a thrown error, interrupts children with Chromium open
-(SIGINT, SIGTERM and SIGHUP), and verifies server, port and directory cleanup.
+(SIGINT, SIGTERM, SIGHUP and SIGKILL), and verifies server, port and directory cleanup.
 It also checks diagnostics for a missing binary, early exit and readiness
 timeout. Startup errors include the server log tail with the token redacted.
 For another benchmark, import `withReleaseStack` from
@@ -695,7 +851,17 @@ its line or the one above: a sleep may only check that something doesn't
 happen (`// absence: …`) or inject a delay (`// delay: …`). Polling loops
 belong in `browser-test-utils.ts`, which is exempt.
 
+Don't ignore "ResizeObserver loop completed with undelivered notifications".
+It means that something changed size or was first observed while callbacks ran,
+and has to wait for the next frame because it is no deeper in the DOM than the
+shallowest element they were for. An observer near the root in the same pass
+can therefore hide the problem. What runs in the microtasks after a callback
+counts too. Playwright's `pageerror` reports it in WebKit only. In Chromium
+listen for the window's `error` event. `terminal-open-browser-test.ts`
+settles a terminal's WebAssembly load between two callbacks to check that
+nothing mounts there. A pending animation frame hides that order in WebKit,
+so leave `requestAnimationFrame` out of a probe for it.
+
 When a resize crosses 768px, wait for the lists and nav rail that leave or appear
-before measuring. Container queries apply at once, the media query's React changes
-follow, and Astryx's `AppShell` defers the rail (`nav.btm-side-nav`) one more
-render, so boxes read in separate calls can come from different layouts.
+before measuring. Container queries apply at once and the media query's React
+changes follow, so boxes read in separate calls can come from different layouts.

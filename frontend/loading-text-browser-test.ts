@@ -40,7 +40,7 @@ try {
   const files = await holdable(/\/ws\/files$/, false);
 
   let refuseControl = true;
-  await page.routeWebSocket(/\/ws\/control/, socket => {
+  await page.routeWebSocket(/\/ws\/control/, (socket) => {
     if (refuseControl) void socket.close();
     else socket.connectToServer();
   });
@@ -57,12 +57,12 @@ try {
     return useStore.getState().terminals.size > 0;
   });
 
-  const spinners = (within: Locator) => within.locator('.astryx-spinner').filter({ visible: true });
+  const spinners = (within: Locator) => within.locator('[data-spinner]').filter({ visible: true });
   /** Running animations in `within`, inside its spinner and elsewhere. */
   const motion = (within: Locator) =>
     within.evaluate((el) => {
       const targets = el.getAnimations({ subtree: true }).map((a) => (a.effect as KeyframeEffect).target!);
-      const turning = targets.filter((target) => target.closest('.astryx-spinner')).length;
+      const turning = targets.filter((target) => target.closest('[data-spinner]')).length;
       return { turning, other: targets.length - turning };
     });
 
@@ -95,8 +95,7 @@ try {
     page.evaluate(async (reconnecting) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       const { setControlConnectionState } = useStore.getState();
-      if (reconnecting)
-        setControlConnectionState('reconnecting', { resumed: false, failures: 0, blocking: false });
+      if (reconnecting) setControlConnectionState('reconnecting', { resumed: false, failures: 0, blocking: false });
       else setControlConnectionState('connected', null);
     }, reconnecting);
   await setControl(true);
@@ -246,9 +245,9 @@ try {
   console.log('PASS the process viewer shows one spinner while it connects');
 
   // Info dialog.
-  for (const [tab, api, text] of [
-    ['about', '**/api/info', 'Loading server information…'],
-    ['system', '**/api/system', 'Collecting host information…'],
+  for (const [tab, name, api, text] of [
+    ['about', 'About', '**/api/info', 'Loading server information…'],
+    ['system', 'System', '**/api/system', 'Collecting host information…'],
   ]) {
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
@@ -260,7 +259,7 @@ try {
       const { useStore } = await import('/src/state/store.tsx' as string);
       useStore.getState().setOverlay({ mode: 'info', title: 'oodi', tab });
     }, tab);
-    const panel = page.locator(`#info-${tab}`);
+    const panel = page.getByRole('tabpanel', { name });
     const loading = panel.getByRole('status').getByText(text, { exact: true });
     await loading.waitFor();
     assert.equal(await spinners(panel).count(), 1, `${tab} shows one spinner`);
@@ -279,7 +278,7 @@ try {
   await failing.goto(page.url());
   const failed = failing.locator('[data-pane-id] > [role="status"]');
   await failed.getByText('No such pane', { exact: true }).waitFor();
-  assert.equal(await failed.locator('.astryx-spinner').count(), 0);
+  assert.equal(await failed.locator('[data-spinner]').count(), 0);
   console.log('PASS a connection error has no spinner');
 } finally {
   await browser.close();

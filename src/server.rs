@@ -1388,7 +1388,7 @@ pub(crate) async fn api_open_editor(
             if let Err(error) = crate::native_editor::view(&state, pane_id, op).await {
                 return (StatusCode::NOT_FOUND, error).into_response();
             }
-            ws::control::ServerMessage::FocusPane { pane_id }
+            ws::control::ServerMessage::OpenNativeEditor { pane_id }
         }
         crate::config::Editor::Neovim => {
             if let Some(path) = &body.path {

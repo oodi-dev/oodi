@@ -642,8 +642,8 @@ The timeline shows one day at a time, in your local time, and opens on the
 latest day with tasks. The arrows beside the day's name, or Left and Right,
 go to the previous or next day that has tasks, and **Latest** (`.`) goes back. A task
 that ran through midnight shows on both days, with a mark where its bar goes
-on into the other. Drafts are listed with the latest day. On a phone, each
-task's name sits above its bar.
+on into the other. Drafts are listed with the latest day. In a narrow window, each
+task's name sits above its bar. Phones don't have it.
 
 ## Keys
 
@@ -658,7 +658,7 @@ first: `y` confirms, and `n`, `Esc`, or `Enter` goes back.
 | `Up`/`Down`, `j`/`k` | Select a task (on a narrow screen, move through the list without opening one); in the timeline, move between its rows. `Down` past the last finished task shown shows more |
 | `Enter` | Open the focused or selected task, moving to its details |
 | `Left`/`Right` | In the list, move between the task and its epic; `Enter` follows it |
-| `Esc` | Clear the visible filter or go back from a timeline or phone detail |
+| `Esc` | Clear the visible filter or go back from a timeline or, in a narrow window, from a task |
 | `/` | Filter the list |
 | `Down`, `Enter`, `Tab` in the filter | Go to the results, keeping the filter |
 | `n` | New task |
@@ -736,7 +736,8 @@ than move on.
 ## When a task needs you
 
 A task that pauses for you moves to the **Needs you** group and sends a
-notification. The **Needs you** page also lists [pull requests ready to merge](#how-a-task-runs),
+notification. On a phone you can answer on [the task's page](../features/remote-access.mdx#on-a-phone-or-tablet).
+The **Needs you** page also lists [pull requests ready to merge](#how-a-task-runs),
 [reports ready to accept](#report-tasks), and tasks with a pending agent request.
 If an agent asks a follow-up
 while review, checks, or cleanup continue, the task stays in its current group

@@ -81,7 +81,7 @@ async function openBrowser(page: Page, mode: 'files' | 'git', dir = repo, unstag
 const layout = (page: Page, row: string) =>
   page.evaluate((row) => {
     const selected = [...document.querySelectorAll<HTMLElement>(row)].find((el) =>
-      el.className.includes('bg-accent-bg'),
+      el.ariaCurrent === 'true',
     );
     const viewport = selected?.closest<HTMLElement>('[data-preview-viewport]');
     const footer = document.querySelector<HTMLElement>('[data-file-hints]')!;
@@ -135,7 +135,7 @@ const scrollTop = (row: string, top?: number) =>
   page.evaluate(
     ({ row, top }) => {
       const selected = [...document.querySelectorAll<HTMLElement>(row)].find((el) =>
-        el.className.includes('bg-accent-bg'),
+        el.ariaCurrent === 'true',
       );
       const viewport = selected!.closest<HTMLElement>('[data-preview-viewport]')!;
       if (top !== undefined) viewport.scrollTop = top;
@@ -348,7 +348,7 @@ try {
   });
   const dialog = touch.locator('dialog[open]');
   const action = (name: string) => dialog.getByRole('button', { name, exact: true });
-  const selected = (row: string) => dialog.locator(`${row}.bg-accent-bg`);
+  const selected = (row: string) => dialog.locator(`${row}[aria-current="true"]`);
   const checkActions = async (...names: string[]) => {
     await settled(touch);
     for (const name of names) {
@@ -778,7 +778,7 @@ try {
     await client.keyboard.press('g');
     for (let i = 0; i < 10; i++) {
       await settled(client);
-      if ((await row.getAttribute('class'))?.includes('bg-accent-bg')) return;
+      if ((await row.getAttribute('aria-current')) === 'true') return;
       await client.keyboard.press('j');
     }
     assert.fail(`${name} not selected`);
@@ -789,7 +789,7 @@ try {
   const expectNoLaunch = async (client: Page, before: number) => {
     await settled(client);
     assert.equal(launches().length, before);
-    assert.equal(await client.locator('[data-launch-status]:not(:empty), .astryx-toast').count(), 0);
+    assert.equal(await client.locator('[data-launch-status]:not(:empty), [data-toast-id]').count(), 0);
   };
 
   mkdirSync(path.join(binaries, 'a-folder'));
@@ -874,7 +874,7 @@ try {
     await page.keyboard.press('Enter');
     await pending.waitFor();
     await page.getByRole('button', { name: 'Close file browser' }).click();
-    const unanswered = page.locator('.astryx-toast').filter({ hasText: 'No answer about opening blob.bin' });
+    const unanswered = page.locator('[data-toast-id]').filter({ hasText: 'No answer about opening blob.bin' });
     await unanswered.getByRole('button', { name: /dismiss/i }).click();
     await unanswered.waitFor({ state: 'detached' });
     control('hold', false);
@@ -940,7 +940,7 @@ try {
       assert(await isOpen(offline));
       await press('blob.bin');
       await offline.getByRole('button', { name: 'Close file browser' }).click();
-      const unanswered = offline.locator('.astryx-toast').filter({ hasText: 'No answer about opening blob.bin' });
+      const unanswered = offline.locator('[data-toast-id]').filter({ hasText: 'No answer about opening blob.bin' });
       await unanswered.getByRole('button', { name: /dismiss/i }).click();
       await unanswered.waitFor({ state: 'detached' });
     }
@@ -1106,7 +1106,7 @@ try {
       control('hold', false);
     }
     // Closing the file socket leaves the outcome unknown, even if the opener succeeds.
-    const card = touch.locator('.astryx-toast');
+    const card = touch.locator('[data-toast-id]');
     await card.getByText('No answer about opening blob.bin').waitFor();
     await card.getByText('Files closed first. The file may still open on the server.').waitFor();
     await settled(touch);

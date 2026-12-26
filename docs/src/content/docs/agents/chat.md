@@ -24,8 +24,8 @@ terminal interface and you can switch to that at any time.
 agents with your default first when available. Pick one with the arrow
 keys and Enter. The location bar's chat button lists them too, and shows or
 hides the chat over the active pane when it has one, as **Toggle chat** in
-the palette does. On narrow windows, use the Tools menu. On a phone, use
-the chat button in the dock. In a [sandboxed session](../features/sandbox.md),
+the palette does. On narrow windows, use the Tools menu. On a phone, a window
+with a chat opens it, and **Terminal** at the top shows the terminal. In a [sandboxed session](../features/sandbox.md),
 the menus list the agents installed in the VM for the session's shell.
 
 `oodi chat` takes the agent (`claude`, `codex`, `agy`, `grok`, `opencode`, or `copilot`; the
@@ -81,6 +81,12 @@ message can go to it two ways:
   others are asked to cancel it, as **Stop** does. On touch screens, **Send now** beside the send
   button does the same. With no turn running, `Ctrl+Enter` sends as Enter
   does.
+- Type `/` for the agent's commands, or `@` and part of a name for files. Pick
+  with the arrows and Enter or Tab. Esc closes the list.
+- Up in an empty message box brings back what you sent before, and Down goes
+  forward again.
+- **Start dictation** types what you say at the caret, in browsers that support
+  speech recognition. Stop it before you send, or go on with the next message.
 - Esc in the message box, or **Stop**, interrupts the turn.
 - Questions and permission requests stay above the message box, oldest
   first. Use the arrows to switch requests, or collapse the panel to one
@@ -216,7 +222,7 @@ To render `$…$` and `$$…$$` math in replies, press `<prefix> + m`, the `∑`
 button in the chat's header. Formulas too wide for the pane scroll sideways. It's off by default, since dollar signs in prose
 and shell commands can read as math. Each tab sets it per pane.
 
-On a phone, the message box stays above the dock and works with keyboard
+On a phone, the message box stays above the keyboard and works with keyboard
 dictation. Each tab keeps its own text draft through reloads.
 
 ## Permissions

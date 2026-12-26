@@ -3,7 +3,7 @@ import { agentGroup, AGENT_GROUP_LABELS, AGENT_SHAPE } from './agentGroups';
 import { cliLabel } from './agents';
 import { EPIC_SHAPE, EPIC_STATUS_LABELS, epicStatus, epicTasks, sortEpics } from './epics';
 import { groupTasks, TASK_GROUP_LABELS, taskState, unfinished, waitsOnUser } from './tasks';
-import type { StateShape } from './stateShapes';
+import type { StateShape } from '../ui/StateDot';
 import { LIST_PAGE_TITLES, samePlace, windowContext, type Ladder, type Place, type Step } from './ladder';
 import type { RecentItem } from './recent';
 import { sharedWindowPrefixes } from './windowLabels';
@@ -325,8 +325,8 @@ function distinguishWindows(results: GoToResult[]) {
   return results;
 }
 
-/** Entries matching `text`, best first; all of them, in order, without text. */
-export function rank(entries: GoToEntry[], text: string): GoToResult[] {
+/** The `limit` entries that match `text` best; all of them, in order, without text. */
+export function rank(entries: GoToEntry[], text: string, limit = RESULT_LIMIT): GoToResult[] {
   if (!text) return distinguishWindows(entries.map((entry) => ({ entry, titleHits: [], labelHits: [], pathHits: [] })));
   const scored: { result: GoToResult; score: number; order: number }[] = [];
   entries.forEach((entry, order) => {
@@ -364,7 +364,7 @@ export function rank(entries: GoToEntry[], text: string): GoToResult[] {
       KIND_RANK[a.result.entry.step.place.kind] - KIND_RANK[b.result.entry.step.place.kind] ||
       a.order - b.order,
   );
-  return distinguishWindows(scored.slice(0, RESULT_LIMIT).map((s) => s.result));
+  return distinguishWindows(scored.slice(0, limit).map((s) => s.result));
 }
 
 /** What the list shows: search over every level, Recent, or a place's children or a first step's kind. */

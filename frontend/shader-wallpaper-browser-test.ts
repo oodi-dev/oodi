@@ -72,7 +72,7 @@ try {
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await page.waitForFunction(() => !document.querySelector('#access-token'));
   await page.goto(`${url}/s/${encodeURIComponent(session.name)}`);
-  await page.locator('.astryx-side-nav').waitFor();
+  await page.getByRole('button', { name: 'Settings', exact: true }).first().waitFor();
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     (window as any).shaderStore = useStore;
@@ -324,13 +324,13 @@ try {
     const localPng = path.join(tmpdir(), `oodi-wallpaper-${Date.now()}.png`);
     writeFileSync(localPng, redPng);
     try {
-      const dialog = page.locator('dialog[open]');
+      const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
       await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
       await openSettingsSection(dialog, 'Wallpaper');
       const field = dialog.getByRole('textbox', { name: 'Wallpaper URL or path', exact: true });
       const previews = async (source: string, expected: number[]) => {
         await field.fill(source);
-        await field.locator('xpath=parent::*[@data-status="success"]').waitFor();
+        await dialog.getByRole('img', { name: 'Valid', exact: true }).waitFor();
         await drawsImage(source);
         await centerIs(expected, `the settings preview must process ${source}`);
       };
@@ -548,16 +548,15 @@ try {
   await pickColorA.fill('#123456');
   assert.equal(await colorA.inputValue(), '#123456', 'a fully transparent color must become opaque');
   await colorA.fill('#abcdef');
+  const randomize = first.getByRole('button', { name: 'Randomize parameters', exact: true });
   assert(
-    await first.getByRole('slider', { name: 'Seed', exact: true }).evaluate((seed) => {
-      const button = [...seed.closest('[role="group"]')!.querySelectorAll('button')].find(
-        (button) => button.textContent === 'Randomize parameters',
-      );
-      return !!button && !!(seed.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING);
-    }),
+    await first.getByRole('slider', { name: 'Seed', exact: true }).evaluate(
+      (seed, button) => !!(seed.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING),
+      await randomize.elementHandle(),
+    ),
     'Randomize must follow the shader parameter controls',
   );
-  await first.getByRole('button', { name: 'Randomize parameters', exact: true }).click();
+  await randomize.click();
   await page.waitForFunction(
     () => (window as any).shaderStore.getState().configPreview.wallpaper_shaders[0].params.seed !== undefined,
   );
@@ -569,13 +568,12 @@ try {
   );
   assert.deepEqual((await preview())[1].params, { radius: 2 }, 'Randomize must only change its own layer');
 
-  // Searchable selector names include the current value or placeholder.
   const pick = async (selector: Locator, option: string) => {
     await selector.click();
     await page.getByRole('option', { name: option, exact: true }).click();
   };
-  const addLayer = dialog.getByRole('button', { name: /^Add shader layer\b/ });
-  await pick(first.getByRole('button', { name: /^Layer 1\b/ }), 'Grid');
+  const addLayer = dialog.getByRole('combobox', { name: 'Add shader layer', exact: true });
+  await pick(first.getByRole('combobox', { name: 'Layer 1', exact: true }), 'Grid');
   await previewHas(['grid', 'chroma-flow']);
   assert.deepEqual((await preview())[0].params, {}, 'changing a layer shader must reset its parameters');
   if (available) await showing(['grid', 'chroma-flow']);

@@ -1,9 +1,9 @@
 import { type RefObject, useCallback } from 'react';
 import { flushSync } from 'react-dom';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
+import { useMediaQuery } from '@/ui/useMediaQuery';
 import { dispatchKey } from '@/lib/paneTerminal';
 import { TOUCH_QUERY } from '@/lib/touch';
-import { hintKey } from '@/components/KeyHint';
+import { hintKey } from '@/ui/keys';
 
 export const TEXT_FIELDS = 'input:not([type=checkbox]):not([type=radio]), textarea';
 

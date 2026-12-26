@@ -1,11 +1,9 @@
+import { GraphSurface, ViewerPanel, ViewerRow } from '@/ui/Viewer';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { GitBranch, GitCommitHorizontal } from 'lucide-react';
-import { Token } from '@astryxdesign/core/Token';
-import { HStack } from '@astryxdesign/core/Layout';
-import { Icon } from '@astryxdesign/core/Icon';
-import { Text } from '@astryxdesign/core/Text';
-import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
-import { clsx } from 'clsx';
+import { Token } from '@/ui/Token';
+import { Text } from '@/ui/Text';
+import { ScrollArea } from '@/ui/ScrollArea';
 import { filterGitLog, layoutGitGraph, type GitGraphTransition } from '@/lib/gitGraph';
 import { useFileStore } from '@/state/fileStore';
 import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
@@ -55,14 +53,11 @@ function formatDate(timestamp: number): string {
   }).format(date);
 }
 
-function RefLabel({ ref, selected }: { ref: GitLogRef; selected: boolean }) {
+function RefLabel({ ref }: { ref: GitLogRef }) {
   return (
-    <Token
-      size="sm"
-      className={selected ? 'bg-body' : undefined}
-      color={ref.kind === 'tag' ? 'yellow' : ref.kind === 'remote' ? 'cyan' : 'green'}
-      label={ref.kind === 'tag' ? `tag: ${ref.name}` : ref.name}
-    />
+    <Token color={ref.kind === 'tag' ? 'yellow' : ref.kind === 'remote' ? 'cyan' : 'green'}>
+      {ref.kind === 'tag' ? `tag: ${ref.name}` : ref.name}
+    </Token>
   );
 }
 
@@ -119,18 +114,20 @@ export function GitHistory({ onPreview }: { onPreview?: () => void } = {}) {
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <HStack gap={2} vAlign="center" className="flex-none border-b border-border px-3 py-1.5">
-        <Icon icon={GitBranch} size="sm" color="secondary" />
-        <Text size="sm" weight="medium" color="secondary">
+      <ViewerPanel className="flex gap-2 items-center flex-none px-3 py-1.5" edge="bottom">
+        <Text variant="inherit" color="secondary">
+          <GitBranch aria-hidden className="size-4" />
+        </Text>
+        <Text variant="supporting" weight="medium" color="secondary">
           History
         </Text>
         {gitLog && (
-          <Text size="sm" color="secondary" hasTabularNumbers className="ml-auto">
+          <Text variant="supporting" tabular className="ml-auto">
             {query.trim() ? `${commits.length}/${gitLog.commits.length}` : gitLog.commits.length}
             {gitLog.truncated ? '+' : ''}
           </Text>
         )}
-      </HStack>
+      </ViewerPanel>
 
       {!gitLog ? (
         <Placeholder isLoading>Loading history…</Placeholder>
@@ -141,18 +138,11 @@ export function GitHistory({ onPreview }: { onPreview?: () => void } = {}) {
       ) : commits.length === 0 ? (
         <Placeholder>No commits match “{query.trim()}”.</Placeholder>
       ) : (
-        <ScrollableArea
-          ref={viewportRef}
-          label="Commit history"
-          axis="block"
-          data-preview-viewport
-          className="min-h-0 flex-1 overflow-auto"
-        >
+        <ScrollArea ref={viewportRef} label="Commit history" axis="y" data-preview-viewport className="min-h-0 flex-1">
           <div ref={listRef} className="relative min-w-0 py-1" role="list" aria-label="Git commit history">
             {showGraph && (
-              <svg
-                aria-hidden="true"
-                className="pointer-events-none absolute left-0 top-1 bg-surface"
+              <GraphSurface
+                className="pointer-events-none absolute left-0 top-1"
                 width={graphWidth}
                 height={graphHeight}
                 viewBox={`0 0 ${graphWidth} ${graphHeight}`}
@@ -166,7 +156,6 @@ export function GitHistory({ onPreview }: { onPreview?: () => void } = {}) {
                       stroke={graphColor(transition.colorIndex)}
                       strokeLinecap="round"
                       strokeWidth="2"
-                      strokeOpacity="0.8"
                     />
                   )),
                 )}
@@ -190,7 +179,7 @@ export function GitHistory({ onPreview }: { onPreview?: () => void } = {}) {
                     </g>
                   );
                 })}
-              </svg>
+              </GraphSurface>
             )}
 
             {layout.rows.map((row, rowIndex) => {
@@ -198,66 +187,54 @@ export function GitHistory({ onPreview }: { onPreview?: () => void } = {}) {
               const date = new Date(commit.timestamp * 1000);
               const selected = rowIndex === gitLogFocusedIndex;
               return (
-                <div
+                <ViewerRow
                   key={commit.id}
                   role="listitem"
                   data-git-log-index={rowIndex}
-                  aria-current={selected ? 'true' : undefined}
                   onClick={() => {
                     useFileStore.getState().setGitLogFocusedIndex(rowIndex);
                     onPreview?.();
                   }}
-                  className={clsx(
-                    'flex cursor-pointer items-center gap-2 px-2',
-                    selected ? 'bg-accent-bg text-on-accent' : 'hover:bg-overlay-hover',
-                  )}
+                  className="flex items-center gap-2 px-2"
+                  selection={selected ? 'current' : 'none'}
                   style={{ minHeight: `${ROW_HEIGHT}px` }}
                   title={`${commit.id}\n${date.toLocaleString()}`}
                 >
                   <div className="shrink-0" style={{ width: `${graphWidth}px` }} aria-hidden="true" />
                   <div className="min-w-0 flex-1 py-1">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <GitCommitHorizontal
-                        className={clsx(
-                          'size-3.5 shrink-0',
-                          selected ? 'text-on-accent' : commit.is_head ? 'text-yellow-vivid' : 'text-secondary',
-                        )}
-                      />
-                      <span
-                        className={clsx('min-w-0 flex-1 truncate text-base font-medium', !selected && 'text-primary')}
-                      >
+                      <Text variant="inherit" color={selected ? 'inherit' : commit.is_head ? 'yellow' : 'secondary'}>
+                        <GitCommitHorizontal className="size-3.5 shrink-0" />
+                      </Text>
+                      <Text color="inherit" weight="medium" className="min-w-0 flex-1 truncate">
                         {commit.summary}
-                      </span>
-                      {commit.is_head && (
-                        <Token
-                          size="sm"
-                          label="HEAD"
-                          className={selected ? 'bg-on-accent text-accent-bg' : undefined}
-                        />
-                      )}
+                      </Text>
+                      {commit.is_head && <Token color="purple">HEAD</Token>}
                     </div>
-                    <div
-                      className={clsx(
-                        'mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm',
-                        !selected && 'text-secondary',
-                      )}
+                    <Text
+                      as="div"
+                      variant="supporting"
+                      className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+                      color={selected ? 'inherit' : 'secondary'}
                     >
                       {commit.refs.map((ref) => (
-                        <RefLabel key={`${ref.kind}-${ref.name}`} ref={ref} selected={selected} />
+                        <RefLabel key={`${ref.kind}-${ref.name}`} ref={ref} />
                       ))}
-                      <span className="shrink-0 font-mono">{commit.short_id}</span>
+                      <Text variant="inherit" mono className="shrink-0">
+                        {commit.short_id}
+                      </Text>
                       <span className="truncate">{commit.author}</span>
                       <span className="shrink-0">·</span>
                       <time className="shrink-0" dateTime={date.toISOString()}>
                         {formatDate(commit.timestamp)}
                       </time>
-                    </div>
+                    </Text>
                   </div>
-                </div>
+                </ViewerRow>
               );
             })}
           </div>
-        </ScrollableArea>
+        </ScrollArea>
       )}
     </section>
   );

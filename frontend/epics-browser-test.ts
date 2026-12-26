@@ -55,11 +55,11 @@ const history = async () => {
   assert.equal(response.status, 200);
   return ((await response.json()) as { commits: { id: string; summary: string }[] }).commits;
 };
-/** The prompts fake agents were started with. */
+/** test-bin/claude creates .home after it finishes writing .args. */
 const prompts = () =>
   readdirSync(agents)
-    .filter((file) => file.endsWith('.args'))
-    .map((file) => readFileSync(path.join(agents, file), 'utf8'));
+    .filter((file) => file.endsWith('.home'))
+    .map((file) => readFileSync(path.join(agents, file.replace(/\.home$/, '.args')), 'utf8'));
 const go = (page: Page, route: string) =>
   page.evaluate(async (route) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -177,7 +177,7 @@ try {
     for (const where of ['[data-epic-page="1"] [data-epic-status="idle"]', '[data-epic-row="1"] [data-epic-row-status="idle"]'])
       await page.locator(`${where} [data-state-shape="done"]`).waitFor();
     // Ordinary states and counts are plain text.
-    assert.equal(await page.locator('[data-epic-page="1"] .astryx-badge, [data-epic-row="1"] .astryx-badge').count(), 0);
+    assert.equal(await page.locator('[data-epic-page="1"] [data-badge], [data-epic-row="1"] [data-badge]').count(), 0);
     // The Epics page lists it, selected, and the nav keeps it as recent.
     await page.locator('[data-epic-list] [data-epic-row="1"] [aria-current="true"]').waitFor();
     await page.locator('[data-epic-row="1"]').getByText('Storage').waitFor();
@@ -400,13 +400,13 @@ try {
         return config.epic_context_warn_tokens as number;
       }, tokens);
     assert.equal(await tokens.getAttribute('data-epic-token-level'), 'normal');
-    assert.equal(await tokens.locator('.astryx-badge').count(), 0);
+    assert.equal(await tokens.locator('[data-badge]').count(), 0);
     const warn = await warnAt(total - 1);
-    await tokens.locator('.astryx-badge[data-variant="warning"]').waitFor();
+    await tokens.locator('[data-badge="warning"]').waitFor();
     await warnAt(1);
-    await tokens.locator('.astryx-badge[data-variant="error"]').waitFor();
+    await tokens.locator('[data-badge="error"]').waitFor();
     await warnAt(warn);
-    await tokens.locator('.astryx-badge').waitFor({ state: 'detached' });
+    await tokens.locator('[data-badge]').waitFor({ state: 'detached' });
     // Included docs come in link order: the index first, then what it links to.
     const included = page1.locator('[data-epic-docs-included] [data-epic-doc]');
     assert.deepEqual(await included.evaluateAll((rows) => rows.map((r) => r.getAttribute('data-epic-doc'))), [
@@ -801,7 +801,7 @@ try {
       const { showNotification } = await import('/src/lib/notifications.ts' as string);
       showNotification({ message: 'Pane ready', level: 'info' });
     });
-    const notice = page.locator('.astryx-toast').filter({ hasText: 'Pane ready' });
+    const notice = page.locator('[data-toast-id]').filter({ hasText: 'Pane ready' });
     await notice.waitFor();
     await target();
     await notice.waitFor({ state: 'detached', timeout: 10_000 });
@@ -884,7 +884,7 @@ try {
     await expectNoTip(page);
     // Cut short, its focus shows one tooltip with its full name.
     const longTip = `Switch to pane ${await longPane.locator('[data-epic-chip-number]').textContent()} — ${longTitle}`;
-    assert(await longPane.locator('.truncate').evaluate((name) => name.scrollWidth > name.clientWidth), 'the long name fits');
+    assert(await longPane.getByText(longTitle).evaluate((name) => name.scrollWidth > name.clientWidth), 'the long name fits');
     await page.locator('[data-pages-view]').focus();
     await pressOn(page, '1');
     for (let i = 0; i < 5 && !(await focusMatches(page, own)); i++) await pressOn(page, 'j');
@@ -915,15 +915,15 @@ try {
     });
     await page.waitForURL(windowUrl(stuckWindow.windowName));
     await poll(async () => (await activePane(stuckWindow.window)) === (await lastPane()), { message: 'the wrong pane' });
-    const onPhone = (phone: Page) => phone.locator(`[data-epic-page="1"] [data-task-row="${running.id}"] [data-epic-chip]`);
-    const arrivedAt = (pane: string) => async (phone: Page) => {
-      await phone.waitForURL(windowUrl(where.windowName));
+    const onTablet = (tablet: Page) => tablet.locator(`[data-epic-page="1"] [data-task-row="${running.id}"] [data-epic-chip]`);
+    const arrivedAt = (pane: string) => async (tablet: Page) => {
+      await tablet.waitForURL(windowUrl(where.windowName));
       await poll(async () => (await activePane(where.window)) === pane, { message: 'the tap selected another pane' });
     };
     await checkTaps(browser, page, url, [
-      { chip: (phone) => onPhone(phone).filter({ hasText: longTitle }), arrived: arrivedAt(splitPane) },
-      { chip: (phone) => onPhone(phone).filter({ hasText: 'Implementer' }), arrived: arrivedAt(where.pane) },
-      { chip: (phone) => onPhone(phone).first(), arrived: arrivedAt(where.pane) },
+      { chip: (tablet) => onTablet(tablet).filter({ hasText: longTitle }), arrived: arrivedAt(splitPane) },
+      { chip: (tablet) => onTablet(tablet).filter({ hasText: 'Implementer' }), arrived: arrivedAt(where.pane) },
+      { chip: (tablet) => onTablet(tablet).first(), arrived: arrivedAt(where.pane) },
     ]);
     await go(page, '/epics/1');
     await chip.waitFor();
@@ -996,14 +996,14 @@ try {
     // Edited while it compacts.
     writeFileSync(index, readFileSync(index, 'utf8') + MEANWHILE);
     await page1.locator('[data-epic-compaction="1"][data-compaction-phase="review"]').waitFor({ timeout: 60_000 });
-    await card.locator('.astryx-badge[data-variant="warning"]', { hasText: 'Ready to review' }).waitFor();
+    await card.locator('[data-badge="warning"]', { hasText: 'Ready to review' }).waitFor();
     // Also beside the header's button and in the list.
     assert.equal((await page1.locator('[data-epic-compaction-link]').innerText()).trim(), 'Compaction');
     const headerBadge = page1.locator('[data-epic-compaction-badge]');
     assert.equal(await headerBadge.innerText(), 'Ready to review');
     const rowBadge = page.locator('[data-epic-row="1"] [data-epic-row-compaction]');
     assert.equal(await rowBadge.innerText(), 'Compaction ready to review');
-    for (const badge of [headerBadge, rowBadge]) assert.equal(await badge.getAttribute('data-variant'), 'warning');
+    for (const badge of [headerBadge, rowBadge]) assert.equal(await badge.getAttribute('data-badge'), 'warning');
     assert.equal(await headerBadge.evaluate((el) => !!el.closest('button, a')), false, 'the badge is clickable');
     assert.deepEqual(await compactionWindows(), ['E1 compact-1']);
     const review = (await epic(page))!.compaction!;
@@ -1121,9 +1121,9 @@ try {
     // Narrow, the status bar marks it, as an icon.
     await page.setViewportSize({ width: 700, height: 900 });
     await waitForAsync(page, async () => {
-      const token = document.querySelector('[role="toolbar"] .astryx-token[aria-label="system"]');
+      const token = document.querySelector('[data-status-bar] [data-color]');
       const label = token?.querySelector('span');
-      return !!token?.querySelector('svg') && !!label && label.getBoundingClientRect().width <= 1;
+      return !!token?.querySelector('svg') && label?.textContent === 'system' && label.getBoundingClientRect().width <= 1;
     });
     await page.setViewportSize({ width: 1400, height: 900 });
     await go(page, '/epics/1');
@@ -1228,6 +1228,16 @@ try {
     assert.equal(await side(order[0]), 'current');
     await pressOn(page, 'ArrowRight');
     assert.equal(await side(order[0]), 'compacted');
+    // Up and Down from a side move between conflicts without changing the resolution.
+    const conflict = (doc: string) => card.locator(`[data-compaction-conflict="${doc}"]`);
+    await conflict(order[0]).getByRole('radio', { checked: true }).focus();
+    await pressOn(page, 'ArrowDown');
+    assert.equal(await conflict(order[1]).getAttribute('aria-current'), 'true');
+    assert.equal(await side(order[0]), 'compacted');
+    await conflict(order[1]).getByRole('radio').first().focus();
+    await pressOn(page, 'ArrowUp');
+    assert.equal(await conflict(order[0]).getAttribute('aria-current'), 'true');
+    assert.equal(await side(order[1]), null);
     // With focus on the first's side (a click), j hands the keyboard back to the section for the second.
     await card.locator(`[data-compaction-conflict="${order[0]}"] [role="radio"]`).first().focus();
     await pressOn(page, 'j');
@@ -1360,41 +1370,41 @@ try {
     assert.equal(await page.getByRole('alertdialog').count(), 0, 'folded tasks still block Delete');
     assert.equal(await page.locator('[data-epic-actions], [data-epic-row]').getByText('Deleting').count(), 0);
     assert.deepEqual(deletes, []);
-    const phone = await browser.newPage({
-      hasTouch: true, viewport: { width: 320, height: 568 }, colorScheme: 'dark',
+    const tablet = await browser.newPage({
+      hasTouch: true, viewport: { width: 768, height: 1024 }, colorScheme: 'dark',
       storageState: await context.storageState(),
     });
-    await phone.goto(`${url}/epics/1`);
-    for (const width of [320, 390]) {
-      await phone.setViewportSize({ width, height: 568 });
-      await phone.emulateMedia({ colorScheme: width === 320 ? 'dark' : 'light' });
-      const group = phone.locator('[data-epic-actions]');
+    await tablet.goto(`${url}/epics/1`);
+    for (const width of [768, 820]) {
+      await tablet.setViewportSize({ width, height: 1024 });
+      await tablet.emulateMedia({ colorScheme: width === 768 ? 'dark' : 'light' });
+      const group = tablet.locator('[data-epic-actions]');
       await group.getByText(/including 2 drafts/).waitFor();
       for (const name of ['draft', 'running']) {
-        const heading = phone.locator(toggle(name));
-        if (width === 390) await heading.tap();
+        const heading = tablet.locator(toggle(name));
+        if (width === 820) await heading.tap();
         assert.equal(await heading.getAttribute('aria-expanded'), 'true');
         await heading.tap();
-        await settled(phone);
+        await settled(tablet);
         assert.equal(await heading.getAttribute('aria-expanded'), 'false');
         const bounds = await heading.boundingBox();
         assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width);
       }
-      assert.equal(await phone.locator('[data-epic-tasks] [data-task-row]').count(), 0);
+      assert.equal(await tablet.locator('[data-epic-tasks] [data-task-row]').count(), 0);
       await group.getByRole('button', { name: 'Close', exact: true }).tap();
-      const prompt = phone.getByRole('alertdialog', { name: 'Close E1?' });
+      const prompt = tablet.getByRole('alertdialog', { name: 'Close E1?' });
       const agree = prompt.getByRole('checkbox', { name: 'Cancel 3 unfinished tasks' });
       await agree.tap();
-      await settled(phone);
+      await settled(tablet);
       const submit = prompt.getByRole('button', { name: 'Close epic' });
       assert(await submit.isEnabled());
       const box = await submit.boundingBox();
-      assert(box && box.x >= 0 && box.x + box.width <= width && box.y + box.height <= 568, JSON.stringify(box));
+      assert(box && box.x >= 0 && box.x + box.width <= width && box.y + box.height <= 1024, JSON.stringify(box));
       console.log('Close epic', width, box);
       await prompt.getByRole('button', { name: 'Back' }).tap();
       await prompt.waitFor({ state: 'hidden' });
     }
-    await phone.close();
+    await tablet.close();
 
     const actions = page1.locator('[data-epic-actions]');
     await actions.getByText(/To delete this epic, finish or cancel its 3 unfinished tasks, including 2 drafts/).waitFor();
@@ -1525,7 +1535,7 @@ try {
       const { dismissAllNotifications } = await import('/src/lib/notifications.ts' as string);
       dismissAllNotifications();
     });
-    await page.waitForFunction(() => !document.querySelector('.astryx-toast'));
+    await page.waitForFunction(() => !document.querySelector('[data-toast-id]'));
   });
 
   await step('the Epics tab lists Open and Closed sections, Closed collapsible, and keys move through both', async () => {
@@ -2224,7 +2234,7 @@ try {
         await pressKey(reach, key);
       },
     };
-    for (const width of [1400, 390, 320]) {
+    for (const width of [1400, 820, 768]) {
       await reach.setViewportSize({ width, height: 800 });
       for (const [how, use] of Object.entries(activate)) {
         await step(`the docs and the planner's pane by ${how} at ${width}px`, async () => {
@@ -2293,7 +2303,7 @@ try {
 
   await step('an epic route naming no epic says so', async () => {
     await go(page, '/epics/99');
-    await page.locator('[data-epic-missing]').getByText('No epic E99').waitFor();
+    await page.locator('[data-epic-missing]').getByRole('heading', { name: 'No epic E99', exact: true }).waitFor();
     assert.equal(await page.locator('[data-epic-page]').count(), 0);
     await page.locator('[data-epic-missing]').getByRole('button', { name: 'All epics' }).click();
     await page.waitForURL(/\/epics$/);

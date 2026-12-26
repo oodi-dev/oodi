@@ -1,6 +1,10 @@
 import { useNavigate, useParams } from 'react-router-dom';
-import { useEffect, useRef } from 'react';
-import { sessionPath } from '../lib/views';
+import { useCallback, useEffect, useRef } from 'react';
+import { PHONE_QUERY } from '../lib/touch';
+import { usePlaceEntry } from '../hooks/useLevel';
+import { correctAddress } from '../lib/steps';
+import { sessionNamed, sessionPath } from '../lib/views';
+import { useMediaQuery } from '../ui/useMediaQuery';
 import { useStore } from '../state/store';
 import { ClientMessage } from '../protocol/messages';
 
@@ -25,20 +29,41 @@ export function SessionView({ send }: Props) {
     windowName: string;
   }>();
   const navigate = useNavigate();
+  const { key, type } = usePlaceEntry();
+  /** Changes this place's address, unless the browser has left it and the page is only about to. */
+  const correct = useCallback((to: string) => correctAddress(navigate, key, to), [key, navigate]);
   const allSessions = useStore((s) => s.allSessions);
 
   const decodedSessionName = sessionName ?? ''; // useParams already decodes the route segment
-  const session = allSessions.find((s) => s.name === decodedSessionName);
+  const session = sessionNamed(allSessions, decodedSessionName);
 
-  // Follow the server's name on rename. A killed session leaves the route.
-  const shown = useRef(session);
+  // A killed session leaves the route.
   useEffect(() => {
-    if (session) shown.current = session;
-    else if (allSessions.length) {
-      const renamed = shown.current?.name === decodedSessionName && allSessions.find((s) => s.id === shown.current?.id);
-      navigate(renamed ? sessionPath(renamed) : '/', { replace: true });
-    }
-  }, [session, decodedSessionName, allSessions, navigate]);
+    if (!session && allSessions.length) correct('/');
+  }, [session, allSessions, correct]);
+
+  // While reconnecting, such as on a phone just unlocked, nothing can be sent.
+  const connected = useStore((s) => s.controlConnectionState === 'connected');
+  // The window the address asked for, and the one shown until the server has switched.
+  const wanted = useRef<{ id: string; from: string } | null>(null);
+  const show = useCallback(
+    (name: string) => {
+      const index = session?.windows.findIndex((win) => win.name === name) ?? -1;
+      if (!session || index < 0) return;
+      wanted.current = null;
+      // Another client can have switched since the connection was lost, so the address still counts then.
+      if (connected && index === session.active_window) return;
+      wanted.current = { id: session.windows[index].id, from: session.windows[session.active_window]?.id };
+      if (connected) send({ type: 'switch_window', session_id: session.id, index });
+    },
+    [session, send, connected],
+  );
+  useEffect(() => {
+    const name = connected && session?.windows.find((win) => win.id === wanted.current?.id)?.name;
+    if (name) show(name);
+    // Once it is connected, not on each change until the server has switched.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connected]);
 
   // On first mount with a windowName param, switch to that window if it isn't active.
   const initialWindowSwitchDone = useRef(false);
@@ -48,22 +73,38 @@ export function SessionView({ send }: Props) {
       return;
     }
     initialWindowSwitchDone.current = true;
-    const decoded = windowName;
-    const winIdx = session.windows.findIndex((w) => w.name === decoded);
-    if (winIdx >= 0 && winIdx !== session.active_window) {
-      send({ type: 'switch_window', session_id: session.id, index: winIdx });
-    }
-  }, [session, windowName, send]);
+    show(windowName);
+  }, [session, windowName, show]);
+
+  // On a phone, Back between two windows of a session shows the other one.
+  const phone = useMediaQuery(PHONE_QUERY);
+  const entry = useRef(key);
+  useEffect(() => {
+    if (entry.current === key) return;
+    entry.current = key;
+    if (phone && type === 'POP' && windowName) show(windowName);
+  }, [key, phone, type, windowName, show]);
 
   // Keep the URL in sync with the active window (rename, switch, etc.)
-  const activeWindowName = session?.windows[session?.active_window]?.name ?? null;
+  const active = session?.windows[session.active_window];
+  const windowIds = session?.windows.map((win) => win.id).join();
+  const lastWindow = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!session || !activeWindowName) return;
-    const target = `/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(activeWindowName)}`;
-    if (window.location.pathname !== target) {
-      navigate(target, { replace: true });
-    }
-  }, [session?.active_window, activeWindowName, session?.name, navigate]);
+    if (!session || !active) return;
+    const wait = wanted.current;
+    const waits = !!wait && wait.id !== active.id;
+    // Until the server has switched, the address changes only if a rename left it without a window.
+    const next = waits && wait.from === active.id && session.windows.find((win) => win.id === wait.id);
+    if (next && session.name === decodedSessionName && session.windows.some((win) => win.name === windowName)) return;
+    if (!next && (waits || connected)) wanted.current = null;
+    const shows = next || active;
+    const target = sessionPath(session, shows);
+    // A renamed window keeps what else its address says.
+    const search = !windowName || next || lastWindow.current === active.id ? window.location.search : '';
+    lastWindow.current = shows.id;
+    if (window.location.pathname !== target) correct(target + search);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.id, active?.name, windowIds, session?.name, correct]);
 
   // Renders nothing: the terminal grid (SessionPool), StatusBar and Overlay are
   // owned by AppInner so they persist across session switches. SessionView is an

@@ -1,0 +1,157 @@
+import type { EpicView, SessionSnapshot, TaskProfile, TaskView as Task, Workspace } from '../generated/protocol';
+import { sortEpics } from './epics';
+import { blockedAgentRows } from './needsYou';
+import { phoneNeeds } from './phoneNeeds';
+import { delivered, endedUnmerged, isProfileRequest, linkState, taskGroup } from './tasks';
+import type { EpicProgressProps } from '../ui/EpicProgress';
+
+export interface Look {
+  at: number;
+  /** Once a look is recorded, even a delayed finish in the same second is news. */
+  finished?: Set<number>;
+}
+
+export function sinceLabel(at: number, now: number) {
+  const date = new Date(at * 1000);
+  const today = new Date(now * 1000);
+  const clock = date.toTimeString().slice(0, 5);
+  if (date.toDateString() === today.toDateString()) return clock;
+  const day = date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: date.getFullYear() !== today.getFullYear() ? 'numeric' : undefined,
+  });
+  return `${day} at ${clock}`;
+}
+
+export function finishedAt(task: Task) {
+  if (task.merge_requested_at != null && task.merge_duration != null)
+    return task.merge_requested_at + task.merge_duration;
+  return task.finished_at;
+}
+
+/** Show the forge's merge immediately, even before the runner releases dependencies. */
+export function phoneDelivered(task: Task) {
+  return delivered(task) || task.readiness === 'merged' || task.pr?.status === 'merged';
+}
+
+export function canStart(task: Task, tasks: Map<number, Task>, epics: Map<number, EpicView>, profiles: TaskProfile[]) {
+  if (task.phase !== 'draft' || (task.epic != null && epics.get(task.epic)?.state !== 'open')) return false;
+  const request = task.request;
+  if (!request) return false;
+  if (isProfileRequest(request) && !profiles.some((p) => p.name === request.profile.trim())) return false;
+  return task.dependencies.every((dep) => linkState(dep, tasks.get(dep.task) ?? null) === 'met');
+}
+
+interface Progress extends EpicProgressProps {
+  news: number;
+  plannerAsks?: boolean;
+  afterMerge?: number;
+}
+
+export function progressLine(
+  { total, finished, running, needs, news, plannerAsks, afterMerge }: Progress,
+  since: string,
+) {
+  if (!total) return plannerAsks ? 'Planner needs you' : 'No tasks';
+  return [
+    total === 1 && finished
+      ? '1 finished'
+      : finished === total
+        ? `All ${total} finished`
+        : `${finished} of ${total} finished`,
+    news && `${news} since ${since}`,
+    running ? `${running} running` : !needs && !afterMerge && !plannerAsks && finished < total && 'nothing running',
+    needs && `${needs} ${needs === 1 ? 'needs' : 'need'} you`,
+    afterMerge && `${afterMerge} ${afterMerge === 1 ? 'needs' : 'need'} you after merging`,
+    plannerAsks && 'planner needs you',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+const newest = (a: Task, b: Task) => b.id - a.id;
+
+/** One pass for the lists and their totals. Never count a blocked agent as another running task. */
+export function phoneOverview(
+  tasks: Task[],
+  sessions: SessionSnapshot[],
+  epics: EpicView[],
+  profiles: TaskProfile[],
+  look: Look,
+  {
+    workspaces = [],
+    memberNames = new Map(),
+    offered,
+  }: {
+    workspaces?: Workspace[];
+    memberNames?: Map<string, string>;
+    offered?: ReadonlySet<number>;
+  } = {},
+) {
+  const needs = phoneNeeds(tasks, sessions);
+  const waiting = new Set(needs.tasks);
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const byEpic = new Map(epics.map((epic) => [epic.id, epic]));
+  const progress = new Map<number, Progress>();
+  for (const epic of sortEpics(epics))
+    if (epic.state !== 'closed') progress.set(epic.id, { total: 0, finished: 0, running: 0, needs: 0, news: 0 });
+
+  const agents = blockedAgentRows(needs.agents, workspaces, epics, memberNames, '');
+  for (const { epic } of agents) {
+    const counts = epic == null ? undefined : progress.get(epic);
+    if (counts) counts.plannerAsks = true;
+  }
+
+  const running: Task[] = [];
+  const news: Task[] = [];
+  const drafts: Task[] = [];
+  const loose: Task[] = [];
+  const past: Task[] = [];
+  const finished: number[] = [];
+  for (const task of tasks) {
+    const counts = task.epic == null ? undefined : progress.get(task.epic);
+    if (counts && !endedUnmerged(task)) counts.total++;
+    const landed = phoneDelivered(task);
+    if (landed) {
+      // A cleanup problem needs attention but never reverses a delivery.
+      finished.push(task.id);
+      if (counts) {
+        counts.finished++;
+        if (waiting.has(task)) counts.afterMerge = (counts.afterMerge ?? 0) + 1;
+      }
+      if (look.finished ? !look.finished.has(task.id) : (finishedAt(task) ?? Infinity) >= look.at) {
+        if (counts) counts.news++;
+        news.push(task);
+        continue;
+      }
+      if (waiting.has(task)) continue;
+    } else if (waiting.has(task)) {
+      if (counts) counts.needs++;
+      continue;
+    } else if (['running', 'checks', 'merging', 'accepting'].includes(taskGroup(task))) {
+      if (counts) counts.running++;
+      running.push(task);
+      continue;
+    }
+    if (task.epic == null) {
+      if (task.phase === 'done' || task.phase === 'canceled' || landed) past.push(task);
+      else loose.push(task);
+    }
+  }
+  for (const task of tasks)
+    if ((!running.length || offered?.has(task.id)) && canStart(task, byId, byEpic, profiles)) drafts.push(task);
+  const starting = new Set(drafts);
+  return {
+    needs,
+    agents,
+    progress,
+    byEpic,
+    finished,
+    running: running.sort(newest),
+    news: news.sort((a, b) => (finishedAt(b) ?? Infinity) - (finishedAt(a) ?? Infinity) || newest(a, b)),
+    drafts: drafts.sort((a, b) => a.id - b.id),
+    loose: loose.filter((task) => !starting.has(task)).sort(newest),
+    past: past.sort(newest),
+  };
+}

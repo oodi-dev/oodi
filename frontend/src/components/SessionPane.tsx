@@ -1,14 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PaneTerminal as Terminal } from '../lib/paneTerminal';
-import { Dialog } from '@astryxdesign/core/Dialog';
+import { Dialog } from '@/ui/Dialog';
 import { TerminalPane, terminalTransparency } from './TerminalPane';
 import { NativeEditor } from './NativeEditor';
 import { ChatSurface } from './ChatSurface';
 import { workspaceFolder } from '../lib/vscodeFolder';
 import { FileBrowserOverlay } from './FileBrowserOverlay';
 import { PopupDialog } from './PopupDialog';
-import { PaneMinimap } from './PaneMinimap';
-import { dialogSize } from '../lib/dialogSize';
 import { ProcessOverlay } from './ProcessOverlay';
 import { ClientConfig, LayoutRect } from '../state/types';
 import {
@@ -27,12 +25,12 @@ import { STARTUP_THEME } from '../state/startupTheme';
 import { recordWindowMruVisit } from '../state/windowMru';
 import { sessionMenuOpen } from '../lib/location';
 import { useWindowAttended } from '../lib/windowAttention';
-import { NARROW_QUERY, PHONE_QUERY } from '../lib/touch';
+import { PHONE_QUERY } from '../lib/touch';
 import { DIVIDER_TOUCH_TARGET } from '../hooks/useSidebarResize';
 import { useDividerDrag } from '../hooks/useDividerDrag';
 import { useLayoutMotion } from '../hooks/useLayoutMotion';
 import { filledBy, useOnePane } from '../hooks/useOnePane';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
+import { useMediaQuery } from '@/ui/useMediaQuery';
 
 interface Props {
   sessionId: string;
@@ -84,10 +82,8 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   const windows = session?.windows ?? [];
   const activeWindow = session ? windows[session.active_window] : undefined;
   const activePaneId = activeWindow?.panes[activeWindow.active_pane]?.id ?? null;
-  const narrow = useMediaQuery(NARROW_QUERY);
-  // Phones get PhoneDock in place of the key bar and status bar.
   const phone = useMediaQuery(PHONE_QUERY);
-  // Narrow screens and phones show only the active pane, as if zoomed (locally), with a minimap to switch.
+  // Narrow screens and phones show only the active pane, as if zoomed (locally). A menu switches.
   const onePane = useOnePane();
   const zoomedPaneId = filledBy(activeWindow, onePane);
   const focusedPane = activeWindow?.panes.find((pane) => pane.id === (zoomedPaneId ?? activePaneId));
@@ -98,8 +94,11 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
       [...popups].reverse().find((popup) => activeWindow?.panes.some((pane) => pane.id === popup.pane_id)))
     : undefined;
   const popupOpen = shownPopup !== undefined;
+  const filesShown = fileBrowserOpen && isActiveSession && !!fileBrowserPaneId;
   const chatOverFocused = !!focusedPane?.chat && !chatHidden.has(focusedPane.id);
   const focusedAgentState = focusedPane?.agent_status.state ?? null;
+  // A computer's editor doesn't show on a phone.
+  const editorCovers = !phone && !!focusedPane?.editor.shown;
   // Chats keep permission requests marked. A turn alert can outlive its waiting state.
   const acknowledge = chatOverFocused
     ? focusedPane?.unread?.neutral
@@ -159,7 +158,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     const browserOwnsActivePane = fileBrowserOpen && fileBrowserPaneId === focusId;
     // Editors and browsers cover the pane.
     const nvimOwnsActivePane =
-      nvimPaneId === focusId || vscodePaneId === focusId || browserPaneId === focusId || !!focusedPane?.editor.shown;
+      nvimPaneId === focusId || vscodePaneId === focusId || browserPaneId === focusId || editorCovers;
     if (
       settingsOpen ||
       overlay ||
@@ -178,7 +177,8 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
       send({ type: 'acknowledge_pane', pane_id: focusId });
     }
     // A visible chat acknowledges the pane but keeps keyboard focus.
-    if (chatOverFocused || sessionMenuOpen()) return;
+    // On a phone, Type or a tap focuses the terminal.
+    if (phone || chatOverFocused || sessionMenuOpen()) return;
     registryRef.current.get(focusId)?.focus();
     if (dialogClosed) {
       const id = window.setTimeout(() => registryRef.current.get(focusId)?.focus(), 0);
@@ -195,7 +195,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     nvimPaneId,
     vscodePaneId,
     browserPaneId,
-    focusedPane?.editor.shown,
+    editorCovers,
     chatOverFocused,
     isActiveSession,
     settingsOpen,
@@ -206,6 +206,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     send,
     config,
     popupOpen,
+    phone,
   ]);
 
   // Lay out only the active window. Panes of other windows are kept mounted but
@@ -246,26 +247,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   const opaque = !terminalTransparency(config);
   const unzooming = rects.some((rect) => rect.zoomed && rect.paneId !== zoomedPaneId);
   const othersShown = opaque ? !zoomedPaneId || settling : !zoomedPaneId && !unzooming;
-
-  // Phones show it in PhoneDock, below the panes.
-  const minimap =
-    isActiveSession && onePane && !phone && activeWindow && activeWindow.panes.length > 1
-      ? {
-          rects: layoutRects.rects,
-          panes: activeWindow.panes,
-          activePaneId: zoomedPaneId ?? activePaneId,
-          numbers: paneNumberById,
-          theme: config?.theme ?? STARTUP_THEME,
-          onSelect: (paneId: string) => send({ type: 'select_pane', session_id: sessionId, pane_id: paneId }),
-        }
-      : null;
-  // A chat shown over the pane docks it beside its composer, which it would cover.
-  const minimapInChat =
-    chatOverFocused &&
-    !!focusedPane &&
-    focusedPane.id !== nvimPaneId &&
-    focusedPane.id !== vscodePaneId &&
-    focusedPane.id !== browserPaneId;
 
   // Place the Neovim and VS Code surfaces over their panes while this session is shown.
   const pinnedRect = (paneId: string | null): LayoutRect | null =>
@@ -358,15 +339,11 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                   config={config}
                   send={send}
                   onActivate={() => send({ type: 'select_pane', session_id: sessionId, pane_id: pane.id })}
-                  minimap={
-                    minimap && minimapInChat && pane.id === focusedPane?.id ? (
-                      <PaneMinimap {...minimap} placement="composer" />
-                    ) : undefined
-                  }
                 />
               );
-            // An epic's page showing it holds the tab's one editor of the pane.
-            const editor = (pane.editor.shown || pane.editor.files.length > 0) && pane.id !== pageEditorPaneId && (
+            // An epic's page showing it holds the tab's one editor of the pane. Phones have none.
+            const edits = !phone && (pane.editor.shown || pane.editor.files.length > 0);
+            const editor = edits && pane.id !== pageEditorPaneId && (
               <NativeEditor
                 key={`editor-${pane.id}`}
                 paneId={pane.id}
@@ -430,7 +407,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
           <div
             key={divider.id}
             onPointerDown={(e) => onDividerPointerDown(divider, e)}
-            className={DIVIDER_TOUCH_TARGET}
+            className={`${DIVIDER_TOUCH_TARGET} ${divider.orientation === 'vertical' ? 'w-2' : 'h-2'}`}
             // Final positions, ahead of the boxes still moving there.
             data-settling={settling || undefined}
             // Above the surfaces over panes, whose edges its hit area overlaps.
@@ -440,7 +417,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                     position: 'absolute',
                     ...dividerStyle(divider),
                     transform: 'translateX(-50%)',
-                    width: '8px',
                     cursor: 'col-resize',
                     pointerEvents: settling ? 'none' : undefined,
                     zIndex: 32,
@@ -449,7 +425,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                     position: 'absolute',
                     ...dividerStyle(divider),
                     transform: 'translateY(-50%)',
-                    height: '8px',
                     cursor: 'row-resize',
                     pointerEvents: settling ? 'none' : undefined,
                     zIndex: 32,
@@ -457,16 +432,14 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
             }
           />
         ))}
-      {fileBrowserOpen && isActiveSession && fileBrowserPaneId && (
+      {filesShown && (
         <Dialog
           key="file-browser"
-          isOpen
-          onOpenChange={(open) => {
-            if (!open) useStore.getState().setFileBrowserOpen(false);
-          }}
+          open
+          onClose={() => useStore.getState().setFileBrowserOpen(false)}
           aria-label={fileBrowserMode === 'process' ? 'Processes' : fileBrowserMode === 'files' ? 'Files' : 'Git'}
-          padding={0}
-          {...dialogSize('XL', { fullscreen: narrow })}
+          size="XL"
+          flush
         >
           {fileBrowserMode === 'process' ? (
             <ProcessOverlay
@@ -486,7 +459,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
           )}
         </Dialog>
       )}
-      {minimap && !minimapInChat && <PaneMinimap {...minimap} />}
       {shownPopup && <PopupDialog key={shownPopup.id} popup={shownPopup} sessionId={sessionId} send={send} />}
       {showPaneNumbers &&
         numberRects.map((rect) => {
@@ -507,22 +479,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                 zIndex: 35,
               }}
             >
-              <span
-                data-display-pane={rect.paneId}
-                aria-current={active}
-                style={{
-                  color: active ? 'var(--color-background-body)' : 'var(--color-text-primary)',
-                  background: active ? 'var(--color-text-accent)' : 'var(--color-background-body)',
-                  border: active ? '4px double currentColor' : '2px solid currentColor',
-                  borderRadius: 'var(--radius-element)',
-                  padding: '0.1em 0.4em',
-                  fontFamily: 'var(--oodi-font)',
-                  fontWeight: 'bold',
-                  // Scale the digit with the pane, clamped so tiny panes stay legible.
-                  fontSize: 'clamp(1.5rem, 8vmin, 6rem)',
-                  lineHeight: 1,
-                }}
-              >
+              <span data-display-pane={rect.paneId} aria-current={active}>
                 {n}
               </span>
             </div>
@@ -551,7 +508,7 @@ function ZoomFrame({ rect, line, background }: { rect: LayoutRect; line: string;
         ref={lineRef}
         aria-hidden
         data-zoom-frame
-        style={{ ...style, borderTop: `2px solid ${line}`, zIndex: ZOOMED_Z + 2 }}
+        style={{ ...style, borderTop: `var(--pane-line-width) solid ${line}`, zIndex: ZOOMED_Z + 2 }}
       />
     </>
   );
@@ -571,7 +528,7 @@ function PaneGhost({ from, to, color, onDone }: { from: Bounds; to: Bounds; colo
       style={{
         position: 'absolute',
         ...paneRectStyle(to),
-        border: `1px solid ${color}`,
+        border: `var(--border-width) solid ${color}`,
         pointerEvents: 'none',
       }}
     />

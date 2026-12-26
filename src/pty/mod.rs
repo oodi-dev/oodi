@@ -301,6 +301,31 @@ impl InputSender {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViewerMode {
+    #[default]
+    Desktop,
+    /// A desktop pane kept mounted out of view.
+    Parked,
+    Phone,
+    /// A hidden or unattended phone.
+    Idle,
+}
+
+struct Viewer {
+    id: Uuid,
+    cols: u16,
+    rows: u16,
+    mode: ViewerMode,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct SizeOwner {
+    pub id: Uuid,
+    pub phone: bool,
+}
+
 pub struct PtyHandle {
     pub input_tx: InputSender,
     output_tx: broadcast::Sender<Output>,
@@ -315,9 +340,9 @@ pub struct PtyHandle {
     stopping: Mutex<Option<Stopping>>,
     /// The `OODI_BIN` the shell was started with.
     bin: Option<std::path::PathBuf>,
-    viewers: Vec<(Uuid, u16, u16)>,
+    viewers: Vec<Viewer>,
     /// The interactive viewer whose size the PTY follows.
-    owner_tx: watch::Sender<Option<Uuid>>,
+    owner_tx: watch::Sender<Option<SizeOwner>>,
     size: Arc<Mutex<(u16, u16)>>,
     spawned: Arc<Mutex<bool>>,
     shell_pid: Option<Pid>,
@@ -1146,53 +1171,102 @@ impl PtyHandle {
         (self.output_tx.subscribe(), replay.viewer_snapshot())
     }
 
-    // The first interactive viewer owns the shared PTY dimensions until it
-    // disconnects or another viewer claims them. Followers receive ordered size
-    // events; mirrors never acquire ownership.
-    pub fn attach_viewer(&mut self, id: Uuid, cols: u16, rows: u16) {
-        self.viewers.push((id, cols, rows));
-        if self.viewers.len() == 1 {
-            self.resize(cols, rows);
-            self.publish_owner();
-        }
+    pub fn attach_viewer(&mut self, id: Uuid, cols: u16, rows: u16, mode: ViewerMode) {
+        self.viewers.push(Viewer {
+            id,
+            cols,
+            rows,
+            mode,
+        });
+        self.choose_owner(mode == ViewerMode::Desktop);
     }
-    /// Make a viewer the size owner, e.g. after user input in its tab.
-    pub fn claim_viewer(&mut self, id: Uuid) {
-        let Some(index) = self.viewers.iter().position(|v| v.0 == id) else {
+
+    pub fn set_viewer_mode(&mut self, id: Uuid, mode: ViewerMode) {
+        let Some(index) = self.viewers.iter().position(|v| v.id == id) else {
             return;
         };
-        if index == 0 {
+        let previous = self.viewers[index].mode;
+        if previous == mode {
             return;
         }
-        let viewer = self.viewers.remove(index);
-        self.viewers.insert(0, viewer);
-        self.resize(viewer.1, viewer.2);
-        self.publish_owner();
+        self.viewers[index].mode = mode;
+        // Resume behind other viewers. Rotation can briefly match a tablet.
+        if previous == ViewerMode::Idle {
+            let viewer = self.viewers.remove(index);
+            self.viewers.push(viewer);
+        }
+        self.choose_owner(mode == ViewerMode::Desktop);
     }
-    pub fn subscribe_owner(&self) -> watch::Receiver<Option<Uuid>> {
+
+    // Keep desktop claim order, including parked panes. Let a phone
+    // fill in only when no desktop shows the pane.
+    fn choose_owner(&mut self, desktop_arrived: bool) {
+        use ViewerMode::*;
+        let first = |mode| self.viewers.iter().position(|v| v.mode == mode);
+        let desktop = first(Desktop);
+        let phone = first(Phone);
+        let index = match self.viewers.first() {
+            // An explicit phone fit lasts until a desktop arrives or claims.
+            Some(v)
+                if v.mode == Phone
+                    && !desktop_arrived
+                    && self.owner_tx.borrow().is_some_and(|owner| owner.id == v.id) =>
+            {
+                Some(0)
+            }
+            Some(v) if v.mode == Parked && (desktop.is_some() || phone.is_none()) => Some(0),
+            _ => desktop.or(phone).or_else(|| first(Parked)),
+        };
+        if let Some(index) = index {
+            self.give_size_to(index);
+        } else {
+            self.owner_tx.send_replace(None);
+        }
+    }
+
+    pub fn claim_viewer(&mut self, id: Uuid) {
+        if let Some(index) = self
+            .viewers
+            .iter()
+            .position(|v| v.id == id && v.mode != ViewerMode::Idle)
+        {
+            self.give_size_to(index);
+        }
+    }
+
+    fn give_size_to(&mut self, index: usize) {
+        self.viewers[..=index].rotate_right(1);
+        let viewer = &self.viewers[0];
+        let owner = SizeOwner {
+            id: viewer.id,
+            phone: viewer.mode == ViewerMode::Phone,
+        };
+        if *self.owner_tx.borrow() != Some(owner) {
+            self.resize(viewer.cols, viewer.rows);
+            self.owner_tx.send_replace(Some(owner));
+        }
+    }
+
+    pub fn subscribe_owner(&self) -> watch::Receiver<Option<SizeOwner>> {
         self.owner_tx.subscribe()
     }
-    fn publish_owner(&self) {
-        self.owner_tx
-            .send_replace(self.viewers.first().map(|v| v.0));
-    }
+
     pub fn resize_viewer(&mut self, id: Uuid, cols: u16, rows: u16) {
         if validate_size(cols, rows).is_err() {
             return;
         }
-        if let Some(viewer) = self.viewers.iter_mut().find(|v| v.0 == id) {
-            *viewer = (id, cols, rows);
+        if let Some(viewer) = self.viewers.iter_mut().find(|v| v.id == id) {
+            viewer.cols = cols;
+            viewer.rows = rows;
         }
-        if self.viewers.first().is_some_and(|v| v.0 == id) {
+        if self.owner_tx.borrow().is_some_and(|owner| owner.id == id) {
             self.resize(cols, rows);
         }
     }
+
     pub fn detach_viewer(&mut self, id: Uuid) {
-        self.viewers.retain(|v| v.0 != id);
-        if let Some(&(_, cols, rows)) = self.viewers.first() {
-            self.resize(cols, rows);
-        }
-        self.publish_owner();
+        self.viewers.retain(|v| v.id != id);
+        self.choose_owner(false);
     }
 }
 
@@ -2264,8 +2338,8 @@ mod lifecycle_tests {
         let mut pane = pane("/bin/sh");
         let a = Uuid::new_v4();
         let b = Uuid::new_v4();
-        pane.attach_viewer(a, 100, 30);
-        pane.attach_viewer(b, 80, 24);
+        pane.attach_viewer(a, 100, 30, ViewerMode::Desktop);
+        pane.attach_viewer(b, 80, 24, ViewerMode::Desktop);
         pane.resize_viewer(b, 90, 25);
         assert_eq!(*pane.size.lock().unwrap(), (100, 30));
         pane.detach_viewer(a);
@@ -2277,19 +2351,76 @@ mod lifecycle_tests {
         let a = Uuid::new_v4();
         let b = Uuid::new_v4();
         let owner = pane.subscribe_owner();
-        pane.attach_viewer(a, 100, 30);
-        pane.attach_viewer(b, 80, 24);
-        assert_eq!(*owner.borrow(), Some(a));
+        pane.attach_viewer(a, 100, 30, ViewerMode::Desktop);
+        pane.attach_viewer(b, 80, 24, ViewerMode::Desktop);
+        assert_eq!(owner.borrow().map(|v| v.id), Some(a));
         pane.resize_viewer(b, 90, 25);
         pane.claim_viewer(b);
         assert_eq!(*pane.size.lock().unwrap(), (90, 25));
-        assert_eq!(*owner.borrow(), Some(b));
+        assert_eq!(owner.borrow().map(|v| v.id), Some(b));
         pane.resize_viewer(a, 120, 40);
         assert_eq!(*pane.size.lock().unwrap(), (90, 25));
         pane.detach_viewer(b);
         assert_eq!(*pane.size.lock().unwrap(), (120, 40));
-        assert_eq!(*owner.borrow(), Some(a));
+        assert_eq!(owner.borrow().map(|v| v.id), Some(a));
     }
+    #[tokio::test]
+    async fn phones_follow_shown_desktops_and_release_on_sleep() {
+        use ViewerMode::*;
+        let mut pane = pane("/bin/sh");
+        let desktop = Uuid::new_v4();
+        let phone = Uuid::new_v4();
+        let second = Uuid::new_v4();
+        let owner = pane.subscribe_owner();
+        pane.attach_viewer(phone, 40, 25, Phone);
+        assert_eq!(pane.size(), (40, 25));
+        pane.attach_viewer(desktop, 142, 40, Desktop);
+        pane.resize_viewer(phone, 80, 10);
+        assert_eq!(pane.size(), (142, 40));
+        pane.claim_viewer(phone);
+        pane.set_viewer_mode(phone, Desktop);
+        pane.set_viewer_mode(phone, Phone);
+        assert_eq!(pane.size(), (80, 10));
+        pane.attach_viewer(second, 32, 20, Phone);
+        assert_eq!(pane.size(), (80, 10));
+        pane.set_viewer_mode(phone, Idle);
+        pane.claim_viewer(phone);
+        assert_eq!(pane.size(), (142, 40));
+        pane.set_viewer_mode(desktop, Parked);
+        assert_eq!(pane.size(), (32, 20));
+        pane.set_viewer_mode(phone, Phone);
+        assert_eq!(pane.size(), (32, 20));
+        pane.set_viewer_mode(desktop, Desktop);
+        assert_eq!(pane.size(), (142, 40));
+        pane.set_viewer_mode(phone, Idle);
+        pane.set_viewer_mode(second, Idle);
+        pane.detach_viewer(desktop);
+        pane.resize_viewer(phone, 40, 25);
+        assert!(owner.borrow().is_none());
+        assert_eq!(pane.size(), (142, 40));
+        pane.set_viewer_mode(second, Phone);
+        assert_eq!(pane.size(), (32, 20));
+    }
+
+    #[tokio::test]
+    async fn phone_joining_preserves_desktop_claim_order() {
+        use ViewerMode::*;
+        let mut pane = pane("/bin/sh");
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let phone = Uuid::new_v4();
+        pane.attach_viewer(a, 142, 40, Desktop);
+        pane.attach_viewer(b, 90, 30, Desktop);
+        pane.set_viewer_mode(a, Parked);
+        pane.attach_viewer(phone, 32, 20, Phone);
+        assert_eq!(pane.size(), (142, 40));
+        pane.claim_viewer(b);
+        pane.detach_viewer(b);
+        assert_eq!(pane.size(), (32, 20));
+        pane.set_viewer_mode(a, Desktop);
+        assert_eq!(pane.size(), (142, 40));
+    }
+
     #[tokio::test]
     async fn dropping_pane_terminates_and_reaps_shell() {
         let mut pane = pane("/bin/sh");

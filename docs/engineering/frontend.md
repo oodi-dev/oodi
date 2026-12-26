@@ -1,19 +1,57 @@
 # Frontend
 
-## UI and theme
+## Building a screen
 
-Astryx provides the app shell, navigation, forms, dialogs, tabs, and notifications.
-Follow `frontend/AGENTS.md` and inspect component docs with `cd frontend && bunx
-astryx component <Name>`. `OodiTheme.tsx` derives the Astryx theme from the
-resolved terminal palette and font family, including settings previews; semantic
-colors and contrast belong in `lib/astryx-theme.ts`, as does the radius scale:
-4px controls and 6px panels, half Astryx's default.
+Start with the [design system](design-system.md). The [gallery](design-system.md#component-gallery)
+shows the available components and their states. Use `src/ui/` for appearance,
+including text roles, control variants, keyboard focus, and disabled states.
+Compose them with layout utilities in the screen. Add a missing variant
+alongside its component and examples. Run `just lint-frontend` and the gallery
+and screen browser tests.
+
+Check both pointer types. A narrow mouse window keeps the computer UI.
+A narrow touchscreen gets [phone places](#phones). Keep each terminal and
+its socket mounted across navigation, size changes, and theme previews.
+
+### Choose the interaction
+
+| Intent | Use |
+| --- | --- |
+| Navigate to a page | `Link to` in a sentence, `ButtonLink` beside actions |
+| Open an external URL | `Link href`, with `bare` to preserve a Markdown label |
+| Act on a name in place | `ActionLink` |
+| Open a row with its own controls | `ListRow` with separate `actions` |
+| Explain a field | `tip` for optional details, `description` for essential instructions |
+| Report progress or an empty result | `LoadingText` or `EmptyState` with a specific title |
+
+Use a component's own prop types. Keep the accessible name stable when the
+action starts. Buttons marked `disabled` stay focusable and ignore presses.
+Keep handlers on the button so a press on a nested icon takes the same path
+as Enter. Let [popups and dialogs](design-system.md#popups-and-layers)
+handle Escape before page shortcuts. Verify where focus returns after each
+level closes, including when a menu item opens a dialog.
+
+## Theme and contrast
+
+`OodiTheme` applies `ui/tokens.ts` to the document from the resolved terminal
+palette and font, including during Settings previews. The app and portaled
+controls share these variables. Use `ui/theme.css` for their utilities.
+Set text with a role such as `Text variant="supporting"` so it follows
+[system text sizing](design-system.md#tokens). Use `mono` for identifiers.
+Allow labels to wrap or truncate with an accessible full name. Check that
+larger text leaves the actions reachable. Controls have 4px corners and
+panels 6px. Terminal panes stay square.
+
+`useFontLoader` checks both terminal font weights. Navigation can cancel a
+download, which rejects `document.fonts.load` in WebKit. Leave fallback to
+the browser on rejection. Show the missing-font warning only when both
+lookups return no faces and the font is absent locally.
 
 Text needs 4.5:1 and essential icons and control edges 3:1 on every fill they are
-drawn on, also hovered and pressed. `createOodiTheme` moves each palette color
+drawn on, also hovered and pressed. `colorTokens` moves each palette color
 toward black or white until it passes, or as far as helps, so a color that
 already reads stays as it is. When text goes on a new kind of fill, add the fill
-there and to `astryx-theme.test.ts`, which checks all bundled schemes:
+there and to `tokens.test.ts`, which checks all bundled schemes:
 
 - Secondary text passes on surfaces, also hovered and pressed, and on a neutral
   fill at rest. Controls with a neutral fill (key caps, filled selectors) use
@@ -21,11 +59,13 @@ there and to `astryx-theme.test.ts`, which checks all bundled schemes:
 - A hue's text (`--color-text-green`) passes in rows and on its own tint
   (badges, tokens). Green and red also pass on a diff row's 15% tint of
   themselves.
-- Selected list rows have their own text colors (`item.selected`).
+- Selected list rows have their own text colors (`--on-selected-text-*`).
 - On an accent row, such as the focused file, everything is `text-on-accent` at
   full opacity. Don't use opacity to make text quieter.
 - The disabled color is only for what can't be used. An option that is off says
   so ("wrap: off").
+
+## Windows and navigation
 
 Go to marks the highlighted option (the input's active descendant) and
 `oodi pick` marks the current list row with a 3px inset line.
@@ -39,7 +79,7 @@ between them, filled by each pane's `PANE_HAIRLINE`, and the outer ones meet the
 bars. The active pane has a 2px line along its top, magenta while zoomed, which
 surfaces over a pane repeat as their top border. It is gray, the text color
 toward the background at 3:1 on panes and on the bars at either toolbar
-opacity, hovered and pressed (`activeLineColor` in `astryx-theme.ts`), not the
+opacity, hovered and pressed (`activeLineColor` in `ui/tokens.ts`), not the
 accent; the current window tab (location bar or status bar)
 underlines in it too (`--btm-tab-line`), raised 3px in the location bar so it
 doesn't merge with the pane's line, and `WindowThumbnail` frames the
@@ -55,13 +95,16 @@ opaque surfaces by a veil on `[data-pane-tinted]`. The bars and the pages
 out. Pages are flush columns, but its live tiles stand apart,
 as their agents may share no session or repository.
 
+## Dialogs and actions
+
 Dialogs take a size class from `lib/dialogSize.ts` (S 420px, M 640px, L 960px,
 XL `min(1440px, 94vw)` × 88dvh; `fixed` keeps tabbed ones one height), and
 fill the screen on narrow ones. The command palette keeps a fixed 480px
 height, capped by the visual viewport (`--btm-viewport-height`) less 2rem and
 centered in it, so its input stays put and the results scroll.
-The footer uses the palette's selectable items to show navigation, cycling,
-and run hints only when a command matches. Escape always closes the palette.
+The footer shows navigation, cycling, and run hints only when a command
+matches. Escape always closes the palette. Go to is the same `Palette`
+(`src/ui/`), but wide.
 `Badge` is for what the user should notice or act on, in semantic colors
 (warnings, errors, "needs you", ready to review), for category tags in
 non-semantic ones (`blue` for an epic's number or the Admin role), and for
@@ -74,15 +117,16 @@ action's name (`rename-session`): `PROMPT_TITLES` titles prompts by action.
 Empty states say what is empty and why, name the query that found nothing,
 and say what to do next where there is something to do (`KeyCap` for its key).
 A list row with its own controls (an epic's doc rows) isn't clickable as a
-whole: its name is a `Link` that opens it, so no control nests in another.
+whole: its name is an `ActionLink` that opens it, so no control nests in another.
 **New task** stays a primary button beside a page's own primary action
-(**Start**, **Accept**, **Start all**): oodi's convention, though Astryx asks
-for one primary button per view.
+(**Start**, **Accept**, **Start all**).
 Every action that destroys something asks first, from the palette and bound
 keys too. Confirmations name their action in the title and the button
 ("Kill pane?", "Kill pane"), with the consequences in the description.
 Confirming acts on the ID of what the dialog named, not on what is active by
 then.
+
+## Loading and recovery
 
 After authentication, show recovery even when the first control connection
 fails before the session list arrives. **Retry now** skips the delay or
@@ -101,7 +145,7 @@ path from authenticated `GET /api/info`.
 Loading and reconnecting show a small spinner beside still text, as
 `LoadingText` draws it: the text is the `status` and the spinner is hidden from
 screen readers, so it is announced once. An error in its place has no spinner
-(`isLoading={false}`), and the nav's rail has only the spinner (`isCompact`).
+(`loading={false}`), and the nav's rail has only the spinner (`compact`).
 Show one spinner per view: a `data-loading-header` drops its own while the body
 below it shows one (`index.css`), and `SysStatBar` while the frame reconnects.
 While Files or Git loads its list, the preview beside it is empty; it has the
@@ -109,12 +153,13 @@ spinner only where it hides the list. Until the process viewer's first snapshot,
 its list says "Loading processes" and the header has no count. That spinner sits
 below the list's scroll area: inside it, WebKit stopped taking taps in the viewer
 later on (`mobile-browser-test.ts`).
-Other loading indicators use Astryx's `Spinner` (a `progressbar`, named by its
-label or `aria-label`). Astryx's theme motion doesn't stop its rotor, so with
-`animations = false` `OodiTheme` sets `data-no-animations` on the root and
-`index.css` removes the rotor's animation (also in `Button`'s `isLoading`).
+Other loading indicators use `Spinner` with a `label`.
+`animate-turn` and `animate-attention` respect `data-no-animations` on
+the root. `OodiTheme` sets it when animations are off.
 A `Spinner` is only for loading, fetching, and submitting. The Health tab has
 one for all its checks, whose rows say "Checking…".
+
+## Navigation and status
 
 `SysStatBar` draws the server's stats as dots on a 3px grid (`lib/sysStats.ts`)
 in the text color alone, at three levels: lit, half lit, and unlit. Load never
@@ -126,29 +171,32 @@ closes and the history pauses.
 
 At 480–759px high, the expanded sidebar keeps CPU, memory, disk and
 network readings in one row with the same accessible details and tooltips.
-The page links use Astryx's small size. Recent keeps its 32px rows.
+The page links use `NavItem`'s small size. Recent keeps its 32px rows.
+On touchscreens every row has 44px of its own, and so do the rail's icons,
+so it scrolls sooner.
 At 600px high, five full rows fit above the fade. With the team account
 pinned, shorten the fade to 8px to keep four full rows visible. Below
 480px the full meters scroll with the list. In drawers at least 600px wide
 and at most 500px high, pages and Recent share a scroller in two columns.
 Below 480px high the drawer uses small navigation items above Recent so
 the selected link fits alongside Recent.
+The drawer closes when the window gets too wide for it.
 The drawer enables footer and meter tooltips on a pointer press, pointer
 movement or keypress. Opening under a stationary pointer leaves them
 closed. A first tap on a meter still reveals its details.
 
-Icon buttons take a `tooltip`, with the key if one does the same (`Close (Esc)`),
-except the phone controls. A button shows `isLoading` while its own request runs,
-which keeps its width and focus and ignores presses. `isDisabled` is for other
+Icon buttons have a tooltip, with the key if one does the same (`Close (Esc)`),
+except the phone controls. A button shows `loading` while its own request runs,
+which keeps its width and focus and ignores presses. `disabled` is for other
 reasons, including a request another button sent (**Clean up** and **Clean up
 anyway** in `WorkspacesView`, or a task's other **Remove review** buttons). A
 `Selector` needs both, as loading alone still lets it open. **Clean up stale**
 loads until its whole batch is done, which `cleaningUpStale` in the store keeps
 while the page is closed.
 
-Focus outlines use the theme's `--focus-outline-*`. `List` clips its rows' sides,
-so `index.css` draws a `ListItem`'s outline inside the row. Plain buttons, such as
-the task groups' headers, take `.btm-focus-ring`.
+Use `focus-ring` for keyboard focus. Use `focus-ring-inset` where a scroller
+or a list would clip the outline. `ListRow` handles this itself. Timeline
+rows use `.btm-focus-ring` in `index.css` to put the ring at the edge.
 
 The mark's SVG masters are in `extras/brand` (`favicon.svg`,
 `app-icon-light.svg`, `app-icon-dark.svg`, `mark.svg` in `currentColor`);
@@ -157,62 +205,60 @@ The light app icon is the default. The dark one is only for uploads: it renders
 to `app-icon-dark.png` and, without its background, `mark-white.png`.
 
 States of tasks, epics, and agents are gray shapes, not hues
-(`lib/stateShapes.tsx`): filled while working, half filled when ready to merge
+(`ui/StateDot.tsx`): filled while working, half filled when ready to merge
 or accept, a ring when done (merged, finished, an idle or closed epic, a
 finished or idle agent), and a dashed ring for drafts and what waits on
 something else (blocked on a dependency, an agent waiting on background work).
 `taskState` names a task's and makes a merged one a ring, though its group is
-Merging.
+Merging. A task's steps take the same shapes, as the `status` of their `Step`:
+filled under way, a ring when done, dashed when still to come.
 Amber is only for what needs the user (Needs you, a blocked agent, the Needs
-you count), and errors stay red. Each is Astryx's `StatusDot` with
-`variant="neutral"` and an `icon` that cuts its plate into the shape with the
-dot's ink, the surface color (`shapeDot`); `astryx-theme.test.ts` checks the
-gray against it. Its `label` names the state; beside text that says it, the
-dot is `aria-hidden`. The nav's Recent rows show no dot (no colored dots
+you count), and errors stay red. `StateDot` draws the shape alone when text
+beside it names the state, else its `label` does. The nav's Recent rows show no dot (no colored dots
 there) and end their names with the state instead. Agent
 status tokens and chat surfaces' state tokens are gray, yellow while they
-need the user, with the shape as `endContent`;
+need the user, with the shape as `meta`;
 Draft and Blocked badges take the dashed ring as their `icon`; epics show
-theirs beside their status. The phone minimap draws agents' shapes in its
-number's color, cut with its fill, by setting the two tokens on the dot's
-wrapper, and names the state in the pane button. Notification dots keep their
-levels.
+theirs beside their status. Notification dots keep their levels.
 
 Motion: only what needs the user now pulses: a blocked agent, a task in the
 Needs you group, an error alert. Ongoing work is a steady dot, without a
 spinner; the text shimmer on agents' "working" labels and tasks' statuses is its
 only motion. A finished turn and a task ready to merge or accept are news, so
-they stay still too. Pulse with `StatusDot`'s `isPulsing`, which stops with
+they stay still too. Pulse with `StateDot`'s `pulse`, which stops with
 reduced motion, and only if `getAnimations(config)`.
 
-A choice that a button applies later is a `CheckboxInput`, or `CheckboxField`
-(`FormFields.tsx`) with a `labelTooltip`. `Switch` is for what applies at once.
-Two options with short labels are a `SegmentedField`, which puts Astryx's
-`SegmentedControl` under a visible label. Options can't have descriptions, so
-explain them in its `labelTooltip`. Its labels truncate when it lacks room:
+A choice that a button applies later is a `Checkbox`, as in **Start planner**.
+Use a `Switch` for what applies at once. Two options with short labels are a
+`SegmentedControl`. Options can't have descriptions, so explain them in the
+field's `tip`. Segment labels truncate when they lack room.
 `expectSegmentsFit` checks them in a browser test at phone width. Two long
 labels stay a `Selector`.
 
-Fonts: body text and headings use Geist Sans; the Astryx code role (and `Kbd`)
-uses the configured terminal font. Identifiers and code-like chrome go in
-`.btm-mono` (`index.css`), which also remaps `--font-family-body` and
-`--font-weight-normal` so Astryx inputs and menus inside follow the terminal
-font and weight. It covers the narrow status bar, system stats, pane titles,
+Body text and headings use Geist Sans. The code role and `KeyCap` use the
+configured terminal font. Use `mono` on text components or `.btm-mono` on a
+group of identifiers. It sets the terminal weight and tabular numerals.
+It covers the narrow status bar, system stats, pane titles,
 file browser, process viewer, Neovim surface, command palette labels, and
 session/window names; prose, labels, and descriptions stay sans.
 
 Terminal geometry, live mirrors, and file previews retain specialized rendering.
 UI navigation must preserve terminal and socket lifetimes.
 
-Touch devices (`(pointer: coarse)`, `lib/touch.ts`, as wterm decides) get
-`MobileKeyBar` in the footer, above the status bar on narrow screens. Its keys go through
+## Input and layout by device
+
+Tablets (`(pointer: coarse)`, `lib/touch.ts`, as wterm decides, without phones) get
+`MobileKeyBar` in the footer. It and the location bar are 44px high, as their
+scroll areas and the screen's edge cut off `touch-target`. Phones have
+[a row of keys](#phones) instead. The keys of both go through
 `PaneTerminal.pressKey`, a synthetic keydown on wterm's textarea, so
 keybindings and wterm's encoding (kitty protocol, cursor modes) apply, or to
 Neovim's input when it has focus; taps
 prevent `mousedown`, not `pointerdown` (which cancels a tap's click in WebKit),
-to keep the keyboard open. Its keys go to a focused text field (pane search)
-instead, and it has a key to hide an editor covering the active pane, since
-VS Code ignores synthetic keys. Armed Ctrl, Alt, or prefix apply to the next single
+to keep the keyboard open. They go to a focused text field (pane search)
+instead (`lib/touchKeys.ts`). The bar also has a key to hide an editor covering
+the active pane, since VS Code ignores synthetic keys. Armed Ctrl, Alt, or prefix
+(`useArmedKeys`) apply to the next single
 character typed, including text sent without key events or committed by a
 composition; longer text (a suggestion) passes through and disarms them.
 On iOS, text inserted without key events stays in wterm's textarea and
@@ -231,34 +277,12 @@ in a row narrower than 42rem, a container query, as beside a planner), and
 these at 390 and 320px (`go-to-browser-test.ts`,
 `page-forms-browser-test.ts`, `epics-browser-test.ts`).
 
-Narrow screens and phones (`PHONE_QUERY`: a narrow or short touchscreen) get
-only the active pane in `SessionPane`, a local zoom, with `PaneMinimap` to
-select another. Without `PhoneDock` it floats in the pane's corner, except
-over a shown chat, whose composer row docks it (`placement="composer"`) so it
-covers no text or buttons. Phones replace the key bar and status bar with `PhoneDock` in
-the footer: large buttons (the key bar's keys in a panel, `layout="panel"`),
-and the minimap, below the panes so they cover no output. When the full dock
-would leave the panes less than half the height (the keyboard is up), it
-compacts to one scrolling row (`layout="row"`), Hide keyboard first.
-Menu shows the session and active window on separate lines, each with
-its own ellipsis. Include both full names in the button's accessible name.
-Fit rows at 44px per button plus 4px gaps before budgeting a second slot
-for Menu. Only trade the gaps for label space if that slot would add a row.
-Hide the Menu icon below 92px. On a single row the names can use up to
-200px of button width after allowing for the minimap.
-In the compact row, Menu follows Hide keyboard and Keys so it stays in
-view when the key panel opens.
-Measure the full dock after fitting the toolbar rows. Cache its height with
-one toolbar row for Keys open and closed at the current width and minimap
-visibility. Count actions even while compact, excluding the inline key
-panel. Add 48px per extra row so the minimap returns as soon as it fits.
-When both layouts need the compact row, keep it mounted so Keys retains
-focus and scroll. Rotation can shrink the shell before it widens the
-dock. The opposite order can pass
-through the tablet key bar, so `TouchControls` keeps Keys and armed modifiers
-across both layouts. `mobile-browser-test.ts` exercises both orders in WebKit.
-`useVisualViewport` sizes `#root` to the visual
-viewport, since iOS doesn't resize the layout for the keyboard. Swipes in
+Narrow screens and phones (`useOnePane`) get only the active pane in
+`SessionPane`, a local zoom. On narrow screens the status bar's Tools menu lists
+the others, on phones the window's menu does (`PaneItems`). `useVisualViewport`
+sizes `#root` to the visual viewport, since iOS doesn't resize the layout for the
+keyboard. `#root` and `AppShell` also stop at the page's own height: as a phone
+turns, the property is a layout late, and WebKit would clamp a chat to it. Swipes in
 alternate-screen or mouse-tracking programs become wheel events. Below 768px,
 the status bar's session button opens the side nav drawer (no location bar), its
 tools are one menu, and the file browser
@@ -269,7 +293,198 @@ Go to result opens it. The process viewer's hints and the file browser's
 desktop hints wrap. Below 768px wide or at most 500px tall (`SHORT_QUERY`)
 they scroll in one row. The process viewer also scrolls its hints on touch.
 
-On touch, Files and Git use 44px rows and a short action bar
+### Phones
+
+On `PHONE_QUERY` (a narrow or short touchscreen, in either orientation) the app
+shows one place at a time, with no nav, status bar or location bar. Desktops and
+tablets, also narrow windows, have none of this.
+
+Each screen has to pass two tests: you can tell at a glance where you are and in what
+state, and every button earns its place. What needs a keyboard, a mouse, or width isn't on
+phones: editors, the browser, files and Git, processes, splits, Live agents, the timeline,
+Recent windows, the palettes, key bindings, and settings about them (`COMPUTER_SETTINGS`).
+
+`Screen` in `src/ui/` is the frame: the place, its content, and a bar. The app
+draws it around a window (`App.tsx`) and the phone's own pages
+(`components/phone/`), which `PhonePlace` chooses. It takes care of these:
+
+- **The place** (`Place`) wraps and is never cut off. `lib/phonePlaces.ts` words
+  it: a window belongs to its task or its epic's planner, and one of neither is
+  "Session homelab, window main". `phone-frame-browser-test.ts` measures every
+  word at 390 and 320px and on its side.
+- **The bar** has **Back**, named after where it goes, and at most one action.
+  Every control in the frame is 44px in both directions.
+- **On its side** (the `sideways` variant) the place and the bar are a column
+  beside the content. The content then ends above the home indicator too. It stays
+  a grid either way: changing `display` makes WebKit forget the scroll positions inside. Don't use `orientation`, which beside
+  Android's keyboard is landscape in portrait too.
+- **The keyboard** (`ui/keyboard.ts`). `useVisualViewport` feeds `KeyboardMeter`,
+  as iOS shrinks only the visual viewport and Android the page too
+  (`resizes-content`). While it is open, `Place` keeps the number, title and
+  state, and the bar gives way: to `KeyRow` in a terminal, to nothing beside a text
+  field. A turn isn't a keyboard, though it changes the height as well. Until the
+  height settles, the meter goes by the last height without a field or, if the
+  focus stays, by the old width, and ignores the square a turning phone is for a moment.
+
+**Overview.** `PhoneOverview` groups tasks across epics. `lib/phoneNeeds.ts`
+orders questions and problems before merge and acceptance decisions, then
+requests in panes outside tasks. A blocked agent takes priority over the
+task's normal state. For a request outside a task, show the session, window,
+pane in a split and team member if known. Select the asking pane on tap.
+A planner's request appears in the epic's wording. `EpicProgress` counts
+tasks only and omits those that ended without delivery. Checks, automatic
+acceptance and pending merges still run. `phoneDelivered` counts a merge
+as soon as the forge reports it, even before dependencies are released.
+If cleanup stalls, the merge stays in Finished and the problem appears
+in Needs you. The bar counts the task once, as finished.
+
+With nothing running, offer **Start** on drafts whose dependencies are met,
+profile exists and epic is open, or which have no epic and otherwise qualify.
+Keep the other eligible offers while tasks start, until the user leaves the
+overview. Remaining standalone tasks and plain windows follow.
+Hold the displayed snapshot through a press and momentum scroll. Check
+Start against the live task again on release.
+
+A phone starts with merges and accepted reports from the past 24 hours.
+Keep that initial cutoff in `oodi-phone-first` until the first recorded
+look so that leaving early cannot age unread news out of the list.
+`useOverview.ts` keeps the same cutoff through Back. It saves the time and
+delivered task IDs in local storage (`oodi-phone-look`) after five seconds
+on a connected, visible overview with no covering level and once at least
+half of each new delivery row has stayed in view for one continuous second.
+For a row taller than the scroll area, half the scroll area suffices.
+This includes manual deliveries. IDs keep a delayed update in the same
+second from being lost and a merged task from appearing twice through
+cleanup. `usePhoneVisit` tracks visibility across all phone places. Reloading,
+opening a new tab or returning after a minute in the background uses the
+saved look, even from a task or chat. A shorter absence keeps the current one.
+See `phone-overview-browser-test.ts`.
+
+**Epics and tasks.** `PhoneEpic` and `PhoneTask` replace the wide pages of one epic
+or task on phones. What an epic or a task opens
+is an address of its own (`subpagePath`): `?docs` and `?doc=<path>`, `?changes`, and
+`?report`, or `?report=<step>` for an earlier one.
+
+- Both pages list their actions in one table (`usePageActions`), each with when it
+  applies, its question and what it does. The bar takes one (`taskBar`), a problem's
+  card a few (`taskFixes`), and **More actions** all but the bar's. The abilities and
+  the questions come from `taskActions.ts` and `epicActions.ts`, as on the wide pages,
+  and `useTaskActs` sends them. Accept, Retry, Mark step done, and having oodi merge or
+  accept ask first only here. Merge's question also names what speaks against it
+  (`confirmMergeNow`), as the button doesn't stand beside the checks.
+- The report under **Accept** is the one that accepting delivers (`reportStep`), which can
+  be older than a review. The others open from their steps.
+- What needs the user comes first. `AgentAsk` reads the agent's request from its chat
+  (`useChat`) and shows it as `ui/RequestCard` with `page`, whole. An agent in a terminal
+  gets a card that opens the terminal. The agent being answered stays first when another
+  one asks, so what is typed isn't lost. A request that just appeared takes no press for half
+  a second. The card of an agent that stopped is bound to that agent's pane, as another can
+  ask meanwhile. `usePrompt` follows words to it until their echo, and offers them again if
+  they were refused or the connection dropped.
+- After an answer or a decision the bar's button is **Next** with what `nextNeed` in
+  `lib/phoneNext.ts` finds, in the order of `phoneNeeds`. A merge or acceptance the
+  same task still waits for comes before it. Next replaces the entry, so Back leaves
+  the round, also from an agent's window. What was settled is kept per entry.
+- An epic's rows hold still through a press (`useStill`), as **Start** sits in them. What
+  acts goes by the live tasks: a question closes once it is about others than it named.
+- A reply can come after the user left. `useShown` and `useLeave` compare the place, and a
+  refusal then shows as a toast.
+
+**Addresses.** `phoneRoute` in `lib/phonePlaces.ts` maps an address of the wide pages to
+the phone's, as links and notifications have those. The lists are gone: `/tasks`, `/epics`,
+`/workspaces`, and `/needs-you` lead to the overview, with a filter to Find or its epic, and
+an item in a list to its page. A workspace that a task owns leads to the task, and another
+has a page of its own (`PhoneWorkspace`). `/live` says that it is on a computer and offers
+the overview. A trailing slash leads to the address without it. Commands that open files,
+Git, processes, or an editor show a toast with **View pane** (`useControlSocket`). The native
+editor is every client's, so a phone shows and acknowledges the terminal under it.
+
+**Find.** `/find` searches tasks, epics, workspaces, and windows in one list, the best match
+first (`lib/phoneFind.ts`), and shows recent places before typing. Its words are kept with
+the history entry, and a link can bring some (`?words=`). It doesn't open the keyboard by
+itself, as the recent places would go under it.
+
+**More.** `PhoneMore` has what belongs to no task: New task, New chat, Usage and limits,
+Settings, About, and the account, and says what is only on a computer. `PhoneUsage` is a
+short page beside the wide `AgentUsageView`, with the plan limits first. `PhoneNew` holds
+the New dialog's forms, which stay as the phone turns. After **Create task** it leaves More
+for the overview, which lists the task.
+
+Tests: `phone-find-more-browser-test.ts` for Find, More, what they open, and the old addresses,
+`phone-pages.test.ts`, `phone-pages-browser-test.ts` for a round through the pages,
+and `phone-answers-browser-test.ts` for what changes under the finger. Tablets and narrow
+windows keep the wide pages.
+
+**Chat in a window.** The place names the agent and opens the window list.
+**Terminal** opens the same pane with `?terminal`. The return link is **Back
+to Chat** when chat is the previous place, otherwise **Chat** in the place.
+From a shell, **Chat** selects the window's first chat pane. It clears
+`?terminal` if present, replacing the entry so Back still goes up.
+The settings button gives way to **Done** above the keyboard. The bottom
+bar lives in the [chat dock](chat.md#the-message-box), also in landscape.
+This lets the transcript use all the space above it and keeps one textarea
+mounted as the keyboard opens and closes.
+
+**Back.** The button, a swipe and Android's Back are the same step in the browser's
+history. `lib/trail.ts` keeps the paths of this tab's entries, as browsers don't
+tell, so Back can name the one before. A page opened from a link or in a new tab
+has nothing before it: `usePhoneTrail` puts the levels above it into the history
+once (`placesAbove`). It keeps the entry's router key, by which pages find what
+they kept. Browsers may skip entries made without a touch when swiping, and then
+leave the app. Where the trail knows nothing, Back goes up a level.
+
+Whatever opens a place goes through `openPlace` or `navigateToPane`, with a push.
+Choosing another window in the window's menu replaces the entry instead, so Back
+still leaves the window. A chat and its terminal are two addresses of one window
+(`?terminal`). An address doesn't name the pane, so the trail keeps it per entry
+(`usePhonePane`), and Back selects it again. `SessionView` leaves the address alone
+until the server has switched to its window. While reconnecting, as after unlocking a
+phone, both wait and ask once connected. They also wait when the last known state
+already shows the right window or pane, as another client can have switched since.
+A session or window renamed meanwhile keeps what is wanted, as both go by ID: the
+address gets the new name first, and the switch follows.
+`SessionView` changes the address only while the browser is still at the entry it
+shows (`placeNow`). After a swipe back the page renders a moment later, and would
+put the window's address over the place below.
+
+What covers a place is a step as well. `useLevel(name, close)` gives Settings,
+dialogs and the New dialog a history entry with the place's address,
+so Back closes them first. `close` may refuse, or go up a level inside, and then the
+entry comes back. Going Back from elsewhere passes these entries. When the place under one
+gets another address, such as a renamed window's, `correctAddress` changes the level's
+entry, and the place's own once it shows again. Use `usePlaceEntry`, not `useLocation().key`,
+for what belongs to a place, as a level has a key of its own. A new full-screen dialog
+on phones needs `useLevel`. Sheets and popovers close with their place instead. With
+two over a place, the entry belongs to the upper one, and Back closes only that.
+
+A level closed otherwise goes back by itself, which the browser does a moment later. A
+place pushed in between would be the one it leaves. So the router's history is
+`lib/steps.ts`: while the browser is going back, whatever the router is asked to do
+waits, however long that takes. Entries that Back passes are passed before that. A `replace` is for the place that asked, so it is dropped if
+the browser left that. Use `steps.after` for code that reads `history` or the address before
+it navigates. Don't call `history.go`, `back`, or `pushState` past
+the router. Only `Trail.seed` does, before anything is left.
+
+**What Back restores.** `useKept` keeps a value per history entry, such as how far a
+list is expanded or Find's words, and `useKeptScroll` the scroll position. It reads that on
+each event that can precede leaving, as a quick tap comes before the last `scroll`
+event.
+
+**Terminals.** Windows stay mounted and connected under the pages and the overview.
+A covered terminal isn't `shown`, so it gives up the phone's size
+([Terminal](terminal.md)). Opening one doesn't open the keyboard: **Type** does, or a
+tap on the output. iOS allows that only for a focus within the tap that moves to
+a field already there, so `TypeButton` blurs and focuses wterm's textarea in its
+click handler. Don't defer it. A widget (`oodi pick`) takes the keyboard over
+if it is open already. A popup has **Type**, **Done** and keys of its own, as the
+ones behind it can't be reached. Its `Dialog` keeps clear of the home indicator, so
+nothing in it adds `--safe-bottom`.
+
+`phone-frame-browser-test.ts` runs on touch WebKit and Chromium and emulates both
+kinds of keyboards. It can't show a real one, momentum, or a swipe from the edge:
+check those on a phone.
+
+On tablets, Files and Git use 44px rows and a short action bar
 (`TouchActions`). Filter and file search stay in the header. More expands
 vertically. Keep actions synchronized with the focused entry, Git section
 and selection. Use `usePressHint` to run the same keyboard commands during
@@ -277,13 +492,13 @@ the tap so text fields can open the iOS keyboard. Enter and Space activate
 focused buttons. Inline prompts restore focus to the overlay when they close.
 Closing the browser clears queries and selections but retains copied or cut
 paths. On touch the counts sit below the path. Destructive actions name the target
-and require confirmation. A successful removal or discard returns a phone
+and require confirmation. A successful removal or discard returns a narrow
 preview to the list. Browse clears the file filter and enters a directory
 in Files. Enter on a directory changes the shell's working directory.
 See `file-hints-browser-test.ts` for Chromium
-in both orientations and `mobile-browser-test.ts` for WebKit on iPhone.
+in both orientations and `mobile-browser-test.ts` for WebKit.
 
-Headers on narrow screens cut nothing down to 320px (`phone-views-browser-test.ts`
+Headers on narrow screens cut nothing down to 320px (`narrow-views-browser-test.ts`
 measures them). The process viewer's leaves out the sort, which the column
 headers show, wraps, and has a line for the summary or, in its place, the
 connection's state. In Git mode the path scrolls to its end whenever its width
@@ -314,8 +529,8 @@ the theme’s accent text and body colors for contrast in either scheme.
 
 ## Notification toasts
 
-`NotificationToasts` keeps the queue and mounts Astryx `Toast` cards only for
-the visible slice. Astryx pauses timers on blur, hover and focus. Queued
+`NotificationToasts` keeps the queue and mounts `Toast` cards only for the
+visible slice. Each pauses its timer on blur, hover and focus. Queued
 cards start their timers when shown. A repeat restarts its own timer and
 keeps focus on the same card. Keep errors, persistent messages, actions
 and one-off notifications until dismissed or acknowledged. Only an alert
@@ -326,8 +541,9 @@ completed merge.
 
 The stack is an overlay in the top right corner on every page and window,
 8px below the top of the content area (`data-toast-area`). That is under the
-location bar, or below the safe area where there is no bar. It may cover
-anything, including menus, a dialog's Close and the buttons of a failed pane,
+location bar, or below the safe area where there is no bar. On an upright phone it is
+below the place, and on its side beside it, so where you are stays readable. It may cover
+anything else, including menus, a dialog's Close and the buttons of a failed pane,
 since toasts are dismissed sooner or later. Don't move it out of the way of
 controls, and never reserve space for it. Showing, expiring or dismissing a
 toast must not change the layout, scroll position or terminal grid of what is
@@ -352,9 +568,8 @@ from displacing the current ones: an arrival goes below them, or waits if
 there is no room. Only a device that can hover (`(hover: hover)`) counts,
 since a tapped card stays `:hover`. **+N more** cycles through hidden cards and
 counts hidden errors. Dismissing a card reveals the next older one. **Dismiss
-all** includes the queue. Announce arrivals once, assertively for errors. Use
-Astryx's page announcer outside dialogs and a live region inside the active
-modal, where the page is inert.
+all** includes the queue. Announce arrivals once, assertively for errors, in a
+live region of the page, or of the active modal while the page is inert.
 
 ## Repeated Back in dialogs
 
@@ -375,7 +590,7 @@ as they are, and no `close` event fires. Don't replace this with `close()` and
 entrance and cover open tips. `closedby="none"` doesn't work either: the
 request then goes to the dialog underneath or to the browser's history.
 
-- Astryx's own `cancel` handler then answers as it does the first request, so
+- Each library's `cancel` handler answers as it does the first request, so
   each dialog keeps its policy. A busy or required one stays, Settings goes
   up a level, and others close once.
 - One request goes on from the top dialog to those opened without input of
@@ -398,6 +613,17 @@ between them. Check `:modal` and watch for unexpected `close` events:
 `checkVisibility()` stays true for a dialog closed natively.
 
 ## Files and Git filters
+
+Files, Git, and Processes share a flush `Dialog` in `SessionPane`.
+Their `ViewerPanel` owns shortcuts while focus is inside it. A list, preview,
+or details panel can disappear while it has focus. `useViewerFocus` watches
+the focused child and its ancestors for removal or hiding. It returns focus
+to the viewer if it is still on the hidden child or fell to the document.
+Its mouse handler leaves presses inside a field to the field. Enter and Space
+activate a focused button. A key sent by a hint still runs the viewer command.
+Scope Enter submission to the prompt so Cancel and Close remain safe. In a
+narrow window, `CodePreview` waits until the preview is visible before centering
+a search match. The file can load while the list still covers it.
 
 Read filter activation, query and selection from the file store on each
 keydown. A filter can open, change and receive Enter before the next
@@ -476,6 +702,9 @@ connection or timeout (`FileConnectionError`).
 
 ## Chat headers
 
+Phone windows use a **Chat settings** dialog for the controls below, usage,
+Stop and rendering LaTeX. It subscribes to the pane's chat while open.
+
 `ChatSurface.tsx` uses the chat pane as a CSS container. A split can leave
 less room for a chat at 768px than at 767px, where only the active pane
 shows. Below 26rem wide or 420px tall, **Chat settings** reveals the
@@ -488,6 +717,16 @@ Pause and end notices sit above the transcript with their resume actions.
 `chat-browser-test.ts` checks the labels before focus in a three-pane split.
 
 ## Process viewer
+
+Process rows use the same keyboard cursor as Files. Ports and pane usage use
+`Table` with active and inactive selections. The port sort buttons keep their
+full action names and the sorted heading exposes `aria-sort`. Give each
+address a full line, even if reaching its end requires horizontal scrolling.
+Pane usage reserves digit widths so the columns stay put between snapshots.
+The three grid templates in `ProcessTree` are exceptions in `lint-ui.ts`.
+They match the
+header and rows to the measured list width and use character widths for
+percentages at larger terminal font sizes.
 
 `prefix + t` opens it (`ProcessOverlay.tsx`) over `/ws/processes`, which sends a
 snapshot of all processes each second while open, with sockets in every third,
@@ -536,9 +775,11 @@ into the Zustand store. `App.tsx` derives the active session/window route from
 pool keeps up to four recently visited sessions mounted, while hidden panes are
 suspended rather than torn down. `WindowView` wraps the pool and the surfaces
 over panes in a stage beside Recent windows (`prefix + w`,
-`RecentWindows.tsx`, toggled by that key and `PhoneDock`), a window's
+`RecentWindows.tsx`), a window's
 zoomed-out mode: tiles of recent windows with `mirror=1` pane
-sockets, mounted on first open and kept. Opening it shrinks the stage into
+sockets, mounted on first open and kept. If the terminal's WebAssembly load
+fails, the mirror stays blank and the terminal itself reports the error.
+Opening Recent windows shrinks the stage into
 the shown window's tile with a transform (`animateZoom` in
 `lib/paneMotion.ts`), then hides it (`inert`, transparent), never
 unmounting it; closing grows the stage out of the picked window's tile once
@@ -570,20 +811,21 @@ drags, and the one-pane view (`useOnePane`) don't animate; entering it
 cancels running motions. A motion's `box()` is null once it finishes or is
 canceled, so the next one starts from layout, not from the new rect.
 
-Go to (`go-to`, `prefix + s`, `GoTo.tsx`, `lib/goTo.ts`) is Astryx's
-`CommandPalette` over every level of the ladder: epics, tasks, live
+Go to (`go-to`, `prefix + s`, `GoTo.tsx`, `lib/goTo.ts`) is a wide `Palette`
+(`src/ui/`) over every level of the ladder: epics, tasks, live
 workspaces, sessions and their plain windows, and agent panes. A result shows
 its step's mono label (a session gets lucide `Terminal`), its title with
 fuzzy matches (smart case, per code point, substrings and word starts first) in bold, its path
 up the ladder and details (a window's branch and, in team mode, its panes'
-owners) in secondary text, and its state shape (`shapeDot`: `taskState`,
+owners) in secondary text, and its state shape (`StateDot`: `taskState`,
 `EPIC_SHAPE`, `AGENT_SHAPE`; amber for needs you). An empty query lists Recent (`lib/recent.ts`). `e`, `t`,
 `w`, `s`, or `p` and a space narrow to epics, tasks, workspaces, sessions
 with their windows, or every pane; the input's end names the kind and level.
 The footer's **Filter by type** hint (Ctrl+/ or a tap) shows and hides the
 prefixes, listed from `KIND_PREFIXES`, above the hints. Focus, query and
-selection stay in place, and Escape still closes Go to. Over a phone's
-keyboard the help scrolls to leave room for results, letters first.
+selection stay in place, and Escape still closes Go to. Over a tablet's
+keyboard the help scrolls to leave room for results, letters first, and in the
+shortest windows the whole footer does.
 Tab lists the selected result's `children`, Shift+Tab its parent's level with
 the parent selected (a first step: its kind's first steps; a level without
 text lists every place, a search at most 50), and Backspace in
@@ -594,11 +836,10 @@ switching to its window and pane first. It has no window previews or row
 actions: the palette is 720px wide, and the field takes typing.
 
 Go to mounts on each opening with no query, every level, and the current
-place selected as Recent has it. It keeps the query and level itself and
-hands the palette a new `SearchSource` for each, so it knows when results are
-the current ones (`TrackedInput`): a new query or level selects its first row
-(or the place Shift+Tab went to); a live change keeps the selected result by
-ID, or the row in its position, or the last; with no rows, nothing is
+place selected as Recent has it. It keeps the query and level itself, and both
+name the palette's `list`: a new query or level selects its first row
+(or the place Shift+Tab went to, its `start`); a live change keeps the selected
+result by ID, or the row in its position, or the last; with no rows, nothing is
 selected.
 
 Pages and windows share one frame (`AppFrame.tsx`). `/needs-you`,
@@ -611,7 +852,7 @@ unknown path under a page's goes to the page shown last. The side nav's
 header, `footer` (`FrameStatus`: `TailscaleButton`, `ReconnectingIndicator`,
 `SysStatBar`), and its one list (`AppNav.tsx`) are the same everywhere:
 Go to and Commands open dialogs, then come the six pages in `PAGES` order,
-Sessions, and Recent. Astryx `SideNavSection` names each group. Only Recent
+Sessions, and Recent. `NavSection` names each group. Only Recent
 has a visible heading. The rail groups its Recent button with Sessions.
 Needs you keeps its amber badge on the rail icon. Tasks shows
 the number of started tasks beside its label in the expanded sidebar and
@@ -623,8 +864,8 @@ the whole row, so it also works without a number, and isn't set as the
 link's description, which would repeat its name.
 
 When there are recent places, the rail's
-Recent button opens a `DropdownMenu` beside it. The expanded sidebar and
-touch drawer list the same links inline. If a focused place disappears from
+Recent button opens a `Menu` of links beside it. The expanded sidebar and
+drawer list the same links inline. If a focused place disappears from
 the menu, focus moves to the row in its slot or the last remaining row.
 Every window selects Sessions, including a task or workspace window. Its
 link closes the drawer and keeps the current window. From a page, Sessions
@@ -670,12 +911,12 @@ the pages' New buttons and the `new-*` actions set `newRequested`
 mounted behind a `TabList`, also while it's closed, and a submitting form
 keeps the dialog on it and open. See [Unfinished New forms](#unfinished-new-forms).
 Only windows have the app footer
-(status bar on narrow screens, key bar on touch screens, `PhoneDock`); on narrow
+(status bar on narrow screens, key bar on tablets); on narrow
 screens a page's header has its title, actions, and a Menu button for the nav
 drawer, which hands the keyboard to the page picked in it. On wider screens, the
 location bar shows the title and actions. Pages have their own footer of the page's key hints
 (`data-page-hints`), which wrap, or scroll in one row wherever the nav is
-a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
+a drawer (`navDrawer`); pressing one focuses the view
 first, so its handler gets the key. After drawer dismissal, move focus from
 Menu to the page before sending the key. Preserve focus within an active
 page section for section shortcuts.
@@ -712,7 +953,7 @@ is its window's; selecting the pane is up to the caller.
 The location bar (`LocationBar.tsx`, `lib/location.ts`) sits on top of the
 main area on desktop (not `NARROW_QUERY` or `PHONE_QUERY`), on every page and
 window, in `App`'s `LayoutHeader`. It replaces the status bar there: narrow
-screens keep `StatusBar` and phones `PhoneDock`. Its `Location` landmark
+screens keep `StatusBar` and phones have [their own frame](#phones). Its `Location` landmark
 shows the page heading even on detail routes. Desktop lists stay beside
 details, and Timeline details have their own Timeline button. The sidebar
 uses `pageNavPath` to restore the last detail. Pages portal their header's actions (layout, New
@@ -725,7 +966,11 @@ keep the epic title and one wrapping action group above the tabs. Keep
 navigation out of that group: the tabs reach the docs, and the Planner
 section's own button goes to its pane or window. New task presets the open
 epic from any tab. The docs editor replaces the detail controls with its own
-toolbar.
+toolbar. A document name can wrap. Its first line stays on one line and
+shows in full on hover. Escape from Included focuses the selected document
+name. Changing Included moves the document and focuses its name in the new list.
+In compaction review, Up and Down move between conflicts without changing
+a side, even with focus on a choice. Left and Right choose a side.
 
 Epic Close includes the started and draft task IDs and planner workspace
 in the confirmation subject. A change dismisses the dialog and returns
@@ -742,13 +987,13 @@ planner's form keeps its own errors while mounted.
 
 `epicActionsPending` in the store holds the epic actions awaiting a reply, so
 they stay pending while the Epics page is closed. A pending Delete shows on the
-epic's row and in its Delete button. The button uses `aria-disabled` rather than
-`isDisabled` so it keeps focus. Delete, Close, Reopen, starting the planner and
-their shortcuts wait for the reply. The epic goes away only when the server's list drops it. If the
-connection closes first, say the epic may still be deleted.
+epic's row and in its Delete button. The disabled button keeps focus for a retry.
+Delete, Close, Reopen, starting the planner and their shortcuts wait for the
+reply. The epic goes away only when the server's list drops it. If the connection
+closes first, say the epic may still be deleted.
 
-In windows the session dropdown comes first. Its Astryx `DropdownMenu`
-header holds a filter that takes focus on open. The radio group scrolls
+In windows the session dropdown comes first. Its `Menu` has a `filter` that
+takes focus on open. The radio group scrolls
 through all sessions in `session-sort` order with their window counts.
 The checked session starts in view. With an empty filter Down focuses
 that row and Enter stays in the session. With a query both keys target
@@ -767,7 +1012,7 @@ the session disappears or becomes the last one.
 `WindowTabs` in `WindowControls.tsx` lists all windows as a named group,
 including workspace windows, in the same order as `prefix 0`–`9`. For a
 live workspace, `windowLinks` takes the epic, task and workspace from the
-window's ladder path. Each ID is an Astryx Button rendered as a `RouterLink`
+window's ladder path. Each ID is a link
 with its title in the tooltip and accessible name. The workspace button uses
 `workspacePath` because the step's own route would reopen this window.
 `WindowTools` ends the bar in the Terminal controls toolbar.
@@ -797,8 +1042,10 @@ tool to Tools and return it on expansion. Page actions follow the store's
 New in place before moving the Tasks layout switch into the page, following
 the focused layout option when it moves.
 
-`SessionView` follows the server's name after a rename. The tab's remembered
-sessions (`oodi-last-session`, `oodi-prev-session`) keep their IDs (`-id`).
+`SessionView` follows the server's name after a rename. Older history entries
+keep the old name, so look up the session of an address with `sessionNamed`. The
+tab's remembered sessions (`oodi-last-session`, `oodi-prev-session`) keep their
+IDs (`-id`).
 `followRenames` in `lib/views.ts` updates the names before rendering each
 session list, so Sessions, `prefix + a`, and `last-session` follow a rename
 made elsewhere. `recordSessionMruVisit` keeps the browser order for Go to
@@ -827,21 +1074,19 @@ the pane (`onGoToPane`). `workspaceChipLabel` and `paneChipLabel` give each
 chip its accessible name and tooltip, such as “Switch to pane 1 — Implementer
 (working)”. Pane tooltips open below, clear of the workspace's chip. Chips
 wrap, so a tooltip can cover the next one: these ignore the pointer
-(`data-epic-chip-tip` in `index.css`), where Astryx's own stay open under it.
+(`passThrough`).
 Taps go there without a tooltip. A task without a live workspace has no
 chips. The row drops its repository and branch when a chip's window name
-already says them. Its age ends the title's line, as in rows without chips. When the chips wrap,
-`TaskListRow` makes the end content's boxes `display: contents`, so the age
-stays there and the chips take the next line. In
+already says them. Its age ends the title's line, as in rows without chips. The age is in the row's `end`, so it
+stays there when the chips take the next line. In
 the tasks section, Left and Right move focus along the selected row (its own
 button, then its chips), and Enter on a chip presses it (`epic-task-chip`).
 
 Rows link to related pages with `tasks/References.tsx`: a task's epic, a
-workspace's task or planned epic, and an epic's Needs you count. A `ListItem`
-with `onClick` renders its label and description inside a button, so links go
-in `endContent`. In lists, `referenceKeys` moves along the row with Left and
-Right and follows a focused link with Enter. A task link never runs a
-workspace's Open.
+workspace's task or planned epic, and an epic's Needs you count. Everything else in
+a row is inside its button, so links go in a `ListRow`'s `end` or `actions`.
+In lists, `referenceKeys` moves along the row with Left and Right and follows
+a focused link with Enter. A task link never runs a workspace's Open.
 
 Following one calls `PageKeysHost.remember`, which keeps the filter, the
 cursor or selected task, and the focused control for that history entry
@@ -871,13 +1116,13 @@ details keep the parameter. An address without it brings the user's own filter
 back. Editing the filter or switching the layout makes it theirs.
 
 In team mode, `AccountMenu` (avatar and account menu) tops the side nav, in
-`SideNav`'s `header` slot. Without room for the list it moves into the
+`SideNav`'s `header`. Without room for the list it moves into the
 scroller above it (`pinTop`), which measures the two together; the drawer
 keeps it beside its close button. `useTeamMe` reads who is signed in from the store;
 `useSyncTeamMe`, run only by `AppFrame`, refetches it on each `members`
 message. Draw members with `MemberAvatar`, which shows the photo whose version
 that message gave (`memberPhotos`), else initials. Initials use the theme's
-accent and its ink, which `astryx-theme.ts` keeps readable in every palette.
+accent and its ink, which `ui/tokens.ts` keeps readable in every palette.
 Long names and emails scroll within the menu's details, so its items stay in
 view in short windows. The items have IDs, so a live role change doesn't
 remount the focused one; if Members goes while focused, the first item takes
@@ -914,8 +1159,6 @@ view. Reveal the title if a selected tile exceeds its viewport.
 
 Live agents uses `useSelectedRowInView` on the desktop sidebar or the
 narrow list above the mirrors. The session selector scrolls with the rows.
-It sets `placement="below"` so its open menu follows the trigger. Astryx's
-default overlay measures its position on opening and doesn't track it.
 Showing a mirror or shrinking the list keeps a visible selection in view.
 Scrolling away by hand lasts through unrelated updates. `select` gets a
 constant index because other agents changing state reorder the list; a new
@@ -929,7 +1172,7 @@ Packing reserves at least `MIN_TILE_W` (96 px) per card for the number,
 state and menu. A larger minimum forces narrow areas into extra rows.
 After packing, `widen` reserves the widest cards first and divides the
 remaining width evenly among narrower cards up to `READABLE_TILE_W`
-(240 px). This keeps the packed rows, scale and 84 px chrome (`CHROME_H`).
+(240 px). This keeps the packed rows, scale and 78 px chrome (`CHROME_H`).
 Center the mirror in its card and cap its width at the scaled terminal
 width plus both 8 px insets. This lets a tall terminal use the available
 height even when its scaled width is smaller than the insets.
@@ -960,8 +1203,8 @@ Tasks and Needs you keep one full-width field above the list or timeline,
 with the same padding and spacing as Epics and Workspaces. On wide screens
 keep it above a Timeline detail too. The layout switch stays in the location
 bar when it fits and otherwise goes above the field. A List miss uses the
-free detail pane so the field keeps its width. A phone detail hides the
-field and its shortcuts. Escape returns with the query intact.
+free detail pane so the field keeps its width. In a narrow window a detail hides
+the field and its shortcuts. Escape returns with the query intact.
 
 Editing a linked Needs you query can restore the saved Timeline and
 replace the focused input. Restore focus and selection in the same
@@ -1026,8 +1269,11 @@ that gutter with matching negative margins and padding. Clip the epic
 vertically while the detail itself has focus so scrolling rows stay clear
 of its outline. Usage focuses the scroller so Page Down and Home work.
 Its parent draws the ring around the content. Clip the full-width
-table dividers only while that ring shows. Charts reserve 4px of
-scroll margin for their own outlines.
+table dividers only while that ring shows. `RunningTotalChart` reserves
+4px of scroll margin for its own outline. The four totals use bold
+`Heading mono`. A table that overflows horizontally joins the Tab order.
+Clicking a value in one that fits focuses the Usage section without scrolling.
+Tab and Down then reach its first control.
 
 The file browser has a separate `fileStore` for directory/search/Git selection
 state. In Files, the preview, Enter and Ctrl+Enter use the focused row from

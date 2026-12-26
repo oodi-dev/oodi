@@ -1,14 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { Layout, LayoutHeader, VStack } from '@astryxdesign/core/Layout';
-import { Tab, TabList } from '@astryxdesign/core/TabList';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
-import { dialogSize, useAlertWidth } from '../../lib/dialogSize';
-import { layerTakesEscape } from '../../lib/layerEscape';
-import { NARROW_QUERY } from '../../lib/touch';
+import { useLevel } from '../../hooks/useLevel';
 import { FORM_LABELS, NEW_KINDS, NEW_LABELS, type NewKind, type NewRequest } from '../../lib/newItem';
 import type { ControlRequest } from '../../protocol/messages';
+import { ConfirmDialog, Dialog } from '../../ui/Dialog';
+import { Tab, TabList, TabPanel, Tabs } from '../../ui/Tabs';
 import { NewTaskForm } from './NewTaskDialog';
 import { NewEpicForm } from './NewEpicForm';
 import { NewWorkspaceForm } from './NewWorkspaceForm';
@@ -53,7 +48,6 @@ export function NewDialog({ opened, onClose, request, onTaskCreated, onEpicCreat
       live.current = null;
     };
   }, [isOpen, session]);
-  const narrow = useMediaQuery(NARROW_QUERY);
 
   // Forms submitting, which keep it open.
   const [busy, setBusy] = useState<ReadonlySet<NewKind>>(new Set());
@@ -72,11 +66,11 @@ export function NewDialog({ opened, onClose, request, onTaskCreated, onEpicCreat
   const [discarding, setDiscarding] = useState<{ form: NewKind; session: number; run: () => void } | null>(null);
   const askDiscard = (form: NewKind) => (run: () => void) => setDiscarding({ form, session, run });
   const confirming = isOpen && discarding?.session === session ? discarding : null;
-  const alertWidth = useAlertWidth();
   // Dismissal: the close button, Escape, a click outside. The forms keep their input.
   const close = () => {
     if (busy.size === 0) onClose();
   };
+  useLevel('new', () => (confirming ? setDiscarding(null) : close()), isOpen);
   // Success closes the opening the form was submitted in, if it's still open.
   const created = useMemo(() => {
     const mine = session;
@@ -94,18 +88,6 @@ export function NewDialog({ opened, onClose, request, onTaskCreated, onEpicCreat
     };
   }, [session, onClose, onTaskCreated, onEpicCreated, onWorkspaceCreated]);
 
-  const panel = (form: NewKind, content: React.ReactNode) => (
-    <VStack
-      id={`new-${form}`}
-      role="tabpanel"
-      aria-label={FORM_LABELS[form]}
-      data-new-form={form}
-      className={shown === form ? 'h-full min-h-0' : 'hidden'}
-    >
-      {content}
-    </VStack>
-  );
-
   const formProps = (form: NewKind) => ({
     isOpen,
     opening: session,
@@ -115,99 +97,65 @@ export function NewDialog({ opened, onClose, request, onTaskCreated, onEpicCreat
     onDiscard: askDiscard(form),
   });
 
-  const dialog = (
-    <Dialog
-      isOpen={isOpen}
-      onOpenChange={(value) => {
-        if (!value) close();
-      }}
-      purpose="info"
-      // A fixed height, so switching forms doesn't resize it.
-      {...dialogSize('L', { fixed: true, fullscreen: narrow })}
-      data-new-dialog={shown}
-      onKeyDown={(e: React.KeyboardEvent) => {
-        if (layerTakesEscape(e)) return;
-        // React bubbles portal events to the pages' handler.
-        e.stopPropagation();
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          close();
-        }
-      }}
-    >
-      <Layout
-        header={
-          <DialogHeader title={NEW_LABELS[shown]} hasDivider={false} onOpenChange={(value) => !value && close()} />
-        }
-        content={
-          <Layout
-            header={
-              <LayoutHeader paddingBlockEnd={0}>
-                <TabList
-                  value={shown}
-                  // The form submitting stays shown until its request settles.
-                  onChange={(value) => busy.size === 0 && setShown(value as NewKind)}
-                  role="tablist"
-                  hasDivider
-                  isFullBleed
-                >
-                  {NEW_KINDS.map((form) => (
-                    <Tab key={form} value={form} label={FORM_LABELS[form]} panelId={`new-${form}`} />
-                  ))}
-                </TabList>
-              </LayoutHeader>
-            }
-            content={
-              <>
-                {panel(
-                  'task',
-                  <NewTaskForm
-                    {...formProps('task')}
-                    request={request}
-                    epic={start.epic ?? null}
-                    fromReport={start.fromReport}
-                    onDone={created.task}
-                  />,
-                )}
-                {panel('epic', <NewEpicForm {...formProps('epic')} repo={start.repo ?? ''} onCreated={created.epic} />)}
-                {panel(
-                  'workspace',
-                  <NewWorkspaceForm
-                    {...formProps('workspace')}
-                    repo={start.repo ?? ''}
-                    onCreated={created.workspace}
-                  />,
-                )}
-              </>
-            }
-          />
-        }
-      />
-    </Dialog>
+  const panel = (form: NewKind, content: React.ReactNode) => (
+    <TabPanel value={form} keepMounted data-new-form={form} className="min-h-0 flex-1">
+      {content}
+    </TabPanel>
   );
+
   return (
     <>
-      {dialog}
-      <AlertDialog
-        isOpen={confirming !== null}
-        onOpenChange={(open) => !open && setDiscarding(null)}
-        width={alertWidth}
+      <Dialog
+        open={isOpen}
+        onClose={close}
+        size="L"
+        // One height, so switching forms doesn't resize it.
+        fixed
+        flush
+        keepMounted
+        title={NEW_LABELS[shown]}
+        data-new-dialog={shown}
+      >
+        <Tabs
+          value={shown}
+          // The form submitting stays shown until its request settles.
+          onChange={(value) => busy.size === 0 && setShown(value)}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <TabList label="What to create" divided className="px-1">
+            {NEW_KINDS.map((form) => (
+              <Tab key={form} value={form}>
+                {FORM_LABELS[form]}
+              </Tab>
+            ))}
+          </TabList>
+          {panel(
+            'task',
+            <NewTaskForm
+              {...formProps('task')}
+              request={request}
+              epic={start.epic ?? null}
+              fromReport={start.fromReport}
+              onDone={created.task}
+            />,
+          )}
+          {panel('epic', <NewEpicForm {...formProps('epic')} repo={start.repo ?? ''} onCreated={created.epic} />)}
+          {panel(
+            'workspace',
+            <NewWorkspaceForm {...formProps('workspace')} repo={start.repo ?? ''} onCreated={created.workspace} />,
+          )}
+        </Tabs>
+      </Dialog>
+      <ConfirmDialog
+        open={confirming !== null}
+        onClose={() => setDiscarding(null)}
         title={`Discard this ${confirming?.form ?? shown}?`}
         description={`What you entered in the ${FORM_LABELS[confirming?.form ?? shown]} form will be lost. The other forms stay as they are.`}
-        cancelLabel="Keep editing"
-        actionLabel="Discard"
-        onAction={() => {
+        cancel="Keep editing"
+        action="Discard"
+        onConfirm={() => {
           setDiscarding(null);
           confirming?.run();
-        }}
-        onKeyDown={(e: React.KeyboardEvent) => {
-          if (layerTakesEscape(e)) return;
-          // The pages' handler is an ancestor.
-          e.stopPropagation();
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            setDiscarding(null);
-          }
         }}
       />
     </>

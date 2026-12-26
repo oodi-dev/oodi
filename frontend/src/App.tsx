@@ -1,8 +1,13 @@
-import { Layout, LayoutContent, LayoutFooter, LayoutHeader, VStack } from '@astryxdesign/core/Layout';
-import { Spinner } from '@astryxdesign/core/Spinner';
 import { AppFrame } from './components/AppFrame';
-import { useCallback, useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Navigate,
+  Routes,
+  Route,
+  unstable_HistoryRouter as HistoryRouter,
+  useNavigate,
+  useLocation,
+} from 'react-router-dom';
 import { useStore } from './state/store';
 import { useControlSocket } from './hooks/useControlSocket';
 import { recordSessionMruVisit } from './state/sessionMru';
@@ -29,11 +34,12 @@ import {
   lastWindowPath,
   parsePagePath,
   rememberPageRoute,
+  sessionNamed,
   sessionPath,
 } from './lib/views';
 import { useRecordVisits } from './hooks/useRecordVisits';
 import { GoTo } from './components/GoTo';
-import { ConnectionBanner } from './components/ConnectionBanner';
+import { ConnectionBanner, ReconnectingIndicator } from './components/ConnectionBanner';
 import { ShaderWallpaper, WallpaperImage } from './components/ShaderWallpaper';
 import { ConfigPage } from './components/ConfigPage';
 import { NotificationToasts } from './components/NotificationToasts';
@@ -58,20 +64,32 @@ import { ClientMessage, ControlRequest } from './protocol/messages';
 import { useFontLoader } from './hooks/useFontLoader';
 import { useModalBackdrop } from './hooks/useModalBackdrop';
 import { setPageBackground } from './lib/desktopTransparency';
-import { terminalColorMode } from './lib/astryx-theme';
+import { terminalColorMode } from './ui/tokens';
 import { hasShaderWallpaper } from './lib/wallpaperCatalog';
 import { desktopVersionMismatch, setDesktopColorScheme } from './lib/desktopApp';
 import { dismissNotification } from './lib/notifications';
 import { filledBy, useOnePane } from './hooks/useOnePane';
 import { useDesktopVersion } from './hooks/useDesktopVersion';
 import { useVisualViewport } from './hooks/useVisualViewport';
-import { TouchControls } from './components/PhoneDock';
+import { passesEntry, useLevels, usePlaceEntry } from './hooks/useLevel';
+import { MobileKeyBar } from './components/MobileKeyBar';
+import { PhoneDialogs, usePhoneTrail } from './components/phone/PhoneBar';
+import { usePhoneVisit } from './components/phone/useOverview';
+import { PhoneNew } from './components/phone/PhoneNew';
+import { PhonePlace } from './components/phone/PhonePlace';
+import { PhoneWindowPlace, usePhonePane, usePhoneWindowBar } from './components/phone/PhoneWindow';
+import { FIND_PATH, isPhonePlace, MORE_PATH, phoneRoute } from './lib/phonePlaces';
+import { levelNow, placeNow, steps, tabHistory } from './lib/steps';
 import { NARROW_QUERY, PHONE_QUERY, TOUCH_QUERY } from './lib/touch';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
+import { Bar } from './ui/Bar';
+import { CenteredPage } from './ui/CenteredPage';
+import { LoadingText } from './ui/LoadingText';
+import { Screen } from './ui/Screen';
+import { useMediaQuery } from './ui/useMediaQuery';
 
 function AppInner({ send, request }: { send: (msg: ClientMessage) => void; request: ControlRequest }) {
   const touch = useMediaQuery(TOUCH_QUERY);
-  // Phones use PhoneDock instead of the key bar and status bar.
+  // Phones show one place at a time, in a `Screen`, without the bars and the nav.
   const phone = useMediaQuery(PHONE_QUERY);
   // Wider screens have the location bar on top instead of the status bar.
   const desktop = !useMediaQuery(NARROW_QUERY) && !phone;
@@ -109,12 +127,22 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   const helpOverlayActive = overlay?.mode === 'keys';
   const modalOverlayActive = goToOpen || helpOverlayActive;
 
-  // Expose the router's navigate to code outside <BrowserRouter> (the control
+  // Expose the router's navigate to code outside the router (the control
   // socket's OS-notification onclick) so clicking a notification jumps to the pane.
   const setNavigateFn = useStore((s) => s.setNavigateFn);
   const setControlSendFn = useStore((s) => s.setControlSendFn);
   useEffect(() => {
-    setNavigateFn((path) => navigate(path));
+    setNavigateFn((path, { replace = false } = {}) => {
+      const from = placeNow();
+      steps.after(() => {
+        // It would take the place of another.
+        if (replace && placeNow() !== from) return;
+        const { pathname, search } = window.location;
+        const here = path === pathname + search;
+        // Closing the level over it is enough.
+        if (!here || !levelNow()) navigate(path, { replace: replace || here });
+      });
+    });
     setControlSendFn(send);
     return () => {
       setNavigateFn(null);
@@ -122,13 +150,37 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
     };
   }, [navigate, send, setNavigateFn, setControlSendFn]);
 
-  // / has no view of its own: open `start-view`, by default this tab's last session, else the most recently used one.
+  usePhoneTrail(phone);
+  const visit = usePhoneVisit(phone);
+  useLevels();
+  const { key: placeKey } = usePlaceEntry();
+
+  // Turning a phone can match a tablet for a moment, which mustn't leave the phone's own places.
+  const wasPhone = useRef(phone);
+  if (phone) wasPhone.current = true;
+  const phoneOnly = isPhonePlace(location.pathname);
+  // Elsewhere / has no view of its own: open `start-view`, by default this tab's last session, else the most recently used one.
   const startView = config?.start_view ?? 'window';
+  const hasSessions = allSessions.length > 0;
   useEffect(() => {
-    if (location.pathname !== '/' || allSessions.length === 0) return;
-    if (startView === 'page') navigate(lastPagePath(), { replace: true });
-    else navigate(lastWindowPath(allSessions), { replace: true });
-  }, [allSessions, location.pathname, navigate, startView]);
+    if (phone || !phoneOnly || !hasSessions) return;
+    const open = () => {
+      const { allSessions } = useStore.getState();
+      navigate(startView === 'page' ? lastPagePath() : lastWindowPath(allSessions), { replace: true });
+    };
+    if (!wasPhone.current) {
+      open();
+      return;
+    }
+    const timer = window.setTimeout(open, 1000);
+    return () => window.clearTimeout(timer);
+  }, [hasSessions, phoneOnly, navigate, startView, phone]);
+
+  // The overview and Find do the work of the lists there.
+  const phonePath = phone ? phoneRoute(location.pathname, location.search) : null;
+  useEffect(() => {
+    if (phonePath !== null) navigate(phonePath, { replace: true });
+  }, [phonePath, navigate]);
 
   // Unknown page paths open the page shown last.
   const shownPage = parsePagePath(location.pathname);
@@ -142,9 +194,11 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
     rememberPageRoute(location.pathname, route);
   }, [location.pathname]);
   useRecordVisits(location.pathname);
+  // Phones have their own pages.
+  const widePage = phone ? null : shownPage;
   // Mounted on first show and kept, hidden, like the session pool.
-  const [pagesMounted, setPagesMounted] = useState(shownPage !== null);
-  if (shownPage && !pagesMounted) setPagesMounted(true);
+  const [pagesMounted, setPagesMounted] = useState(widePage !== null);
+  if (widePage && !pagesMounted) setPagesMounted(true);
   // The recent windows view is a mode of the window view.
   const pagesShown = shownPage !== null;
   const recentWindowsOpen = useStore((s) => s.recentWindowsOpen);
@@ -155,7 +209,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   const currentSessionNameMatch = location.pathname.match(/^\/s\/([^/]+)/);
   const currentSessionName = currentSessionNameMatch ? decodeURIComponent(currentSessionNameMatch[1]) : null;
   const lastSessionName = currentSessionName ?? sessionStorage.getItem('oodi-last-session');
-  const currentSessionId = allSessions.find((s) => s.name === lastSessionName)?.id ?? null;
+  const currentSessionId = (lastSessionName && sessionNamed(allSessions, lastSessionName)?.id) || null;
   // Pages act on the last session's panes, as / does.
   const keySessionId = currentSessionId ?? lastSession(allSessions)?.id ?? '';
   const switchToSession = useCallback(
@@ -169,10 +223,8 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
 
   // The session shown right now is derived from the URL. Settings is an
   // in-place overlay, so opening it never changes the session route.
-  const activeSessionId = currentSessionName
-    ? (allSessions.find((s) => s.name === currentSessionName)?.id ?? null)
-    : null;
-  const activeSession = activeSessionId ? allSessions.find((session) => session.id === activeSessionId) : null;
+  const activeSession = currentSessionName ? sessionNamed(allSessions, currentSessionName) : null;
+  const activeSessionId = activeSession?.id ?? null;
   const activeWindow = activeSession?.windows[activeSession.active_window];
 
   // Neovim shows over its pane while that pane's window is shown.
@@ -209,7 +261,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
     if (currentSessionName) {
       const prevCurrent = sessionStorage.getItem('oodi-last-session');
       const prevId = sessionStorage.getItem('oodi-last-session-id');
-      const id = useStore.getState().allSessions.find((s) => s.name === currentSessionName)?.id ?? null;
+      const id = sessionNamed(useStore.getState().allSessions, currentSessionName)?.id ?? null;
       // A renamed session is the same one: no previous session.
       if (prevCurrent && prevCurrent !== currentSessionName && !(id && prevId === id)) {
         sessionStorage.setItem('oodi-prev-session', prevCurrent);
@@ -230,7 +282,10 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
     recordSessionMruVisit(activeSessionId);
   }, [activeSessionId]);
 
-  // Only windows have a footer (status bar, key bar, or dock); pages have none.
+  usePhonePane(phone ? activeSession : null, send);
+  const phoneBar = usePhoneWindowBar(phone ? activeWindow : undefined, send);
+
+  // Only windows have a footer (status bar or key bar); pages have none.
   const footerSessionId = shownPage ? null : activeSessionId;
 
   const effectiveConfig = settingsOpen ? (configPreview ?? config) : config;
@@ -275,111 +330,110 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
       ) : wallpaper ? (
         <WallpaperImage url={wallpaper} opacity={wallpaperOpacity} blur={wallpaperBlur} saturate={wallpaperSaturate} />
       ) : null}
-      <Layout
-        header={
-          desktop || config?.config_error || config?.state_errors.length || config?.automation_pause ? (
-            <>
-              {desktop && (
-                // Where you are, on top of every page and window; it replaces the status bar here.
-                <LayoutHeader padding={0} hasDivider className="btm-toolbar-glass">
-                  <LocationBar route={shownPage} sessionId={activeSessionId} send={send} />
-                </LayoutHeader>
-              )}
-              {config?.config_error && <ConfigErrorBanner />}
-              {!!config?.state_errors.length && <StateErrorBanner errors={config.state_errors} />}
-              {config?.automation_pause && (
-                <AutomationPausedBanner pause={config.automation_pause} team={config.team_url !== null} />
-              )}
-            </>
-          ) : undefined
-        }
-        content={
-          <LayoutContent data-toast-area isScrollable={false} padding={0} className="relative min-h-0 overflow-hidden">
-            {/* The window view, with its recent windows view (prefix + w). */}
-            <WindowView shown={!shownPage} shownWindowId={activeWindow?.id ?? null} send={send}>
-              <SessionPool send={send} request={request} />
-              {(nvimOpen || nvimMounted) && (
-                <NvimSurface
-                  config={effectiveConfig}
-                  open={nvimOpen}
-                  paneId={nvimPaneId}
-                  rect={nvimOpen ? nvimShownRect : null}
-                  focused={nvimOpen && nvimShownRect !== null && focusPaneId === nvimPaneId}
-                  zoomed={!!nvimShownRect?.zoomed}
-                  onActivate={() => {
-                    if (activeSessionId && nvimPaneId)
-                      send({ type: 'select_pane', session_id: activeSessionId, pane_id: nvimPaneId });
-                  }}
-                  activeSessionId={activeSessionId}
-                  cwd={nvimPane?.cwd ?? null}
-                />
-              )}
-              {(vscodeOpen || vscodeMounted) && (
-                <VscodeSurface
-                  key={vscodeEpoch}
-                  config={effectiveConfig}
-                  open={vscodeOpen}
-                  paneId={vscodePaneId}
-                  rect={vscodeOpen ? vscodeShownRect : null}
-                  focused={vscodeOpen && vscodeShownRect !== null && focusPaneId === vscodePaneId}
-                  zoomed={!!vscodeShownRect?.zoomed}
-                  onActivate={() => {
-                    if (activeSessionId && vscodePaneId)
-                      send({ type: 'select_pane', session_id: activeSessionId, pane_id: vscodePaneId });
-                  }}
-                />
-              )}
-              {(browserOpen || browserMounted) && (
-                <BrowserSurface
-                  config={effectiveConfig}
-                  open={browserOpen}
-                  rect={browserOpen ? browserShownRect : null}
-                  focused={browserOpen && browserShownRect !== null && focusPaneId === browserPaneId}
-                  zoomed={!!browserShownRect?.zoomed}
-                  onActivate={() => {
-                    if (activeSessionId && browserPaneId)
-                      send({ type: 'select_pane', session_id: activeSessionId, pane_id: browserPaneId });
-                  }}
-                />
-              )}
-            </WindowView>
-            {pagesMounted && <PagesView route={shownPage} send={send} request={request} />}
-            <Routes>
-              <Route path="/" element={null} />
-              <Route path="/sessions" element={<Navigate to={lastWindowPath(allSessions)} replace />} />
-              <Route path="/s/:sessionName" element={<SessionView send={send} />} />
-              <Route path="/s/:sessionName/w/:windowName" element={<SessionView send={send} />} />
-              {/* The pages render above, outside the routes, so they stay mounted. */}
-              {PAGES.map((tab) => (
-                <Route key={tab} path={`/${tab}/*`} element={null} />
-              ))}
-              {/* Anything else, such as a retired /agents link, starts over at /. */}
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-            {settingsOpen && config && <ConfigPage config={config} send={send} request={request} />}
-            {/* Single Overlay. While / redirects, activeSessionId is null, so
+      {desktop && (
+        // Where you are, on top of every page and window; it replaces the status bar here.
+        <Bar edge="top">
+          <LocationBar route={shownPage} sessionId={activeSessionId} send={send} />
+        </Bar>
+      )}
+      {config?.config_error && <ConfigErrorBanner />}
+      {!!config?.state_errors.length && <StateErrorBanner errors={config.state_errors} />}
+      {config?.automation_pause && (
+        <AutomationPausedBanner pause={config.automation_pause} team={config.team_url !== null} />
+      )}
+      <div data-toast-area className="relative min-h-0 flex-1 overflow-hidden">
+        {/* A phone's window has its place and bar around it. Elsewhere, and under a page, this is only a box, so the
+            terminals stay mounted as either changes. */}
+        <Screen
+          place={
+            phone && activeSession && activeWindow ? (
+              <PhoneWindowPlace session={activeSession} window={activeWindow} send={send} />
+            ) : null
+          }
+          bar={phoneBar}
+          status={phone && <ReconnectingIndicator />}
+        >
+          {/* The window view, with its recent windows view (prefix + w). */}
+          <WindowView shown={!shownPage} shownWindowId={activeWindow?.id ?? null} send={send}>
+            <SessionPool send={send} request={request} />
+            {(nvimOpen || nvimMounted) && (
+              <NvimSurface
+                config={effectiveConfig}
+                open={nvimOpen}
+                paneId={nvimPaneId}
+                rect={nvimOpen ? nvimShownRect : null}
+                focused={nvimOpen && nvimShownRect !== null && focusPaneId === nvimPaneId}
+                zoomed={!!nvimShownRect?.zoomed}
+                onActivate={() => {
+                  if (activeSessionId && nvimPaneId)
+                    send({ type: 'select_pane', session_id: activeSessionId, pane_id: nvimPaneId });
+                }}
+                activeSessionId={activeSessionId}
+                cwd={nvimPane?.cwd ?? null}
+              />
+            )}
+            {(vscodeOpen || vscodeMounted) && (
+              <VscodeSurface
+                key={vscodeEpoch}
+                config={effectiveConfig}
+                open={vscodeOpen}
+                paneId={vscodePaneId}
+                rect={vscodeOpen ? vscodeShownRect : null}
+                focused={vscodeOpen && vscodeShownRect !== null && focusPaneId === vscodePaneId}
+                zoomed={!!vscodeShownRect?.zoomed}
+                onActivate={() => {
+                  if (activeSessionId && vscodePaneId)
+                    send({ type: 'select_pane', session_id: activeSessionId, pane_id: vscodePaneId });
+                }}
+              />
+            )}
+            {(browserOpen || browserMounted) && (
+              <BrowserSurface
+                config={effectiveConfig}
+                open={browserOpen}
+                rect={browserOpen ? browserShownRect : null}
+                focused={browserOpen && browserShownRect !== null && focusPaneId === browserPaneId}
+                zoomed={!!browserShownRect?.zoomed}
+                onActivate={() => {
+                  if (activeSessionId && browserPaneId)
+                    send({ type: 'select_pane', session_id: activeSessionId, pane_id: browserPaneId });
+                }}
+              />
+            )}
+          </WindowView>
+        </Screen>
+        {phone && phonePath === null && (
+          <PhonePlace key={placeKey} route={shownPage} visit={visit} send={send} request={request} />
+        )}
+        <PhoneNew phone={phone} request={request} />
+        {pagesMounted && <PagesView route={widePage} send={send} request={request} />}
+        <Routes>
+          <Route path="/" element={null} />
+          <Route path={FIND_PATH} element={null} />
+          <Route path={MORE_PATH} element={null} />
+          <Route path="/sessions" element={<Navigate to={lastWindowPath(allSessions)} replace />} />
+          <Route path="/s/:sessionName" element={<SessionView send={send} />} />
+          <Route path="/s/:sessionName/w/:windowName" element={<SessionView send={send} />} />
+          {/* The pages render above, outside the routes, so they stay mounted. */}
+          {PAGES.map((tab) => (
+            <Route key={tab} path={`/${tab}/*`} element={null} />
+          ))}
+          {/* Anything else, such as a retired /agents link, starts over at /. */}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+        {settingsOpen && config && <ConfigPage config={config} send={send} request={request} />}
+        {/* Single Overlay. While / redirects, activeSessionId is null, so
             anchor to the last-visited session. */}
-            {!settingsOpen && <Overlay sessionId={activeSessionId ?? keySessionId} send={send} config={config} />}
-            {/* Go to (prefix + s), also above the pane region. */}
-            {!settingsOpen && <GoTo send={send} />}
-          </LayoutContent>
-        }
-        footer={
-          footerSessionId && (!desktop || touch) ? (
-            <LayoutFooter
-              padding={0}
-              // Phones' dock is cards over the wallpaper, not a bar.
-              hasDivider={!phone}
-              className={phone ? undefined : 'btm-toolbar-glass'}
-              // Clear the home indicator and rounded screen corners; none above the keyboard.
-              style={{ paddingBottom: 'var(--btm-safe-bottom, env(safe-area-inset-bottom, 0px))' }}
-            >
-              {touch && <TouchControls phone={phone} sessionId={footerSessionId} send={send} />}
-              {!phone && !desktop && <StatusBar sessionId={footerSessionId} send={send} />}
-            </LayoutFooter>
-          ) : undefined
-        }
-      />
+        {!settingsOpen && <Overlay sessionId={activeSessionId ?? keySessionId} send={send} config={config} />}
+        {/* Go to (prefix + s), also above the pane region. Phones have Find instead. */}
+        {!settingsOpen && <GoTo send={send} />}
+      </div>
+      {footerSessionId && !phone && (!desktop || touch) && (
+        <Bar edge="bottom" data-status-bar="">
+          {touch && <MobileKeyBar sessionId={footerSessionId} send={send} />}
+          {!desktop && <StatusBar sessionId={footerSessionId} send={send} />}
+        </Bar>
+      )}
     </AppFrame>
   );
 }
@@ -387,6 +441,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
 const VERSION_MISMATCH_TOAST = 'version-mismatch';
 
 export function App() {
+  const [history] = useState(() => tabHistory(passesEntry));
   const { send, request, retry } = useControlSocket();
   const allSessions = useStore((s) => s.allSessions);
   const config = useStore((s) => s.config);
@@ -432,19 +487,23 @@ export function App() {
   if (allSessions.length === 0 || !config) {
     if (blocked) return <ConnectionBanner retry={retry} />;
     return (
-      <VStack hAlign="center" vAlign="center" className="h-full bg-body">
-        <Spinner size="xl" label="Connecting to oodi" />
-      </VStack>
+      <CenteredPage>
+        <LoadingText size="lg" className="flex">
+          Connecting to oodi
+        </LoadingText>
+      </CenteredPage>
     );
   }
 
   return (
     // Navigation renders synchronously, so an action leaving the pages finds its panes shown.
-    <BrowserRouter useTransitions={false}>
+    <HistoryRouter history={history} useTransitions={false}>
       <ConnectionBanner retry={retry} />
       <NotificationToasts />
       <KeyOverlay />
-      <AppInner send={send} request={request} />
-    </BrowserRouter>
+      <PhoneDialogs>
+        <AppInner send={send} request={request} />
+      </PhoneDialogs>
+    </HistoryRouter>
   );
 }

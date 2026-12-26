@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from 'react';
 import type { RunningProgram } from '../generated/protocol';
-import { hintKey } from '../components/KeyHint';
+import { hintKey } from '../ui/keys';
 
 /** What a confirmation says; `y` confirms, `n` and `esc` refuse, and refusing is the default. */
 export interface ConfirmSpec {
@@ -59,7 +59,7 @@ export interface PageKeyInfo {
 
 // Controls that take keys themselves, menu triggers' typeahead included.
 export const OWN_KEYS =
-  'input, textarea, select, [contenteditable="true"], [role="combobox"], [role="listbox"], [role="menu"], [aria-haspopup="listbox"], [aria-haspopup="menu"], [aria-haspopup="true"]';
+  'input, textarea, select, [role="switch"], [contenteditable="true"], [role="combobox"], [role="listbox"], [role="menu"], [aria-haspopup="listbox"], [aria-haspopup="menu"], [aria-haspopup="true"]';
 /** A page's filter field, whose `inFilter` entries still run. */
 export const FILTER_FIELD = '[data-page-filter]';
 /** Where keys belong to an agent's terminal or chat, or an editor. */

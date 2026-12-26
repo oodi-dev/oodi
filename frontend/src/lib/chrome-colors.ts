@@ -1,48 +1,14 @@
 import type { Theme } from '../state/types';
 import { STARTUP_THEME } from '../state/startupTheme';
+import { mix, parseHex, toHex } from '../ui/color';
 
 // Palette roles for specialized terminal, file, and preview rendering.
-
-function clampByte(v: number): number {
-  return Math.max(0, Math.min(255, Math.round(v)));
-}
-
-function parseHex(hex: string): [number, number, number] | null {
-  const h = hex.trim().replace('#', '');
-  if (h.length !== 6) return null;
-  const r = parseInt(h.slice(0, 2), 16);
-  const g = parseInt(h.slice(2, 4), 16);
-  const b = parseInt(h.slice(4, 6), 16);
-  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return null;
-  return [r, g, b];
-}
-
-function toHex(r: number, g: number, b: number): string {
-  return `#${clampByte(r).toString(16).padStart(2, '0')}${clampByte(g)
-    .toString(16)
-    .padStart(2, '0')}${clampByte(b).toString(16).padStart(2, '0')}`;
-}
 
 /** Perceived luminance of a hex color (0–255). */
 function luminance(hex: string): number {
   const rgb = parseHex(hex);
   if (!rgb) return 0;
   return 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
-}
-
-/** Return `color` with the given alpha as an `rgba()` string. */
-export function withAlpha(color: string, alpha: number): string {
-  const rgb = parseHex(color);
-  if (!rgb) return color;
-  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
-}
-
-/** Linear blend of two hex colors: `t=0` → `a`, `t=1` → `b`. */
-export function mix(a: string, b: string, t: number): string {
-  const ca = parseHex(a);
-  const cb = parseHex(b);
-  if (!ca || !cb) return a;
-  return toHex(ca[0] + (cb[0] - ca[0]) * t, ca[1] + (cb[1] - ca[1]) * t, ca[2] + (cb[2] - ca[2]) * t);
 }
 
 /**
