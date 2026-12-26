@@ -705,7 +705,8 @@ export function checksSummary(round: ChecksRound | null, waits = true): string {
   const failures = failed.length ? `, ${failed.length} failed` : '';
   switch (round.state) {
     case 'running':
-      return done === total ? `${total} passed; waiting in case more start` : `${done} of ${total} done${failures}`;
+      if (!total) return 'Checks pending';
+      return done === total ? `${total} done · Checks pending` : `${done} of ${total} done${failures}`;
     case 'passed':
       return total ? `${total} passed` : 'None ran';
     case 'failed':

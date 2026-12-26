@@ -492,6 +492,148 @@ pub(crate) async fn dequeue(cli: &Cli, dir: &Path, url: &str) -> Result<(), Stri
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Workflows {
+    Complete,
+    Pending,
+    Blocked(String),
+}
+
+#[derive(serde::Deserialize)]
+struct RunsPage {
+    workflow_runs: Vec<WorkflowRun>,
+}
+
+#[derive(serde::Deserialize)]
+struct WorkflowRun {
+    id: u64,
+    workflow_id: u64,
+    name: Option<String>,
+    head_sha: String,
+    head_branch: Option<String>,
+    event: String,
+    pull_requests: Vec<RunPr>,
+    status: String,
+    conclusion: Option<String>,
+    created_at: String,
+}
+
+#[derive(serde::Deserialize)]
+struct RunPr {
+    number: u32,
+}
+
+fn workflows(
+    bytes: &[u8],
+    head: &str,
+    number: u32,
+    branch: Option<&str>,
+    now: u64,
+) -> Result<Workflows, String> {
+    let mut latest = std::collections::BTreeMap::new();
+    let mut pages = serde_json::Deserializer::from_slice(bytes)
+        .into_iter::<RunsPage>()
+        .peekable();
+    if pages.peek().is_none() {
+        return Err("GitHub returned no workflow data".into());
+    }
+    for page in pages {
+        for run in page
+            .map_err(|e| format!("GitHub workflow runs: {e}"))?
+            .workflow_runs
+        {
+            // GitHub sometimes returns an empty PR list, as on #698.
+            let ours = if run.pull_requests.is_empty() {
+                matches!(run.event.as_str(), "pull_request" | "pull_request_target")
+                    && branch.is_some()
+                    && run.head_branch.as_deref() == branch
+            } else {
+                run.pull_requests.iter().any(|pr| pr.number == number)
+            };
+            if run.head_sha != head || !ours {
+                continue;
+            }
+            // A push and a pull request can trigger the same workflow independently.
+            let key = (run.workflow_id, run.event.clone());
+            if latest
+                .get(&key)
+                .is_none_or(|old: &WorkflowRun| old.id < run.id)
+            {
+                latest.insert(key, run);
+            }
+        }
+    }
+    let mut state = Workflows::Complete;
+    for run in latest.into_values() {
+        let name = run.name.unwrap_or_else(|| format!("run {}", run.id));
+        if matches!(run.status.as_str(), "waiting" | "action_required")
+            || run.conclusion.as_deref() == Some("action_required")
+        {
+            return Ok(Workflows::Blocked(format!(
+                "GitHub Actions needs approval for {name}. Review the run on GitHub."
+            )));
+        }
+        if run.status == "completed" {
+            continue;
+        }
+        if matches!(run.status.as_str(), "queued" | "pending" | "requested") {
+            let created = time::OffsetDateTime::parse(
+                &run.created_at,
+                &time::format_description::well_known::Rfc3339,
+            )
+            .map_err(|e| format!("GitHub workflow creation time: {e}"))?;
+            if now.saturating_sub(created.unix_timestamp() as u64) >= 30 * 60 {
+                return Ok(Workflows::Blocked(format!("GitHub Actions has queued {name} for at least 30 minutes. Check the run and runner availability on GitHub.")));
+            }
+        }
+        state = Workflows::Pending;
+    }
+    Ok(state)
+}
+
+pub(crate) async fn workflow_runs(
+    cli: &Cli,
+    dir: &Path,
+    pr: &TaskPr,
+    branch: Option<&str>,
+    now: u64,
+) -> Result<Workflows, String> {
+    let head = pr
+        .head
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .ok_or("Missing GitHub pull request head")?;
+    let (origin, path) = super::split_url(&pr.url).ok_or("Missing GitHub host")?;
+    let host = origin.split_once("://").map_or(origin, |(_, host)| host);
+    let (repo, _) = path
+        .rsplit_once("/pull/")
+        .ok_or("Missing GitHub repository")?;
+    let mut command = cli.command(dir);
+    command.args(["api", "--hostname", host, "--paginate"]);
+    command.arg(format!(
+        "repos/{}/actions/runs?head_sha={}&per_page=100",
+        super::encode_path(repo),
+        super::encode_component(head)
+    ));
+    let output = super::run(command, "gh api actions/runs", CLI_TIMEOUT).await?;
+    if !output.success {
+        let error = output.stderr.to_ascii_lowercase();
+        if (error.contains("http 403") || error.contains("http 404"))
+            && !error.contains("rate limit")
+            && !error.contains("abuse")
+        {
+            tracing::warn!(
+                "Cannot read Actions runs for {}. Using listed checks only: {}",
+                pr.url,
+                output.stderr
+            );
+            return Ok(Workflows::Complete);
+        }
+        return Err(output.error("gh api actions/runs"));
+    }
+    workflows(&output.stdout, head, pr.number, branch, now)
+}
+
 async fn queue(cli: &Cli, dir: &Path, url: &str) -> Result<Value, String> {
     const QUERY: &str =
         "query($url:URI!){resource(url:$url){...on PullRequest{id state isInMergeQueue}}}";
@@ -535,6 +677,66 @@ mod tests {
     use super::super::Forge;
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_latest_runs_for_this_pr_and_head_count() {
+        let queued = json!({
+            "id": 2, "workflow_id": 1, "event": "pull_request",
+            "head_sha": "abc", "pull_requests": [{"number":7}],
+            "status":"queued", "created_at":"2026-12-26T10:53:12Z"
+        });
+        let mut other = queued.clone();
+        other["pull_requests"][0]["number"] = json!(8);
+        other["workflow_id"] = json!(2);
+        let mut stale = queued.clone();
+        stale["head_sha"] = json!("old");
+        stale["workflow_id"] = json!(3);
+        let mut newer = queued.clone();
+        newer["id"] = json!(3);
+        newer["status"] = json!("completed");
+        let pages = |run: &Value| {
+            format!(
+                "{}\n{}",
+                json!({"workflow_runs":[run]}),
+                json!({"workflow_runs":[queued,other,stale]})
+            )
+        };
+        assert_eq!(
+            workflows(pages(&newer).as_bytes(), "abc", 7, None, 0),
+            Ok(Workflows::Complete)
+        );
+        newer["event"] = json!("push");
+        assert_eq!(
+            workflows(pages(&newer).as_bytes(), "abc", 7, None, 0),
+            Ok(Workflows::Pending)
+        );
+        newer["conclusion"] = json!("action_required");
+        assert!(matches!(
+            workflows(pages(&newer).as_bytes(), "abc", 7, None, 0),
+            Ok(Workflows::Blocked(_))
+        ));
+        assert!(workflows(b"{}", "abc", 7, None, 0).is_err());
+    }
+
+    #[test]
+    fn missing_pr_associations_need_a_matching_branch_and_event() {
+        let runs = |event: &str| {
+            serde_json::to_vec(&json!({"workflow_runs":[{
+            "id":1,"workflow_id":1,"event":event,"head_sha":"abc","head_branch":"482-memory-pressure",
+            "pull_requests":[],"status":"queued","created_at":"2026-12-26T10:53:12Z"
+        }]})).unwrap()
+        };
+        let check = |event, branch| workflows(&runs(event), "abc", 698, Some(branch), 0).unwrap();
+        assert_eq!(
+            check("pull_request", "482-memory-pressure"),
+            Workflows::Pending
+        );
+        assert_eq!(check("pull_request", "other"), Workflows::Complete);
+        assert_eq!(
+            check("schedule", "482-memory-pressure"),
+            Workflows::Complete
+        );
+    }
 
     fn repo(owner: &str, name: &str) -> Repo {
         Repo {

@@ -108,6 +108,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Tasks that merge once checks pass now wait for queued GitHub Actions
+  workflows even before their jobs appear
+  ([#699](https://github.com/oodi-dev/oodi/pull/699)).
+
 - Merged tasks retry worktree removal when files are still being written.
   **Clean up** also removes the branch when the merged pull request includes
   all its commits

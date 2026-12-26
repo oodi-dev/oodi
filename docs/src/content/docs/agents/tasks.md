@@ -224,6 +224,15 @@ actions wait until it has. If the forge can't be reached, or the pull request
 has already merged, the task keeps its mode and you get the error. To change
 a draft's mode, edit the draft.
 
+### Merging once checks pass
+
+On GitHub, oodi also waits for workflows on the pull request's latest
+commit to finish, even if they haven't listed any jobs yet. If a workflow
+needs approval or stays queued for 30 minutes, oodi asks you to check it
+on GitHub and keeps polling. If your GitHub login lacks read access to
+Actions, oodi logs a warning and relies on the listed checks. A temporary
+error delays the merge until oodi can check again.
+
 ## Merging without waiting for checks
 
 With **Merge without waiting for checks**, oodi merges the pull request as

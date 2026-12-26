@@ -48,7 +48,8 @@ type Task = {
   implementer_pane: string | null;
   attention: { reason: string; message: string | null } | null;
   steps: { kind: string; head: string | null; launched: boolean }[];
-  check_rounds: { after: number; state: string }[];
+  pr: { checks: string | null } | null;
+  check_rounds: { after: number; state: string; done: number }[];
   /** Its workspace's. */
   worktree: string | null;
   outcome: { merge: 'auto' | 'auto_unchecked' | 'manual' };
@@ -185,7 +186,20 @@ try {
 
   // Failed checks go to the implementer, whose fix passes them. The merge only
   // queues the pull request, so the task waits for GitHub to merge it.
+  writeFileSync(path.join(gh, 'pr', 'workflow'), '');
   rmSync(path.join(gh, 'pr', 'pending'));
+  await waitForTask(
+    1,
+    (task) =>
+      existsSync(path.join(gh, 'pr', 'workflow-seen')) &&
+      task.pr?.checks === 'pending' &&
+      task.check_rounds.at(-1)?.done === 2,
+  );
+  await checks
+    .last()
+    .getByText(/^2 done · Checks pending/)
+    .waitFor();
+  rmSync(path.join(gh, 'pr', 'workflow'));
   const queued = await waitForTask(1, (task) => task.merge_requested_at != null);
   assert.equal(queued.phase, 'ready');
   assert.deepEqual(

@@ -695,7 +695,8 @@ test('checks and the merge follow the steps that pushed', () => {
     'fix_checks:done',
   ]);
   expect(checksSummary(failed)).toBe('1 of 3 failed');
-  expect(checksSummary(round(1, 'running', { done: 3 }))).toBe('3 passed; waiting in case more start');
+  expect(checksSummary(round(1, 'running', { done: 3 }))).toBe('3 done · Checks pending');
+  expect(checksSummary(round(1, 'running', { done: 0, total: 0 }))).toBe('Checks pending');
   expect(checksSummary(round(1, 'passed', { total: 0 }))).toBe('None ran');
   expect(checksSummary(null)).toBe('Waiting for checks to start');
   // Not waiting for checks, the merge is underway whatever they say.

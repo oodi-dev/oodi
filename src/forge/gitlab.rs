@@ -720,6 +720,15 @@ mod tests {
     }
 
     #[test]
+    fn created_pipeline_waits_even_without_jobs() {
+        let mut value = mr("7", "opened", Some("g/p"));
+        value["headPipeline"] = json!({"status":"CREATED","jobs":{"count":0}});
+        let pr = task_pr(&value).unwrap();
+        assert_eq!(pr.checks_total, 0);
+        assert_eq!(pr.checks, Some(ChecksStatus::Pending));
+    }
+
+    #[test]
     fn parses_task_merge_requests() {
         assert_eq!(
             parse_url("https://gitlab.example.com/a/b/c/-/merge_requests/12"),

@@ -1138,7 +1138,7 @@ its input with Ctrl+U in the pane, or submit it."
                 return Ok(());
             }
         };
-        let Some(current) = current else {
+        let Some(mut current) = current else {
             // Deleted, moved, or hidden from the CLI's login; or a hiccup,
             // so counted as a failed poll.
             tracing::warn!("task {}: no pull request at {}", task_ref(task.id), pr.url);
@@ -1159,7 +1159,30 @@ forge CLI's login can't see it. oodi keeps checking.",
             now()
         };
         let fix_limit = state.read().await.tasks_config().fix_checks;
-        let judged = judge_checks(task, &current, seen_since, fix_limit, now());
+        let mut judged = judge_checks(task, &current, seen_since, fix_limit, now());
+        let mut blocked = None;
+        let mut runs_error = None;
+        if judged == Checks::Passed
+            && task.outcome == Outcome::AUTO
+            && requested.is_none()
+            && current.forge == crate::forge::Forge::Github
+            && current.status == PrStatus::Open
+            && !current.conflicts
+        {
+            use crate::forge::github::Workflows;
+            let runs = git::workflow_runs(&shell, &dir, &current, task.branch()).await;
+            if runs != Ok(Workflows::Complete) {
+                current.checks = Some(ChecksStatus::Pending);
+                judged = Checks::Pending;
+                match runs {
+                    Ok(Workflows::Blocked(message)) => {
+                        blocked = Some((AttentionReason::Blocked, Some(message), None))
+                    }
+                    Err(error) => runs_error = Some(error),
+                    _ => {}
+                }
+            }
+        }
         let stale =
             judged == Checks::Stale && matches!(current.status, PrStatus::Draft | PrStatus::Open);
         let applied = state.read().await.tasks.update(task.id, |live| {
@@ -1184,6 +1207,14 @@ forge CLI's login can't see it. oodi keeps checking.",
         });
         if applied != Some(true) {
             poll.held = true;
+            return Ok(());
+        }
+        if let Some(error) = runs_error {
+            poll.failures += 1;
+            tracing::warn!("task {}: {error}", task_ref(task.id));
+            if poll.failures >= POLL_FAILURES {
+                unreachable(state, task, error).await;
+            }
             return Ok(());
         }
         poll.failures = 0;
@@ -1262,7 +1293,7 @@ checks failed. Retry, or merge again, once that's resolved.",
                 .await;
             }
             PrStatus::Draft | PrStatus::Open => match judged {
-                Checks::Stale | Checks::Pending => attend(state, task, None).await,
+                Checks::Stale | Checks::Pending => attend(state, task, blocked).await,
                 Checks::Passed => {
                     attend(state, task, None).await;
                     // Once asked, the forge merges when it can; nothing to repeat.
@@ -5782,6 +5813,152 @@ mod tests {
     }
 
     #[cfg(unix)]
+    async fn settled(gh: &crate::tasks::tests::FakeGh, age: u64) -> (AppState, TaskId, Runner) {
+        let (state, id) = unchecked(gh).await;
+        let since = now() - age;
+        state.read().await.tasks.update(id, |task| {
+            task.outcome = Outcome::AUTO;
+            task.steps[0].ended_at = Some(since);
+        });
+        let mut runner = Runner::default();
+        runner.polled.insert(
+            id,
+            Poll {
+                at: Instant::now(),
+                head: Some("a".into()),
+                head_since: since,
+                merge_requested_at: None,
+                failures: 0,
+                held: true,
+            },
+        );
+        (state, id, runner)
+    }
+
+    #[cfg(unix)]
+    fn ci(status: &str, age: u64) -> String {
+        let created = time::OffsetDateTime::from_unix_timestamp((now() - age) as i64).unwrap();
+        serde_json::json!({"workflow_runs":[{
+            "id":1,"workflow_id":1,"name":"CI","event":"pull_request",
+            "head_sha":"a","pull_requests":[{"number":7}],"status":status,
+            "created_at": created.format(&time::format_description::well_known::Rfc3339).unwrap()
+        }]})
+        .to_string()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn queued_ci_outlasts_docs_checks() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.write(
+            "checks",
+            r#"{"name":"Docs","conclusion":"SUCCESS"},{"name":"Publish","conclusion":"SKIPPED"}"#,
+        );
+        gh.write("runs", &ci("queued", 52));
+        let (state, id, mut runner) = settled(&gh, 68).await;
+        runner.ready(&state, &get(&state, id).await).await.unwrap();
+        let task = get(&state, id).await;
+        assert!(gh.log().contains("repos/o/r/actions/runs?head_sha=a"));
+        assert!(!gh.log().contains("pr merge"));
+        assert_eq!(
+            task.pr.as_ref().unwrap().checks,
+            Some(ChecksStatus::Pending)
+        );
+        let round = task.current_round().unwrap();
+        assert_eq!(round.state, ChecksState::Running);
+        assert_eq!((round.done, round.total), (2, 2));
+        assert_eq!(round.ended_at, None);
+        gh.write("runs", &ci("completed", 90));
+        runner.polled.get_mut(&id).unwrap().held = true;
+        runner.ready(&state, &task).await.unwrap();
+        assert!(gh.log().contains("pr merge"));
+        assert_eq!(
+            get(&state, id).await.current_round().unwrap().state,
+            ChecksState::Passed
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn only_query_runs_for_an_automatic_pass() {
+        for (outcome, age, check) in [
+            (Outcome::AUTO, 0, "SUCCESS"),
+            (Outcome::AUTO, 68, ""),
+            (
+                Outcome::PullRequest {
+                    merge: MergeMode::Manual,
+                },
+                68,
+                "SUCCESS",
+            ),
+        ] {
+            let gh = crate::tasks::tests::FakeGh::new();
+            gh.check(check);
+            let (state, id, mut runner) = settled(&gh, age).await;
+            state
+                .read()
+                .await
+                .tasks
+                .update(id, |task| task.outcome = outcome);
+            runner.ready(&state, &get(&state, id).await).await.unwrap();
+            assert!(!gh.log().contains("actions/runs"));
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn workflows_without_checks_outlast_grace() {
+        for (status, age, reason) in [
+            ("queued", 400, None),
+            ("in_progress", 3600, None),
+            ("waiting", 400, Some("approval")),
+            ("action_required", 400, Some("approval")),
+            ("queued", 1800, Some("30 minutes")),
+        ] {
+            let gh = crate::tasks::tests::FakeGh::new();
+            gh.write("runs", &ci(status, age));
+            let (state, id, mut runner) = settled(&gh, CHECKS_GRACE + 1).await;
+            runner.ready(&state, &get(&state, id).await).await.unwrap();
+            let task = get(&state, id).await;
+            assert!(!gh.log().contains("pr merge"));
+            assert_eq!(task.current_round().unwrap().state, ChecksState::Running);
+            if let Some(reason) = reason {
+                let attention = task.attention.as_ref().unwrap();
+                assert_eq!(attention.reason, AttentionReason::Blocked);
+                assert!(attention.message.as_ref().unwrap().contains(reason));
+            } else {
+                assert!(task.attention.is_none());
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn retry_workflow_errors_except_missing_access() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.check("SUCCESS");
+        let (state, id, mut runner) = settled(&gh, 68).await;
+        for error in ["HTTP 503", "API rate limit exceeded (HTTP 403)"] {
+            gh.write("runs-error", error);
+            runner.polled.get_mut(&id).unwrap().held = true;
+            runner.ready(&state, &get(&state, id).await).await.unwrap();
+            assert_eq!(
+                get(&state, id).await.current_round().unwrap().state,
+                ChecksState::Running
+            );
+            assert!(!gh.log().contains("pr merge"));
+        }
+        assert_eq!(runner.polled[&id].failures, 2);
+        gh.write(
+            "runs-error",
+            "Resource not accessible by integration (HTTP 403)",
+        );
+        runner.polled.get_mut(&id).unwrap().held = true;
+        runner.ready(&state, &get(&state, id).await).await.unwrap();
+        assert!(gh.log().contains("pr merge"));
+    }
+
+    #[cfg(unix)]
     #[tokio::test]
     async fn unchecked_tasks_merge_whatever_checks_say() {
         for check in [None, Some(""), Some("FAILURE"), Some("SUCCESS")] {
@@ -5798,6 +5975,7 @@ mod tests {
             assert_eq!(task.steps.len(), 1, "no fix");
             assert!(gh.log().contains("--match-head-commit a"));
             assert!(!gh.log().contains("--admin"));
+            assert!(!gh.log().contains("actions/runs"));
             poll(&state, id).await.unwrap();
             assert_eq!(get(&state, id).await.phase, Phase::Merged);
             assert_eq!(gh.log().matches("pr merge").count(), 1);
