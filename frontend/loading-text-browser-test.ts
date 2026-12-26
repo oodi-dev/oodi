@@ -61,7 +61,10 @@ try {
   /** Running animations in `within`, inside its spinner and elsewhere. */
   const motion = (within: Locator) =>
     within.evaluate((el) => {
-      const targets = el.getAnimations({ subtree: true }).map((a) => (a.effect as KeyframeEffect).target!);
+      const targets = el
+        .getAnimations({ subtree: true })
+        .filter((a) => a.playState === 'running')
+        .map((a) => (a.effect as KeyframeEffect).target!);
       const dots = targets.filter((target) => target.closest('[data-spinner]')).length;
       return { dots, other: targets.length - dots };
     });
@@ -281,6 +284,45 @@ try {
   await failed.getByText('No such pane', { exact: true }).waitFor();
   assert.equal(await failed.locator('[data-spinner]').count(), 0);
   console.log('PASS a connection error has no spinner');
+  await failing.close();
+
+  // The transcript keeps its full box behind its terminal and Recent windows.
+  await command(page, { type: 'update_config', update: { animations: true } });
+  const chatSocket = await holdable(/\/ws\/chat\//, true);
+  const session_id = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().allSessions[0].id as string;
+  });
+  const response = await page.request.post(`${url}/api/chats`, { data: { session_id, agent: 'claude' } });
+  assert(response.ok(), await response.text());
+  const { pane_id } = await response.json();
+  const chat = page.locator(`[data-chat-pane="${pane_id}"]`);
+  const spinner = chat.locator('[data-chat-scroller] [data-spinner]');
+  const moving = async () => (await motion(spinner)).dots > 0;
+  await spinner.waitFor();
+  await poll(moving);
+  await chat.getByRole('button', { name: 'Show the terminal' }).click();
+  await chat.waitFor({ state: 'hidden' });
+  assert(!(await moving()), 'the terminal covers the chat');
+  await page.getByRole('button', { name: 'Show chat', exact: true }).first().click();
+  await poll(moving);
+
+  await command(page, { type: 'switch_window', session_id, index: 0 });
+  await chat.waitFor({ state: 'hidden' });
+  assert(!(await moving()), 'the chat is in a background window');
+  await command(page, { type: 'switch_window', session_id, index: 1 });
+  await poll(moving);
+
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('w');
+  const hiddenStage = page.locator('[data-panes-stage][inert]');
+  await hiddenStage.waitFor({ state: 'attached' });
+  assert(!(await moving()), 'Recent windows covers the stage');
+  await page.keyboard.press('Escape');
+  await hiddenStage.waitFor({ state: 'detached' });
+  await poll(moving);
+  chatSocket.release();
+  console.log('PASS a mounted chat pauses its loading dots while covered and resumes on return');
 } finally {
   await browser.close();
 }

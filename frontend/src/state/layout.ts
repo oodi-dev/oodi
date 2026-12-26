@@ -209,7 +209,8 @@ export function surfaceStyle({
     borderTop: `2px solid ${line}`,
     zIndex: zoomed ? ZOOMED_Z + 1 : 30,
     overflow: 'hidden',
-    visibility: visible ? undefined : 'hidden',
+    // Hidden surfaces can still intersect the viewport.
+    ...(!visible && { visibility: 'hidden', '--spinner-play-state': 'paused' }),
     background: transparent ? 'transparent' : theme.background,
   };
 }

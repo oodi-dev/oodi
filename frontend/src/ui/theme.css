@@ -414,8 +414,9 @@
 }
 @utility animate-dots {
   @media (prefers-reduced-motion: no-preference) {
-    :root:not([data-no-animations]) [data-spinner][data-visible] & {
+    :root:not([data-no-animations]) [data-spinner][data-in-view] & {
       animation: oodi-dots 1.2s steps(var(--dot-frames)) infinite;
+      animation-play-state: var(--spinner-play-state, running);
     }
   }
 }

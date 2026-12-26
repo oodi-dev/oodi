@@ -157,8 +157,15 @@ Other loading indicators use `Spinner` with a `label`.
 `animate-dots` and `animate-attention` stop for reduced motion and for
 `data-no-animations` on the root, set by `OodiTheme` when animations are off.
 Spinner draws one frame per dot around the ring with the meter's paths,
-then steps one grid at a time inside a clipped SVG. It only animates
-while the tab is visible and the spinner intersects the viewport.
+then steps one grid at a time inside a clipped SVG. An intersection observer
+stops offscreen spinners. The browser handles background tabs.
+
+A hidden pane can still intersect the viewport. Use `surfaceStyle` for new
+pane surfaces so hiding one also sets `--spinner-play-state: paused` for
+its descendants. `components/panes.css` does the same for a covered terminal
+and for the pane stage behind Recent windows. Keep this scoped to hidden
+containers. A visible form can be inert while submitting.
+
 A `Spinner` is only for loading, fetching, and submitting. The Health tab has
 one for all its checks, whose rows say "Checking…".
 

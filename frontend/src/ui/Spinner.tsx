@@ -42,19 +42,12 @@ function strip(cols: number, frames: number, pattern: Pattern) {
   );
 }
 
-function watchVisibility(node: HTMLSpanElement) {
-  let visible = false;
-  const update = () => node.toggleAttribute('data-visible', visible && !document.hidden);
+function watchViewport(node: HTMLSpanElement) {
   const observer = new IntersectionObserver((entries) => {
-    visible = entries[entries.length - 1].isIntersecting;
-    update();
+    node.toggleAttribute('data-in-view', entries[entries.length - 1].isIntersecting);
   });
   observer.observe(node);
-  document.addEventListener('visibilitychange', update);
-  return () => {
-    observer.disconnect();
-    document.removeEventListener('visibilitychange', update);
-  };
+  return () => observer.disconnect();
 }
 
 /** The gallery can compare other patterns without shipping them in the app. */
@@ -65,7 +58,7 @@ export function createSpinner(pattern: Pattern) {
   return function Spinner({ label, size, color, className }: SpinnerProps) {
     return (
       <span
-        ref={watchVisibility}
+        ref={watchViewport}
         role={label ? 'progressbar' : undefined}
         aria-label={label}
         aria-hidden={label ? undefined : true}

@@ -207,7 +207,8 @@ async function checkOrbit(browser: Browser) {
   const root = preview.locator('html');
   const orbit = preview.getByRole('group', { name: 'Orbit' });
   const spinner = orbit.getByRole('progressbar', { name: 'Connecting to oodi' });
-  const moving = () => spinner.evaluate((el) => el.getAnimations({ subtree: true }).length > 0);
+  const moving = () =>
+    spinner.evaluate((el) => el.getAnimations({ subtree: true }).some((a) => a.playState === 'running'));
   await poll(moving);
   const start = await spinner.screenshot();
   await poll(async () => !start.equals(await spinner.screenshot()), { message: 'Orbit changes visible dots' });
