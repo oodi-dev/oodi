@@ -145,7 +145,16 @@ const RowView = memo(function RowView({
     case 'turn':
       if (row.reason === 'done') return null;
       return (
-        <MessageNotice kind="turn">
+        <MessageNotice
+          kind="turn"
+          shape={
+            row.reason === 'usage_limit'
+              ? 'info'
+              : row.reason === 'error' || row.reason === 'limit'
+                ? 'error'
+                : undefined
+          }
+        >
           {row.reason === 'interrupted'
             ? 'Interrupted'
             : row.reason === 'superseded'
@@ -158,7 +167,11 @@ const RowView = memo(function RowView({
         </MessageNotice>
       );
     case 'error':
-      return <MessageNotice kind="error">{row.message}</MessageNotice>;
+      return (
+        <MessageNotice kind="error" shape="error">
+          {row.message}
+        </MessageNotice>
+      );
     case 'reset':
       return (
         <MessageNotice divider kind="reset">

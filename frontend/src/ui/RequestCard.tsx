@@ -6,6 +6,7 @@ import { cardFrame } from './Card';
 import { cn } from './cn';
 import { TextInput } from './Field';
 import { isComposing } from './keys';
+import { RequestTitle } from './ProblemCard';
 import { RequestPage } from './RequestPage';
 import { SKIP, decide, useQuestionAnswers, type Permission, type Questions } from './requestAnswers';
 import { Text } from './Text';
@@ -80,9 +81,7 @@ function PermissionForm({
         data-request-text
         className="flex min-h-lh flex-col gap-1 overflow-y-auto pointer-fine:overscroll-contain whitespace-pre-wrap on-tint text-on-warning-muted"
       >
-        <Text weight="semibold" className="shrink-0">
-          {row.title}
-        </Text>
+        <RequestTitle kind="warning" title={row.title} />
         {row.detail && (
           <Text variant="supporting" className="whitespace-pre-wrap">
             {row.detail}

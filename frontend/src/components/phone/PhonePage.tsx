@@ -3,6 +3,7 @@ import { useKeptScroll } from '../../hooks/useKept';
 import { Card } from '../../ui/Card';
 import { List, ListRow } from '../../ui/ListRow';
 import { Place, Screen, type PlaceProps } from '../../ui/Screen';
+import { StateDot } from '../../ui/StateDot';
 import { Heading, Text } from '../../ui/Text';
 import { ReconnectingIndicator } from '../ConnectionBanner';
 
@@ -52,6 +53,20 @@ export function PhoneSection({ title, count, children }: { title: string; count?
         <List aria-label={title}>{children}</List>
       </Card>
     </section>
+  );
+}
+
+export interface PageOutcome {
+  status: 'success' | 'info';
+  title: string;
+}
+
+export function OutcomeLine({ status, title, className }: PageOutcome & { className?: string }) {
+  return (
+    <Text role="status" color="secondary" className={className} data-phone-outcome>
+      <StateDot shape={status} className="me-1.5 align-middle" />
+      {title}
+    </Text>
   );
 }
 

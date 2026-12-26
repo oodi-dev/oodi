@@ -1,5 +1,4 @@
 import type { NotificationLevel } from '../protocol/messages';
-import type { DotShape } from '../ui/StateDot';
 
 /** Cards at once. The height can allow fewer. */
 export const MAX_VISIBLE_TOASTS = 3;
@@ -36,7 +35,7 @@ export interface NotificationSink {
   dismissAll: () => void;
 }
 
-export function levelShape(level: NotificationLevel, neutral = false, unread = false): DotShape {
+export function levelShape(level: NotificationLevel, neutral = false, unread = false): NotificationLevel {
   return level === 'attention' && neutral ? (unread ? 'success' : 'info') : level;
 }
 

@@ -254,7 +254,7 @@ export function AgentStatusBadge({ status, className }: { status?: AgentStatus; 
         // Amber only for what needs the user; the label says the rest.
         color={status.state === 'blocked' ? 'yellow' : 'gray'}
         icon={agent && <agent.icon role="img" aria-label={agent.name} />}
-        meta={<StateDot shape={AGENT_SHAPE[agentGroup(status.state)]} />}
+        shape={AGENT_SHAPE[agentGroup(status.state)]}
         className={className}
       >
         {label}

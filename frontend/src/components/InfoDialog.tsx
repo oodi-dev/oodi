@@ -228,7 +228,7 @@ function VersionDot({ update }: { update: UpdateResult | null }) {
   // Decorative: the line below says the same.
   return (
     <span className="flex" data-update-state={update.state}>
-      <StateDot shape={update.state === 'current' ? 'success' : 'attention'} />
+      <StateDot shape={update.state === 'current' ? 'success' : 'info'} />
     </span>
   );
 }
@@ -254,12 +254,16 @@ function UpdateLine({ update }: { update: UpdateResult | null }) {
     case 'unreachable':
       return (
         <Text color="secondary">
+          <StateDot shape="error" className="me-1.5 align-middle" />
           oodi did not return an update status. Check your connection to the server and try again.
         </Text>
       );
     case 'error':
       return (
-        <Text color="secondary">oodi could not check GitHub for updates. Try again later or check the server log.</Text>
+        <Text color="secondary">
+          <StateDot shape="error" className="me-1.5 align-middle" />
+          oodi could not check GitHub for updates. Try again later or check the server log.
+        </Text>
       );
   }
 }

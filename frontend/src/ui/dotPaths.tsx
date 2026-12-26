@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { dotPath, dotStroke, PITCH, type Dots } from './dots';
+import { dotPath, dotStroke, PITCH, type Dot, type Dots } from './dots';
 
 const HALF = 0.35;
 export const UNLIT = 0.13;
@@ -15,6 +15,14 @@ export function dotPaths(dots: Dots, live = true) {
     <path key={level} data-level={level} d={dotPath(dots[level])} strokeOpacity={opacity} />
   ));
 }
+
+/** Still marks on small Orbit's five-column grid. */
+export function mark(...lit: Dot[]) {
+  return dotPaths({ lit, half: [], unlit: [] });
+}
+
+export const CHECK = mark([0, 2.5], [1, 3.5], [2, 2.5], [3, 1.5], [4, 0.5]);
+export const CROSS = mark([0, 0], [4, 0], [1, 1], [3, 1], [2, 2], [1, 3], [3, 3], [0, 4], [4, 4]);
 
 /** Fit whole columns to the track. Even the narrowest epic has room for four groups and three gaps. */
 export function ProgressPlot({ rows, children }: { rows: number; children: (cols: number) => ReactNode }) {

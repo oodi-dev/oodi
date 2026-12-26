@@ -66,6 +66,7 @@ import {
   stepTime,
   stagesStarted,
   stepShape,
+  taskFailed,
   taskState,
   taskRows,
   taskRefs,
@@ -1795,6 +1796,7 @@ export function TaskListRow({
   const asking = useStore((s) => pendingTaskAgents(task, s.allSessions)[0]);
   // The group's heading already says it.
   const group = taskGroup(task);
+  const shape = group === 'attention' ? taskState(task).shape : null;
   return (
     <ListRow
       data-task-row={task.id}
@@ -1816,7 +1818,7 @@ export function TaskListRow({
             {task.outcome.type === 'report' && <Badge>Report</Badge>}
             {task.phase === 'draft' && group !== 'draft' && <PendingBadge label="Draft" />}
             {task.phase === 'blocked' && group !== 'blocked' && <PendingBadge label="Blocked" />}
-            {group === 'attention' && <StateDot shape={taskState(task).shape} />}
+            {shape && <StateDot shape={shape} />}
             {stage && group !== 'attention' && (
               <HueIcon hue={STAGE_COLORS[stage]} size="sm" label={STAGE_LABELS[stage]}>
                 <StageIcon />
@@ -1828,7 +1830,9 @@ export function TaskListRow({
           </span>
           {asking && (
             <span className="flex items-center gap-1.5">
-              <Badge variant="warning">Pending request</Badge>
+              <Badge variant="warning" icon={shape === 'attention' ? null : undefined}>
+                Pending request
+              </Badge>
               <Text variant="supporting" lines={1}>
                 {asking.agent_status.message}
               </Text>
@@ -2155,7 +2159,7 @@ function TaskDetail({
         </Banner>
       )}
       {attention && showsAttention(attention, pending) && (
-        <Banner status={taskState(task).shape === 'error' ? 'error' : 'warning'} title={attentionTitle(task)}>
+        <Banner status={taskFailed(task) ? 'error' : 'warning'} title={attentionTitle(task)}>
           {attentionDescription(attention)}
         </Banner>
       )}

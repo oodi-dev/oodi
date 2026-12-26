@@ -1044,6 +1044,9 @@ try {
   const releaseResume = holdLimitResumes(agents);
   await say(page, claude, 'hit the limit');
   await pauseBanner.waitFor();
+  const stateToken = surface(page, claude).locator('[data-chat-state] [data-state-shape]');
+  await surface(page, claude).locator('[data-chat-row="turn"] [data-state-shape="info"]').last().waitFor();
+  assert.equal(await stateToken.getAttribute('data-state-shape'), 'pending');
   // A reset across local midnight includes the date before the time.
   assert.match(await pauseBanner.innerText(), /Usage limit reached · resumes at (?:.+, )?\d{1,2}:\d{2}/);
   await waitState(page, claude, 'waiting');
@@ -1064,6 +1067,7 @@ try {
   await pauseBanner.waitFor();
   await pauseBanner.getByRole('button', { name: "Don't resume", exact: true }).click();
   await pauseBanner.waitFor({ state: 'detached' });
+  assert.equal(await stateToken.getAttribute('data-state-shape'), 'attention');
   releaseCanceled();
   // absence: past the reset and the resume delay, no resume comes.
   await page.waitForTimeout(5_000);
@@ -1172,7 +1176,8 @@ try {
   const call = surface(page, claude).locator('[data-chat-row="tools"]').last();
   const waiting = call.getByRole('button', { name: /^Pending / });
   await waiting.locator('[data-status="pending"]').waitFor();
-  assert.equal(await waiting.locator('[data-spinner]').count(), 0);
+  assert.equal(await waiting.locator('[data-spinner], [data-state-shape]').count(), 0);
+  assert.equal(await card.locator('[data-state-shape]').getAttribute('data-state-shape'), 'attention');
   // Another tab sees it too; the first answer wins.
   const other = await context.newPage();
   await other.goto(page.url());
@@ -2072,6 +2077,8 @@ try {
   const tryAgain = surface(page, old).getByRole('button', { name: 'Try again', exact: true });
   const tooOld = async () => {
     await notice.getByText('Claude Code 2.1.200 is too old').waitFor({ timeout: 20_000 });
+    assert.equal(await notice.locator('[data-state-shape]').getAttribute('data-state-shape'), 'error');
+    assert.equal(await surface(page, old).locator('[data-chat-state] [data-state-shape]').getAttribute('data-state-shape'), 'error');
     // WebKit's innerText leaves out what is scrolled out of view.
     const text = (await notice.textContent())!;
     for (const part of ['2.1.336 or newer', '/claude', 'Not sent yet: hello old version'])

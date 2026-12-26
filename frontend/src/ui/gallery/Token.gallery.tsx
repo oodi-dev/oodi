@@ -1,7 +1,6 @@
 import { Cog, GitBranch, GitPullRequest, User } from 'lucide-react';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { StateDot } from '../StateDot';
 import { Heading, Text } from '../Text';
 import { Token } from '../Token';
 import { States } from './States';
@@ -19,9 +18,15 @@ export default function Tokens() {
       </div>
       <Heading level={3}>With icons and states</Heading>
       <div className="flex flex-wrap items-center gap-2">
-        <Token meta={<StateDot shape="working" />}>Working</Token>
-        <Token color="yellow" meta={<StateDot shape="attention" />}>
+        <Token shape="working">Working</Token>
+        <Token color="yellow" shape="attention">
           Needs you
+        </Token>
+        <Token color="red" shape="error">
+          Failed
+        </Token>
+        <Token color="green" shape="success">
+          Passed
         </Token>
         <Token icon={<User aria-hidden />}>Ada Lovelace</Token>
         <Token color="teal" icon={<Cog aria-hidden />} hideLabel>

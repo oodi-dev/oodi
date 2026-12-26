@@ -113,7 +113,11 @@ const check = async (page: Page, at: string, { modal = false, expire = false } =
   assert.match(await newest.innerText(), /^Burst 4/);
   // Its text scrolls inside the card.
   assert(await newest.locator('[data-btm-toast]').evaluate((el) => el.scrollHeight > el.clientHeight), at);
-  await newest.getByRole('button', { name: 'Dismiss notification' }).click();
+  const error = newest.getByRole('img', { name: 'error', exact: true });
+  assert.equal(await error.getAttribute('data-state-shape'), 'error');
+  const dismiss = newest.getByRole('button', { name: 'Dismiss notification' });
+  assert.notEqual(await dismiss.locator('svg').innerHTML(), await error.innerHTML());
+  await dismiss.click();
   await page.mouse.move(0, 0);
   await settled(page);
   await same('one dismissed');

@@ -186,7 +186,7 @@ function WorkspacePage({ workspace }: { workspace: Workspace }) {
       ) : (
         workspace.missing &&
         phase !== 'cleaned_up' && (
-          <ProblemCard title="The worktree is gone" choices={[]}>
+          <ProblemCard failed title="The worktree is gone" choices={[]}>
             Its directory was removed outside oodi. Clean up to forget it.
           </ProblemCard>
         )

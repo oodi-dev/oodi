@@ -17,6 +17,7 @@ export default function Banners() {
         fatal: not a git repository: /home/ada/a-long-path-that-has-to-break-somewhere-as-it-is-longer-than-a-phone
       </Banner>
       <Banner status="success" title="No problems found" />
+      {shown && <Banner status="error" title="It can be dismissed" onDismiss={() => setShown(false)} />}
       <Heading level={3}>With buttons</Heading>
       <Banner
         status="warning"
@@ -34,7 +35,13 @@ export default function Banners() {
         <Banner
           key={status}
           status={status}
-          title="Automation is paused"
+          title={
+            status === 'error'
+              ? 'Automation failed'
+              : status === 'success'
+                ? 'Automation resumed'
+                : 'Automation is paused'
+          }
           actions={
             <>
               <Button size="sm">Resume</Button>
@@ -45,7 +52,6 @@ export default function Banners() {
           }
         />
       ))}
-      {shown && <Banner status="info" title="It can be dismissed" onDismiss={() => setShown(false)} />}
       <Heading level={3}>At an edge</Heading>
       <div className="border border-border">
         <Banner edge status="error" title="Cannot open" />

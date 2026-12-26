@@ -8,6 +8,7 @@ export default function Toasts() {
   const [timed, setTimed] = useState(false);
   return (
     <div className="flex max-w-md flex-col gap-4 [--toast-body:--spacing(40)]">
+      {shown && <Toast shape="info" level="Info" title="Claude finished" onDismiss={() => setShown(false)} />}
       <Toast shape="success" level="Success" title="Tests passed" onDismiss={() => {}}>
         acme-api:server
       </Toast>
@@ -27,9 +28,8 @@ export default function Toasts() {
           <Text as="p" key={i} variant="inherit">{`Conflict in file-${i + 1}.ts`}</Text>
         ))}
       </Toast>
-      {shown && <Toast shape="info" level="Info" title="Can be dismissed" onDismiss={() => setShown(false)} />}
       {timed && (
-        <Toast shape="done" level="Info" title="Goes after 3 s" duration={3000} onDismiss={() => setTimed(false)} />
+        <Toast shape="info" level="Info" title="Goes after 3 s" duration={3000} onDismiss={() => setTimed(false)} />
       )}
       <Button
         className="self-start"

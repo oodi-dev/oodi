@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { LoadingText } from '@/ui/LoadingText';
+import { StateDot } from '@/ui/StateDot';
 import { Text } from '@/ui/Text';
 
 /** Centered loading, empty, or error message for a file browser region. */
@@ -22,6 +23,7 @@ export function Placeholder({
           color={isError ? 'error' : 'secondary'}
           className="min-w-0 max-w-full wrap-anywhere"
         >
+          {isError && <StateDot shape="error" className="me-1.5 align-middle" />}
           {children}
         </Text>
       )}
