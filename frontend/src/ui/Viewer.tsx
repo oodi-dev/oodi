@@ -115,5 +115,15 @@ export function FoldButton({
 
 /** A graph laid over rows needs a solid fill behind the lines even on a selected row. */
 export function GraphSurface({ className, ...props }: ComponentProps<'svg'>) {
-  return <svg aria-hidden className={cn('bg-surface', className)} {...props} />;
+  return (
+    <svg
+      aria-hidden
+      className={cn(
+        'bg-surface forced-colors:bg-[Canvas] forced-colors:[&_[stroke]]:stroke-[CanvasText]',
+        'forced-colors:[&_circle[stroke]:not([fill=none])]:fill-[Canvas]',
+        className,
+      )}
+      {...props}
+    />
+  );
 }

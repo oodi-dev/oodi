@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { launchBrowser, settled, signIn, step, waitForAsync } from './browser-test-utils';
+import { command, launchBrowser, settled, signIn, step, waitForAsync } from './browser-test-utils';
+import { contrastRatio, toHex } from './src/ui/color';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -309,6 +310,53 @@ try {
         });
         assert.equal(new Set(badges).size, badges.length, 'HEAD, branch, remote and tag retain distinct colors');
       }
+    });
+    await step(`${size}: forced colors outline the current commit across the graph`, async () => {
+      const appearance = scheme === 'light' ? 'dark' : 'light';
+      await command(page, { type: 'update_config', update: { appearance } });
+      await page.emulateMedia({ forcedColors: 'active' });
+      await page.locator(`html[data-theme="${appearance}"]`).waitFor();
+      const graph = page.getByRole('list', { name: 'Git commit history' }).locator(':scope > svg');
+      for (const key of ['j', 'k']) {
+        await page.keyboard.press(key);
+        await settled(page);
+        // The SVG and rows are siblings. Sample the painted result through each commit marker.
+        const image = await graph.screenshot({ scale: 'css' });
+        const samples = await graph.evaluate(async (svg, png) => {
+          const blob = await (await fetch(`data:image/png;base64,${png}`)).blob();
+          const bitmap = await createImageBitmap(blob);
+          const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+          ctx.drawImage(bitmap, 0, 0);
+          const top = svg.getBoundingClientRect().top;
+          return [...svg.parentElement!.querySelectorAll('[data-git-log-index]')].map((row) => {
+            const box = row.getBoundingClientRect();
+            const y = Math.floor(box.top + box.height / 2 - top);
+            const data = ctx.getImageData(0, y, bitmap.width, 1).data;
+            const pixels = Array.from(
+              { length: bitmap.width },
+              (_, x) => [data[4 * x], data[4 * x + 1], data[4 * x + 2]] as const,
+            );
+            return { selected: row.ariaCurrent === 'true', pixels };
+          });
+        }, image.toString('base64'));
+        assert.deepEqual(
+          samples.map((row) => row.selected),
+          [key === 'k', key === 'j'],
+        );
+        for (const { selected, pixels } of samples) {
+          // The first two pixels are inside the outline. The next few precede the first lane.
+          const colors = pixels.map((rgb) => toHex(...rgb));
+          const fill = colors[4];
+          assert(
+            colors.slice(5).some((ink) => contrastRatio(ink, fill) >= 3),
+            'commit marker stays visible',
+          );
+          if (selected) assert(contrastRatio(colors[1], fill) >= 3, 'outline contrasts with the graph');
+          else assert.equal(colors[1], fill, 'the previous commit has no outline');
+        }
+      }
+      await page.emulateMedia({ forcedColors: 'none' });
+      await command(page, { type: 'update_config', update: { appearance: 'auto' } });
     });
     assert.deepEqual(errors, []);
   }

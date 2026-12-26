@@ -623,7 +623,9 @@ come, such as an expiry. Hovering shows the time in full.
 `selection="current"` sets `aria-current` and the solid accent fill. Its text
 and icons must inherit the foreground. In forced colors, only the current row
 gets a 2px inset `CanvasText` outline. Keep it inside the scroll edges and
-leave focus rings on the controls. Use `inactive` when another panel has
+leave focus rings on the controls. Use `Canvas` and `CanvasText` on the
+history graph too, since oodi's theme can differ from the system palette.
+Use `inactive` when another panel has
 the keyboard. The viewer handles row navigation and provides keyboard
 shortcuts for its hints. Give a `ResizeHandle` a label and the pointer handler
 from `useSidebarResize`.

@@ -37,7 +37,7 @@ actions, saved state, and API types can change in any release.
 
 - In forced colors, an outline follows the current row in Git, Files and
   Processes
-  ([T498](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A498-forced-color-selection)).
+  ([#709](https://github.com/oodi-dev/oodi/pull/709)).
 
 - Loading labels stay in place when a button or the main view takes over.
   Reconnecting panes show a larger indicator above the message so it stays
