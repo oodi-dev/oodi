@@ -262,7 +262,7 @@ try {
         await needs.evaluateAll((all) => all.map((el) => Number((el as HTMLElement).dataset.phoneTask))),
         [asking, denied, merging, reported],
       );
-      await page.locator('[data-phone-progress]').getByText('5 of 17 tasks finished · 4 need you').waitFor();
+      await page.locator('[data-phone-progress]').getByText('5 of 17 tasks finished · 4 need you · 8 remaining').waitFor();
       await look(page, 'epic', name);
     });
 

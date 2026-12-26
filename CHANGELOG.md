@@ -10,6 +10,11 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Progress bars fill rows of dots. On phones, epic summaries group finished,
+  running and remaining tasks and highlight decisions, including requests
+  from the planner and cleanup after a merge
+  ([T493](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A493-dot-progress)).
+
 - Loading indicators now light up dots in a circle. They stay still when you
   turn off animations in oodi or request reduced motion on your device
   ([#703](https://github.com/oodi-dev/oodi/pull/703)).

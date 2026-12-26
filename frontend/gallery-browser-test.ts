@@ -837,6 +837,27 @@ try {
     assert.equal(await usage.getAttribute('aria-valuenow'), '24.5');
     assert.equal(await usage.getAttribute('aria-valuetext'), '24.5% used');
     assert.equal(await main.getByRole('progressbar', { name: 'Indexing' }).getAttribute('aria-valuenow'), '75');
+    for (const [name, value] of [['Uploading', '0'], ['Starting', '0.1'], ['Finishing', '99.99'], ['Disk', '100']]) {
+      const bar = main.getByRole('progressbar', { name, exact: true });
+      assert.equal(await bar.getAttribute('aria-valuenow'), value);
+      assert.equal(await bar.getAttribute('aria-valuetext'), `${value}%`);
+      const plot = bar.locator('svg[aria-hidden="true"]');
+      assert.equal(!!(await plot.locator('[data-level="lit"]').getAttribute('d')), value !== '0');
+      assert.equal(!!(await plot.locator('[data-level="unlit"]').getAttribute('d')), value !== '100');
+    }
+    await page.emulateMedia({ forcedColors: 'active' });
+    const plot = usage.locator('svg');
+    const filled = await plot.screenshot();
+    await plot.locator('[data-level="lit"]').evaluate((el) => { el.style.visibility = 'hidden'; });
+    assert(!filled.equals(await plot.screenshot()), 'forced colors show progress');
+    await show('EpicProgress');
+    const large = main.getByText(/999,997 of 1,000,000 finished/).locator('..');
+    const groups = large.locator('svg[aria-hidden="true"] path');
+    assert.deepEqual(await groups.evaluateAll((paths) => paths.map((p) => p.dataset.group)), ['finished', 'running', 'needs', 'remaining']);
+    const before = await large.screenshot();
+    await groups.nth(2).evaluate((el) => { el.style.visibility = 'hidden'; });
+    assert(!before.equals(await large.screenshot()), 'one decision is visible even in forced colors');
+    await page.emulateMedia({ forcedColors: 'none' });
   });
   await step('text fields: names, descriptions, and errors', async () => {
     await show('TextInput');

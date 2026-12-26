@@ -3,6 +3,7 @@ import type { SystemInfo, Theme, Usage } from '../generated/protocol';
 import { useStore } from '../state/store';
 import { CONFIG_DEFAULTS } from '../state/configDefaults';
 import { collectClientInfo, type ClientInfo } from '../lib/clientInfo';
+import { roundedPercent } from '../lib/progress';
 import { Banner } from '../ui/Banner';
 import { LoadingText } from '../ui/LoadingText';
 import { MetadataItem, MetadataList } from '../ui/MetadataList';
@@ -139,18 +140,20 @@ function Item({ label, value }: { label: string; value: string | null | undefine
 }
 
 function UsageItem({ label, usage, suffix }: { label: string; usage: Usage; suffix?: string }) {
-  const percent = usage.total ? Math.round((usage.used / usage.total) * 100) : 0;
+  const percent = usage.total ? (usage.used / usage.total) * 100 : 0;
+  const rounded = Math.round(percent);
   return (
     <MetadataItem label={label}>
       <div className="flex flex-col gap-1">
         <Text>
-          {bytes(usage.used)} / {bytes(usage.total)} ({percent}%){suffix ? ` – ${suffix}` : ''}
+          {bytes(usage.used)} / {bytes(usage.total)} <span aria-hidden>({roundedPercent(percent)})</span>
+          {suffix ? ` – ${suffix}` : ''}
         </Text>
         <ProgressBar
           label={`${label} usage`}
           hideLabel
           value={percent}
-          variant={percent >= 90 ? 'error' : percent >= 70 ? 'warning' : 'success'}
+          variant={rounded >= 90 ? 'error' : rounded >= 70 ? 'warning' : 'success'}
         />
       </div>
     </MetadataItem>

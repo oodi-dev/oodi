@@ -1,4 +1,5 @@
 import type { AgentLimits, AgentTelemetry, AgentUsage, ModelTelemetry, UsageBucket } from '../generated/protocol';
+import { roundedPercent } from './progress';
 
 /** Mirrors `HISTORY_SECONDS` in `telemetry.rs`. */
 export const USAGE_HISTORY_SECONDS = 24 * 3600;
@@ -176,7 +177,7 @@ export function nextLimitsPoll(reply: AgentLimits[], retries: number): { delay: 
   return delay === undefined ? { delay: LIMITS_POLL_MS, retries } : { delay, retries: retries + 1 };
 }
 
-export const formatLimitPercent = (value: number) => `${Math.round(value)}% used`;
+export const formatLimitPercent = (value: number) => `${roundedPercent(value)} used`;
 
 /** Relative within a day, where it's what you want to know; then a weekday and time. */
 export function formatLimitReset(resetsAt: number, now: number): string {

@@ -57,6 +57,7 @@ export function AgentLimitsPanel({ agents, now }: { agents: AgentLimits[] | null
                   value={limit.percent}
                   variant={VARIANTS[limit.severity]}
                   formatValue={formatLimitPercent}
+                  aria-valuetext={`${limit.percent}% used`}
                 />
                 {limit.resets_at !== null && <Text variant="supporting">{formatLimitReset(limit.resets_at, now)}</Text>}
               </div>
