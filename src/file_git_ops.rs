@@ -366,7 +366,7 @@ fn op_args(repo: &Repository, op: GitOp) -> Result<Vec<String>, String> {
 }
 
 fn branch_info(repo: &Repository, branch: &git2::Branch<'_>) -> Option<GitBranchInfo> {
-    let name = branch.name().ok().flatten()?.to_string();
+    let name = branch.name().ok()?.to_string();
     let commit = branch.get().peel_to_commit().ok()?;
     let upstream_ref = branch.upstream().ok();
     let upstream = branch
@@ -447,7 +447,7 @@ fn git_refs_sync(root: &Path, worktrees: bool) -> Result<GitRefsResult, String> 
         .remotes()
         .map_err(|e| format!("Failed to list remotes: {}", e))?
         .iter()
-        .filter_map(|name| name.ok().flatten())
+        .filter_map(Result::ok)
         .map(str::to_string)
         .collect();
 
