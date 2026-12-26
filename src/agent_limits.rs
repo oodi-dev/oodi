@@ -149,6 +149,14 @@ impl Slot {
             .is_none_or(|at| now.duration_since(at) >= cache)
     }
 
+    // A failed refresh can be cached beyond the last good reading's lifetime.
+    fn cached(&self, now: Instant) -> Option<&AgentLimits> {
+        if self.error.is_some() && now.duration_since(self.read_at?) >= KEEP_AFTER_FAILURE {
+            return None;
+        }
+        self.limits.as_ref()
+    }
+
     fn update(&mut self, read: Read, now: Instant) {
         self.fetched_at = Some(now);
         match read {
@@ -161,12 +169,6 @@ impl Slot {
                 if self.error.as_ref() != Some(&error) {
                     tracing::warn!("agent limits: {error}");
                     self.error = Some(error);
-                }
-                if self
-                    .read_at
-                    .is_none_or(|at| now.duration_since(at) >= KEEP_AFTER_FAILURE)
-                {
-                    self.limits = None;
                 }
             }
         }
@@ -340,7 +342,7 @@ pub(crate) async fn exhausted_reset(
             .refresh(CACHE_FOR, agent.read_limits(paths[i].clone(), run_as))
             .await;
     }
-    exhausted(reader.slot().limits.as_ref()?, now_seconds())
+    exhausted(reader.slot().cached(Instant::now())?, now_seconds())
 }
 
 /// As `exhausted_reset`, from the limits last read as `member` (`None`: the
@@ -349,7 +351,7 @@ pub(crate) async fn exhausted_reset(
 pub(crate) fn last_exhausted(agent: AgentCli, member: Option<Uuid>) -> Option<u64> {
     let readers = existing_readers(member)?;
     exhausted(
-        readers[limit_index(agent)?].slot().limits.as_ref()?,
+        readers[limit_index(agent)?].slot().cached(Instant::now())?,
         now_seconds(),
     )
 }
@@ -378,7 +380,7 @@ fn reply(readers: &[Reader], now: Instant, cache: Duration) -> Vec<AgentLimits> 
         .iter()
         .filter_map(|reader| {
             let slot = reader.slot();
-            let mut limits = slot.limits.clone()?;
+            let mut limits = slot.cached(now)?.clone();
             limits.refreshing = slot.due(now, cache) || reader.reading.try_lock().is_err();
             Some(limits)
         })
@@ -1670,6 +1672,8 @@ mod tests {
         expected[0]["refreshing"] = json!(false);
         assert_eq!(json!(reply(&readers, stale, CACHE_FOR)), expected);
         let expired = start + KEEP_AFTER_FAILURE;
+        // A sidebar poll can land after expiry but before the next CLI retry.
+        assert!(reply(&readers, expired, SIDEBAR_CACHE_FOR).is_empty());
         update(Err("offline".into()), expired);
         assert!(reply(&readers, expired, CACHE_FOR).is_empty());
         // A logout takes effect at once.
