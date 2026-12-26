@@ -36,8 +36,9 @@ actions, saved state, and API types can change in any release.
     buttons, pane map, and navigation drawer.
   - **Find** searches tasks, epics, workspaces, and windows by number, title, or name,
     and shows the recent ones before you type.
-  - **More** has new tasks and chats, usage and plan limits, Settings, and your account.
-    Settings, sign-in, and the New dialog say where you are and go back like every page.
+  - **More** has new tasks and chats, usage and plan limits, Settings, and, on a
+    team server, your account. Settings, sign-in, and the New dialog say where you are
+    and go back like every page.
   - Editors, the browser, files and Git, processes, splits, Live agents, the timeline,
     Recent windows, the command palette, key bindings, CPU and memory meters, and the
     Sandbox and Tailnet buttons are only on computers and tablets now. A link to one of
