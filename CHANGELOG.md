@@ -27,13 +27,17 @@ actions, saved state, and API types can change in any release.
 - Git summaries keep even a single addition or deletion visible in the dot
   grid. On phones, the Live agents page shows oodi's terminal eyes when
   there's room
-  ([T496](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A496-empty-and-diff)).
+  ([#707](https://github.com/oodi-dev/oodi/pull/707)).
 
 - Loading indicators now light up dots in a circle. They stay still when you
   turn off animations in oodi or request reduced motion on your device
   ([#703](https://github.com/oodi-dev/oodi/pull/703)).
 
 ### Fixed
+
+- In forced colors, an outline follows the current row in Git, Files and
+  Processes
+  ([#709](https://github.com/oodi-dev/oodi/pull/709)).
 
 - Loading labels stay in place when a button or the main view takes over.
   Reconnecting panes show a larger indicator above the message so it stays

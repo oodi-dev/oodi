@@ -31,7 +31,12 @@ export function ViewerPanel({
 const row = cva('cursor-pointer leading-tight pointer-coarse:min-h-11', {
   variants: {
     selection: {
-      current: 'bg-accent-bg text-on-accent',
+      current: [
+        'bg-accent-bg text-on-accent',
+        // Paint above the history graph without covering its lanes.
+        'forced-colors:relative forced-colors:bg-transparent',
+        'forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[CanvasText]',
+      ],
       inactive: 'veil-hover',
       none: 'hover:veil-hover active:veil-pressed',
     },
@@ -110,5 +115,15 @@ export function FoldButton({
 
 /** A graph laid over rows needs a solid fill behind the lines even on a selected row. */
 export function GraphSurface({ className, ...props }: ComponentProps<'svg'>) {
-  return <svg aria-hidden className={cn('bg-surface', className)} {...props} />;
+  return (
+    <svg
+      aria-hidden
+      className={cn(
+        'bg-surface forced-colors:bg-[Canvas] forced-colors:[&_[stroke]]:stroke-[CanvasText]',
+        'forced-colors:[&_circle[stroke]:not([fill=none])]:fill-[Canvas]',
+        className,
+      )}
+      {...props}
+    />
+  );
 }
