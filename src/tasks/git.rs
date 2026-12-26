@@ -226,6 +226,24 @@ pub async fn pr_view(
     Ok(view(shell, dir, forge, url).await?.map(|viewed| viewed.pr))
 }
 
+pub(crate) async fn workflow_runs(
+    shell: &str,
+    dir: &Path,
+    pr: &TaskPr,
+    branch: Option<&str>,
+    approvals: &mut github::ApprovalWaits,
+) -> Result<github::Workflows, String> {
+    github::workflow_runs(
+        &cli(shell, Forge::Github).await?,
+        dir,
+        pr,
+        branch,
+        super::now(),
+        approvals,
+    )
+    .await
+}
+
 async fn view(shell: &str, dir: &Path, forge: Forge, url: &str) -> Result<Option<Viewed>, String> {
     let cli = cli(shell, forge).await?;
     match forge {

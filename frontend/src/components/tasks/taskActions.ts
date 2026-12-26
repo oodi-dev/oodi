@@ -168,6 +168,8 @@ export function attentionTitle(task: Task): string {
       return `The agent stopped${where}`;
     case 'pane_closed':
       return `The step's pane was closed${where}`;
+    case 'checks_blocked':
+      return 'Checks held up on the pull request';
     case 'checks_failed':
       return 'Checks failed on the pull request';
     case 'conflicts':

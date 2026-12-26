@@ -358,6 +358,7 @@ fn needs(reason: AttentionReason) -> &'static str {
         AttentionReason::AgentExited => "agent stopped",
         AttentionReason::PaneClosed => "pane closed",
         AttentionReason::Error => "error",
+        AttentionReason::ChecksBlocked => "checks held up",
         AttentionReason::ChecksFailed => "checks failed",
         AttentionReason::Conflicts => "conflicts",
         AttentionReason::ForgeUnreachable => "forge unreachable",

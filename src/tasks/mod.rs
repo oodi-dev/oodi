@@ -879,6 +879,8 @@ pub enum AttentionReason {
     PaneClosed,
     /// Something oodi ran failed; retry once it's fixed.
     Error,
+    /// A workflow needs attention while checks are pending.
+    ChecksBlocked,
     ChecksFailed,
     /// The pull request still conflicts with its base.
     Conflicts,
@@ -5922,6 +5924,12 @@ hold() {{
   fi
 }}
 case "$*" in
+*actions/runs*)
+  if [ -e "$d/runs-error" ]; then
+    if [ -e "$d/runs" ]; then cat "$d/runs"; fi
+    cat "$d/runs-error" >&2; exit 1
+  fi
+  if [ -e "$d/runs" ]; then cat "$d/runs"; else echo '{{"total_count":0,"workflow_runs":[]}}'; fi ;;
 "pr view "*)
   hold view
   [ -e "$d/missing" ] && {{ echo "no pull requests found for branch \"task-1\"" >&2; exit 1; }}

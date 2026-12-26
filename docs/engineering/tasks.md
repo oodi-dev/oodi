@@ -345,7 +345,29 @@ head oodi pushed (`headRefOid`, for 2 minutes), and none yet means pending
 for 5 minutes after a push or after the runner first saw that head, as others
 push too; a pass counts a minute after (`SETTLE`). A failure counts once no
 check is pending; `STALE` is a failure, as the check never finished, unless a
-newer run superseded it (`current_checks`). A pull request that conflicts
+newer run superseded it (`current_checks`).
+
+Before requesting a checked automatic merge on GitHub, a would-be pass
+(including no checks after the grace period) also needs the
+[workflow runs](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository)
+for that head SHA and PR number. When the PR list is empty, require a PR
+event on the task branch. GitHub
+[creates suites automatically](https://docs.github.com/en/rest/guides/using-the-rest-api-to-interact-with-checks)
+even when an app adds no jobs. A newer run of the same workflow and event
+supersedes only completed runs. Every unfinished run keeps the PR pending
+and the round running, even at zero jobs or with a null status.
+Approval, a failed or canceled current run missing from the rollup, or 30
+minutes in the queue raises `ChecksBlocked` while polling continues.
+Measure queue time from `run_started_at` for the current attempt, falling
+back to `created_at`. After observing an approval wait, the runner counts
+from the first subsequent queued poll if that's later. This observation
+lives in `Poll` and resets on restart. Missing Actions access logs a warning
+and leaves the rollup in charge. Rate limits, incomplete or overlapping
+pages and other temporary failures count toward `POLL_FAILURES`. Check the
+distinct run count against `total_count` before filtering by PR. GitLab
+already uses the head pipeline's status independently of its job count.
+
+A pull request that conflicts
 with its base, polled or when a merge is refused (`pr_view_mergeable` waits
 out GitHub's `UNKNOWN` and GitLab's `CHECKING`), becomes a `resolve_conflicts` step before checks
 count: the implementer merges the PR's current base (`baseRefName`), up to 3

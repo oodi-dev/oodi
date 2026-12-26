@@ -108,6 +108,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Tasks that merge once checks pass now wait for queued GitHub Actions
+  workflows even before their jobs appear
+  ([#699](https://github.com/oodi-dev/oodi/pull/699)).
+
 - Chat planners now hear about finished tasks between turns even while a
   background command is still running
   ([#695](https://github.com/oodi-dev/oodi/pull/695)).

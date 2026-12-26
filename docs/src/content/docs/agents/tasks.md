@@ -224,6 +224,22 @@ actions wait until it has. If the forge can't be reached, or the pull request
 has already merged, the task keeps its mode and you get the error. To change
 a draft's mode, edit the draft.
 
+## Merging once checks pass
+
+On GitHub, oodi also waits for workflows on the pull request's latest
+commit to finish, even if they haven't listed any jobs yet. If a workflow
+needs approval or stays queued for 30 minutes, oodi asks you to review
+the run on GitHub. It also asks when a workflow fails or is canceled
+and the listed checks don't show it. oodi keeps polling and can merge
+once the problem clears.
+
+If your GitHub login lacks read access to Actions, oodi logs a warning
+and relies on the listed checks. A temporary error delays the merge until
+oodi can check again.
+
+If you merge by hand, oodi uses the listed checks alone. You may get a
+ready-to-merge notification before all jobs appear.
+
 ## Merging without waiting for checks
 
 With **Merge without waiting for checks**, oodi merges the pull request as
@@ -302,7 +318,8 @@ commit isn't the one oodi pushed.
 5. **Checks.** After the last stage, the pull request is marked ready for
    review, and oodi waits for its checks to pass on the commit it pushed,
    and a minute more in case others start (with no checks at all, 5 minutes
-   after the push). The task's steps show how many have finished and which
+   after the push). On GitHub, [merging once checks pass](#merging-once-checks-pass)
+   also waits for workflows that haven't listed their jobs. The task's steps show how many have finished and which
    failed. A task that merges
    [without waiting for checks](#merging-without-waiting-for-checks) skips
    the wait and the fixes.
@@ -773,6 +790,7 @@ The task needs you in these cases:
 | Waiting for a decision | The agent asked for a permission or a choice                     |
 | Agent stopped         | The agent exited, or never started                                |
 | Pane closed           | The step's pane was closed                                        |
+| Checks held up        | A GitHub workflow needs approval, has been queued for 30 minutes, or ended unsuccessfully despite the listed checks. Review the run on GitHub. |
 | Checks failed         | Checks still fail after the implementer's fixes, or it found none; or they failed while the forge holds a merge [that doesn't wait for them](#merging-without-waiting-for-checks) |
 | Conflicts             | The pull request still conflicts with its base after resolutions  |
 | Pull request closed   | The pull request was closed without merging                       |

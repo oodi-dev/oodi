@@ -53,6 +53,7 @@ case "$1 $2" in
   [ -e "$FAKE_DIR/passed" ] && status=COMPLETED conclusion=SUCCESS
   printf '{"number":7,"url":"%s","state":"%s","isDraft":%s,"headRefOid":"%s","baseRefName":"main","mergeable":"MERGEABLE","autoMergeRequest":null,"statusCheckRollup":[{"name":"test","workflowName":"CI","status":"%s","conclusion":"%s","detailsUrl":"https://github.com/test/repo/actions/runs/1"}]}\n' \
     $url "$(cat "$FAKE_DIR/pr-state")" "$(cat "$FAKE_DIR/pr-draft")" "$head" $status "$conclusion" ;;
+"api --hostname") echo '{"total_count":0,"workflow_runs":[]}' ;;
 "pr ready") echo false >"$FAKE_DIR/pr-draft" ;;
 "pr merge") echo MERGED >"$FAKE_DIR/pr-state" ;;
 *) echo "fake gh: $*" >&2; exit 1 ;;
