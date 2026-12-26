@@ -361,6 +361,17 @@ poll says so. Its cleanup doesn't force, keeps commits the merge lacks
 (`holds_branch`), and refuses while programs run in the worktree
 (`worktree::blocking_program`), so all three wait for the user.
 
+Manual `CleanUp` also checks the owned branch against the merged PR head,
+even with `keep_branch`. It keeps the branch if the head or ancestry is
+unknown. The base may have a squash commit. The remote deletion uses a lease
+on the PR head. For unmerged and canceled tasks, `keep_branch` still applies.
+
+If Git reports a nonempty directory, removal retries three times at 100 ms
+intervals. Each retry checks Git’s registration. Once Git drops it, only the
+original directory can be removed, identified by an open handle retained in
+`Workspaces::removals` for later attempts in this server. After a restart,
+an unregistered directory is left alone.
+
 Only a confirmed `CleanUp` forces, which closes those panes in
 `worktree::remove_at` after its checks, so a locked or shared worktree keeps
 them. Its confirmation lists them first (`runner::programs`,

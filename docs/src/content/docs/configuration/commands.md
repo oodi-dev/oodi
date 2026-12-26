@@ -404,7 +404,7 @@ Commands:
   set-accept         Switch between accepting a report task's report once its work is done (auto) and by you (manual)
   add-review         Add review stages after the others. A ready task goes back to review
   remove-review      Remove a review stage that hasn't started
-  clean-up           Remove the worktree, discarding changes in it and stopping programs that run there, and its window
+  clean-up           Remove the worktree, discarding changes in it and stopping programs that run there, and its window. After a merge, delete the local and remote branch only if the merged PR includes all its commits. Otherwise keep unmerged and canceled tasks' branches by default
   delete             Remove a finished task or a draft from the list
   report             End this pane's task step: `done` with a summary, or (for a reviewer whose findings the implementer fixes) `findings`. Text is read from stdin when not given
   help               Print this message or the help of the given subcommand(s)
@@ -1078,7 +1078,7 @@ Arguments:
 
 #### `oodi task clean-up`
 
-Remove the worktree, discarding changes in it and stopping programs that run there, and its window
+Remove the worktree, discarding changes in it and stopping programs that run there, and its window. After a merge, delete the local and remote branch only if the merged PR includes all its commits. Otherwise keep unmerged and canceled tasks' branches by default
 
 ```text
 Usage: oodi task clean-up [OPTIONS] <ID>
@@ -1087,7 +1087,7 @@ Arguments:
   <ID>
 
 Options:
-      --delete-branch  Also delete the local branch, and the remote branch if merged
+      --delete-branch  Also delete an unmerged or canceled task's local branch
 ```
 
 #### `oodi task delete`

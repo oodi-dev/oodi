@@ -2931,15 +2931,24 @@ async fn cleanup(
         .as_ref()
         .is_some_and(|pr| pr.status == PrStatus::Merged)
         || task.phase == Phase::Merged;
+    let merged_head = task
+        .pr
+        .as_ref()
+        .and_then(|pr| pr.head.as_deref())
+        .filter(|_| merged && task.phase != Phase::Canceled);
     if accept_report && !force {
         check_report_cleanup(state, task, caller).await?;
     }
     let how = Cleanup {
         accept_report,
-        keep_branch,
+        keep_branch: if merged {
+            merged_head.is_none()
+        } else {
+            keep_branch
+        },
         force,
         renamable: task.pr.is_none(),
-        delete_remote: merged,
+        merged_head,
         running,
     };
     if let Err(error) = workspaces::clean_up(state, workspace.id, how).await {
@@ -7472,6 +7481,62 @@ mod tests {
         let branches = git::git(&repo, &["branch"]).await.unwrap();
         assert!(branches.contains("other"), "{branches}");
         assert!(!branches.contains("task-1"), "{branches}");
+    }
+
+    #[tokio::test]
+    async fn manual_cleanup_deletes_only_work_in_the_merged_pr() {
+        for (phase, newer, known) in [
+            (Phase::Merged, false, true),
+            (Phase::Merged, true, true),
+            (Phase::Merged, false, false),
+            (Phase::Ready, false, true),
+            (Phase::Canceled, false, true),
+        ] {
+            let (parent, state, id) = repository().await;
+            let worktree = parent.join("worktree");
+            git::git(
+                &worktree,
+                &["commit", "-q", "--allow-empty", "-m", "feature"],
+            )
+            .await
+            .unwrap();
+            let head = git::head(&worktree).await.unwrap();
+            if newer {
+                git::git(&worktree, &["commit", "-q", "--allow-empty", "-m", "later"])
+                    .await
+                    .unwrap();
+            }
+            state.read().await.tasks.update(id, |task| {
+                task.phase = phase;
+                let mut pull = pr(&head, None);
+                if phase == Phase::Merged {
+                    pull.status = PrStatus::Merged;
+                }
+                if !known {
+                    pull.head = None;
+                }
+                task.pr = Some(pull);
+            });
+            act(
+                &state,
+                id,
+                TaskAction::CleanUp {
+                    keep_branch: true,
+                    programs: None,
+                },
+            )
+            .await
+            .unwrap();
+            assert!(!worktree.exists());
+            let branch = git::git(&parent.join("repo"), &["branch", "--list", "task-1"])
+                .await
+                .unwrap();
+            assert_eq!(
+                branch.is_empty(),
+                phase == Phase::Merged && !newer && known,
+                "{phase:?}, newer={newer}, known={known}"
+            );
+        }
     }
 
     #[tokio::test]

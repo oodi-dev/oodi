@@ -4,6 +4,7 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -13,6 +14,7 @@ use crate::session::manager::SessionManager;
 use crate::tasks::control::TaskCaller;
 use crate::team::RunAs;
 use crate::workspaces::control::{idle_agent, RunningProgram};
+use crate::workspaces::{WorkspaceId, Workspaces};
 use crate::ws::control::broadcast_state;
 use crate::AppState;
 
@@ -590,6 +592,62 @@ pub async fn remove_at(
     let dir = dir.to_path_buf();
     let target = as_actor(move || removable(&dir, force)).await??;
 
+    remove_target(state, Arc::new(target), force, running, None, false).await
+}
+
+/// Resume only a removal we started for this workspace.
+pub(crate) async fn remove_workspace(
+    state: &AppState,
+    id: WorkspaceId,
+    repo: &Path,
+    dir: &Path,
+    force: bool,
+    running: Running<'_>,
+) -> Result<Option<String>, Error> {
+    let workspaces = state.read().await.workspaces.clone();
+    let pending = workspaces.removals.lock().unwrap().get(&id).cloned();
+    if let Some(target) = &pending {
+        target.check_directory()?;
+    }
+    let registered = crate::workspaces::git::is_worktree(repo, dir).await;
+    let target = if registered {
+        let path = dir.to_path_buf();
+        let target = as_actor(move || removable(&path, force)).await??;
+        if target.root != crate::pane_git::real_path(dir)
+            || crate::pane_git::real_path(&target.common_dir)
+                != crate::workspaces::git::common_dir(repo).await?
+        {
+            return Err(Error::Conflict("The worktree changed".into()));
+        }
+        Arc::new(target)
+    } else if let Some(target) = pending {
+        if target.root != crate::pane_git::real_path(dir) {
+            return Err(Error::Conflict("The worktree moved".into()));
+        }
+        target
+    } else {
+        return Ok(None);
+    };
+    let removed = remove_target(
+        state,
+        target,
+        force,
+        running,
+        Some((workspaces, id)),
+        !registered,
+    )
+    .await?;
+    Ok(removed.branch)
+}
+
+async fn remove_target(
+    state: &AppState,
+    target: Arc<Target>,
+    force: bool,
+    running: Running<'_>,
+    workspace: Option<(Arc<Workspaces>, WorkspaceId)>,
+    resuming: bool,
+) -> Result<Removed, Error> {
     if !matches!(running, Running::Refuse(_)) {
         let stopping: Vec<Uuid> = {
             let mgr = state.read().await;
@@ -613,21 +671,35 @@ pub async fn remove_at(
         panes
     };
 
-    let root = target.root.clone();
-    let common_dir = target.common_dir.clone();
+    let removing = target.clone();
     as_actor(move || {
+        let target = removing;
         let mut args: Vec<&dyn AsRef<OsStr>> = vec![&"worktree", &"remove"];
         if force {
             args.push(&"--force");
         }
-        args.extend([&"--" as &dyn AsRef<OsStr>, &root]);
-        git(&common_dir, &args)
+        args.extend([&"--" as &dyn AsRef<OsStr>, &target.root]);
+        let result = target.remove(
+            resuming,
+            || git(&target.common_dir, &args),
+            || {
+                if let Some((ws, id)) = &workspace {
+                    ws.removals.lock().unwrap().insert(*id, target.clone());
+                }
+            },
+        );
+        if result.is_ok() {
+            if let Some((ws, id)) = workspace {
+                ws.removals.lock().unwrap().remove(&id);
+            }
+        }
+        result
     })
     .await?
     .map_err(|e| Error::Failed(format!("{e} (its panes were closed)")))?;
     Ok(Removed {
         path: target.root.to_string_lossy().into_owned(),
-        branch: target.branch,
+        branch: target.branch.clone(),
         closed_panes,
     })
 }
@@ -734,11 +806,77 @@ fn worktree_path(template: &str, main: &Path, repo: &str, branch: &str) -> PathB
         .join(crate::config::expand_home(&path))
 }
 
-struct Target {
+pub(crate) struct Target {
+    directory: same_file::Handle,
     root: PathBuf,
     /// Where git runs: a process in `root` blocks its removal on Windows.
     common_dir: PathBuf,
     branch: Option<String>,
+}
+
+impl Target {
+    fn check_directory(&self) -> Result<(), String> {
+        let path = &self.root;
+        if path.is_symlink()
+            || !same_file::Handle::from_path(path).is_ok_and(|h| h == self.directory)
+        {
+            return Err(format!(
+                "{} is no longer the original worktree",
+                path.display()
+            ));
+        }
+        Ok(())
+    }
+
+    fn remove(
+        &self,
+        mut retry: bool,
+        mut remove_git: impl FnMut() -> Result<String, String>,
+        mut remember: impl FnMut(),
+    ) -> Result<(), String> {
+        let mut retries = 3;
+        loop {
+            let registered = !retry
+                || records(&self.common_dir)?
+                    .iter()
+                    .any(|r| Path::new(&listed_path(&r.path)) == self.root);
+            if !registered && !self.root.try_exists().map_err(|e| e.to_string())? {
+                return Ok(());
+            }
+            self.check_directory()?;
+            let error = if registered {
+                let Err(error) = remove_git() else {
+                    return Ok(());
+                };
+                if !error.starts_with("error: failed to delete '")
+                    || !error.ends_with("': Directory not empty")
+                {
+                    return Err(error);
+                }
+                remember();
+                error
+            } else {
+                // Git can drop the registration even though rmdir failed.
+                if !matches!(self.root.join(".git").symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+                {
+                    return Err("Cannot verify that the checkout is gone".into());
+                }
+                let Err(error) = std::fs::remove_dir_all(&self.root) else {
+                    return Ok(());
+                };
+                if error.kind() != std::io::ErrorKind::DirectoryNotEmpty {
+                    return Err(error.to_string());
+                }
+                format!("{}: {error}", self.root.display())
+            };
+            if retries == 0 {
+                return Err(error);
+            }
+            retries -= 1;
+            retry = true;
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
 }
 
 /// The linked worktree containing `dir`, if git would remove it (with
@@ -747,6 +885,8 @@ fn removable(dir: &Path, force: bool) -> Result<Target, Error> {
     let (git_info, git_dir) = crate::pane_git::worktree_of(dir)
         .ok_or_else(|| Error::Conflict("The pane isn't in a git worktree".into()))?;
     let root = PathBuf::from(&git_info.worktree_root);
+    let directory =
+        same_file::Handle::from_path(&root).map_err(|e| Error::Failed(e.to_string()))?;
     if git_info.main_worktree {
         return Err(Error::Conflict(format!(
             "{} is the repo's main worktree",
@@ -762,6 +902,7 @@ fn removable(dir: &Path, force: bool) -> Result<Target, Error> {
     )?);
     if force {
         return Ok(Target {
+            directory,
             root,
             common_dir,
             branch: git_info.branch,
@@ -786,6 +927,7 @@ fn removable(dir: &Path, force: bool) -> Result<Target, Error> {
         )));
     }
     Ok(Target {
+        directory,
         root,
         common_dir,
         branch: git_info.branch,
@@ -816,6 +958,7 @@ fn git(dir: &Path, args: &[&dyn AsRef<OsStr>]) -> Result<String, String> {
         .arg(dir)
         .args(args.iter().map(|arg| arg.as_ref()))
         .stdin(Stdio::null())
+        .env("LC_ALL", "C")
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
         .map_err(|e| format!("Could not run git: {e}"))?;
@@ -1001,6 +1144,91 @@ mod tests {
         let (path, _) = add(&clone, "remote-only", None, DEFAULT_PATH).unwrap();
         let upstream = git(&path, &[&"rev-parse", &"--abbrev-ref", &"@{upstream}"]).unwrap();
         assert_eq!(upstream, "origin/remote-only");
+    }
+
+    const NOT_EMPTY: &str = "error: failed to delete 'worktree': Directory not empty";
+
+    #[test]
+    fn retries_only_nonempty_worktrees() {
+        let repo = Repo::new();
+        let (path, _) = add(&repo.main, "feat", None, DEFAULT_PATH).unwrap();
+        let target = removable(&path, false).unwrap();
+        for refusal in ["locked", "has uncommitted changes", "programs running"] {
+            let error = target
+                .remove(false, || Err(refusal.into()), || panic!("retried"))
+                .unwrap_err();
+            assert_eq!(error, refusal);
+        }
+        let mut calls = 0;
+        target
+            .remove(
+                false,
+                || {
+                    calls += 1;
+                    if calls == 1 {
+                        return Err(NOT_EMPTY.into());
+                    }
+                    git(&repo.main, &[&"worktree", &"remove", &path])
+                },
+                || {},
+            )
+            .unwrap();
+        assert_eq!(calls, 2);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn finishes_only_the_original_unregistered_directory() {
+        for replace in [false, true] {
+            let repo = Repo::new();
+            let (path, _) = add(&repo.main, "feat", None, DEFAULT_PATH).unwrap();
+            let target = removable(&path, false).unwrap();
+            let result = target.remove(
+                false,
+                || {
+                    // Git dropped both links but left the directory behind.
+                    let (_, admin) = crate::pane_git::worktree_of(&path).unwrap();
+                    std::fs::remove_dir_all(admin).unwrap();
+                    std::fs::remove_file(path.join(".git")).unwrap();
+                    if replace {
+                        std::fs::rename(&path, repo.dir.join("old")).unwrap();
+                    }
+                    std::fs::create_dir_all(path.join("frontend/.vite/deps")).unwrap();
+                    Err(NOT_EMPTY.into())
+                },
+                || {},
+            );
+            assert_eq!(result.is_err(), replace);
+            assert_eq!(path.exists(), replace);
+        }
+    }
+
+    #[tokio::test]
+    async fn later_cleanup_needs_the_original_directory_handle() {
+        let repo = Repo::new();
+        let (path, _) = add(&repo.main, "feat", None, DEFAULT_PATH).unwrap();
+        let target = Arc::new(removable(&path, false).unwrap());
+        let (state, _) = panes(&[]).await;
+        let (_, admin) = crate::pane_git::worktree_of(&path).unwrap();
+        std::fs::remove_dir_all(admin).unwrap();
+        std::fs::remove_file(path.join(".git")).unwrap();
+        let remove = async || {
+            remove_workspace(&state, 1, &repo.main, &path, true, Running::Stop)
+                .await
+                .unwrap()
+        };
+        assert_eq!(remove().await, None);
+        assert!(path.exists());
+        state
+            .read()
+            .await
+            .workspaces
+            .removals
+            .lock()
+            .unwrap()
+            .insert(1, target);
+        assert_eq!(remove().await.as_deref(), Some("feat"));
+        assert!(!path.exists());
     }
 
     #[test]

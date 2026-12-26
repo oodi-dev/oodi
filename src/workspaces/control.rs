@@ -1426,7 +1426,7 @@ pub(crate) async fn clean_up_owned_then(
         keep_branch: keep_branch || missing,
         force,
         renamable: true,
-        delete_remote: false,
+        merged_head: None,
         accept_report: false,
         running: match force {
             true => Running::Stop,

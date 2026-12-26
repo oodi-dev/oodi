@@ -187,7 +187,7 @@ export async function taskPrograms(id: number): Promise<RunningProgram[]> {
   return (await response.json()) as RunningProgram[];
 }
 
-/** Cleans up task `id`, keeping its branch; refused if it would stop any program but `programs`. */
+/** Cleans up task `id`, keeping unmerged work; refused if it would stop any program but `programs`. */
 export function cleanUpTask(id: number, programs: RunningProgram[]): Promise<ActResult> {
   return sendAction(`/api/tasks/${id}/action`, { type: 'clean_up', keep_branch: true, programs });
 }

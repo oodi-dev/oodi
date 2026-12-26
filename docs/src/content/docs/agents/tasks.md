@@ -1083,9 +1083,11 @@ draft stays in its epic), and `set_epic` an `epic` (MCP: `epic_id`).
 which leaves its workspace as a standalone one, its shell and first agent
 open. `duplicate` replies with the new draft. REST and MCP also accept an optional
 `request` with `start` to apply edits and start the draft together. For
-`clean_up`, REST takes `keep_branch`. The CLI and MCP keep
-the branch by default. `--delete-branch` or `delete_branch` deletes the
-local branch and also deletes the remote branch after a merge. They stop any
+`clean_up`, oodi deletes the local and remote branch after a merge only
+when it can verify that the merged pull request includes the branch’s commits.
+For unmerged and canceled tasks, REST takes `keep_branch`. The CLI and MCP
+keep the local branch unless you pass `--delete-branch` or `delete_branch`.
+They stop any
 program in the worktree without asking. Over REST, pass the list from
 `GET /api/tasks/12/programs` as `programs` to have the cleanup refused, with the
 current list, if it would stop any other. That list shows whole commands,

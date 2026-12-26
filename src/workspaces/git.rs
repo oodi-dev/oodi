@@ -479,19 +479,20 @@ pub async fn forget_worktree(repo: &Path, worktree: &Path) -> Option<String> {
 
 /// Whether `head`, merged on the forge, holds every commit of the local `branch`.
 pub async fn holds_branch(repo: &Path, branch: &str, head: &str) -> bool {
+    if !matches!(head.len(), 40 | 64) || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return false;
+    }
     let Ok(local) = git(
         repo,
-        &[
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            &format!("refs/heads/{branch}"),
-        ],
+        &["branch", "--list", "--format=%(objectname)", "--", branch],
     )
     .await
     else {
-        return true;
+        return false;
     };
+    if local.is_empty() {
+        return true; // Already gone.
+    }
     if local == head {
         return true;
     }
