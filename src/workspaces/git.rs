@@ -498,7 +498,9 @@ pub async fn holds_branch(repo: &Path, branch: &str, head: &str) -> bool {
     }
     // Commits added on the forge, such as a merge of the base.
     let _ = git(repo, &["fetch", "origin", "--", head]).await;
-    git(repo, &["merge-base", "--is-ancestor", &local, head])
+    // A fetch may take long enough for the branch to advance.
+    let current = format!("refs/heads/{branch}");
+    git(repo, &["merge-base", "--is-ancestor", &current, head])
         .await
         .is_ok()
 }
@@ -524,6 +526,37 @@ mod tests {
         assert_eq!(clone_name("git@github.com:a/b.git").as_deref(), Some("b"));
         assert_eq!(clone_name("https://github.com/a/b/").as_deref(), Some("b"));
         assert_eq!(clone_name("https://x/-rf"), None);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn keeps_a_branch_that_advances_during_fetch() {
+        let repo = crate::epics::Scratch::new();
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &["config", "user.name", "t"],
+            &["config", "user.email", "t@t"],
+            &["commit", "-qm", "base", "--allow-empty"],
+            &["branch", "feature"],
+            &["commit", "-qm", "merged", "--allow-empty"],
+            &["remote", "add", "origin", "."],
+            &[
+                "config",
+                "remote.origin.uploadpack",
+                "git branch -f feature HEAD && git upload-pack",
+            ],
+        ] {
+            git(&repo, args).await.unwrap();
+        }
+        let merged = git(&repo, &["rev-parse", "HEAD"]).await.unwrap();
+        git(&repo, &["commit", "-qm", "later", "--allow-empty"])
+            .await
+            .unwrap();
+        assert!(!holds_branch(&repo, "feature", &merged).await);
+        assert_eq!(
+            git(&repo, &["rev-parse", "feature"]).await.unwrap(),
+            git(&repo, &["rev-parse", "HEAD"]).await.unwrap()
+        );
     }
 
     #[tokio::test]
