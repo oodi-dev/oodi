@@ -140,7 +140,7 @@ Components read tokens through the utilities of `theme.css`:
 | Elevation | `shadow-sm`, `shadow-md`, `shadow-lg` |
 | Focus | `focus-ring`; `focus-ring-inset` where the container clips it, as in rows; `focus-ring-field` on the box around an input |
 | Touch | `touch-target` on a `relative` control: 44px of height for a finger, without taking the space. `touch-target-wide` adds 44px of width on phones |
-| Motion | `duration-fast`, `duration-medium`, `duration-layout`; `ease-standard`, `ease-exit`; `animate-turn` for a spinner, `animate-attention` for what needs the user now |
+| Motion | `duration-fast`, `duration-medium`, `duration-layout`; `ease-standard`, `ease-exit`; `animate-dots` for Spinner, `animate-attention` for what needs the user now |
 
 `text-accent` is a readable text color and `bg-accent-bg` the fill. Don't use
 `bg-accent`: a Tailwind color applies to every property, so it is the text color
@@ -603,6 +603,14 @@ solid accent row so the counts inherit its ink and the bar uses shapes.
 **Loading.** Use `LoadingText` where there are words: `sm` in toolbars, `md` in a
 page, and `lg`, with the spinner above, for a pane or dialog that loads as a
 whole. `Spinner` with a `label` is for places without room for them.
+Use `color="inherit"` on a filled button. Leave the spinner decorative when
+the button or status already names the work.
+
+Orbit lights a short arc on the meter grid, five dots across at 14px and
+seven at 20px and 36px. The gallery compares Sweep, Wave and Bloom at the
+same sizes. Use Orbit for a short wait and a still `StateDot` for ongoing work.
+Both reduced motion and `animations = false` show Orbit's first frame with
+the same bright arc and dim trail. Keep the label meaningful without movement.
 
 **Tooltips** don't show on touchscreens, except with `onPress`, for an element that
 does nothing else when pressed. A click, tap, Enter or Space toggles that tooltip.

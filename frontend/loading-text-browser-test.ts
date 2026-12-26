@@ -62,8 +62,8 @@ try {
   const motion = (within: Locator) =>
     within.evaluate((el) => {
       const targets = el.getAnimations({ subtree: true }).map((a) => (a.effect as KeyframeEffect).target!);
-      const turning = targets.filter((target) => target.closest('[data-spinner]')).length;
-      return { turning, other: targets.length - turning };
+      const dots = targets.filter((target) => target.closest('[data-spinner]')).length;
+      return { dots, other: targets.length - dots };
     });
 
   // The nav starts as a rail, with room for the spinner only.
@@ -80,13 +80,14 @@ try {
   await poll(async () => (await status.getByText('Connecting…').boundingBox())!.width > 1);
   await settled(page);
   assert.equal(await spinners(status).count(), 1);
-  assert.deepEqual(await motion(status), { turning: 1, other: 0 }, 'only the spinner moves');
+  await poll(async () => (await motion(status)).dots > 0);
+  assert.equal((await motion(status)).other, 0, 'only the dots move');
   assert.equal(await status.getByRole('progressbar').count(), 0, 'the text alone names the state');
 
   await command(page, { type: 'update_config', update: { animations: false } });
   await page.locator(':root[data-no-animations]').waitFor();
-  assert.deepEqual(await motion(status), { turning: 0, other: 0 });
-  assert.equal(await spinners(status).count(), 1, 'the spinner stays without turning');
+  assert.deepEqual(await motion(status), { dots: 0, other: 0 });
+  assert.equal(await spinners(status).count(), 1, 'the spinner stays visible');
   console.log('PASS connecting shows a spinner beside still text, which stops with animations off');
 
   // The frame's own reconnect indicator takes the spinner.

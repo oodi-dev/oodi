@@ -183,11 +183,11 @@ describe('cn', () => {
     expect(cn('text-2xs font-medium leading-tight', 'type-body')).toBe('type-body');
     expect(cn('text-2xs', 'text-primary', 'text-sm')).toBe('text-primary text-sm');
     expect(cn('duration-fast ease-standard', 'duration-layout ease-exit')).toBe('duration-layout ease-exit');
-    expect(cn('focus-ring animate-turn', 'focus-ring-inset animate-attention')).toBe(
+    expect(cn('focus-ring animate-dots', 'focus-ring-inset animate-attention')).toBe(
       'focus-ring-inset animate-attention',
     );
     expect(cn('focus-ring-field', 'focus-ring')).toBe('focus-ring');
-    expect(cn('animate-turn', 'animate-none')).toBe('animate-none');
+    expect(cn('animate-dots', 'animate-none')).toBe('animate-none');
   });
 
   test('lets a tint replace another in the same state', () => {

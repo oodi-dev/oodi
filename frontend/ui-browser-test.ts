@@ -1399,9 +1399,9 @@ try {
     // Its row says so in text: one spinner for all checks.
     await health.locator('[data-health-checking]').first().waitFor();
     assert.equal(await health.locator('[data-spinner]').count(), 1);
-    // With animations off, spinners stay but don't turn.
+    // The Health spinner is still with animations off.
     assert.equal(
-      await checking.locator('[data-spinner] svg').evaluate((svg) => svg.getAnimations().length),
+      await checking.locator('[data-spinner]').evaluate((el) => el.getAnimations({ subtree: true }).length),
       0,
     );
     rmSync(path.join(agy, 'hold'));

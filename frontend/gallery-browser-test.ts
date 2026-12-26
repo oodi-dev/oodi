@@ -200,17 +200,56 @@ async function tooltipPresses(browser: Browser) {
   await page.close();
 }
 
+async function checkOrbit(browser: Browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 780 }, hasTouch: true });
+  await page.goto(`${url}/gallery.html?entry=Spinner`);
+  const preview = page.getByTitle('Preview').contentFrame();
+  const root = preview.locator('html');
+  const orbit = preview.getByRole('group', { name: 'Orbit' });
+  const spinner = orbit.getByRole('progressbar', { name: 'Connecting to oodi' });
+  const moving = () => spinner.evaluate((el) => el.getAnimations({ subtree: true }).length > 0);
+  await poll(moving);
+  const start = await spinner.screenshot();
+  await poll(async () => !start.equals(await spinner.screenshot()), { message: 'Orbit changes visible dots' });
+
+  await orbit.evaluate((el) => { el.style.transform = 'translateY(-100vh)'; });
+  await poll(async () => !(await moving()), { message: 'offscreen spinners stop' });
+  await orbit.evaluate((el) => el.style.removeProperty('transform'));
+  await poll(moving);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert(!(await moving()));
+  const still = await spinner.screenshot();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await poll(moving);
+  await root.evaluate((el) => el.setAttribute('data-no-animations', ''));
+  assert(!(await moving()));
+  assert(still.equals(await spinner.screenshot()), 'both opt-outs keep the same frame');
+
+  if (browser.browserType().name() === 'chromium') {
+    await page.emulateMedia({ forcedColors: 'active' });
+    const button = orbit.getByRole('button', { name: 'Syncing' });
+    for (const indicator of [spinner, button.locator('[data-spinner]')]) {
+      const visible = await indicator.screenshot();
+      await indicator.locator('[data-level="lit"]').evaluate((el) => { el.style.visibility = 'hidden'; });
+      assert(!visible.equals(await indicator.screenshot()), 'forced colors keep the bright dots visible');
+    }
+  }
+  await page.close();
+}
+
 const browser = await launchBrowser();
 try {
-  await step('pressing a tooltip takes precedence over hover in Chromium and WebKit', async () => {
-    await tooltipPresses(browser);
-    const other = await launchBrowser(webkit);
-    try {
-      await tooltipPresses(other);
-    } finally {
-      await other.close();
+  const other = await launchBrowser(webkit);
+  try {
+    for (const engine of [browser, other]) {
+      const name = engine.browserType().name();
+      await step(`Orbit motion and visibility in ${name}`, () => checkOrbit(engine));
+      await step(`pressing a tooltip takes precedence over hover in ${name}`, () => tooltipPresses(engine));
     }
-  });
+  } finally {
+    await other.close();
+  }
   const page = await browser.newPage();
   page.setDefaultTimeout(10_000);
   const errors: string[] = [];
@@ -268,14 +307,37 @@ try {
           assert.equal(await lit('Expanded · Empty').getAttribute('d'), '');
           assert.equal(await meter('Expanded · Error').getAttribute('aria-valuenow'), '100');
           assert.equal(await meter('Expanded · Error').locator('[data-level="unlit"]').getAttribute('d'), '');
-          assert.equal(await lit('Expanded · Normal').getAttribute('stroke-opacity'), '1');
-          assert.equal(await lit('Expanded · Stale').getAttribute('stroke-opacity'), '0.35');
+          for (const layout of ['Expanded', 'Collapsed (rail)']) {
+            const levels = (state: string) => meter(`${layout} · ${state}`).locator('[data-level]').evaluateAll((paths) =>
+              paths.map((path) => ({ d: path.getAttribute('d'), opacity: path.getAttribute('stroke-opacity') })),
+            );
+            const live = await levels('Normal');
+            const stale = await levels('Stale');
+            assert.deepEqual(stale.map((p) => p.d), live.map((p) => p.d), 'stale dots hold the last reading');
+            assert.deepEqual(live.map((p) => p.opacity), ['0.13', '0.35', '1']);
+            assert.deepEqual(stale.map((p) => p.opacity), ['0.13', '0.13', '0.35']);
+          }
           const compact = meter('Compact · Stale');
           assert.equal(await compact.getAttribute('aria-valuetext'), 'Stale');
           assert.equal(await compact.locator('[data-dot-plot]').count(), 0);
           await meter('Collapsed (rail) · Warning').locator('[data-dot-plot][width="24"]').waitFor();
           await main.getByRole('img', { name: /^CPU load/ }).locator('[data-dot-plot="cpu"]').waitFor();
           await main.getByRole('img', { name: /^Network upload/ }).locator('[data-dot-plot="network"]').waitFor();
+        }
+        if (name === 'Spinner') {
+          for (const pattern of ['Orbit', 'Sweep', 'Wave', 'Bloom']) {
+            const row = main.getByRole('group', { name: pattern });
+            assert.deepEqual(
+              await row.getByRole('progressbar').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width)),
+              [14, 20, 36],
+            );
+            const button = row.getByRole('button', { name: 'Syncing' });
+            assert.equal(await button.locator('[data-spinner]').getAttribute('aria-hidden'), 'true');
+            assert.equal(
+              await button.locator('[data-level="lit"]').evaluate((el) => getComputedStyle(el).stroke),
+              await button.evaluate((el) => getComputedStyle(el).color),
+            );
+          }
         }
         if (name === 'QrCode') {
           const code = main.getByRole('img', { name: 'QR code' });
@@ -1499,29 +1561,18 @@ try {
     await show('Heading');
     assert.deepEqual(await look('feature/login'), { family: mono, weight: '700' });
   });
-  await step('only animations stop with animations = false or reduced motion', async () => {
+  await step('attention stops with animations = false or reduced motion', async () => {
     const root = preview.locator('html');
-    const animation = (selector: string) =>
-      main
-        .locator(selector)
-        .first()
-        .evaluate((el) => {
-          const { animationName, animationDuration } = getComputedStyle(el);
-          return animationName === 'none' ? null : animationDuration;
-        });
-    for (const [name, selector, reduced] of [
-      ['Spinner', '[role="progressbar"] svg', '3s'],
-      ['StateDot', '[role="img"][data-state-shape="attention"]', null],
-    ] as const) {
-      await show(name);
-      assert(await animation(selector), name);
-      await page.emulateMedia({ reducedMotion: 'reduce' });
-      assert.equal(await animation(selector), reduced, name);
-      await page.emulateMedia({ reducedMotion: null });
-      await root.evaluate((el) => el.setAttribute('data-no-animations', ''));
-      assert.equal(await animation(selector), null, name);
-      await root.evaluate((el) => el.removeAttribute('data-no-animations'));
-    }
+    await show('StateDot');
+    const dot = main.locator('[role="img"][data-state-shape="attention"]').first();
+    const moving = () => dot.evaluate((el) => el.getAnimations().length > 0);
+    assert(await moving());
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert(!(await moving()));
+    await page.emulateMedia({ reducedMotion: null });
+    await root.evaluate((el) => el.setAttribute('data-no-animations', ''));
+    assert(!(await moving()));
+    await root.evaluate((el) => el.removeAttribute('data-no-animations'));
   });
   await step('gallery links survive reload and reject unknown choices', async () => {
     await entry.selectOption('States');

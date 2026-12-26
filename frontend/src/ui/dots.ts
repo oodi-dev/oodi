@@ -6,6 +6,13 @@ export const ROWS = 7;
 export const RAIL_COLS = 8;
 /** Distance between dots, in px. */
 export const PITCH = 3;
+const RADIUS = 1.23;
+export const dotStroke = {
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 2 * RADIUS,
+  strokeLinecap: 'round',
+} as const;
 
 /** A dot's column and row. */
 export type Dot = readonly [x: number, y: number];

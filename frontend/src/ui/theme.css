@@ -406,26 +406,22 @@
   }
 }
 
-/* What may move by itself: a spinner, and what needs the user now. Both stop with
-   `animations = false`. With reduced motion a spinner slows down, as a still one
-   looks stuck. */
-@keyframes oodi-turn {
+/* Each step advances one whole grid. Both motion opt-outs show frame zero. */
+@keyframes oodi-dots {
   to {
-    transform: rotate(360deg);
+    transform: translateX(calc(-100% * var(--dot-frames)));
+  }
+}
+@utility animate-dots {
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not([data-no-animations]) [data-spinner][data-visible] & {
+      animation: oodi-dots 1.2s steps(var(--dot-frames)) infinite;
+    }
   }
 }
 @keyframes oodi-attention {
   50% {
     opacity: 0.5;
-  }
-}
-@utility animate-turn {
-  animation: oodi-turn 1s linear infinite;
-  @media (prefers-reduced-motion: reduce) {
-    animation-duration: 3s;
-  }
-  [data-no-animations] & {
-    animation: none;
   }
 }
 @utility animate-attention {
