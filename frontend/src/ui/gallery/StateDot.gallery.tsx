@@ -6,6 +6,8 @@ const STATES: [DotShape, string][] = [
   ['working', 'Working'],
   ['ready', 'Ready to merge or accept'],
   ['done', 'Done or idle'],
+  ['info', 'Information'],
+  ['success', 'Success'],
   ['attention', 'Needs you'],
   ['error', 'Failed'],
 ];

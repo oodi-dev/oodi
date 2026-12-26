@@ -230,6 +230,7 @@ try {
     await previewShows('beta body');
     await page.keyboard.press('~');
     await alert.filter({ hasText: 'Can’t open Home. Folder not found.' }).waitFor();
+    assert.equal(await alert.locator('[data-state-shape="error"]').getAttribute('aria-hidden'), 'true');
     assert((await alert.innerText()).includes(`Still showing ${dir}.`));
     assert.match((await focusedRow())!, /beta.txt/);
     await previewShows('beta body');
@@ -334,6 +335,7 @@ try {
     await expectHints(...navigation, 'enter: open at line', insert, ...contentSearch);
     await content.fill('absent');
     await matches.getByText('No matches for “absent” in the files that could be read.').waitFor();
+    assert.equal(await matches.locator('[data-state-shape="error"]').count(), 0);
     await warning.waitFor();
     await neutral();
     assert.doesNotMatch(await matches.innerText(), /Content search failed|No file contains|gamma/);
@@ -341,6 +343,7 @@ try {
     await content.fill('[');
     const failed = matches.getByText(/Content search failed/);
     await failed.waitFor();
+    assert.equal(await failed.locator('[data-state-shape="error"]').getAttribute('aria-hidden'), 'true');
     assert.equal(await warning.count(), 0);
     assert.doesNotMatch(await matches.innerText(), /No matches|ripgrep|exit status|gamma/);
     chmodSync(locked, 0o700);

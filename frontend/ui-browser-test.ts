@@ -749,6 +749,7 @@ try {
     });
     const portsError = viewer.getByRole('alert').filter({ hasText: 'Could not read network ports: test' });
     await portsError.waitFor();
+    assert.equal(await portsError.locator('[data-state-shape="error"]').getAttribute('aria-hidden'), 'true');
     await unavailablePage.evaluate(async () => {
       const { useProcessStore } = await import('/src/state/processStore.ts' as string);
       useProcessStore.getState().setSnapshot((window as unknown as { goodSnapshot: never }).goodSnapshot);

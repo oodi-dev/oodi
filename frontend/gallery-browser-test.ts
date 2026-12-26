@@ -1209,8 +1209,37 @@ try {
     assert(!(await isWithin(full)), 'Tab skips the full title');
     await page.mouse.move(0, 0);
     await show('Banner');
-    await main.getByRole('button', { name: 'Dismiss' }).click();
+    const dismiss = main.getByRole('button', { name: 'Dismiss', exact: true });
+    assert.equal(await dismiss.locator('[data-state-shape]').count(), 0);
+    await dismiss.press('Enter');
     await main.getByText('It can be dismissed').waitFor({ state: 'detached' });
+  });
+  await step('messages use one mark per level, named only on the toast', async () => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await show('Banner');
+    const marks = new Map<string, string>();
+    for (const status of ['info', 'success', 'error', 'warning']) {
+      const shape = status === 'warning' ? 'attention' : status;
+      const mark = main.locator(`[data-status="${status}"]`).first().locator('[data-state-shape]');
+      assert.equal(await mark.getAttribute('data-state-shape'), shape);
+      assert.equal(await mark.getAttribute('aria-hidden'), 'true');
+      marks.set(shape, await mark.innerHTML());
+    }
+    assert.equal(new Set(marks.values()).size, 4);
+    await show('Toast');
+    for (const [shape, paths] of marks) {
+      const toast = main.locator(`[data-toast="${shape}"]`);
+      const mark = toast.getByRole('img');
+      assert.equal(await mark.innerHTML(), paths);
+      assert.equal(await mark.getAttribute('aria-label'), shape === 'attention' ? 'Needs you' : shape[0].toUpperCase() + shape.slice(1));
+    }
+    await show('ProblemCard');
+    for (const [name, shape] of [[/Checks failed/, 'error'], [/The agent stopped/, 'attention']] as const) {
+      const mark = main.getByRole('region', { name }).locator('[data-state-shape]');
+      assert.equal(await mark.getAttribute('aria-hidden'), 'true');
+      assert.equal(await mark.innerHTML(), marks.get(shape));
+    }
+    await page.emulateMedia({ forcedColors: null });
   });
   await step('dialogs: names, contrast, and focus', async () => {
     await show('Dialog');
@@ -1605,7 +1634,19 @@ try {
     assert.equal(await path.getByRole('button', { name: 'repos' }).count(), 0);
   });
   await step('tokens and thumbnails can be removed', async () => {
-    await show('Token');
+    for (const entry of ['Badge', 'Token']) {
+      await show(entry);
+      if (entry === 'Badge') {
+        const count = main.getByRole('link', { name: '2 need you', exact: true });
+        await count.waitFor();
+        assert.equal(await count.locator('[data-state-shape]').count(), 0);
+      }
+      for (const [label, shape] of [['Needs you', 'attention'], ['Failed', 'error']]) {
+        const mark = main.getByText(label, { exact: true }).first().locator('..').locator('[data-state-shape]');
+        assert.equal(await mark.getAttribute('data-state-shape'), shape);
+        assert.equal(await mark.getAttribute('aria-hidden'), 'true');
+      }
+    }
     await main.getByRole('button', { name: 'Remove This session' }).click();
     await main.getByText('All sessions').waitFor();
     await main.getByRole('link', { name: 'PR 647, rest (opens in a new tab)' }).waitFor();
@@ -1681,9 +1722,11 @@ try {
           throw new Error(dot.outerHTML);
         return dot.innerHTML;
       }));
-      assert.equal(marks.length, 12);
-      assert.equal(new Set(marks).size, 6);
-      assert.deepEqual(marks.slice(0, 6), marks.slice(6));
+      assert.equal(marks.length, 16);
+      assert.equal(new Set(marks).size, 7, 'work and info share a disc');
+      assert.deepEqual(marks.slice(0, 8), marks.slice(8));
+      const info = main.getByRole('img', { name: 'Update available' });
+      assert.notEqual(await info.innerHTML(), await main.getByRole('img', { name: 'Success' }).innerHTML());
     }
     await page.emulateMedia({ forcedColors: null });
   });

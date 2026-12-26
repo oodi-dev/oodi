@@ -477,10 +477,17 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
     assert.equal(await tools.locator('[data-spinner]:visible').count(), 2);
     assert.equal(await tools.getByRole('progressbar').count(), 0);
     const update = { type: 'tool_update', id: 'two', status: 'pending', title: null, output: null, edits: [] };
-    await send(update);
-    const test = tools.getByRole('button', { name: 'Pending Test just test' });
+    await send({ type: 'permission', request_id: 'check', title: 'Run the tests?', detail: null, tool_call_id: 'two', options });
+    const permission = chat.getByRole('region', { name: 'Permission', exact: true });
+    await permission.locator('[data-state-shape="attention"][aria-hidden="true"]').waitFor();
+    const test = tools.getByRole('button', { name: 'Pending Test just test', exact: true });
     await test.locator('[data-status="pending"]').waitFor();
     assert.deepEqual(await geometry(test), original);
+    assert.equal(await tools.locator('[data-state-shape]').count(), 0);
+    await send(update);
+    await send({ type: 'request_done', request_id: 'check', outcome: 'Allowed' });
+    await permission.waitFor({ state: 'detached' });
+    await test.locator('[data-status="pending"]').waitFor();
     assert.equal(await tools.locator('[data-spinner]:visible').count(), 1);
     if (phone) {
       for (const button of [build, test, group]) assert((await button.boundingBox())!.height >= 44);

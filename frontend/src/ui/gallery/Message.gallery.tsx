@@ -18,6 +18,8 @@ export default function Messages() {
       <Message kind="assistant">The build stopped before the tests started. The lock file needs an update.</Message>
       <Message kind="user">Update the lock file.</Message>
       <MessageNotice>Interrupted</MessageNotice>
+      <MessageNotice shape="info">Stopped at a usage limit</MessageNotice>
+      <MessageNotice shape="error">The turn failed</MessageNotice>
     </MessageList>
   );
 }

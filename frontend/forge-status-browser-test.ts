@@ -144,6 +144,7 @@ try {
   const mr = page.locator('a[data-color]', { hasText: '!12' });
   await mr.waitFor({ timeout: 20_000 });
   assert.equal(await mr.getAttribute('data-color'), 'yellow');
+  assert.equal(await mr.locator('[data-state-shape]').getAttribute('data-state-shape'), 'pending');
   assert.equal(await mr.getAttribute('aria-description'), 'Open, 1 of 3 jobs pending');
   assert.equal(await mr.getAttribute('href'), 'https://gitlab.com/oodi-test/group/proj/-/merge_requests/12');
   assert.equal(await mr.getByRole('img', { name: 'GitLab' }).count(), 1);
@@ -157,6 +158,7 @@ try {
   gitlabReply('FAILED');
   const failed = page.locator('[data-color="red"]', { hasText: '!12' });
   await failed.waitFor({ timeout: 25_000 });
+  assert.equal(await failed.locator('[data-state-shape]').getAttribute('data-state-shape'), 'error');
   await failed.hover();
   await page.getByText('Failed: test', { exact: true }).waitFor();
   await page.getByText('!12 Add the thing', { exact: true }).waitFor();

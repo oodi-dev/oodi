@@ -1156,7 +1156,7 @@ function WorkspaceDetail({
         </Banner>
       )}
       {ws.missing && !cleanedUp && (
-        <Banner status="warning" title="The worktree is gone">
+        <Banner status="error" title="The worktree is gone">
           Its directory was removed outside oodi. Clean up to forget it.
         </Banner>
       )}

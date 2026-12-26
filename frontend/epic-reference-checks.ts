@@ -134,6 +134,7 @@ export async function checkReferences(page: Page, { url, repo, agents, rest }: S
     await page.locator('[data-page-section="tasks"] [data-task-group-toggle="attention"]').click();
     assert.equal(await count.innerText(), '3 need you');
     assert.equal(await count.getAttribute('aria-label'), `3 need you in E${epic}`);
+    assert.equal(await count.locator('[data-state-shape]').count(), 0);
     assert.equal(await nested(), 0, 'nested controls on Epics');
     await go('/epics');
     await filter.fill('Linked');

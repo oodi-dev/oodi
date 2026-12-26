@@ -19,6 +19,7 @@ import { isComposing } from './keys';
 import { addLayer, hasEscape, POPUP } from './layers';
 import { ListRow } from './ListRow';
 import { safeEdges } from './popup';
+import { StateDot } from './StateDot';
 import { Text } from './Text';
 import { surface } from './surface';
 
@@ -553,6 +554,7 @@ export function ComposerStatus({ message, error, shown }: { message?: string; er
       data-chat-hint={message ? '' : undefined}
       data-chat-status
     >
+      {message && error && <StateDot shape="error" className="me-1.5 align-middle" />}
       {message}
     </Text>
   );

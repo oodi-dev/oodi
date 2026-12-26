@@ -3,6 +3,7 @@ import { ResizeHandle } from '@/ui/Divider';
 import { ViewerPanel } from '@/ui/Viewer';
 import { FilePath } from './FilePath';
 import { useEffect, useLayoutEffect, useCallback, useMemo, useRef, useState } from 'react';
+import { StateDot } from '@/ui/StateDot';
 import { Text } from '@/ui/Text';
 import { TextInput } from '@/ui/Field';
 import { Token } from '@/ui/Token';
@@ -1938,6 +1939,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         <ViewerPanel className="flex gap-2 items-center max-h-[30%] flex-none px-3 py-1" edge="bottom" plain>
           <div role="alert" className="min-w-0 flex-1 self-stretch overflow-auto wrap-anywhere">
             <Text as="div" color="error">
+              <StateDot shape="error" className="me-1.5 align-middle" />
               Can’t open {folderError.path === '~' ? 'Home' : <FolderPath path={folderError.path} />}.{' '}
               {folderError.reason}
             </Text>

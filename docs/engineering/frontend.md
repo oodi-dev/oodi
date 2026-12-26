@@ -251,12 +251,13 @@ in `ui/StateDot.tsx`. Keep both the marks and their labels still, including
 blocked agents, window alerts and the Needs you heading. Use Orbit for an
 individual running operation. A finished or idle agent has a ring. Background
 work that resumes on its own has a dashed ring. A blocked agent has an
-amber exclamation mark. Agent and chat tokens keep the shape in `meta`.
-Notification marks keep their levels.
+amber exclamation mark. Agent and chat tokens pass `shape`. A chat paused until
+automatic resumption uses the dashed ring. A call awaiting permission
+keeps its clock. The request card carries the exclamation mark.
 
 Keep `taskGroup` for sorting and counting. `taskState` gives an individual
 failure a red cross and its own label while the group stays Needs you.
-Use `taskFailed` for both the mark and the phone problem card. Failures are
+Use `taskFailed` for the mark, banner and phone problem card. Failures are
 `error`, `agent_error`, `checks_failed`, `conflicts`, `agent_exited`,
 `pane_closed` and `missing`, plus `merge_failed` readiness when there is no
 attention reason. Other Needs you rows show the exclamation mark. Omit
@@ -576,6 +577,12 @@ pointer-transparent. The active number has a double border and reverses
 the theme’s accent text and body colors for contrast in either scheme.
 
 ## Notification toasts
+
+Use `levelShape` to choose the mark independently of priority. Neutral
+attention news keeps the info disc in a toast and the success mark when
+unread. A blocked agent takes precedence in the tab. The toast names the
+original level for readers exploring the card. Only the live region
+announces its arrival.
 
 `NotificationToasts` keeps the queue and mounts `Toast` cards only for the
 visible slice. Each pauses its timer on blur, hover and focus. Queued
