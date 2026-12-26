@@ -412,6 +412,10 @@ try {
     const events = [
       { type: 'turn_started' },
       { ...call, id: 'one', title: 'Build' },
+      ...Array.from({ length: 40 }, (_, i) => [
+        { ...call, id: String(i), title: 'Read' },
+        { type: 'tool_update', id: String(i), status: 'completed', title: null, output: null, edits: [] },
+      ]).flat(),
       { ...call, id: 'two', title: 'Test' },
       { type: 'tool_update', id: 'two', status: 'pending', title: null, output: null, edits: [] },
     ].map(event => ({ ...event, seq: ++seq, at: Date.now() }));
@@ -421,17 +425,27 @@ try {
   const working = chat.locator('[data-chat-state]');
   await working.getByText('Working').waitFor();
   assert.deepEqual(await motion(working), { dots: 0, other: 0 });
+  const scroller = chat.locator('[data-chat-scroller]');
+  const state = chat.locator('[data-chat-header]');
+  await poll(() => scroller.evaluate(el => el.scrollTop > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 1));
+  await poll(async () => (await motion(tools)).dots === 0);
+  await chatSocket.drop();
+  const lost = state.getByText('Reconnecting…');
+  await lost.waitFor();
+  await poll(async () => (await motion(state)).dots === 1, { message: 'offscreen calls leave the header moving' });
+  await settled(page);
+  const position = await lost.boundingBox();
+  await scroller.hover();
+  await page.mouse.wheel(0, -2000);
   await poll(async () => (await motion(tools)).dots === 1);
+  assert.equal(await spinners(state).count(), 0);
+  assert.deepEqual(await lost.boundingBox(), position);
   await chat.getByRole('button', { name: 'Show the terminal' }).click();
   await chat.waitFor({ state: 'hidden' });
   assert.equal((await motion(tools)).dots, 0);
   await page.getByRole('button', { name: 'Show chat', exact: true }).first().click();
   await poll(async () => (await motion(tools)).dots === 1);
-  await chatSocket.drop();
-  const state = chat.locator('[data-chat-header]');
-  await state.getByText('Reconnecting…').waitFor();
-  assert.equal(await spinners(state).count(), 0);
-  const group = tools.getByRole('button', { name: '2 tool calls' });
+  const group = tools.getByRole('button', { name: '42 tool calls' });
   await group.click();
   await tools.getByRole('button', { name: /^Pending Test/, expanded: false }).waitFor();
   assert.deepEqual(await motion(tools), { dots: 0, other: 0 });

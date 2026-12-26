@@ -605,8 +605,10 @@ solid accent row so the counts inherit its ink and the bar uses shapes.
 **Loading.** Use `LoadingText` with `sm` (14px) in toolbars, `md` (20px)
 beside a page message and `lg` (36px) above the text on a pane or dialog
 cover. `compact` always uses 14px and keeps the full text for screen readers.
-Use `truncate` to shorten only the visible label. With `loading={false}` an
-inline message keeps the space for the icon. A cover centers the error alone.
+Use `truncate` to shorten only the visible label. `loading={false}` shows
+text alone. Add `reserveSpinner` when the same inline label stays in place
+while another control shows the spinner, as in Health and the connection
+dialog. Leave it off for errors and retries that start with plain text.
 
 Use `announce={false}` inside an existing status or log. Give a standalone
 `Spinner` a `label`. A submitting `Button` keeps its content in the layout

@@ -102,10 +102,14 @@ try {
     const r = el.getBoundingClientRect();
     return r.right <= innerWidth && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
   }));
+  await settled(page);
+  const failureX = (await feedback.getByText(/Check your connection to the server/).boundingBox())!.x;
   await retry.focus();
   await page.keyboard.press('Enter');
   const checking = about.getByText('Checking for updates…');
   await checking.waitFor();
+  assert.equal((await checking.boundingBox())!.x, failureX);
+  assert.equal((await retry.boundingBox())!.x, failureX);
   assert(await checking.evaluate(el => !!el.closest('[aria-hidden="true"]')));
   assert.equal(await retry.locator('[aria-live]').textContent(), 'Loading');
   assert.equal(await about.locator('[data-spinner]').count(), 1);

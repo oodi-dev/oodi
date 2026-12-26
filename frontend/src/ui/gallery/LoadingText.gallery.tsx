@@ -4,17 +4,28 @@ import { LoadingText } from '../LoadingText';
 export default function LoadingTexts() {
   return (
     <>
-      <LoadingText>Reconnecting…</LoadingText>
+      <div>
+        <LoadingText>Reconnecting…</LoadingText>
+      </div>
       <LoadingText truncate className="w-20">
         Reconnecting…
       </LoadingText>
-      <LoadingText size="md">Collecting host information…</LoadingText>
+      <div>
+        <LoadingText size="md">Collecting host information…</LoadingText>
+      </div>
+      <div>
+        <LoadingText size="md" reserveSpinner loading={false}>
+          Checking this browser…
+        </LoadingText>
+      </div>
       <div>
         <LoadingText size="md" compact>
           Reconnecting, on a narrow rail
         </LoadingText>
       </div>
-      <LoadingText loading={false}>Could not connect</LoadingText>
+      <div>
+        <LoadingText loading={false}>Could not connect</LoadingText>
+      </div>
       <Card className="flex h-48 items-center justify-center">
         <LoadingText size="lg">Starting the browser…</LoadingText>
       </Card>

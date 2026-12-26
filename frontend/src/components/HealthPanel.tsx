@@ -105,7 +105,7 @@ export function HealthPanel() {
         <Group group={{ title: 'This browser', names: browser.map((check) => check.name), checks: browser }} />
       ) : (
         // One spinner at a time: the server's comes first.
-        <LoadingText size="md" loading={finished || !!failed}>
+        <LoadingText size="md" reserveSpinner loading={finished || !!failed}>
           Checking this browser…
         </LoadingText>
       )}

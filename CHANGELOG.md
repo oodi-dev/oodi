@@ -19,7 +19,7 @@ actions, saved state, and API types can change in any release.
 - Loading labels stay in place when a button or the main view takes over.
   Reconnecting panes show a larger indicator above the message so it stays
   readable over terminal output
-  ([T492](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A492-steady-loading-states)).
+  ([#704](https://github.com/oodi-dev/oodi/pull/704)).
 
 ## [0.0.265] - 2026-12-26
 

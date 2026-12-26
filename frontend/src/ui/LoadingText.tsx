@@ -4,7 +4,7 @@ import { cn } from './cn';
 import { Spinner, spinnerFrame } from './Spinner';
 import { Text } from './Text';
 
-const loadingText = cva('inline-flex items-center align-middle', {
+const loadingText = cva('inline-flex items-center align-top', {
   variants: {
     size: {
       sm: 'gap-1.5',
@@ -18,8 +18,10 @@ const loadingText = cva('inline-flex items-center align-middle', {
 export interface LoadingTextProps
   extends Omit<ComponentProps<'span'>, 'children' | 'role'>, VariantProps<typeof loadingText> {
   children: string;
-  /** False shows only text. Keep the inline space when another control takes over. */
+  /** False shows just the text, such as a connection error. */
   loading?: boolean;
+  /** Keep an inline label in place while another control shows the spinner. */
+  reserveSpinner?: boolean;
   /** Only the spinner, with the text for screen readers. */
   compact?: boolean;
   /** Keep the spinner visible in a narrow toolbar. */
@@ -33,6 +35,7 @@ export function LoadingText({
   children,
   size = 'sm',
   loading = true,
+  reserveSpinner = false,
   compact = false,
   truncate = false,
   announce = true,
@@ -48,7 +51,7 @@ export function LoadingText({
     >
       {loading ? (
         <Spinner size={indicator} />
-      ) : indicator !== 'lg' ? (
+      ) : reserveSpinner && indicator !== 'lg' ? (
         <span aria-hidden className={spinnerFrame({ size: indicator })} />
       ) : null}
       {compact ? (

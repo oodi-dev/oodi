@@ -149,8 +149,11 @@ share `TerminalCover`. After a second it shows the large indicator above
 the message on a backdrop over the last screen. Errors appear immediately.
 
 Show one spinner per wait. A `data-loading-header` hides and pauses its
-spinner in place while the body shows one (`index.css`). Calls inside a
-folded group don't count. `SysStatBar` defers to the frame while it reconnects.
+spinner in place while a body spinner intersects the viewport
+(`data-in-view` in `index.css`). Until the first observation, give the
+body the spinner so two don't flash together. Folding a group or scrolling
+the last running call out of view brings the header spinner back.
+`SysStatBar` defers to the frame while it reconnects.
 While Files or Git loads its list, the preview beside it is empty; it has the
 spinner only where it hides the list. Until the process viewer's first snapshot,
 its list says "Loading processes" and the header has no count. That spinner sits

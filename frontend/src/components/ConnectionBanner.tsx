@@ -43,7 +43,11 @@ export function ConnectionBanner({ retry }: { retry: () => void }) {
         state === 'connecting' ? (
           <LoadingText>{CONNECTION_STATE_LABEL.connecting}</LoadingText>
         ) : (
-          lost && <LoadingText loading={!attempting}>{reconnecting}</LoadingText>
+          lost && (
+            <LoadingText reserveSpinner loading={!attempting}>
+              {reconnecting}
+            </LoadingText>
+          )
         )
       }
       flush={state === 'connecting'}

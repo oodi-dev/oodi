@@ -44,7 +44,7 @@ function strip(cols: number, frames: number, pattern: Pattern) {
 
 function watchViewport(node: HTMLSpanElement) {
   const observer = new IntersectionObserver((entries) => {
-    node.toggleAttribute('data-in-view', entries[entries.length - 1].isIntersecting);
+    node.dataset.inView = String(entries[entries.length - 1].isIntersecting);
   });
   observer.observe(node);
   return () => observer.disconnect();

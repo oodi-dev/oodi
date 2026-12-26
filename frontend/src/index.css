@@ -829,8 +829,8 @@ dialog::backdrop {
   }
 }
 
-/* Keep the header label in place while the body shows the spinner. */
-[data-loading-header]:has(~ * [data-spinner]:not(.hidden *, [hidden] *)) [data-spinner] {
+/* Give the body the first frame, before its intersection observer reports. */
+[data-loading-header]:has(~ * [data-spinner]:not([data-in-view='false'])) [data-spinner] {
   visibility: hidden;
   --spinner-play-state: paused;
 }
