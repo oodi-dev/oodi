@@ -1,13 +1,13 @@
 import { useNavigate } from 'react-router-dom';
 import type { TaskView as Task } from '../../generated/protocol';
 import { formatSince } from '../../lib/agentGroups';
-import { taskRef, taskState, taskStatus } from '../../lib/tasks';
+import { taskRef } from '../../lib/tasks';
 import { taskPath } from '../../lib/views';
 import { Button } from '../../ui/Button';
 import { ListRow } from '../../ui/ListRow';
 import { StateDot } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
-import { taskSince } from './taskPage';
+import { taskRowState, taskSince } from './taskPage';
 
 interface Props {
   task: Task;
@@ -24,20 +24,20 @@ interface Props {
 /** A task in a list of a page. */
 export function TaskRow({ task, now, asks = false, status, inEpic = false, start }: Props) {
   const navigate = useNavigate();
-  const { shape } = taskState(task);
+  const { shape, label } = taskRowState(task, asks);
   const since = taskSince(task, null);
   return (
     <ListRow
       align="start"
       data-phone-task={task.id}
-      media={<StateDot shape={asks ? 'attention' : shape} />}
+      media={<StateDot shape={shape} />}
       title={<span className="wrap-anywhere">{task.title}</span>}
       description={
         <span className="wrap-anywhere">
           <Text variant="inherit" mono>
             {taskRef(task.id)}
           </Text>
-          {` · ${status ?? (asks ? 'Waiting for an answer' : taskStatus(task))}`}
+          {` · ${status ?? label}`}
           {inEpic && task.epic !== null && (
             <>
               {' '}

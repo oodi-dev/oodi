@@ -12,7 +12,7 @@ import { PLANNER_STATE_LABELS, epicTasks } from '../../lib/epics';
 import { nextNeed } from '../../lib/phoneNext';
 import { canStart, finishedAt, phoneDelivered } from '../../lib/phoneOverview';
 import { phoneNeeds } from '../../lib/phoneNeeds';
-import { epicPlace, subpage, subpagePath } from '../../lib/phonePlaces';
+import { agentState, epicPlace, subpage, subpagePath } from '../../lib/phonePlaces';
 import { FINISHED_BATCH, endedUnmerged, taskGroup, waitingSummary } from '../../lib/tasks';
 import { epicPath } from '../../lib/views';
 import type { ControlRequest } from '../../protocol/messages';
@@ -85,6 +85,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
   const { pane } = planner;
   const running = planner.state === 'running' && pane;
   const chat = useChat(running && pane.chat ? pane.id : null);
+  const agent = running && agentState(pane.agent_status.state);
   const asks = running && pane.agent_status.state === 'blocked';
   const words = chat.view && lastWords(chat.view);
   const [settled, settle] = useKept<string | null>('settled', null);
@@ -216,17 +217,17 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
           {`${settled}${next ? '' : ' Nothing else needs you.'}`}
         </Text>
       )}
-      {!asks && running && (
+      {!asks && agent && (
         <PhoneSection title="Planner">
           <ListRow
             align="start"
-            media={<StateDot shape={pane.agent_status.state === 'working' ? 'working' : 'done'} />}
+            media={<StateDot shape={agent.shape} />}
             title={
               <span className="line-clamp-6 wrap-anywhere">
                 {words ?? (pane.chat && !chat.loaded ? 'Loading…' : 'No words yet')}
               </span>
             }
-            description={pane.agent_status.state === 'working' ? 'Working' : 'Idle'}
+            description={agent.label}
             actionLabel={pane.chat ? 'Open the planner’s chat' : 'Open the planner’s terminal'}
             data-phone-planner
             onClick={() => useStore.getState().navigateToPane(pane.id)}

@@ -9,7 +9,7 @@ import { ladderOf } from '../../lib/ladder';
 import { openPlace } from '../../lib/openPlace';
 import { finishedAt, phoneOverview, progressLine, sinceLabel } from '../../lib/phoneOverview';
 import { FIND_PATH, MORE_PATH, windowTitle } from '../../lib/phonePlaces';
-import { FINISHED_BATCH, taskRef, taskState, taskStatus } from '../../lib/tasks';
+import { FINISHED_BATCH, taskRef } from '../../lib/tasks';
 import { epicPath, taskPath } from '../../lib/views';
 import type { ClientMessage, ControlRequest } from '../../protocol/messages';
 import { useStore } from '../../state/store';
@@ -23,6 +23,7 @@ import { Text } from '../../ui/Text';
 import { PhonePage, PhoneSection } from './PhonePage';
 import { WindowRow, WorkspaceRow } from './PlaceRows';
 import { startable } from './startable';
+import { taskRowState } from './taskPage';
 import { useOverviewTime, useRecordLook, useStill, type Visit } from './useOverview';
 
 function Start({ id, request }: { id: number; request: ControlRequest }) {
@@ -139,20 +140,20 @@ export function PhoneOverview({ visit, send, request }: Props) {
     : 'Nothing is running';
   const summary = `${active}, ${news.length || 'nothing'} finished since ${since}`;
   const row = (task: Task, kind?: 'news' | 'start') => {
-    const { shape } = taskState(task);
-    const asks = needs.requesting.has(task);
     const news = kind === 'news';
     const age = news
       ? finishedAt(task)
       : (task.attention?.since ?? finishedAt(task) ?? task.steps[task.steps.length - 1]?.started_at ?? task.created_at);
-    const status = news ? (task.accepted ? 'Accepted' : 'Merged') : asks ? 'Waiting for an answer' : taskStatus(task);
+    const { shape, label } = news
+      ? { shape: 'done' as const, label: task.accepted ? 'Accepted' : 'Merged' }
+      : taskRowState(task, needs.requesting.has(task));
     return (
       <TaskRow
         key={task.id}
         id={task.id}
         title={task.title}
-        shape={news ? 'done' : asks ? 'attention' : shape}
-        status={status}
+        shape={shape}
+        status={label}
         epic={task.epic}
         age={age == null ? '' : formatSince(age, now)}
         news={news}

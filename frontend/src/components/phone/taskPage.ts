@@ -1,6 +1,6 @@
 import type { AttentionReason, Report, TaskView as Task } from '../../generated/protocol';
 import type { StepAbilities, TaskAbilities } from '../tasks/taskActions';
-import { reportStep, taskGroup, taskIsActive, unfinished } from '../../lib/tasks';
+import { reportStep, taskGroup, taskIsActive, taskState, taskStatus, unfinished } from '../../lib/tasks';
 
 /** An action on what a task waits for. `pull_request` opens it. */
 export type Fix =
@@ -59,6 +59,12 @@ export function stepReport(task: Task, index?: number): { index: number; report:
     (delivers ? task.steps.indexOf(delivers) : task.steps.reduce((last, step, i) => (step.report ? i : last), -1));
   const report = task.steps[at]?.report;
   return report ? { index: at, report } : null;
+}
+
+/** A live request takes precedence over the task's own status in both phone lists. */
+export function taskRowState(task: Task, asks: boolean) {
+  if (asks) return { shape: 'attention', label: 'Waiting for an answer' } as const;
+  return { shape: taskState(task).shape, label: taskStatus(task) };
 }
 
 /** Since when it is in its state, in Unix seconds. */

@@ -866,6 +866,13 @@ try {
     const items = steps.getByRole('listitem');
     assert.equal(await items.count(), 3);
     assert.equal(await items.filter({ hasText: 'Implement' }).getAttribute('aria-current'), 'step');
+    for (const [shape, name] of Object.entries({
+      pending: 'Planned', working: 'In progress', attention: 'Needs you', ready: 'Ready', error: 'Failed', done: 'Done',
+    })) {
+      const mark = main.getByRole('img', { name, exact: true });
+      assert.equal(await mark.getAttribute('data-state-shape'), shape);
+      assert.equal(await mark.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+    }
     await steps.getByRole('button', { name: 'Remove review' }).press('Enter');
     assert.equal(await items.count(), 2);
   });
@@ -1621,18 +1628,24 @@ try {
     await show('Heading');
     assert.deepEqual(await look('feature/login'), { family: mono, weight: '700' });
   });
-  await step('attention stops with animations = false or reduced motion', async () => {
-    const root = preview.locator('html');
+  await step('state silhouettes stay distinct on selected rows and in forced colors', async () => {
     await show('StateDot');
-    const dot = main.locator('[role="img"][data-state-shape="attention"]').first();
-    const moving = () => dot.evaluate((el) => el.getAnimations().length > 0);
-    assert(await moving());
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    assert(!(await moving()));
-    await page.emulateMedia({ reducedMotion: null });
-    await root.evaluate((el) => el.setAttribute('data-no-animations', ''));
-    assert(!(await moving()));
-    await root.evaluate((el) => el.removeAttribute('data-no-animations'));
+    await main.getByRole('img', { name: 'Agent blocked' }).waitFor();
+    await main.getByRole('img', { name: 'Task failed' }).waitFor();
+    for (const forcedColors of ['none', 'active'] as const) {
+      await page.emulateMedia({ forcedColors });
+      const dots = main.locator('[data-state-shape][aria-hidden="true"]');
+      const marks = await dots.evaluateAll(all => all.map(dot => {
+        const { width, height } = dot.getBoundingClientRect();
+        if (width !== 8 || height !== 8 || dot.getAnimations({ subtree: true }).length)
+          throw new Error(dot.outerHTML);
+        return dot.innerHTML;
+      }));
+      assert.equal(marks.length, 12);
+      assert.equal(new Set(marks).size, 6);
+      assert.deepEqual(marks.slice(0, 6), marks.slice(6));
+    }
+    await page.emulateMedia({ forcedColors: null });
   });
   await step('gallery links survive reload and reject unknown choices', async () => {
     await entry.selectOption('States');

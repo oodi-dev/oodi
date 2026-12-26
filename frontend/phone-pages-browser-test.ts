@@ -329,6 +329,7 @@ try {
       await confirm.getByRole('button', { name: 'Accept' }).tap();
       await action(page, `Next: T${merging}`).tap();
       await at(page, `/tasks/${merging}`);
+      await page.locator('[data-phone-step="merge"]').getByRole('img', { name: 'Ready', exact: true }).waitFor();
       await look(page, 'merge', name);
     });
 

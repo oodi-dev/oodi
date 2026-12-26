@@ -719,7 +719,7 @@ function StateToken({ view, connected }: { view: ChatView | null; connected: boo
   if (!view.live) return <Token>Ended</Token>;
   if (view.pending.length)
     return (
-      <Token color="yellow" meta={<StateDot shape="attention" pulse />}>
+      <Token color="yellow" meta={<StateDot shape="attention" />}>
         Needs you
       </Token>
     );
