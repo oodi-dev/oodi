@@ -2,7 +2,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import type { CSSProperties } from 'react';
 import { cn } from './cn';
 import { dotStroke, PITCH, type Dots } from './dots';
-import { dotPaths } from './MeterRow';
+import { dotPaths } from './dotPaths';
 
 const spinner = cva('inline-block shrink-0', {
   variants: {

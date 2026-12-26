@@ -179,10 +179,15 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
   const finished = mine.filter(phoneDelivered).length;
   // One that was delivered and still needs the user, as for its cleanup, fills the bar once.
   const undecided = needs.filter((task) => !phoneDelivered(task) && !endedUnmerged(task)).length;
+  const remaining = total - finished - lists.running.length - undecided;
+  const afterMerge = needs.filter(phoneDelivered).length;
+  const cleanup = afterMerge === needs.length ? ' after merging' : ` (${afterMerge} after merging)`;
   const counts = [
     total ? `${finished} of ${total} ${total === 1 ? 'task' : 'tasks'} finished` : 'No tasks',
     lists.running.length > 0 && `${lists.running.length} running`,
-    needs.length > 0 && `${needs.length} ${needs.length === 1 ? 'needs' : 'need'} you`,
+    needs.length > 0 && `${needs.length} ${needs.length === 1 ? 'needs' : 'need'} you${afterMerge ? cleanup : ''}`,
+    remaining > 0 && `${remaining} remaining`,
+    asks && 'planner needs you',
   ].filter(Boolean);
   const place = epicPlace(epic.id, state);
   const list = (title: string, tasks: Task[], shown: number, row: (task: Task) => ReactNode) =>
@@ -196,9 +201,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
         state: needs.length || asks ? { shape: 'attention', label: 'Needs you' } : place.state,
         children: (
           <span className="flex flex-col gap-1.5 pt-1" data-phone-progress>
-            {total > 0 && (
-              <EpicProgress total={total} finished={finished} running={lists.running.length} needs={undecided} />
-            )}
+            <EpicProgress total={total} finished={finished} running={lists.running.length} needs={undecided} />
             <Text variant="supporting">{counts.join(' · ')}</Text>
           </span>
         ),

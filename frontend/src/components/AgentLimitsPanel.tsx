@@ -3,6 +3,7 @@ import { ProgressBar } from '../ui/ProgressBar';
 import { Heading, Text } from '../ui/Text';
 import type { AgentLimits, LimitSeverity } from '../generated/protocol';
 import { formatLimitPercent, formatLimitReset, limitsAreStale } from '../lib/agentUsage';
+import { roundedPercent } from '../lib/progress';
 import { Spinner } from '../ui/Spinner';
 
 const LIMITS_TIP = 'For the accounts logged in on this server, including use outside oodi.';
@@ -57,6 +58,7 @@ export function AgentLimitsPanel({ agents, now }: { agents: AgentLimits[] | null
                   value={limit.percent}
                   variant={VARIANTS[limit.severity]}
                   formatValue={formatLimitPercent}
+                  aria-valuetext={`${roundedPercent(limit.percent, 2)} used`}
                 />
                 {limit.resets_at !== null && <Text variant="supporting">{formatLimitReset(limit.resets_at, now)}</Text>}
               </div>

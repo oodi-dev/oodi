@@ -3,22 +3,8 @@ import type { ComponentType, ReactNode } from 'react';
 import { CornerSign } from './Badge';
 import { cn } from './cn';
 import { Text } from './Text';
-import { COLS, dotPath, dotStroke, meterDots, PITCH, RAIL_COLS, railDots, ROWS, type Dots } from './dots';
-
-const HALF = 0.35;
-const UNLIT = 0.13;
-
-/** Group dots by brightness so even a long plot needs only three paths. */
-export function dotPaths(dots: Dots, live = true) {
-  const levels = [
-    ['unlit', UNLIT],
-    ['half', live ? HALF : UNLIT],
-    ['lit', live ? 1 : HALF],
-  ] as const;
-  return levels.map(([level, opacity]) => (
-    <path key={level} data-level={level} d={dotPath(dots[level])} strokeOpacity={opacity} />
-  ));
-}
+import { dotPaths } from './dotPaths';
+import { COLS, dotStroke, meterDots, PITCH, RAIL_COLS, railDots, ROWS, type Dots } from './dots';
 
 /** A plot on the dot grid, a level dimmer once its values are stale. */
 export function DotPlot({

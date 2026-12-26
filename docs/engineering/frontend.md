@@ -173,7 +173,10 @@ one for all its checks, whose rows say "Checking…".
 
 `SidebarLimits` sits directly above the system stats. It shares
 [plan limits](agents.md#plan-limits) with Usage. Each agent links to Usage
-and shows only limits that round to at least 1%. Empty groups take no space.
+and shows every limit with positive usage. A partial meter keeps at least
+one step from either endpoint, a column when expanded and half a dot on the
+rail. Short labels use `<1%` and `>99%` when rounding would imply zero or
+full usage. Empty groups take no space.
 The worst visible severity sets the agent icon and corner sign. Each type
 icon and percentage uses its own severity. The tooltip includes unused
 limits and resets. It shows the last read time after seven minutes to
@@ -369,7 +372,11 @@ tasks only and omits those that ended without delivery. Checks, automatic
 acceptance and pending merges still run. `phoneDelivered` counts a merge
 as soon as the forge reports it, even before dependencies are released.
 If cleanup stalls, the merge stays in Finished and the problem appears
-in Needs you. The bar counts the task once, as finished.
+in Needs you. The bar counts the task once, as finished. The overview names
+these requests separately. The epic header keeps the full Needs you task
+count and says how many are after merging. Both name planner requests in
+text only. Remaining tasks exclude only the three groups on the plot.
+The visible summary supplies the counts to screen readers.
 
 With nothing running, offer **Start** on drafts whose dependencies are met,
 profile exists and epic is open, or which have no epic and otherwise qualify.

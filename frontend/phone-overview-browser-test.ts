@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import type { SessionSnapshot, TaskView } from './src/generated/protocol';
 import {
   checkContrast,
@@ -254,6 +254,43 @@ try {
           },
           pane_id,
         );
+        await page.goBack();
+        await heading(page).waitFor();
+      });
+      await step(`${name}: cleanup and a planner request leave the task shares alone`, async () => {
+        await page.reload();
+        await show(page, 'busy', id);
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const { tasks, epics, allSessions } = useStore.getState();
+          const win = allSessions.find((s: SessionSnapshot) => s.name === 'homelab').windows[0];
+          const merged = tasks.find((t: TaskView) => t.id === 43);
+          const draft = tasks.find((t: TaskView) => t.id === 46);
+          useStore.setState({
+            tasks: [
+              { ...merged, phase: 'merged', attention: { reason: 'error', since: merged.finished_at } },
+              { ...draft, epic: 44 },
+            ],
+            epics: [{ ...epics[0], planner_pane: win.panes[0].id }],
+            workspaces: [{ id: 1, owner: { epic: 44 }, phase: 'ready', window_id: win.id }],
+          });
+        });
+        const row = list(page, 'Epics').getByRole('button', {
+          name: /E44 · 1 of 2 finished(?: · 1 since [^·]+)? · 1 remaining · 1 needs you after merging · planner needs you$/,
+        });
+        await row.waitFor();
+        const shares = async (summary: Locator) => {
+          const plot = summary.locator('svg[aria-hidden="true"]');
+          assert.deepEqual(await plot.locator('path').evaluateAll((paths) => paths.map((p) => p.dataset.group)), ['finished', 'remaining']);
+          const widths = await plot.locator('path').evaluateAll((paths) => paths.map((p) => p.getBoundingClientRect().width));
+          assert(Math.abs(widths[0] - widths[1]) < 4);
+          assert.equal(await summary.getByRole('progressbar').count(), 0);
+        };
+        await shares(row);
+        await row.tap();
+        const header = page.locator('[data-phone-progress]');
+        await header.getByText('1 of 2 tasks finished · 1 needs you after merging · 1 remaining · planner needs you', { exact: true }).waitFor();
+        await shares(header);
         await page.goBack();
         await heading(page).waitFor();
       });

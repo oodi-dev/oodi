@@ -44,7 +44,7 @@ test('questions take precedence over decisions and each pane belongs to at most 
   expect(ids(result.running)).toEqual([8, 6, 5]);
   expect(result.drafts).toEqual([]);
   expect(result.progress.get(2)).toEqual({ total: 7, finished: 0, news: 0, needs: 4, running: 2 });
-  expect(progressLine(result.progress.get(2)!, '10:00')).toBe('0 of 7 finished · 2 running · 4 need you');
+  expect(progressLine(result.progress.get(2)!, '10:00')).toBe('0 of 7 finished · 2 running · 4 need you · 1 remaining');
 });
 
 test('delivery is news once, even through cleanup, late pushes and a closed epic', () => {
@@ -133,7 +133,7 @@ test('a blocked planner changes the words without adding a task to the bar', () 
   expect(windowTitle(agent.session, agent.window, agent.index)).toBe('Session dev, window build');
   const counts = result.progress.get(2)!;
   expect(counts).toMatchObject({ total: 1, needs: 0, running: 0 });
-  expect(progressLine(counts, '10:00')).toBe('0 of 1 finished · planner needs you');
+  expect(progressLine(counts, '10:00')).toBe('0 of 1 finished · 1 remaining · planner needs you');
 });
 
 test('only previously offered, still eligible drafts stay available during a run', () => {

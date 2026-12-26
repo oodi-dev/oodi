@@ -53,3 +53,15 @@ export function railDots(fractions: number[], least = 0): Dots {
   });
   return dots;
 }
+
+/** Keep both ends visible until the reading really is empty or complete. */
+export function progressDots(fraction: number, cols: number): Dots {
+  const dots: Dots = { lit: [], half: [], unlit: [] };
+  const rounded = Math.round(clamp(fraction) * cols * 2) / 2;
+  const filled = fraction > 0 && fraction < 1 ? Math.max(1, Math.min(cols - 1, rounded)) : rounded;
+  for (let x = 0; x < cols; x++) {
+    const level = x + 1 <= filled ? dots.lit : x < filled ? dots.half : dots.unlit;
+    level.push([x, 0], [x, 1]);
+  }
+  return dots;
+}

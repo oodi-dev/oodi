@@ -208,7 +208,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Stepper`, `Step` | The steps in a process, with details, times, and actions |
 | `MeterRow`, `MeterPlot`, `DotPlot` | An icon and reading with a dot-matrix level or custom plot. Put the accessible name and value on the enclosing meter, image or link |
 | `ProgressBar` | A percentage of work completed or capacity used |
-| `EpicProgress` | An epic's finished, running and waiting-for-you tasks as shares of its total |
+| `EpicProgress` | An epic's finished, running, undecided and remaining tasks as shares of its total |
 | `SegmentedControl` | One of two to four options with short labels, all in view |
 | `SectionNav` | Vertical navigation beside a section, or on its own |
 | `Tabs`, `TabList`, `Tab`, `TabPanel` | Views in one place |
@@ -428,13 +428,28 @@ inside a panel when it closes, it returns to the trigger.
 Set `current` for the active step if its status differs from `working`.
 Put a time or action in `end` and details in the children.
 
-`ProgressBar` takes a percentage. Use `formatValue` to say what it measures,
-or `hideLabel` where the surrounding text already gives the label and value.
-A named `Spinner` covers work with no known percentage.
+`ProgressBar` takes a percentage and fills two rows of dots in half-column
+steps. A partial reading always leaves at least one lit and one unlit column.
+Pass the unrounded value. The bar clamps it to 0–100 before drawing it or
+calling `formatValue`. The numeric `aria-valuenow` stays exact. The default
+text uses up to two decimal places and keeps partial readings distinct from
+0% and 100%. A custom formatter supplies both visible and spoken text.
+Use `aria-valuetext` for a more detailed spoken reading, as in Usage.
+`hideLabel` keeps the accessible name and value. Use a named `Spinner` for
+an unknown percentage.
 
-`EpicProgress` takes counts (`finished`, `running`, `needs`, `total`). Leave
-the remaining part empty. Always include the counts in nearby text since
-the bar is decorative.
+`EpicProgress` takes disjoint counts (`finished`, `running`, `needs`) and
+`total`. Finished tasks fill three rows, running tasks the bottom two,
+and tasks needing a decision the outer two. The remaining tasks are dim.
+A gap separates tasks while each fits in at least two columns. At smaller
+widths only groups have gaps, and each nonempty group keeps at least one
+column. Zero tasks draw nothing. Put the exact counts in visible text once,
+as in [the phone summaries](frontend.md#phones). The SVG is decorative.
+
+Both plots are still. `ProgressPlot` in `ui/dotPaths.tsx` measures their
+width with a ResizeObserver and limits them to 512 columns. Use `dotPath`
+and `dotStroke` from `ui/dots.ts` for the same round caps as the meters.
+`dotPaths` groups dots by brightness for meters, progress and Orbit.
 
 **Tabs.** `TabList` needs a `label`. Arrows, Home, and End move the focus, and
 Enter or Space opens the tab, as opening one can load or move things. Tab leaves
