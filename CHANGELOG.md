@@ -35,6 +35,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Keyboard focus is visible on the primary permission choice and selected
+  answers in chat
+  ([T500](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A500-request-choice-focus)).
+
 - In forced colors, an outline follows the current row in Git, Files and
   Processes
   ([#709](https://github.com/oodi-dev/oodi/pull/709)).

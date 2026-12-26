@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { webkit, type Browser, type Locator } from 'playwright';
 import { checkContrast, hasFocus, launchBrowser, poll, step, tabKey, takesConversion } from './browser-test-utils';
-import { contrastRatio } from './src/ui/color';
+import { contrastRatio, toHex } from './src/ui/color';
 import { CONFIG_DEFAULTS } from './src/state/configDefaults';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -62,6 +62,24 @@ const messageOf = (locator: Locator) =>
   });
 const isWithin = (locator: Locator) => locator.evaluate((el) => el.contains(document.activeElement));
 const focused = (locator: Locator) => poll(() => hasFocus(locator), { message: `focus on ${locator}` });
+
+async function checkChoiceFocus(button: Locator, context: string) {
+  await focused(button);
+  // Sample the inset outline and adjacent fill halfway down the left padding, clear of the label.
+  const image = await button.screenshot({ scale: 'css' });
+  const { edge, fill } = await button.evaluate(async (_, png) => {
+    const blob = await (await fetch(`data:image/png;base64,${png}`)).blob();
+    const bitmap = await createImageBitmap(blob);
+    const ctx = new OffscreenCanvas(7, 1).getContext('2d')!;
+    ctx.drawImage(bitmap, 0, -Math.floor(bitmap.height / 2));
+    const data = ctx.getImageData(0, 0, 7, 1).data;
+    const pixel = (x: number) => [data[4 * x], data[4 * x + 1], data[4 * x + 2]] as const;
+    return { edge: [pixel(1), pixel(2), pixel(3)], fill: pixel(6) };
+  }, image.toString('base64'));
+  const colors = edge.map((rgb) => toHex(...rgb));
+  const interior = toHex(...fill);
+  assert(colors.some((ink) => contrastRatio(ink, interior) >= 3), `${context}: ${button} focus ${colors} on ${interior}`);
+}
 
 async function tooltipPresses(browser: Browser) {
   const page = await browser.newPage({ hasTouch: true });
@@ -279,7 +297,7 @@ try {
     // A modal example can hide the gallery heading from the accessibility tree.
     await main.getByRole('heading', { name, exact: true, level: 2, includeHidden: true }).first().waitFor();
   };
-  for (const mode of ['dark', 'light']) {
+  for (const mode of ['dark', 'light'] as const) {
     await step(`${mode} gallery`, async () => {
       await scheme.selectOption(`oodi-default-${mode}`);
       if (mode === 'light') await phone.click();
@@ -301,6 +319,29 @@ try {
           await primary.click();
           await page.mouse.move(0, 0);
           await main.getByText('body, hovered', { exact: false }).first().waitFor();
+        }
+        if (name === 'RequestCard') {
+          const button = (name: string) => main.getByRole('button', { name, exact: true }).first();
+          const reason = main.getByRole('textbox', { name: 'Reason for denying (optional)' });
+          const selected = button('Browser tests');
+          await selected.press('Space');
+          assert.equal(await selected.getAttribute('aria-pressed'), 'true');
+          for (const forcedColors of ['none', 'active'] as const) {
+            await page.emulateMedia({ forcedColors, colorScheme: mode });
+            const tabTo = async (target: Locator, back = false) => {
+              await page.keyboard.press(tabKey(page, back));
+              await checkChoiceFocus(target, `${context}, forced colors ${forcedColors}`);
+            };
+            await reason.focus();
+            await tabTo(button('Allow once'));
+            await tabTo(button('Always allow'));
+            await tabTo(button('Allow once'), true);
+            await button('Lint').focus();
+            await tabTo(selected);
+            await page.keyboard.press(tabKey(page));
+            await tabTo(selected, true);
+          }
+          await page.emulateMedia({ forcedColors: null, colorScheme: null });
         }
         if (name === 'EmptyState') {
           const eyes = main.locator('[data-terminal-eyes][aria-hidden="true"]');
