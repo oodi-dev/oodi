@@ -38,10 +38,18 @@ try {
       resets_at: Date.now() / 1000 + 1800,
     });
     const unused = limit('model', 'Fable', 0.49, 'critical');
+    const agents = {
+      'Claude Code': 'claude',
+      Codex: 'codex',
+      Antigravity: 'agy',
+      Grok: 'grok',
+      'GitHub Copilot': 'copilot',
+    };
     const sample = (agent: string, limits: ReturnType<typeof limit>[]) => ({
+      cli: agents[agent as keyof typeof agents],
       agent,
       plan: 'Pro',
-      updated_at: Date.now() / 1000 - 300,
+      updated_at: Date.now() / 1000 - 450,
       limits,
       refreshing: false,
     });
@@ -184,21 +192,50 @@ try {
       await page.getByRole('dialog', { name: 'Navigation' }).waitFor({ state: 'hidden' });
     }
     const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    samples = ['Claude Code', 'Codex', 'Antigravity', 'Grok', 'GitHub Copilot'].map((agent) =>
-      sample(
-        agent,
-        Array.from({ length: 15 }, (_, i) => limit('other', 'Plan ' + i, 100, 'critical')),
-      ),
-    );
-    await page.setViewportSize({ width: 1600, height: 760 });
+    const allAgents = (count: number) =>
+      Object.keys(agents).map((agent, i) =>
+        sample(
+          agent,
+          Array.from({ length: i === 4 ? 1 : count }, (_, j) => limit('other', 'Plan ' + j, 100, 'critical')),
+        ),
+      );
+    samples = allAgents(2);
+    await page.setViewportSize({ width: 1440, height: 760 });
     await refresh();
     await group.getByRole('link', { name: /GitHub Copilot/ }).waitFor();
+    await settled(page);
+    assert(
+      await group.evaluate((el) => el.scrollHeight <= el.clientHeight),
+      'nine limits fit with room for navigation',
+    );
+    const paths = await group
+      .getByRole('link')
+      .evaluateAll((links) =>
+        links.map((link) => link.querySelector('svg[fill="currentColor"] path')?.getAttribute('d')),
+      );
+    assert(paths.every(Boolean) && new Set(paths).size === 5, 'each CLI has its own monochrome icon');
+    samples = allAgents(20);
+    await refresh();
+    await group
+      .getByRole('link', { name: /Plan 19/ })
+      .first()
+      .waitFor();
     for (const collapsed of [false, true]) {
       if (collapsed) await page.getByRole('button', { name: 'Collapse sidebar' }).click();
       for (const height of [800, 760, 759, 700, 600, 480, 479, 360]) {
         await page.setViewportSize({ width: 1600, height });
         await settled(page);
         assert(await group.evaluate((el) => el.scrollWidth <= el.clientWidth), 'limits overflow at ' + height);
+        if (height === 800) {
+          const overflow = await group.evaluate((el) => ({
+            scrolls: el.scrollHeight > el.clientHeight,
+            mask: getComputedStyle(el).maskImage,
+            scrollbar: getComputedStyle(el).scrollbarWidth,
+          }));
+          assert(overflow.scrolls);
+          assert.match(overflow.mask, /linear-gradient/);
+          if (collapsed) assert.equal(overflow.scrollbar, 'none');
+        }
         for (const name of ['usage', 'sessions']) {
           await page.locator(`[data-nav-page="${name}"]`).click({ trial: true, timeout: 3000 });
         }
@@ -213,15 +250,17 @@ try {
       let reads = 0;
       await timed.route('**/api/agent-limits?sidebar=true', (route) => {
         const row = sample('Codex', [limit('weekly', 'Weekly', ++reads, 'normal')]);
+        // Another tab started the CLIs 280 seconds before this tab opened.
+        row.updated_at = Date.now() / 1000 - (reads === 1 ? 280 : 0);
         return route.fulfill({ json: [row] });
       });
       await timed.goto(url);
       const reading = (percent: number) => timed.getByRole('link', { name: `Codex, Weekly ${percent}% used` });
       await reading(1).waitFor();
-      await timed.clock.fastForward(240_000);
+      await timed.clock.fastForward(45_000);
       await settled(timed);
       assert.equal(reads, 1);
-      await timed.clock.fastForward(60_000);
+      await timed.clock.fastForward(15_000);
       await reading(2).waitFor();
       const hidden = (value: boolean) =>
         timed.evaluate((value) => {
@@ -234,6 +273,19 @@ try {
       assert.equal(reads, 2);
       await hidden(false);
       await reading(3).waitFor();
+      // Leaving Usage keeps its scheduled retry, now with sidebar cache policy.
+      await timed.route('**/api/agent-limits', (route) =>
+        route.fulfill({
+          json: [{ ...sample('Codex', [limit('weekly', 'Weekly', 33, 'normal')]), refreshing: true }],
+        }),
+      );
+      await timed.locator('[data-nav-page="usage"]').click();
+      await reading(33).waitFor();
+      await timed.locator('[data-nav-page="sessions"]').click();
+      await settled(timed);
+      assert.equal(reads, 3);
+      await timed.clock.fastForward(4_000);
+      await reading(4).waitFor();
     }
     await context.close();
   }

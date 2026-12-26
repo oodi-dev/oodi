@@ -241,14 +241,16 @@ describe('plan limits', () => {
     expect(formatLimitPercent(11.4)).toBe('11% used');
     expect(limitsAreStale(now - 180, now)).toBe(false);
     expect(limitsAreStale(now - 181, now)).toBe(true);
+    expect(limitsAreStale(now - 420, now, 'sidebar')).toBe(false);
+    expect(limitsAreStale(now - 421, now, 'sidebar')).toBe(true);
   });
-  test('only the sidebar waits five minutes between reads', () => {
-    expect(nextLimitsPoll([], 0, true).delay).toBe(300_000);
+  test('poll the shared cache every minute', () => {
     expect(nextLimitsPoll([], 0).delay).toBe(60_000);
   });
   test('limits still being read are polled again soon, a bounded number of times', () => {
     // `updated_at` is the server's clock; only `refreshing` decides, so a skewed client clock can't.
     const agent = (refreshing: boolean, updatedAt = now + 3600) => ({
+      cli: 'codex' as const,
       agent: 'Codex',
       plan: null,
       updated_at: updatedAt,

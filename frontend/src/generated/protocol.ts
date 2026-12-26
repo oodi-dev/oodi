@@ -78,7 +78,7 @@ export type AgentLimit = { type: LimitType, label: string, percent: number,
 resets_at: number | null, severity: LimitSeverity, };
 
 // prettier-ignore
-export type AgentLimits = { agent: string,
+export type AgentLimits = { cli: AgentCli, agent: string,
 /**
  * As the CLI reports it, e.g. `max` or `prolite`.
  */

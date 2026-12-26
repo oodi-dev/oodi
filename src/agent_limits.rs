@@ -1,8 +1,8 @@
 //! Subscription limits, read from the agent CLIs without sending a prompt.
 //!
 //! Each read starts the CLI, so it does its own auth and oodi never touches a
-//! credential. REST, the CLI and MCP share one read per member and agent
-//! per `CACHE_FOR`, waiting up to `REFRESH_WAIT` for a refresh.
+//! credential. Readers share results per member and agent for `CACHE_FOR`
+//! or `SIDEBAR_CACHE_FOR` on sidebar polls. Refreshes get `REFRESH_WAIT`.
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -119,6 +119,7 @@ pub struct AgentLimit {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
 pub struct AgentLimits {
+    pub cli: AgentCli,
     pub agent: String,
     /// As the CLI reports it, e.g. `max` or `prolite`.
     pub plan: Option<String>,
@@ -138,7 +139,7 @@ struct Slot {
     read_at: Option<Instant>,
     /// When the last read, successful or not, ended.
     fetched_at: Option<Instant>,
-    /// Logged once per change, as tabs poll every minute.
+    /// Log only changed errors across repeated polls.
     error: Option<String>,
 }
 
@@ -378,7 +379,7 @@ fn reply(readers: &[Reader], now: Instant, cache: Duration) -> Vec<AgentLimits> 
         .filter_map(|reader| {
             let slot = reader.slot();
             let mut limits = slot.limits.clone()?;
-            limits.refreshing = slot.due(now, cache);
+            limits.refreshing = slot.due(now, cache) || reader.reading.try_lock().is_err();
             Some(limits)
         })
         .collect()
@@ -796,16 +797,18 @@ fn parse_grok(reply: &Value, now: f64) -> Read {
         return Ok(None);
     };
     let percent = percent.clamp(0.0, 100.0);
-    let label = match reply["period"].as_str() {
-        Some(period) if !period.is_empty() => capitalized(period),
-        _ => "Plan".into(),
+    let (label, kind) = match reply["period"].as_str() {
+        Some("weekly") => ("Weekly".into(), LimitType::Weekly),
+        Some(period) if !period.is_empty() => (capitalized(period), LimitType::Other),
+        _ => ("Plan".into(), LimitType::Other),
     };
     Ok(Some(AgentLimits {
+        cli: AgentCli::Grok,
         agent: "Grok".into(),
         plan: reply["plan"].as_str().map(str::to_owned),
         updated_at: now,
         limits: vec![AgentLimit {
-            r#type: LimitType::Other,
+            r#type: kind,
             allows_overage: false,
             label,
             percent,
@@ -934,6 +937,7 @@ fn parse_copilot(result: &Value, now: f64) -> Read {
         })
         .map(|at| at.unix_timestamp() as f64);
     Ok(Some(AgentLimits {
+        cli: AgentCli::Copilot,
         agent: "GitHub Copilot".into(),
         plan: None,
         updated_at: now,
@@ -1079,6 +1083,7 @@ fn parse_claude(usage: &Value, now: f64) -> Read {
         .ok_or("Claude Code reported no usage rows")?;
     let limits: Vec<_> = rows.iter().filter_map(claude_limit).collect();
     Ok((!limits.is_empty()).then(|| AgentLimits {
+        cli: AgentCli::Claude,
         agent: "Claude Code".into(),
         plan: usage["subscription_type"].as_str().map(Into::into),
         updated_at: now,
@@ -1169,6 +1174,7 @@ fn parse_codex(reply: &Value, now: f64) -> Read {
         })
         .collect();
     Ok((!limits.is_empty()).then(|| AgentLimits {
+        cli: AgentCli::Codex,
         agent: "Codex".into(),
         plan: plan.map(Into::into),
         updated_at: now,
@@ -1232,6 +1238,7 @@ fn parse_agy(reply: &Value, now: f64) -> Read {
         })
         .collect();
     Ok((!limits.is_empty()).then(|| AgentLimits {
+        cli: AgentCli::Agy,
         agent: "Antigravity".into(),
         plan: None,
         updated_at: now,
@@ -1309,6 +1316,7 @@ mod tests {
     #[test]
     fn the_latest_exhausted_limit_says_when_to_resume() {
         let limits = |limits| AgentLimits {
+            cli: AgentCli::Claude,
             agent: "claude".into(),
             plan: None,
             updated_at: 0.0,
@@ -1598,6 +1606,7 @@ mod tests {
         let weekly = json!({ "status": "ok", "period": "weekly", "usedPercent": 91.5 });
         let parsed = parse_grok(&weekly, NOW).unwrap().unwrap();
         assert_eq!(parsed.limits[0].label, "Weekly");
+        assert_eq!(parsed.limits[0].r#type, LimitType::Weekly);
         assert_eq!(parsed.limits[0].severity, LimitSeverity::Warning);
         assert_eq!(parse_grok(&json!({ "status": "ok" }), NOW), Ok(None));
         assert!(parse_grok(&json!({ "status": "error" }), NOW).is_err());
@@ -1614,9 +1623,31 @@ mod tests {
     }
 
     #[test]
+    fn sidebar_follows_an_in_progress_usage_refresh() {
+        let start = Instant::now();
+        let readers = [Reader::default()];
+        readers[0].slot().update(
+            Ok(Some(AgentLimits {
+                cli: AgentCli::Codex,
+                agent: "Codex".into(),
+                plan: None,
+                updated_at: NOW,
+                limits: vec![],
+                refreshing: false,
+            })),
+            start,
+        );
+        let now = start + Duration::from_secs(60);
+        assert!(!reply(&readers, now, SIDEBAR_CACHE_FOR)[0].refreshing);
+        let _reading = readers[0].reading.try_lock().unwrap();
+        assert!(reply(&readers, now, SIDEBAR_CACHE_FOR)[0].refreshing);
+    }
+
+    #[test]
     fn failures_keep_recent_limits_until_they_expire() {
         let start = Instant::now();
         let limits = AgentLimits {
+            cli: AgentCli::Codex,
             agent: "Codex".into(),
             plan: None,
             updated_at: NOW,
@@ -1631,7 +1662,7 @@ mod tests {
         // A stale reading keeps its original sample time, even after a failed refresh.
         let stale = start + KEEP_AFTER_FAILURE - Duration::from_secs(1);
         let mut expected = json!([{
-            "agent": "Codex", "plan": null, "updated_at": NOW, "refreshing": true,
+            "cli": "codex", "agent": "Codex", "plan": null, "updated_at": NOW, "refreshing": true,
             "limits": [{"type":"weekly","label": "Weekly", "percent": 1.0, "resets_at": null, "severity": "normal"}]
         }]);
         assert_eq!(json!(reply(&readers, stale, CACHE_FOR)), expected);
@@ -1658,6 +1689,7 @@ mod tests {
 
         fn named(agent: &str) -> AgentLimits {
             AgentLimits {
+                cli: AgentCli::Codex,
                 agent: agent.into(),
                 plan: None,
                 updated_at: NOW,

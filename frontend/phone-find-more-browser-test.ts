@@ -91,6 +91,7 @@ const reportUsage = (pane: string) =>
   });
 const LIMITS = [
   {
+    cli: 'claude',
     agent: 'Claude Code',
     plan: 'max',
     limits: [
@@ -99,6 +100,7 @@ const LIMITS = [
     ],
   },
   {
+    cli: 'codex',
     agent: 'Codex',
     plan: 'pro',
     limits: [{ label: 'Weekly', percent: 8, resets_at: now + 1800, severity: 'normal' }],

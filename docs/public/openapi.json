@@ -8670,12 +8670,16 @@
       "AgentLimits": {
         "type": "object",
         "required": [
+          "cli",
           "agent",
           "updated_at",
           "limits",
           "refreshing"
         ],
         "properties": {
+          "cli": {
+            "$ref": "#/components/schemas/AgentCli"
+          },
           "agent": {
             "type": "string"
           },

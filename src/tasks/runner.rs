@@ -5163,6 +5163,7 @@ mod tests {
         let plan_reset = now() + 600;
         for cli in [AgentCli::Grok, AgentCli::Copilot] {
             let limits = crate::agent_limits::AgentLimits {
+                cli,
                 agent: cli.program().into(),
                 plan: None,
                 updated_at: 0.0,

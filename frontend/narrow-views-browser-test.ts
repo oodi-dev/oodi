@@ -389,6 +389,7 @@ try {
           json: populated
             ? [
                 {
+                  cli: 'codex',
                   agent: 'Codex',
                   plan: 'pro',
                   updated_at: Math.floor(Date.now() / 1000),

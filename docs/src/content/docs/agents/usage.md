@@ -91,8 +91,9 @@ may share a Copilot login even with separate homes.
 oodi reads limits through the CLI without sending a prompt or reading
 credentials. For Antigravity it first checks the CLI's version and reads only
 from 1.1.11, the first to answer `/usage` without a model turn. In a visible tab,
-the sidebar refreshes about every five minutes. While **Usage** is open,
-both refresh about once a minute. Reopening Usage after a while shows the last
+the sidebar checks for updates every minute. Tabs share readings, so the
+server runs each CLI about every five minutes for the sidebar. Opening
+**Usage** refreshes both views about once a minute. Reopening Usage after a while shows the last
 limits at once, with when they were read if that was a while ago, and the
 fresh ones a few seconds later. [Check the same readings from a script](orchestrating.md#checking-plan-limits)
 with `oodi agent-limits`, the `agent_limits` MCP tool, or `GET /api/agent-limits`.

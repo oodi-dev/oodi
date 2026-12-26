@@ -293,7 +293,12 @@ function FrameStatus({
   const rail = useRail();
   return (
     <div
-      className={cn('flex shrink-0 flex-col gap-2 py-1', rail && 'items-center', scrolls && 'mt-auto')}
+      className={cn(
+        'flex flex-col gap-2 py-1',
+        scrolls || drawer ? 'shrink-0' : 'min-h-0',
+        rail && 'items-center',
+        scrolls && 'mt-auto',
+      )}
       data-frame-status
     >
       <ReconnectingIndicator compact={rail} />

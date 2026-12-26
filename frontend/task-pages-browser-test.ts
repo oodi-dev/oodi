@@ -278,6 +278,7 @@ try {
     await step(`${scheme} ${device.name}: usage charts, limits and totals`, () => onTablet(async () => {
       await page.route('**/api/agent-limits', (route) =>
         route.fulfill({ json: [{
+          cli: 'codex',
           agent: 'codex', plan: 'Pro', updated_at: Date.now() / 1000,
           limits: [{ label: 'Current session', percent: 32, severity: 'normal', resets_at: null }],
         }] }),

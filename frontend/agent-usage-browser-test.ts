@@ -63,6 +63,7 @@ let limitsFail = false;
 type LimitsFixture = { agent: string; age: number; refreshing?: boolean; [key: string]: unknown };
 let limitsReply: LimitsFixture[] = [
   {
+    cli: 'claude',
     agent: 'Claude Code',
     plan: 'max',
     age: 0,
@@ -73,6 +74,7 @@ let limitsReply: LimitsFixture[] = [
     ],
   },
   {
+    cli: 'codex',
     agent: 'Codex',
     plan: 'prolite',
     age: 0,

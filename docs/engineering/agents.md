@@ -238,14 +238,17 @@ MCP across callers with fake logins.
 
 Each parser sets the limit's `type` from the scope or duration. Model scopes
 take precedence over time windows. Antigravity groups use the window.
-Grok's plan and Copilot's monthly allowance use `other`.
+Grok's weekly period uses `weekly`. Its other periods and Copilot's monthly
+allowance use `other`. The `cli` field identifies the agent for icon lookup.
 
-`useAgentLimits` shares the last reply and a poller between the sidebar and
-Usage. A visible tab polls every five minutes with `?sidebar=true` while the
-sidebar is mounted. Opening Usage takes over with one-minute polls. Both
-use the same per-member readers. Sidebar requests reuse each agent's read
-for 290 seconds across tabs, other callers for 50 seconds. The reader checks
-again under its lock so concurrent requests share the CLI run.
+`useAgentLimits` shares one poller and the latest reply between the sidebar
+and Usage. A visible tab checks once a minute. Sidebar requests include
+`?sidebar=true` and reuse each agent's read for 290 seconds across tabs.
+Usage and other callers reuse it for 50 seconds. Both policies use the same
+per-member readers. The reader checks again under its lock so concurrent
+requests share the CLI run. Leaving Usage keeps any pending response and
+retries. The next request uses the sidebar cache and still sees a running
+CLI as `refreshing`.
 
 Requests wait for the first read. Later reads, including finding the CLIs,
 get 3 seconds (`REFRESH_WAIT`) and then continue in the background. When

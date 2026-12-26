@@ -13,10 +13,6 @@ import { AGENTS } from './AgentIcon';
 import { DotPlot, Sign } from './SysStatBar';
 
 const icons = { session: Timer, weekly: CalendarDays, model: Box, other: Gauge };
-const agents = new Map([...AGENTS.values()].map(({ name, icon }) => [name, icon]));
-agents.set('Grok', AGENTS.get('grok')!.icon);
-agents.set('GitHub Copilot', AGENTS.get('copilot')!.icon);
-
 const color = { normal: 'secondary', warning: 'warning', critical: 'error' } as const;
 const rank: Record<LimitSeverity, number> = { normal: 0, warning: 1, critical: 2 };
 const used = (limit: AgentLimit) => Math.round(limit.percent) > 0;
@@ -41,7 +37,7 @@ function Details({ agent }: { agent: AgentLimits }) {
           </span>
         );
       })}
-      {limitsAreStale(agent.updated_at, now) && (
+      {limitsAreStale(agent.updated_at, now, 'sidebar') && (
         <span>
           Last read {new Date(agent.updated_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </span>
@@ -64,11 +60,11 @@ export function SidebarLimits({ rail, compact, pinned, tooltips, onOpen }: Props
       className={cn(
         'flex',
         compact ? 'justify-between' : 'flex-col gap-1.5',
-        pinned && !compact && 'max-h-[25vh] overflow-y-auto pt-1.5',
+        pinned && !compact && 'btm-nav-limits overflow-y-auto pt-1.5',
       )}
     >
       {rows.map(({ agent, shown }) => {
-        const Agent = agents.get(agent.agent) ?? Bot;
+        const Agent = AGENTS.get(agent.cli)?.icon ?? Bot;
         const worst = shown.reduce((a, b) => (rank[b.severity] > rank[a.severity] ? b : a));
         const highest = shown.reduce((a, b) => (b.percent > a.percent ? b : a));
         const alert = color[worst.severity];
@@ -79,7 +75,7 @@ export function SidebarLimits({ rail, compact, pinned, tooltips, onOpen }: Props
           )
           .join(', ');
         return (
-          <Tooltip key={agent.agent} side="right" content={tooltips && !touch && <Details agent={agent} />}>
+          <Tooltip key={agent.cli} side="right" content={tooltips && !touch && <Details agent={agent} />}>
             <NavStatusLink
               to="/usage"
               onClick={onOpen}

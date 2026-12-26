@@ -8,38 +8,33 @@ let lastRead: AgentLimits[] | null = null;
 let active: Reader | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let run = 0;
-let sidebarDue = 0;
 
 // One visible-tab poller. Opening Usage takes priority over a pending sidebar read.
 function schedule() {
   clearTimeout(timer);
   const current = ++run;
   if (document.hidden || !active) return;
-  const sidebar = active === 'sidebar';
   let retries = 0;
   const read = async () => {
     let reply: AgentLimits[] = [];
     try {
-      const response = await fetch(sidebar ? '/api/agent-limits?sidebar=true' : '/api/agent-limits', {
+      const response = await fetch(active === 'sidebar' ? '/api/agent-limits?sidebar=true' : '/api/agent-limits', {
         cache: 'no-store',
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       reply = await response.json();
       if (current !== run) return;
       lastRead = reply;
-      sidebarDue = Date.now() + nextLimitsPoll(reply, retries, true).delay;
     } catch {
       if (current !== run) return;
       lastRead ??= [];
     }
-    const next = nextLimitsPoll(reply, retries, sidebar);
+    const next = nextLimitsPoll(reply, retries);
     retries = next.retries;
     timer = setTimeout(read, next.delay);
     listeners.forEach((_, notify) => notify());
   };
-  // Keep the latest Usage reading when returning to the sidebar or remounting the rail.
-  const delay = sidebar ? Math.max(0, sidebarDue - Date.now()) : 0;
-  timer = setTimeout(read, delay);
+  timer = setTimeout(read, 0);
 }
 
 function sync() {
@@ -47,8 +42,10 @@ function sync() {
   if (next === active) return;
   if (!active) document.addEventListener('visibilitychange', schedule);
   if (!next) document.removeEventListener('visibilitychange', schedule);
+  // Leaving Usage keeps its pending reply and retries. The next request uses the sidebar cache.
+  const leavingUsage = active === 'usage' && next === 'sidebar';
   active = next;
-  schedule();
+  if (!leavingUsage) schedule();
 }
 
 const subscribe = (reader: Reader) => (notify: () => void) => {
