@@ -583,8 +583,13 @@ pub async fn clean_up(state: &AppState, id: WorkspaceId, how: Cleanup<'_>) -> Re
         if let Some(head) = how.merged_head {
             if git::has_origin(root).await {
                 // The forge may have deleted it, or someone pushed again.
-                let lease = format!("--force-with-lease=refs/heads/{branch}:{head}");
-                let _ = git::git(root, &["push", &lease, "origin", "--delete", "--", branch]).await;
+                let reference = format!("refs/heads/{branch}");
+                let lease = format!("--force-with-lease={reference}:{head}");
+                let _ = git::git(
+                    root,
+                    &["push", &lease, "origin", "--delete", "--", &reference],
+                )
+                .await;
             }
         }
     }

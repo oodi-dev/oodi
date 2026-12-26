@@ -7682,6 +7682,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn merged_cleanup_only_deletes_the_remote_branch_at_the_pr_head() {
+        for remote_branch in ["missing", "merged", "newer"] {
+            let (parent, state, id) = repository().await;
+            let repo = parent.join("repo");
+            let remote = parent.join("origin.git");
+            let head = git::head(&repo).await.unwrap();
+            let origin = remote.to_str().unwrap();
+            git::git(&repo, &["clone", "-q", "--bare", ".", origin])
+                .await
+                .unwrap();
+            git::git(&repo, &["remote", "add", "origin", origin])
+                .await
+                .unwrap();
+            git::git(&remote, &["tag", "task-1", &head]).await.unwrap();
+            if remote_branch == "missing" {
+                git::git(&remote, &["branch", "-D", "task-1"])
+                    .await
+                    .unwrap();
+            } else if remote_branch == "newer" {
+                git::git(&repo, &["commit", "-qm", "later", "--allow-empty"])
+                    .await
+                    .unwrap();
+                git::git(
+                    &remote,
+                    &["fetch", repo.to_str().unwrap(), "HEAD:refs/heads/task-1"],
+                )
+                .await
+                .unwrap();
+            }
+            state.read().await.tasks.update(id, |task| {
+                task.phase = Phase::Merged;
+                let mut pull = pr(&head, None);
+                pull.status = PrStatus::Merged;
+                task.pr = Some(pull);
+            });
+            act(
+                &state,
+                id,
+                TaskAction::CleanUp {
+                    keep_branch: true,
+                    programs: None,
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                git::git(&remote, &["rev-parse", "refs/tags/task-1"])
+                    .await
+                    .unwrap(),
+                head
+            );
+            let branch = git::git(&remote, &["branch", "--list", "task-1"])
+                .await
+                .unwrap();
+            assert_eq!(branch.is_empty(), remote_branch != "newer");
+        }
+    }
+
+    #[tokio::test]
     async fn merged_tasks_keep_branches_with_newer_commits() {
         let (parent, _state, _id) = repository().await;
         let (repo, worktree) = (parent.join("repo"), parent.join("worktree"));
