@@ -55,6 +55,7 @@
       "devDependencies": {
         "@lezer/javascript": "^1.5.8",
         "@rrweb/record": "2.4.1",
+        "@types/mdast": "^4.0.4",
         "@types/papaparse": "^5.5.3",
         "@types/react": "^19.3.4",
         "@types/react-dom": "^19.3.0",
@@ -62,7 +63,9 @@
         "@vitejs/plugin-react": "^6.4.0",
         "playwright": "1.66.1",
         "prettier": "^3.10.3",
+        "remark-parse": "^11.0.0",
         "typescript": "^7.1.2",
+        "unified": "^11.0.5",
         "vite": "^8.4.5",
       },
     },
