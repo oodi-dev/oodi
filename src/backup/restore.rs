@@ -818,7 +818,10 @@ pub(super) fn swap(
             ));
         }
     }
-    let mut aside = format!("{ASIDE}{}", jiff::Zoned::now().strftime("%Y%m%d-%H%M%S"));
+    let mut aside = format!(
+        "{ASIDE}{}",
+        jiff::ZonedDateTime::now().strftime("%Y%m%d-%H%M%S")
+    );
     if exists(&dir.join(&aside)) {
         aside.push_str(&format!("-{}", uuid::Uuid::new_v4().simple()));
     }

@@ -103,7 +103,8 @@ function editorOf(page: Page, paneId: string) {
     input.evaluate(
       (content, { lineNumber, ch }) => {
         const { view } = (content as any).cmTile.root;
-        view.dispatch({ selection: { anchor: view.state.doc.line(lineNumber).from + ch } });
+        // A jump from the last match can leave the next edit outside the rendered viewport.
+        view.dispatch({ selection: { anchor: view.state.doc.line(lineNumber).from + ch }, scrollIntoView: true });
       },
       { lineNumber, ch },
     );

@@ -204,7 +204,7 @@ fn target(file: Option<&Path>, profile: Option<&str>) -> Result<Option<PathBuf>,
     }
     let path = if file.is_dir() {
         let profile = profile.map(|name| format!("{name}-")).unwrap_or_default();
-        let time = jiff::Zoned::now().strftime("%Y%m%d-%H%M%S");
+        let time = jiff::ZonedDateTime::now().strftime("%Y%m%d-%H%M%S");
         file.join(format!("oodi-backup-{profile}{time}.tar.gz"))
     } else {
         file.to_owned()

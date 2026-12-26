@@ -92,7 +92,7 @@ pub async fn close_panes(mgr: &mut SessionManager, member: Uuid, to: Option<Uuid
 
 /// Today's date, as archived homes are named.
 pub fn today() -> String {
-    jiff::Zoned::now().date().to_string()
+    jiff::ZonedDateTime::now().date().to_string()
 }
 
 #[cfg(test)]

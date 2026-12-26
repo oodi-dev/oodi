@@ -62,12 +62,12 @@ fn resolve(spec: &str, now: Timestamp, tz: TimeZone) -> Option<i64> {
     }
     let (time, before) = tokens.split_last()?;
     let (hour, minute) = clock(time)?;
-    let today = now.to_zoned(tz.clone()).date();
+    let today = now.to_zoned_datetime(tz.clone()).date();
     let now = now.as_second();
     // The first instant after `now` at that time on `date`: both of a
     // repeated hour (summer time ending), and skipped ones moved forward.
     let at = |date: Date| -> Option<i64> {
-        let ambiguous = tz.to_ambiguous_zoned(date.at(hour, minute, 0, 0));
+        let ambiguous = tz.to_ambiguous_zoned_datetime(date.at(hour, minute, 0, 0));
         let times = match ambiguous.offset() {
             jiff::tz::AmbiguousOffset::Fold { .. } => {
                 vec![ambiguous.clone().earlier().ok()?, ambiguous.later().ok()?]
@@ -215,7 +215,11 @@ pub fn now_seconds() -> u64 {
 /// `at` as the server's local time of day, for agent statuses.
 pub fn local_time(at: u64) -> String {
     Timestamp::from_second(at as i64)
-        .map(|t| t.to_zoned(TimeZone::system()).strftime("%H:%M").to_string())
+        .map(|t| {
+            t.to_zoned_datetime(TimeZone::system())
+                .strftime("%H:%M")
+                .to_string()
+        })
         .unwrap_or_default()
 }
 
@@ -293,6 +297,14 @@ mod tests {
     }
 
     #[test]
+    fn a_skipped_hour_moves_forward_by_the_gap() {
+        assert_eq!(
+            reset("resets 2:30am (Europe/Zurich)", "2026-03-29T00:00:00Z").as_deref(),
+            Some("2026-03-29T01:30:00Z")
+        );
+    }
+
+    #[test]
     fn a_repeated_hour_takes_its_next_occurrence() {
         // Summer time ends in Zurich on 2026-10-25: 2:30am is 00:30Z, then
         // 01:30Z. After the first, the second.
@@ -354,7 +366,7 @@ mod tests {
         let local = |text: &str| {
             jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M", text)
                 .unwrap()
-                .to_zoned(TimeZone::system())
+                .to_zoned_datetime(TimeZone::system())
                 .unwrap()
                 .timestamp()
                 .to_string()

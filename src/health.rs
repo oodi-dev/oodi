@@ -553,7 +553,7 @@ fn saving_check(
 fn local_time(seconds: u64) -> String {
     jiff::Timestamp::from_second(seconds as i64)
         .map(|time| {
-            time.to_zoned(jiff::tz::TimeZone::system())
+            time.to_zoned_datetime(jiff::tz::TimeZone::system())
                 .strftime("%Y-%m-%d %H:%M:%S %Z")
                 .to_string()
         })

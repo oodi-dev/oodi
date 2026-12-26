@@ -344,7 +344,7 @@ impl CaHttp {
     /// instant-acme's default client, trusting the platform's roots.
     fn platform() -> Result<Arc<Self>, String> {
         let https = hyper_rustls::HttpsConnectorBuilder::new()
-            .try_with_platform_verifier()
+            .with_provider_and_platform_verifier(super::tunnel::provider())
             .map_err(|e| e.to_string())?
             .https_only()
             .enable_http1()

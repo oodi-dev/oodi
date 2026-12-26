@@ -332,13 +332,16 @@ fn git_status_sync(root: &Path, include_diff_stats: bool) -> Result<GitStatusRes
     let is_repo_root = repo.workdir().is_some_and(|workdir| workdir == root);
 
     let mut opts = StatusOptions::new();
-    opts.include_untracked(true)
+    opts.update_index(false)
+        .include_untracked(true)
         .recurse_untracked_dirs(true)
         .include_unmodified(false)
         .renames_head_to_index(true)
         .renames_index_to_workdir(true);
     if !prefix.is_empty() {
-        opts.disable_pathspec_match(true).pathspec(&prefix);
+        opts.disable_pathspec_match(true)
+            .pathspec(&prefix)
+            .map_err(|e| e.to_string())?;
     }
 
     let statuses = repo
@@ -348,7 +351,9 @@ fn git_status_sync(root: &Path, include_diff_stats: bool) -> Result<GitStatusRes
     let (staged_stats, unstaged_stats) = if include_diff_stats {
         let mut opts = DiffOptions::new();
         if !prefix.is_empty() {
-            opts.disable_pathspec_match(true).pathspec(&prefix);
+            opts.disable_pathspec_match(true)
+                .pathspec(&prefix)
+                .map_err(|e| e.to_string())?;
         }
         let staged = diff_line_stats(staged_diff(&repo, &mut opts)?)?;
         let unstaged = unstaged_line_stats(&repo, &statuses, opts)?;
@@ -622,7 +627,7 @@ fn branch_tip(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid)
                     remotes
                         .iter()
                         .flatten()
-                        .any(|name| name == Some(remote))
+                        .any(|name| name == remote)
                         .then(|| remote.to_owned()),
                 )
             };
@@ -683,7 +688,8 @@ fn worktree_diff<'repo>(
     statuses: &git2::Statuses<'_>,
     opts: &mut DiffOptions,
 ) -> Result<git2::Diff<'repo>, git2::Error> {
-    opts.include_untracked(true)
+    opts.update_index(false)
+        .include_untracked(true)
         .recurse_untracked_dirs(true)
         .show_untracked_content(true);
     let mut index = repo.index()?;
@@ -862,6 +868,7 @@ fn compare_sync(
     let statuses = if worktree {
         let mut status_opts = StatusOptions::new();
         status_opts
+            .update_index(false)
             .include_untracked(true)
             .recurse_untracked_dirs(true);
         Some(
@@ -1129,9 +1136,10 @@ fn unstaged_line_stats(
         opts = DiffOptions::new();
         opts.disable_pathspec_match(true);
         for path in paths {
-            opts.pathspec(path);
+            opts.pathspec(path).map_err(|e| e.to_string())?;
         }
     }
+    opts.update_index(false);
     let diff = repo
         .diff_index_to_workdir(None, Some(&mut opts))
         .map_err(|e| format!("Failed to get diff stats: {}", e))?;
@@ -1321,7 +1329,11 @@ fn git_diff_file_sync(
     let mut diff_opts = DiffOptions::new();
     // Staged diffs are filtered after rename detection: a pathspec would hide the rename source.
     if !staged {
-        diff_opts.disable_pathspec_match(true).pathspec(path);
+        diff_opts
+            .update_index(false)
+            .disable_pathspec_match(true)
+            .pathspec(path)
+            .map_err(|e| e.to_string())?;
     }
     diff_opts.ignore_whitespace(ignore_all_space);
     diff_opts.context_lines(context_lines);
@@ -1907,6 +1919,25 @@ mod tests {
         let status = git_status_sync(&root, false).unwrap();
         assert!(status.staged.is_empty());
 
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn browsing_does_not_refresh_the_index() {
+        let root = discard_repo(&["file.txt"]);
+        let index = root.join(".git/index");
+        let before = fs::read(&index).unwrap();
+        // Stale metadata with unchanged content invites an index refresh.
+        fs::File::options()
+            .write(true)
+            .open(root.join("file.txt"))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))
+            .unwrap();
+
+        git_status_sync(&root, true).unwrap();
+        git_diff_file_sync(&root, "file.txt", false, false, 3).unwrap();
+        assert_eq!(fs::read(index).unwrap(), before);
         fs::remove_dir_all(root).unwrap();
     }
 

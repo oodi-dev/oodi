@@ -124,7 +124,7 @@ fn record(state_file: &Path, at: u64) -> Result<(), String> {
 pub fn local_time(at: u64) -> String {
     jiff::Timestamp::from_second(at as i64)
         .map(|t| {
-            t.to_zoned(jiff::tz::TimeZone::system())
+            t.to_zoned_datetime(jiff::tz::TimeZone::system())
                 .strftime("%Y-%m-%d %H:%M")
                 .to_string()
         })
