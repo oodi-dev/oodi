@@ -121,6 +121,11 @@ async function checkAlerts(type: BrowserType, { name, phone, options }: (typeof 
       await hook(codex);
       await surface(codex).getByRole('button', { name: 'Allow once', exact: true }).waitFor({ timeout: 20_000 });
       await waitState(codex, 'blocked');
+      const request = surface(codex).getByRole('region', { name: 'Permission', exact: true });
+      const mark = request.locator('[data-state-shape]');
+      assert.equal(await mark.getAttribute('data-state-shape'), 'attention');
+      assert.equal(await mark.getAttribute('aria-hidden'), 'true');
+      assert.equal(await request.locator('[aria-live]:not(:empty), [role="alert"], [role="status"]').count(), 0);
       const actions = ['Allow once', 'Allow for this session', 'Deny', 'Deny and stop'];
       // A phone has no splits.
       if (phone) await checkChatLayout(surface(codex), actions, 110);

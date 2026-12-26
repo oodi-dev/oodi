@@ -405,6 +405,10 @@ try {
         await row.getByRole('button', { name: new RegExp(text) }).waitFor();
         assert.equal(await row.locator('[data-state-shape]').getAttribute('data-state-shape'), shape);
         await press(row.getByText(text, { exact: true }));
+        const banner = page.locator(`[data-task-detail="${id}"] [data-status="${shape === 'error' ? 'error' : 'warning'}"]`);
+        const mark = banner.locator('[data-state-shape]');
+        assert.equal(await mark.getAttribute('data-state-shape'), shape);
+        assert.equal(await mark.getAttribute('aria-hidden'), 'true');
         const current = page.locator(`[data-task-detail="${id}"] [aria-current="step"]`);
         await current.getByRole('img', { name: shape === 'error' ? 'Failed' : 'Needs you' }).waitFor();
       }

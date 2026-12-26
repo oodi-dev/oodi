@@ -115,6 +115,7 @@ try {
     await settled(idle);
     const waiting = idle.locator('[data-toast-id]', { hasText: 'Which port?' });
     assert.equal(await waiting.getByRole('button', { name: 'View task' }).count(), 1);
+    assert.equal(await waiting.getByRole('img', { name: 'attention' }).getAttribute('data-state-shape'), 'info');
     await viewPane(active, 'Second alert');
     await toasts(idle).first().waitFor({ state: 'detached', timeout: 5000 });
     await settled(active);
@@ -464,6 +465,24 @@ try {
     await viewPane(page, 'Three');
     await page.locator('[data-pane-terminal] textarea:focus').waitFor({ timeout: 3000 });
     assert.equal(await toasts(page).count(), 2);
+    await page.close();
+  });
+
+  await step('info and success remain distinct without color and announce once', async () => {
+    const page = await open();
+    await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+    await page.evaluate(async () => {
+      const { showNotification } = await import('/src/lib/notifications.ts' as string);
+      showNotification({ message: 'New version', level: 'info', persistent: true });
+      showNotification({ message: 'Checks passed', level: 'success', persistent: true });
+    });
+    const live = page.locator('body > [data-toast-live="polite"]');
+    await live.getByText('Checks passed').waitFor({ state: 'attached' });
+    assert.deepEqual(await live.locator(':scope > div').allTextContents(), ['New version', 'Checks passed']);
+    const info = toasts(page).getByRole('img', { name: 'info', exact: true });
+    const success = toasts(page).getByRole('img', { name: 'success', exact: true });
+    assert.notEqual(await info.innerHTML(), await success.innerHTML());
+    assert.equal(await toasts(page).locator('[aria-live], [role="status"], [role="alert"]').count(), 0);
     await page.close();
   });
 

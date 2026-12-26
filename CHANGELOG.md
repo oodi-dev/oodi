@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Notifications, banners and chat requests now distinguish information,
+  success, decisions and failures by shape, even without color
+  ([pull request](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A495-status-messages)).
+
 - Task and agent states stay still. An exclamation mark identifies a request
   and a cross marks an error, even without color. In chat, only running tool
   calls spin

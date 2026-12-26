@@ -2,6 +2,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import type { ComponentProps, ReactNode } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { cn } from './cn';
+import { StateDot } from './StateDot';
 
 const badge = cva(
   'inline-flex min-h-5 w-fit max-w-full min-w-0 shrink-0 items-center justify-center gap-1 rounded-full px-2 type-supporting ' +
@@ -23,7 +24,13 @@ const badge = cva(
   },
 );
 
+function badgeIcon(variant: BadgeProps['variant']) {
+  if (variant === 'warning' || variant === 'error')
+    return <StateDot shape={variant === 'warning' ? 'attention' : 'error'} className="text-inherit" />;
+}
+
 export interface BadgeProps extends ComponentProps<'span'>, VariantProps<typeof badge> {
+  /** Override the status mark. Pass null for a count or an already marked row. */
   icon?: ReactNode;
 }
 
@@ -31,7 +38,7 @@ export interface BadgeProps extends ComponentProps<'span'>, VariantProps<typeof 
  * For what the user should notice or act on, category tags, and counts. Other
  * metadata is supporting `Text`. Beside other text, a long one needs `shrink`.
  */
-export function Badge({ variant, icon, className, children, ...props }: BadgeProps) {
+export function Badge({ variant, icon = badgeIcon(variant), className, children, ...props }: BadgeProps) {
   return (
     <span data-badge={variant ?? 'neutral'} className={cn(badge({ variant }), className)} {...props}>
       {icon}
@@ -59,6 +66,7 @@ export function BadgeLink({ variant, className, children, ...props }: BadgeLinkP
       )}
       {...props}
     >
+      {badgeIcon(variant)}
       <span className="truncate">{children}</span>
     </RouterLink>
   );

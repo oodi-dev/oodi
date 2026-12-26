@@ -122,7 +122,9 @@ export function EpicTokens({ tokens, label }: { tokens: number; label?: string }
             {text}
           </Text>
         ) : (
-          <Badge variant={LEVEL_BADGE[level]}>{text}</Badge>
+          <Badge variant={LEVEL_BADGE[level]} icon={null}>
+            {text}
+          </Badge>
         )}
       </span>
     </Tooltip>

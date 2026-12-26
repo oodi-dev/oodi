@@ -214,6 +214,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
       {asks && <AgentAsk pane={pane} chat={chat} role="Planner" onAnswered={() => settle('Answered.')} />}
       {settled !== null && !asks && (
         <Text role="status" color="secondary" className="px-1" data-phone-outcome>
+          <StateDot shape="info" className="me-1.5 align-middle" />
           {`${settled}${next ? '' : ' Nothing else needs you.'}`}
         </Text>
       )}

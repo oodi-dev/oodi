@@ -5,6 +5,7 @@ import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Cover } from '../ui/Cover';
 import { LoadingText } from '../ui/LoadingText';
+import { StateDot } from '../ui/StateDot';
 import { Text } from '../ui/Text';
 
 export interface SurfaceFailure {
@@ -107,6 +108,7 @@ export function SurfaceStatus({
               <div ref={textRef} role="alert" className="min-h-0 overflow-y-auto wrap-anywhere">
                 <div className="flex flex-col gap-1">
                   <Text id={titleId} weight="semibold">
+                    <StateDot shape="error" size="md" className="me-2 align-middle" />
                     {failure.title}
                   </Text>
                   <Text id={messageId} color="secondary">

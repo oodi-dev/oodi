@@ -29,7 +29,11 @@ export default function Badges() {
       <div className="flex flex-wrap items-center gap-3 self-start rounded-md bg-accent-muted p-3 on-selected">
         <Text>On a selected row</Text>
         <Badge>12</Badge>
+        <Badge variant="warning" icon={null}>
+          3
+        </Badge>
         <Badge variant="warning">Needs you</Badge>
+        <Badge variant="error">Failed</Badge>
         <Badge variant="blue">E44</Badge>
         <Badge variant="purple">Planner</Badge>
         <Badge icon={<StateDot shape="pending" />}>Draft</Badge>

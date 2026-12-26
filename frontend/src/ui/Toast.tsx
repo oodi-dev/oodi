@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { IconButton } from './Button';
 import { cn } from './cn';
-import { StateDot, type DotShape } from './StateDot';
+import { StateDot, type MessageShape } from './StateDot';
 import { useSwipe } from './useSwipe';
 
 /** The least time in ms that it stays after a pause. */
@@ -34,7 +34,7 @@ function useExpiry({ duration, timer }: Pick<ToastProps, 'duration' | 'timer'>, 
 }
 
 export interface ToastProps extends Omit<ComponentProps<'div'>, 'title' | 'ref' | 'style'> {
-  shape: DotShape;
+  shape: MessageShape;
   /** What the dot says. */
   level: string;
   title: ReactNode;
@@ -108,7 +108,7 @@ export function Toast({
         <div className="flex items-start gap-2">
           {/* In the middle of the first line. */}
           <span className="flex h-lh shrink-0 items-center">
-            <StateDot shape={shape} label={level} />
+            <StateDot size="md" shape={shape} label={level} className={error ? 'text-inherit' : undefined} />
           </span>
           <span className="min-w-0 font-semibold">{title}</span>
         </div>

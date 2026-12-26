@@ -173,6 +173,7 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
       )}
       {view.outcome && (
         <Text role="status" color="secondary" className="px-1" data-phone-outcome>
+          <StateDot shape="info" className="me-1.5 align-middle" />
           {view.outcome}
         </Text>
       )}
@@ -540,6 +541,7 @@ function ReportPage({ task, request, step }: { task: Task; request: ControlReque
       {view.dialogs}
       {view.outcome && (
         <Text role="status" color="secondary" data-phone-outcome>
+          <StateDot shape="info" className="me-1.5 align-middle" />
           {view.outcome}
         </Text>
       )}

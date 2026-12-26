@@ -429,6 +429,12 @@ progress, a half-filled disc for ready and a ring for done or idle.
 An amber exclamation mark signals a request for input. A red cross
 signals a failure. Keep the shape and label still.
 
+For messages, a disc means information and a check means success. Use
+`StateDot size="md"` for the 14px mark beside a title. It shares the check
+and cross with `StatusIcon`. Keep the exclamation mark's stem continuous
+so it doesn't look like a menu. On a tint, inherit the label's ink.
+Keep the button's solid X for dismissal.
+
 `Stepper` is an ordered list with a label. Each `Step` takes a `status`
 (`pending`, `working`, `ready`, `done`, `attention`, or `error`) and shows
 a named `StateDot`. Set `current` for the active step if its status differs
@@ -472,7 +478,8 @@ the section. Search clears the current marker and can show counts in `meta`.
 
 **Banners.** `error` and `warning` are for what the user should act on or know.
 Pass `role="alert"` for one that appears after an action. `actions` go below the
-text where there is no room.
+text where there is no room. A warning gets the attention mark. A failure
+gets the cross. Keep the mark decorative so the alert reads the text once.
 
 **Links.** `to` is a page of oodi and `href` another site, which opens in a new
 tab and says so. Links are underlined on hover, and always in a `Banner`.
@@ -490,6 +497,9 @@ shorter, as with costs. The pointer and Left and Right move through time.
 for counts. A `Token` is a square label for a fact. Its colors are categories, as
 in a forge's states, and amber (`yellow`) is still only for what needs the user.
 It can be a link (`to`, `href`) or have `onRemove`, not both.
+Pass `shape` when the token names a state. Warning and error badges include
+their mark by default. Use `icon={null}` on a count or when the same mark
+already appears on that row. Leave categories and action icons alone.
 
 **Cards** over a terminal take an `elevation`, and `glass` follows `popup-opacity`
 and `popup-blur`. A `CopyButton`'s `text` can be a function for a value made on each
@@ -554,7 +564,9 @@ A `Thumbnail` in the attachments slot takes the image's `name`, `src`,
 `onAnswer`, and optionally `disabled` and `canExplainDenial`. Permissions use
 the muted warning color and questions use the muted accent. Only text and
 buttons use the matching text colors. Inputs keep their own surface and
-text colors. The card keeps the choices and write-ins.
+text colors. The card keeps the choices and write-ins. Put one attention
+mark on the permission title, both inline and on the phone page. Leave
+the command, choices and ordinary questions unmarked.
 For a separate answer box, pass `writeIn={{ text, read }}` to the active
 card. This hides the card's own write-in for a single question. Both
 the card's Answer button and `read.current()` use that text with the
@@ -572,9 +584,12 @@ asks. A command wraps instead of scrolling in a box, choices are full-width butt
 **Answer in words** opens a field below them. Both forms answer through `requestAnswers.ts`.
 `ProblemCard` has the same shape for a failure: a title, the error, `choices` with at most
 one `primary`, and optionally `onWords`, whose text stays until the card goes. Say in
-`wordsNote` if it didn't arrive.
+`wordsNote` if it didn't arrive. Set `failed` to show a cross. Otherwise the
+card asks for action and shows the attention mark.
 
 Use `Message` inside the list and `MessageNotice` for an entry without a sender.
+Pass `shape` for a failed turn or an informational usage limit notice. The log
+announces it. Keep the current pause or request in the chat header.
 `ToolCalls` takes a stable key per call and `openPath` for its file links. A
 pending call waits with a still clock. A check means complete and a cross
 means failed. These marks use fixed paths on Orbit's five-column grid via

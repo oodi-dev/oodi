@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import type { AnchorHTMLAttributes, HTMLAttributes, ReactNode, Ref } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { cn } from './cn';
+import { StateDot, type DotShape } from './StateDot';
 
 const token = cva(
   'inline-flex min-h-5 w-fit max-w-full min-w-0 shrink-0 items-center gap-1 rounded-sm px-1.5 type-supporting font-medium ' +
@@ -26,7 +27,9 @@ const token = cva(
 
 interface Look extends VariantProps<typeof token> {
   icon?: ReactNode;
-  /** After the label: a `StateDot`, or a count. */
+  /** A state named by the label. */
+  shape?: DotShape;
+  /** After the label, such as a count. */
   meta?: ReactNode;
   /** Its text. */
   children: string;
@@ -58,6 +61,7 @@ export type TokenProps = Look & (Plain | Linked);
 export function Token({
   color = 'gray',
   icon,
+  shape,
   meta,
   children,
   hideLabel = false,
@@ -83,6 +87,7 @@ export function Token({
     <>
       {icon}
       <span className={hideLabel ? 'sr-only' : 'truncate'}>{children}</span>
+      {shape && <StateDot shape={shape} className="text-inherit" />}
       {meta}
     </>
   );
