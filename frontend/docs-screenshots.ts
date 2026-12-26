@@ -269,6 +269,18 @@ const signIn = async (page: Page, place: string) => {
   await page.waitForTimeout(2500);
 };
 
+/** Whether the process viewer's footer cuts a row of the details. */
+const cutsDetails = (page: Page) =>
+  page.locator('dl', { hasText: 'Binary' }).evaluate((list) => {
+    let pane = list.parentElement!;
+    while (getComputedStyle(pane).overflowY === 'visible') pane = pane.parentElement!;
+    const edge = pane.getBoundingClientRect().bottom;
+    return [...list.querySelectorAll('dt, dd')].some((cell) => {
+      const { top, bottom } = cell.getBoundingClientRect();
+      return top < edge && bottom > edge;
+    });
+  });
+
 const browser = await chromium.launch({ headless: true, channel: process.env.OODI_TEST_BROWSER });
 try {
   // `appearance = "auto"` follows the browser's color scheme.
@@ -313,6 +325,8 @@ try {
         await page.getByLabel('Terminal').first().focus();
         await page.keyboard.press('Control+a');
         await page.keyboard.press(':');
+        // Few enough to fit.
+        await page.getByPlaceholder('Search…').fill('layout');
       },
       escape,
     );
@@ -358,6 +372,12 @@ try {
         await page.keyboard.press('Tab');
         await page.waitForTimeout(600);
         await page.keyboard.press('l');
+        // Lower the window until the details end between two rows.
+        for (let height = 850; await cutsDetails(page); height -= 4) {
+          if (height < 750) throw new Error('the details never end between two rows');
+          await page.setViewportSize({ width: 1360, height });
+          await page.waitForTimeout(100);
+        }
         await page.waitForTimeout(1500);
         await page.evaluate(
           ({ user, home }) => {
@@ -381,7 +401,10 @@ try {
           { user: userInfo().username, home: homedir() },
         );
       },
-      escape,
+      async () => {
+        await escape();
+        await page.setViewportSize({ width: 1360, height: 850 });
+      },
       300,
     );
     await shot(
