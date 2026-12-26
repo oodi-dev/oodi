@@ -124,9 +124,17 @@ try {
             marks.push({ kind: 'grid', ...fore(segment) });
           }
           const label = row.querySelector('.truncate, .flex-1')!;
+          const style = getComputedStyle(row);
+          const background = layers(row);
           return {
             index: Number(row.dataset.gitIndex),
             selected: row.ariaCurrent === 'true',
+            outline: {
+              style: style.outlineStyle,
+              width: parseFloat(style.outlineWidth),
+              offset: parseFloat(style.outlineOffset),
+              contrast: ratio(paint([...background, style.outlineColor]), paint(background)),
+            },
             text: fore(label),
             folder: [...row.querySelectorAll('span')]
               .filter((el) => el.textContent === 'src/')
@@ -184,6 +192,7 @@ try {
           'the accent treatment is on the keyboard selection',
         );
         const row = selected[0];
+        assert.equal(row.outline.style, 'none', 'classic selection keeps the accent fill alone');
         assert(
           row.marks.some((mark) => mark.kind === 'count'),
           `row ${index} shows counts`,
@@ -240,6 +249,27 @@ try {
       await page.keyboard.press('k');
       await settled(page);
       assert.equal((await rows()).find((row) => row.selected)?.index, count - 2);
+    });
+    await step(`${size}: forced colors outline only the current section or file`, async () => {
+      await page.emulateMedia({ forcedColors: 'active' });
+      for (const [key, index] of [
+        ['g', 0],
+        ['j', 1],
+        ['G', 3],
+        ['k', 2],
+      ] as const) {
+        await page.keyboard.press(key);
+        await settled(page);
+        const all = await rows();
+        for (const row of all) {
+          assert.equal(row.selected, row.index === index);
+          assert.equal(row.outline.style, row.selected ? 'solid' : 'none', `row ${row.index} after ${key}`);
+        }
+        const { outline } = all[index];
+        assert(outline.width > 0 && outline.offset <= -outline.width, 'outline fits inside the row at scroll edges');
+        assert(outline.contrast >= 3, `row ${index} outline contrast: ${outline.contrast.toFixed(2)}`);
+      }
+      await page.emulateMedia({ forcedColors: 'none' });
     });
     await step(`${size}: history contrast follows j off HEAD and k back`, async () => {
       for (const key of ['o', 'j', 'k']) {
