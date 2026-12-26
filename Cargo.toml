@@ -38,7 +38,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 nucleo = "0.5"
 base64 = "0.23"
 dirs = "7"
-git2 = { version = "0.21", default-features = false }
+git2 = { version = "0.22", default-features = false }
 trash = "5"
 rmcp = { version = "3.7.0", features = ["server", "macros", "transport-streamable-http-server"] }
 strip-ansi-escapes = "0.2.1"
