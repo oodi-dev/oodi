@@ -103,6 +103,7 @@ export function MeterRow({
   children,
   value,
 }: {
+  /** Omit for stacked readings that share an icon and size each row to its contents. */
   icon?: LucideIcon;
   /** Stack the plot below the icon and hide the value. Takes precedence over compact. */
   collapsed?: boolean;
@@ -115,7 +116,13 @@ export function MeterRow({
   value: ReactNode;
 }) {
   return (
-    <div className={cn('flex items-center', collapsed ? 'flex-col gap-0.75 py-0.5' : 'min-h-5.25 gap-2')}>
+    <div
+      className={cn(
+        'flex items-center',
+        collapsed ? 'flex-col gap-0.75 py-0.5' : 'gap-2',
+        icon && !collapsed && 'min-h-5.25',
+      )}
+    >
       {icon && <MeterIcon icon={icon} alert={alert} corner={collapsed || compact} />}
       {(collapsed || !compact) && children}
       {!collapsed &&

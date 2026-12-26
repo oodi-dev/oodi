@@ -103,6 +103,18 @@ try {
         );
       }
       if (layout === 'expanded') {
+        // Larger browser fonts should not add padding between stacked limits.
+        const heights = await bars.first().evaluate((plot) => {
+          const root = document.documentElement;
+          const previous = root.style.fontSize;
+          root.style.fontSize = '20px';
+          const row = plot.parentElement!;
+          const height = row.getBoundingClientRect().height;
+          const content = Math.max(...Array.from(row.children, (child) => child.getBoundingClientRect().height));
+          root.style.fontSize = previous;
+          return { height, content };
+        });
+        assert.equal(heights.height, heights.content);
         // The rounded 1% and 99% readings should look neither empty nor full.
         assert(await bars.first().locator('[data-level="lit"]').getAttribute('d'));
         assert(await codex.locator('[data-dot-plot]').last().locator('[data-level="unlit"]').getAttribute('d'));
