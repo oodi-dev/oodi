@@ -104,7 +104,12 @@ try {
   }));
   await retry.focus();
   await page.keyboard.press('Enter');
-  await about.getByText('Checking for updates…').waitFor();
+  const checking = about.getByText('Checking for updates…');
+  await checking.waitFor();
+  assert(await checking.evaluate(el => !!el.closest('[aria-hidden="true"]')));
+  assert.equal(await retry.locator('[aria-live]').textContent(), 'Loading');
+  assert.equal(await about.locator('[data-spinner]').count(), 1);
+  assert.equal(await retry.locator('[data-spinner]').count(), 1);
   await page.keyboard.press('Enter');
   releaseCheck();
   await about.getByText(/Up to date/).waitFor();

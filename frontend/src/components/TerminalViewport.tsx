@@ -1,15 +1,39 @@
-import type { RefObject } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import type { usePaneTerminal } from '../hooks/usePaneTerminal';
+import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
 import { Button } from '../ui/Button';
-import { Text } from '../ui/Text';
 import { cn } from '../ui/cn';
+import { Cover } from '../ui/Cover';
 import { useKeyboardOpen } from '../ui/keyboard';
+import { LoadingText } from '../ui/LoadingText';
+import { Text } from '../ui/Text';
 
 interface Props {
   containerRef: RefObject<HTMLDivElement | null>;
   terminal: ReturnType<typeof usePaneTerminal>;
   className?: string;
   taskPane?: string;
+}
+
+/** Leave quick connections alone. A reconnect can still have output underneath. */
+export function TerminalCover({ terminal, className }: Pick<Props, 'terminal' | 'className'>) {
+  const { connection, connectionError } = terminal;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (connection === 'connected') return;
+    const timer = window.setTimeout(() => setSlow(true), 1000);
+    return () => window.clearTimeout(timer);
+  }, [connection]);
+
+  if (connection === 'connected' || (!slow && !connectionError)) return null;
+  return (
+    <Cover role="status" className={cn('flex items-center-safe justify-center-safe overflow-auto p-2', className)}>
+      <LoadingText size="lg" announce={false} loading={!connectionError} className="wrap-anywhere">
+        {connectionError ?? CONNECTION_STATE_LABEL[connection]}
+      </LoadingText>
+    </Cover>
+  );
 }
 
 /** The offer uses space the terminal gets back when the phone owns the grid. */

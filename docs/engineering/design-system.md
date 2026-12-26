@@ -555,7 +555,9 @@ one `primary`, and optionally `onWords`, whose text stays until the card goes. S
 
 Use `Message` inside the list and `MessageNotice` for an entry without a sender.
 `ToolCalls` takes a stable key per call and `openPath` for its file links. A
-pending call waits with a still clock. See [Chat](chat.md#transcript-rows).
+pending call waits with a still clock. Only a running call uses Orbit.
+Keep every `StatusIcon` in the same 14px square and name the state once
+in the summary, including when folded. See [Chat](chat.md#transcript-rows).
 Use `MarkdownBody` in `AgentMarkdown` for chat and task reports. Its compact
 spacing leaves code controls and KaTeX to their own renderers. Use `Prose`
 for a Markdown file preview and `Prose dense` for documentation in an editor
@@ -600,11 +602,16 @@ the line color and only the text is selectable. The fill uses the same color
 at the opacity checked in `tokens.ts`. Pass `selected` to `DiffStat` on a
 solid accent row so the counts inherit its ink and the bar uses shapes.
 
-**Loading.** Use `LoadingText` where there are words: `sm` in toolbars, `md` in a
-page, and `lg`, with the spinner above, for a pane or dialog that loads as a
-whole. `Spinner` with a `label` is for places without room for them.
-Use `color="inherit"` on a filled button. Leave the spinner decorative when
-the button or status already names the work.
+**Loading.** Use `LoadingText` with `sm` (14px) in toolbars, `md` (20px)
+beside a page message and `lg` (36px) above the text on a pane or dialog
+cover. `compact` always uses 14px and keeps the full text for screen readers.
+Use `truncate` to shorten only the visible label. With `loading={false}` an
+inline message keeps the space for the icon. A cover centers the error alone.
+
+Use `announce={false}` inside an existing status or log. Give a standalone
+`Spinner` a `label`. A submitting `Button` keeps its content in the layout
+and centers a decorative spinner in the button’s ink over it. Use
+`color="inherit"` for a spinner on a fill.
 
 Orbit lights a short arc on the meter grid, five dots across at 14px and
 seven at 20px and 36px. The gallery compares Sweep, Wave and Bloom at the

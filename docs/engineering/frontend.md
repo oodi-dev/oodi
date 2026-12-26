@@ -142,12 +142,15 @@ to the status only when the focused action disappears. The config error
 dialog uses `serverConfig` for the diagnostic and loads the optional file
 path from authenticated `GET /api/info`.
 
-Loading and reconnecting show a small spinner beside still text, as
-`LoadingText` draws it: the text is the `status` and the spinner is hidden from
-screen readers, so it is announced once. An error in its place has no spinner
-(`loading={false}`), and the nav's rail has only the spinner (`compact`).
-Show one spinner per view: a `data-loading-header` drops its own while the body
-below it shows one (`index.css`), and `SysStatBar` while the frame reconnects.
+`LoadingText` announces the text once and hides the spinner from screen
+readers. An error in its place has no spinner (`loading={false}`), and the
+nav's rail has only the spinner (`compact`). Session and task terminals
+share `TerminalCover`. After a second it shows the large indicator above
+the message on a backdrop over the last screen. Errors appear immediately.
+
+Show one spinner per wait. A `data-loading-header` hides and pauses its
+spinner in place while the body shows one (`index.css`). Calls inside a
+folded group don't count. `SysStatBar` defers to the frame while it reconnects.
 While Files or Git loads its list, the preview beside it is empty; it has the
 spinner only where it hides the list. Until the process viewer's first snapshot,
 its list says "Loading processes" and the header has no count. That spinner sits

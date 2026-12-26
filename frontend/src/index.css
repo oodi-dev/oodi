@@ -829,9 +829,10 @@ dialog::backdrop {
   }
 }
 
-/* One spinner per view: a header's connection state drops its own while the body below shows one. */
-[data-loading-header]:has(~ * [data-spinner]:not(.hidden *)) [data-spinner] {
-  display: none;
+/* Keep the header label in place while the body shows the spinner. */
+[data-loading-header]:has(~ * [data-spinner]:not(.hidden *, [hidden] *)) [data-spinner] {
+  visibility: hidden;
+  --spinner-play-state: paused;
 }
 
 /* Page bars have 4px for the focus ring. Window controls fill the bar. */

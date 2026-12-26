@@ -10,7 +10,9 @@ export default function LoadingTexts() {
       </LoadingText>
       <LoadingText size="md">Collecting host information…</LoadingText>
       <div>
-        <LoadingText compact>Reconnecting, on a narrow rail</LoadingText>
+        <LoadingText size="md" compact>
+          Reconnecting, on a narrow rail
+        </LoadingText>
       </div>
       <LoadingText loading={false}>Could not connect</LoadingText>
       <Card className="flex h-48 items-center justify-center">

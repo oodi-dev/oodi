@@ -4,7 +4,7 @@ import { cn } from './cn';
 import { dotStroke, PITCH, type Dots } from './dots';
 import { dotPaths } from './MeterRow';
 
-const spinner = cva('inline-block shrink-0', {
+export const spinnerFrame = cva('inline-block shrink-0 align-middle', {
   variants: {
     size: { sm: 'size-3.5', md: 'size-5', lg: 'size-9' },
     color: { accent: 'text-accent', inherit: '' },
@@ -12,7 +12,7 @@ const spinner = cva('inline-block shrink-0', {
   defaultVariants: { size: 'md', color: 'accent' },
 });
 
-interface SpinnerProps extends VariantProps<typeof spinner> {
+interface SpinnerProps extends VariantProps<typeof spinnerFrame> {
   /** What is loading. Without it, the text beside the spinner has to say so. */
   label?: string;
   className?: string;
@@ -63,7 +63,7 @@ export function createSpinner(pattern: Pattern) {
         aria-label={label}
         aria-hidden={label ? undefined : true}
         data-spinner
-        className={cn(spinner({ size, color }), className)}
+        className={cn(spinnerFrame({ size, color }), className)}
       >
         {size === 'sm' ? small : regular}
       </span>

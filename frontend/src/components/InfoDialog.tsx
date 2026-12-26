@@ -111,18 +111,22 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
     return () => controller.abort();
   }, [attempt, showUpdate]);
 
+  const canRetry = checkFailed(update);
   const updateFeedback = (
     <div ref={updateLine} tabIndex={-1} className="flex flex-col items-start gap-1">
       <div role="status">
         {checking && attempt > 0 ? (
-          <LoadingText announce={false}>Checking for updates…</LoadingText>
+          // The retry button already announces the wait.
+          <LoadingText announce={false} loading={!canRetry} aria-hidden={canRetry}>
+            Checking for updates…
+          </LoadingText>
         ) : update?.state === 'disabled' && attempt > 0 ? (
           <Text>Update checks are disabled.</Text>
         ) : (
           <UpdateLine update={update} />
         )}
       </div>
-      {checkFailed(update) && (
+      {canRetry && (
         <Button
           size="sm"
           loading={checking}

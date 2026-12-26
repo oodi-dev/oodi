@@ -36,27 +36,6 @@ try {
       },
     };
   };
-  const stats = await holdable(/\/ws\/sysstat$/, true);
-  const files = await holdable(/\/ws\/files$/, false);
-
-  let refuseControl = true;
-  await page.routeWebSocket(/\/ws\/control/, (socket) => {
-    if (refuseControl) void socket.close();
-    else socket.connectToServer();
-  });
-  await page.goto(url);
-  await page.getByLabel('Access token').fill(token);
-  await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  const interrupted = page.getByRole('alertdialog', { name: 'Connection lost' });
-  await interrupted.getByText(/Failed attempts/).waitFor();
-  refuseControl = false;
-  await interrupted.getByRole('button', { name: 'Retry now' }).click();
-  await interrupted.waitFor({ state: 'detached' });
-  await waitForAsync(page, async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    return useStore.getState().terminals.size > 0;
-  });
-
   const spinners = (within: Locator) => within.locator('[data-spinner]').filter({ visible: true });
   /** Running animations in `within`, inside its spinner and elsewhere. */
   const motion = (within: Locator) =>
@@ -69,12 +48,79 @@ try {
       return { dots, other: targets.length - dots };
     });
 
+  const panes = await holdable(/\/ws\/pane\//, false);
+  const stats = await holdable(/\/ws\/sysstat$/, true);
+  const files = await holdable(/\/ws\/files$/, false);
+
+  let refuseControl = true;
+  await page.routeWebSocket(/\/ws\/control/, (socket) => {
+    if (refuseControl) void socket.close();
+    else socket.connectToServer();
+  });
+  await page.goto(url);
+  // Hold a real submission, then let it fail and retry.
+  const connect = page.getByRole('button', { name: 'Connect', exact: true });
+  await page.getByLabel('Access token').fill('sample');
+  const rejected = Promise.withResolvers<void>();
+  await page.route('**/api/sessions', async (route) => {
+    await rejected.promise;
+    await route.fulfill({ status: 401 });
+  }, { times: 1 });
+  await page.evaluate(() => document.fonts.ready);
+  const before = (await connect.boundingBox())!;
+  await connect.press('Enter');
+  await poll(async () => (await motion(connect)).dots === 1);
+  assert(await connect.isDisabled());
+  assert.equal(await connect.getAttribute('aria-busy'), 'true');
+  assert.deepEqual(await connect.boundingBox(), before);
+  assert.equal(await connect.getByRole('progressbar').count(), 0);
+  assert.equal(await connect.locator('[aria-live]').textContent(), 'Loading');
+  const dots = spinners(connect);
+  assert.equal(await dots.getAttribute('aria-hidden'), 'true');
+  assert.equal(await dots.locator('[data-level="lit"]').evaluate(el => getComputedStyle(el).stroke),
+    await connect.evaluate(el => getComputedStyle(el).color));
+  const box = (await dots.boundingBox())!;
+  assert.deepEqual([box.width, box.height], [14, 14]);
+  assert(Math.abs(box.x + 7 - before.x - before.width / 2) < 1);
+  assert(Math.abs(box.y + 7 - before.y - before.height / 2) < 1);
+  await page.keyboard.press('Space');
+  await connect.click({ force: true });
+  assert(await connect.evaluate(el => document.activeElement === el));
+  const form = page.locator('#access-token');
+  await form.evaluate(el => { el.inert = true; });
+  assert.equal((await motion(form)).dots, 1, 'a visible inert form still animates');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal((await motion(form)).dots, 0);
+  assert.deepEqual(await spinners(form).boundingBox(), box);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await poll(async () => (await motion(form)).dots === 1);
+  await form.evaluate(el => { el.inert = false; });
+  rejected.resolve();
+  await page.getByRole('alert').filter({ hasText: 'incorrect' }).waitFor();
+  assert(await connect.isEnabled());
+  assert.equal(await spinners(connect).count(), 0);
+  const after = (await connect.boundingBox())!;
+  assert.deepEqual([after.width, after.height], [before.width, before.height]);
+  console.log('PASS Connect holds its name, size and focus while submitting and recovers on error');
+  await page.getByLabel('Access token').fill(token);
+  await connect.click();
+  const interrupted = page.getByRole('alertdialog', { name: 'Connection lost' });
+  await interrupted.getByText(/Failed attempts/).waitFor();
+  refuseControl = false;
+  await interrupted.getByRole('button', { name: 'Retry now' }).click();
+  await interrupted.waitFor({ state: 'detached' });
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().terminals.size > 0;
+  });
+
   // The nav starts as a rail, with room for the spinner only.
   const nav = page.locator('.btm-side-nav:visible');
   const status = nav.locator('[data-sys-stats][role="status"]');
   await status.getByText('Connecting…', { exact: true }).waitFor();
   await settled(page);
-  assert.equal(await spinners(status).count(), 1);
+  assert.equal((await spinners(status).boundingBox())!.width, 14);
+  assert.equal(await status.getByRole('status').count(), 0);
   assert((await status.getByText('Connecting…').boundingBox())!.width <= 1, 'the rail draws no text');
   console.log('PASS the rail shows only the spinner, and names the state for screen readers');
 
@@ -109,7 +155,7 @@ try {
   await setControl(false);
 
   // The blocking dialog, before and after a connection.
-  const setBlocked = (state: 'connecting' | 'reconnecting', outage: { resumed: boolean; failures: number } | null) =>
+  const setBlocked = (state: 'connecting' | 'reconnecting', outage: { resumed: boolean; failures: number; attempting?: boolean } | null) =>
     page.evaluate(
       async ({ state, outage }) => {
         const { useStore } = await import('/src/state/store.tsx' as string);
@@ -127,6 +173,17 @@ try {
     await dialog.waitFor();
     if (text) await dialog.getByRole('status').getByText(text, { exact: true }).waitFor();
     assert.equal(await spinners(dialog).count(), 1, `${title} shows one spinner`);
+    if (state === 'reconnecting') {
+      const label = dialog.getByText('Reconnecting…', { exact: true });
+      const retry = dialog.getByRole('button', { name: 'Retry now' });
+      const position = await label.boundingBox();
+      const button = await retry.boundingBox();
+      await setBlocked(state, { ...outage, attempting: true });
+      await spinners(retry).waitFor();
+      assert.equal(await spinners(dialog).count(), 1);
+      assert.deepEqual(await label.boundingBox(), position);
+      assert.deepEqual(await retry.boundingBox(), button);
+    }
     await setControl(false);
     await dialog.waitFor({ state: 'detached' });
   }
@@ -155,9 +212,11 @@ try {
       const { useFileStore } = await import('/src/state/fileStore.ts' as string);
       useFileStore.getState().setIsLoading(loading);
     }, loading);
+  const headerBox = await reconnecting.boundingBox();
   await setLoading(true);
   await poll(async () => (await spinners(overlay).count()) > 0 && (await spinners(header).count()) === 0);
-  assert(await reconnecting.isVisible());
+  assert.deepEqual(await reconnecting.boundingBox(), headerBox);
+  assert.equal(await spinners(overlay).count(), 1);
   await setLoading(false);
   await poll(async () => (await spinners(header).count()) === 1);
   files.release();
@@ -266,7 +325,8 @@ try {
     const panel = page.getByRole('tabpanel', { name });
     const loading = panel.getByRole('status').getByText(text, { exact: true });
     await loading.waitFor();
-    assert.equal(await spinners(panel).count(), 1, `${tab} shows one spinner`);
+    assert.equal((await spinners(panel).boundingBox())!.width, 20);
+    assert.equal((await motion(panel)).dots, 0);
     release();
     await loading.waitFor({ state: 'detached' });
     await page.keyboard.press('Escape');
@@ -286,8 +346,24 @@ try {
   console.log('PASS a connection error has no spinner');
   await failing.close();
 
-  // The transcript keeps its full box behind its terminal and Recent windows.
   await command(page, { type: 'update_config', update: { animations: true } });
+  const pane = page.locator('[data-pane-id]:visible').first();
+  const screen = pane.locator('[data-pane-terminal]').first();
+  const grid = await screen.boundingBox();
+  await panes.drop();
+  const cover = pane.getByRole('status').filter({ hasText: 'Reconnecting…' });
+  await cover.waitFor();
+  await poll(async () => (await motion(cover)).dots === 1);
+  const ring = (await spinners(cover).boundingBox())!;
+  assert.deepEqual([ring.width, ring.height], [36, 36]);
+  assert.equal(await cover.locator('[role="status"], [role="progressbar"]').count(), 0);
+  assert.deepEqual(await screen.boundingBox(), grid);
+  panes.release();
+  await cover.waitFor({ state: 'detached' });
+  assert.deepEqual(await screen.boundingBox(), grid);
+  console.log('PASS a pane reconnects behind a single large spinner without resizing');
+
+  // The transcript keeps its full box behind its terminal and Recent windows.
   const chatSocket = await holdable(/\/ws\/chat\//, true);
   const session_id = await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -300,7 +376,10 @@ try {
   const spinner = chat.locator('[data-chat-scroller] [data-spinner]');
   const moving = async () => (await motion(spinner)).dots > 0;
   await spinner.waitFor();
+  assert.equal((await spinner.boundingBox())!.width, 20);
+  assert.equal(await chat.getByRole('log').locator('[role="status"], [role="progressbar"]').count(), 0);
   await poll(moving);
+  assert.equal((await motion(chat)).dots, 1, 'the suppressed header spinner is paused');
   await chat.getByRole('button', { name: 'Show the terminal' }).click();
   await chat.waitFor({ state: 'hidden' });
   assert(!(await moving()), 'the terminal covers the chat');
@@ -323,6 +402,42 @@ try {
   await poll(moving);
   chatSocket.release();
   console.log('PASS a mounted chat pauses its loading dots while covered and resumes on return');
+
+  await chat.getByText('Send a message to start.').waitFor();
+  await page.evaluate(async (pane) => {
+    const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+    const connection = chatConnection(pane);
+    let seq = connection.state.view.lastSeq;
+    const call = { type: 'tool_call', kind: 'execute', locations: [], edits: [], input: {} };
+    const events = [
+      { type: 'turn_started' },
+      { ...call, id: 'one', title: 'Build' },
+      { ...call, id: 'two', title: 'Test' },
+      { type: 'tool_update', id: 'two', status: 'pending', title: null, output: null, edits: [] },
+    ].map(event => ({ ...event, seq: ++seq, at: Date.now() }));
+    connection.receive({ type: 'events', events });
+  }, pane_id);
+  const tools = chat.getByRole('log', { includeHidden: true });
+  const working = chat.locator('[data-chat-state]');
+  await working.getByText('Working').waitFor();
+  assert.deepEqual(await motion(working), { dots: 0, other: 0 });
+  await poll(async () => (await motion(tools)).dots === 1);
+  await chat.getByRole('button', { name: 'Show the terminal' }).click();
+  await chat.waitFor({ state: 'hidden' });
+  assert.equal((await motion(tools)).dots, 0);
+  await page.getByRole('button', { name: 'Show chat', exact: true }).first().click();
+  await poll(async () => (await motion(tools)).dots === 1);
+  await chatSocket.drop();
+  const state = chat.locator('[data-chat-header]');
+  await state.getByText('Reconnecting…').waitFor();
+  assert.equal(await spinners(state).count(), 0);
+  const group = tools.getByRole('button', { name: '2 tool calls' });
+  await group.click();
+  await tools.getByRole('button', { name: /^Pending Test/, expanded: false }).waitFor();
+  assert.deepEqual(await motion(tools), { dots: 0, other: 0 });
+  await poll(async () => (await motion(state)).dots === 1);
+  assert.equal(await spinners(state).count(), 1, 'a folded running call cannot suppress the header');
+  console.log('PASS only visible running calls animate, and a pending summary stays still');
 } finally {
   await browser.close();
 }

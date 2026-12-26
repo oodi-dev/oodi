@@ -214,7 +214,9 @@ try {
       // Hold an answer until the test has typed again. Other messages flow normally.
       const gate: { mode: 'hold' | 'refuse' | 'drop' | null; release?: () => void } = { mode: null };
       const sent: string[] = [];
-      await page.routeWebSocket(`**/ws/chat/${codex}*`, (ws) => {
+      const opening = Promise.withResolvers<void>();
+      await page.routeWebSocket(`**/ws/chat/${codex}*`, async (ws) => {
+        await opening.promise;
         const server = ws.connectToServer();
         ws.onMessage((data) => {
           const { type } = JSON.parse(String(data));
@@ -234,6 +236,12 @@ try {
       });
       await page.reload();
       await page.locator(`[data-chat-pane="${codex}"]:visible`).waitFor();
+      const header = chat(page).locator('[data-chat-header][role="status"]');
+      await chat(page).getByRole('log').getByText('Loading…', { exact: true }).waitFor();
+      assert.equal(await header.textContent(), 'Reconnecting…');
+      assert.equal(await header.locator('[role="status"], [data-spinner]').count(), 0);
+      assert.equal((await chat(page).locator('[data-spinner]').boundingBox())!.width, 20);
+      opening.resolve();
       await poll(() => input(page).isEditable(), { message: 'routed chat ready' });
       await settled(page);
       await step(name + ' session, chat settings and Back', async () => {
