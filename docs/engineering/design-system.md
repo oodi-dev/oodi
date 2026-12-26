@@ -431,9 +431,12 @@ Put a time or action in `end` and details in the children.
 `ProgressBar` takes a percentage and fills two rows of dots in half-column
 steps. A partial reading always leaves at least one lit and one unlit column.
 Pass the unrounded value. The bar clamps it to 0–100 before drawing it or
-calling `formatValue`. The label and that reading name the bar and its value
-even with `hideLabel`. If the formatter rounds for display, supply the exact
-reading in `aria-valuetext`. Use a named `Spinner` for an unknown percentage.
+calling `formatValue`. The numeric `aria-valuenow` stays exact. The default
+text uses up to two decimal places and keeps partial readings distinct from
+0% and 100%. A custom formatter supplies both visible and spoken text.
+Use `aria-valuetext` for a more detailed spoken reading, as in Usage.
+`hideLabel` keeps the accessible name and value. Use a named `Spinner` for
+an unknown percentage.
 
 `EpicProgress` takes disjoint counts (`finished`, `running`, `needs`) and
 `total`. Finished tasks fill three rows, running tasks the bottom two,

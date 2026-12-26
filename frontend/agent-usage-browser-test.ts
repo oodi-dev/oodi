@@ -78,7 +78,7 @@ let limitsReply: LimitsFixture[] = [
     agent: 'Codex',
     plan: 'prolite',
     age: 0,
-    limits: [{ type: 'weekly', label: 'Weekly', percent: 8, resets_at: limitsNow + 1800, severity: 'normal' }],
+    limits: [{ type: 'weekly', label: 'Weekly', percent: 6.999999999999995, resets_at: limitsNow + 1800, severity: 'normal' }],
   },
 ];
 const browser = await launchBrowser();
@@ -191,6 +191,10 @@ try {
   const reading = session.getByRole('progressbar', { name: 'Current session' });
   assert.equal(await reading.getAttribute('aria-valuenow'), '20.4');
   assert.equal(await reading.getAttribute('aria-valuetext'), '20.4% used');
+  const weeklyReading = page.locator('[data-agent-limit="Weekly"]').getByRole('progressbar', { name: 'Weekly' });
+  assert.equal(await weeklyReading.getAttribute('aria-valuenow'), '6.999999999999995');
+  assert.equal(await weeklyReading.getAttribute('aria-valuetext'), '7% used');
+  assert.match(await weeklyReading.innerText(), /7% used/);
   assert.match(await session.innerText(), /Resets in (59m|1h 0m)/);
   assert.match(await page.locator('[data-agent-limit="Current week"]').innerText(), /Resets (?!in )/);
   assert.doesNotMatch(await page.locator('[data-agent-limit="Current week (Fable)"]').innerText(), /Resets/);

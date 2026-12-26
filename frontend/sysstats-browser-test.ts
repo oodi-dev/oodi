@@ -37,7 +37,7 @@ try {
       severity,
       resets_at: Date.now() / 1000 + 1800,
     });
-    const unused = limit('model', 'Fable', 0.49, 'critical');
+    const unused = limit('model', 'Fable', 0, 'critical');
     const agents = {
       'Claude Code': 'claude',
       Codex: 'codex',
@@ -55,11 +55,11 @@ try {
     });
     let samples = [
       sample('Claude Code', [
-        limit('session', 'Session', 0.5, 'normal'),
+        limit('session', 'Session', 0.4, 'normal'),
         limit('weekly', 'Week', 57, 'warning'),
         unused,
       ]),
-      sample('Codex', [limit('model', 'Spark', 40, 'critical'), limit('weekly', 'Weekly', 99.1, 'normal')]),
+      sample('Codex', [limit('model', 'Spark', 40, 'critical'), limit('weekly', 'Weekly', 99.6, 'normal')]),
       sample('Grok', [unused]),
     ];
     await page.route('**/api/agent-limits*', (route) => route.fulfill({ json: samples }));
@@ -75,8 +75,8 @@ try {
     const expand = page.getByRole('button', { name: 'Expand sidebar' });
     if (!(await expand.isVisible())) await page.getByRole('button', { name: 'Collapse sidebar' }).click();
     const group = page.getByRole('group', { name: 'Plan limits', exact: true });
-    const claude = group.getByRole('link', { name: /Claude Code, Session 1% used, Week 57% used warning/ });
-    const codex = group.getByRole('link', { name: /Codex, Spark 40% used critical/ });
+    const claude = group.getByRole('link', { name: /Claude Code, Session <1% used, Week 57% used warning/ });
+    const codex = group.getByRole('link', { name: /Codex, Spark 40% used critical, Weekly >99% used/ });
     await claude.waitFor();
     assert.equal(await group.getByRole('link').count(), 2);
     const tip = page.getByRole('tooltip').filter({ hasText: 'Memory:' });
@@ -90,8 +90,15 @@ try {
       assert.equal(await bars.count(), short ? 0 : 2);
       assert.equal(await claude.locator('svg.lucide-triangle-alert').count(), 1);
       assert.equal(await codex.locator('svg.lucide-octagon-alert').count(), 1);
-      assert.equal((await codex.innerText()).replace(/\s/g, ''), rail ? '' : short ? '99%' : '40%99%');
+      assert.equal((await claude.innerText()).replace(/\s/g, ''), rail ? '' : short ? '57%' : '<1%57%');
+      assert.equal((await codex.innerText()).replace(/\s/g, ''), rail ? '' : short ? '>99%' : '40%>99%');
+      assert(await group.evaluate((el) => el.scrollWidth <= el.clientWidth), layout);
       if (!short) {
+        // A rail step is half a dot. Expanded steps are whole columns.
+        const level = rail ? 'half' : 'lit';
+        const gap = rail ? 'half' : 'unlit';
+        assert(await bars.first().locator(`[data-level="${level}"]`).getAttribute('d'));
+        assert(await codex.locator('[data-dot-plot]').last().locator(`[data-level="${gap}"]`).getAttribute('d'));
         const bar = await bars.first().boundingBox();
         const system = await memory.locator('[data-dot-plot]').boundingBox();
         assert(bar && system);
@@ -115,9 +122,6 @@ try {
           return { height, content };
         });
         assert.equal(heights.height, heights.content);
-        // The rounded 1% and 99% readings should look neither empty nor full.
-        assert(await bars.first().locator('[data-level="lit"]').getAttribute('d'));
-        assert(await codex.locator('[data-dot-plot]').last().locator('[data-level="unlit"]').getAttribute('d'));
         const warning = await claude
           .locator('svg')
           .first()
@@ -131,7 +135,9 @@ try {
           await claude.hover();
           const details = page.getByRole('tooltip').filter({ hasText: 'Claude Code Pro' });
           await details.waitFor();
-          assert.match(await details.innerText(), /Resets in .*Fable · Unused.*Last read/s);
+          assert.match(await details.innerText(), /Session · <1% used.*Resets in .*Fable · Unused.*Last read/s);
+          await codex.hover();
+          await page.getByRole('tooltip').filter({ hasText: 'Weekly · >99% used' }).waitFor();
         }
       }
       const icon = memory.locator('svg').first();
@@ -197,6 +203,11 @@ try {
     if (hasTouch) await claude.tap();
     else await claude.click();
     await page.locator('[data-agent-limits]').waitFor();
+    for (const [name, visible, spoken] of [['Session', '<1%', '0.4%'], ['Weekly', '>99%', '99.6%']]) {
+      const bar = page.getByRole('progressbar', { name, exact: true });
+      await bar.getByText(`${visible} used`, { exact: true }).waitFor();
+      assert.equal(await bar.getAttribute('aria-valuetext'), `${spoken} used`);
+    }
     assert.equal(await page.getByRole('tooltip').filter({ hasText: 'Claude Code Pro' }).count(), 0);
     if (!hasTouch) {
       await page.setViewportSize({ width: 670, height: 560 });
@@ -207,14 +218,14 @@ try {
       await page.getByRole('dialog', { name: 'Navigation' }).waitFor({ state: 'hidden' });
     }
     const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    const allAgents = (count: number) =>
+    const allAgents = (count: number, percent: number) =>
       Object.keys(agents).map((agent, i) =>
         sample(
           agent,
-          Array.from({ length: i === 4 ? 1 : count }, (_, j) => limit('other', 'Plan ' + j, 100, 'critical')),
+          Array.from({ length: i === 4 ? 1 : count }, (_, j) => limit('other', 'Plan ' + j, percent, 'critical')),
         ),
       );
-    samples = allAgents(2);
+    samples = allAgents(2, 100);
     await page.setViewportSize({ width: 1440, height: 760 });
     await refresh();
     await group.getByRole('link', { name: /GitHub Copilot/ }).waitFor();
@@ -229,7 +240,7 @@ try {
         links.map((link) => link.querySelector('svg[fill="currentColor"] path')?.getAttribute('d')),
       );
     assert(paths.every(Boolean) && new Set(paths).size === 5, 'each CLI has its own monochrome icon');
-    samples = allAgents(20);
+    samples = allAgents(20, 99.6);
     await refresh();
     await group
       .getByRole('link', { name: /Plan 19/ })

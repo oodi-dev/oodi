@@ -1,6 +1,7 @@
 // Adapted from shadcn/ui's progress. See third-party/shadcn-ui/NOTICE.
 import { Progress as Base } from '@base-ui/react/progress';
 import { cva, type VariantProps } from 'class-variance-authority';
+import { roundedPercent } from '../lib/progress';
 import { cn } from './cn';
 import { progressDots } from './dots';
 import { dotPaths, ProgressPlot } from './dotPaths';
@@ -19,7 +20,7 @@ export interface ProgressBarProps extends VariantProps<typeof indicator> {
   /** Percent complete. */
   value: number;
   formatValue?: (value: number) => string;
-  /** Supply the exact reading when the visible formatter rounds. */
+  /** Use when the spoken reading needs more detail than the label. */
   'aria-valuetext'?: string;
   className?: string;
 }
@@ -34,7 +35,7 @@ export function ProgressBar({
   'aria-valuetext': valueText,
 }: ProgressBarProps) {
   const percent = Math.max(0, Math.min(100, value));
-  const text = formatValue?.(percent) ?? `${percent}%`;
+  const text = formatValue?.(percent) ?? roundedPercent(percent, 2);
   return (
     <Base.Root
       value={percent}

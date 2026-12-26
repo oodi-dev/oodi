@@ -22,6 +22,20 @@ test('each row keeps empty, in progress and complete distinct', () => {
   ]);
 });
 
+test('default progress text limits decimal noise while the numeric reading stays exact', () => {
+  for (const [value, text] of [
+    [33.13953488372093, '33.14%'],
+    [6.999999999999995, '7%'],
+    [0.001, '&lt;0.01%'],
+    [99.999, '&gt;99.99%'],
+  ] as const) {
+    const html = renderToStaticMarkup(createElement(ProgressBar, { label: 'Usage', value }));
+    expect(html).toContain(`aria-valuenow="${value}"`);
+    expect(html).toContain(`aria-valuetext="${text}"`);
+    expect(html).toContain(`>${text}</span>`);
+  }
+});
+
 test('clamp before formatting and keep the exact numeric value through rounding', () => {
   for (const [value, expected] of [
     [-5, 0],

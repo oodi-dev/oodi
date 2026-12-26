@@ -3,6 +3,8 @@ import { NavStatusLink } from '../ui/SideNav';
 import type { AgentLimit, AgentLimits, LimitSeverity } from '../generated/protocol';
 import { useAgentLimits } from '../hooks/useAgentLimits';
 import { formatLimitPercent, formatLimitReset, limitsAreStale } from '../lib/agentUsage';
+import { roundedPercent } from '../lib/progress';
+import { COLS, RAIL_COLS } from '../ui/dots';
 import { MeterIcon, MeterPlot, MeterRow } from '../ui/MeterRow';
 import { TOUCH_QUERY } from '../lib/touch';
 import { cn } from '../ui/cn';
@@ -14,7 +16,7 @@ import { AGENTS } from './AgentIcon';
 const icons = { session: Timer, weekly: CalendarDays, model: Box, other: Gauge };
 const color = { normal: 'secondary', warning: 'warning', critical: 'error' } as const;
 const rank: Record<LimitSeverity, number> = { normal: 0, warning: 1, critical: 2 };
-const used = (limit: AgentLimit) => Math.round(limit.percent) > 0;
+const used = (limit: AgentLimit) => limit.percent > 0;
 const reading = (limit: AgentLimit) => (used(limit) ? formatLimitPercent(limit.percent) : 'Unused');
 
 function Details({ agent }: { agent: AgentLimits }) {
@@ -90,14 +92,15 @@ export function SidebarLimits({ rail, compact, pinned, tooltips, onOpen }: Props
               <MeterIcon icon={Agent} alert={alert === 'secondary' ? undefined : alert} corner />
               {compact ? (
                 <Text variant="compact" mono color={color[highest.severity]}>
-                  {Math.round(highest.percent)}%
+                  {roundedPercent(highest.percent)}
                 </Text>
               ) : (
                 <div className={cn('flex flex-col', rail ? 'gap-0.75' : 'flex-1')}>
                   {shown.map((limit, i) => {
                     const Icon = icons[limit.type] ?? Gauge;
-                    const percent = Math.round(limit.percent);
-                    const fraction = percent / 100;
+                    // Keep a partial reading one step away from either endpoint.
+                    const step = rail ? 0.5 / RAIL_COLS : 1 / COLS;
+                    const fraction = limit.percent >= 100 ? 1 : Math.min(1 - step, Math.max(step, limit.percent / 100));
                     return rail ? (
                       <MeterPlot key={i} name="limit" fraction={fraction} collapsed live />
                     ) : (
@@ -111,7 +114,7 @@ export function SidebarLimits({ rail, compact, pinned, tooltips, onOpen }: Props
                             className="flex flex-1 items-center justify-between"
                           >
                             <Icon aria-hidden className="size-3" />
-                            {percent}%
+                            {roundedPercent(limit.percent)}
                           </Text>
                         }
                       >
