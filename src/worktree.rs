@@ -610,8 +610,12 @@ pub(crate) async fn pending_removal(
         let path = crate::pane_git::real_path(&path);
         let registered = target.registered(&path)?;
         let original = target.root == path && target.check_directory().is_ok();
-        if original && !registered {
-            target.check_leftover()?;
+        if original {
+            if registered {
+                target.check_registration()?;
+            } else {
+                target.check_leftover()?;
+            }
         }
         Ok::<_, String>((registered, original.then_some(target)))
     })
@@ -833,6 +837,7 @@ fn worktree_path(template: &str, main: &Path, repo: &str, branch: &str) -> PathB
 pub(crate) struct Target {
     directory: same_file::Handle,
     git_dir: PathBuf,
+    registration: same_file::Handle,
     git_file: Vec<u8>,
     root: PathBuf,
     /// Where git runs: a process in `root` blocks its removal on Windows.
@@ -845,6 +850,14 @@ impl Target {
         Ok(records(&self.common_dir)?
             .iter()
             .any(|r| Path::new(&listed_path(&r.path)) == path))
+    }
+
+    fn check_registration(&self) -> Result<(), String> {
+        // Git can reuse both the empty checkout and its .git file's path.
+        if !same_file::Handle::from_path(&self.git_dir).is_ok_and(|h| h == self.registration) {
+            return Err("The worktree registration changed".into());
+        }
+        Ok(())
     }
 
     fn check_leftover(&self) -> Result<(), String> {
@@ -891,6 +904,7 @@ impl Target {
             }
             self.check_directory()?;
             let error = if registered {
+                self.check_registration()?;
                 let Err(error) = remove_git() else {
                     return Ok(());
                 };
@@ -942,6 +956,8 @@ fn removable(dir: &Path, force: bool) -> Result<Target, Error> {
         &root,
         &[&"rev-parse", &"--path-format=absolute", &"--git-common-dir"],
     )?);
+    let registration =
+        same_file::Handle::from_path(&git_dir).map_err(|e| Error::Failed(e.to_string()))?;
     let git_file = std::fs::read(root.join(".git")).map_err(|e| Error::Failed(e.to_string()))?;
     if !force {
         // Explicit, as `status.showUntrackedFiles=no` would hide untracked files
@@ -964,6 +980,7 @@ fn removable(dir: &Path, force: bool) -> Result<Target, Error> {
         }
     }
     Ok(Target {
+        registration,
         git_file,
         git_dir,
         directory,
@@ -1263,6 +1280,45 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         std::fs::create_dir(&file).unwrap();
         assert!(target.check_leftover().is_err());
+    }
+
+    #[tokio::test]
+    async fn retries_refuse_a_new_checkout_in_the_same_directory() {
+        let repo = Repo::new();
+        let (path, _) = add(&repo.main, "feat", None, DEFAULT_PATH).unwrap();
+        let (state, _) = panes(&[]).await;
+        let target = Arc::new(removable(&path, false).unwrap());
+        let mut attempts = 0;
+        let result = target.remove(
+            false,
+            || {
+                attempts += 1;
+                assert_eq!(attempts, 1);
+                std::fs::remove_dir_all(&target.git_dir).unwrap();
+                std::fs::remove_file(path.join(".git")).unwrap();
+                run(
+                    &repo.main,
+                    &["worktree", "add", "-b", "other", path.to_str().unwrap()],
+                );
+                Err(NOT_EMPTY.into())
+            },
+            || {},
+        );
+        assert!(result.unwrap_err().contains("registration changed"));
+        state
+            .read()
+            .await
+            .workspaces
+            .removals
+            .lock()
+            .unwrap()
+            .insert(1, target);
+        assert!(
+            remove_workspace(&state, 1, &repo.main, &path, true, Running::Stop)
+                .await
+                .is_err()
+        );
+        assert!(path.join(".git").is_file());
     }
 
     #[tokio::test]
