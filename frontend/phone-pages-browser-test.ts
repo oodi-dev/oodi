@@ -446,7 +446,8 @@ try {
       await go(page, `/tasks/${asking}`);
       await page.locator('[data-phone-shell]').getByText('$').waitFor();
       await action(page, 'Message agent').tap();
-      await page.locator('[data-chat-pane]:visible').waitFor();
+      await page.locator(`[data-chat-pane="${askingPane}"]:visible`).waitFor();
+      await settled(page);
       await action(page, `Back to T${asking}`).tap();
       await page.locator('[data-phone-shell]').getByRole('button').tap();
       await page.locator('[data-pane-terminal]:visible').waitFor();
