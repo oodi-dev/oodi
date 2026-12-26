@@ -540,6 +540,7 @@ struct Poll {
     head: Option<String>,
     /// Unix seconds when that head was first seen.
     head_since: u64,
+    approvals: crate::forge::github::ApprovalWaits,
     /// Failed polls in a row.
     failures: u32,
     /// The task was held since, so a retry polls at once.
@@ -1111,6 +1112,7 @@ its input with Ctrl+U in the pane, or submit it."
             merge_requested_at: None,
             head: None,
             head_since: now(),
+            approvals: Default::default(),
             failures: 0,
             held: false,
         });
@@ -1170,13 +1172,15 @@ forge CLI's login can't see it. oodi keeps checking.",
             && !current.conflicts
         {
             use crate::forge::github::Workflows;
-            let runs = git::workflow_runs(&shell, &dir, &current, task.branch()).await;
+            let runs =
+                git::workflow_runs(&shell, &dir, &current, task.branch(), &mut poll.approvals)
+                    .await;
             if runs != Ok(Workflows::Complete) {
                 current.checks = Some(ChecksStatus::Pending);
                 judged = Checks::Pending;
                 match runs {
                     Ok(Workflows::Blocked(message)) => {
-                        blocked = Some((AttentionReason::Blocked, Some(message), None))
+                        blocked = Some((AttentionReason::ChecksBlocked, Some(message), None))
                     }
                     Err(error) => runs_error = Some(error),
                     _ => {}
@@ -3490,6 +3494,7 @@ mod tests {
             merge_requested_at: None,
             head: None,
             head_since: 0,
+            approvals: Default::default(),
             failures: 0,
             held: false,
         };
@@ -5828,6 +5833,7 @@ mod tests {
                 head: Some("a".into()),
                 head_since: since,
                 merge_requested_at: None,
+                approvals: Default::default(),
                 failures: 0,
                 held: true,
             },
@@ -5924,12 +5930,35 @@ mod tests {
             assert_eq!(task.current_round().unwrap().state, ChecksState::Running);
             if let Some(reason) = reason {
                 let attention = task.attention.as_ref().unwrap();
-                assert_eq!(attention.reason, AttentionReason::Blocked);
+                assert_eq!(attention.reason, AttentionReason::ChecksBlocked);
                 assert!(attention.message.as_ref().unwrap().contains(reason));
             } else {
                 assert!(task.attention.is_none());
             }
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn approved_workflow_clears_attention_and_merges() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.check("SUCCESS");
+        let (state, id, mut runner) = settled(&gh, 3600).await;
+        gh.write("runs", &ci("waiting", 3600));
+        runner.ready(&state, &get(&state, id).await).await.unwrap();
+        let task = get(&state, id).await;
+        assert_eq!(
+            task.attention.as_ref().unwrap().reason,
+            AttentionReason::ChecksBlocked
+        );
+        assert!(!gh.log().contains("pr merge"));
+        gh.write("runs", &ci("completed", 3600));
+        runner.polled.get_mut(&id).unwrap().held = true;
+        runner.ready(&state, &task).await.unwrap();
+        let task = get(&state, id).await;
+        assert!(task.attention.is_none());
+        assert_eq!(task.current_round().unwrap().state, ChecksState::Passed);
+        assert!(gh.log().contains("pr merge"));
     }
 
     #[cfg(unix)]
@@ -6262,6 +6291,7 @@ mod tests {
                             merge_requested_at: None,
                             head: Some("a".into()),
                             head_since: since,
+                            approvals: Default::default(),
                             failures: 2,
                             held: true,
                         },

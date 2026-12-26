@@ -524,6 +524,7 @@ export const ATTENTION_LABELS: Record<AttentionReason, string> = {
   agent_exited: 'Agent stopped',
   pane_closed: 'Pane closed',
   error: 'Error',
+  checks_blocked: 'Checks held up',
   checks_failed: 'Checks failed',
   conflicts: 'Conflicts',
   forge_unreachable: 'Forge unreachable',

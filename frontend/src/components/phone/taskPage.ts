@@ -28,6 +28,7 @@ const FIXES: Record<AttentionReason | 'none', Fix[]> = {
   agent_exited: ['restart_step', 'mark_done'],
   pane_closed: ['restart_step', 'mark_done'],
   error: ['retry', 'fix_checks', 'pull_request'],
+  checks_blocked: ['pull_request'],
   checks_failed: ['fix_checks', 'pull_request'],
   conflicts: ['resolve_conflicts', 'pull_request'],
   forge_unreachable: ['pull_request'],

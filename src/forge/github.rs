@@ -512,8 +512,9 @@ struct WorkflowRun {
     head_sha: String,
     head_branch: Option<String>,
     event: String,
-    pull_requests: Vec<RunPr>,
-    status: String,
+    pull_requests: Option<Vec<RunPr>>,
+    status: Option<String>,
+    run_started_at: Option<String>,
     conclusion: Option<String>,
     created_at: String,
 }
@@ -523,14 +524,18 @@ struct RunPr {
     number: u32,
 }
 
+/// Run ID to first observed queue time after approval, or None while waiting.
+pub(crate) type ApprovalWaits = std::collections::HashMap<u64, Option<u64>>;
+
 fn workflows(
     bytes: &[u8],
     head: &str,
     number: u32,
     branch: Option<&str>,
     now: u64,
+    previous: &mut ApprovalWaits,
 ) -> Result<Workflows, String> {
-    let mut latest = std::collections::BTreeMap::new();
+    let mut runs = Vec::new();
     let mut pages = serde_json::Deserializer::from_slice(bytes)
         .into_iter::<RunsPage>()
         .peekable();
@@ -543,51 +548,82 @@ fn workflows(
             .workflow_runs
         {
             // GitHub sometimes returns an empty PR list, as on #698.
-            let ours = if run.pull_requests.is_empty() {
+            let prs = run.pull_requests.as_deref().unwrap_or_default();
+            let ours = if prs.is_empty() {
                 matches!(run.event.as_str(), "pull_request" | "pull_request_target")
                     && branch.is_some()
                     && run.head_branch.as_deref() == branch
             } else {
-                run.pull_requests.iter().any(|pr| pr.number == number)
+                prs.iter().any(|pr| pr.number == number)
             };
             if run.head_sha != head || !ours {
                 continue;
             }
-            // A push and a pull request can trigger the same workflow independently.
-            let key = (run.workflow_id, run.event.clone());
-            if latest
-                .get(&key)
-                .is_none_or(|old: &WorkflowRun| old.id < run.id)
-            {
-                latest.insert(key, run);
-            }
+            runs.push(run);
         }
+    }
+    // A later run supersedes only finished runs. Independent triggers can overlap.
+    let mut latest = std::collections::HashMap::new();
+    for run in &runs {
+        let id = latest
+            .entry((run.workflow_id, &run.event))
+            .or_insert(run.id);
+        *id = (*id).max(run.id);
     }
     let mut state = Workflows::Complete;
-    for run in latest.into_values() {
-        let name = run.name.unwrap_or_else(|| format!("run {}", run.id));
-        if matches!(run.status.as_str(), "waiting" | "action_required")
-            || run.conclusion.as_deref() == Some("action_required")
-        {
-            return Ok(Workflows::Blocked(format!(
-                "GitHub Actions needs approval for {name}. Review the run on GitHub."
-            )));
-        }
-        if run.status == "completed" {
+    let mut approvals = ApprovalWaits::default();
+    for run in &runs {
+        let status = run.status.as_deref();
+        let conclusion = run.conclusion.as_deref();
+        if status == Some("completed") && run.id < latest[&(run.workflow_id, &run.event)] {
             continue;
         }
-        if matches!(run.status.as_str(), "queued" | "pending" | "requested") {
-            let created = time::OffsetDateTime::parse(
-                &run.created_at,
-                &time::format_description::well_known::Rfc3339,
-            )
-            .map_err(|e| format!("GitHub workflow creation time: {e}"))?;
-            if now.saturating_sub(created.unix_timestamp() as u64) >= 30 * 60 {
-                return Ok(Workflows::Blocked(format!("GitHub Actions has queued {name} for at least 30 minutes. Check the run and runner availability on GitHub.")));
+        let name = run
+            .name
+            .clone()
+            .unwrap_or_else(|| format!("run {}", run.id));
+        if matches!(status, Some("waiting" | "action_required"))
+            || conclusion == Some("action_required")
+        {
+            approvals.insert(run.id, None);
+            state = Workflows::Blocked(format!(
+                "GitHub Actions needs approval for {name}. Review the run on GitHub."
+            ));
+        } else if status == Some("completed") {
+            if let Some(
+                failure @ ("startup_failure" | "failure" | "timed_out" | "cancelled" | "stale"),
+            ) = conclusion
+            {
+                state = Workflows::Blocked(format!(
+                    "GitHub Actions reported {failure} for {name}. Review or rerun the workflow on GitHub."
+                ));
+            }
+        } else {
+            if state == Workflows::Complete {
+                state = Workflows::Pending;
+            }
+            if matches!(status, Some("queued" | "pending" | "requested")) {
+                let start = time::OffsetDateTime::parse(
+                    run.run_started_at.as_deref().unwrap_or(&run.created_at),
+                    &time::format_description::well_known::Rfc3339,
+                )
+                .map_err(|e| format!("GitHub workflow start time: {e}"))?;
+                let mut since = start.unix_timestamp() as u64;
+                // Approval can release an old attempt without restarting it.
+                if let Some(queued) = previous.get(&run.id) {
+                    since = since.max(queued.unwrap_or(now));
+                    approvals.insert(run.id, Some(since));
+                }
+                if now.saturating_sub(since) >= 30 * 60 {
+                    state = Workflows::Blocked(format!(
+                        "GitHub Actions has queued {name} for at least 30 minutes. \
+                         Check the run and runner availability on GitHub."
+                    ));
+                }
             }
         }
-        state = Workflows::Pending;
     }
+    *previous = approvals;
     Ok(state)
 }
 
@@ -597,6 +633,7 @@ pub(crate) async fn workflow_runs(
     pr: &TaskPr,
     branch: Option<&str>,
     now: u64,
+    previous: &mut ApprovalWaits,
 ) -> Result<Workflows, String> {
     let head = pr
         .head
@@ -631,7 +668,7 @@ pub(crate) async fn workflow_runs(
         }
         return Err(output.error("gh api actions/runs"));
     }
-    workflows(&output.stdout, head, pr.number, branch, now)
+    workflows(&output.stdout, head, pr.number, branch, now, previous)
 }
 
 async fn queue(cli: &Cli, dir: &Path, url: &str) -> Result<Value, String> {
@@ -678,44 +715,105 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    #[test]
-    fn only_latest_runs_for_this_pr_and_head_count() {
-        let queued = json!({
-            "id": 2, "workflow_id": 1, "event": "pull_request",
+    fn run() -> Value {
+        json!({
+            "id": 2, "workflow_id": 1, "event": "pull_request", "name": "CI",
             "head_sha": "abc", "pull_requests": [{"number":7}],
             "status":"queued", "created_at":"2026-12-26T10:53:12Z"
-        });
-        let mut other = queued.clone();
-        other["pull_requests"][0]["number"] = json!(8);
-        other["workflow_id"] = json!(2);
-        let mut stale = queued.clone();
-        stale["head_sha"] = json!("old");
-        stale["workflow_id"] = json!(3);
-        let mut newer = queued.clone();
+        })
+    }
+
+    fn judge(runs: &[Value]) -> Workflows {
+        let bytes = serde_json::to_vec(&json!({"workflow_runs":runs})).unwrap();
+        workflows(&bytes, "abc", 7, None, 0, &mut ApprovalWaits::default()).unwrap()
+    }
+
+    #[test]
+    fn only_finished_runs_can_be_superseded() {
+        let mut old = run();
+        let mut newer = run();
         newer["id"] = json!(3);
         newer["status"] = json!("completed");
-        let pages = |run: &Value| {
-            format!(
+        newer["conclusion"] = json!("skipped");
+        let pages = |old: &Value, newer: &Value| {
+            let bytes = format!(
                 "{}\n{}",
-                json!({"workflow_runs":[run]}),
-                json!({"workflow_runs":[queued,other,stale]})
+                json!({"workflow_runs":[newer]}),
+                json!({"workflow_runs":[old]})
+            );
+            workflows(
+                bytes.as_bytes(),
+                "abc",
+                7,
+                None,
+                0,
+                &mut ApprovalWaits::default(),
             )
+            .unwrap()
         };
-        assert_eq!(
-            workflows(pages(&newer).as_bytes(), "abc", 7, None, 0),
-            Ok(Workflows::Complete)
-        );
+        assert_eq!(pages(&old, &newer), Workflows::Pending);
+        old["status"] = json!("completed");
+        for conclusion in ["cancelled", "action_required"] {
+            old["conclusion"] = json!(conclusion);
+            assert_eq!(pages(&old, &newer), Workflows::Complete);
+        }
         newer["event"] = json!("push");
-        assert_eq!(
-            workflows(pages(&newer).as_bytes(), "abc", 7, None, 0),
-            Ok(Workflows::Pending)
-        );
-        newer["conclusion"] = json!("action_required");
-        assert!(matches!(
-            workflows(pages(&newer).as_bytes(), "abc", 7, None, 0),
-            Ok(Workflows::Blocked(_))
-        ));
-        assert!(workflows(b"{}", "abc", 7, None, 0).is_err());
+        assert!(matches!(pages(&old, &newer), Workflows::Blocked(_)));
+    }
+
+    #[test]
+    fn nullable_runs_and_other_heads_do_not_break_the_poll() {
+        let mut other = run();
+        other["pull_requests"][0]["number"] = json!(8);
+        other["status"] = Value::Null;
+        let mut stale = run();
+        stale["head_sha"] = json!("old");
+        let mut unknown = run();
+        unknown["pull_requests"] = Value::Null;
+        unknown["status"] = Value::Null;
+        assert_eq!(judge(&[other, stale, unknown.clone()]), Workflows::Complete);
+        unknown["pull_requests"] = json!([{"number":7}]);
+        assert_eq!(judge(&[unknown]), Workflows::Pending);
+        assert!(workflows(b"{}", "abc", 7, None, 0, &mut ApprovalWaits::default()).is_err());
+    }
+
+    #[test]
+    fn failed_workflows_need_attention_even_without_jobs() {
+        let mut run = run();
+        run["status"] = json!("completed");
+        for conclusion in [
+            "startup_failure",
+            "failure",
+            "timed_out",
+            "cancelled",
+            "stale",
+        ] {
+            run["conclusion"] = json!(conclusion);
+            let Workflows::Blocked(message) = judge(std::slice::from_ref(&run)) else {
+                panic!("{conclusion}")
+            };
+            assert!(message.contains("CI") && message.contains(conclusion));
+        }
+    }
+
+    #[test]
+    fn queue_limit_starts_again_for_a_rerun_or_approval() {
+        let mut waits = ApprovalWaits::default();
+        let mut check = |run: &Value, now| {
+            let bytes = serde_json::to_vec(&json!({"workflow_runs":[run]})).unwrap();
+            workflows(&bytes, "abc", 7, None, now, &mut waits).unwrap()
+        };
+        let mut run = run();
+        run["created_at"] = json!("1970-01-01T00:00:00Z");
+        run["run_started_at"] = json!("1970-01-01T01:00:00Z");
+        assert_eq!(check(&run, 3601), Workflows::Pending);
+        assert!(matches!(check(&run, 5400), Workflows::Blocked(_)));
+        run["status"] = json!("waiting");
+        assert!(matches!(check(&run, 7200), Workflows::Blocked(_)));
+        run["status"] = json!("queued");
+        assert_eq!(check(&run, 7230), Workflows::Pending);
+        assert_eq!(check(&run, 9029), Workflows::Pending);
+        assert!(matches!(check(&run, 9030), Workflows::Blocked(_)));
     }
 
     #[test]
@@ -723,10 +821,20 @@ mod tests {
         let runs = |event: &str| {
             serde_json::to_vec(&json!({"workflow_runs":[{
             "id":1,"workflow_id":1,"event":event,"head_sha":"abc","head_branch":"482-memory-pressure",
-            "pull_requests":[],"status":"queued","created_at":"2026-12-26T10:53:12Z"
+            "pull_requests":null,"status":"queued","created_at":"2026-12-26T10:53:12Z"
         }]})).unwrap()
         };
-        let check = |event, branch| workflows(&runs(event), "abc", 698, Some(branch), 0).unwrap();
+        let check = |event, branch| {
+            workflows(
+                &runs(event),
+                "abc",
+                698,
+                Some(branch),
+                0,
+                &mut ApprovalWaits::default(),
+            )
+            .unwrap()
+        };
         assert_eq!(
             check("pull_request", "482-memory-pressure"),
             Workflows::Pending

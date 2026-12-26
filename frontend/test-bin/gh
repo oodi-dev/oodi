@@ -146,8 +146,7 @@ fi
 if [ -n "$state" ] && [ -d "$state/pr" ] && [[ "$*" == "api "*actions/runs* ]]; then
   if [ -e "$state/pr/workflow" ]; then
     head=$(git ls-remote origin "refs/heads/$(cat "$state/pr/branch")" | cut -f1)
-    printf '{"workflow_runs":[{"id":1,"workflow_id":1,"event":"pull_request","head_sha":"%s","pull_requests":[{"number":7}],"status":"in_progress","created_at":"2026-12-26T10:53:12Z"}]}\n' "$head"
-    touch "$state/pr/workflow-seen"
+    printf '{"workflow_runs":[{"id":1,"workflow_id":1,"event":"pull_request","head_sha":"%s","pull_requests":[{"number":7}],"name":"CI","status":"waiting","created_at":"2026-12-26T10:53:12Z"}]}\n' "$head"
   else
     echo '{"workflow_runs":[]}'
   fi

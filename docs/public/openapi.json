@@ -9106,6 +9106,7 @@
           "agent_exited",
           "pane_closed",
           "error",
+          "checks_blocked",
           "checks_failed",
           "conflicts",
           "forge_unreachable",

@@ -1928,7 +1928,7 @@ until: number, };
 export type LimitPause = { pane: string, chat: string, seq: number, };
 
 // prettier-ignore
-export type AttentionReason = "question" | "agent_error" | "blocked" | "agent_exited" | "pane_closed" | "error" | "checks_failed" | "conflicts" | "forge_unreachable" | "pr_closed" | "missing" | "usage_limit";
+export type AttentionReason = "question" | "agent_error" | "blocked" | "agent_exited" | "pane_closed" | "error" | "checks_blocked" | "checks_failed" | "conflicts" | "forge_unreachable" | "pr_closed" | "missing" | "usage_limit";
 
 // prettier-ignore
 export type Attention = { reason: AttentionReason, message: string | null,

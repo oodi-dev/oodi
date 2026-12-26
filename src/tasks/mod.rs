@@ -879,6 +879,8 @@ pub enum AttentionReason {
     PaneClosed,
     /// Something oodi ran failed; retry once it's fixed.
     Error,
+    /// A workflow needs attention while checks are pending.
+    ChecksBlocked,
     ChecksFailed,
     /// The pull request still conflicts with its base.
     Conflicts,

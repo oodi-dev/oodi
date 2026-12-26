@@ -353,11 +353,16 @@ Before requesting a checked automatic merge on GitHub, a would-be pass
 for that head SHA and PR number. When the PR list is empty, require a PR
 event on the task branch. GitHub
 [creates suites automatically](https://docs.github.com/en/rest/guides/using-the-rest-api-to-interact-with-checks)
-even when an app adds no jobs. Keep the newest run per workflow and event.
-An unfinished run keeps the PR pending and the round running, even at zero
-jobs. Approval or 30 minutes in the queue raises `Blocked` while polling
-continues. Missing Actions access logs a warning and leaves the rollup in
-charge. Temporary failures count toward `POLL_FAILURES`. GitLab already
+even when an app adds no jobs. A newer run of the same workflow and event
+supersedes only completed runs. Every unfinished run keeps the PR pending
+and the round running, even at zero jobs or with a null status.
+Approval, a failed or canceled current run missing from the rollup, or 30
+minutes in the queue raises `ChecksBlocked` while polling continues.
+Measure queue time from `run_started_at` for the current attempt, falling
+back to `created_at`. After observing an approval wait, the runner counts
+from the first subsequent queued poll if that's later. This observation
+lives in `Poll` and resets on restart. Missing Actions access logs a warning
+and leaves the rollup in charge. Temporary failures count toward `POLL_FAILURES`. GitLab already
 uses the head pipeline's status independently of its job count.
 
 A pull request that conflicts

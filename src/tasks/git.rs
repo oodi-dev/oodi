@@ -231,6 +231,7 @@ pub(crate) async fn workflow_runs(
     dir: &Path,
     pr: &TaskPr,
     branch: Option<&str>,
+    approvals: &mut github::ApprovalWaits,
 ) -> Result<github::Workflows, String> {
     github::workflow_runs(
         &cli(shell, Forge::Github).await?,
@@ -238,6 +239,7 @@ pub(crate) async fn workflow_runs(
         pr,
         branch,
         super::now(),
+        approvals,
     )
     .await
 }

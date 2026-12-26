@@ -191,7 +191,7 @@ try {
   await waitForTask(
     1,
     (task) =>
-      existsSync(path.join(gh, 'pr', 'workflow-seen')) &&
+      task.attention?.reason === 'checks_blocked' &&
       task.pr?.checks === 'pending' &&
       task.check_rounds.at(-1)?.done === 2,
   );
@@ -199,9 +199,12 @@ try {
     .last()
     .getByText(/^2 done · Checks pending/)
     .waitFor();
+  await detail.getByText('Checks held up on the pull request').waitFor();
+  await detail.getByText(/GitHub Actions needs approval for CI/).waitFor();
   rmSync(path.join(gh, 'pr', 'workflow'));
   const queued = await waitForTask(1, (task) => task.merge_requested_at != null);
   assert.equal(queued.phase, 'ready');
+  assert.equal(queued.attention, null);
   assert.deepEqual(
     queued.steps.map((s) => s.kind),
     ['implement', 'fix_checks'],
