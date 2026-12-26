@@ -494,10 +494,15 @@ before this feature count as yours.
 
 When a task in the epic finishes, oodi sends the planner its `log.md`
 entry, as committed, and the epic's tasks, asking it to update the docs and
-the plan. It waits until the planner is idle and nobody has typed in its
-pane for 10 seconds, and checks again just before sending, so a draft you're
-writing or a prompt you just sent is never joined by it, and sends tasks
-that finished meanwhile together. `[epics] notify-planner = false` turns this off.
+the plan. Tasks that finish while oodi waits arrive together.
+
+A chat planner can hear the news between turns even while a background
+command watches CI. A running turn, an open question or permission request,
+or a usage limit pause holds the news back. A terminal planner must be idle.
+
+oodi waits for 10 seconds without input and checks again before sending.
+It won't paste over an unsent terminal draft. Set
+`[epics] notify-planner = false` to turn off these updates.
 
 ### Its workspace
 

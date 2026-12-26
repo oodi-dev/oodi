@@ -929,8 +929,16 @@ pub async fn tend(state: &AppState, tending: &mut Tending) {
 
 /// Whether the agent in `pane` is waiting for a prompt.
 fn idle(mgr: &SessionManager, pane: Uuid) -> bool {
-    mgr.agent_status(pane)
-        .is_some_and(|s| matches!(s.state, AgentState::Idle | AgentState::Done))
+    let Some(status) = mgr.agent_status(pane) else {
+        return false;
+    };
+    let idle = matches!(status.state, AgentState::Idle | AgentState::Done);
+    if !mgr.chats.live(pane) {
+        return idle;
+    }
+    // A usage limit can coexist with background work.
+    (idle || (status.state == AgentState::Waiting && status.background.is_some()))
+        && mgr.chats.between_turns(pane)
 }
 
 /// How often someone typed in `pane`, to its chat or its terminal.
