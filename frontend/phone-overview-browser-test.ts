@@ -257,6 +257,36 @@ try {
         await page.goBack();
         await heading(page).waitFor();
       });
+      await step(`${name}: the same decision and cleanup error in Overview and the epic`, async () => {
+        await page.reload();
+        await show(page, 'busy', id);
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const { tasks } = useStore.getState();
+          useStore.setState({ tasks: tasks.map((task: TaskView) => task.id === 43
+            ? { ...task, phase: 'merged', attention: { reason: 'error', since: task.finished_at } }
+            : task) });
+        });
+        const check = async (needs: Locator) => {
+          const shapes = [];
+          for (const [text, shape] of [[/T39 · Waiting for an answer/, 'attention'], [/T43 · Error/, 'error'], [/T40 · Ready to merge/, 'ready']] as const) {
+            const button = needs.getByRole('button', { name: text });
+            const dot = button.locator('[data-state-shape]');
+            await dot.waitFor();
+            assert.equal(await dot.getAttribute('data-state-shape'), shape);
+            assert.equal(await dot.getAttribute('aria-hidden'), 'true');
+            shapes.push(await dot.innerHTML());
+          }
+          assert.equal(new Set(shapes).size, 3);
+        };
+        await check(list(page, 'Needs you'));
+        await list(page, /Finished since/).getByRole('button', { name: /T43 · Merged/ }).locator('[data-state-shape="done"]').waitFor();
+        await list(page, 'Epics').getByRole('button', { name: /E44 · 27 of 30 finished/ }).tap();
+        await check(page.getByRole('region', { name: 'Needs you' }));
+        assert.match(await page.locator('[data-phone-progress]').innerText(), /3 need you \(1 after merging\)/);
+        await page.goBack();
+        await heading(page).waitFor();
+      });
       await step(`${name}: cleanup and a planner request leave the task shares alone`, async () => {
         await page.reload();
         await show(page, 'busy', id);

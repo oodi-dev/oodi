@@ -633,6 +633,9 @@ dock made Chromium recalculate styles throughout long streams.
 
 A call pending on the protocol or waiting for permission shows a still
 clock (`StatusIcon`), also in a folded group if it is the last call.
+The clock, check, cross and running Orbit share a 14px slot. The summary
+names the state once. Only a visible running call takes over from the
+reconnecting header. The agent's own Working mark stays still.
 Match a permission to a running call by `toolCallId`. Requests without
 one mark no call. A completed or failed call keeps its result.
 

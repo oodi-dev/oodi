@@ -246,29 +246,26 @@ The mark's SVG masters are in `extras/brand` (`favicon.svg`,
 The light app icon is the default. The dark one is only for uploads: it renders
 to `app-icon-dark.png` and, without its background, `mark-white.png`.
 
-States of tasks, epics, and agents are gray shapes, not hues
-(`ui/StateDot.tsx`): filled while working, half filled when ready to merge
-or accept, a ring when done (merged, finished, an idle or closed epic, a
-finished or idle agent), and a dashed ring for drafts and what waits on
-something else (blocked on a dependency, an agent waiting on background work).
-`taskState` names a task's and makes a merged one a ring, though its group is
-Merging. A task's steps take the same shapes, as the `status` of their `Step`:
-filled under way, a ring when done, dashed when still to come.
-Amber is only for what needs the user (Needs you, a blocked agent, the Needs
-you count), and errors stay red. `StateDot` draws the shape alone when text
-beside it names the state, else its `label` does. The nav's Recent rows show no dot (no colored dots
-there) and end their names with the state instead. Agent
-status tokens and chat surfaces' state tokens are gray, yellow while they
-need the user, with the shape as `meta`;
-Draft and Blocked badges take the dashed ring as their `icon`; epics show
-theirs beside their status. Notification dots keep their levels.
+Task, epic and agent states use the [still shapes](design-system.md#components)
+in `ui/StateDot.tsx`. Keep both the marks and their labels still, including
+blocked agents, window alerts and the Needs you heading. Use Orbit for an
+individual running operation. A finished or idle agent has a ring. Background
+work that resumes on its own has a dashed ring. A blocked agent has an
+amber exclamation mark. Agent and chat tokens keep the shape in `meta`.
+Notification marks keep their levels.
 
-Motion: only what needs the user now pulses: a blocked agent, a task in the
-Needs you group, an error alert. Ongoing work is a steady dot, without a
-spinner; the text shimmer on agents' "working" labels and tasks' statuses is its
-only motion. A finished turn and a task ready to merge or accept are news, so
-they stay still too. Pulse with `StateDot`'s `pulse`, which stops with
-reduced motion, and only if `getAnimations(config)`.
+Keep `taskGroup` for sorting and counting. `taskState` gives an individual
+failure a red cross and its own label while the group stays Needs you.
+A merged task has a ring during cleanup unless it needs attention.
+On phones, `taskRowState` prioritizes a live agent request. The finished
+entry in Overview still shows delivery. Both step lists use `stepShape`
+for current work, planned steps and past results. A failed check keeps its
+cross through a retry.
+
+Use the dot's `label` only when the accompanying text doesn't name the
+state. Recent rows in the nav end their names with the state and omit
+the dot. Draft and Blocked badges use the dashed ring as their `icon`.
+Epics show their mark beside the status.
 
 A choice that a button applies later is a `Checkbox`, as in **Start planner**.
 Use a `Switch` for what applies at once. Two options with short labels are a

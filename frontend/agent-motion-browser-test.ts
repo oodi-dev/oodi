@@ -1,8 +1,8 @@
-/** What pulses for agents, and what stays still. Run with `bun browser-test-stack.ts agent-motion-browser-test.ts`. */
+/** Still agent marks and alert priority. Run with `bun browser-test-stack.ts agent-motion-browser-test.ts`. */
 // browser-test-stack: animations
 import assert from 'node:assert/strict';
 import { devices, type Locator, type Page } from 'playwright';
-import { launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
+import { command, launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -49,18 +49,19 @@ try {
       useStore.setState({ config: { ...useStore.getState().config, animations } });
       await new Promise(requestAnimationFrame);
     }, on);
-  const pulses = (dot: Locator) => dot.evaluate((el) => el.getAnimations().length > 0);
-  /** A pulsing dot stops for both motion settings. */
-  const expectPulse = async (page: Page, dot: Locator, what: string) => {
-    assert(await pulses(dot), `${what} pulses`);
+  const moves = (dot: Locator) => dot.evaluate((el) => el.getAnimations({ subtree: true }).length > 0);
+  const expectStill = async (page: Page, dot: Locator, what: string) => {
+    assert(!(await moves(dot)), `${what} moves`);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    assert(!(await pulses(dot)), `${what} pulses with reduced motion`);
+    assert(!(await moves(dot)), `${what} moves with reduced motion`);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await setAnimations(page, false);
-    assert(!(await pulses(dot)), `${what} pulses without animations`);
+    assert(!(await moves(dot)), `${what} moves without animations`);
     await setAnimations(page, true);
   };
 
+  await command(page, { type: 'update_config', update: { show_pane_titles: true } });
+  const title = page.locator('[data-pane-title-bar]');
   // The location bar: a plain session's window tabs, and the window's tools.
   const controls = page.locator('[data-location-bar]');
   const tabDot = (name: string | RegExp) => controls.getByRole('img', { name });
@@ -70,7 +71,9 @@ try {
     const working = tabDot('Agent working');
     await working.waitFor();
     assert.equal(await working.getAttribute('data-state-shape'), 'working');
-    assert(!(await pulses(working)));
+    assert(!(await moves(working)));
+    await title.getByText('working', { exact: true }).waitFor();
+    assert(!(await moves(title)), 'the pane label and its dot stay still');
     assert.equal(await controls.getByRole('progressbar').count(), 0);
     // Filled, where a waiting agent's is a dashed ring and a finished one's a ring.
     for (const [state, shape] of [
@@ -81,16 +84,18 @@ try {
       const dot = tabDot(`Agent ${state}`);
       await dot.waitFor();
       assert.equal(await dot.getAttribute('data-state-shape'), shape);
-      assert(!(await pulses(dot)));
+      assert(!(await moves(dot)));
     }
   });
 
-  await step('a blocked agent pulses on its window tab, on Live agents, and in a phone\'s place', async () => {
+  await step('a blocked agent stays still on its window tab, on Live agents, and in a phone\'s place', async () => {
     await setState('blocked');
     const blocked = tabDot('Agent blocked');
     await blocked.waitFor();
     assert.equal(await blocked.getAttribute('data-state-shape'), 'attention');
-    await expectPulse(page, blocked, 'a blocked window tab');
+    await expectStill(page, blocked, 'a blocked window tab');
+    await title.getByText('blocked', { exact: true }).waitFor();
+    assert(!(await moves(title)));
 
     const phoneContext = await browser.newContext({ ...devices['iPhone 15'], defaultBrowserType: undefined });
     await phoneContext.addCookies(await context.cookies());
@@ -100,7 +105,7 @@ try {
     await phone.goto(`${url}/s/0`);
     const placeDot = phone.locator('[data-place-state="attention"] [data-state-shape]');
     await placeDot.waitFor();
-    await expectPulse(phone, placeDot, "the phone's place");
+    await expectStill(phone, placeDot, "the phone's place");
 
     const go = (to: string) =>
       page.evaluate(async (to) => {
@@ -112,53 +117,53 @@ try {
     const header = (group: string) =>
       page.locator(`[data-agent-group="${group}"] [data-agent-state] [data-state-shape]`);
     await header('blocked').waitFor();
-    await expectPulse(page, header('blocked'), "the blocked group's header");
+    await expectStill(page, header('blocked'), "the blocked group's header");
 
     await setState('working');
     await header('working').waitFor();
-    assert(!(await pulses(header('working'))), 'the working group is still');
+    assert(!(await moves(header('working'))), 'the working group is still');
 
     await setState('done');
     const finished = phone.locator('[data-place-state="done"] [data-state-shape]');
     await finished.waitFor();
-    assert(!(await pulses(finished)), "a finished agent is still in the phone's place");
+    assert(!(await moves(finished)), "a finished agent is still in the phone's place");
     await phoneContext.close();
     await go('/s/0');
     await request('DELETE', 'agent-status');
   });
 
-  await step('a blocked agent pulses over an informational alert', async () => {
+  await step('a blocked agent takes precedence over an informational alert', async () => {
     await request('POST', 'notify', { level: 'info', title: 'Build', body: 'Build started' });
     const started = tabDot('Build started');
     await started.waitFor();
-    assert(!(await pulses(started)), 'an informational alert is still');
+    assert(!(await moves(started)), 'an informational alert is still');
     await setState('blocked');
     const blocked = tabDot('Agent blocked');
     await blocked.waitFor();
     assert.equal(await blocked.getAttribute('data-state-shape'), 'attention');
-    assert(await pulses(blocked), 'a blocked agent pulses over an informational alert');
+    assert(!(await moves(blocked)), 'a blocked agent takes precedence over an informational alert');
     await request('DELETE', 'agent-status');
   });
 
-  await step('a finished turn stays still, unless the agent is blocked', async () => {
+  await step('a blocked agent takes precedence over a finished turn', async () => {
     await hook({ hook_event_name: 'UserPromptSubmit' });
     await hook({ hook_event_name: 'Stop', last_assistant_message: 'All done' });
     const finished = tabDot(/^All done/);
     await finished.waitFor();
     assert.equal(await finished.getAttribute('data-state-shape'), 'success');
-    assert(!(await pulses(finished)), 'a finished turn is still');
+    assert(!(await moves(finished)), 'a finished turn is still');
     await setState('blocked');
     await tabDot('Agent blocked').waitFor();
-    assert(await pulses(tabDot('Agent blocked')), 'a blocked agent pulses over a finished turn');
+    assert(!(await moves(tabDot('Agent blocked'))), 'a blocked agent takes precedence over a finished turn');
     await request('DELETE', 'agent-status');
   });
 
-  await step('an error alert pulses', async () => {
+  await step('an error alert stays still', async () => {
     await request('POST', 'notify', { level: 'error', title: 'Failed', body: 'Build failed' });
     const failed = tabDot('Build failed');
     await failed.waitFor();
     assert.equal(await failed.getAttribute('data-state-shape'), 'error');
-    await expectPulse(page, failed, 'an error');
+    await expectStill(page, failed, 'an error');
   });
 
   assert.deepEqual(errors, []);

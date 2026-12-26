@@ -2,8 +2,6 @@ import type { MouseEvent } from 'react';
 import type { AgentStatus } from '../state/types';
 import { levelShape } from '../lib/notifications';
 import { MessageSquare, User } from 'lucide-react';
-import { useStore } from '../state/store';
-import { getAnimations } from '../state/configDefaults';
 import { AGENTS } from './AgentIcon';
 import { AGENT_SHAPE, agentGroup } from '../lib/agentGroups';
 import { TitleBar } from '../ui/Bar';
@@ -242,7 +240,6 @@ function OwnerToken({ name }: { name: string }) {
 
 /** May truncate in narrow spaces; the tooltip has the full background work. */
 export function AgentStatusBadge({ status, className }: { status?: AgentStatus; className?: string }) {
-  const animate = useStore((state) => getAnimations(state.config));
   if (!status || status.state === 'unknown') return null;
   const agent = status.agent ? AGENTS.get(status.agent) : undefined;
   const state = agent || !status.agent ? status.state : `${status.agent} ${status.state}`;
@@ -257,8 +254,8 @@ export function AgentStatusBadge({ status, className }: { status?: AgentStatus; 
         // Amber only for what needs the user; the label says the rest.
         color={status.state === 'blocked' ? 'yellow' : 'gray'}
         icon={agent && <agent.icon role="img" aria-label={agent.name} />}
-        meta={<StateDot shape={AGENT_SHAPE[agentGroup(status.state)]} pulse={animate && status.state === 'blocked'} />}
-        className={cn(animate && status.state === 'working' && 'btm-agent-shimmer', className)}
+        meta={<StateDot shape={AGENT_SHAPE[agentGroup(status.state)]} />}
+        className={className}
       >
         {label}
       </Token>

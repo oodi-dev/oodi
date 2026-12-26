@@ -1469,7 +1469,7 @@ try {
   await form.waitFor({ state: 'hidden' });
   await page.locator('[data-task-row="3"]').click();
   const planned = page.locator('[data-task-detail="3"]');
-  // The working status's motion, which needs animations on.
+  // Work stays still even with animations on.
   const setAnimations = async (on: boolean) => {
     writeConfig(`animations = ${on}\n[tasks]\ninterface = "tui"\n`);
     await waitForAsync(
@@ -1479,12 +1479,11 @@ try {
     );
   };
   await setAnimations(true);
-  const planStatus = planned.locator('.btm-task-shimmer').filter({ hasText: /^Plan: working$/ });
+  const planStatus = planned.getByText('Plan: working', { exact: true });
   const planRing = planned.locator('[data-task-stage="plan"] [aria-current="step"] [data-state-shape="working"]');
   await planStatus.waitFor();
   const animation = (locator: typeof planStatus) => locator.evaluate((el) => getComputedStyle(el).animationName);
-  assert.equal(await animation(planStatus), 'btm-agent-shimmer');
-  // Only the text moves while an agent works.
+  assert.equal(await animation(planStatus), 'none');
   assert.equal(await animation(planRing), 'none');
   assert.equal(await animation(page.locator('[data-task-row="3"] svg').first()), 'none');
   await page.emulateMedia({ forcedColors: 'active' });

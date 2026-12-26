@@ -454,6 +454,10 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
       const { row, mark, label, hidden } = await button.getByText(title, { exact: true }).evaluate((text) => {
         const button = text.closest('button')!;
         const icon = button.querySelector('[data-status], [data-spinner]')!;
+        if (icon.hasAttribute('data-status')) {
+          if (icon.getAnimations({ subtree: true }).length || !icon.querySelector('[data-level="lit"]'))
+            throw new Error(icon.outerHTML);
+        }
         return {
           row: button.getBoundingClientRect().toJSON(),
           mark: icon.getBoundingClientRect().toJSON(),
@@ -482,7 +486,7 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
       for (const button of [build, test, group]) assert((await button.boundingBox())!.height >= 44);
       await group.tap();
     } else await group.press('Space');
-    const summary = tools.getByRole('button', { name: 'Pending Test just test 2', expanded: false });
+    const summary = tools.getByRole('button', { name: 'Pending Test just test 2', exact: true, expanded: false });
     await summary.locator('[data-status="pending"]').waitFor();
     assert.equal(await tools.getByRole('button').count(), 1);
     assert.equal(await summary.locator('[data-spinner]').count(), 0);
@@ -493,7 +497,7 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
     assert.deepEqual(await geometry(active), folded);
     assert.equal(await tools.locator('[data-spinner]:visible').count(), 1);
     await send({ ...update, status: 'failed', output: 'No tests' });
-    const failed = tools.getByRole('button', { name: 'Error: No tests Test just test 2' });
+    const failed = tools.getByRole('button', { name: 'Error: No tests Test just test 2', exact: true });
     assert.deepEqual(await geometry(failed), folded);
     await failed.press('Enter');
     assert.deepEqual(await geometry(tools.getByRole('button', { name: 'Error: No tests Test just test', exact: true })), original);

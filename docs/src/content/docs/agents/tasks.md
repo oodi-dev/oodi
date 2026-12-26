@@ -617,10 +617,9 @@ because the pull request conflicts with its base shows as stopped, before
 **Resolve conflicts**. **Merge** says whether you merge or oodi does, and
 when the forge is merging it.
 
-While agents work, checks run, or a merge is underway, the task's status
-shimmers, in its details and in the list. When tasks need you, the dot of the
-list's **Needs you** group pulses. Turning `animations` off, or the system's
-reduced motion setting, stops both.
+The marks beside each step stay still. A filled dot means work is underway.
+An exclamation mark means the step needs your input. A cross marks a failure,
+including an earlier round of checks that you can still inspect after a retry.
 
 ## Timeline
 

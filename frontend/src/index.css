@@ -496,38 +496,6 @@
   mask-image: linear-gradient(to left, black var(--btm-bi-pct), transparent 0);
   animation: btm-pane-border-draw var(--btm-border-speed) linear forwards;
 }
-/* Working badge (PaneTitleBar.tsx): a highlight sweeps across the label. */
-@media (prefers-reduced-motion: no-preference) {
-  .btm-agent-shimmer > span {
-    --btm-shimmer: color-mix(in oklab, currentColor, light-dark(black, white) 70%);
-    /* Longhands: Chromium serializes this shorthand with var() empty, which demo recordings copy. */
-    background-image: linear-gradient(90deg, currentColor 40%, var(--btm-shimmer) 50%, currentColor 60%);
-    background-size: 300% 100%;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-    animation: btm-agent-shimmer 2s ease-in-out infinite;
-  }
-}
-@keyframes btm-agent-shimmer {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: 0 0;
-  }
-}
-
-/* The status shimmers while agents work. */
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .btm-task-shimmer {
-    --btm-shimmer: color-mix(in oklab, currentColor, light-dark(black, white) 70%);
-    background-image: linear-gradient(90deg, currentColor 40%, var(--btm-shimmer) 50%, currentColor 60%);
-    background-size: 300% 100%;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-    animation: btm-agent-shimmer 2.4s ease-in-out infinite;
-  }
-}
 /* Task timeline segments: color by role, and a pattern for what isn't agent work,
    so nothing is told by color alone. */
 .btm-timeline-seg {

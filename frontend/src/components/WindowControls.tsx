@@ -4,7 +4,7 @@ import { Activity, Cast, Ellipsis, FolderOpen, GitBranch, Globe, MessagesSquare 
 import { levelShape } from '../lib/notifications';
 import { paneEditor, paneSurface, useStore, type FileBrowserMode } from '../state/store';
 import { sortWindows, WINDOW_MRU_EVENT } from '../state/windowMru';
-import { getAnimations, getWindowSort } from '../state/configDefaults';
+import { getWindowSort } from '../state/configDefaults';
 import { openFileBrowserFiles } from '../lib/openFileBrowserFiles';
 import { hideLabel, hideSurface } from '../lib/hideSurface';
 import { confirmShutDownVscode } from '../lib/shutDownVscode';
@@ -67,7 +67,6 @@ export function WindowTabs({
     },
     () => mruVersion,
   );
-  const animations = getAnimations(config);
   const activeWindow = session.windows[session.active_window];
   return (
     <TabStrip
@@ -97,7 +96,7 @@ export function WindowTabs({
         const agent = [...win.panes].sort(
           (a, b) => AGENT_ORDER.indexOf(a.agent_status.state) - AGENT_ORDER.indexOf(b.agent_status.state),
         )[0];
-        // What needs the user pulses. A blocked agent comes before other news, such as a finished turn.
+        // A blocked agent comes before other news, such as a finished turn.
         const urgent =
           notification?.level === 'error' || (notification?.level === 'attention' && !notification.neutral);
         const blocked = !urgent && agent?.agent_status.state === 'blocked';
@@ -117,11 +116,7 @@ export function WindowTabs({
             label={`${displayIndex} · ${win.name}${win.zoomed_pane ? ' ⛶' : ''}`}
             end={
               shape && (
-                <StateDot
-                  shape={shape}
-                  label={blocked ? 'Agent blocked' : (notification?.body ?? `Agent ${state}`)}
-                  pulse={animations && (urgent || blocked)}
-                />
+                <StateDot shape={shape} label={blocked ? 'Agent blocked' : (notification?.body ?? `Agent ${state}`)} />
               )
             }
           />

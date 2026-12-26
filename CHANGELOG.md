@@ -10,6 +10,11 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Task and agent states stay still. An exclamation mark identifies a request
+  and a cross marks an error, even without color. In chat, only running tool
+  calls spin
+  ([T494](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A494-still-states)).
+
 - Progress bars fill rows of dots. On phones, epic summaries group finished,
   running and remaining tasks and highlight decisions, including requests
   from the planner and cleanup after a merge

@@ -26,6 +26,9 @@ export default function Steppers() {
         <Step label="Checks" status="error" description="One check failed" />
         <Step label="Merge" status="attention" current description="Waiting for you" />
       </Stepper>
+      <Stepper label="Report steps">
+        <Step label="Accept report" status="ready" current description="Ready to accept" />
+      </Stepper>
     </>
   );
 }

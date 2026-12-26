@@ -423,10 +423,15 @@ children. Space or Enter toggles it. Use `defaultOpen` for the initial state,
 or `open` and `onOpenChange` when the page also controls it. If focus is
 inside a panel when it closes, it returns to the trigger.
 
+`StateDot` keeps six silhouettes at 8px, including on selected rows and in
+forced colors. A dashed ring waits, a filled disc works, a half-filled disc
+is ready and a ring is done or idle. An amber exclamation mark needs the
+user. A red cross means failure. Keep the shape and label still.
+
 `Stepper` is an ordered list with a label. Each `Step` takes a `status`
-(`pending`, `working`, `done`, `attention`, or `error`) and shows a `StateDot`.
-Set `current` for the active step if its status differs from `working`.
-Put a time or action in `end` and details in the children.
+(`pending`, `working`, `ready`, `done`, `attention`, or `error`) and shows
+a named `StateDot`. Set `current` for the active step if its status differs
+from `working`. Put a time or action in `end` and details in the children.
 
 `ProgressBar` takes a percentage and fills two rows of dots in half-column
 steps. A partial reading always leaves at least one lit and one unlit column.
@@ -570,7 +575,9 @@ one `primary`, and optionally `onWords`, whose text stays until the card goes. S
 
 Use `Message` inside the list and `MessageNotice` for an entry without a sender.
 `ToolCalls` takes a stable key per call and `openPath` for its file links. A
-pending call waits with a still clock. Only a running call uses Orbit.
+pending call waits with a still clock. A check means complete and a cross
+means failed. These marks use fixed paths on Orbit's five-column grid via
+`dotPaths`. Keep the clock hands solid. Only a running call uses Orbit.
 Keep every `StatusIcon` in the same 14px square and name the state once
 in the summary, including when folded. See [Chat](chat.md#transcript-rows).
 Use `MarkdownBody` in `AgentMarkdown` for chat and task reports. Its compact

@@ -16,7 +16,7 @@ export function BlockedAgents({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-2 px-2">
-        <StateDot shape="attention" label="Blocked" pulse />
+        <StateDot shape="attention" label="Blocked" />
         <Text variant="label" id={id}>
           Blocked agents outside tasks
         </Text>

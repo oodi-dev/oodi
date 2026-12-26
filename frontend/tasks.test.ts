@@ -31,6 +31,7 @@ import {
   rowTiming,
   stepAgent,
   stepRows,
+  stepShape,
   stepStage,
   stepTime,
   stagesStarted,
@@ -1007,6 +1008,23 @@ test("a task's state: merged is a ring, merging still works, and needs you comes
   expect(taskState(task(2, { phase: 'ready', readiness: 'merged' }))).toEqual({ shape: 'done', label: 'Merged' });
   expect(taskState(task(3, { phase: 'ready', readiness: 'merging' }))).toEqual({ shape: 'working', label: 'Merging' });
   expect(taskState(task(4, { phase: 'merged', attention }))).toEqual({ shape: 'attention', label: 'Needs you' });
+});
+
+test('questions and failures share a group but keep their own task and step marks', () => {
+  const question = task(1, { attention });
+  const failed = task(2, { attention: { ...attention, reason: 'agent_error' } });
+  const cleanup = task(3, { phase: 'merged', attention: { ...attention, reason: 'error' } });
+  expect(groupTasks([question, failed, cleanup])).toEqual([['attention', [cleanup, failed, question]]]);
+  expect(taskState(failed)).toEqual({ shape: 'error', label: 'Agent error' });
+  expect(taskState(cleanup)).toEqual({ shape: 'error', label: 'Error' });
+  expect(taskState(task(4, { phase: 'ready', readiness: 'merge_failed' }))).toEqual({ shape: 'error', label: 'Merge failed' });
+  const row = { type: 'step' as const, step: step('implement', false) };
+  expect(stepShape(question, row, 'active')).toBe('attention');
+  expect(stepShape(failed, row, 'active')).toBe('error');
+  expect(stepShape(failed, row, 'planned')).toBe('pending');
+  expect(stepShape(failed, { type: 'checks', round: round(1, 'failed') }, 'done')).toBe('error');
+  const ready = task(5, { phase: 'ready', readiness: 'mergeable' });
+  expect(stepShape(ready, { type: 'merge' }, 'active')).toBe('ready');
 });
 
 test('recent rows name their state, also where two share a shape', () => {

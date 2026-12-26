@@ -51,7 +51,7 @@ export function TaskGroups({ groups, row, hiddenFinished = 0, folded, onFold, fo
     const isFolded = !!folded?.has(group);
     const heading = (
       <span className="flex items-center gap-2">
-        <StateDot shape={GROUP_SHAPE[group]} pulse={group === 'attention'} />
+        <StateDot shape={GROUP_SHAPE[group]} />
         <Text variant="label" id={`${id}-${group}`}>
           {TASK_GROUP_LABELS[group]}
         </Text>

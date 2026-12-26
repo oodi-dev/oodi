@@ -72,6 +72,12 @@ export const GROUP_SHAPE: Record<TaskGroup, StateShape> = {
 /** A task's state shape and what it's called, for one task rather than a group. */
 export function taskState(task: Task): { shape: StateShape; label: string } {
   const group = taskGroup(task);
+  if (group === 'attention') {
+    const failed = task.attention
+      ? ['error', 'agent_error', 'checks_failed', 'conflicts'].includes(task.attention.reason)
+      : task.readiness === 'merge_failed';
+    if (failed) return { shape: 'error', label: taskStatus(task) };
+  }
   // Merged is done, though oodi still cleans up after it.
   if (group === 'merging' && (task.phase === 'merged' || task.readiness === 'merged'))
     return { shape: 'done', label: 'Merged' };
@@ -558,6 +564,13 @@ export type TaskRow =
   | { type: 'merge' };
 
 export type RowProgress = 'done' | 'active' | 'planned';
+
+/** An active step shares the task state. A check keeps its result through retries. */
+export function stepShape(task: Task, row: TaskRow, progress: RowProgress): StateShape {
+  if (row.type === 'checks' && row.round?.state === 'failed') return 'error';
+  if (progress === 'active') return taskState(task).shape;
+  return progress === 'done' ? 'done' : 'pending';
+}
 
 export const rowStage = (row: TaskRow, report = false): TaskStage =>
   row.type === 'step' ? stepStage(row.step.kind, report) : 'merge';

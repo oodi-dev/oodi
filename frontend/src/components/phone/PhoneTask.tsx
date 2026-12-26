@@ -5,7 +5,7 @@ import { useKept } from '../../hooks/useKept';
 import { formatSince } from '../../lib/agentGroups';
 import { lastWords } from '../../lib/chat/lastWords';
 import { FORGES, changeRef } from '../../lib/forges';
-import { subpage, subpagePath, taskPlace, type PlaceText } from '../../lib/phonePlaces';
+import { agentState, subpage, subpagePath, taskPlace, type PlaceText } from '../../lib/phonePlaces';
 import { plain } from '../../lib/plain';
 import {
   ACCEPT_OPTIONS,
@@ -21,6 +21,7 @@ import {
   rowTiming,
   stepAgent,
   stepLabel,
+  stepShape,
   taskOutcome,
   taskRef,
   taskRows,
@@ -41,6 +42,7 @@ import { ListRow } from '../../ui/ListRow';
 import { MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../../ui/Menu';
 import { ProblemCard } from '../../ui/ProblemCard';
 import { StateDot, type StateShape } from '../../ui/StateDot';
+import { STEP_LABELS } from '../../ui/Stepper';
 import { Text } from '../../ui/Text';
 import { AgentMarkdown } from '../AgentMarkdown';
 import { BranchChanges } from '../files/GitCommitDiffPreview';
@@ -80,7 +82,6 @@ export function Gone({ id, title }: { id: string; title: string }) {
   );
 }
 
-const PROGRESS: Record<RowProgress, StateShape> = { done: 'done', active: 'working', planned: 'pending' };
 const PROBLEMS = ['error', 'agent_error', 'checks_failed', 'conflicts', 'agent_exited', 'pane_closed', 'missing'];
 /** How many of a long task's steps show at first: the last ones. */
 const STEPS_SHOWN = 5;
@@ -273,8 +274,7 @@ function Agents({ task, view, words }: { task: Task; view: ReturnType<typeof use
     <PhoneSection title="Now">
       {agents.map((pane) => {
         const { role } = paneRole(task, workspace, pane.id);
-        const { state: status } = pane.agent_status;
-        const shape = status === 'blocked' ? 'attention' : status === 'working' ? 'working' : 'done';
+        const { shape, label } = agentState(pane.agent_status.state);
         const said = pane.id === agent?.id && pane.chat ? (chat.loaded ? words : null) : null;
         return (
           <ListRow
@@ -284,11 +284,7 @@ function Agents({ task, view, words }: { task: Task; view: ReturnType<typeof use
             title={
               <span className="wrap-anywhere">{`${pane.chat ? 'Chat' : 'Terminal'} with the ${role.toLowerCase()}`}</span>
             }
-            description={
-              <span className="line-clamp-3 wrap-anywhere">
-                {said ?? (status === 'blocked' ? 'Waiting for an answer' : status === 'working' ? 'Working' : 'Idle')}
-              </span>
-            }
+            description={<span className="line-clamp-3 wrap-anywhere">{said ?? label}</span>}
             data-phone-agent={pane.id}
             onClick={() => open(pane.id)}
           />
@@ -313,7 +309,7 @@ function Agents({ task, view, words }: { task: Task; view: ReturnType<typeof use
 }
 
 function stepView(task: Task, row: StepRow, progress: RowProgress): { label: string; text: string; shape: StateShape } {
-  const shape = progress === 'active' && task.attention ? 'attention' : PROGRESS[progress];
+  const shape = stepShape(task, row, progress);
   switch (row.type) {
     case 'step': {
       const agent = stepAgent(task, row.step);
@@ -328,7 +324,7 @@ function stepView(task: Task, row: StepRow, progress: RowProgress): { label: str
       return {
         label: 'Checks',
         text: progress === 'planned' ? 'On the pull request' : checksSummary(row.round, waitsForChecks(task)),
-        shape: row.round?.state === 'failed' ? 'error' : shape,
+        shape,
       };
     case 'merge':
       return { label: 'Merge', text: mergeSummary(task), shape };
@@ -355,7 +351,7 @@ function Steps({ task, now }: { task: Task; now: number }) {
             <ListRow
               key={hidden + i}
               align="start"
-              media={<StateDot shape={shape} />}
+              media={<StateDot shape={shape} label={progress === 'planned' ? undefined : STEP_LABELS[shape]} />}
               title={<span className="wrap-anywhere">{label}</span>}
               description={
                 <span className="wrap-anywhere">

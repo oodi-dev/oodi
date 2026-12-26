@@ -65,7 +65,8 @@ import {
   stepStage,
   stepTime,
   stagesStarted,
-  taskIsActive,
+  stepShape,
+  taskState,
   taskRows,
   taskRefs,
   taskGroup,
@@ -137,7 +138,7 @@ import { MetadataItem, MetadataList } from '../../ui/MetadataList';
 import { SegmentedControl } from '../../ui/SegmentedControl';
 import { Selector } from '../../ui/Selector';
 import { StateDot } from '../../ui/StateDot';
-import { Step as StepperStep, Stepper, type StepProps } from '../../ui/Stepper';
+import { Step as StepperStep, Stepper } from '../../ui/Stepper';
 import { Text } from '../../ui/Text';
 import { epicPath, taskPath, workspacePath } from '../../lib/views';
 import { EpicTokens } from './EpicPage';
@@ -235,15 +236,9 @@ export function TasksLayoutSwitch({
   );
 }
 
-/** Set on what moves while agents work, unless animations are off. */
 /** The workspace the task owns, as last pushed. */
 function useTaskWorkspace(task: Task) {
   return useStore((s) => taskWorkspace(task, s.workspaces));
-}
-
-function useAnimate(task: Task) {
-  const animations = useStore((s) => getAnimations(s.config));
-  return (animations && taskIsActive(task)) || undefined;
 }
 
 /** The time in Unix seconds, updated every `intervalMs` unless null. */
@@ -1790,7 +1785,6 @@ export function TaskListRow({
   /** Attributes for the row, such as its key table action. */
   [key: `data-${string}`]: string | boolean | undefined;
 }) {
-  const animate = useAnimate(task);
   const workspace = useTaskWorkspace(task);
   const repo = workspace?.repo_name ?? task.repo_name ?? task.repo;
   const inChip = !!workspace?.branch && windowNames?.includes(`${repo}:${workspace.branch}`);
@@ -1822,12 +1816,13 @@ export function TaskListRow({
             {task.outcome.type === 'report' && <Badge>Report</Badge>}
             {task.phase === 'draft' && group !== 'draft' && <PendingBadge label="Draft" />}
             {task.phase === 'blocked' && group !== 'blocked' && <PendingBadge label="Blocked" />}
+            {group === 'attention' && <StateDot shape={taskState(task).shape} />}
             {stage && !task.attention && (
               <HueIcon hue={STAGE_COLORS[stage]} size="sm" label={STAGE_LABELS[stage]}>
                 <StageIcon />
               </HueIcon>
             )}
-            <Text variant="supporting" lines={2} className={clsx(animate && 'btm-task-shimmer')}>
+            <Text variant="supporting" lines={2}>
               {waiting ?? taskStatus(task)}
             </Text>
           </span>
@@ -1921,7 +1916,6 @@ function TaskDetail({
   send,
   back,
 }: DetailProps) {
-  const animate = useAnimate(task);
   const animations = useStore((s) => getAnimations(s.config));
   const isDraft = task.phase === 'draft';
   const workspace = useTaskWorkspace(task);
@@ -2137,10 +2131,7 @@ function TaskDetail({
           {task.phase === 'blocked' && <PendingBadge label="Blocked" />}
         </div>
         <Text variant="supporting">
-          <Text variant="inherit" className={clsx(animate && 'btm-task-shimmer')}>
-            {taskStatus(task)}
-          </Text>{' '}
-          · created {formatSince(task.created_at, now)} ago
+          <Text variant="inherit">{taskStatus(task)}</Text> · created {formatSince(task.created_at, now)} ago
         </Text>
       </div>
       {task.body && (
@@ -2164,12 +2155,7 @@ function TaskDetail({
         </Banner>
       )}
       {attention && showsAttention(attention, pending) && (
-        <Banner
-          status={
-            ['error', 'agent_error', 'checks_failed', 'conflicts'].includes(attention.reason) ? 'error' : 'warning'
-          }
-          title={attentionTitle(task)}
-        >
+        <Banner status={taskState(task).shape === 'error' ? 'error' : 'warning'} title={attentionTitle(task)}>
           {attentionDescription(attention)}
         </Banner>
       )}
@@ -2534,14 +2520,9 @@ function FailedChecks({ checks }: { checks: FailedCheck[] }) {
   );
 }
 
-const PROGRESS_STATUS = { done: 'done', active: 'working', planned: 'pending' } as const satisfies Record<
-  RowProgress,
-  StepProps['status']
->;
-
 /** A row's label, description, status, and details. */
 function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: StepReports) {
-  const status: StepProps['status'] = progress === 'active' && task.attention ? 'attention' : PROGRESS_STATUS[progress];
+  const status = stepShape(task, row, progress);
   switch (row.type) {
     case 'step': {
       const { step } = row;
@@ -2586,15 +2567,13 @@ function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: Step
     case 'checks': {
       const { round } = row;
       const waits = waitsForChecks(task);
-      const ended =
-        round?.state === 'failed' ? ('error' as const) : round?.state === 'passed' ? ('done' as const) : null;
       return {
         label: 'Checks',
         description:
           progress === 'planned'
             ? `On the pull request · ${waits ? 'planned' : 'not waited for'}`
             : checksSummary(round, waits),
-        status: ended ?? status,
+        status,
         details: !!round?.failed.length && <FailedChecks checks={round.failed} />,
       };
     }
