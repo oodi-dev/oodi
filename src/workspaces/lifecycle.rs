@@ -484,8 +484,8 @@ pub struct Cleanup<'a> {
     pub running: Running<'a>,
     /// The branch may have been renamed, and the new name is its own.
     pub renamable: bool,
-    /// Delete the branch on `origin` too, as after a merge.
-    pub delete_remote: bool,
+    /// Delete local and remote branches only up to this merged PR head.
+    pub merged_head: Option<&'a str>,
     pub accept_report: bool,
 }
 
@@ -528,12 +528,26 @@ pub async fn clean_up(state: &AppState, id: WorkspaceId, how: Cleanup<'_>) -> Re
         .filter(|_| shared.is_none());
     if let (Some(worktree), Some(root)) = (worktree, root) {
         // Only the repository's: setup reserves the path before adding it.
-        if worktree.exists() && git::is_worktree(root, worktree).await {
-            checked_out = crate::worktree::remove_at(state, worktree, how.force, how.running)
+        if worktree.exists() {
+            checked_out = crate::worktree::remove_workspace(
+                state,
+                id,
+                root,
+                worktree,
+                how.force,
+                how.running,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        } else {
+            state
+                .read()
                 .await
-                .map_err(|e| e.to_string())?
-                .branch;
-        } else if !worktree.exists() {
+                .workspaces
+                .removals
+                .lock()
+                .unwrap()
+                .remove(&id);
             checked_out = git::forget_worktree(root, worktree).await;
         }
     }
@@ -556,14 +570,27 @@ pub async fn clean_up(state: &AppState, id: WorkspaceId, how: Cleanup<'_>) -> Re
             branch = Some(target);
         }
     }
-    let delete = !how.keep_branch && ws.own_branch && shared.is_none();
+    let mut delete = !how.keep_branch && ws.own_branch && shared.is_none();
+    if let (Some(root), Some(branch), Some(head), true) =
+        (root, branch.as_deref(), how.merged_head, delete)
+    {
+        delete = git::holds_branch(root, branch, head).await;
+    }
     if let (Some(root), Some(branch), true) = (root, branch.as_deref(), delete) {
         if let Err(error) = git::git(root, &["branch", "-D", "--", branch]).await {
             tracing::warn!("workspace W{id}: {error}");
         }
-        if how.delete_remote && git::has_origin(root).await {
-            // The forge may have deleted it already.
-            let _ = git::git(root, &["push", "origin", "--delete", "--", branch]).await;
+        if let Some(head) = how.merged_head {
+            if git::has_origin(root).await {
+                // The forge may have deleted it, or someone pushed again.
+                let reference = format!("refs/heads/{branch}");
+                let lease = format!("--force-with-lease={reference}:{head}");
+                let _ = git::git(
+                    root,
+                    &["push", &lease, "origin", "--delete", "--", &reference],
+                )
+                .await;
+            }
         }
     }
     let mut mgr = state.write().await;

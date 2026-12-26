@@ -826,7 +826,7 @@ Other actions:
 | Resolve conflicts  | Has the implementer merge the base and resolve conflicts once more        |
 | Cancel task        | Stops its agents and any auto-merge oodi turned on, keeping the rest; **Keep the workspace** hands its worktree, window, and branch back as a standalone [workspace](workspaces.md) |
 | Back to draft      | Makes a blocked task a draft again                                        |
-| Clean up           | Removes the worktree, discarding changes in it and stopping programs that run there, and its window. Asks first, listing the programs |
+| Clean up           | Removes the worktree, discarding changes in it and stopping programs that run there, and its window. Asks first, listing the programs. After a merge, it also deletes the local and remote branch if the merged pull request includes all its commits. Otherwise it keeps the branch |
 | Duplicate          | Saves a new draft like a finished task; see [Dependencies](#dependencies) |
 | Delete             | Deletes a finished task and its report, including earlier versions         |
 
@@ -1083,9 +1083,11 @@ draft stays in its epic), and `set_epic` an `epic` (MCP: `epic_id`).
 which leaves its workspace as a standalone one, its shell and first agent
 open. `duplicate` replies with the new draft. REST and MCP also accept an optional
 `request` with `start` to apply edits and start the draft together. For
-`clean_up`, REST takes `keep_branch`. The CLI and MCP keep
-the branch by default. `--delete-branch` or `delete_branch` deletes the
-local branch and also deletes the remote branch after a merge. They stop any
+`clean_up`, oodi deletes the local and remote branch after a merge only
+when it can verify that the merged pull request includes the branch’s commits.
+For unmerged and canceled tasks, REST takes `keep_branch`. The CLI and MCP
+keep the local branch unless you pass `--delete-branch` or `delete_branch`.
+They stop any
 program in the worktree without asking. Over REST, pass the list from
 `GET /api/tasks/12/programs` as `programs` to have the cleanup refused, with the
 current list, if it would stop any other. That list shows whole commands,

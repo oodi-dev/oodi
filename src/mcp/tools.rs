@@ -232,7 +232,7 @@ struct TaskActionParams {
     hold: Option<String>,
     /// For mark_done: stands in for the agent's summary.
     summary: Option<String>,
-    /// For clean_up: also delete the local branch, and the remote branch if merged. Default false.
+    /// For clean_up, delete an unmerged or canceled task's local branch (default false). After a merge, cleanup always deletes the local and remote branch only if the merged PR includes all its commits.
     delete_branch: Option<bool>,
     /// For cancel: keep its workspace (worktree, branch, and window) as a standalone one, which the user cleans up, rather than the task. Default false.
     keep_workspace: Option<bool>,

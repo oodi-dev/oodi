@@ -359,6 +359,9 @@ pub struct Workspaces {
     busy: Mutex<std::collections::HashSet<WorkspaceId>>,
     #[cfg(test)]
     pub(crate) setup_pause: std::sync::OnceLock<shutdown_tests::Pause>,
+    /// Original directories pinned across partial Git removals.
+    pub(crate) removals:
+        Mutex<std::collections::HashMap<WorkspaceId, Arc<crate::worktree::Target>>>,
     /// Setup operations sharing a Git common directory.
     setups: Mutex<std::collections::HashMap<PathBuf, Weak<tokio::sync::Mutex<()>>>>,
     /// Workspaces whose Git state to check soon, and what wakes the checker.
@@ -389,6 +392,7 @@ impl Workspaces {
             busy: Mutex::default(),
             #[cfg(test)]
             setup_pause: Default::default(),
+            removals: Mutex::default(),
             setups: Mutex::default(),
             checks: Mutex::default(),
             check_wake: tokio::sync::Notify::new(),

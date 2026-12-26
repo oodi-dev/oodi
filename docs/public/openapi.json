@@ -17079,7 +17079,7 @@
           },
           {
             "type": "object",
-            "description": "Remove the worktree, stopping programs in it, its window, and the\nbranch unless `keep_branch`.",
+            "description": "Remove the worktree, stopping programs in it, and its window.\nAfter a merge, delete the branch only if the PR includes its commits.\nOtherwise keep the branch when `keep_branch` is true.",
             "required": [
               "keep_branch",
               "type"

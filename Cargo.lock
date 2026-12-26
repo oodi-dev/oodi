@@ -3003,6 +3003,7 @@ dependencies = [
  "rust-embed",
  "rustls",
  "rustls-platform-verifier",
+ "same-file",
  "schemars 1.2.3",
  "serde",
  "serde_json",
