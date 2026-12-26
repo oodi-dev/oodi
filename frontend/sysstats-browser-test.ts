@@ -59,7 +59,7 @@ try {
         limit('weekly', 'Week', 57, 'warning'),
         unused,
       ]),
-      sample('Codex', [limit('model', 'Spark', 40, 'critical'), limit('weekly', 'Weekly', 90, 'normal')]),
+      sample('Codex', [limit('model', 'Spark', 40, 'critical'), limit('weekly', 'Weekly', 99.1, 'normal')]),
       sample('Grok', [unused]),
     ];
     await page.route('**/api/agent-limits*', (route) => route.fulfill({ json: samples }));
@@ -90,7 +90,7 @@ try {
       assert.equal(await bars.count(), short ? 0 : 2);
       assert.equal(await claude.locator('svg.lucide-triangle-alert').count(), 1);
       assert.equal(await codex.locator('svg.lucide-octagon-alert').count(), 1);
-      assert.equal((await codex.innerText()).replace(/\s/g, ''), rail ? '' : short ? '90%' : '40%90%');
+      assert.equal((await codex.innerText()).replace(/\s/g, ''), rail ? '' : short ? '99%' : '40%99%');
       if (!short) {
         const bar = await bars.first().boundingBox();
         const system = await memory.locator('[data-dot-plot]').boundingBox();
@@ -103,6 +103,9 @@ try {
         );
       }
       if (layout === 'expanded') {
+        // The rounded 1% and 99% readings should look neither empty nor full.
+        assert(await bars.first().locator('[data-level="lit"]').getAttribute('d'));
+        assert(await codex.locator('[data-dot-plot]').last().locator('[data-level="unlit"]').getAttribute('d'));
         const warning = await claude
           .locator('svg')
           .first()

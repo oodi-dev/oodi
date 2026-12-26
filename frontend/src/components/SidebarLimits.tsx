@@ -100,7 +100,8 @@ export function SidebarLimits({ rail, compact, pinned, tooltips, onOpen }: Props
                 <span className={cn('flex flex-col', rail ? 'gap-0.75' : 'flex-1')}>
                   {shown.map((limit, i) => {
                     const Icon = icons[limit.type] ?? Gauge;
-                    const fraction = limit.percent / 100;
+                    const percent = Math.round(limit.percent);
+                    const fraction = percent / 100;
                     return rail ? (
                       <DotPlot key={i} name="limit" dots={railDots([fraction], 0.5)} cols={RAIL_COLS} rows={1} live />
                     ) : (
@@ -113,7 +114,7 @@ export function SidebarLimits({ rail, compact, pinned, tooltips, onOpen }: Props
                           className="flex flex-1 items-center justify-between"
                         >
                           <Icon aria-hidden className="size-3" />
-                          {Math.round(limit.percent)}%
+                          {percent}%
                         </Text>
                       </span>
                     );
