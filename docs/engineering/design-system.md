@@ -623,7 +623,11 @@ syntax colors. An identifier in text is `Text` with `mono`, not `Code`.
 **Git diffs.** Pass the sign and text separately to `DiffLine`. Both inherit
 the line color and only the text is selectable. The fill uses the same color
 at the opacity checked in `tokens.ts`. Pass `selected` to `DiffStat` on a
-solid accent row so the counts inherit its ink and the bar uses shapes.
+solid accent row so the counts and grid inherit its ink. Additions fill
+three rows and deletions the outer two, also in forced colors. A mixed
+change leaves one of nine columns blank between the groups and reserves at
+least one for each. The signed counts and accessible name give exact totals.
+Use `showZeroes` for section totals. Two zeroes have no grid.
 
 **Loading.** Use `LoadingText` with `sm` (14px) in toolbars, `md` (20px)
 beside a page message and `lg` (36px) above the text on a pane or dialog
@@ -670,6 +674,10 @@ other items in view.
 
 **Empty states** announce their title and description, politely, when they
 appear or change. One in a hidden page stays silent. `flex-1` centers one in a column.
+Keep the caller's `icon` when it identifies the page. Without an icon, a
+full empty state shows decorative terminal eyes in the spare space above
+the title when that space is at least 15rem wide and 4rem tall. The mark
+never moves the text or actions. Compact states skip it.
 Don't add `min-h-0` or a fixed height: in a short window it would cover what is
 above it instead of scrolling.
 

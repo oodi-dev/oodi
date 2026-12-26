@@ -39,7 +39,7 @@ assert(response.ok);
 const session = await response.json();
 
 interface Mark {
-  kind: 'icon' | 'count' | 'bar';
+  kind: 'icon' | 'count' | 'grid';
   color: string;
   contrast: number;
 }
@@ -113,29 +113,21 @@ try {
           return { contrast: ratio(rgb, paint(background)), color: `rgb(${rgb.join(', ')})` };
         };
         const status = [...document.querySelectorAll<HTMLElement>('[data-git-index]')].map((row) => {
-          const background = layers(row);
-          const back = paint(background);
           const marks: Mark[] = [];
           for (const icon of row.querySelectorAll('[data-git-status-icon]')) {
             marks.push({ kind: 'icon', ...fore(icon) });
           }
-          for (const count of row.querySelectorAll('[data-git-diffstat] > span:not([aria-hidden])')) {
+          for (const count of row.querySelectorAll('[data-git-diffstat] > span')) {
             marks.push({ kind: 'count', ...fore(count) });
           }
-          const bar = row.querySelector('[data-git-change-bar]');
-          if (bar) {
-            for (const segment of bar.children) {
-              const style = getComputedStyle(segment);
-              const ink = style.borderTopWidth === '0px' ? style.backgroundColor : style.borderTopColor;
-              const rgb = paint([...background, getComputedStyle(bar).backgroundColor, ink]);
-              marks.push({ kind: 'bar', color: `rgb(${rgb.join(', ')})`, contrast: ratio(rgb, back) });
-            }
+          for (const segment of row.querySelectorAll('[data-git-diffstat] path')) {
+            marks.push({ kind: 'grid', ...fore(segment) });
           }
           const label = row.querySelector('.truncate, .flex-1')!;
           return {
             index: Number(row.dataset.gitIndex),
             selected: row.ariaCurrent === 'true',
-            text: fore(label).contrast,
+            text: fore(label),
             folder: [...row.querySelectorAll('span')]
               .filter((el) => el.textContent === 'src/')
               .map((el) => fore(el).contrast),
@@ -197,8 +189,8 @@ try {
           `row ${index} shows counts`,
         );
         assert(
-          row.marks.some((mark) => mark.kind === 'bar'),
-          `row ${index} shows a change bar`,
+          row.marks.some((mark) => mark.kind === 'grid'),
+          `row ${index} shows a change grid`,
         );
         if (row.index === 1) {
           assert(row.folder.length > 0, 'the focused row shows its folder');
@@ -221,17 +213,17 @@ try {
           }
         }
         for (const mark of row.marks) {
-          const minimum = mark.kind === 'bar' ? 3 : Math.min(4.5, row.text);
+          assert.equal(mark.color, row.text.color, `selected ${mark.kind} inherits row ink`);
+          const minimum = mark.kind === 'grid' ? 3 : Math.min(4.5, row.text.contrast);
           assert(
             mark.contrast >= minimum,
             `${scheme} row ${index} ${mark.kind} ${mark.color}: ${mark.contrast.toFixed(2)} < ${minimum.toFixed(2)}`,
           );
         }
-        // Off selection, the semantic hues remain: a count differs from the row's selected ink.
-        const ink = new Set(row.marks.filter((mark) => mark.kind !== 'bar').map((mark) => mark.color));
+        // Off selection, the semantic hues remain.
         for (const other of all.filter((other) => !other.selected)) {
-          for (const mark of other.marks.filter((mark) => mark.kind !== 'bar')) {
-            assert(!ink.has(mark.color), `${scheme} row ${other.index} ${mark.kind} keeps its hue`);
+          for (const mark of other.marks) {
+            assert(mark.color !== row.text.color, `${scheme} row ${other.index} ${mark.kind} keeps its hue`);
           }
         }
         if (n < count - 1) {
@@ -241,9 +233,8 @@ try {
         }
       }
       // Signed counts and labels keep the meaning.
-      const stat = page.locator('[data-git-index="1"] [data-git-diffstat]');
-      assert.match((await stat.getAttribute('aria-label')) ?? '', /^\d+ additions, \d+ deletions$/);
-      assert.match(await stat.innerText(), /\+\d+/);
+      const stat = page.locator('[data-git-index="1"]').getByRole('img', { name: '1 addition, 2 deletions', exact: true });
+      assert.equal(await stat.textContent(), '+1-2');
       await page.locator('[data-git-index="1"]').getByRole('img', { name: 'Modified' }).waitFor();
       await page.locator('[data-git-index="3"]').getByRole('img', { name: 'Added' }).waitFor();
       await page.keyboard.press('k');

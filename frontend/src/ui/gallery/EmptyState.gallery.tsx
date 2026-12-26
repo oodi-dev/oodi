@@ -7,9 +7,19 @@ import { EmptyState } from '../EmptyState';
 export default function EmptyStates() {
   return (
     <>
-      <Card className="flex min-h-80 flex-col">
+      <Card className="flex h-80 flex-col overflow-auto">
         <EmptyState
           className="flex-1"
+          title="No usage received yet"
+          description={
+            <>
+              To track usage in a pane, run <Code>oodi claude</Code> or <Code>oodi codex</Code>.
+            </>
+          }
+        />
+      </Card>
+      <Card>
+        <EmptyState
           icon={<Layers />}
           title="No epics yet"
           description="An epic groups tasks toward one goal."
@@ -21,14 +31,7 @@ export default function EmptyStates() {
         />
       </Card>
       <Card>
-        <EmptyState
-          title="No usage received yet"
-          description={
-            <>
-              To track usage in a pane, run <Code>oodi claude</Code> or <Code>oodi codex</Code>.
-            </>
-          }
-        />
+        <EmptyState title="Nothing recent" description="Find any task, epic, or session." />
       </Card>
       <Card>
         <EmptyState compact title="No tasks match" actions={<Button>Clear filter</Button>} />

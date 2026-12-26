@@ -651,6 +651,17 @@ try {
       await go(page, '/live');
       await page.getByRole('heading', { name: 'This page is on a computer' }).waitFor();
       await look(page, 'live', name);
+      const eyes = page.locator('[data-phone-page] [data-terminal-eyes]');
+      for (const [size, shown] of [
+        [SMALL, false],
+        [SIDEWAYS, true],
+        [{ width: 730, height: 360 }, false],
+        [PORTRAIT, true],
+      ] as const) {
+        await page.setViewportSize(size);
+        await settled(page);
+        assert.equal(await eyes.isVisible(), shown, `terminal eyes at ${size.width}×${size.height}`);
+      }
       await row(page, 'Open the overview').tap();
       await at(page, '/');
     });

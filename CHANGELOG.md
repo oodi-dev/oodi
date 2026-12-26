@@ -20,6 +20,11 @@ actions, saved state, and API types can change in any release.
   from the planner and cleanup after a merge
   ([#705](https://github.com/oodi-dev/oodi/pull/705)).
 
+- Git summaries keep even a single addition or deletion visible in the dot
+  grid. On phones, the Live agents page shows oodi's terminal eyes when
+  there's room
+  ([T496](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A496-empty-and-diff)).
+
 - Loading indicators now light up dots in a circle. They stay still when you
   turn off animations in oodi or request reduced motion on your device
   ([#703](https://github.com/oodi-dev/oodi/pull/703)).
