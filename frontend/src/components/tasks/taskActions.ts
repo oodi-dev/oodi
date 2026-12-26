@@ -311,7 +311,10 @@ export function confirmCleanUp(task: Task, tasks: Task[], workspace: Workspace |
   return {
     title: 'Remove the worktree?',
     description:
-      `Removes ${workspace?.worktree ?? 'the worktree'}, its window, and uncommitted changes in it. The branch ${workspace?.branch ?? ''} stays.` +
+      `Removes ${workspace?.worktree ?? 'the worktree'}, its window, and uncommitted changes in it.` +
+      (task.phase !== 'canceled' && (task.phase === 'merged' || task.pr?.status === 'merged') && workspace?.own_branch
+        ? ` Removes the local and remote branch ${workspace.branch ?? ''} only if the merged pull request includes all its commits.`
+        : ` The branch ${workspace?.branch ?? ''} stays.`) +
       (task.phase === 'ready' && task.outcome.type === 'report'
         ? reportText(task)
           ? ' This ends the task without accepting the report. You cannot accept it later. Choose Accept instead to deliver the report.'

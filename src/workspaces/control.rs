@@ -1131,13 +1131,14 @@ pub async fn holds(
 /// What removing the worktree and deleting the branch cleanup deletes
 /// would lose: changes, that branch's commits, and a detached HEAD's.
 async fn git_holds(ws: &Workspace, keep_branch: bool) -> Vec<CleanupReason> {
-    git_holds_with_examples(ws, keep_branch, false).await
+    git_holds_with_examples(ws, keep_branch, false, None).await
 }
 
 pub(crate) async fn git_holds_with_examples(
     ws: &Workspace,
     keep_branch: bool,
     include_examples: bool,
+    pending: Option<&crate::worktree::Target>,
 ) -> Vec<CleanupReason> {
     let mut reasons = Vec::new();
     let unverified = |error: String| {
@@ -1147,8 +1148,13 @@ pub(crate) async fn git_holds_with_examples(
     let Some(root) = ws.repo_root.as_deref().map(Path::new) else {
         return reasons;
     };
-    let worktree = ws.worktree.as_deref().map(Path::new).filter(|w| w.is_dir());
-    let mut current = None;
+    // An unregistered checkout has no Git status, but its branch may still have unique commits.
+    let worktree = ws
+        .worktree
+        .as_deref()
+        .map(Path::new)
+        .filter(|w| pending.is_none() && w.is_dir());
+    let mut current = pending.and_then(|target| target.branch.clone());
     let mut detached = false;
     if let Some(worktree) = worktree {
         match git::changed_files(worktree).await {
@@ -1426,7 +1432,7 @@ pub(crate) async fn clean_up_owned_then(
         keep_branch: keep_branch || missing,
         force,
         renamable: true,
-        delete_remote: false,
+        merged_head: None,
         accept_report: false,
         running: match force {
             true => Running::Stop,

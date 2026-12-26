@@ -216,11 +216,13 @@ pub enum TaskCommand {
         stage: u64,
     },
     /// Remove the worktree, discarding changes in it and stopping programs
-    /// that run there, and its window.
+    /// that run there, and its window. After a merge, delete the local and
+    /// remote branch only if the merged PR includes all its commits.
+    /// Otherwise keep unmerged and canceled tasks' branches by default.
     CleanUp {
         #[arg(value_parser = parse_task)]
         id: TaskId,
-        /// Also delete the local branch, and the remote branch if merged.
+        /// Also delete an unmerged or canceled task's local branch.
         #[arg(long)]
         delete_branch: bool,
     },

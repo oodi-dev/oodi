@@ -1824,8 +1824,9 @@ pub enum TaskAction {
         #[serde(default)]
         expected_stages: Option<Vec<ReviewStage>>,
     },
-    /// Remove the worktree, stopping programs in it, its window, and the
-    /// branch unless `keep_branch`.
+    /// Remove the worktree, stopping programs in it, and its window.
+    /// After a merge, delete the branch only if the PR includes its commits.
+    /// Otherwise keep the branch when `keep_branch` is true.
     CleanUp {
         keep_branch: bool,
         /// The programs the user was shown, from `GET /api/tasks/{task_id}/programs`.
