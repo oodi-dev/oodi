@@ -55,7 +55,7 @@ try {
   for (const engine of [chromium, webkit]) {
     const browser = await launchBrowser(engine);
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-    // Delays HtmlPreview's focus return, as a busy machine does, so WebKit loses any key pressed right after a click.
+    // Delay focus return to expose lost keys on busy machines.
     await page.addInitScript(() => {
       const { setTimeout } = window;
       window.setTimeout = ((run: TimerHandler, ms?: number, ...args: unknown[]) =>
@@ -65,8 +65,16 @@ try {
     const focusReturned = () => page.waitForFunction(() => document.activeElement?.tagName !== 'IFRAME');
     const clickTitle = async () => {
       await frame.locator('#title').click();
-      // WebKit loses keys pressed before the preview gives up focus. Chromium forwards them.
-      if (engine === webkit) await focusReturned();
+      // Newer WebKit can forward keys from a sandboxed document, too.
+      const forwards = await page.locator('[data-html-preview]').evaluate((frame: HTMLIFrameElement) => {
+        const doc = frame.contentDocument!;
+        let heard = false;
+        doc.addEventListener('test-preview', () => (heard = true), { once: true });
+        doc.dispatchEvent(new Event('test-preview'));
+        return heard;
+      });
+      if (forwards) assert(await page.evaluate(() => document.activeElement?.matches('[data-html-preview]')));
+      else await focusReturned();
     };
     try {
       const errors: string[] = [];

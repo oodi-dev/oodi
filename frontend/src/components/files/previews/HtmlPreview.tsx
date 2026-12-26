@@ -23,7 +23,7 @@ export function HtmlPreview() {
   };
 
   // Keys never leave a focused iframe, so hand them to the file browser. Where
-  // that can't work, the frame gives up focus instead: WebKit runs no listeners
+  // that can't work, the frame gives up focus instead: older WebKit runs no listeners
   // on a sandboxed document, and a link may have left this origin.
   const forwardKeys = (): boolean => {
     const doc = frameRef.current?.contentDocument;
