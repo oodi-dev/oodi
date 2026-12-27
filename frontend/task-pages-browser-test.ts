@@ -506,6 +506,7 @@ try {
       await settled(page);
       assert.deepEqual(await strays(page, '[data-timeline-scroller]'), []);
       if (touch) assert.deepEqual(await touchMisses(page.locator('[data-timeline-scroller] [data-task-epic-badge]')), []);
+      await capture('timeline');
       const segment = above.locator('[data-timeline-segment]').last();
       const box = (await segment.boundingBox())!;
       const at = box.x + box.width / 2;

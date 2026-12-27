@@ -932,7 +932,7 @@ try {
         const track = b.closest('[data-timeline-track]')!.getBoundingClientRect();
         if (box.top < track.top || box.bottom > track.bottom) out.push('a break leaks out of its track');
       }
-      for (const seg of document.querySelectorAll('[data-task-timeline-all] [data-timeline-segment]:not([data-timeline-segment="setup"])')) {
+      for (const seg of document.querySelectorAll('[data-task-timeline-all] [data-timeline-segment]')) {
         const r = seg.getBoundingClientRect();
         const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         if (r.width < 2) out.push(`a bar ${r.width}px wide`);
@@ -940,7 +940,7 @@ try {
         // Below the sticky axis.
         const top = Math.max(view.top, document.querySelector('[data-task-timeline-all] [data-timeline-axis]')!.getBoundingClientRect().bottom);
         const shown = r.top + r.height / 2 > top && r.top + r.height / 2 < Math.min(view.bottom, innerHeight);
-        if (shown && !hit?.closest('[data-timeline-segment]')) out.push(`a bar's center is covered by ${hit?.outerHTML.slice(0, 80)}`);
+        if (shown && hit?.closest('[data-timeline-segment]') !== seg) out.push(`a bar's center is covered by ${hit?.outerHTML.slice(0, 80)}`);
       }
       for (const b of breaks) b.style.pointerEvents = '';
       return out;

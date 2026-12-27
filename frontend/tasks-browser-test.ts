@@ -1042,6 +1042,10 @@ try {
   );
   const waitBar = ownRow.locator('[data-timeline-track] [data-timeline-segment="waiting"]');
   assert.equal(await waitBar.getAttribute('aria-label'), 'Waiting on you, Waiting for a decision');
+  const reviewBar = ownRow.locator('[data-timeline-segment="review"][data-timeline-step="1"]').last();
+  assert(await waitBar.locator('svg[aria-hidden="true"] path').getAttribute('d'));
+  const waitBox = (await waitBar.boundingBox())!;
+  assert(waitBox.y + waitBox.height <= (await reviewBar.boundingBox())!.y, 'the wait leaves its step clickable');
   // Its tooltip describes it: when, and how long.
   assert.match((await waitBar.getAttribute('aria-description'))!, /^(\d+s|\d+m \d+s), from /);
   // The wait is the widest segment: the fake agents are quick.

@@ -112,12 +112,6 @@ export const EXCEPTIONS: { file: string; text: string; why: string }[] = [
   ...allow('index.css', 'Keep toasts readable on wide screens.', 'width: min(100%, 400px)'),
   ...allow(
     'index.css',
-    'Fit rounded ends and continuation arrows in thin timeline bars.',
-    'border-radius: 3px',
-    '--timeline-arrow: 5px',
-  ),
-  ...allow(
-    'index.css',
     'The chat reserves space for the transcript, requests and composer in short panes.',
     'max-height: min(30cqh, max(3.5rem, 100cqh - 256px))',
     'max-height: min(10rem, 20cqh)',
@@ -170,16 +164,6 @@ export const EXCEPTIONS: { file: string; text: string; why: string }[] = [
     'background: color-mix( in srgb, var(--color-text-primary) calc(var(--btm-inactive-shift) / var(--btm-inactive-fade)), var(--color-background-body) )',
     'background: linear-gradient( to right, transparent calc(var(--btm-bi-pct) - 20%), var(--btm-border-edge) var(--btm-bi-pct) )',
     'animation: btm-fade-out 0.25s linear var(--btm-border-speed) forwards',
-  ),
-  ...allow(
-    'index.css',
-    'The timeline distinguishes overlapping bars by pattern and tint.',
-    'background: color-mix(in oklab, var(--btm-seg) 18%, transparent)',
-    'background: color-mix(in oklab, var(--btm-seg) 35%, transparent)',
-    'background: repeating-linear-gradient(135deg, var(--btm-seg) 0 1.5px, transparent 1.5px 5px), color-mix(in oklab, var(--btm-seg) 10%, var(--color-background-body))',
-    'opacity: 0.4',
-    'border-inline: var(--border-width) dashed color-mix(in oklab, var(--color-text-secondary) 60%, transparent)',
-    'background: color-mix(in oklab, var(--color-text-secondary) 10%, transparent)',
   ),
   ...allow(
     'index.css',

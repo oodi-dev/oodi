@@ -483,6 +483,16 @@ width with a ResizeObserver and limits them to 512 columns. Use `dotPath`
 and `dotStroke` from `ui/dots.ts` for the same round caps as the meters.
 `dotPaths` groups dots by brightness for meters, progress and Orbit.
 
+**Timeline.** Use `useTimelineWidth` on one `TimelineAxis` and pass its width
+to every `TimelineTrack`. Positions and break widths are fractions of that
+axis. Give each item a button label, a short description and optional tooltip
+content. Task data, clocks, and navigation stay in the screen.
+
+`TimelineLegend` draws the same still dot rows as the buttons. Each pattern
+fits in one column. A gap separates neighbors, and steps too close together
+to fit near their ticks stack. Waits have their own band above the steps so
+both buttons remain reachable. Use `TimelineHeader` for a sticky axis.
+
 **Tabs.** `TabList` needs a `label`. Arrows, Home, and End move the focus, and
 Enter or Space opens the tab, as opening one can load or move things. Tab leaves
 the row from the focused tab. With `keepMounted`, a `TabPanel` keeps its content

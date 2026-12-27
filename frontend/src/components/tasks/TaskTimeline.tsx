@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type ReactNode,
   type Ref,
 } from 'react';
@@ -28,7 +27,7 @@ import { Button, IconButton } from '../../ui/Button';
 import { InfoTip } from '../../ui/InfoTip';
 import { SegmentedControl } from '../../ui/SegmentedControl';
 import { Text } from '../../ui/Text';
-import { Tooltip } from '../../ui/Tooltip';
+import { TimelineAxis, TimelineHeader, TimelineLegend, TimelineTrack, useTimelineWidth } from '../../ui/Timeline';
 import { useMediaQuery } from '../../ui/useMediaQuery';
 import { EpicBadge } from './References';
 import {
@@ -84,25 +83,6 @@ export function useTimeMode(place: 'all' | 'task', fallback: TimeMode) {
   return [mode, set] as const;
 }
 
-/** An element's width in pixels, kept current with a ResizeObserver; pass `ref` to the element. */
-function useWidth() {
-  const [el, ref] = useState<HTMLElement | null>(null);
-  const [width, setWidth] = useState(DEFAULT_WIDTH);
-  // Before paint, so a narrow window never shows the default width's ticks and breaks.
-  useLayoutEffect(() => {
-    if (!el) return;
-    const measure = () => {
-      const w = el.getBoundingClientRect().width;
-      if (w > 0) setWidth(Math.round(w));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [el]);
-  return [ref, width] as const;
-}
-
 /** The time in Unix seconds, every 5 s while `live`. */
 function useLiveNow(live: boolean, now: number) {
   const [tick, setTick] = useState(now);
@@ -116,7 +96,7 @@ function useLiveNow(live: boolean, now: number) {
 }
 
 const TIMELINE_TIP =
-  'Each bar is a step’s agent at work, colored by its role; a faded bar is an attempt stopped by restarting the step. Hatched spans are time spent waiting on you, and dashed ones waiting for the tasks it runs after. Active time collapses the longest idle spans into break marks, as many as the width has room for; wall clock shows real time, with day boundaries.';
+  'Dots show each step’s role. A dimmer bar marks a restarted attempt. Waits for you appear above the work. Active time collapses long idle spans into break marks. Wall clock shows elapsed time and day boundaries.';
 
 /** `action` is the `data-page-action` of the page key that switches it. */
 export function ModeSwitch({
@@ -144,36 +124,17 @@ export function ModeSwitch({
   );
 }
 
-function Swatch({ role, faded, children }: { role: SegmentRole; faded?: boolean; children: string }) {
+function TaskLegend({ roles, restarted }: { roles: Set<SegmentRole>; restarted: boolean }) {
+  const items = ROLES.filter((role) => roles.has(role)).map((role) => ({
+    role,
+    label: ROLE_LABELS[role],
+    faded: false,
+  }));
+  if (restarted) items.push({ role: 'implement', label: 'Restarted', faded: true });
   return (
-    <span className="flex items-center gap-1">
-      <span className={`relative inline-block h-3.5 shrink-0 ${faded ? 'w-3' : 'w-5'}`} aria-hidden="true">
-        <span className="btm-timeline-seg inset-x-0" data-timeline-segment={role} data-faded={faded} />
-      </span>
-      <Text variant="supporting">{children}</Text>
-    </span>
-  );
-}
-
-/** What each color and pattern means, for the roles shown. */
-export function TimelineLegend({ roles, restarted }: { roles: Set<SegmentRole>; restarted: boolean }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-timeline-legend>
-      {ROLES.filter((role) => roles.has(role)).map((role) => (
-        <Swatch key={role} role={role}>
-          {ROLE_LABELS[role]}
-        </Swatch>
-      ))}
-      {restarted && (
-        <Swatch role="implement" faded>
-          Restarted
-        </Swatch>
-      )}
-      <InfoTip label="About the timeline">
-        {TIMELINE_TIP +
-          (roles.has('ci') || roles.has('merge') ? ' Outlined spans show checks, muted ones the merge queue.' : '')}
-      </InfoTip>
-    </div>
+    <TimelineLegend items={items}>
+      <InfoTip label="About the timeline">{TIMELINE_TIP}</InfoTip>
+    </TimelineLegend>
   );
 }
 
@@ -236,48 +197,11 @@ function segmentTime(segment: Segment, now: number): string {
   return `${formatDuration(end - start)}, from ${formatMoment(start, now)} to ${segment.open ? 'now' : formatMoment(end, now)}`;
 }
 
-function SegmentBar({
-  segment,
-  scale,
-  now,
-  onSegment,
-}: {
-  segment: Segment;
-  scale: TimeScale;
-  now: number;
-  onSegment?: (segment: Segment) => void;
-}) {
-  // Details render only while shown: a long timeline would hold thousands of hidden lines.
-  const [open, setOpen] = useState(false);
-  const left = scale.x(segment.start) * 100;
-  const width = Math.max(0, scale.x(segment.end) * 100 - left);
-  return (
-    <Tooltip
-      content={open ? <SegmentDetails segment={segment} now={now} /> : segmentTime(segment, now)}
-      onOpenChange={setOpen}
-    >
-      <button
-        type="button"
-        className="btm-timeline-seg"
-        data-timeline-segment={segment.role}
-        data-timeline-step={segment.stepIndex ?? undefined}
-        data-faded={segment.faded || undefined}
-        data-continues-before={continuesBefore(segment) || undefined}
-        data-continues-after={continuesAfter(segment) || undefined}
-        aria-label={segmentLabel(segment)}
-        data-overlay={segment.overlay || undefined}
-        style={{ '--btm-seg-at': `${left}%`, '--btm-seg-width': `${width}%` } as CSSProperties}
-        onClick={onSegment && (() => onSegment(segment))}
-      />
-    </Tooltip>
-  );
-}
-
-/** Every segment of a task drawn along `scale`, with the axis's gridlines and the breaks the task ran across. */
-export function TimelineTrack({
+function TaskTrack({
   task,
   segments,
   scale,
+  width,
   gridlines,
   now,
   onSegment,
@@ -285,71 +209,33 @@ export function TimelineTrack({
   task: Task;
   segments: Segment[];
   scale: TimeScale;
+  width: number;
   gridlines: Tick[];
   now: number;
   onSegment?: (segment: Segment) => void;
 }) {
-  // Waits last, so they sit over the step they happened in.
-  const ordered = [...segments].sort((a, b) => Number(a.overlay) - Number(b.overlay));
   return (
-    <div
-      className="relative h-6 w-full"
-      role="group"
-      aria-label={`Task ${taskRef(task.id)} timeline`}
-      data-timeline-track={task.id}
-    >
-      {/* First, so bars paint over them. */}
-      {scale.breaks
-        .filter((b) => spansBreak(segments, b))
-        .map((b) => (
-          <span
-            key={b.start}
-            className="btm-timeline-break"
-            aria-hidden="true"
-            data-timeline-break
-            style={{ left: `${(b.at - b.width / 2) * 100}%`, width: `${b.width * 100}%` }}
-          />
-        ))}
-      {gridlines.map((tick) => (
-        <span
-          key={`${tick.day}-${tick.time}`}
-          aria-hidden="true"
-          className="btm-timeline-grid"
-          data-day={tick.day || undefined}
-          style={{ '--btm-grid-at': `${tick.at * 100}%` } as CSSProperties}
-        />
-      ))}
-      {ordered.map((segment, index) => (
-        <SegmentBar key={index} segment={segment} scale={scale} now={now} onSegment={onSegment} />
-      ))}
-      {/* Cut at the day's edges, which are the track's: the task goes on in the day before or after. */}
-      {segments.some(continuesBefore) && (
-        <span className="btm-timeline-cont" data-timeline-continues="before" aria-hidden="true" />
-      )}
-      {segments.some(continuesAfter) && (
-        <span className="btm-timeline-cont" data-timeline-continues="after" aria-hidden="true" />
-      )}
-    </div>
-  );
-}
-
-/** Tick labels above the tracks. */
-function Axis({ marks, ref }: { marks: Tick[]; ref?: Ref<HTMLDivElement> }) {
-  return (
-    <div ref={ref} className="relative h-5 w-full" aria-hidden="true" data-timeline-axis>
-      {marks.map((tick) => (
-        <Text
-          key={`${tick.day}-${tick.time}`}
-          variant="supporting"
-          tabular
-          data-timeline-tick
-          className={`absolute top-0 whitespace-nowrap ${tick.align === 'start' ? '' : tick.align === 'end' ? '-translate-x-full' : '-translate-x-1/2'}`}
-          style={{ left: `${tick.at * 100}%` }}
-        >
-          {tick.label}
-        </Text>
-      ))}
-    </div>
+    <TimelineTrack
+      label={`Task ${taskRef(task.id)} timeline`}
+      id={task.id}
+      width={width}
+      gridlines={gridlines}
+      breaks={scale.breaks.filter((b) => spansBreak(segments, b))}
+      items={segments.map((segment) => ({
+        role: segment.role,
+        start: scale.x(segment.start),
+        end: scale.x(segment.end),
+        label: segmentLabel(segment),
+        description: segmentTime(segment, now),
+        details: <SegmentDetails segment={segment} now={now} />,
+        faded: segment.faded,
+        overlay: segment.overlay,
+        before: continuesBefore(segment),
+        after: continuesAfter(segment),
+        step: segment.stepIndex ?? undefined,
+        onClick: onSegment && (() => onSegment(segment)),
+      }))}
+    />
   );
 }
 
@@ -375,7 +261,7 @@ export function TaskTimelineRow({
 }) {
   const now = useLiveNow(isLive(task), baseNow);
   const segments = useMemo(() => taskSegments(task, now), [task, now]);
-  const [axisRef, width] = useWidth();
+  const [axisRef, width] = useTimelineWidth(DEFAULT_WIDTH);
   if (!segments.length) return null;
   const scale = timeScale(segments, mode, width);
   const marks = ticks(scale, width);
@@ -385,8 +271,9 @@ export function TaskTimelineRow({
         <Text variant="label">Timeline</Text>
         <ModeSwitch mode={mode} onChange={setMode} action={action} />
       </div>
-      <Axis marks={marks} ref={axisRef} />
-      <TimelineTrack
+      <TimelineAxis marks={marks} ref={axisRef} />
+      <TaskTrack
+        width={width}
         task={task}
         segments={segments}
         scale={scale}
@@ -394,7 +281,7 @@ export function TaskTimelineRow({
         now={now}
         onSegment={onSegment}
       />
-      <TimelineLegend roles={rolesOf(segments)} restarted={segments.some((s) => s.faded)} />
+      <TaskLegend roles={rolesOf(segments)} restarted={segments.some((s) => s.faded)} />
     </div>
   );
 }
@@ -444,7 +331,7 @@ export function TaskTimeline({
   // The day asked for; null follows the latest.
   const [wanted, setWanted] = useState<number | null>(null);
   const stacked = useMediaQuery(NARROW_TIMELINE_QUERY);
-  const [axisRef, width] = useWidth();
+  const [axisRef, width] = useTimelineWidth(DEFAULT_WIDTH);
   const sorted = useMemo(() => [...tasks].sort((a, b) => b.created_at - a.created_at || b.id - a.id), [tasks]);
   // Which days each task is on, once per change of the tasks: running segments are kept by where they start.
   const index = useMemo(() => {
@@ -536,17 +423,17 @@ export function TaskTimeline({
             </div>
           )}
           <ModeSwitch mode={mode} onChange={setMode} action="timeline-scale" />
-          <TimelineLegend roles={rolesOf(all)} restarted={all.some((s) => s.faded)} />
+          <TaskLegend roles={rolesOf(all)} restarted={all.some((s) => s.faded)} />
         </div>
         <div className="relative min-h-0 overflow-x-hidden overflow-y-auto" data-timeline-scroller>
           <div
             className={`grid items-center gap-x-3 ${stacked ? 'grid-cols-1 gap-y-0.5' : 'grid-cols-[--spacing(56)_1fr] gap-y-1'}`}
           >
-            {!stacked && <span className="btm-timeline-head z-10 self-stretch" />}
-            <span className="btm-timeline-head z-5">
+            {!stacked && <TimelineHeader />}
+            <TimelineHeader>
               {/* Drafts alone have no time to show. */}
-              {all.length > 0 && <Axis marks={marks} ref={axisRef} />}
-            </span>
+              {all.length > 0 && <TimelineAxis marks={marks} ref={axisRef} />}
+            </TimelineHeader>
             {rows.map(({ task, segments }) => (
               // Contents: the label and track are grid cells, and clicks on either bubble here.
               <div
@@ -579,7 +466,7 @@ export function TaskTimeline({
                   {task.epic != null && <EpicBadge epic={task.epic} />}
                 </div>
                 {segments.length ? (
-                  <TimelineTrack task={task} segments={segments} scale={scale} gridlines={marks} now={now} />
+                  <TaskTrack width={width} task={task} segments={segments} scale={scale} gridlines={marks} now={now} />
                 ) : (
                   <Text variant="supporting">{taskStatus(task)}</Text>
                 )}

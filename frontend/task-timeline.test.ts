@@ -1,5 +1,6 @@
 // Run with `just test-frontend` (bun test).
 import { expect, test } from 'bun:test';
+import { timelineLayout } from './src/ui/timelineLayout';
 import type { Step, TaskView as Task, Workspace } from './src/generated/protocol';
 import { emptySpec, matchesTaskFilter } from './src/lib/tasks';
 import {
@@ -654,5 +655,33 @@ test('a span of more than 4,000 days keeps its newest days, finished or running'
     expect(days[days.length - 1]).toBe(last);
     // Any time in the day gives the same days.
     expect(indexDays(index, last)).toEqual(days);
+  });
+});
+
+test('grid collisions keep every button in order and near its tick, even at the edges', () => {
+  for (const cols of [1, 10, 100, 333]) {
+    const items = [0, 0, 0.001, 0.51, 0.51, 0.51, 0.51, 0.51, 0.99, 1, 1].map((start) => ({ start, end: start }));
+    const { bars } = timelineLayout(items, cols);
+    expect(bars.map((b) => b.item)).toEqual(items);
+    bars.forEach(({ left, right, lane, item }, i) => {
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(right).toBeLessThanOrEqual(cols);
+      expect(right - left).toBe(1);
+      expect(Math.abs(left - item.start * cols)).toBeLessThanOrEqual(3);
+      if (i) {
+        expect(left).toBeGreaterThanOrEqual(bars[i - 1].left);
+        if (lane === bars[i - 1].lane) expect(left).toBeGreaterThan(bars[i - 1].right);
+      }
+    });
+  }
+});
+
+test('adjacent spans leave a gap without accumulating drift', () => {
+  const items = Array.from({ length: 20 }, (_, i) => ({ start: i / 20, end: (i + 1) / 20 }));
+  const { bars, lanes } = timelineLayout(items.reverse(), 100);
+  expect(lanes).toBe(1);
+  bars.forEach(({ left, right }, i) => {
+    expect(left).toBe(i * 5);
+    expect(right).toBe(i === 19 ? 100 : i * 5 + 4);
   });
 });
