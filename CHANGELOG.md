@@ -15,6 +15,12 @@ actions, saved state, and API types can change in any release.
   before new tasks. Tasks waiting for checks or a merge don't count
   ([#725](https://github.com/oodi-dev/oodi/pull/725)).
 
+### Changed
+
+- On macOS, an idle server uses about 75% less CPU, as looking for agents no
+  longer reads the command line of every process on the host
+  ([T176](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A176-agent-reaper-scan-cost)).
+
 ### Fixed
 
 - On desktop, browser Back and Forward now return to windows opened through

@@ -61,6 +61,14 @@
   the sync for panes without an active agent, so later reports and upgrades
   don't bring them back. Names from records follow them; process and hook
   names outrank them. They are in the handoff file.
+- **Agent scan** (`session/agent_scan.rs`): `spawn_agent_reaper` scans
+  processes each second, with or without a viewer. sysinfo on macOS copies
+  every process's arguments and environment (`KERN_PROCARGS2`) even without
+  `with_cmd`, about 95% of a scan. So there `process::list` reads PIDs, parents
+  and start times, and sysinfo only the panes' shells and descendants. Start
+  times cover every process, since hooks can report one outside the pane.
+  Each scan uses a new `System`: `OnlyIfNotSet` on a kept one misses the new
+  command after an exec, and `Always` still copies everything.
 - **Termios** is set manually on the PTY master (`configure_termios`: `IUTF8`, `ECHOK`, `IMAXBEL`) because `portable-pty` opens the PTY with NULL termios; without `IUTF8`, fish misbehaves.
 - **Working directory**: shells report it with OSC 7. On Unix, until one does,
   the reader takes it from the OS (`/proc/<pid>/cwd`, `proc_pidinfo`) after each
