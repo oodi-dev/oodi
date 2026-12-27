@@ -25,7 +25,7 @@ actions, saved state, and API types can change in any release.
 
 - In narrow desktop windows, the active pane of a split keeps its gray line
   until you zoom it
-  ([T326](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A326-explicit-zoom)).
+  ([#727](https://github.com/oodi-dev/oodi/pull/727)).
 
 - On desktop, browser Back and Forward now return to windows opened through
   Go to in the same session
