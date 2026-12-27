@@ -725,6 +725,18 @@ test('a report ends in acceptance, including automatic acceptance', () => {
   expect(stepCount(progressOf({ ...t, phase: 'done' }))).toBe('1 of 1 step done');
 });
 
+test('a missing report needs attention before acceptance is available', () => {
+  const t = task(1, {
+    phase: 'ready', readiness: 'report', outcome: { type: 'report', accept: 'auto' }, stages: [],
+    steps: [{
+      ...step('implement'),
+      report: { kind: 'done', summary: 'Marked done by the user.', by_user: true, findings: null },
+    }],
+  });
+  expect(taskAbilities(t, null, false).accept).toBeFalse();
+  expect(progressOf(t)).toEqual([{ label: 'Research', kind: 'finished' }, { label: 'Report', kind: 'needs' }]);
+});
+
 test('an unchecked merge does not complete the checks it interrupted', () => {
   const t = task(1, {
     phase: 'done', stages: [], steps: [step('implement')], pr: { ...openPr, status: 'merged' },

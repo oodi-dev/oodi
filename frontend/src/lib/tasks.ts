@@ -658,7 +658,7 @@ export function taskProgress(task: Task, rows: ReturnType<typeof taskRows>, requ
   }
   if (report && (task.accepted || live)) {
     steps.push({
-      label: 'Accept report',
+      label: task.phase === 'ready' && !reportText(task) ? 'Report' : 'Accept report',
       kind: task.accepted ? 'finished' : task.phase === 'ready' ? active : 'remaining',
     });
   } else if (!report && live && task.readiness !== 'no_pr' && (!task.pr || task.pr.status === 'closed')) {

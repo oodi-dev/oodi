@@ -1140,10 +1140,12 @@ stable when the pull request opens. Show checks and merge unless the task
 finishes without a pull request. Keep check rounds with the steps that
 triggered them. Stopped rounds stay in Steps only. For unchecked merges
 omit planned and still running checks.
-Report workflows end in acceptance. If a decision has no active step, mark
-the next step, including Merge for a closed pull request. Drop interrupted
-steps after cancellation. Keep the count and current status visible when
-the plot has too little room for labels.
+
+Report workflows end in acceptance. When the work ends without a report,
+mark Report as needing attention until there is something to accept.
+If a decision has no active step, mark the next step, including Merge for a
+closed pull request. Drop interrupted steps after cancellation. Keep the
+count and current status visible when the plot has too little room for labels.
 
 The epic preview and detail route share `useEpicPage`. Keep complete groups
 in oldest-first plan order for `TaskGroups` and derive the keyboard selection
