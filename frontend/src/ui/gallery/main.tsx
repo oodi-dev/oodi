@@ -171,16 +171,16 @@ function Shell() {
     setPosition({ ...here, jump: 0 });
   }
 
-  const select = 'focus-ring min-w-0 h-control-lg rounded-md bg-body border border-border-strong px-2';
+  const select = 'focus-ring min-w-0 max-sm:w-full h-control-lg rounded-md bg-body border border-border-strong px-2';
 
   return (
     <div className="flex h-dvh flex-col bg-muted">
       <Theme scheme={scheme} tokens={tokensFor(scheme, false)} />
       <header className="border-b border-border bg-surface">
-        <div className="flex flex-wrap items-center gap-2 px-4 pt-2">
+        <div className="flex flex-wrap items-center gap-2 px-2 pt-2 sm:px-4">
           <h1 className="mr-auto type-large max-sm:sr-only">Component gallery</h1>
           <label className="flex min-w-0 max-sm:flex-1 items-center gap-2 type-label">
-            Scheme
+            <span className="max-sm:sr-only">Scheme</span>
             <select className={select} value={scheme} onChange={(event) => update({ scheme: event.target.value })}>
               {Object.keys(schemes).map((name) => (
                 <option key={name}>{name}</option>
