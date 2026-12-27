@@ -54,6 +54,8 @@ impl EpicStatus {
 pub struct Progress {
     pub draft: u32,
     pub blocked: u32,
+    /// Waiting for a task slot (`[tasks] max-active`).
+    pub queued: u32,
     /// Setting up, running, or ready but not yet mergeable: checks running,
     /// waiting, or failed, conflicts, a draft or closed pull request.
     pub running: u32,
@@ -80,6 +82,7 @@ impl Progress {
                 (_, Some(_)) => &mut progress.canceled,
                 (Phase::Draft, _) => &mut progress.draft,
                 (Phase::Blocked, _) => &mut progress.blocked,
+                _ if task.queued.is_some() => &mut progress.queued,
                 (Phase::Ready, _) if task.readiness().is_some_and(Readiness::ready) => {
                     &mut progress.ready
                 }
@@ -326,21 +329,13 @@ pub async fn list(state: &AppState) -> Vec<EpicSummary> {
 
 pub async fn detail(state: &AppState, id: EpicId) -> Option<EpicDetail> {
     let mgr = state.read().await;
-    let tasks = mgr.tasks.list_placed();
+    let tasks = mgr.tasks.list();
     let epic = mgr.epics.get(id)?;
-    let mine: Vec<&Task> = tasks
-        .iter()
-        .filter(|t| t.epic == Some(id))
-        .map(|t| &t.task)
-        .collect();
+    let mine: Vec<&Task> = tasks.iter().filter(|t| t.epic == Some(id)).collect();
     Some(EpicDetail {
         status: EpicStatus::of(epic.state, &mine),
         progress: Progress::of(&mine),
-        tasks: tasks
-            .iter()
-            .filter(|t| t.epic == Some(id))
-            .map(TaskSummary::from)
-            .collect(),
+        tasks: TaskSummary::list(&mgr.tasks, Some(id)),
         planner_workspace: planner_workspace(&mgr, id),
         epic: mgr.epics.view(epic),
     })

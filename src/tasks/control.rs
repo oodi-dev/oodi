@@ -9,6 +9,7 @@ use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::queue::{Queue, Queued, Slots};
 use super::{
     task_ref, Attention, Dependency, Outcome, Phase, Placed, StepKind, Task, TaskAction, TaskId,
     TaskPr, TaskRequest, Tasks,
@@ -27,6 +28,9 @@ pub enum TaskState {
     Draft,
     /// Started, waiting for pull requests to be merged or reports accepted.
     Blocked,
+    /// Its next work waits for a task slot (`[tasks] max-active`); its
+    /// `queued` says since when, and what for.
+    Queued,
     /// Setting up, working, merging, or accepting its report by itself; nothing to do but wait.
     Running,
     /// Waiting for the user; its `attention` says why.
@@ -51,6 +55,7 @@ impl TaskState {
             phase if phase.finished() => Self::Finished,
             _ if task.attention.is_some() => Self::Attention,
             Phase::Ready if !goes_on => Self::Ready,
+            _ if task.queued.is_some() => Self::Queued,
             _ => Self::Running,
         }
     }
@@ -109,12 +114,16 @@ pub struct TaskDetail {
     pub cleaned_up: bool,
     /// What the task waits for after its steps finish.
     pub readiness: Option<super::Readiness>,
+    /// Its place in line for a slot, from 1, while `queued`.
+    pub queue_position: Option<u32>,
+    /// The slots all tasks share; `None` without a limit.
+    pub slots: Option<Slots>,
 }
 
 impl TaskDetail {
     /// Task `id`, if there is one.
     pub fn of(tasks: &Tasks, id: TaskId) -> Option<Self> {
-        let placed = tasks.placed(id)?;
+        let (placed, queue) = tasks.placed_queued(id)?;
         let ws = placed.workspace.as_ref();
         let repo_name = ws
             .and_then(|w| w.repo_name.clone())
@@ -132,6 +141,8 @@ impl TaskDetail {
             shell_pane: placed.shell_pane(),
             cleaned_up: placed.cleaned_up(),
             readiness: placed.readiness(),
+            queue_position: queue.position(id),
+            slots: queue.slots,
             task: placed.task,
         })
     }
@@ -156,6 +167,12 @@ pub struct TaskSummary {
     pub step: Option<CurrentStep>,
     /// A usage hold on that step or its launch.
     pub limit_wait: Option<super::LimitWait>,
+    /// It waits for a slot, since when, and to go back to what work, if any.
+    pub queued: Option<Queued>,
+    /// Its place in line for a slot, from 1, while `queued`.
+    pub queue_position: Option<u32>,
+    /// The slots all tasks share; `None` without a limit.
+    pub slots: Option<Slots>,
     pub outcome: Outcome,
     pub accepted: bool,
     pub pr: Option<TaskPr>,
@@ -174,8 +191,24 @@ pub struct TaskSummary {
     pub epic: Option<crate::epics::EpicId>,
 }
 
-impl From<&Placed> for TaskSummary {
-    fn from(task: &Placed) -> Self {
+impl TaskSummary {
+    /// Task `id`, if there is one.
+    pub fn of(tasks: &Tasks, id: TaskId) -> Option<Self> {
+        let (task, queue) = tasks.placed_queued(id)?;
+        Some(Self::new(&task, &queue))
+    }
+
+    /// Every task, or those in `epic`.
+    pub fn list(tasks: &Tasks, epic: Option<crate::epics::EpicId>) -> Vec<Self> {
+        let (tasks, queue) = tasks.list_queued();
+        tasks
+            .iter()
+            .filter(|task| epic.is_none() || task.epic == epic)
+            .map(|task| Self::new(task, &queue))
+            .collect()
+    }
+
+    fn new(task: &Placed, queue: &Queue) -> Self {
         let workspace = task.workspace.as_ref();
         Self {
             id: task.id,
@@ -195,6 +228,9 @@ impl From<&Placed> for TaskSummary {
                 pane_id: step.pane_id,
             }),
             limit_wait: task.limit_wait.clone(),
+            queued: task.queued,
+            queue_position: queue.position(task.id),
+            slots: queue.slots,
             outcome: task.outcome,
             accepted: task.accepted,
             pr: task.pr.clone(),
@@ -403,11 +439,8 @@ E{epic}. Suggest the task to the user instead.",
         .filter(|ws| ws.owner.and_then(|o| o.epic()) == epic)
         .map(|ws| ws.id);
     let id = super::submit_in(&mgr, request, dependencies, draft, epic, owner, planner)?;
-    let task = mgr
-        .tasks
-        .placed(id)
-        .ok_or_else(|| CreateError::Invalid("The task was deleted".into()))?;
-    Ok((&task).into())
+    TaskSummary::of(&mgr.tasks, id)
+        .ok_or_else(|| CreateError::Invalid("The task was deleted".into()))
 }
 
 /// Planners stay in their epic. Launching work needs start permission.
@@ -437,7 +470,7 @@ Suggest it to the user instead."
 /// Runs a user action on a task, returning the task it created, if any. A
 /// task's agents may not start, edit, reorder, cancel, delete, or move
 /// tasks. An epic's planner may amend its epic's drafts, set their
-/// dependencies, turn blocked ones back into drafts, and delete those it
+/// dependencies, turn unstarted ones back into drafts, and delete those it
 /// created that no user edited, checked at the write. Starting tasks,
 /// adding reviews, switching providers and requesting conflict resolution
 /// require `planner_starts` at the write.
@@ -462,8 +495,7 @@ pub(super) async fn act_detailed(
     let Some(created) = super::act_detailed(state, id, action, within, caller).await? else {
         return Ok(None);
     };
-    let task = state.read().await.tasks.placed(created);
-    Ok(task.map(|task| (&task).into()))
+    Ok(TaskSummary::of(&state.read().await.tasks, created))
 }
 
 async fn action_scope(
@@ -578,12 +610,12 @@ pub async fn wait(
     loop {
         // Before reading, so a change after it isn't missed.
         changed.borrow_and_update();
-        let task = state.read().await.tasks.placed(id)?;
+        let task = TaskSummary::of(&state.read().await.tasks, id)?;
         let draft = task.phase == Phase::Draft;
-        let reached = states.contains(&TaskState::of(&task));
+        let reached = states.contains(&task.state);
         if reached || draft || tokio::time::Instant::now() >= deadline {
             return Some(TaskWait {
-                task: (&task).into(),
+                task,
                 timed_out: !reached && !draft,
             });
         }

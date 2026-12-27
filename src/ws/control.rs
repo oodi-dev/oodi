@@ -1525,6 +1525,8 @@ pub enum ServerMessage {
     /// Every task; sent on connect and on change.
     Tasks {
         tasks: Vec<crate::tasks::TaskView>,
+        /// How many hold a slot; `None` without `[tasks] max-active`.
+        slots: Option<crate::tasks::queue::Slots>,
     },
     /// Every workspace; sent on connect and on change.
     Workspaces {

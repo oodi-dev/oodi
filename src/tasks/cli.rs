@@ -48,7 +48,7 @@ pub enum TaskCommand {
         #[arg(value_name = "TASK", value_parser = parse_dependency)]
         dependencies: Vec<Dependency>,
     },
-    /// Turn a blocked task back into a draft.
+    /// Turn a blocked task, or one queued before its setup, back into a draft.
     BackToDraft {
         #[arg(value_parser = parse_task)]
         id: TaskId,

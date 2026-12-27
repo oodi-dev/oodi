@@ -11,6 +11,7 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use super::control::TaskCaller;
+use super::queue::Recovery;
 use super::{
     git, now, now_millis, prompts, task_ref, AcceptMode, AgentCli, Attention, AttentionReason,
     ChecksRound, ChecksState, ChecksStatus, Interface, LimitWait, ModelWindow, NotifiedTurn,
@@ -108,6 +109,7 @@ pub fn spawn(state: AppState) {
             check_places(&state).await;
         }
         resume_interrupted(&state).await;
+        state.read().await.tasks.open_queue();
         let mut runner = Runner::default();
         let mut observer = Runner::default();
         let agents = std::sync::Mutex::new(Agents::default());
@@ -532,7 +534,7 @@ struct Runner {
     planners: crate::epics::planner::Tending,
 }
 
-/// The last poll of a ready task's pull request.
+/// The last poll of the pull request of a task that's ready, or queued since.
 struct Poll {
     at: Instant,
     /// The merge request it knew of.
@@ -586,7 +588,24 @@ fn same_poll(live: &Task, seen: &Task) -> bool {
             == seen.steps.last().and_then(|s| s.head.as_ref())
 }
 
+/// Whether the runner follows its pull request.
+fn polls(task: &Task) -> bool {
+    task.phase == Phase::Ready || task.queued.is_some()
+}
+
 impl Poll {
+    fn new() -> Self {
+        Self {
+            at: Instant::now(),
+            merge_requested_at: None,
+            head: None,
+            head_since: now(),
+            approvals: Default::default(),
+            failures: 0,
+            held: false,
+        }
+    }
+
     /// A stale response leaves the poll due on the next pass.
     async fn current(&mut self, state: &AppState, seen: &Task) -> bool {
         self.held = !state
@@ -672,7 +691,7 @@ impl Runner {
             .filter_map(|t| Some((t.id, t.epic?)))
             .collect();
         self.polled
-            .retain(|id, _| tasks.iter().any(|t| t.id == *id && t.phase == Phase::Ready));
+            .retain(|id, _| tasks.iter().any(|t| t.id == *id && polls(t)));
         for task in tasks {
             if matches!(task.phase, Phase::Draft | Phase::Blocked) {
                 continue;
@@ -749,7 +768,10 @@ impl Runner {
 
     async fn advance(&mut self, state: &AppState, task: &Placed) -> Result<(), String> {
         match task.phase {
+            // It waits for a slot.
+            Phase::Setup if task.queued.is_some() => Ok(()),
             Phase::Setup => setup(state, task).await,
+            Phase::Running if task.queued.is_some() => self.queued(state, task).await,
             Phase::Running => self.step(state, task).await,
             Phase::Ready => self.ready(state, task).await,
             Phase::Merged => {
@@ -1085,6 +1107,96 @@ its input with Ctrl+U in the pane, or submit it."
         }
     }
 
+    /// A task whose next step waits for a slot. A pull request a review was
+    /// added to is drafted at once, so it can't merge first. One sent back
+    /// for its checks or conflicts is followed meanwhile: it's ready again
+    /// once those are gone.
+    async fn queued(&mut self, state: &AppState, task: &Placed) -> Result<(), String> {
+        let index = task
+            .steps
+            .len()
+            .checked_sub(1)
+            .ok_or("The task has no steps")?;
+        let step = &task.steps[index];
+        // Marked done: finishing it starts no agent.
+        if step.report.is_some() {
+            return self.step(state, task).await;
+        }
+        let reviews = matches!(step.kind, StepKind::Review | StepKind::SelfReview);
+        if reviews && !redraft(state, task, index).await? {
+            return Ok(());
+        }
+        let Some(pr) = task.pr.as_ref().filter(|_| task.recovers()) else {
+            return Ok(());
+        };
+        let known = self.polled.contains_key(&task.id);
+        let poll = self.polled.entry(task.id).or_insert_with(Poll::new);
+        if known && poll.at.elapsed() < PR_POLL / timer_speed() && !poll.held {
+            return Ok(());
+        }
+        poll.at = Instant::now();
+        poll.held = false;
+        let shell = state.read().await.shell().to_owned();
+        let viewed = git::pr_view_conflicts(&shell, &task.dir()?, pr.forge, &pr.url).await;
+        let (seen, conflicts_known) = match viewed {
+            Ok(Some(viewed)) => viewed,
+            // Asked again, and by the step once it starts.
+            Ok(None) => return Ok(()),
+            Err(error) => {
+                tracing::warn!("task {}: {error}", task_ref(task.id));
+                return Ok(());
+            }
+        };
+        let gone = match step.kind {
+            StepKind::FixChecks => {
+                seen.checks != Some(ChecksStatus::Failure) && seen.failed.is_empty()
+            }
+            StepKind::ResolveConflicts => conflicts_known && !seen.conflicts,
+            _ => false,
+        };
+        let status = seen.status;
+        let moved = state.read().await.tasks.update(task.id, |t| {
+            let same = t.queued.is_some()
+                && t.phase == Phase::Running
+                && t.owner == task.owner
+                && t.steps.len() == index + 1
+                && t.steps[index].report.is_none()
+                // Drafted just now for a review.
+                && (reviews || t.pr == task.pr);
+            if !same {
+                return false;
+            }
+            match status {
+                PrStatus::Merged => {
+                    t.steps.pop();
+                    t.phase = Phase::Merged;
+                    t.attention = None;
+                    t.merge_armed = false;
+                }
+                PrStatus::Draft | PrStatus::Open if gone => {
+                    t.steps.pop();
+                    t.phase = Phase::Ready;
+                    t.attention = None;
+                    // With a stage added meanwhile, if any.
+                    review_again(t);
+                }
+                _ => {}
+            }
+            t.pr = Some(seen);
+            t.phase != Phase::Running || t.steps[index].kind != task.steps[index].kind
+        });
+        if moved == Some(true) {
+            poll.held = true;
+            state.read().await.tasks.wake();
+        } else if status == PrStatus::Closed {
+            let message = "The pull request was closed without being merged. Reopen it and retry, \
+or cancel the task.";
+            let need = (AttentionReason::PrClosed, Some(message.into()), None);
+            attend(state, task, Some(need)).await;
+        }
+        Ok(())
+    }
+
     async fn ready(&mut self, state: &AppState, task: &Placed) -> Result<(), String> {
         if task.outcome.is_report() {
             if task.outcome == Outcome::AUTO_REPORT {
@@ -1107,15 +1219,7 @@ its input with Ctrl+U in the pane, or submit it."
         }) {
             return Ok(());
         }
-        let poll = self.polled.entry(task.id).or_insert_with(|| Poll {
-            at: Instant::now(),
-            merge_requested_at: None,
-            head: None,
-            head_since: now(),
-            approvals: Default::default(),
-            failures: 0,
-            held: false,
-        });
+        let poll = self.polled.entry(task.id).or_insert_with(Poll::new);
         poll.at = Instant::now();
         poll.merge_requested_at = requested;
         poll.held = false;
@@ -1655,6 +1759,7 @@ pub fn resolve_conflicts(task: &mut Task) {
     let step = Step::new(StepKind::ResolveConflicts, None, task.implementer.clone());
     task.steps.push(step);
     task.phase = Phase::Running;
+    task.enqueue(Some(Recovery::Conflicts));
     task.merge_requested_at = None;
     task.attention = None;
 }
@@ -1674,6 +1779,7 @@ pub fn review_again(task: &mut Task) {
     task.end_checks();
     task.steps.push(step);
     task.phase = Phase::Running;
+    task.enqueue(Some(Recovery::Review));
     task.merge_requested_at = None;
     task.attention = None;
 }
@@ -1798,6 +1904,7 @@ pub fn fix_checks(task: &mut Task) {
     let step = Step::new(StepKind::FixChecks, None, task.implementer.clone());
     task.steps.push(step);
     task.phase = Phase::Running;
+    task.enqueue(Some(Recovery::FailedChecks));
     task.merge_requested_at = None;
     task.attention = None;
 }
@@ -3112,6 +3219,7 @@ mod tests {
 
     fn task_of(fixers: &[Fixer]) -> Task {
         Task {
+            queued: None,
             id: 1,
             title: "t".into(),
             body: String::new(),
@@ -5791,6 +5899,270 @@ mod tests {
         let live = get(&state, id).await;
         assert_eq!(live.phase, Phase::Ready);
         assert_eq!(live.task, before.task);
+    }
+
+    /// With `max_active` 1 and its slot taken, tasks whose pull request is
+    /// ready, whose work was pushed as `a` long ago.
+    #[cfg(unix)]
+    async fn slots_taken<const N: usize>(
+        gh: &crate::tasks::tests::FakeGh,
+    ) -> (AppState, TaskId, [TaskId; N]) {
+        let (state, first) = crate::tasks::tests::asked_to_merge(gh);
+        let mgr = state.read().await;
+        let pr = mgr.tasks.get(first).unwrap().pr;
+        std::fs::create_dir(gh.dir.join(".git")).unwrap();
+        // Skipped by the runner, but keeps its slot.
+        mgr.tasks.update(first, |t| {
+            t.phase = Phase::Running;
+            t.attention = Some(Attention {
+                reason: AttentionReason::Error,
+                message: None,
+                pane_id: None,
+                since: 1,
+            });
+        });
+        mgr.tasks.set_max_active(1);
+        mgr.tasks.open_queue();
+        let ids = [0; N].map(|_| {
+            let id = create(&mgr, super::super::tests::spec()).unwrap();
+            mgr.tasks.update(id, |t| {
+                let ready = ready_task();
+                t.phase = Phase::Ready;
+                t.outcome = Outcome::AUTO;
+                t.stages.clear();
+                t.steps = ready.steps;
+                t.pr = pr.clone();
+            });
+            mgr.tasks.set_workspace(id, |w| {
+                w.repo_root = Some(gh.dir.to_string_lossy().into_owned());
+            });
+            id
+        });
+        drop(mgr);
+        (state, first, ids)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn recoveries_line_up_for_a_slot() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.check("");
+        let (state, first, ids) = slots_taken::<3>(&gh).await;
+        let start = {
+            let mgr = state.read().await;
+            create(&mgr, super::super::tests::spec()).unwrap()
+        };
+        let mut runner = Runner::default();
+        // More than the limit wait on checks, taking no slot.
+        runner.pass(&state).await;
+        for id in ids {
+            assert_eq!(get(&state, id).await.phase, Phase::Ready);
+        }
+        gh.check("FAILURE");
+        for poll in runner.polled.values_mut() {
+            poll.held = true;
+        }
+        runner.pass(&state).await;
+        runner.pass(&state).await;
+        {
+            let mgr = state.read().await;
+            let (_, queue) = mgr.tasks.list_queued();
+            // Though the start waits longer.
+            let places = [ids[0], ids[1], ids[2], start].map(|id| queue.position(id));
+            assert_eq!(places, [Some(1), Some(2), Some(3), Some(4)]);
+        }
+        for id in ids {
+            let task = get(&state, id).await;
+            let step = task.current_step().unwrap();
+            assert_eq!(step.kind, StepKind::FixChecks);
+            assert!(!step.launched && step.pane_id.is_none());
+            assert_eq!(task.queued.unwrap().recovery, Some(Recovery::FailedChecks));
+            // Nothing for the user to do.
+            assert_eq!(task.attention, None);
+        }
+        assert!(get(&state, start).await.workspace.is_none());
+        let mgr = state.read().await;
+        mgr.tasks.update(first, |t| t.phase = Phase::Done);
+        assert_eq!(mgr.tasks.get(ids[0]).unwrap().queued, None);
+        assert!(mgr.tasks.get(ids[1]).unwrap().queued.is_some());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_queued_recovery_ends_with_its_reason() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        let (state, _, [fix, resolve]) = slots_taken::<2>(&gh).await;
+        let mut runner = Runner::default();
+        let queue = async || {
+            let mgr = state.read().await;
+            mgr.tasks.update(fix, fix_checks);
+            mgr.tasks.update(resolve, resolve_conflicts);
+        };
+        let mut poll = async || {
+            for poll in runner.polled.values_mut() {
+                poll.held = true;
+            }
+            for id in [fix, resolve] {
+                let task = get(&state, id).await;
+                if task.queued.is_some() {
+                    runner.queued(&state, &task).await.unwrap();
+                }
+            }
+            [get(&state, fix).await, get(&state, resolve).await]
+        };
+        gh.check("FAILURE");
+        gh.touch("conflict");
+        queue().await;
+        for task in poll().await {
+            assert_eq!((task.phase, task.steps.len()), (Phase::Running, 2));
+        }
+        // Rerun, and the base moved: neither is known to pass or merge yet.
+        gh.check("");
+        gh.remove("conflict");
+        gh.touch("unknown");
+        let [checks, conflicts] = poll().await;
+        assert_eq!((checks.phase, checks.queued), (Phase::Ready, None));
+        assert_eq!(checks.steps.len(), 1);
+        assert_eq!(conflicts.phase, Phase::Running);
+        gh.remove("unknown");
+        let [_, conflicts] = poll().await;
+        assert_eq!((conflicts.phase, conflicts.queued), (Phase::Ready, None));
+        assert!(!runner_launched(&conflicts));
+
+        // Closed, it's the user's, and lets others pass.
+        gh.check("FAILURE");
+        gh.touch("conflict");
+        queue().await;
+        gh.write("state", "CLOSED");
+        for task in poll().await {
+            assert_eq!(task.phase, Phase::Running);
+            let reason = task.attention.as_ref().unwrap().reason;
+            assert_eq!(reason, AttentionReason::PrClosed);
+        }
+        gh.write("state", "MERGED");
+        for task in poll().await {
+            assert_eq!((task.phase, task.steps.len()), (Phase::Merged, 1));
+            assert_eq!((task.queued, &task.attention), (None, &None));
+        }
+    }
+
+    #[tokio::test]
+    async fn queued_tasks_wait_for_paused_automation() {
+        let dir = crate::epics::Scratch::new();
+        let mut mgr = super::super::tests::loaded_from(dir.path());
+        mgr.tasks.set_max_active(1);
+        let [first, second] = [0; 2].map(|_| create(&mgr, super::super::tests::spec()).unwrap());
+        let file = dir.path().join("state.json");
+        crate::pause::write(&file, &Default::default()).unwrap();
+        mgr.set_automation(crate::pause::Automation::load(&file));
+        let state = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
+        spawn(state.clone());
+        let mut changes = state.read().await.tasks.changes();
+        // Nor does a raised limit start one.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        state.read().await.tasks.set_max_active(2);
+        for id in [first, second] {
+            assert!(get(&state, id).await.queued.is_some());
+        }
+        state.read().await.tasks.set_max_active(1);
+        crate::pause::resume(&state, None, None).await.unwrap();
+        let admitted = async {
+            while get(&state, first).await.queued.is_some() {
+                changes.changed().await.unwrap();
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), admitted)
+            .await
+            .unwrap();
+        assert!(get(&state, second).await.queued.is_some());
+    }
+
+    fn runner_launched(task: &Task) -> bool {
+        task.steps.iter().any(|step| step.pane_id.is_some())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_queued_review_drafts_its_pull_request() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.touch("automerge");
+        let (state, _, [id]) = slots_taken::<1>(&gh).await;
+        let stage = || ReviewStage {
+            reviewer: Some(agent(AgentCli::Codex)),
+            fixer: Fixer::Reviewer,
+        };
+        state.read().await.tasks.update(id, |t| {
+            t.marked_ready = Some(true);
+            t.merge_armed = true;
+        });
+        let stages = vec![stage()];
+        act(&state, id, TaskAction::AddStages { stages })
+            .await
+            .unwrap();
+        let mut runner = Runner::default();
+        runner.pass(&state).await;
+        let task = get(&state, id).await;
+        assert_eq!(task.queued.unwrap().recovery, Some(Recovery::Review));
+        assert_eq!(task.steps.last().unwrap().kind, StepKind::Review);
+        assert_eq!(task.attention, None);
+        assert!(!runner_launched(&task) && !task.merge_asked());
+        assert!(gh.has("draft") && !gh.has("automerge"));
+        assert_eq!(task.pr.as_ref().unwrap().status, PrStatus::Draft);
+
+        // One added while a fix waits is what's left once checks pass.
+        state.read().await.tasks.update(id, |t| {
+            t.steps.pop();
+            t.phase = Phase::Ready;
+            t.stages.clear();
+            fix_checks(t);
+        });
+        let stages = vec![stage()];
+        act(&state, id, TaskAction::AddStages { stages })
+            .await
+            .unwrap();
+        let task = get(&state, id).await;
+        assert_eq!(task.steps.last().unwrap().kind, StepKind::FixChecks);
+        gh.check("SUCCESS");
+        Runner::default().queued(&state, &task).await.unwrap();
+        let task = get(&state, id).await;
+        assert_eq!(task.steps.last().unwrap().kind, StepKind::Review);
+        assert_eq!(task.queued.unwrap().recovery, Some(Recovery::Review));
+    }
+
+    #[tokio::test]
+    async fn a_queued_step_marked_done_finishes_without_a_slot() {
+        let (_parent, state, id) = repository().await;
+        {
+            let mgr = state.read().await;
+            let other = create(&mgr, super::super::tests::spec()).unwrap();
+            mgr.tasks.update(other, |t| {
+                t.phase = Phase::Running;
+                t.attention = Some(Attention {
+                    reason: AttentionReason::Error,
+                    message: None,
+                    pane_id: None,
+                    since: 1,
+                });
+            });
+            mgr.tasks.update(id, |t| {
+                t.stages.clear();
+                t.steps[0].ended_at = Some(1);
+                t.phase = Phase::Ready;
+            });
+            mgr.tasks.set_max_active(1);
+            mgr.tasks.open_queue();
+            mgr.tasks.update(id, resolve_conflicts);
+        }
+        let refused = act(&state, id, TaskAction::RestartStep).await.unwrap_err();
+        assert!(refused.contains("task slot"), "{refused}");
+        assert!(get(&state, id).await.queued.is_some());
+        act(&state, id, TaskAction::MarkDone { summary: None })
+            .await
+            .unwrap();
+        Runner::default().pass(&state).await;
+        let task = get(&state, id).await;
+        assert_eq!((task.phase, task.queued), (Phase::Ready, None));
+        assert!(!runner_launched(&task));
     }
 
     /// A ready task that merges without waiting for checks, whose work was

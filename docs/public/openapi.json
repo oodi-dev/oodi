@@ -3500,7 +3500,7 @@
           "Tasks"
         ],
         "summary": "Create a task",
-        "description": "Queues a task for agents to carry out. Supply the settings or the name of a saved task profile. With `draft`, saves it without starting it: a draft keeps the request as given and resolves its profile when started, with the `start` action. With `dependencies`, a started task stays blocked until their pull requests are merged or reports accepted. Refused from the panes of an unfinished task, except for drafts, so a task's agents can't start more.",
+        "description": "Queues a task for agents to carry out. Supply the settings or the name of a saved task profile. With `draft`, saves it without starting it: a draft keeps the request as given and resolves its profile when started, with the `start` action. With `dependencies`, a started task stays blocked until their pull requests are merged or reports accepted; past `[tasks] max-active`, it's `queued` until it has a slot. Refused from the panes of an unfinished task, except for drafts, so a task's agents can't start more.",
         "operationId": "create-a-task",
         "requestBody": {
           "content": {
@@ -9141,7 +9141,8 @@
           "forge_unreachable",
           "pr_closed",
           "missing",
-          "usage_limit"
+          "usage_limit",
+          "task_limit"
         ]
       },
       "AutomationPause": {
@@ -15121,6 +15122,7 @@
         "required": [
           "draft",
           "blocked",
+          "queued",
           "running",
           "ready",
           "merged",
@@ -15137,6 +15139,12 @@
           "blocked": {
             "type": "integer",
             "format": "int32",
+            "minimum": 0
+          },
+          "queued": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Waiting for a task slot (`[tasks] max-active`).",
             "minimum": 0
           },
           "running": {
@@ -15300,6 +15308,32 @@
           "decide"
         ]
       },
+      "Queued": {
+        "type": "object",
+        "description": "A task waiting for a slot.",
+        "required": [
+          "since"
+        ],
+        "properties": {
+          "since": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds.",
+            "minimum": 0
+          },
+          "recovery": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Recovery",
+                "description": "Why a ready task goes back to work, ahead of every start; `None` for\na start."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "Quoted": {
         "type": "object",
         "description": "The epic docs and log entries a prompt quoted. Docs in `by_reference`\nare listed by path and first line. The step keeps this record so a\nrestart can reproduce the prompt from the same commits.",
@@ -15380,6 +15414,15 @@
           "merge_failed",
           "mergeable",
           "unreachable"
+        ]
+      },
+      "Recovery": {
+        "type": "string",
+        "description": "The work a ready task goes back to.",
+        "enum": [
+          "failed_checks",
+          "conflicts",
+          "review"
         ]
       },
       "Removed": {
@@ -15935,6 +15978,28 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "Slots": {
+        "type": "object",
+        "description": "How many tasks hold a slot, of how many.",
+        "required": [
+          "active",
+          "limit"
+        ],
+        "properties": {
+          "active": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Tasks setting up or working, more than `limit` after it was lowered.",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "description": "`[tasks] max-active`.",
+            "minimum": 0
           }
         }
       },
@@ -16730,6 +16795,17 @@
               }
             ]
           },
+          "queued": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Queued",
+                "description": "It is setting up or running, but waits for a slot (`[tasks]\nmax-active`), so no agent starts for it yet."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "usage": {
             "oneOf": [
               {
@@ -16752,7 +16828,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TaskRequest",
-                "description": "A draft's request as given, resolved again when it starts; kept\nwhile blocked, for going back to a draft, then `None`. Its other\nfields are as resolved when it was saved or started."
+                "description": "A draft's request as given, resolved again when it starts; kept\nuntil it's set up, for going back to a draft, then `None`. Its other\nfields are as resolved when it was saved or started."
               },
               {
                 "type": "null"
@@ -17245,7 +17321,7 @@
           },
           {
             "type": "object",
-            "description": "Turn a blocked task back into a draft.",
+            "description": "Turn a task that hasn't started back into a draft: blocked, or queued\nbefore its setup.",
             "required": [
               "type"
             ],
@@ -17387,6 +17463,26 @@
                   {
                     "$ref": "#/components/schemas/Readiness",
                     "description": "What the task waits for after its steps finish."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "queue_position": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "Its place in line for a slot, from 1, while `queued`.",
+                "minimum": 0
+              },
+              "slots": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Slots",
+                    "description": "The slots all tasks share; `None` without a limit."
                   },
                   {
                     "type": "null"
@@ -17667,6 +17763,7 @@
         "enum": [
           "draft",
           "blocked",
+          "queued",
           "running",
           "attention",
           "ready",
@@ -17752,6 +17849,37 @@
               {
                 "$ref": "#/components/schemas/LimitWait",
                 "description": "A usage hold on that step or its launch."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queued": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Queued",
+                "description": "It waits for a slot, since when, and to go back to what work, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queue_position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Its place in line for a slot, from 1, while `queued`.",
+            "minimum": 0
+          },
+          "slots": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Slots",
+                "description": "The slots all tasks share; `None` without a limit."
               },
               {
                 "type": "null"

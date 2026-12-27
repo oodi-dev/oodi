@@ -1224,6 +1224,10 @@ pub struct TasksConfig {
     /// How many times the implementer may fix the pull request's failed
     /// checks before the task waits for the user; 0 turns it off.
     pub fix_checks: u32,
+    /// How many tasks may set up or run their steps at once, across epics;
+    /// others are queued, with failed checks, conflicts, and added reviews
+    /// first. 0 is no limit.
+    pub max_active: u32,
     /// Where new tasks run their agents: terminals, or chats.
     pub interface: crate::tasks::Interface,
     /// When a task's agents ask before acting, in terminals or chats; a task
@@ -1242,6 +1246,7 @@ impl Default for TasksConfig {
             grok_args: Vec::new(),
             trust_worktrees: true,
             fix_checks: 3,
+            max_active: 0,
             interface: crate::tasks::Interface::Chat,
             permissions: crate::chat::drivers::Permissions::Auto,
         }
@@ -3476,6 +3481,7 @@ pub fn generate_config_toml() -> String {
 # grok-args = []
 # trust-worktrees = true   # agy: trust a worktree of a repository it trusts; members' agents: one the account trusts
 # fix-checks = 3   # times the implementer may fix failed checks before asking you; 0 is off
+# max-active = 0   # tasks that may set up or run at once, across epics; the rest are queued; 0 is no limit
 # interface = "chat"   # "chat" runs agents as chats over their panes, "tui" in terminals
 
 # Workspaces: an isolated worktree on its own branch, with a window and
@@ -5287,6 +5293,11 @@ opencode-args = ["--auto"]"#
         );
         // And run them as chats.
         assert_eq!(file.tasks.interface, crate::tasks::Interface::Chat);
+        // As many at once as were started.
+        assert_eq!(file.tasks.max_active, 0);
+        let file: FileConfig = toml::from_str("[tasks]\nmax-active = 2\n").unwrap();
+        assert_eq!(file.tasks.max_active, 2);
+        assert!(toml::from_str::<FileConfig>("[tasks]\nmax-active = -1\n").is_err());
         let file: FileConfig = toml::from_str("[tasks]\npermissions = \"accept-edits\"\n").unwrap();
         assert_eq!(
             file.tasks.permissions,

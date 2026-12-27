@@ -290,6 +290,7 @@ fn standing(task: &Task) -> String {
         Phase::Canceled => "canceled",
         Phase::Draft => "draft",
         Phase::Blocked => "blocked",
+        Phase::Setup if task.queued.is_some() => "started",
         Phase::Setup => "setting up",
         Phase::Running => task
             .steps
@@ -308,6 +309,7 @@ fn standing(task: &Task) -> String {
             reason if state.contains(reason) => format!("needs you: {reason}"),
             reason => format!("{state}, needs you: {reason}"),
         },
+        _ if task.queued.is_some() => format!("{state}, waiting for a task slot"),
         _ if task.limit_wait.is_some() => format!("{state}, waiting for a usage limit to reset"),
         _ => state.to_string(),
     }
@@ -365,6 +367,7 @@ fn needs(reason: AttentionReason) -> &'static str {
         AttentionReason::PrClosed => "pull request closed",
         AttentionReason::Missing => "repository or worktree gone",
         AttentionReason::UsageLimit => "waiting for a usage limit to reset",
+        AttentionReason::TaskLimit => "waiting for a task slot",
     }
 }
 
