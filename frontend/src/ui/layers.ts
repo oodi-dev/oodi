@@ -41,6 +41,13 @@ export function addLayer(layer: Layer): () => void {
   };
 }
 
+/** Ask open layers to close from the top down, respecting each dialog's close policy. */
+export function dismissLayers() {
+  for (const layer of [...layers].reverse()) {
+    if (layer.isOpen()) layer.close();
+  }
+}
+
 function topLayer(): Layer | undefined {
   const [modal] = openModals().slice(-1);
   // The rest of the page is inert, and so are popups still open there.

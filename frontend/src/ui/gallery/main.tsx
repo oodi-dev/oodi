@@ -5,6 +5,7 @@ import { DEFAULT_COLOR_SCHEMES, colorSchemeLabel } from '../../lib/colorSchemeLa
 import { guardModals } from '../../lib/modalGuard';
 import { CONFIG_DEFAULTS } from '../../state/configDefaults';
 import { createTokens, terminalColorMode, tokenStyleSheet, TOUCH_MEDIA, TOUCH_TOKENS, type Tokens } from '../tokens';
+import { dismissLayers } from '../layers';
 import { useMediaQuery } from '../useMediaQuery';
 import { parseScheme } from './contrast';
 import { Colors, Type, Spacing, Radius } from './scales';
@@ -263,9 +264,8 @@ const Example = memo(function Example({ name }: { name: string }) {
 
 type Position = Place & { jump: number };
 
-function Preview({ scheme, phone, position }: { scheme: string; phone: boolean; position: string }) {
+function Preview({ scheme, phone, target }: { scheme: string; phone: boolean; target: Position }) {
   useLayoutEffect(() => {
-    const target: Position = JSON.parse(position);
     const sections = document.querySelectorAll<HTMLElement>('[data-entry]');
     let here: Place = target;
     let width = innerWidth;
@@ -275,7 +275,12 @@ function Preview({ scheme, phone, position }: { scheme: string; phone: boolean; 
       restoredY = scrollY;
     };
     align();
-    if (target.jump) document.getElementById(target.entry)!.focus({ preventScroll: true });
+    let focus = 0;
+    if (target.jump) {
+      dismissLayers();
+      // Let closing overlays return focus to their triggers first.
+      focus = requestAnimationFrame(() => document.getElementById(target.entry)!.focus({ preventScroll: true }));
+    }
 
     // A device resize can change both row wrapping and the touch type scale.
     const remember = () => {
@@ -297,11 +302,12 @@ function Preview({ scheme, phone, position }: { scheme: string; phone: boolean; 
     window.addEventListener('scroll', remember);
     window.addEventListener('resize', resize);
     return () => {
+      cancelAnimationFrame(focus);
       observer.disconnect();
       window.removeEventListener('scroll', remember);
       window.removeEventListener('resize', resize);
     };
-  }, [position, phone, scheme]);
+  }, [target]);
 
   const touch = useMediaQuery(TOUCH_MEDIA);
   // CSS follows the real viewport. The scale also prints the resolved sizes.
@@ -343,10 +349,11 @@ const root = createRoot(document.getElementById('root')!);
 const frame = window.frameElement;
 if (shell !== window && frame) {
   const preview = () => {
+    const target: Position = JSON.parse(frame.getAttribute('data-position')!);
     root.render(
       <Preview
         scheme={frame.getAttribute('data-scheme')!}
-        position={frame.getAttribute('data-position')!}
+        target={target}
         phone={frame.getAttribute('data-phone') === 'true'}
       />,
     );
