@@ -150,8 +150,6 @@ export function taskSegments(task: Task, now: number): Segment[] {
     const stop = blocked.until ?? (task.phase === 'blocked' ? null : fin);
     segments.push(segment('blocked', task.created_at, stop, now, { after: blocked.after }));
   }
-  // Canceled while blocked: setup never ran.
-  const setUp = !blocked || blocked.until != null;
   const firstStart = task.steps.length
     ? Math.min(...task.steps.flatMap((s) => [s.started_at, ...s.attempts.map((a) => a.started_at)]))
     : null;
@@ -161,6 +159,8 @@ export function taskSegments(task: Task, now: number): Segment[] {
   );
   const setupFrom = slot?.until ?? blocked?.until ?? task.created_at;
   const queues = task.phase === 'setup' && !!task.queued;
+  // Canceled while blocked or queued: setup never ran.
+  const setUp = (!blocked || blocked.until != null) && !(fin != null && slot?.until != null && slot.until >= fin);
   if (firstStart != null) segments.push(segment('setup', setupFrom, firstStart, now));
   else if (setUp && !queues && (task.phase === 'setup' || fin != null))
     segments.push(segment('setup', setupFrom, fin, now));

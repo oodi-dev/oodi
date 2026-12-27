@@ -771,6 +771,13 @@ test('a wait for a slot is drawn as one for other tasks, with setup after it', (
   expect(segmentName(taskSegments(queued, 100)[0])).toBe('Waiting for a task slot');
   const setUp = task({ phase: 'setup', waits: [waited(10, 40)] });
   expect(roles(setUp)).toEqual([['setup', 40, 100, true], ['blocked', 10, 40, false]]);
+  // Canceled in line, it never set up; canceled later, it did.
+  const canceled = { phase: 'canceled', finished_at: 60 } as const;
+  expect(roles(task({ ...canceled, waits: [waited(10, 60)] }))).toEqual([['blocked', 10, 60, false]]);
+  expect(roles(task({ ...canceled, waits: [waited(10, 40)] }))).toEqual([
+    ['setup', 40, 60, false],
+    ['blocked', 10, 40, false],
+  ]);
   // One before a fix leaves setup as it was.
   const fixes = task({
     steps: [step({ started_at: 5, ended_at: 20 }), step({ kind: 'fix_checks', started_at: 50 })],
