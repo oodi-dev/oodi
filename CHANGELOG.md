@@ -13,7 +13,7 @@ actions, saved state, and API types can change in any release.
 - `[tasks] max-active` limits how many tasks work at once across the server.
   Others are queued, with failed checks, conflicts and added reviews going
   before new tasks. Tasks waiting for checks or a merge don't count
-  ([T404](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A404-max-active-tasks)).
+  ([#725](https://github.com/oodi-dev/oodi/pull/725)).
 
 ### Fixed
 
