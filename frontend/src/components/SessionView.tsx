@@ -1,4 +1,4 @@
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useCallback, useEffect, useRef } from 'react';
 import { usePlaceEntry } from '../hooks/useLevel';
 import { correctAddress, placeNow } from '../lib/steps';
@@ -41,69 +41,29 @@ export function SessionView({ send }: Props) {
 
   // While reconnecting, such as on a phone just unlocked, nothing can be sent.
   const connected = useStore((s) => s.controlConnectionState === 'connected');
-  // Earlier switches on the same socket can still arrive before the one we want.
-  const wanted = useRef<{ id: string; from: string; via: string[] } | null>(null);
-  const sessionId = session?.id;
-  useEffect(() => {
-    // Observe each selection even if React batches several broadcasts into one render.
-    return useStore.subscribe((state, previous) => {
-      const wait = wanted.current;
-      if (!wait || state.allSessions === previous.allSessions || state.controlConnectionState !== 'connected') return;
-      const current = state.allSessions.find((s) => s.id === sessionId);
-      const active = current?.windows[current.active_window]?.id;
-      if (active && active === wait.via[0]) {
-        wait.from = active;
-        wait.via.shift();
-      } else if (active !== wait.from || wait.via.some((id) => !current?.windows.some((win) => win.id === id))) {
-        // The switch completed, another selection won, or a window we were waiting for disappeared.
-        wanted.current = null;
-      }
-    });
-  }, [sessionId]);
-  const show = useCallback(
-    (name: string, switchSentTo?: string) => {
-      const index = session?.windows.findIndex((win) => win.name === name) ?? -1;
-      if (!session || index < 0) {
-        wanted.current = null;
-        return;
-      }
-      const id = session.windows[index].id;
-      const from = session.windows[session.active_window]?.id;
-      const pending = connected ? wanted.current : null;
-      if (pending?.id === id) return;
-      const via = pending && session.windows.some((win) => win.id === pending.id) ? [...pending.via, pending.id] : [];
-      // Another client can have switched since the connection was lost, so the address still counts then.
-      if (connected && !via.length && id === from) {
-        wanted.current = null;
-        return;
-      }
-      wanted.current = { id, from, via };
-      if (connected && id !== switchSentTo) send({ type: 'switch_window', session_id: session.id, index });
-    },
-    [session, send, connected],
-  );
-  useEffect(() => {
-    const name = connected && session?.windows.find((win) => win.id === wanted.current?.id)?.name;
-    if (name) {
-      wanted.current = null;
-      show(name);
-    }
-    // Once it is connected, not on each change until the server has switched.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connected]);
-
-  // Back and Forward can change windows without remounting. Only the original push
-  // from openPlace already sent its switch and just needs to wait for the broadcast.
-  const { state } = useLocation();
-  const switchSentTo = type === 'PUSH' ? state?.switchSentTo : undefined;
+  const pending = useStore((s) => session && s.pendingWindowSwitches.get(session.id)?.windowId);
+  const wanted = useRef<string | undefined>(undefined);
   const entry = useRef<string | null>(null);
+  const wasConnected = useRef(connected);
   useEffect(() => {
-    if (entry.current === key || placeNow() !== key) return;
+    const reconnected = connected && !wasConnected.current;
+    wasConnected.current = connected;
+    if (!session || placeNow() !== key) return;
     const first = entry.current === null;
-    entry.current = key;
-    if (windowName && (first || type === 'POP' || switchSentTo)) show(windowName, switchSentTo);
-    else if (type !== 'REPLACE') wanted.current = null;
-  }, [key, type, windowName, switchSentTo, show]);
+    if (entry.current !== key) {
+      entry.current = key;
+      if (!first && type === 'REPLACE' && !pending) return;
+      wanted.current = session.windows.find((win) => win.name === windowName)?.id;
+      // Direct opens send the switch before navigating.
+      if (!first && type !== 'POP') return;
+    } else if (!reconnected) return;
+
+    // Back may undo an earlier command while the snapshot still shows the destination.
+    const id = wanted.current;
+    if (!connected || !id || id === (pending ?? session.windows[session.active_window]?.id)) return;
+    const index = session.windows.findIndex((win) => win.id === id);
+    if (index >= 0) send({ type: 'switch_window', session_id: session.id, index });
+  }, [key, type, session, windowName, connected, pending, send]);
 
   // Keep the URL in sync with the active window (rename, switch, etc.)
   const active = session?.windows[session.active_window];
@@ -111,12 +71,11 @@ export function SessionView({ send }: Props) {
   const lastWindow = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!session || !active) return;
-    const wait = wanted.current;
-    const waits = !!wait && (wait.id !== active.id || wait.via.length > 0);
-    // Until the server has switched, the address changes only if a rename left it without a window.
-    const next = waits && wait.from === active.id && session.windows.find((win) => win.id === wait.id);
-    if (next && session.name === decodedSessionName && session.windows.some((win) => win.name === windowName)) return;
-    if (!next && (waits || connected)) wanted.current = null;
+    // A switch sent in the effect above is already in the store.
+    const sent = useStore.getState().pendingWindowSwitches.get(session.id);
+    const waiting = wanted.current && (!connected || sent?.windowId === wanted.current);
+    const next = waiting && session.windows.find((win) => win.id === wanted.current);
+    if (!next) wanted.current = undefined;
     const shows = next || active;
     const target = sessionPath(session, shows);
     // A renamed window keeps what else its address says.
@@ -124,7 +83,7 @@ export function SessionView({ send }: Props) {
     lastWindow.current = shows.id;
     if (window.location.pathname !== target) correct(target + search);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active?.id, active?.name, windowIds, session?.name, correct]);
+  }, [active?.id, active?.name, windowIds, session?.name, connected, pending, correct]);
 
   // Renders nothing: the terminal grid (SessionPool), StatusBar and Overlay are
   // owned by AppInner so they persist across session switches. SessionView is an

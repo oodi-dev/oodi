@@ -45,6 +45,8 @@ interface AppStore {
   // All sessions from server (broadcast to all tabs)
   sessions: SessionSummary[];
   allSessions: SessionState[];
+  /** This tab's last unanswered window switch per session. */
+  pendingWindowSwitches: Map<string, { windowId: string }>;
   serverConfig: ClientConfig | null;
   displayPreferences: DisplayPreferences;
   // Server defaults plus this browser's choices, before Settings previews.
@@ -433,6 +435,7 @@ function leaveSurfaces(proceed: () => void) {
 export const useStore = create<AppStore>((set, get) => ({
   sessions: [],
   allSessions: [],
+  pendingWindowSwitches: new Map(),
   serverConfig: null,
   displayPreferences: {},
   config: null,

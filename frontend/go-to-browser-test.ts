@@ -297,18 +297,29 @@ try {
         },
       };
     });
-    const pending = await holdSwitches();
-    await page.goForward();
-    await settled(page);
-    await page.goBack();
-    await settled(page);
-    await pending.evaluate((held) => held.next());
-    await poll(async () => (await activeWindow()) === build.id);
-    await settled(page);
-    assert.equal((await historyEntry()).key, logsKey, 'the earlier switch replaced the Back entry');
-    await pending.evaluate((held) => held.release());
-    await pending.dispose();
-    assert.equal(await expectWindow(logs, taskEntry + 1, [windows.indexOf(build), windows.indexOf(logs)]), logsKey);
+    const backWhileSwitching = async (openBuild: () => Promise<unknown>, throughPage = false) => {
+      const { index, key } = await historyEntry();
+      const pending = await holdSwitches();
+      await openBuild();
+      await page.waitForURL(`${url}/s/bravo/w/build`);
+      await settled(page);
+      if (throughPage) {
+        await page.goBack();
+        await page.waitForURL(`${url}/tasks/${bar}`);
+        await settled(page);
+      }
+      await page.goBack();
+      await page.waitForURL(`${url}/s/bravo/w/logs`);
+      await settled(page);
+      await pending.evaluate((held) => held.next());
+      await poll(async () => (await activeWindow()) === build.id);
+      await settled(page);
+      assert.equal((await historyEntry()).key, key, 'the earlier switch replaced the Back entry');
+      await pending.evaluate((held) => held.release());
+      await pending.dispose();
+      assert.equal(await expectWindow(logs, index, [windows.indexOf(build), windows.indexOf(logs)]), key);
+    };
+    await backWhileSwitching(() => page.goForward());
 
     // The old name no longer exists. Correct that entry without switching.
     const renameBuild = async (name: string) => {
@@ -348,6 +359,21 @@ try {
     await opening.evaluate((held) => held.release());
     await opening.dispose();
     await expectWindow(logs, taskEntry + 3);
+
+    // A tab click sends its own switch, just like Go to.
+    const tabs = page.getByRole('group', { name: 'Windows', exact: true });
+    await backWhileSwitching(() => tabs.getByRole('button', { name: /build/ }).click());
+
+    // Going through a page unmounts SessionView while the switch is in flight.
+    await backWhileSwitching(async () => {
+      await openGoTo();
+      await type('t loc');
+      await page.keyboard.press('Enter');
+      await page.waitForURL(`${url}/tasks/${bar}`);
+      await openGoTo();
+      await type('s bravo:build');
+      await page.keyboard.press('Enter');
+    }, true);
   });
 
   await step('a kind prefix narrows to one kind, named at the input’s end', async () => {
