@@ -569,10 +569,6 @@ dialog::backdrop {
       0 var(--btm-nav-fade),
       calc(100% - var(--btm-nav-fade)) 100%;
   }
-  /* Leave the fourth Recent link clear below a pinned account. */
-  nav.btm-side-nav[data-compact-account] > div:has(> .btm-nav-body) {
-    --btm-nav-fade: var(--spacing-2);
-  }
   /* The collapsed rail is too narrow for a scrollbar; the fades show it scrolls. */
   nav.btm-side-nav-collapsed .btm-nav-limits,
   nav.btm-side-nav-collapsed > div:has(> .btm-nav-body) {
@@ -587,6 +583,22 @@ dialog::backdrop {
 @keyframes btm-nav-fade-end {
   from {
     --btm-nav-fade-end: var(--btm-nav-fade);
+  }
+}
+
+/* Keep full Recent rows above the fade in short sidebars, including with a pinned account. */
+@media (min-height: 480px) and (max-height: 799px) {
+  nav.btm-side-nav:not(.btm-side-nav-collapsed) > div:has(> .btm-nav-body) {
+    --btm-nav-fade: var(--spacing-2);
+  }
+  nav.btm-side-nav:not(.btm-side-nav-collapsed) .btm-nav-body [role='group'] {
+    gap: 0;
+  }
+  .btm-nav-body .btm-nav-divider {
+    margin-block: 0;
+  }
+  .btm-nav-body > .btm-nav-divider {
+    margin-block: var(--spacing-1-5) var(--spacing-0-5);
   }
 }
 

@@ -1,5 +1,5 @@
 import { Box, CalendarDays, Gauge, Timer, Bot } from 'lucide-react';
-import { NavStatusLink } from '../ui/SideNav';
+import { NavDivider, NavStatusLink } from '../ui/SideNav';
 import type { AgentLimit, AgentLimits, LimitSeverity } from '../generated/protocol';
 import { useAgentLimits } from '../hooks/useAgentLimits';
 import { formatLimitPercent, formatLimitReset, limitsAreStale } from '../lib/agentUsage';
@@ -54,7 +54,7 @@ export function SidebarLimits({ rail, compact, pinned, tooltips, onOpen }: Props
   const touch = useMediaQuery(TOUCH_QUERY);
   const rows = limits?.map((agent) => ({ agent, shown: agent.limits.filter(used) })).filter((row) => row.shown.length);
   if (!rows?.length) return null;
-  return (
+  const group = (
     <div
       role="group"
       aria-label="Plan limits"
@@ -62,6 +62,8 @@ export function SidebarLimits({ rail, compact, pinned, tooltips, onOpen }: Props
         'flex',
         compact ? 'justify-between' : 'flex-col gap-1.5',
         pinned && !compact && 'btm-nav-limits overflow-y-auto pt-1.5',
+        // Leave room for corner signs inside the scroll clip.
+        pinned && !compact && !rail && '-mt-1.5',
       )}
     >
       {rows.map(({ agent, shown }) => {
@@ -129,5 +131,11 @@ export function SidebarLimits({ rail, compact, pinned, tooltips, onOpen }: Props
         );
       })}
     </div>
+  );
+  return (
+    <>
+      {group}
+      <NavDivider />
+    </>
   );
 }

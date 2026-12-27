@@ -79,6 +79,35 @@ try {
     const codex = group.getByRole('link', { name: /Codex, Spark 40% used critical, Weekly >99% used/ });
     await claude.waitFor();
     assert.equal(await group.getByRole('link').count(), 2);
+    const nav = page.getByRole('navigation', { name: 'Navigation' });
+    const rules = nav.locator('.btm-nav-divider');
+    const checkDividers = async (recent: boolean, limits: boolean) => {
+      const boundaries = await nav.evaluate((el) => {
+        const sidebar = el.getBoundingClientRect();
+        const border = getComputedStyle(el).borderRightColor;
+        return Array.from(el.querySelectorAll('.btm-nav-divider'), (line) => {
+          const box = line.getBoundingClientRect();
+          const below = line.nextElementSibling!;
+          return {
+            inset: [box.left - sidebar.left, sidebar.left + el.clientWidth - box.right],
+            height: box.height,
+            themed: getComputedStyle(line).backgroundColor === border,
+            next: below.hasAttribute('data-sys-stats')
+              ? 'Stats'
+              : below.getAttribute('aria-label') ?? below.firstElementChild?.textContent,
+          };
+        });
+      });
+      const groups = ['Pages', 'Sessions', ...(recent ? ['Recent'] : []), ...(limits ? ['Plan limits'] : []), 'Stats'];
+      assert.deepEqual(boundaries, groups.map((next) => ({ inset: [16, 16], height: 1, themed: true, next })));
+      const stats = nav.locator('[data-sys-stats]');
+      const line = (await rules.last().boundingBox())!;
+      assert.equal((await stats.boundingBox())!.y - line.y - line.height, 8);
+      if (limits) {
+        const plan = (await group.boundingBox())!;
+        assert.equal(line.y - plan.y - plan.height, 8);
+      }
+    };
     const tip = page.getByRole('tooltip').filter({ hasText: 'Memory:' });
     for (const layout of ['rail', 'expanded', 'short']) {
       if (layout === 'expanded') await expand.click();
@@ -87,6 +116,8 @@ try {
       const bars = claude.locator('[data-dot-plot]');
       const short = layout === 'short';
       const rail = layout === 'rail';
+      if (rail) assert.equal(await rules.count(), 0);
+      else await checkDividers(true, true);
       assert.equal(await bars.count(), short ? 0 : 2);
       assert.equal(await claude.locator('svg.lucide-triangle-alert').count(), 1);
       assert.equal(await codex.locator('svg.lucide-octagon-alert').count(), 1);
@@ -203,6 +234,12 @@ try {
     if (hasTouch) await claude.tap();
     else await claude.click();
     await page.locator('[data-agent-limits]').waitFor();
+    await page.evaluate(() => {
+      localStorage.removeItem('oodi-recent');
+      window.dispatchEvent(new Event('oodi-recent'));
+    });
+    await settled(page);
+    await checkDividers(false, true);
     for (const [name, visible, spoken] of [['Session', '<1%', '0.4%'], ['Weekly', '>99%', '99.6%']]) {
       const bar = page.getByRole('progressbar', { name, exact: true });
       await bar.getByText(`${visible} used`, { exact: true }).waitFor();
@@ -214,6 +251,7 @@ try {
       await page.getByRole('button', { name: 'Menu', exact: true }).click();
       await claude.waitFor();
       assert.equal(await claude.locator('[data-dot-plot]').count(), 2);
+      assert.equal(await rules.count(), 0);
       await claude.click();
       await page.getByRole('dialog', { name: 'Navigation' }).waitFor({ state: 'hidden' });
     }
@@ -270,6 +308,15 @@ try {
     samples = [sample('Grok', [unused])];
     await refresh();
     await group.waitFor({ state: 'detached' });
+    await expand.click();
+    await settled(page);
+    await checkDividers(false, false);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await settled(page);
+    await checkDividers(false, false);
+    await nav.locator('[data-nav-page="sessions"]').click();
+    await nav.getByRole('group', { name: 'Recent' }).waitFor();
+    await checkDividers(true, false);
     if (!hasTouch) {
       const timed = await context.newPage();
       await timed.clock.install();

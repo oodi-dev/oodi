@@ -24,7 +24,7 @@ import { PAGES, PAGE_TITLES, lastWindowPath, pageNavPath, type PageRoute, type P
 import { Badge, CornerCount } from '../ui/Badge';
 import { IconButton } from '../ui/Button';
 import { Menu, MenuGroup, MenuItem } from '../ui/Menu';
-import { NavItem, NavSection, useRail } from '../ui/SideNav';
+import { NavDivider, NavItem, NavSection, useRail } from '../ui/SideNav';
 import { Text } from '../ui/Text';
 import { Tooltip } from '../ui/Tooltip';
 import { RecentWindowLabel } from './RecentWindowLabel';
@@ -82,6 +82,7 @@ export function AppNav({
           <NavItem size={size} label="Go to" icon={<Search />} onClick={onGoTo} />
           <NavItem size={size} label="Commands" icon={<Command />} onClick={onCommands} />
         </NavSection>
+        <NavDivider className="my-0.5" />
         <NavSection title="Pages">
           {PAGES.map((page) => {
             const Icon = PAGE_ICONS[page];
@@ -123,6 +124,7 @@ export function AppNav({
             );
           })}
         </NavSection>
+        <NavDivider className="my-0.5" />
         <NavSection title={rail ? 'Sessions and Recent' : 'Sessions'}>
           <NavItem
             size={size}
@@ -239,9 +241,12 @@ function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: 
   });
   if (!rail)
     return (
-      <NavSection title="Recent" shown>
-        {links}
-      </NavSection>
+      <>
+        <NavDivider className="mt-2 mb-1" />
+        <NavSection title="Recent" shown>
+          {links}
+        </NavSection>
+      </>
     );
   return (
     // Which place has the focus, in case it goes.
