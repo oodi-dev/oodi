@@ -1128,16 +1128,21 @@ and the last-window fallback.
 On desktop, only the selected epic or task shows progress, below its status
 and above its actions. Keep the plots out of all list rows, including the
 tasks on an epic. The epic header uses `epicProgressCounts` and the phone
-overview's counting rules. Exclude tasks that ended without delivery. Count
-a delivered task once even when cleanup needs attention. With no tasks to
-plot, keep the existing status summary.
+overview's counting rules. The status line gives the same total as the
+Tasks tab and names how many ended without delivery, which the plot
+excludes. Count a delivered task once even when cleanup needs attention.
+With no tasks to plot, keep the existing status summary.
 
 The task header passes the same `taskRows` as Steps to `taskProgress`.
-Count planned reviews but wait for an actual fix or plan revision. Each
-recorded checks round stays with the step that triggered it, even after a
-retry. Omit placeholder checks for unchecked merges. Report workflows end
-in acceptance. Keep the count and current status visible when the plot
-has too little room for labels.
+Count planned reviews but wait for an actual fix or plan revision. The
+header includes the planned outcome from the draft so the total stays
+stable when the pull request opens. Show checks and merge unless the task
+finishes without a pull request. Keep recorded rounds with the steps that
+triggered them. For unchecked merges omit planned and still running checks.
+Report workflows end in acceptance. If a decision has no active step, mark
+the next step, including Merge for a closed pull request. Drop interrupted
+steps after cancellation. Keep the count and current status visible when
+the plot has too little room for labels.
 
 The epic preview and detail route share `useEpicPage`. Keep complete groups
 in oldest-first plan order for `TaskGroups` and derive the keyboard selection

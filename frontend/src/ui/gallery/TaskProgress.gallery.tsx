@@ -25,7 +25,7 @@ export default function Progress() {
   return (
     <div className="grid max-w-3xl gap-5">
       <Example status="Canceled before starting" steps={[]} />
-      <Example status="Not started" steps={[{ label: 'Implement', kind: 'remaining' }]} />
+      <Example status="Not started" steps={review.slice(2).map(({ label }) => ({ label, kind: 'remaining' }))} />
       <Example status="Review 1: working" steps={review} />
       <Example
         status="Ready to accept"

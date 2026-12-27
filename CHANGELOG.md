@@ -12,7 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - Desktop epic details show how many tasks are finished, running, waiting
   for you or remaining. Task details show completed steps and what's next
-  ([T510](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A510-desktop-progress)).
+  ([#721](https://github.com/oodi-dev/oodi/pull/721)).
 
 ### Changed
 

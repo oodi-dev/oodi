@@ -470,7 +470,7 @@ try {
       for (const [id, field, options] of [[1, 'Merging', 3], [2, 'Acceptance', 2]] as const) {
         await show(page, `/tasks/${id}`);
         const detail = page.locator('[data-task-detail]');
-        await checkHeader(detail.getByText(/0 of [12] steps? done/), detail.getByRole('img', { name: /^Task progress/ }),
+        await checkHeader(detail.getByText(id === 1 ? '0 of 3 steps done' : '0 of 2 steps done'), detail.getByRole('img', { name: /^Task progress/ }),
           detail.locator('[data-page-action="task-add-review"]'));
         await detail.getByRole('button', { name: 'Show more' }).first().click();
         await settled(page);

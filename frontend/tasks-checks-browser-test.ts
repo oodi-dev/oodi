@@ -602,6 +602,8 @@ try {
   await page.locator('[data-task-row="6"]').click();
   const sixth = page.locator('[data-task-detail="6"]');
   await sixth.locator('[data-task-step="checks"]').getByText('1 of 2 done · Not waited for').waitFor();
+  await sixth.getByText('1 of 2 steps done').waitFor();
+  await sixth.getByRole('img', { name: 'Task progress · Implement finished, Merge needs you', exact: true }).waitFor();
   await sixth.locator('[data-task-step="merge"]').getByText('Waiting for you').waitFor();
   const failure = sixth.locator('[data-task-step="merge"]').getByRole('img', { name: 'Failed', exact: true });
   await failure.waitFor();

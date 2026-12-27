@@ -634,28 +634,40 @@ export function taskRows(task: Task): { row: TaskRow; progress: RowProgress }[] 
 /** Count completed rounds, including those followed by a fix, in Steps order. */
 export function taskProgress(task: Task, rows: ReturnType<typeof taskRows>, requesting: boolean): ProgressStep[] {
   const report = task.outcome.type === 'report';
+  const live = unfinished(task);
+  const waits = waitsForChecks(task);
   const active = requesting || waitsOnUser(task) ? 'needs' : 'running';
   const steps: ProgressStep[] = [];
   for (const { row, progress } of rows) {
+    if (!live && progress !== 'done') continue;
     let label: string;
     if (row.type === 'step') {
       const { step } = row;
       // A review might require a fix or revision. Wait until the runner adds it.
-      if (!('agent' in step) && (!unfinished(task) || step.kind === 'fix' || step.kind === 'revise')) continue;
+      if (!('agent' in step) && (step.kind === 'fix' || step.kind === 'revise')) continue;
       label = stepLabel(step, report);
     } else if (row.type === 'checks') {
-      if (!row.round && !waitsForChecks(task)) continue;
+      if (!waits && (!row.round || row.round.state === 'waiting' || row.round.state === 'running')) continue;
       label = 'Checks';
     } else {
       label = 'Merge';
     }
     steps.push({ label, kind: progress === 'done' ? 'finished' : progress === 'active' ? active : 'remaining' });
   }
-  if (report && (task.accepted || unfinished(task))) {
+  if (report && (task.accepted || live)) {
     steps.push({
       label: 'Accept report',
       kind: task.accepted ? 'finished' : task.phase === 'ready' ? active : 'remaining',
     });
+  } else if (!report && live && task.readiness !== 'no_pr' && (!task.pr || task.pr.status === 'closed')) {
+    // Show the planned outcome before the PR opens and while a closed PR needs attention.
+    if (!task.pr && waits) steps.push({ label: 'Checks', kind: 'remaining' });
+    steps.push({ label: 'Merge', kind: 'remaining' });
+  }
+  // Setup errors and blocked merges can leave no active row.
+  if (live && active === 'needs' && !steps.some((step) => step.kind === 'needs')) {
+    const next = steps.find((step) => step.kind === 'remaining');
+    if (next) next.kind = 'needs';
   }
   return steps;
 }

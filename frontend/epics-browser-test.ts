@@ -949,6 +949,9 @@ try {
     await poll(async () => (await store<TaskView[]>(page, 'tasks')).find((t) => t.id === stuckId)?.phase === 'canceled', {
       message: 'never canceled',
     });
+    await page1.locator('[data-epic-progress]').getByText('Open · 3 tasks · 1 ended without delivery').waitFor();
+    await page1.getByRole('tab', { name: 'Tasks (3)' }).waitFor();
+    assert.deepEqual(await progress.getByText(/^\d+ /).allTextContents(), ['0 finished', '1 running', '0 need you', '1 remaining']);
     await post(`/api/tasks/${stuckId}/action`, { type: 'clean_up', force: true, keep_branch: false });
     for (const id of [stuckId, draftId]) {
       await post(`/api/tasks/${id}/action`, { type: 'delete' });

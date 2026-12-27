@@ -162,8 +162,9 @@ function EpicPageContent({
   const { groups, tab } = page;
   const sessions = useStore((s) => s.allSessions);
   const counts = useMemo(() => epicProgressCounts(mine, sessions), [mine, sessions]);
+  const excluded = mine.length - counts.total;
   const summary = counts.total
-    ? `${counts.total} ${counts.total === 1 ? 'task' : 'tasks'}`
+    ? `${mine.length} ${mine.length === 1 ? 'task' : 'tasks'}`
     : progressText(epicProgress(mine));
   const compaction = epic.compaction;
   const { editor } = page;
@@ -348,7 +349,9 @@ function EpicPageContent({
         <div data-epic-status={status} className="flex gap-1.5 items-center">
           <StateDot shape={EPIC_SHAPE[status]} />
           <Text variant="supporting" data-epic-progress>
-            {EPIC_STATUS_LABELS[status]} · {summary} · created {formatSince(epic.created_at, now)} ago
+            {EPIC_STATUS_LABELS[status]} · {summary}
+            {counts.total > 0 && excluded > 0 && ` · ${excluded} ended without delivery`} · created{' '}
+            {formatSince(epic.created_at, now)} ago
             {epic.closed_at != null && ` · closed ${formatSince(epic.closed_at, now)} ago`}
           </Text>
         </div>

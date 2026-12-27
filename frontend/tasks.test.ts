@@ -652,7 +652,7 @@ test('task progress counts scheduled work, adding fixes only when assigned', () 
     plan: { planner: agy, review: { reviewer: codex, reviser: 'planner' } },
     stages: [{ reviewer: codex, fixer: 'implementer' }],
   });
-  expect(progressOf(t).map(s => s.label)).toEqual(['Plan', 'Review plan', 'Implement', 'Review 1']);
+  expect(progressOf(t).map(s => s.label)).toEqual(['Plan', 'Review plan', 'Implement', 'Review 1', 'Checks', 'Merge']);
   expect(progressOf(t).every(s => s.kind === 'remaining')).toBeTrue();
   expect(progressOf({ ...t, phase: 'canceled' })).toEqual([]);
   t.phase = 'running';
@@ -667,6 +667,45 @@ test('task progress counts scheduled work, adding fixes only when assigned', () 
   expect(stepCount(progressOf(t))).toBe('4 of 7 steps done');
   t.stages.push({ reviewer: null, fixer: 'reviewer' });
   expect(stepCount(progressOf(t))).toBe('4 of 8 steps done');
+});
+
+test('PR progress includes the planned delivery until the task ends without a pull request', () => {
+  const t = task(1, { stages: [], steps: [step('implement', false)] });
+  expect(progressOf(t)).toEqual([
+    { label: 'Implement', kind: 'running' },
+    { label: 'Checks', kind: 'remaining' },
+    { label: 'Merge', kind: 'remaining' },
+  ]);
+  expect(progressOf({ ...t, outcome: { type: 'pull_request', merge: 'auto_unchecked' } }).map(s => s.label))
+    .toEqual(['Implement', 'Merge']);
+  expect(progressOf({ ...t, phase: 'ready', readiness: 'no_pr', steps: [step('implement')] }))
+    .toEqual([{ label: 'Implement', kind: 'finished' }]);
+});
+
+test('cancellation keeps completed steps and drops interrupted ones', () => {
+  const t = task(1, { phase: 'canceled', steps: [step('implement', false)] });
+  expect(progressOf(t)).toEqual([]);
+  expect(progressOf({ ...t, steps: [step('implement'), { ...step('review', false), stage: 0 }] }))
+    .toEqual([{ label: 'Implement', kind: 'finished' }]);
+});
+
+test('a decision without an active step marks the first remaining step', () => {
+  const setup = task(1, { phase: 'setup', attention: { ...attention, reason: 'error' } });
+  expect(progressOf(setup).map(s => s.kind)).toEqual(['needs', 'remaining', 'remaining', 'remaining']);
+  const ready = task(2, {
+    phase: 'ready', stages: [], steps: [step('implement')], check_rounds: [round(1, 'passed')],
+    readiness: 'conflicts', pr: { ...openPr, conflicts: true }, attention: { ...attention, reason: 'conflicts' },
+  });
+  const waiting = [
+    { label: 'Implement', kind: 'finished' },
+    { label: 'Checks', kind: 'finished' },
+    { label: 'Merge', kind: 'needs' },
+  ];
+  expect(progressOf(ready)).toEqual(waiting);
+  expect(progressOf({ ...ready, readiness: 'closed', pr: { ...openPr, status: 'closed' }, attention: null }))
+    .toEqual(waiting);
+  expect(progressOf({ ...ready, readiness: 'merged', pr: { ...openPr, status: 'merged' } }).map(s => s.kind))
+    .toEqual(['finished', 'finished', 'finished']);
 });
 
 test('a report ends in acceptance, including automatic acceptance', () => {
@@ -698,7 +737,13 @@ test('task progress retains previous check rounds across retries and marks a mer
   expect(stepCount(progressOf({ ...t, phase: 'merged', pr: { ...openPr, status: 'merged' }, attention })))
     .toBe('5 of 5 steps done');
   const unchecked = { ...t, check_rounds: [], readiness: 'merging' as const, outcome: { type: 'pull_request', merge: 'auto_unchecked' } as const };
-  expect(progressOf(unchecked).map(s => s.label)).toEqual(['Implement', 'Fix checks', 'Merge']);
+  for (const rounds of [[], [round(2, 'waiting')], [round(2, 'running')]]) {
+    expect(progressOf({ ...unchecked, check_rounds: rounds })).toEqual([
+      { label: 'Implement', kind: 'finished' },
+      { label: 'Fix checks', kind: 'finished' },
+      { label: 'Merge', kind: 'running' },
+    ]);
+  }
 });
 
 test('checks and the merge follow the steps that pushed', () => {
