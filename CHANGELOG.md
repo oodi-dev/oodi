@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.266] - 2026-12-27
+
 ### Changed
 
 - Go to and Commands highlight the active result with a rounded background
