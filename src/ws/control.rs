@@ -1715,7 +1715,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(tasks).unwrap(),
-            serde_json::json!({"type": "tasks", "tasks": []})
+            serde_json::json!({"type": "tasks", "tasks": [], "slots": null})
         );
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(workspaces).unwrap(),
