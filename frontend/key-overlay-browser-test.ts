@@ -69,6 +69,8 @@ try {
   await page.keyboard.type('echo hi');
   await page.keyboard.press('Enter');
   await waitForEntry('echo␣hi⏎');
+  const host = page.locator('[data-key-overlay]:popover-open');
+  assert.equal(await host.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
   console.log('PASS typing shows as one run');
 
   // The prefix waits for its key, then shows the binding it ran.

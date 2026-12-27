@@ -8,6 +8,11 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Pressed keys now fade out without leaving a solid rectangle behind
+  ([T511](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A511-key-overlay-fade)).
+
 ## [0.0.267] - 2026-12-27
 
 ### Added

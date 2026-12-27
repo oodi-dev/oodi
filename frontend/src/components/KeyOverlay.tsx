@@ -9,6 +9,7 @@ import { PHONE_QUERY } from '../lib/touch';
 import { Card } from '../ui/Card';
 import { cn } from '../ui/cn';
 import { Cap as CapView } from '../ui/KeyCap';
+import { POPOVER_RESET } from '../ui/layers';
 import { Text } from '../ui/Text';
 import { useMediaQuery } from '../ui/useMediaQuery';
 
@@ -151,7 +152,8 @@ function KeyOverlayView() {
       aria-hidden
       data-key-overlay
       className={cn(
-        'pointer-events-none fixed inset-auto m-0 flex flex-col gap-2 overflow-visible p-0',
+        POPOVER_RESET,
+        'pointer-events-none fixed flex flex-col gap-2',
         POSITIONS[position],
         top && 'flex-col-reverse',
       )}
