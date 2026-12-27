@@ -241,6 +241,42 @@ async function tooltipPresses(browser: Browser) {
   await page.close();
 }
 
+async function galleryPosition(browser: Browser) {
+  const page = await browser.newPage({ hasTouch: true, viewport: { width: 768, height: 800 } });
+  const preview = page.getByTitle('Preview').contentFrame();
+  const phone = page.getByRole('button', { name: 'Phone width' });
+  // The shell is usable before the iframe has mounted.
+  await page.route('**/gallery.html?preview', async route => {
+    await phone.click();
+    await route.continue();
+  }, { times: 1 });
+  await page.goto(`${url}/gallery.html?entry=Dialog`);
+  const at = async (name: string, width: number) => {
+    const entry = preview.locator('#' + name);
+    await poll(() => entry.evaluate(async (el, expected) => {
+      await document.fonts.ready;
+      await new Promise(requestAnimationFrame);
+      return innerWidth === expected && Math.abs(el.getBoundingClientRect().top) < 2;
+    }, width), { message: `${name} at ${width}px` });
+  };
+  await at('Dialog', 384);
+  await phone.click();
+  await at('Dialog', 768);
+  assert.equal(new URL(page.url()).searchParams.get('entry'), 'Dialog');
+
+  // Crossing the touch breakpoint should not replay the original link.
+  await preview.locator('#RequestCard').evaluate(el => el.scrollIntoView());
+  await at('RequestCard', 768);
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await at('RequestCard', 1200);
+  await phone.click();
+  await at('RequestCard', 384);
+  assert.equal(new URL(page.url()).searchParams.get('entry'), 'RequestCard');
+  await page.reload();
+  await at('RequestCard', 384);
+  await page.close();
+}
+
 async function checkOrbit(browser: Browser) {
   const page = await browser.newPage({ viewport: { width: 390, height: 780 }, hasTouch: true });
   await page.goto(`${url}/gallery.html?entry=Spinner`);
@@ -286,6 +322,7 @@ try {
   try {
     for (const engine of [browser, other]) {
       const name = engine.browserType().name();
+      await step(`gallery links and touch resizing in ${name}`, () => galleryPosition(engine));
       await step(`Orbit motion and visibility in ${name}`, () => checkOrbit(engine));
       await step(`pressing a tooltip takes precedence over hover in ${name}`, () => tooltipPresses(engine));
     }

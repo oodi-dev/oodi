@@ -5,6 +5,7 @@ import { DEFAULT_COLOR_SCHEMES, colorSchemeLabel } from '../../lib/colorSchemeLa
 import { guardModals } from '../../lib/modalGuard';
 import { CONFIG_DEFAULTS } from '../../state/configDefaults';
 import { createTokens, terminalColorMode, tokenStyleSheet, TOUCH_MEDIA, TOUCH_TOKENS, type Tokens } from '../tokens';
+import { useMediaQuery } from '../useMediaQuery';
 import { parseScheme } from './contrast';
 import { Colors, Type, Spacing, Radius } from './scales';
 import '../../fonts.css';
@@ -134,14 +135,26 @@ function Jump({ entry, label, className }: { entry: string; label: string; class
   );
 }
 
-// Measure before changing the iframe width. The examples above this point
-// can grow by very different amounts as their rows wrap.
-function place(doc: Document) {
-  for (const section of doc.querySelectorAll<HTMLElement>('[data-entry]')) {
-    const rect = section.getBoundingClientRect();
-    if (rect.bottom > 0) return { entry: section.dataset.entry!, fraction: -rect.top / rect.height };
+type Place = { entry: string; fraction: number };
+
+// Scroll positions round to pixels, while section edges can be fractional.
+function place(sections: NodeListOf<HTMLElement>): Place | undefined {
+  let start = 0;
+  let end = sections.length;
+  while (start < end) {
+    const mid = Math.floor((start + end) / 2);
+    if (sections[mid].getBoundingClientRect().bottom <= 1) start = mid + 1;
+    else end = mid;
   }
-  return { entry: 'Colors', fraction: 0 };
+  const section = sections[start];
+  if (!section) return;
+  const { top, height } = section.getBoundingClientRect();
+  return { entry: section.id, fraction: top >= -1 ? 0 : -top / height };
+}
+
+function restore({ entry, fraction }: Place) {
+  const rect = document.getElementById(entry)!.getBoundingClientRect();
+  window.scrollBy(0, rect.top + fraction * rect.height);
 }
 
 function Shell() {
@@ -164,7 +177,9 @@ function Shell() {
     };
   }, []);
   function update(change: Partial<typeof settings>) {
-    const here = place(frame.current!.contentDocument!);
+    // The toolbar can be used before the preview finishes loading.
+    const sections = frame.current!.contentDocument!.querySelectorAll<HTMLElement>('[data-entry]');
+    const here = place(sections) ?? position;
     const next = { ...settings, ...change, entry: here.entry };
     history.replaceState(null, '', href(next));
     setSettings(next);
@@ -246,29 +261,52 @@ const Example = memo(function Example({ name }: { name: string }) {
   return <Component />;
 });
 
-type Position = { entry: string; fraction: number; jump: number };
+type Position = Place & { jump: number };
 
 function Preview({ scheme, phone, position }: { scheme: string; phone: boolean; position: string }) {
   useLayoutEffect(() => {
-    const { entry, fraction, jump }: Position = JSON.parse(position);
-    const section = document.getElementById(entry)!;
-    const restore = () => {
-      const rect = section.getBoundingClientRect();
-      window.scrollBy(0, rect.top + fraction * rect.height);
+    const target: Position = JSON.parse(position);
+    const sections = document.querySelectorAll<HTMLElement>('[data-entry]');
+    let here: Place = target;
+    let width = innerWidth;
+    let restoredY: number | undefined;
+    const align = () => {
+      restore(here);
+      restoredY = scrollY;
     };
-    restore();
-    if (jump) section.focus({ preventScroll: true });
-    let cancelled = false;
-    if (document.fonts.status === 'loading')
-      void document.fonts.ready.then(() => {
-        if (!cancelled) restore();
-      });
+    align();
+    if (target.jump) document.getElementById(target.entry)!.focus({ preventScroll: true });
+
+    // A device resize can change both row wrapping and the touch type scale.
+    const remember = () => {
+      if (width !== innerWidth || scrollY === restoredY) return;
+      restoredY = undefined;
+      here = place(sections) ?? here;
+    };
+    const resize = () => {
+      if (width === innerWidth) return;
+      width = innerWidth;
+      align();
+    };
+    // Fonts and responsive examples can settle after layout. Stop following
+    // the target as soon as the reader scrolls away.
+    const observer = new ResizeObserver(() => {
+      if (scrollY === restoredY) align();
+    });
+    observer.observe(document.body);
+    window.addEventListener('scroll', remember);
+    window.addEventListener('resize', resize);
     return () => {
-      cancelled = true;
+      observer.disconnect();
+      window.removeEventListener('scroll', remember);
+      window.removeEventListener('resize', resize);
     };
   }, [position, phone, scheme]);
 
+  const touch = useMediaQuery(TOUCH_MEDIA);
+  // CSS follows the real viewport. The scale also prints the resolved sizes.
   const tokens = tokensFor(scheme, phone);
+  const samples = touch ? { ...tokens, ...TOUCH_TOKENS } : tokens;
   return (
     <main className="mx-auto max-w-5xl px-4 sm:px-8">
       <Theme scheme={scheme} tokens={tokens} />
@@ -288,7 +326,7 @@ function Preview({ scheme, phone, position }: { scheme: string; phone: boolean; 
                 <h3 className="type-heading-1">
                   <Jump entry={name} label={name} className="focus-ring hover:underline" />
                 </h3>
-                {Scale ? <Scale tokens={tokens} {...schemes[scheme]} /> : <Example name={name} />}
+                {Scale ? <Scale tokens={samples} {...schemes[scheme]} /> : <Example name={name} />}
               </section>
             );
           })}
@@ -304,18 +342,16 @@ guardModals();
 const root = createRoot(document.getElementById('root')!);
 const frame = window.frameElement;
 if (shell !== window && frame) {
-  const touch = window.matchMedia(TOUCH_MEDIA);
   const preview = () => {
     root.render(
       <Preview
         scheme={frame.getAttribute('data-scheme')!}
         position={frame.getAttribute('data-position')!}
-        phone={touch.matches || frame.getAttribute('data-phone') === 'true'}
+        phone={frame.getAttribute('data-phone') === 'true'}
       />,
     );
   };
   preview();
-  touch.addEventListener('change', preview);
   new MutationObserver(preview).observe(frame, { attributeFilter: ['data-position', 'data-scheme', 'data-phone'] });
 } else {
   root.render(<Shell />);
