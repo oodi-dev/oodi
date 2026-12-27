@@ -43,6 +43,15 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  const switches: number[] = [];
+  page.on('websocket', (socket) => {
+    if (new URL(socket.url()).pathname !== '/ws/control') return;
+    socket.on('framesent', ({ payload }) => {
+      if (typeof payload !== 'string') return;
+      const msg = JSON.parse(payload);
+      if (msg.type === 'switch_window') switches.push(msg.index);
+    });
+  });
   await page.goto(url);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -211,33 +220,70 @@ try {
       await dialog.locator(`[data-go-to-row="epic:${epic}"] [data-go-to-path]`).textContent(),
       'epic · 2 tasks · 2 open',
     );
-    // Sessions and windows.
+  });
+
+  await step('Go to opens two windows and Back, Forward, Back restore their terminals', async () => {
+    const { windows } = await session('bravo');
+    const logs = windows.find((w) => w.name === 'logs')!;
+    const build = windows.find((w) => w.name === 'build')!;
+    const historyEntry = () => page.evaluate(() => ({ index: history.state.idx as number, key: history.state.key as string }));
+    const taskEntry = (await historyEntry()).index;
+    const expectWindow = async (target: typeof logs, entry: number, switchSent = true) => {
+      const pane = target.panes[target.active_pane].id;
+      const focused = page.locator(`[data-pane-id="${pane}"] [aria-label="Terminal"]:focus`);
+      await focused.waitFor({ state: 'attached' });
+      // An unrelated state broadcast must leave the window and focus alone.
+      await post(`windows/${charlie.windows[0].id}/select`, {});
+      assert.equal(page.url(), `${url}/s/bravo/w/${target.name}`);
+      const { index, key } = await historyEntry();
+      assert.equal(index, entry);
+      const response = await page.request.get(`${url}/api/sessions/${bravo.id}`, { headers });
+      assert(response.ok());
+      const current: SessionSnapshot = await response.json();
+      const active = current.windows[current.active_window];
+      assert.equal(active.id, target.id);
+      assert.equal(active.panes[active.active_pane].id, pane);
+      assert.equal(await focused.count(), 1, await focusName(page));
+      assert.deepEqual(switches.splice(0), switchSent ? [windows.indexOf(target)] : []);
+      return key;
+    };
+
     await type('logs');
-    const logs = (await session('bravo')).windows.find((w) => w.name === 'logs')!;
     assert.deepEqual(await rows(), [`window:${logs.id}`]);
     assert.equal(await dialog.locator('[data-go-to-title]').textContent(), 'bravo:logs');
     await page.keyboard.press('Enter');
     await dialog.waitFor({ state: 'detached' });
-    const expectWindow = async (target: typeof logs) => {
-      await terminalShows(`/s/bravo/w/${target.name}`);
-      const pane = target.panes[target.active_pane].id;
-      await page.waitForFunction(
-        (id) => document.activeElement?.closest('[data-pane-id]')?.getAttribute('data-pane-id') === id,
-        pane,
-      );
-      const current = await session('bravo');
-      const active = current.windows[current.active_window];
-      assert.equal(active.id, target.id);
-      assert.equal(active.panes[active.active_pane].id, pane);
-    };
-    await expectWindow(logs);
-    // Opening another window of the same session must also switch the terminal.
-    const build = (await session('bravo')).windows.find((w) => w.name === 'build')!;
+    const logsKey = await expectWindow(logs, taskEntry + 1);
+
     await openGoTo();
     await type('s bravo:build');
     await expectSelected(`window:${build.id}`);
     await page.keyboard.press('Enter');
-    await expectWindow(build);
+    const buildKey = await expectWindow(build, taskEntry + 2);
+
+    await page.goBack();
+    assert.equal(await expectWindow(logs, taskEntry + 1), logsKey);
+    await page.goForward();
+    assert.equal(await expectWindow(build, taskEntry + 2), buildKey);
+    await page.goBack();
+    assert.equal(await expectWindow(logs, taskEntry + 1), logsKey);
+
+    // The old name no longer exists. Correct that entry without switching.
+    await post(`windows/${build.id}/rename`, { name: 'compile' });
+    await page.goForward();
+    await expectWindow(logs, taskEntry + 2, false);
+    await post(`windows/${build.id}/rename`, { name: 'build' });
+    await page.goBack();
+    await expectWindow(logs, taskEntry + 1, false);
+
+    // A server selection replaces the address. Return from the task after another switch.
+    await post(`windows/${build.id}/select`, {});
+    await expectWindow(build, taskEntry + 1, false);
+    await page.goBack();
+    await page.waitForURL(`${url}/tasks/${frame}`);
+    await post(`windows/${logs.id}/select`, {});
+    await page.goForward();
+    await expectWindow(build, taskEntry + 1);
   });
 
   await step('a kind prefix narrows to one kind, named at the input’s end', async () => {

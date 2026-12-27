@@ -974,8 +974,18 @@ again to keep the distinguishing part, as in `…api-logs` and `…web-logs`.
 Epics, tasks and workspaces retain aligned IDs and titles. Nav rows include
 the state in their accessible name and have no state dot.
 
-Recent and Go to open rows through `lib/openPlace.ts`. A window's URL alone
-doesn't switch a shown session's window. Pages keep their own key table
+Recent and Go to open rows through `lib/openPlace.ts`. They send the window
+switch before any pane selection, then push the address. The push carries
+`switchSentTo` so `SessionView` can wait for the broadcast without sending
+the switch twice, including when opening from a page.
+
+On desktop and phone, Back and Forward ask the server for the window named
+by the history entry, even within the same session. Check the place key once
+per arrival. Ignore `switchSentTo` on history traversal and reload. If the
+name is gone, keep the session's active window and replace the address.
+Later server selections and renames also replace the current address.
+
+Pages keep their own key table
 (`page_binds`, `[page-keys]`) and windows theirs (`[keys]`); `prefix + a`
 (`toggle-page`) toggles between the last page and the last window
 (`lastPagePath`, `lastWindowPath`), and `return-to-window` only goes back.

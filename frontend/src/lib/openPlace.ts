@@ -1,3 +1,4 @@
+import type { NavigateOptions } from 'react-router-dom';
 import { useStore } from '../state/store';
 import type { ClientMessage } from '../protocol/messages';
 import type { Ladder, Step } from './ladder';
@@ -10,15 +11,17 @@ export function openPlace(
   ladder: Ladder,
   step: Pick<Step, 'place' | 'route'>,
   send: (msg: ClientMessage) => void,
-  navigate: (path: string) => void,
+  navigate: (path: string, options?: NavigateOptions) => void,
 ) {
   const { allSessions, workspaces } = useStore.getState();
+  let switchSentTo: string | undefined;
   const showWindow = (windowId: string, paneId?: string) => {
     for (const session of allSessions) {
       const index = session.windows.findIndex((w) => w.id === windowId);
       if (index < 0) continue;
       // select_pane acts on the session's active window, so switch first.
       send({ type: 'switch_window', session_id: session.id, index });
+      switchSentTo = windowId;
       if (paneId) send({ type: 'select_pane', session_id: session.id, pane_id: paneId });
       // The recent windows view would cover it.
       useStore.getState().setRecentWindowsOpen(false, windowId);
@@ -53,5 +56,5 @@ export function openPlace(
       break;
     }
   }
-  navigate(route);
+  navigate(route, { state: { switchSentTo } });
 }

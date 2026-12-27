@@ -1,10 +1,8 @@
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useCallback, useEffect, useRef } from 'react';
-import { PHONE_QUERY } from '../lib/touch';
 import { usePlaceEntry } from '../hooks/useLevel';
-import { correctAddress } from '../lib/steps';
+import { correctAddress, placeNow } from '../lib/steps';
 import { sessionNamed, sessionPath } from '../lib/views';
-import { useMediaQuery } from '../ui/useMediaQuery';
 import { useStore } from '../state/store';
 import { ClientMessage } from '../protocol/messages';
 
@@ -20,8 +18,7 @@ interface Props {
  * URL in sync with the active window, switching to the URL's window on entry,
  * leaving the route if the session was killed. Key bindings are AppInner's, so they also
  * work on the pages. These must stay in the route-mounted
- * component (not SessionPool, which never remounts) so e.g. initialWindowSwitch
- * fires once per route entry.
+ * component (not SessionPool, which never remounts).
  */
 export function SessionView({ send }: Props) {
   const { sessionName, windowName } = useParams<{
@@ -47,14 +44,15 @@ export function SessionView({ send }: Props) {
   // The window the address asked for, and the one shown until the server has switched.
   const wanted = useRef<{ id: string; from: string } | null>(null);
   const show = useCallback(
-    (name: string) => {
+    (name: string, switchSentTo?: string) => {
+      wanted.current = null;
       const index = session?.windows.findIndex((win) => win.name === name) ?? -1;
       if (!session || index < 0) return;
-      wanted.current = null;
       // Another client can have switched since the connection was lost, so the address still counts then.
       if (connected && index === session.active_window) return;
       wanted.current = { id: session.windows[index].id, from: session.windows[session.active_window]?.id };
-      if (connected) send({ type: 'switch_window', session_id: session.id, index });
+      if (connected && wanted.current.id !== switchSentTo)
+        send({ type: 'switch_window', session_id: session.id, index });
     },
     [session, send, connected],
   );
@@ -65,25 +63,17 @@ export function SessionView({ send }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
 
-  // On first mount with a windowName param, switch to that window if it isn't active.
-  const initialWindowSwitchDone = useRef(false);
+  // Back and Forward can change windows without remounting. Only the original push
+  // from openPlace already sent its switch and just needs to wait for the broadcast.
+  const { state } = useLocation();
+  const switchSentTo = type === 'PUSH' ? state?.switchSentTo : undefined;
+  const entry = useRef<string | null>(null);
   useEffect(() => {
-    if (initialWindowSwitchDone.current || !session || !windowName) {
-      initialWindowSwitchDone.current = true;
-      return;
-    }
-    initialWindowSwitchDone.current = true;
-    show(windowName);
-  }, [session, windowName, show]);
-
-  // On a phone, Back between two windows of a session shows the other one.
-  const phone = useMediaQuery(PHONE_QUERY);
-  const entry = useRef(key);
-  useEffect(() => {
-    if (entry.current === key) return;
+    if (entry.current === key || placeNow() !== key) return;
+    const first = entry.current === null;
     entry.current = key;
-    if (phone && type === 'POP' && windowName) show(windowName);
-  }, [key, phone, type, windowName, show]);
+    if (windowName && (first || type === 'POP' || switchSentTo)) show(windowName, switchSentTo);
+  }, [key, type, windowName, switchSentTo, show]);
 
   // Keep the URL in sync with the active window (rename, switch, etc.)
   const active = session?.windows[session.active_window];
