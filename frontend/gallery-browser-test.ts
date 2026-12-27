@@ -1199,6 +1199,26 @@ try {
     await groups.nth(2).evaluate((el) => { el.style.visibility = 'hidden'; });
     assert(!before.equals(await large.screenshot()), 'one decision is visible even in forced colors');
     await page.emulateMedia({ forcedColors: 'none' });
+    const legend = main.getByRole('group', { name: 'Epic progress' }).first();
+    assert.deepEqual(await legend.getByText(/^\d+ /).allTextContents(), ['4 finished', '3 running', '1 needs you', '2 remaining']);
+    await phone.click();
+    await poll(() => main.evaluate(() => innerWidth > 768));
+    await show('TaskProgress');
+    assert.equal(await main.getByRole('img', { name: /^Task progress/ }).count(), 5);
+    const review = main.getByRole('img', { name: /Review 1 running/ });
+    const segments = review.locator('svg[aria-hidden="true"] path');
+    assert.deepEqual(await segments.evaluateAll(paths => paths.map(p => p.dataset.group)),
+      ['finished', 'finished', 'finished', 'running', 'remaining', 'remaining']);
+    const widths = await segments.evaluateAll(paths => paths.map(p => p.getBoundingClientRect().width));
+    assert(Math.max(...widths) - Math.min(...widths) < 1);
+    const label = (await review.getByText('Review 1').boundingBox())!;
+    const segment = (await segments.nth(3).boundingBox())!;
+    assert(Math.abs(label.x + label.width / 2 - segment.x - segment.width / 2) < 2, 'centered label');
+    const narrow = main.getByRole('img', { name: /Fix checks finished, Checks running/ });
+    assert.equal(await narrow.getByText('Fix checks').isVisible(), false);
+    assert(await narrow.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await phone.click();
+    await poll(() => main.evaluate(() => innerWidth === 384));
   });
   await step('text fields: names, descriptions, and errors', async () => {
     await show('TextInput');

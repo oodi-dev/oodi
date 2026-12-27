@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Desktop epic details show how many tasks are finished, running, waiting
+  for you or remaining. Task details show completed steps and what's next
+  ([#721](https://github.com/oodi-dev/oodi/pull/721)).
+
 ### Changed
 
 - Inset lines separate navigation groups in the expanded sidebar and make

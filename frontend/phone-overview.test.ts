@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { EpicView, SessionSnapshot, TaskView as Task } from './src/generated/protocol';
-import { phoneOverview, progressLine, sinceLabel } from './src/lib/phoneOverview';
+import { epicProgressCounts, phoneOverview, progressLine, sinceLabel } from './src/lib/phoneOverview';
 import { windowTitle } from './src/lib/phonePlaces';
 import { delivered } from './src/lib/tasks';
 
@@ -43,7 +43,9 @@ test('questions take precedence over decisions and each pane belongs to at most 
   expect(result.needs.count).toBe(6);
   expect(ids(result.running)).toEqual([8, 6, 5]);
   expect(result.drafts).toEqual([]);
-  expect(result.progress.get(2)).toEqual({ total: 7, finished: 0, news: 0, needs: 4, running: 2 });
+  const counts = epicProgressCounts(tasks.filter(t => t.epic === 2), sessions);
+  expect(counts).toEqual({ total: 7, finished: 0, needs: 4, running: 2 });
+  expect(result.progress.get(2)).toEqual({ ...counts, news: 0 });
   expect(progressLine(result.progress.get(2)!, '10:00')).toBe('0 of 7 finished · 2 running · 4 need you · 1 remaining');
 });
 
@@ -109,6 +111,8 @@ test('epic progress excludes cancellations and discarded reports', () => {
     task(4, 'ready', { readiness: 'merged', pr: { status: 'merged' } }),
   ];
   const result = phoneOverview(tasks, [], [epic], [], { at: 2 });
+  expect(epicProgressCounts(tasks, [])).toEqual({ total: 2, finished: 2, running: 0, needs: 0 });
+  expect(epicProgressCounts(tasks.slice(1, 3), [])).toEqual({ total: 0, finished: 0, running: 0, needs: 0 });
   expect(delivered(tasks[3])).toBeFalse();
   expect(ids(result.news)).toEqual([4]);
   expect(progressLine(result.progress.get(2)!, '10:00')).toBe('All 2 finished · 1 since 10:00');
@@ -155,6 +159,7 @@ test('a merge counts once even when cleanup needs the user', () => {
     attention: { reason: 'error', since: 11 },
   });
   const result = phoneOverview([stuck], [], [epic], [], { at: 5 });
+  expect(epicProgressCounts([stuck], [])).toEqual({ total: 1, finished: 1, running: 0, needs: 0 });
   expect(ids(result.needs.tasks)).toEqual([1]);
   expect(ids(result.news)).toEqual([1]);
   expect(result.finished).toEqual([1]);

@@ -219,6 +219,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `MeterRow`, `MeterPlot`, `DotPlot` | An icon and reading with a dot-matrix level or custom plot. Put the accessible name and value on the enclosing meter, image or link |
 | `ProgressBar` | A percentage of work completed or capacity used |
 | `EpicProgress` | An epic's finished, running, undecided and remaining tasks as shares of its total |
+| `TaskProgress` | One equal segment per workflow step, in order |
 | `SegmentedControl` | One of two to four options with short labels, all in view |
 | `SectionNav` | Vertical navigation beside a section, or on its own |
 | `Tabs`, `TabList`, `Tab`, `TabPanel` | Views in one place |
@@ -475,11 +476,18 @@ an unknown percentage.
 and tasks needing a decision the outer two. The remaining tasks are dim.
 A gap separates tasks while each fits in at least two columns. At smaller
 widths only groups have gaps, and each nonempty group keeps at least one
-column. Zero tasks draw nothing. Put the exact counts in visible text once,
-as in [the phone summaries](frontend.md#phones). The SVG is decorative.
+column. Zero tasks draw nothing. Pass `legend` on desktop for exact counts
+with a sample of each pattern. On [phones](frontend.md#phones) the surrounding
+summary supplies the counts. The SVG is decorative.
 
-Both plots are still. `ProgressPlot` in `ui/dotPaths.tsx` measures their
-width with a ResizeObserver and limits them to 512 columns. Use `dotPath`
+`TaskProgress` uses the same patterns in workflow order. Give it the steps
+used for `stepCount` beside the status. Each label is centered under its
+segment when it has at least 4rem. The accessible name lists all steps and
+their states at any width.
+
+The plots are still. `ProgressPlot` in `ui/dotPaths.tsx` measures their
+width with a ResizeObserver, caps the measurement at 512 columns and rounds
+to equal segments when given a step count. Use `dotPath`
 and `dotStroke` from `ui/dots.ts` for the same round caps as the meters.
 `dotPaths` groups dots by brightness for meters, progress and Orbit.
 

@@ -70,6 +70,8 @@ try {
   const accept = detail.getByRole('button', { name: 'Accept', exact: true });
   await accept.waitFor({ timeout: 60_000 });
   await report.getByRole('heading', { name: 'With evidence' }).waitFor();
+  await detail.getByText(/3 of 4 steps done/).waitFor();
+  await detail.getByRole('img', { name: /Task progress .*Accept report needs you/ }).waitFor();
   await page.locator('[data-task-group="accept"] [data-task-row="1"]').waitFor();
   await detail.getByText('Findings for the researcher.').waitFor();
   await detail.locator('[data-task-step="implement"]').getByText('Research', { exact: true }).waitFor();
@@ -85,6 +87,7 @@ try {
   await report.getByRole('heading', { name: 'Final report' }).waitFor({ timeout: 60_000 });
   await accept.waitFor();
   await detail.locator('[data-task-step="fix"]').getByText('# With evidence').waitFor();
+  await detail.getByText(/4 of 5 steps done/).waitFor();
   await page.getByRole('button', { name: 'New task' }).first().click();
   await outcome.getByRole('radio', { name: 'Pull request', checked: true }).waitFor();
   await merging.getByText('Merge once checks pass').waitFor();
@@ -168,6 +171,8 @@ try {
     return useStore.getState().tasks[0]?.accepted;
   });
   assert(!existsSync(tree));
+  await detail.getByText(/5 of 5 steps done/).waitFor();
+  await detail.getByRole('img', { name: /Task progress .*Accept report finished/ }).waitFor();
   await report.getByRole('heading', { name: 'Final report' }).waitFor();
   await detail.getByRole('button', { name: 'Delete', exact: true }).click();
   await dialog.getByText(/deletes the task and its report/i).waitFor();

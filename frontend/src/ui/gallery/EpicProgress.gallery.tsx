@@ -23,6 +23,10 @@ function Example(counts: EpicProgressProps) {
 export default function Progress() {
   return (
     <div className="grid max-w-md gap-5">
+      <EpicProgress legend total={10} finished={4} running={3} needs={1} />
+      <div className="max-w-56">
+        <EpicProgress legend total={3} finished={1} running={0} needs={2} />
+      </div>
       <Example total={0} finished={0} running={0} needs={0} />
       <Example total={5} finished={0} running={0} needs={0} />
       <Example total={12} finished={7} running={2} needs={1} />

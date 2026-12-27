@@ -138,6 +138,8 @@ try {
   const checks = detail.locator('[data-task-step="checks"]');
   await checks.getByText(/^1 of 2 done/).waitFor();
   await detail.getByText('Checks running: 1 of 2 done').first().waitFor();
+  await detail.getByText(/1 of 3 steps done/).waitFor();
+  await detail.getByRole('img', { name: /Task progress .*Checks running, Merge remaining/ }).waitFor();
   await detail
     .locator('[data-task-step="merge"]')
     .getByText(/^Automatic, once checks pass/)
@@ -210,7 +212,8 @@ try {
     ['implement', 'fix_checks'],
   );
   await detail.getByText('Merging', { exact: false }).first().waitFor();
-  await detail.getByText('Fix checks', { exact: true }).waitFor();
+  await detail.locator('[data-task-step="fix_checks"]').getByText('Fix checks', { exact: true }).waitFor();
+  await detail.getByText(/4 of 5 steps done/).waitFor();
   await detail.getByText('Fixed the build.').waitFor();
   await page.locator('[data-task-group="merging"] [data-task-row="1"]').waitFor();
   // The failed round, with what failed, the fix, then the round that passed.
@@ -278,6 +281,7 @@ try {
   assert.equal(readFileSync(path.join(worktree, 'notes.txt'), 'utf8'), 'mine\n', 'the edit is kept');
   const mergeStep = detail.locator('[data-task-step="merge"]');
   await mergeStep.getByText('Merged · cleanup blocked').waitFor();
+  await detail.getByText(/5 of 5 steps done/).waitFor();
   const done = mergeStep.getByRole('img', { name: 'Done', exact: true });
   await done.waitFor();
   assert.equal(await done.getAttribute('data-state-shape'), 'done');
@@ -598,6 +602,8 @@ try {
   await page.locator('[data-task-row="6"]').click();
   const sixth = page.locator('[data-task-detail="6"]');
   await sixth.locator('[data-task-step="checks"]').getByText('1 of 2 done · Not waited for').waitFor();
+  await sixth.getByText('1 of 2 steps done').waitFor();
+  await sixth.getByRole('img', { name: 'Task progress · Implement finished, Merge needs you', exact: true }).waitFor();
   await sixth.locator('[data-task-step="merge"]').getByText('Waiting for you').waitFor();
   const failure = sixth.locator('[data-task-step="merge"]').getByRole('img', { name: 'Failed', exact: true });
   await failure.waitFor();
@@ -606,6 +612,9 @@ try {
   rmSync(path.join(gh, 'pr', 'refuse'));
   await sixth.getByRole('button', { name: 'Retry' }).click();
   const unchecked = await waitForTask(6, (task) => task.phase === 'done');
+  assert.equal(unchecked.check_rounds[0]?.state, 'stopped');
+  await sixth.getByText('2 of 2 steps done').waitFor();
+  await sixth.getByRole('img', { name: 'Task progress · Implement finished, Merge finished', exact: true }).waitFor();
   assert.deepEqual(unchecked.steps.map((s) => s.kind), ['implement'], 'nothing to fix');
   assert.equal(mergeCalls().length, 2);
   for (const call of mergeCalls()) assert(call.endsWith(`--squash --match-head-commit ${unchecked.steps[0].head}`), call);

@@ -184,6 +184,37 @@ try {
       assert.deepEqual(cut, [], 'cut-off choices');
       if (touch) assert.deepEqual(await touchMisses(controls), []);
     };
+    const checkHeader = async (status: Locator, progress: Locator, actions: Locator) => {
+      await progress.waitFor();
+      assert.equal(await page.getByRole('group', { name: 'Epic progress' }).or(
+        page.getByRole('img', { name: /^Task progress/ }),
+      ).count(), 1);
+      assert.equal(await page.locator('[data-task-row] [data-group], [data-epic-row] [data-group]').count(), 0);
+      const above = (await status.boundingBox())!;
+      const plot = (await progress.boundingBox())!;
+      const below = (await actions.boundingBox())!;
+      assert(above.y + above.height <= plot.y && plot.y + plot.height <= below.y, 'between status and actions');
+      assert(await progress.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
+      await checkContrast(progress.locator('../..'), 'Progress header');
+    };
+    if (!touch) await step(`${scheme} narrow desktop: workflow progress`, async () => {
+      await page.setViewportSize({ width: 320, height: 720 });
+      await show(page, '/tasks/2');
+      await page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const { tasks } = useStore.getState();
+        useStore.setState({ tasks: [tasks[0], {
+          ...tasks[1], stages: Array(8).fill({ reviewer: null, fixer: 'reviewer' }),
+        }] });
+      });
+      const detail = page.locator('[data-task-detail="2"]');
+      const progress = detail.getByRole('img', { name: /Task progress .*Research running.*Review 8 remaining/ });
+      await checkHeader(detail.getByText(/0 of 10 steps done/), progress, detail.locator('[data-page-action="task-cancel"]'));
+      assert.equal(await progress.locator('path').count(), 10);
+      assert.equal(await progress.getByText('Research').isVisible(), false);
+      await capture('progress');
+      await page.setViewportSize({ width, height });
+    });
     await step(`${scheme} ${device.name}: epic sections`, () => onTablet(async () => {
       await show(page, '/epics');
       const list = page.locator('[data-epic-row="1"]');
@@ -199,6 +230,8 @@ try {
       await page.waitForURL(/\/epics\/1$/);
       await page.locator('[data-epic-tasks]').waitFor();
       await capture('tasks');
+      await checkHeader(page.locator('[data-epic-progress]'), page.getByRole('group', { name: 'Epic progress' }),
+        page.getByRole('group', { name: 'Epic actions' }));
       assert.deepEqual(await strays(page, '[data-agent-split]'), []);
       await page.locator('[data-epic-status="open"] [data-state-shape="working"]').waitFor();
       if (touch) assert.deepEqual(await touchMisses(page.locator('[data-epic-actions] button')), []);
@@ -436,7 +469,10 @@ try {
     await step(`${scheme} ${device.name}: a long task scrolls in its own area`, () => onTablet(async () => {
       for (const [id, field, options] of [[1, 'Merging', 3], [2, 'Acceptance', 2]] as const) {
         await show(page, `/tasks/${id}`);
-        await page.locator('[data-task-detail]').getByRole('button', { name: 'Show more' }).first().click();
+        const detail = page.locator('[data-task-detail]');
+        await checkHeader(detail.getByText(id === 1 ? '0 of 3 steps done' : '0 of 2 steps done'), detail.getByRole('img', { name: /^Task progress/ }),
+          detail.locator('[data-page-action="task-add-review"]'));
+        await detail.getByRole('button', { name: 'Show more' }).first().click();
         await settled(page);
         const scroller = touch ? '[data-agent-split]' : '[data-task-details]';
         assert(await page.locator(scroller).evaluate((el) => el.scrollHeight > el.clientHeight + 200), 'nothing scrolls');
