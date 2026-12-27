@@ -756,6 +756,11 @@ messages and HTTP requests over the whole sample, without protocol pings.
 The sample fails if panes, shells or browser processes change, a terminal's text
 changes, or the tab isn't in front showing only the first pane.
 
+To compare builds, copy each `target/release/oodi` to `<dir>/release/oodi` and
+run with `CARGO_TARGET_DIR=<dir>`, alternating builds with `--runs 1`. The
+server's process scan makes its cost depend on the host's process count, so
+compare `processes` samples with their own before and after.
+
 `withReleaseStack` sets `OODI_NO_UPDATE_CHECK`. This benchmark unsets it, as
 checks are on by default, and points `HTTPS_PROXY` at a closed port.
 

@@ -2094,6 +2094,20 @@ mod tests {
     }
 
     #[test]
+    fn a_reused_pid_replaces_or_ends_the_agent() {
+        let now = Instant::now();
+        let process = |start_time| AgentProcess { pid: 1, start_time };
+        let alive = |process: AgentProcess| process.start_time == 2;
+        let mut agent = AgentLifecycle::detected(process(1), "codex".into(), now);
+        agent.apply(report(AgentEvent::TurnStart, "old", None), 0, now);
+        assert!(agent.is_stale(now, alive));
+        assert!(agent.observe_process(process(2), "codex", 1, now, alive));
+        assert_eq!(agent.status.state, AgentState::Unknown);
+        assert!(!agent.is_stale(now, alive));
+        assert!(agent.parked.is_empty());
+    }
+
+    #[test]
     fn stale_screens_hooks_and_titles_cannot_overwrite_replacement_process() {
         let now = Instant::now();
         let detector = Detector::new(None);

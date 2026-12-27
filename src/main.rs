@@ -1198,10 +1198,8 @@ fn agent_manifest_dir() -> Option<std::path::PathBuf> {
 }
 
 fn spawn_agent_reaper(state: AppState, manifests: Option<std::path::PathBuf>) {
-    use crate::session::agent::{agent_name, detect_pane_agents, PaneProcess};
+    use crate::session::agent_scan::AgentScan;
     use crate::session::detection::Detector;
-    use std::collections::HashMap;
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
     tokio::spawn(async move {
         // Overrides cannot panic here; only a bad bundled manifest can.
@@ -1247,53 +1245,13 @@ fn spawn_agent_reaper(state: AppState, manifests: Option<std::path::PathBuf>) {
             {
                 process_checked = Some(now);
                 let pane_shells = state.read().await.pane_shells();
-                let scan = tokio::task::spawn_blocking(move || {
-                    let mut system = System::new().ok()?;
-                    system.refresh_processes_specifics(
-                        ProcessesToUpdate::All,
-                        true,
-                        ProcessRefreshKind::nothing().with_cmd(UpdateKind::OnlyIfNotSet),
-                    );
-                    let processes: Vec<PaneProcess> = system
-                        .processes()
-                        .values()
-                        .map(|process| {
-                            let mut pane_process = PaneProcess {
-                                pid: process.pid().as_u32(),
-                                parent: process.parent().map(|pid| pid.as_u32()),
-                                start_time: process.start_time(),
-                                name: process.name().to_string_lossy().into_owned(),
-                                command: process
-                                    .cmd()
-                                    .iter()
-                                    .map(|part| part.to_string_lossy().into_owned())
-                                    .collect(),
-                                process_group: None,
-                            };
-                            if agent_name(&pane_process).is_some() {
-                                pane_process.process_group =
-                                    crate::process::group(pane_process.pid as crate::process::Pid)
-                                        .map(|group| group as u32);
-                            }
-                            pane_process
-                        })
-                        .collect();
-                    let starts: HashMap<u32, u64> = processes
-                        .iter()
-                        .map(|process| (process.pid, process.start_time))
-                        .collect();
-                    let detected = detect_pane_agents(&processes, &pane_shells);
-                    Some((starts, detected))
-                })
-                .await;
+                let scan = tokio::task::spawn_blocking(move || AgentScan::run(&pane_shells)).await;
                 // Without a scan, `alive` would report every agent dead.
-                if let Ok(Some((starts, detected))) = scan {
+                if let Ok(Some(scan)) = scan {
                     let mut mgr = state.write().await;
-                    let alive = |process: crate::session::agent::AgentProcess| {
-                        starts.get(&process.pid) == Some(&process.start_time)
-                    };
+                    let alive = |process| scan.alive(process);
                     changed |= mgr.reap_stale_agents(now, alive);
-                    changed |= mgr.update_detected_agents(&detected, alive);
+                    changed |= mgr.update_detected_agents(&scan.detected, alive);
                     changed |= mgr.end_agents_at_prompt(now, Duration::from_secs(3));
                 }
             }
