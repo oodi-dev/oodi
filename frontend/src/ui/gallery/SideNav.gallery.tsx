@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { Badge, CornerCount } from '../Badge';
 import { Button, IconButton } from '../Button';
-import { NavItem, NavSection, NavStatusLink, SideNav, useRail } from '../SideNav';
+import { NavDivider, NavItem, NavSection, NavStatusLink, SideNav, useRail } from '../SideNav';
 import { Text } from '../Text';
 
 function Items() {
@@ -32,6 +32,7 @@ function Items() {
         />
         <NavItem to="/s" label="Sessions" icon={<Terminal />} selected />
       </NavSection>
+      <NavDivider className="mt-2 mb-1" />
       {!rail && (
         <NavSection title="Recent" shown>
           <NavItem to="/s/acme-api" mono size="sm" label="acme-api:server" />

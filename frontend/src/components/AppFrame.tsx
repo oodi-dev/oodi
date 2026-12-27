@@ -17,7 +17,7 @@ import type { ClientMessage } from '../protocol/messages';
 import { AppShell } from '../ui/AppShell';
 import { IconButton } from '../ui/Button';
 import { cn } from '../ui/cn';
-import { SideNav, useRail } from '../ui/SideNav';
+import { NavDivider, SideNav, useRail } from '../ui/SideNav';
 import { StateDot } from '../ui/StateDot';
 import { useMediaQuery } from '../ui/useMediaQuery';
 
@@ -185,7 +185,6 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
             onPointerDownCapture={enableTooltips}
             onPointerMoveCapture={enableTooltips}
             onKeyDownCapture={enableTooltips}
-            data-compact-account={compact && account && !drawer ? 'true' : undefined}
             header={accountPinned ? account : undefined}
             footer={statusScrolls ? undefined : <FrameStatus tooltips={tooltips} drawer={drawer} compact={compact} />}
             actions={
@@ -294,13 +293,15 @@ function FrameStatus({
   return (
     <div
       className={cn(
-        'flex flex-col gap-2 py-1',
+        'flex flex-col gap-2 pb-1',
+        (rail || drawer) && 'pt-1',
         scrolls || drawer ? 'shrink-0' : 'min-h-0',
         rail && 'items-center',
         scrolls && 'mt-auto',
       )}
       data-frame-status
     >
+      <NavDivider className={scrolls ? 'mt-2' : undefined} />
       <ReconnectingIndicator compact={rail} />
       <SidebarLimits
         rail={rail}

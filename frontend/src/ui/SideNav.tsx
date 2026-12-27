@@ -14,12 +14,18 @@ import { IconButton } from './Button';
 import { cn } from './cn';
 import { CutOff } from './CutOff';
 import { Dialog } from './Dialog';
+import { Divider } from './Divider';
 import { Tooltip } from './Tooltip';
 
-const Rail = createContext(false);
+const Layout = createContext<'rail' | 'sidebar' | 'drawer'>('sidebar');
 
 /** Whether the navigation around is a rail of icons. The drawer never is. */
-export const useRail = () => useContext(Rail);
+export const useRail = () => useContext(Layout) === 'rail';
+
+/** Inset boundaries in the expanded desktop sidebar. */
+export function NavDivider({ className }: { className?: string }) {
+  return useContext(Layout) === 'sidebar' ? <Divider className={cn('btm-nav-divider mx-2 w-auto', className)} /> : null;
+}
 
 export interface SideNavProps extends Omit<ComponentProps<'nav'>, 'children' | 'ref' | 'className'> {
   /** Only icons. */
@@ -58,7 +64,7 @@ export function SideNav({
         aria-label="Navigation"
         className="btm-side-nav"
       >
-        <Rail value={false}>
+        <Layout value="drawer">
           <div className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-2">
             <div className="flex min-w-0 flex-1">{header}</div>
             <IconButton icon={<X />} label="Close navigation" tooltip={false} onClick={drawer.onClose} />
@@ -74,11 +80,11 @@ export function SideNav({
               <div className="flex gap-1">{actions}</div>
             </div>
           </nav>
-        </Rail>
+        </Layout>
       </Dialog>
     );
   return (
-    <Rail value={collapsed}>
+    <Layout value={collapsed ? 'rail' : 'sidebar'}>
       <nav
         aria-label="Navigation"
         {...props}
@@ -92,6 +98,7 @@ export function SideNav({
           className={cn(
             'flex flex-1 flex-col overflow-x-hidden overflow-y-auto px-2 pb-1',
             footer ? 'min-h-30' : 'min-h-0',
+            footer && !collapsed && '@container-size/sidebar pointer-coarse:@container-size/sidebar-touch',
             header != null ? 'pt-1' : 'pt-2',
             collapsed && 'items-center',
           )}
@@ -118,7 +125,7 @@ export function SideNav({
           </div>
         </div>
       </nav>
-    </Rail>
+    </Layout>
   );
 }
 

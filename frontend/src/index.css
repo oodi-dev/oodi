@@ -569,10 +569,6 @@ dialog::backdrop {
       0 var(--btm-nav-fade),
       calc(100% - var(--btm-nav-fade)) 100%;
   }
-  /* Leave the fourth Recent link clear below a pinned account. */
-  nav.btm-side-nav[data-compact-account] > div:has(> .btm-nav-body) {
-    --btm-nav-fade: var(--spacing-2);
-  }
   /* The collapsed rail is too narrow for a scrollbar; the fades show it scrolls. */
   nav.btm-side-nav-collapsed .btm-nav-limits,
   nav.btm-side-nav-collapsed > div:has(> .btm-nav-body) {
@@ -587,6 +583,36 @@ dialog::backdrop {
 @keyframes btm-nav-fade-end {
   from {
     --btm-nav-fade-end: var(--btm-nav-fade);
+  }
+}
+
+/* One-row status leaves room for five Recent links at 600px, four with an account. */
+@media (min-height: 480px) and (max-height: 759px) {
+  nav.btm-side-nav:not(.btm-side-nav-collapsed) > div:has(> .btm-nav-body) {
+    --btm-nav-fade: var(--spacing-2);
+  }
+}
+
+/* Expand gaps only when all 16 rows, the heading and the dividers fit.
+   Touch targets need 12px more per row. */
+.btm-nav-body:has([data-recent-item]) {
+  --btm-nav-gap: var(--spacing-0-5);
+
+  @container sidebar (height < 39rem) {
+    --btm-nav-gap: 0px;
+  }
+  @container sidebar-touch (height < 51rem) {
+    --btm-nav-gap: 0px;
+  }
+  [role='group'] {
+    gap: var(--btm-nav-gap);
+  }
+  .btm-nav-divider {
+    margin-block: var(--btm-nav-gap);
+  }
+  > .btm-nav-divider {
+    margin-block: calc(var(--spacing-1-5) + var(--btm-nav-gap))
+      calc(var(--spacing-0-5) + var(--btm-nav-gap));
   }
 }
 

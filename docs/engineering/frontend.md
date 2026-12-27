@@ -218,8 +218,12 @@ network readings in one row with the same accessible details and tooltips.
 The page links use `NavItem`'s small size. Recent keeps its 32px rows.
 On touchscreens every row has 44px of its own, and so do the rail's icons,
 so it scrolls sooner.
-At 600px high, five full rows fit above the fade. With the team account
-pinned, shorten the fade to 8px to keep four full rows visible. Below
+Inset dividers separate the expanded desktop navigation groups, status
+and plan limits. Recent and plan limits render their own dividers only
+when present. When the space above pinned status is too short for all seven
+Recent links, navigation uses 6px around its dividers and removes row gaps.
+With one-row stats the scroll fade shortens to 8px. At 600px high,
+five full Recent rows fit above the fade, four with a pinned account. Below
 480px the full meters scroll with the list. In drawers at least 600px wide
 and at most 500px high, pages and Recent share a scroller in two columns.
 Below 480px high the drawer uses small navigation items above Recent so
