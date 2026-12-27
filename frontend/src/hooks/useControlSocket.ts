@@ -414,7 +414,7 @@ export function useControlSocket() {
         } else if (msg.type === 'forge') {
           useStore.getState().setForges(msg.statuses);
         } else if (msg.type === 'tasks') {
-          useStore.getState().setTasks(msg.tasks);
+          useStore.getState().setTasks(msg.tasks, msg.slots);
           clearTaskToasts(msg.tasks);
         } else if (msg.type === 'workspaces') {
           useStore.getState().setWorkspaces(msg.workspaces);

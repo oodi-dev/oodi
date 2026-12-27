@@ -8,7 +8,7 @@ export function retryPending(task: Task) {
   const phase = task.phase;
   const step = task.steps.length;
   return (current: Task) => {
-    if (current.phase !== phase || current.steps.length !== step || current.attention) return false;
+    if (current.phase !== phase || current.steps.length !== step || current.attention || current.queued) return false;
     if (phase === 'running') return current.steps[step - 1]?.launched === false;
     if (phase === 'ready' && phoneDelivered(current)) return false;
     return taskIsActive(current);
@@ -48,6 +48,7 @@ const FIXES: Record<AttentionReason | 'none', Fix[]> = {
   pr_closed: ['retry', 'pull_request'],
   missing: ['retry'],
   usage_limit: ['restart_step'],
+  task_limit: [],
   // Such as a draft pull request, or a report task without one.
   none: ['add_review', 'pull_request'],
 };
@@ -85,6 +86,7 @@ export function taskSince(task: Task, asking: number | null): number | null {
   if (asking !== null) return asking;
   if (task.attention) return task.attention.since;
   if (!unfinished(task)) return task.finished_at;
+  if (task.queued) return task.queued.since;
   const step = task.steps[task.steps.length - 1];
   if (task.phase === 'ready') {
     const round = task.check_rounds[task.check_rounds.length - 1];

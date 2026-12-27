@@ -1928,6 +1928,32 @@ since: number,
 until: number, };
 
 // prettier-ignore
+export type Recovery = "failed_checks" | "conflicts" | "review";
+
+// prettier-ignore
+export type Queued = {
+/**
+ * Unix seconds.
+ */
+since: number,
+/**
+ * Why a ready task goes back to work, ahead of every start; `None` for
+ * a start.
+ */
+recovery: Recovery | null, };
+
+// prettier-ignore
+export type Slots = {
+/**
+ * Tasks setting up or working, more than `limit` after it was lowered.
+ */
+active: number,
+/**
+ * `[tasks] max-active`.
+ */
+limit: number, };
+
+// prettier-ignore
 export type LimitPause = { pane: string, chat: string, seq: number, };
 
 // prettier-ignore

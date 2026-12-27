@@ -1,7 +1,8 @@
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { TaskView as Task } from '../../generated/protocol';
-import { GROUP_SHAPE, TASK_GROUP_LABELS, type TaskGroup } from '../../lib/tasks';
+import { GROUP_SHAPE, slotsText, TASK_GROUP_LABELS, type TaskGroup } from '../../lib/tasks';
+import { useStore } from '../../state/store';
 import { Button } from '../../ui/Button';
 import { List } from '../../ui/ListRow';
 import { StateDot } from '../../ui/StateDot';
@@ -47,6 +48,7 @@ interface Props {
 /** Tasks in a list per group, each headed by its dot, label, and count. */
 export function TaskGroups({ groups, row, hiddenFinished = 0, folded, onFold, focusGroup }: Props) {
   const id = useId();
+  const slots = useStore((s) => s.taskSlots);
   return groups.map(([group, members]) => {
     const isFolded = !!folded?.has(group);
     const heading = (
@@ -58,6 +60,11 @@ export function TaskGroups({ groups, row, hiddenFinished = 0, folded, onFold, fo
         <Text variant="supporting" tabular data-task-group-count={group}>
           {members.length + (group === 'finished' ? hiddenFinished : 0)}
         </Text>
+        {group === 'queued' && slots && (
+          <Text variant="supporting" tabular data-task-slots>
+            · {slotsText(slots)}
+          </Text>
+        )}
       </span>
     );
     return (

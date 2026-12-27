@@ -71,8 +71,11 @@ import {
   taskRows,
   taskProgress,
   taskRefs,
+  SLOTS_TIP,
+  slotsText,
   taskGroup,
   taskStatus,
+  unstarted,
   taskTime,
   waitingSummary,
   deadDependencies,
@@ -1820,6 +1823,7 @@ export function TaskListRow({
             {task.outcome.type === 'report' && <Badge>Report</Badge>}
             {task.phase === 'draft' && group !== 'draft' && <PendingBadge label="Draft" />}
             {task.phase === 'blocked' && group !== 'blocked' && <PendingBadge label="Blocked" />}
+            {task.queued && group !== 'queued' && <PendingBadge label="Queued" />}
             {shape && <StateDot shape={shape} />}
             {stage && group !== 'attention' && (
               <HueIcon hue={STAGE_COLORS[stage]} size="sm" label={STAGE_LABELS[stage]}>
@@ -2137,6 +2141,7 @@ function TaskDetail({
           {task.outcome.type === 'report' && <Badge>Report</Badge>}
           {isDraft && <PendingBadge label="Draft" />}
           {task.phase === 'blocked' && <PendingBadge label="Blocked" />}
+          {task.queued && <PendingBadge label="Queued" />}
         </div>
         <Text variant="supporting">
           <Text variant="inherit">{taskStatus(task)}</Text>
@@ -2353,13 +2358,24 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
   const cleanedUp = workspace?.phase === 'cleaned_up';
   const mergeMode = task.outcome.type === 'pull_request' ? task.outcome.merge : null;
   const acceptMode = task.outcome.type === 'report' ? task.outcome.accept : null;
-  const switchable = !['draft', 'blocked', 'merged', 'done', 'canceled'].includes(task.phase) && !cleanedUp;
+  const slots = useStore((s) => s.taskSlots);
+  const switchable = !['draft', 'merged', 'done', 'canceled'].includes(task.phase) && !unstarted(task) && !cleanedUp;
   const profile = task.request && 'profile' in task.request ? task.request.profile.trim() : null;
   const branch = workspace?.branch;
   const base = workspace?.base ?? task.requested_base;
   const remember = useRemember();
   // `controls` when the value has a selector or an info tip.
   const facts: [label: string, value: React.ReactNode, controls?: boolean][] = [
+    [
+      'Task slots',
+      task.queued && slots && (
+        <div key="slots" className="flex items-center gap-1" data-task-slots>
+          <Text tabular>{slotsText(slots)}</Text>
+          <InfoTip label="About task slots">{SLOTS_TIP}</InfoTip>
+        </div>
+      ),
+      true,
+    ],
     ['Profile', profile],
     [
       'Epic',
@@ -2388,10 +2404,7 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
       ),
     ],
     ['Repository', workspace?.repo_root ?? task.repo],
-    [
-      'Base branch',
-      (task.phase === 'draft' || task.phase === 'blocked') && (task.requested_base ?? 'The remote’s default'),
-    ],
+    ['Base branch', (task.phase === 'draft' || unstarted(task)) && (task.requested_base ?? 'The remote’s default')],
     ['Branch', branch && `${branch}${base ? ` from ${base}` : ''}`],
     ['Worktree', !cleanedUp && workspace?.worktree],
     [
@@ -2547,7 +2560,7 @@ function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: Step
       let state: string | null = null;
       if (!real) state = 'planned';
       else if (task.phase === 'canceled' && real.ended_at === null) state = 'canceled';
-      else if (!real.launched) state = real.ended_at == null ? 'starting' : 'not started';
+      else if (!real.launched) state = real.ended_at != null ? 'not started' : task.queued ? 'queued' : 'starting';
       const label = stepLabel(step, task.outcome.type === 'report');
       return {
         label,

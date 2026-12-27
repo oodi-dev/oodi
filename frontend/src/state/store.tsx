@@ -20,6 +20,7 @@ import type {
   PopupSummary,
   TailscaleStatus,
   SandboxHealth,
+  Slots,
   UpdateStatus,
   WidgetSummary,
 } from '../generated/protocol';
@@ -86,7 +87,10 @@ interface AppStore {
   forges: Map<string, ForgeStatus>;
   /** Every task, as the server last sent them. */
   tasks: Task[];
-  setTasks: (tasks: Task[]) => void;
+  /** Keeps `taskSlots` without `slots`. */
+  setTasks: (tasks: Task[], slots?: Slots | null) => void;
+  /** The slots tasks share; null without `[tasks] max-active`. */
+  taskSlots: Slots | null;
   /** The server has sent the tasks since this page loaded. */
   tasksLoaded: boolean;
   workspaces: Workspace[];
@@ -466,7 +470,9 @@ export const useStore = create<AppStore>((set, get) => ({
   forges: new Map(),
   tasks: [],
   tasksLoaded: false,
-  setTasks: (tasks) => set({ tasks, tasksLoaded: true }),
+  setTasks: (tasks, slots) =>
+    set((state) => ({ tasks, tasksLoaded: true, taskSlots: slots === undefined ? state.taskSlots : slots })),
+  taskSlots: null,
   workspaces: [],
   workspacesLoaded: false,
   setWorkspaces: (workspaces) => set({ workspaces, workspacesLoaded: true }),

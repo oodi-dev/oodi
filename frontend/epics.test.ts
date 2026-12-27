@@ -46,6 +46,8 @@ describe('epics', () => {
     ];
     expect(progressText(epicProgress(tasks))).toBe('2 merged, 1 done, 2 running, 1 draft, 1 canceled');
     expect(progressText(epicProgress([]))).toBe('No tasks yet');
+    const queued = [task('setup'), task('running')].map((t) => ({ ...t, queued: { since: 1, recovery: null } }));
+    expect(progressText(epicProgress([...tasks, ...queued]))).toContain('2 running, 2 queued, 1 draft');
   });
 
   test('progress counts a ready task as ready only once mergeable or merging', () => {

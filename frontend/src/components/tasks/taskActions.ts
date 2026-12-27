@@ -11,6 +11,7 @@ import {
   taskRef,
   MAX_STAGES,
   canChangeStages,
+  unstarted,
   cancelEffects,
   dependents,
   focusPane,
@@ -62,7 +63,7 @@ export function taskAbilities(task: Task, workspace: Workspace | null | undefine
     startBlocked: draft && epicClosed,
     edit: draft,
     duplicate: finished,
-    backToDraft: task.phase === 'blocked',
+    backToDraft: unstarted(task),
     cancel: !draft && !finished,
     delete: draft || finished,
     retry: !draft && !!attention && ['error', 'pr_closed', 'missing'].includes(attention.reason),
@@ -120,7 +121,7 @@ export function confirmCancel(task: Task, tasks: Task[], workspace: Workspace | 
   return {
     title: `Cancel task ${taskRef(task.id)}?`,
     description:
-      (task.phase === 'blocked'
+      (unstarted(task)
         ? 'It never started, so there is nothing to clean up.'
         : task.outcome.type === 'report'
           ? 'Stops its agents. The worktree and branch stay until you clean up.'
@@ -394,7 +395,8 @@ export function stepAbilities(
     goToPane: !draft && !agentPane && paneExists(pane) ? pane : null,
     remind: asking && !!current?.launched,
     markDone: !!current && !current.report,
-    restart: !!current,
+    // Queued, it hasn't started.
+    restart: !!current && !task.queued,
     fixChecks: readyOpen && (task.pr?.checks === 'failure' || !!task.pr?.failed.length),
     resolveConflicts: readyOpen && !!task.pr?.conflicts,
     addReview: !draft && changeable && task.stages.length < MAX_STAGES,
