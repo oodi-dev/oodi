@@ -294,7 +294,7 @@ const sameRect = (a: LayoutRect | null, b: LayoutRect | null) =>
     a.left === b.left &&
     a.width === b.width &&
     a.height === b.height &&
-    a.zoomed === b.zoomed &&
+    a.raised === b.raised &&
     // A consumed `from` must not start a motion when the surface shows again.
     (a.from === b.from || (!!a.from && !!b.from && sameBounds(a.from, b.from))));
 

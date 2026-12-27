@@ -21,6 +21,7 @@ import {
 import { animateGhost, usePaneMotion } from '../lib/paneMotion';
 import { ClientMessage } from '../protocol/messages';
 import { forgeKey, recentWindowsCover, useStore } from '../state/store';
+import { activeLineColor } from '../ui/tokens';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { recordWindowMruVisit } from '../state/windowMru';
 import { sessionMenuOpen } from '../lib/location';
@@ -73,6 +74,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   const fileBrowserMode = useStore((s) => s.fileBrowserInitialMode);
   const storeConfig = useStore((s) => s.config);
   const config = previewConfig ?? storeConfig;
+  const theme = config?.theme ?? STARTUP_THEME;
 
   // Read this session's own state from the store. Subscribing to allSessions
   // (rather than receiving windows via props) means a pooled-but-inactive
@@ -83,10 +85,10 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   const activeWindow = session ? windows[session.active_window] : undefined;
   const activePaneId = activeWindow?.panes[activeWindow.active_pane]?.id ?? null;
   const phone = useMediaQuery(PHONE_QUERY);
-  // Narrow screens and phones show only the active pane, as if zoomed (locally). A menu switches.
+  // A narrow layout can fill the window without a server zoom.
   const onePane = useOnePane();
-  const zoomedPaneId = filledBy(activeWindow, onePane);
-  const focusedPane = activeWindow?.panes.find((pane) => pane.id === (zoomedPaneId ?? activePaneId));
+  const filledPaneId = filledBy(activeWindow, onePane);
+  const focusedPane = activeWindow?.panes.find((pane) => pane.id === (filledPaneId ?? activePaneId));
   // A popup over the active pane, else the newest over another pane of the window.
   const popups = useStore((s) => s.popups);
   const shownPopup = isActiveSession
@@ -153,7 +155,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   useEffect(() => {
     const dialogClosed = prevDialogOpen.current && !dialogOpen;
     prevDialogOpen.current = dialogOpen;
-    const focusId = zoomedPaneId ?? activePaneId;
+    const focusId = filledPaneId ?? activePaneId;
     // Don't steal focus into the terminal while the file browser occupies that pane.
     const browserOwnsActivePane = fileBrowserOpen && fileBrowserPaneId === focusId;
     // Editors and browsers cover the pane.
@@ -186,7 +188,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     }
   }, [
     activePaneId,
-    zoomedPaneId,
+    filledPaneId,
     overlay,
     recentWindowsCovered,
     goToOpen,
@@ -216,7 +218,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     sessionId,
     windowId: shownWindowId,
     layout: activeWindow?.layout,
-    zoomed: !!zoomedPaneId,
+    zoomed: !!filledPaneId,
     containerRef,
     request,
   });
@@ -227,7 +229,9 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   const { rects, rectByPane, ghosts, removeGhost, settling } = useLayoutMotion({
     windowId: shownWindowId,
     layout: activeWindow?.layout,
-    filled: zoomedPaneId,
+    filled: filledPaneId,
+    // Phones keep their existing surface line and omit the terminal line.
+    narrowFill: onePane && !phone && !activeWindow?.zoomed_pane,
     onePane,
     rects: layoutRects.rects,
     containerRef,
@@ -241,16 +245,16 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   );
   const showPaneNumbers = isActiveSession && paneNumbersVisible;
   // A zoomed pane (or the one narrow screens show) fills the window.
-  const numberRects = zoomedPaneId ? rects.filter((rect) => rect.paneId === zoomedPaneId) : rects;
+  const numberRects = filledPaneId ? rects.filter((rect) => rect.paneId === filledPaneId) : rects;
   // A zoom's motion shows the other panes under the opaque moving box until it
   // settles. A transparent one would show them through, so they hide meanwhile.
   const opaque = !terminalTransparency(config);
-  const unzooming = rects.some((rect) => rect.zoomed && rect.paneId !== zoomedPaneId);
-  const othersShown = opaque ? !zoomedPaneId || settling : !zoomedPaneId && !unzooming;
+  const unzooming = rects.some((rect) => rect.raised && rect.paneId !== filledPaneId);
+  const othersShown = opaque ? !filledPaneId || settling : !filledPaneId && !unzooming;
 
   // Place the Neovim and VS Code surfaces over their panes while this session is shown.
   const pinnedRect = (paneId: string | null): LayoutRect | null =>
-    paneId === null || (!othersShown && paneId !== zoomedPaneId) ? null : (rectByPane.get(paneId) ?? null);
+    paneId === null || (!othersShown && paneId !== filledPaneId) ? null : (rectByPane.get(paneId) ?? null);
   // Keyed on the whole rect: a `from` must also go once consumed, or showing
   // the surface again would replay its motion.
   const nvimRect = pinnedRect(nvimPaneId);
@@ -266,7 +270,9 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     if (isActiveSession) useStore.getState().setBrowserRect(browserRect);
   }, [isActiveSession, JSON.stringify(browserRect)]);
   // Surfaces over panes are revealed by a clip, which can't draw the moving box.
-  const zoomFrames = isActiveSession ? [nvimRect, vscodeRect, browserRect].filter((rect) => rect?.zoomed) : [];
+  const zoomFrames = isActiveSession
+    ? [nvimRect, vscodeRect, browserRect].filter((rect): rect is LayoutRect => !!rect?.raised)
+    : [];
 
   // The keep-alive pool: one TerminalPane per pane across *every* window of the
   // session, keyed by paneId so the instance survives window switches (same key
@@ -308,13 +314,12 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
             // active window. A background session keeps all panes hidden +
             // paused (sockets still streaming), so switch-back is instant.
             const inActiveWindow = rect !== undefined;
-            // Filling the window, or shrinking back from it.
-            const isZoomed = isActiveSession && !!rect?.zoomed;
+            const isZoomed = isActiveSession && rect?.raised === 'zoom';
             // When a pane is zoomed, hide all other active-window panes so their
             // borders don't show behind the zoomed overlay.
-            const visible = isActiveSession && inActiveWindow && (othersShown || pane.id === zoomedPaneId);
+            const visible = isActiveSession && inActiveWindow && (othersShown || pane.id === filledPaneId);
             const paneRect = rect ?? { ...HIDDEN, paneId: pane.id };
-            const isActive = visible && pane.id === (zoomedPaneId ?? activePaneId);
+            const isActive = visible && pane.id === (filledPaneId ?? activePaneId);
             // This tab's Neovim, VS Code, or browser over the pane hides its editor here.
             const coveredLocally = pane.id === nvimPaneId || pane.id === vscodePaneId || pane.id === browserPaneId;
             // A chat covers its pane unless this tab shows its terminal.
@@ -387,10 +392,10 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
         )}
       {zoomFrames.map((rect) => (
         <ZoomFrame
-          key={`zoom-${rect!.paneId}`}
-          rect={rect!}
-          line={config?.theme?.magenta ?? STARTUP_THEME.magenta}
-          background={opaque ? (config?.theme?.background ?? STARTUP_THEME.background) : undefined}
+          key={`zoom-${rect.paneId}`}
+          rect={rect}
+          line={rect.raised === 'zoom' ? theme.magenta : activeLineColor(theme)}
+          background={opaque ? theme.background : undefined}
         />
       ))}
       {ghosts.map((ghost) => (
@@ -398,11 +403,11 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
           key={ghost.key}
           from={ghost.from}
           to={ghost.to}
-          color={config?.theme?.selectionBackground ?? STARTUP_THEME.selectionBackground}
+          color={theme.selectionBackground}
           onDone={() => removeGhost(ghost)}
         />
       ))}
-      {!rects.some((rect) => rect.zoomed) &&
+      {!rects.some((rect) => rect.raised) &&
         dividers.map((divider) => (
           <div
             key={divider.id}
@@ -464,7 +469,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
         numberRects.map((rect) => {
           const n = paneNumberById.get(rect.paneId);
           if (n === undefined) return null;
-          const active = rect.paneId === (zoomedPaneId ?? activePaneId);
+          const active = rect.paneId === (filledPaneId ?? activePaneId);
           return (
             <div
               key={`num-${rect.paneId}`}

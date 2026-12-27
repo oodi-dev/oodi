@@ -333,8 +333,13 @@ in a row narrower than 42rem, a container query, as beside a planner), and
 these at 390 and 320px (`go-to-browser-test.ts`,
 `page-forms-browser-test.ts`, `epics-browser-test.ts`).
 
-Narrow screens and phones (`useOnePane`) get only the active pane in
-`SessionPane`, a local zoom. On narrow screens the status bar's Tools menu lists
+On narrow screens and phones (`useOnePane`), `filledBy` gives the whole window
+to the server's `zoomed_pane` or, in an unzoomed split, to the active pane.
+On a narrow desktop the active pane and its surfaces keep their normal gray
+line (`rect.raised === 'narrow'`). Only a server zoom turns the line magenta
+and adds ⛶ to the window tab in either bar. Phones omit the terminal line
+and keep the magenta surface border in a split.
+On narrow screens the status bar's Tools menu lists
 the others, on phones the window's menu does (`PaneItems`). `useVisualViewport`
 sizes `#root` to the visual viewport, since iOS doesn't resize the layout for the
 keyboard. `#root` and `AppShell` also stop at the page's own height: as a phone
@@ -871,8 +876,8 @@ before the zoom measures its thumbnail. Other updates preserve manual scrolling.
 Pane motion (`useLayoutMotion`, `lib/paneMotion.ts`) animates splits,
 closes, layout cycles, and zoom with the theme's `--duration-medium-min` and
 `--ease-standard`, and not at all with reduced motion or `animations = false`.
-Any change of the shown window's `zoomed_pane` (any tab, the CLI) grows the
-pane's box from its layout rect to the whole window (`rect.zoomed`, raised to
+In a multi-pane view, zooming from any tab or the CLI grows the pane's
+box from its layout rect to the whole window (`rect.raised === 'zoom'`, at
 `ZOOMED_Z`) while the other panes show until it settles; unzooming shrinks
 it back with them shown, keeping the magenta line and hiding dividers until
 it settles (`settling`). The moving terminal box is opaque (theme
