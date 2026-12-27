@@ -425,7 +425,7 @@ export function TaskTimeline({
           <ModeSwitch mode={mode} onChange={setMode} action="timeline-scale" />
           <TaskLegend roles={rolesOf(all)} restarted={all.some((s) => s.faded)} />
         </div>
-        <div className="relative min-h-0 overflow-x-hidden overflow-y-auto" data-timeline-scroller>
+        <div className="relative min-h-0 scroll-pt-6 overflow-x-hidden overflow-y-auto" data-timeline-scroller>
           <div
             className={`grid items-center gap-x-3 ${stacked ? 'grid-cols-1 gap-y-0.5' : 'grid-cols-[--spacing(56)_1fr] gap-y-1'}`}
           >
