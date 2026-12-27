@@ -73,6 +73,33 @@ pub fn cwd(_pid: Pid) -> Option<std::path::PathBuf> {
     None
 }
 
+/// PID, parent and start time in seconds of every process. As in sysinfo,
+/// one whose details are off limits has no parent and starts at 0.
+#[cfg(target_os = "macos")]
+pub fn list() -> Option<Vec<(u32, Option<u32>, u64)>> {
+    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    // Spare room for processes started since the count.
+    let mut pids: Vec<Pid> = vec![0; usize::try_from(count).ok()? + 256];
+    let size = std::mem::size_of_val(pids.as_slice()) as libc::c_int;
+    let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), size) };
+    pids.truncate(usize::try_from(count).ok().filter(|&count| count > 0)?);
+    let list = pids.into_iter().filter_map(|pid| {
+        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of_val(&info) as libc::c_int;
+        let read = unsafe {
+            libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size)
+        };
+        if read == size {
+            let parent = Some(info.pbi_ppid).filter(|&parent| parent != 0);
+            return Some((pid as u32, parent, info.pbi_start_tvsec));
+        }
+        let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        let read = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) };
+        (read > 0).then_some((pid as u32, None, 0))
+    });
+    Some(list.collect())
+}
+
 /// Process group of `pid`: its ancestor (or itself) whose parent is a shell
 /// this server started, else the shell itself.
 #[cfg(windows)]
