@@ -206,12 +206,14 @@ export async function checkChipTravel(
       };
     });
     assert(last.fits, label);
-    await page.mouse.move(last.x, last.y, { steps: 12 });
+    await page.mouse.move(last.x, last.y, { steps: 48 });
     await settled(page);
     assert(await tip.evaluateAll((els) => els.length === 1 && els[0].matches(':hover')), label);
     await expectTip(page, chip, label);
   };
   assert(await workspace.locator('.btm-mono').evaluate((el) => el.scrollWidth > el.clientWidth));
+  const shell = row.locator('[data-epic-panes] [data-epic-chip]').first();
+  await read(shell);
   await read(workspace);
   await read(pane);
   // absence: crossing another button must not replace the text after the hover delay.
@@ -229,7 +231,6 @@ export async function checkChipTravel(
   await pressKey(page, 'ArrowRight');
   await expectTip(page, workspace, await name(workspace));
   await pressKey(page, 'ArrowRight');
-  const shell = row.locator('[data-epic-panes] [data-epic-chip]').first();
   await expectTip(page, shell, 'Switch to pane 0 — Shell');
   assert(await pane.evaluate((el) => el.matches(':hover')));
   // absence: the resting pointer must not reclaim the keyboard tooltip.

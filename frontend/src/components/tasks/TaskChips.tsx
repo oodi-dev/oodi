@@ -8,6 +8,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react';
+import { cn } from '../../ui/cn';
 import { movesFocus, POPOVER_RESET } from '../../ui/layers';
 import { usePopup } from '../../ui/popup';
 import { tip } from '../../ui/surface';
@@ -67,7 +68,11 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
     // Beside the name, at most 20rem; on a line of their own (`narrow-row`), the row's width, from
     // its start. Buttons truncate within either.
     <div
-      className="flex max-w-80 min-w-0 flex-col items-end gap-1 narrow-row:max-w-full narrow-row:items-start pointer-coarse:gap-4"
+      className={cn(
+        'flex max-w-80 min-w-0 flex-col items-end gap-1 narrow-row:max-w-full narrow-row:items-start pointer-coarse:gap-4',
+        // Keep the gaps above the row button while crossing to the tooltip.
+        active && 'z-20',
+      )}
       data-epic-chips={group}
       style={active ? { anchorName: '--epic-chips' } : undefined}
       onFocus={(e) => {
