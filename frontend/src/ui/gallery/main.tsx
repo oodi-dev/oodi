@@ -62,6 +62,7 @@ const groups = new Map<string, string[]>([
       'LoadingText',
       'ProgressBar',
       'EpicProgress',
+      'TaskProgress',
       'StateDot',
       'StatusIcon',
     ],

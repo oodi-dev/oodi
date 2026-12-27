@@ -172,6 +172,7 @@ try {
     await page1.waitFor();
     assert.equal((await epic(page))?.repo, repo);
     await page1.locator('[data-epic-progress]').getByText('Idle · No tasks yet').waitFor();
+    assert.equal(await page.getByRole('group', { name: 'Epic progress' }).count(), 0);
     await page.locator('[data-epic-row="1"] [data-epic-row-progress]').getByText('Idle · No tasks yet').waitFor();
     // Idle is a ring, beside the state's name.
     for (const where of ['[data-epic-page="1"] [data-epic-status="idle"]', '[data-epic-row="1"] [data-epic-row-status="idle"]'])
@@ -718,9 +719,13 @@ try {
     await expectTip(page, paneChip, paneNames('working'));
     await setAgent('waiting');
     await expectTip(page, paneChip, paneNames('waiting'));
+    const progress = page1.getByRole('group', { name: 'Epic progress' });
+    assert.deepEqual(await progress.getByText(/^\d+ /).allTextContents(), ['0 finished', '1 running', '1 needs you', '1 remaining']);
     assert.equal(await paneChip.locator('[data-epic-chip-state]').innerText(), 'waiting');
     // Blocked, its row moves to Needs you, so an open tooltip goes with it.
     await setAgent('blocked');
+    await progress.getByText('2 need you').waitFor();
+    await progress.getByText('0 running').waitFor();
     await page1.locator(`[data-task-group="attention"] [data-task-row="${running.id}"]`).waitFor();
     await paneChip.locator('[data-state-shape="attention"]').waitFor();
     await page.mouse.move(0, 0);
@@ -1524,6 +1529,7 @@ try {
     await refusal.waitFor({ state: 'detached' });
     assert.deepEqual(closes, [false, true]);
     await page1.locator('[data-epic-progress]').getByText('Closed · 1 canceled').waitFor();
+    assert.equal(await page.getByRole('group', { name: 'Epic progress' }).count(), 0);
     await page1.locator('[data-epic-status="closed"] [data-state-shape="done"]').waitFor();
     // The canceled task moves to Finished, keeping its workspace's chip till that's cleaned up.
     const canceled = (await store<TaskView[]>(page, 'tasks')).find((t) => t.title === 'Write the schema')!;

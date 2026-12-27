@@ -25,6 +25,7 @@ import type {
 import { cliLabel } from './agents';
 import { FORGES } from './forges';
 import { formatCost, formatTokens } from './agentUsage';
+import type { ProgressStep } from '../ui/TaskProgress';
 import type { StateShape } from '../ui/StateDot';
 
 export type TaskGroup =
@@ -628,6 +629,35 @@ export function taskRows(task: Task): { row: TaskRow; progress: RowProgress }[] 
   const merging = task.phase === 'ready' && !task.pr.conflicts && (!waits || checksPassed(task));
   rows.push({ row: { type: 'merge' }, progress: merging ? 'active' : 'planned' });
   return rows;
+}
+
+/** Count completed rounds, including those followed by a fix, in Steps order. */
+export function taskProgress(task: Task, rows: ReturnType<typeof taskRows>, requesting: boolean): ProgressStep[] {
+  const report = task.outcome.type === 'report';
+  const active = requesting || waitsOnUser(task) ? 'needs' : 'running';
+  const steps: ProgressStep[] = [];
+  for (const { row, progress } of rows) {
+    let label: string;
+    if (row.type === 'step') {
+      const { step } = row;
+      // A review might require a fix or revision. Wait until the runner adds it.
+      if (!('agent' in step) && (!unfinished(task) || step.kind === 'fix' || step.kind === 'revise')) continue;
+      label = stepLabel(step, report);
+    } else if (row.type === 'checks') {
+      if (!row.round && !waitsForChecks(task)) continue;
+      label = 'Checks';
+    } else {
+      label = 'Merge';
+    }
+    steps.push({ label, kind: progress === 'done' ? 'finished' : progress === 'active' ? active : 'remaining' });
+  }
+  if (report && (task.accepted || unfinished(task))) {
+    steps.push({
+      label: 'Accept report',
+      kind: task.accepted ? 'finished' : task.phase === 'ready' ? active : 'remaining',
+    });
+  }
+  return steps;
 }
 
 export type RowTiming = { startedAt: number } | { seconds: number };

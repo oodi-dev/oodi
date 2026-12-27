@@ -138,6 +138,8 @@ try {
   const checks = detail.locator('[data-task-step="checks"]');
   await checks.getByText(/^1 of 2 done/).waitFor();
   await detail.getByText('Checks running: 1 of 2 done').first().waitFor();
+  await detail.getByText(/1 of 3 steps done/).waitFor();
+  await detail.getByRole('img', { name: /Task progress .*Checks running, Merge remaining/ }).waitFor();
   await detail
     .locator('[data-task-step="merge"]')
     .getByText(/^Automatic, once checks pass/)
@@ -210,7 +212,8 @@ try {
     ['implement', 'fix_checks'],
   );
   await detail.getByText('Merging', { exact: false }).first().waitFor();
-  await detail.getByText('Fix checks', { exact: true }).waitFor();
+  await detail.locator('[data-task-step="fix_checks"]').getByText('Fix checks', { exact: true }).waitFor();
+  await detail.getByText(/4 of 5 steps done/).waitFor();
   await detail.getByText('Fixed the build.').waitFor();
   await page.locator('[data-task-group="merging"] [data-task-row="1"]').waitFor();
   // The failed round, with what failed, the fix, then the round that passed.
@@ -278,6 +281,7 @@ try {
   assert.equal(readFileSync(path.join(worktree, 'notes.txt'), 'utf8'), 'mine\n', 'the edit is kept');
   const mergeStep = detail.locator('[data-task-step="merge"]');
   await mergeStep.getByText('Merged · cleanup blocked').waitFor();
+  await detail.getByText(/5 of 5 steps done/).waitFor();
   const done = mergeStep.getByRole('img', { name: 'Done', exact: true });
   await done.waitFor();
   assert.equal(await done.getAttribute('data-state-shape'), 'done');

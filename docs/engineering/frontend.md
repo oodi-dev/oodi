@@ -1125,6 +1125,20 @@ session list, so Sessions, `prefix + a`, and `last-session` follow a rename
 made elsewhere. `recordSessionMruVisit` keeps the browser order for Go to
 and the last-window fallback.
 
+On desktop, only the selected epic or task shows progress, below its status
+and above its actions. Keep the plots out of all list rows, including the
+tasks on an epic. The epic header uses `epicProgressCounts` and the phone
+overview's counting rules. Exclude tasks that ended without delivery. Count
+a delivered task once even when cleanup needs attention. With no tasks to
+plot, keep the existing status summary.
+
+The task header passes the same `taskRows` as Steps to `taskProgress`.
+Count planned reviews but wait for an actual fix or plan revision. Each
+recorded checks round stays with the step that triggered it, even after a
+retry. Omit placeholder checks for unchecked merges. Report workflows end
+in acceptance. Keep the count and current status visible when the plot
+has too little room for labels.
+
 The epic preview and detail route share `useEpicPage`. Keep complete groups
 in oldest-first plan order for `TaskGroups` and derive the keyboard selection
 and chip targets from visible rows only. Shift+Up and Shift+Down reach

@@ -69,6 +69,7 @@ import {
   taskFailed,
   taskState,
   taskRows,
+  taskProgress,
   taskRefs,
   taskGroup,
   taskStatus,
@@ -139,6 +140,7 @@ import { MetadataItem, MetadataList } from '../../ui/MetadataList';
 import { SegmentedControl } from '../../ui/SegmentedControl';
 import { Selector } from '../../ui/Selector';
 import { StateDot } from '../../ui/StateDot';
+import { TaskProgress, stepCount } from '../../ui/TaskProgress';
 import { Step as StepperStep, Stepper } from '../../ui/Stepper';
 import { Text } from '../../ui/Text';
 import { epicPath, taskPath, workspacePath } from '../../lib/views';
@@ -1925,6 +1927,8 @@ function TaskDetail({
   const workspace = useTaskWorkspace(task);
   const { agentPane, requests } = step;
   const [pending] = requests;
+  const rows = taskRows(task);
+  const progress = taskProgress(task, rows, !!pending);
   const attention = task.attention;
   const stopped = attention?.reason === 'question' || attention?.reason === 'agent_error';
   const helpAgent = agentPane && (pending || stopped || attention?.reason === 'blocked');
@@ -2135,8 +2139,14 @@ function TaskDetail({
           {task.phase === 'blocked' && <PendingBadge label="Blocked" />}
         </div>
         <Text variant="supporting">
-          <Text variant="inherit">{taskStatus(task)}</Text> · created {formatSince(task.created_at, now)} ago
+          <Text variant="inherit">{taskStatus(task)}</Text>
+          {progress.length > 0 && ` · ${stepCount(progress)}`} · created {formatSince(task.created_at, now)} ago
         </Text>
+        {progress.length > 0 && (
+          <div className="pt-1.5">
+            <TaskProgress steps={progress} />
+          </div>
+        )}
       </div>
       {task.body && (
         // TaskDetail is keyed by task, so another task starts collapsed.
@@ -2206,6 +2216,7 @@ function TaskDetail({
         />
         <TaskSteps
           task={task}
+          rows={rows}
           reports={{
             changes: step.changes ? (index) => run('task-step-changes', { changesTo: index }) : undefined,
             open: reportsOpen,
@@ -2762,11 +2773,13 @@ function RowTime({ timing }: { timing: RowTiming }) {
 
 function TaskSteps({
   task,
+  rows,
   reports,
   onRemoveStage,
   removing,
 }: {
   task: Task;
+  rows: ReturnType<typeof taskRows>;
   reports?: StepReports;
   /** Removes a review stage that hasn't started. */
   onRemoveStage?: (index: number) => void;
@@ -2774,7 +2787,6 @@ function TaskSteps({
   removing: { stage: number | null } | null;
 }) {
   // Steps taken, with their checks, then those still planned, in runs by stage.
-  const rows = taskRows(task);
   const started = stagesStarted(task);
   /** The review stage a planned row removes, if it can be removed. */
   const removable = (row: TaskRow) =>

@@ -801,7 +801,7 @@ try {
   await addForm.getByRole('combobox', { name: 'Stage 4 reviewer agent' }).getByText('Implementer').waitFor();
   await addForm.getByRole('button', { name: 'Add stage' }).click();
   await addForm.waitFor({ state: 'hidden' });
-  await detail.getByText('Review 4', { exact: true }).waitFor();
+  await detail.locator('[data-task-step]').getByText('Review 4', { exact: true }).waitFor();
   // While one is removed, all the buttons stay: the pressed one loads and the others are disabled.
   await page.evaluate(() => {
     const { send } = WebSocket.prototype;
@@ -828,7 +828,7 @@ try {
   for (const n of [2, 3, 4]) await removeReview(n).click({ force: true });
   const sent = await page.evaluate(() => (window as unknown as { release(): number }).release());
   assert.equal(sent, 1, 'another press sent another');
-  await detail.getByText('Review 4', { exact: true }).waitFor({ state: 'detached' });
+  await detail.locator('[data-task-step]').getByText('Review 4', { exact: true }).waitFor({ state: 'detached' });
   await settled(page);
   assert.equal(await detail.locator('[data-page-action="task-remove-stage"][aria-busy]').count(), 0);
   assert.equal(await removeReview(3).getAttribute('aria-disabled'), null);
@@ -914,7 +914,7 @@ try {
   await detail.locator(`[data-task-agent="${implementerPane}"] [data-pane-terminal]`).waitFor();
   assert.equal(await detail.locator('[data-task-agent-role]').innerText(), 'Implementer');
   for (const step of ['Implement', 'Review 1', 'Fix review 1', 'Review 2', 'Review 3']) {
-    await detail.getByText(step, { exact: true }).waitFor();
+    await detail.locator('[data-task-step]').getByText(step, { exact: true }).waitFor();
   }
   // Reports start collapsed to their summary's first line; findings show once expanded.
   const findings = detail.getByText('1. hello.txt:1 greets nobody; say hello to the world.');

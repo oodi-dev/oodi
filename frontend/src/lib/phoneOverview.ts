@@ -1,6 +1,6 @@
 import type { EpicView, SessionSnapshot, TaskProfile, TaskView as Task, Workspace } from '../generated/protocol';
 import { sortEpics } from './epics';
-import { blockedAgentRows } from './needsYou';
+import { blockedAgentRows, needsYouItems } from './needsYou';
 import { phoneNeeds } from './phoneNeeds';
 import { delivered, endedUnmerged, isProfileRequest, linkState, taskGroup } from './tasks';
 import type { EpicProgressProps } from '../ui/EpicProgress';
@@ -33,6 +33,31 @@ export function finishedAt(task: Task) {
 /** Show the forge's merge immediately, even before the runner releases dependencies. */
 export function phoneDelivered(task: Task) {
   return delivered(task) || task.readiness === 'merged' || task.pr?.status === 'merged';
+}
+
+/** Delivery wins over requests during cleanup. Count only tasks, never the planner. */
+function progressGroup(task: Task, waiting: Set<Task>) {
+  if (phoneDelivered(task)) return 'finished';
+  if (endedUnmerged(task)) return null;
+  if (waiting.has(task)) return 'needs';
+  if (['running', 'checks', 'merging', 'accepting'].includes(taskGroup(task))) return 'running';
+  return 'remaining';
+}
+
+function countTask(counts: EpicProgressProps | undefined, task: Task, waiting: Set<Task>) {
+  const group = progressGroup(task, waiting);
+  if (counts && group) {
+    counts.total++;
+    if (group !== 'remaining') counts[group]++;
+  }
+  return group;
+}
+
+export function epicProgressCounts(tasks: Task[], sessions: SessionSnapshot[]): EpicProgressProps {
+  const waiting = new Set(needsYouItems(tasks, sessions).tasks);
+  const counts = { total: 0, finished: 0, running: 0, needs: 0 };
+  for (const task of tasks) countTask(counts, task, waiting);
+  return counts;
 }
 
 export function canStart(task: Task, tasks: Map<number, Task>, epics: Map<number, EpicView>, profiles: TaskProfile[]) {
@@ -113,31 +138,25 @@ export function phoneOverview(
   const finished: number[] = [];
   for (const task of tasks) {
     const counts = task.epic == null ? undefined : progress.get(task.epic);
-    if (counts && !endedUnmerged(task)) counts.total++;
-    const landed = phoneDelivered(task);
-    if (landed) {
+    const group = countTask(counts, task, waiting);
+    if (group === 'finished') {
       // A cleanup problem needs attention but never reverses a delivery.
       finished.push(task.id);
-      if (counts) {
-        counts.finished++;
-        if (waiting.has(task)) counts.afterMerge = (counts.afterMerge ?? 0) + 1;
-      }
+      if (counts && waiting.has(task)) counts.afterMerge = (counts.afterMerge ?? 0) + 1;
       if (look.finished ? !look.finished.has(task.id) : (finishedAt(task) ?? Infinity) >= look.at) {
         if (counts) counts.news++;
         news.push(task);
         continue;
       }
       if (waiting.has(task)) continue;
-    } else if (waiting.has(task)) {
-      if (counts) counts.needs++;
+    } else if (group === 'needs') {
       continue;
-    } else if (['running', 'checks', 'merging', 'accepting'].includes(taskGroup(task))) {
-      if (counts) counts.running++;
+    } else if (group === 'running') {
       running.push(task);
       continue;
     }
     if (task.epic == null) {
-      if (task.phase === 'done' || task.phase === 'canceled' || landed) past.push(task);
+      if (task.phase === 'done' || task.phase === 'canceled' || group === 'finished') past.push(task);
       else loose.push(task);
     }
   }

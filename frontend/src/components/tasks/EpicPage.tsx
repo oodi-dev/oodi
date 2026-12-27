@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
+import { EpicProgress } from '../../ui/EpicProgress';
+import { epicProgressCounts } from '../../lib/phoneOverview';
 import { StateDot } from '../../ui/StateDot';
 import { List, ListRow } from '../../ui/ListRow';
 import { Button } from '../../ui/Button';
@@ -158,7 +160,11 @@ function EpicPageContent({
 }: Props) {
   const { mine, status, closed, planner } = epicActions;
   const { groups, tab } = page;
-  const progress = epicProgress(mine);
+  const sessions = useStore((s) => s.allSessions);
+  const counts = useMemo(() => epicProgressCounts(mine, sessions), [mine, sessions]);
+  const summary = counts.total
+    ? `${counts.total} ${counts.total === 1 ? 'task' : 'tasks'}`
+    : progressText(epicProgress(mine));
   const compaction = epic.compaction;
   const { editor } = page;
 
@@ -342,10 +348,15 @@ function EpicPageContent({
         <div data-epic-status={status} className="flex gap-1.5 items-center">
           <StateDot shape={EPIC_SHAPE[status]} />
           <Text variant="supporting" data-epic-progress>
-            {EPIC_STATUS_LABELS[status]} · {progressText(progress)} · created {formatSince(epic.created_at, now)} ago
+            {EPIC_STATUS_LABELS[status]} · {summary} · created {formatSince(epic.created_at, now)} ago
             {epic.closed_at != null && ` · closed ${formatSince(epic.closed_at, now)} ago`}
           </Text>
         </div>
+        {counts.total > 0 && (
+          <div className="pt-1.5">
+            <EpicProgress {...counts} legend />
+          </div>
+        )}
       </div>
       {actions}
       <PlannerSection epic={epic} actions={epicActions} run={run} />

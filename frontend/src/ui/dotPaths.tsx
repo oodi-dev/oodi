@@ -25,9 +25,19 @@ export const CHECK = mark([0, 2.5], [1, 3.5], [2, 2.5], [3, 1.5], [4, 0.5]);
 export const CROSS = mark([0, 0], [4, 0], [1, 1], [3, 1], [2, 2], [1, 3], [3, 3], [0, 4], [4, 4]);
 
 /** Fit whole columns to the track. Even the narrowest epic has room for four groups and three gaps. */
-export function ProgressPlot({ rows, children }: { rows: number; children: (cols: number) => ReactNode }) {
+export function ProgressPlot({
+  rows,
+  segments = 1,
+  children,
+}: {
+  rows: number;
+  segments?: number;
+  children: (cols: number) => ReactNode;
+}) {
   const ref = useRef<SVGSVGElement>(null);
-  const [cols, setCols] = useState(7);
+  const [measured, setCols] = useState(7);
+  // Equal segments with one column between them, even in a narrow pane.
+  const cols = Math.max(2, Math.round((measured + 1) / segments)) * segments - 1;
   useLayoutEffect(() => {
     const svg = ref.current!;
     const measure = () => setCols(Math.max(7, Math.min(512, Math.round(svg.clientWidth / PITCH))));
