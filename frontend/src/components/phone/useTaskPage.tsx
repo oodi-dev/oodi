@@ -25,6 +25,7 @@ import {
   confirmMergeNow,
   confirmRestart,
   confirmRetry,
+  isFinished,
   showsAttention,
   stepAbilities,
   taskAbilities,
@@ -63,6 +64,7 @@ type Name =
 const BAR_LABELS = { merge: 'Merge', accept: 'Accept', start: 'Start', message: 'Message agent' };
 const success = (title: string): PageOutcome => ({ status: 'success', title });
 const info = (title: string): PageOutcome => ({ status: 'info', title });
+const RETRYING = info('Retrying.');
 const ACCEPTED = success('Accepted.');
 const MERGE_REQUESTED = info('Asked to merge.');
 
@@ -168,7 +170,7 @@ export function useTaskPage(task: Task, request: ControlRequest) {
       label: 'Retry',
       applies: can.retry,
       confirm: () => confirmRetry(task),
-      ...plain('retry', info('Retrying.')),
+      ...plain('retry', RETRYING),
     },
     mark_done: {
       label: 'Mark step done',
@@ -303,9 +305,10 @@ export function useTaskPage(task: Task, request: ControlRequest) {
       />
     </>
   );
-  // The merge can land before the reply. Keep Next even when the receipt is obsolete.
+  // State can beat the reply. Keep Next even after the receipt expires.
+  const expired = (settled === MERGE_REQUESTED && phoneDelivered(task)) || (settled === RETRYING && isFinished(task));
   const outcome =
-    settledHere && !(settled === MERGE_REQUESTED && phoneDelivered(task))
+    settledHere && !expired
       ? { ...settled, title: `${settled.title}${next || decides ? '' : ' Nothing else needs you.'}` }
       : null;
   return {

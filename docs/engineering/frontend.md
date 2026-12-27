@@ -266,7 +266,9 @@ A merged task has a ring during cleanup unless it needs attention.
 On phones, `taskRowState` prioritizes a live agent request. The finished
 entry in Overview still shows delivery. Both step lists use `stepShape`
 for current work, planned steps and past results. A failed check keeps its
-cross through a retry.
+cross through a retry. Once the forge confirms a merge, its step stays
+Done. The step distinguishes cleanup in progress from blocked cleanup.
+Keep the error and retry action on the task and the worktree path in Details.
 
 Use the dot's `label` only when the accompanying text doesn't name the
 state. Recent rows in the nav end their names with the state and omit
@@ -436,6 +438,8 @@ is an address of its own (`subpagePath`): `?docs` and `?doc=<path>`, `?changes`,
   the round, also from an agent's window. What was settled is kept per entry.
   Keep **Next** when `phoneDelivered` confirms a merge. Task and Changes drop
   “Asked to merge.” even during cleanup or if the action reply arrives late.
+  Hide “Retrying.” when the task finishes. Both receipts depend on live state
+  while Next follows the decision saved for the history entry, including on Back.
 - An epic's rows hold still through a press (`useStill`), as **Start** sits in them. What
   acts goes by the live tasks: a question closes once it is about others than it named.
 - A reply can come after the user left. `useShown` and `useLeave` compare the place, and a

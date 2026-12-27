@@ -276,6 +276,14 @@ try {
   assert.equal(stuck.phase, 'merged');
   assert.match(stuck.attention!.message!, /uncommitted changes/);
   assert.equal(readFileSync(path.join(worktree, 'notes.txt'), 'utf8'), 'mine\n', 'the edit is kept');
+  const mergeStep = detail.locator('[data-task-step="merge"]');
+  await mergeStep.getByText('Merged · cleanup blocked').waitFor();
+  const done = mergeStep.getByRole('img', { name: 'Done', exact: true });
+  await done.waitFor();
+  assert.equal(await done.getAttribute('data-state-shape'), 'done');
+  assert.equal(await mergeStep.getAttribute('aria-current'), null);
+  await detail.locator('[data-status="error"]').getByText(/uncommitted changes/).waitFor();
+  await detail.getByText(worktree, { exact: true }).waitFor();
   await mergeTime.waitFor();
   const mergedTime = await mergeTime.textContent();
   assert.match(mergedTime ?? '', /^\d+(s|m \d+s)$/);
@@ -591,6 +599,9 @@ try {
   const sixth = page.locator('[data-task-detail="6"]');
   await sixth.locator('[data-task-step="checks"]').getByText('1 of 2 done · Not waited for').waitFor();
   await sixth.locator('[data-task-step="merge"]').getByText('Waiting for you').waitFor();
+  const failure = sixth.locator('[data-task-step="merge"]').getByRole('img', { name: 'Failed', exact: true });
+  await failure.waitFor();
+  assert.equal(await failure.getAttribute('data-state-shape'), 'error');
   assert.equal(mergeCalls().length, 1);
   rmSync(path.join(gh, 'pr', 'refuse'));
   await sixth.getByRole('button', { name: 'Retry' }).click();
