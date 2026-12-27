@@ -129,6 +129,8 @@ function Bar({
   item,
   left,
   right,
+  before,
+  after,
   cols,
   top,
   height,
@@ -136,6 +138,8 @@ function Bar({
   item: TimelineItem;
   left: number;
   right: number;
+  before: number;
+  after: number;
   cols: number;
   top: number;
   height: number;
@@ -147,7 +151,7 @@ function Bar({
         type="button"
         aria-label={item.label}
         onClick={item.onClick}
-        className="focus-ring absolute flex cursor-pointer items-center hover:bg-overlay-hover focus-visible:z-1 focus-visible:outline-offset-0"
+        className="focus-ring absolute flex cursor-pointer items-center overflow-clip hover:bg-overlay-hover focus-visible:z-1 focus-visible:outline-offset-0"
         data-timeline-segment={item.role}
         data-timeline-step={item.step}
         data-faded={item.faded || undefined}
@@ -156,7 +160,28 @@ function Bar({
         data-continues-after={item.after || undefined}
         style={{ left: `${(left / cols) * 100}%`, width: `${((right - left) / cols) * 100}%`, top, height }}
       >
-        <Plot role={item.role} cols={right - left} faded={item.faded} />
+        {item.before && (
+          <ChevronLeft
+            data-timeline-continues="before"
+            aria-hidden
+            className="pointer-events-none absolute left-0 size-2.5 -translate-x-1/4 stroke-3 text-primary"
+          />
+        )}
+        <span
+          style={{
+            marginLeft: `${(100 * before) / (right - left)}%`,
+            width: `${(100 * (right - left - before - after)) / (right - left)}%`,
+          }}
+        >
+          <Plot role={item.role} cols={right - left - before - after} faded={item.faded} />
+        </span>
+        {item.after && (
+          <ChevronRight
+            data-timeline-continues="after"
+            aria-hidden
+            className="pointer-events-none absolute right-0 size-2.5 translate-x-1/4 stroke-3 text-primary"
+          />
+        )}
       </button>
     </Tooltip>
   );
@@ -178,21 +203,16 @@ export function TimelineTrack({
   breaks?: { at: number; width: number }[];
 }) {
   const cols = Math.max(1, Math.round(width / PITCH));
-  const before = items.some((item) => item.before);
-  const after = items.some((item) => item.after);
-  // Leave the chevrons clear without rescaling the axis.
-  const inset = cols >= 7 ? 3 : 0;
-  const layout = (overlay: boolean) =>
-    timelineLayout(
-      items.filter((item) => !!item.overlay === overlay),
-      cols,
-      before ? inset : 0,
-      after ? inset : 0,
-    );
-  const work = layout(false);
-  const waits = layout(true);
+  const work = timelineLayout(
+    items.filter((item) => !item.overlay),
+    cols,
+  );
+  const waits = timelineLayout(
+    items.filter((item) => item.overlay),
+    cols,
+  );
   const height = 8 * PITCH;
-  const offset = waits.bars.length ? waits.lanes * height : 0;
+  const offset = waits.lanes * height;
   return (
     <div
       className="relative w-full"
@@ -224,20 +244,6 @@ export function TimelineTrack({
       {waits.bars.map((bar, i) => (
         <Bar key={i} {...bar} cols={cols} top={bar.lane * height} height={height} />
       ))}
-      {before && (
-        <ChevronLeft
-          data-timeline-continues="before"
-          aria-hidden
-          className="pointer-events-none absolute top-1/2 left-0 size-3 -translate-y-1/2 stroke-3 text-primary"
-        />
-      )}
-      {after && (
-        <ChevronRight
-          data-timeline-continues="after"
-          aria-hidden
-          className="pointer-events-none absolute top-1/2 right-0 size-3 -translate-y-1/2 stroke-3 text-primary"
-        />
-      )}
     </div>
   );
 }

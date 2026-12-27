@@ -955,13 +955,15 @@ try {
   assert.equal(await dayLabel.textContent(), 'Yesterday');
   assert.deepEqual(await rowIds(), [1, 2, 3, 4, 17]);
   assert(await timelineAll.getByRole('button', { name: 'Next day', exact: true }).isDisabled());
-  assert.equal(await narrow.locator('[data-timeline-track="17"] [data-timeline-continues]').getAttribute('data-timeline-continues'), 'before');
+  const marks = narrow.locator('[data-timeline-track="17"] [data-timeline-continues]');
+  assert.deepEqual(await marks.evaluateAll(all => all.map(mark => mark.getAttribute('data-timeline-continues'))), ['before', 'before']);
   await checkTimeline('the latest day');
   // A day the long task ran through: marked as going on at both edges.
   await timelineAll.getByRole('button', { name: 'Previous day', exact: true }).click();
   await narrow.locator('[data-timeline-row="5"]').waitFor();
   assert.deepEqual(await rowIds(), [5, 6, 7, 8, 17]);
-  assert.equal(await narrow.locator('[data-timeline-track="17"] [data-timeline-continues]').count(), 2);
+  assert.deepEqual(await marks.evaluateAll(all => all.map(mark => mark.getAttribute('data-timeline-continues'))),
+    ['before', 'after', 'before', 'after']);
   await checkTimeline('a day before');
   // Left and Right page too; at the first day, Previous is disabled.
   await narrow.keyboard.press('ArrowLeft');

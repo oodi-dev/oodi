@@ -1140,6 +1140,16 @@ try {
     const patterns = await legend.evaluateAll(plots => plots.map(plot => plot.querySelector('path')!.getAttribute('d')));
     assert.equal(patterns.length, 12);
     assert.equal(new Set(patterns).size, 9, 'only research, revise and the restart sample repeat a pattern');
+    const arrows = main.getByRole('group', { name: 'Delivery' }).locator('[data-timeline-continues]');
+    assert.equal(await arrows.count(), 2);
+    for (const arrow of await arrows.all()) {
+      const centered = await arrow.evaluate(el => {
+        const mark = el.getBoundingClientRect();
+        const bar = el.closest('button')!.getBoundingClientRect();
+        return Math.abs(mark.y + mark.height / 2 - bar.y - bar.height / 2) < 1;
+      });
+      assert(centered, 'each continuation mark sits on the bar it belongs to');
+    }
     const short = main.getByRole('group', { name: 'Short steps' }).getByRole('button');
     assert.equal(await short.count(), 6);
     const boxes = await short.evaluateAll(buttons => buttons.map(button => {

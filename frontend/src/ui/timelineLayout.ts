@@ -1,43 +1,72 @@
-/** Reserve a dot and a gap for neighbors. Stack collisions locally instead of
- * pushing a dense run arbitrarily far past its tick. */
-export function timelineLayout<T extends { start: number; end: number }>(
-  items: T[],
-  cols: number,
-  first = 0,
-  insetEnd = 0,
-) {
-  const end = cols - insetEnd;
+interface Span {
+  start: number;
+  end: number;
+  before?: boolean;
+  after?: boolean;
+}
+
+/** A dot and a gap between neighbors, with at most two columns of movement. */
+export function timelineLayout<T extends Span>(items: T[], cols: number) {
+  const inset = cols >= 5 ? 2 : 0;
   const bars = [...items]
     .sort((a, b) => a.start - b.start)
     .map((item) => {
-      const start = Math.max(first, Math.min(end - 1, Math.round(item.start * cols)));
-      return { item, start, left: start, right: Math.min(end, Math.round(item.end * cols)), lane: 0 };
+      // Keep the arrows inside their own button, with at least one column of dots.
+      const before = item.before ? inset : 0;
+      const after = item.after ? inset : 0;
+      const minWidth = before + 1 + after;
+      const start = Math.min(cols - 1, Math.round(item.start * cols));
+      const end = Math.round(item.end * cols);
+      return {
+        item,
+        start,
+        end,
+        latest: Math.min(cols - minWidth, start + 2),
+        minWidth,
+        before,
+        after,
+        left: start,
+        right: end,
+        lane: 0,
+      };
     });
-  let limit = end - 1;
+
+  // Spend the available space to the right first. Only pull a cluster left
+  // when its tail would run past the track or too far past its tick.
+  let limit = cols;
   for (let i = bars.length - 1; i >= 0; i--) {
     const bar = bars[i];
-    bar.left = Math.max(first, bar.start - 2, Math.min(limit, bar.start));
-    limit = bar.left - 2;
+    // Even across lanes, starts must stay ordered at the day boundary.
+    if (i + 1 < bars.length) bar.latest = Math.min(bar.latest, bars[i + 1].latest);
+    const earliest = Math.max(0, bar.start - 2);
+    const reserved = Math.max(earliest, Math.min(bar.latest, limit - bar.minWidth));
+    bar.left = Math.min(bar.start, reserved);
+    limit = reserved - 1;
   }
-  let lanes = 1;
-  let through = -1;
-  let previous: (typeof bars)[number] | undefined;
+
+  const tails: typeof bars = [];
+  let lastLeft = 0;
   for (const bar of bars) {
-    if (previous && bar.left <= through) {
-      const left = Math.max(previous.left + 2, bar.left);
-      if (left >= end || left > bar.start + 2 || previous.item.end > bar.item.start) {
-        bar.lane = previous.lane + 1;
-        lanes = Math.max(lanes, bar.lane + 1);
-        bar.left = Math.max(previous.left, bar.start);
-      } else {
-        bar.left = left;
-        bar.lane = previous.lane;
-        previous.right = Math.min(previous.right, left - 1);
-      }
+    bar.left = Math.max(lastLeft, bar.left);
+    bar.lane = tails.length;
+    for (const [lane, previous] of tails.entries()) {
+      const left = Math.max(
+        bar.left,
+        previous.left + previous.minWidth + 1,
+        Math.min(previous.end, bar.start, bar.latest),
+      );
+      if (left > bar.latest) continue;
+      // Keep real overlaps. Sub-column overlaps can share a lane once separated.
+      if (previous.right >= left && previous.end > bar.start) continue;
+      previous.right = Math.min(previous.right, left - 1);
+      bar.left = left;
+      bar.lane = lane;
+      break;
     }
-    bar.right = (bar.item.end - bar.item.start) * cols < 1 ? bar.left + 1 : Math.max(bar.left + 1, bar.right);
-    through = Math.max(through, bar.right);
-    previous = bar;
+    bar.right =
+      (bar.item.end - bar.item.start) * cols < 1 ? bar.left + bar.minWidth : Math.max(bar.left + bar.minWidth, bar.end);
+    tails[bar.lane] = bar;
+    lastLeft = bar.left;
   }
-  return { bars, lanes };
+  return { bars, lanes: tails.length };
 }
