@@ -431,6 +431,8 @@ try {
       await look(page, 'task-queued', name);
       rmSync(path.join(gh, 'pr', 'queued'));
       await card(page).getByText(/GitHub dropped the merge/).waitFor({ timeout: 30_000 });
+      const retryReply = Promise.withResolvers<void>();
+      holdReply = retryReply.promise;
       await retry();
       await readiness(merging, 'mergeable');
       const checkManualMerge = async () => {
@@ -440,10 +442,21 @@ try {
         assert.equal(await page.getByText(/Retrying/).count(), 0);
       };
       await checkManualMerge();
+      assert.equal(await page.locator('[data-phone-outcome]').count(), 0, 'the dropped request stays gone');
+      retryReply.resolve();
+      holdReply = null;
+      await checkManualMerge();
       await page.locator('[data-phone-step="implement"]').getByRole('button').tap();
       await action(page, `Back to T${merging}`).tap();
       await checkManualMerge();
+      const mergeReply = Promise.withResolvers<void>();
+      holdReply = mergeReply.promise;
       await confirmMerge();
+      await mergeStep.getByText(/^Requested ·/).waitFor();
+      await at(page, `/tasks/${merging}`);
+      assert.equal(await page.locator('[data-phone-outcome]').count(), 0, 'a new merge cannot revive Retry');
+      mergeReply.resolve();
+      holdReply = null;
       await checkOutcome(page, 'Asked to merge.', 'info');
       const { notes, worktree } = await blockCleanup(merging);
       writeFileSync(path.join(gh, 'pr', 'state'), 'MERGED\n');

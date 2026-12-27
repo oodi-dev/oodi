@@ -65,7 +65,10 @@ const success = (title: string): PageOutcome => ({ status: 'success', title });
 const info = (title: string): PageOutcome => ({ status: 'info', title });
 type Receipt = PageOutcome & { pending?: (task: Task) => boolean };
 const ACCEPTED = success('Accepted.');
-const MERGE_REQUESTED: Receipt = { ...info('Asked to merge.'), pending: (task) => !phoneDelivered(task) };
+const MERGE_REQUESTED: Receipt = {
+  ...info('Asked to merge.'),
+  pending: (task) => task.merge_requested_at != null && !phoneDelivered(task),
+};
 
 /** A task's state and actions, for its page and what that opens. */
 export function useTaskPage(task: Task, request: ControlRequest) {
@@ -73,7 +76,7 @@ export function useTaskPage(task: Task, request: ControlRequest) {
   const { tasks, workspaces, epics } = state;
   const workspace = taskWorkspace(task, workspaces);
   // What this visit settled, so the bar goes on with what needs the user next.
-  const [settled, settle] = useKept<Receipt | null>('settled', null);
+  const [settled, settle] = useKept<Receipt | 'expired' | null>('settled', null);
   const acts = useTaskActs({
     current: task,
     tasks,
@@ -304,11 +307,15 @@ export function useTaskPage(task: Task, request: ControlRequest) {
       />
     </>
   );
-  // State can beat the reply. Keep Next even after the receipt expires.
-  const expired = settled?.pending && !settled.pending(task);
+  // Hide stale feedback immediately, then remember its expiry through Back and later attempts.
+  const receipt = settled === 'expired' ? null : settled;
+  const expired = receipt?.pending && !receipt.pending(task);
+  useEffect(() => {
+    if (expired) settle('expired');
+  }, [expired, settle]);
   const outcome =
-    settledHere && !expired
-      ? { status: settled.status, title: `${settled.title}${next || decides ? '' : ' Nothing else needs you.'}` }
+    settledHere && receipt && !expired
+      ? { status: receipt.status, title: `${receipt.title}${next || decides ? '' : ' Nothing else needs you.'}` }
       : null;
   return {
     state,
