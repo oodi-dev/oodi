@@ -265,7 +265,11 @@ try {
     });
     const links = nav(bob).locator('[data-recent-item]');
     await links.nth(6).waitFor();
-    for (const [height, minimum] of [[600, 4], [700, 6], [720, 7], [768, 5]]) {
+    // Growing past 799px used to widen the gaps and hide the sixth row.
+    for (const [height, minimum] of [
+      [600, 4], [700, 6], [720, 7], [768, 5],
+      [799, 6], [800, 6], [830, 7], [860, 7],
+    ]) {
       await bob.setViewportSize({ width: 1280, height });
       await settled(bob);
       const rows = await fullRecentRows(bob);

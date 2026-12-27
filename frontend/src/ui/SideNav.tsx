@@ -98,6 +98,7 @@ export function SideNav({
           className={cn(
             'flex flex-1 flex-col overflow-x-hidden overflow-y-auto px-2 pb-1',
             footer ? 'min-h-30' : 'min-h-0',
+            footer && !collapsed && '@container-size/sidebar pointer-coarse:@container-size/sidebar-touch',
             header != null ? 'pt-1' : 'pt-2',
             collapsed && 'items-center',
           )}
