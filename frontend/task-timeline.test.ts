@@ -773,7 +773,11 @@ test('a wait for a slot is drawn as one for other tasks, with setup after it', (
   expect(roles(setUp)).toEqual([['setup', 40, 100, true], ['blocked', 10, 40, false]]);
   // Canceled in line, it never set up; canceled later, it did.
   const canceled = { phase: 'canceled', finished_at: 60 } as const;
-  expect(roles(task({ ...canceled, waits: [waited(10, 60)] }))).toEqual([['blocked', 10, 60, false]]);
+  const inLine = { ...canceled, workspace: null };
+  expect(roles(task({ ...inLine, waits: [waited(10, 60)] }))).toEqual([['blocked', 10, 60, false]]);
+  // Also held for the user until then.
+  const held = { since: 20, until: 60, reason: 'missing' as const };
+  expect(roles(task({ ...inLine, waits: [held] }))).toEqual([['waiting', 20, 60, false]]);
   expect(roles(task({ ...canceled, waits: [waited(10, 40)] }))).toEqual([
     ['setup', 40, 60, false],
     ['blocked', 10, 40, false],

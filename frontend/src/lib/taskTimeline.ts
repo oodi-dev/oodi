@@ -159,8 +159,9 @@ export function taskSegments(task: Task, now: number): Segment[] {
   );
   const setupFrom = slot?.until ?? blocked?.until ?? task.created_at;
   const queues = task.phase === 'setup' && !!task.queued;
-  // Canceled while blocked or queued: setup never ran.
-  const setUp = (!blocked || blocked.until != null) && !(fin != null && slot?.until != null && slot.until >= fin);
+  // Canceled while blocked or queued: setup, which starts with a workspace, never ran.
+  const setUp =
+    (!blocked || blocked.until != null) && (fin == null || task.workspace != null || task.released_workspace != null);
   if (firstStart != null) segments.push(segment('setup', setupFrom, firstStart, now));
   else if (setUp && !queues && (task.phase === 'setup' || fin != null))
     segments.push(segment('setup', setupFrom, fin, now));
