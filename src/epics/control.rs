@@ -1012,7 +1012,8 @@ pub async fn cancel_all(state: &AppState, id: EpicId) -> Result<(), String> {
     let open: Vec<Task> = {
         let mgr = state.read().await;
         let mut tasks = mgr.tasks.list();
-        tasks.sort_by_key(|t| t.id);
+        // Queued ones first, so none starts in a slot another leaves.
+        tasks.sort_by_key(|t| (t.queued.is_none(), t.id));
         tasks
             .into_iter()
             .filter(|t| t.epic == Some(id) && unfinished(t))
@@ -1132,7 +1133,7 @@ async fn trash_folder(epics: &super::Epics, id: EpicId) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::Progress;
-    use crate::tasks::tests::{ready, task};
+    use crate::tasks::tests::{manager, ready, spec, task};
     use crate::tasks::{Attention, AttentionReason, ChecksState as C, Phase, PrStatus};
 
     #[test]
@@ -1142,6 +1143,30 @@ mod tests {
         assert_eq!(Progress::of(&[&report]).canceled, 1);
         report.accepted = true;
         assert_eq!(Progress::of(&[&report]).accepted, 1);
+    }
+
+    #[tokio::test]
+    async fn canceling_all_starts_no_queued_task() {
+        let mgr = manager();
+        mgr.tasks.set_max_active(1);
+        mgr.tasks.open_queue();
+        let ids = [0; 3].map(|_| crate::tasks::create(&mgr, spec()).unwrap());
+        for id in ids {
+            mgr.tasks.update(id, |t| {
+                t.epic = Some(1);
+                // Had it a slot, its wait would be recorded.
+                if let Some(queued) = &mut t.queued {
+                    queued.since = 1;
+                }
+            });
+        }
+        let state = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
+        super::cancel_all(&state, 1).await.unwrap();
+        for id in ids {
+            let task = state.read().await.tasks.get(id).unwrap();
+            assert_eq!(task.phase, Phase::Canceled);
+            assert_eq!((task.queued, task.waits), (None, Vec::new()));
+        }
     }
 
     #[test]
