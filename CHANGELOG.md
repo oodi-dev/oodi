@@ -12,7 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - Inset lines separate navigation groups in the expanded sidebar and make
   plan limits easier to distinguish from system stats
-  ([T509](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A509-sidebar-dividers)).
+  ([#720](https://github.com/oodi-dev/oodi/pull/720)).
 
 - Task timelines use dot patterns to distinguish steps without color. Waits
   appear above the steps they overlap
